@@ -14,6 +14,7 @@ on:
       - bob/tests/test_fr9800_bob_worker_net_build_ci.py
       - bob/tests/test_fr9804_irc_seat_join_gate.py
       - bob/tests/test_fr9806_grok_spawn_one_console.py
+      - bob/tests/test_fr9802_startup_progress_spinner.py
       - bob/docs/bob-worker-net.md
   push:
     branches: [main]
@@ -25,6 +26,7 @@ on:
       - bob/tests/test_fr9800_bob_worker_net_build_ci.py
       - bob/tests/test_fr9804_irc_seat_join_gate.py
       - bob/tests/test_fr9806_grok_spawn_one_console.py
+      - bob/tests/test_fr9802_startup_progress_spinner.py
       - bob/docs/bob-worker-net.md
 
 permissions:
@@ -45,6 +47,14 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+
+      - name: FR #9802 BobWorkerNet.Tests (StartupProgress)
+        run: |
+          $root = (Get-Location).Path
+          $testProj = Join-Path $root 'bob/worker/dotnet/BobWorkerNet.Tests/BobWorkerNet.Tests.csproj'
+          if (-not (Test-Path -LiteralPath $testProj)) { throw "missing $testProj" }
+          dotnet test $testProj -c Release
+          if ($LASTEXITCODE -ne 0) { throw "dotnet test BobWorkerNet.Tests exit $LASTEXITCODE" }
 
       - name: Build bob-worker-net.exe with Build-BobWorkerNet.ps1
         env:
@@ -111,7 +121,8 @@ jobs:
             "builder=Build-BobWorkerNet.ps1"
             "runtime=win-x64"
             "target=net8.0"
-            "fr=9800,9804,9806"
+            "fr=9800,9802,9804,9806"
+            "dotnet_test_startup_progress=pass"
             "self_test_irc=pass"
             "selftest_spawn=ok"
           ) | Set-Content -Encoding ascii (Join-Path $stage "provenance.txt")

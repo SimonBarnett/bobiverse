@@ -15,4 +15,12 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BobWorkerNet.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="BobWorkerNet.Tests/**" />
+    <EmbeddedResource Remove="BobWorkerNet.Tests/**" />
+    <None Remove="BobWorkerNet.Tests/**" />
+  </ItemGroup>
 </Project>
