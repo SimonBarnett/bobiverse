@@ -589,6 +589,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When PriorityAgent should stop listing priority-customer via gh, write gitcust-catalog.json under the digest home (GET /bob/v1/gitcust). Public POST from off-box can 403; localhost :7700 POST returns 202. Launcher reads GET first and still clones only when a launch needs the tree.
 <!-- harvest-tip:intake-in_ens_2528ce37722c -->
 - FR #10009 skip stamps need done row state/event/url in tests; webhook count tracks registry pages
+<!-- harvest-tip:intake-in_ens_a7c2514e972c -->
+- gitcust catalog: normalize flat tasks[] into customer.tasks on read; serve nested shape only.
 <!-- harvest-lessons-eof -->
  with unique tip_anchor (FR #9915)
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
