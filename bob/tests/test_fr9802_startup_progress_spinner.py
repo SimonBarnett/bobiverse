@@ -39,8 +39,9 @@ def test_fr9802_dotnet_unit_test_project():
 def test_fr9802_workflow_path_pin_for_9802():
     assert WF.is_file()
     text = _t(WF)
-    # MRB adds dotnet test + path pin when workflow scope available (issue #10401).
-    assert "BobWorkerNet.Tests" in text or "test_fr9802_startup_progress_spinner.py" in text or "bob/worker/dotnet" in text
+    assert "test_fr9802_startup_progress_spinner.py" in text
+    assert "BobWorkerNet.Tests" in text
+    assert "dotnet test" in text
 
 
 def test_fr9802_docs_cover_spinner():
