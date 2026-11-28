@@ -1,4 +1,4 @@
-# bob-worker-net (.NET 8, FR #9800 / #9804 / #9806)
+# bob-worker-net (.NET 8, FR #9800 / #9801 / #9802 / #9804 / #9805 / #9806 / #9808)
 
 Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796**) and Phase 3 Grok spawn (digest **#9797** / epic **#9793**): a console host compiled with the **.NET 8 SDK**, not the in-box Framework 4 `csc.exe` used by tray dialogs. Airc min-spec / no-SDK does **not** apply.
 
@@ -15,7 +15,11 @@ Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796*
 | `bob/worker/dotnet/ErgoPassword.cs` | Same search paths as Python `find_ergo_password` (never log secret) |
 | `bob/worker/dotnet/AssertFresh.cs` | FR #9806: refuse `--resume` / `-r` / `--continue` / `-c` / session attach flags |
 | `bob/worker/dotnet/GrokSpawn.cs` | FR #9806: build argv + spawn with creation flags 0 (inherit console; never `CREATE_NEW_CONSOLE`) |
-| `bob/worker/dotnet/StartupProgress.cs` | Stop-before-spawn clear (full spinner UX is FR-C #9802) |
+| `bob/worker/dotnet/StartupProgress.cs` | FR #9802: named steps + stdout spinner; `duration_ms=` on Stop |
+| `bob/worker/dotnet/CursorPaths.cs` | FR #9808: resolve `agent.cmd` / `cursor-agent.cmd` (never `agent.exe`) |
+| `bob/worker/dotnet/CursorFuel.cs` | FR #9808: explicit `--agent cursor` si@ntsa.uk pool gate; refuse without fallthrough |
+| `bob/worker/dotnet/CursorSpawn.cs` | FR #9808: PowerShell launcher + prompt file; `--trust --force --workspace` |
+| `bob/worker/dotnet/BobWorkerNet.Tests/` | FR #9802 / #9808: xUnit StartupProgress + Cursor fuel/spawn pins |
 | `bob/worker/dotnet/GeneratedSourceCommit.cs` | Placeholder overwritten by the build script before publish |
 | `bob/scripts/Build-BobWorkerNet.ps1` | Invokes `dotnet publish`; embeds source commit; restores placeholder |
 | `.github/workflows/build-bob-worker-net.yml` | CI: setup-dotnet -> publish -> PE + `--version` + `--self-test-irc` + `--selftest-spawn` -> artifact |
@@ -26,7 +30,16 @@ Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796*
 | `bob/worker/dotnet/BusyBookkeeping.cs` | Minimal ACK-open busy parity for program `!bored` |
 | `bob/worker/dotnet/BoredPoster.cs` | Program posts `!bored` (never the agent) |
 | `bob/worker/dotnet/SeatRunPaths.cs` | Run-dir `outbox.txt` path |
+| `bob/tests/test_fr9802_startup_progress_spinner.py` | FR #9802 spinner + duration_ms + dotnet test pins |
 | `bob/tests/test_fr9805_outbox_bored.py` | FR #9805 pins |
+| `bob/tests/test_fr9808_cursor_spawn_fuel.py` | FR #9808 Cursor fuel + spawn pins |
+
+## FR #9802: StartupProgress spinner
+
+* Named `Start(step)` writes `\rstartup-step {step} ... {frame}` with a rotating frame on stdout until `Stop()`.
+* `Stop()` clears the spinner line, then logs `startup-step {step} duration_ms={n}` (new line).
+* `BOB_WORKER_STARTUP_PROGRESS=0` disables spinner and logging (opt-out).
+* `Stop()` before agent spawn (FR #9806) remains required so the TUI owns the console.
 
 ## CLI
 
@@ -35,6 +48,7 @@ Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796*
 * `bob-worker-net.exe --self-test-irc` - hermetic mock contract (FR #9804): JOIN required before `StartAgentGate` opens; Ergo path candidates; never needs live Ergo.
 * `bob-worker-net.exe --selftest-spawn` - FR #9806: assert_fresh cases + spinner Stop + inherit-console `cmd /c exit 0` smoke; exits **0** on pass.
 * `bob-worker-net.exe --self-test-outbox` - FR #9805: hermetic outbox drain, refuse agent `!bored`, program `!bored` when not busy; exits **0** on pass.
+* `bob-worker-net.exe --selftest-cursor` - FR #9808: explicit cursor fuel gate + launcher argv smoke; exits **0** on pass.
 * `--mode` `agent|plan|monitor|maintenance|jeeves`, `--install-root`, `--machine-id`, `--agent` `grok|cursor|opencode`, `--echo` (FR #9801). Same names the tray passes to `bob-worker.exe`. The published file stays **`bob-worker-net.exe`** until cutover.
 * `--list-agents` prints one JSON object and exits **0**. It does not read fuel. Shape: `agents` (rows with `id`, `label`, `available`, `installed`, `fuel_state`, `reason`), `refresh` false, `stub` true.
 * `--dry-run` prints one JSON object and exits **0**: `mode`, `agent`, `install_root`, `machine_id`, `echo`, `started` false, `stub` true. It starts nothing.
@@ -60,6 +74,13 @@ Parity with Python `bob_worker.assert_fresh` / `default_spawn` (t765u / t771u):
 3. **One window** - child process inherits the worker console (`creationFlags = 0`; no `CREATE_NEW_CONSOLE`, no `CREATE_NO_WINDOW`).
 4. **Stop spinner before spawn** - `StartupProgress.Stop()` clears the startup line so the agent TUI owns the console.
 
+## FR #9808: Cursor explicit spawn
+
+1. **Resolve** - `CursorPaths.ResolveCursorCmd` checks `%LOCALAPPDATA%\cursor-agent\agent.cmd` then PATH `agent.cmd` / `cursor-agent.cmd`.
+2. **Fuel** - explicit `cursor` uses the **si@ntsa.uk** fleet pool snapshot (FR #8649 parity); missing cmd or `remaining=0` when fresh **refuse**; never fall through to Grok/OpenCode.
+3. **Launch** - prompt in `prompt.txt`; `launch-cursor.ps1` runs `agent.cmd --trust --force --approve-mcps --workspace <cwd>` (plan mode uses `--plan`).
+4. **Spawn** - `CursorSpawn.Start` stops `StartupProgress` then inherits console via PowerShell child (`creationFlags = 0` path).
+
 ## Local build
 
 ```powershell
@@ -67,6 +88,8 @@ Parity with Python `bob_worker.assert_fresh` / `default_spawn` (t765u / t771u):
 & bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --version
 & bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --self-test-irc
 & bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --selftest-spawn
+& bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --self-test-outbox
+& bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --selftest-cursor
 ```
 
 ## Outbox + program !bored (FR #9805)
@@ -78,4 +101,4 @@ Parity with Python `bob_worker.assert_fresh` / `default_spawn` (t765u / t771u):
 
 ## Out of scope
 
-FR-C #9802 full StartupProgress spinner UX, FR-H..J inject/Cursor/OpenCode spawn, fuel wiring, MSI, retiring PyInstaller worker. CLI argv stubs are FR #9801. Full harvest hold / done-miss parity is later phase FRs.
+FR-H #9807 relay inject, FR-J #9809 OpenCode spawn, full fuel digest wiring (FR-D), MSI, retiring PyInstaller worker. Full harvest hold / done-miss parity is later phase FRs.

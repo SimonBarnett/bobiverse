@@ -1,6 +1,7 @@
 // FR #9800: Phase 0 .NET 8 bob-worker console scaffold.
 // FR #9804: IrcSeat TLS + JOIN gate self-test (--self-test-irc).
 // FR #9806: Grok spawn always-new one console (--selftest-spawn).
+// FR #9808: Cursor explicit spawn + si pool fuel gate (--selftest-cursor).
 namespace Bobiverse.WorkerNet;
 
 internal static class Program
@@ -43,6 +44,7 @@ internal static class Program
             Console.Out.WriteLine("  --self-test-irc   hermetic IrcSeat JOIN gate tests (no live Ergo)");
             Console.Out.WriteLine("  --selftest-spawn  FR #9806 assert_fresh + one-console spawn smoke");
             Console.Out.WriteLine("  --self-test-outbox FR #9805 outbox drain + program !bored (hermetic)");
+            Console.Out.WriteLine("  --selftest-cursor FR #9808 cursor fuel gate + launcher argv smoke");
             return 0;
         }
 
@@ -59,6 +61,11 @@ internal static class Program
         if (cli.SelftestSpawn)
         {
             return RunSelftestSpawn();
+        }
+
+        if (cli.SelftestCursor)
+        {
+            return RunSelftestCursor();
         }
 
         if (cli.ListAgents)
@@ -228,6 +235,61 @@ internal static class Program
         else
         {
             Console.Out.WriteLine("ok spawn_console_share_skipped " + smoke.Detail);
+        }
+
+        return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>FR #9808: cursor fuel gate + launcher argv smoke (no live agent.cmd required).</summary>
+    private static int RunSelftestCursor()
+    {
+        var failures = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) { Console.Out.WriteLine("ok " + name); }
+            else
+            {
+                failures++;
+                Console.Error.WriteLine("FAIL " + name + (detail.Length > 0 ? ": " + detail : ""));
+            }
+        }
+
+        var fakeCmd = Path.Combine(Path.GetTempPath(), "agent-9808-fake.cmd");
+        File.WriteAllText(fakeCmd, "@echo stub\r\n");
+
+        var missing = CursorFuel.ExplicitCursorDecision(null, null);
+        Check("fuel_refuse_missing_cmd", missing.Kind == "refuse");
+
+        var poolZero = CursorFuel.ExplicitCursorDecision(
+            fakeCmd,
+            new FleetCursorPoolSnapshot { Fresh = true, Remaining = 0 });
+        Check("fuel_refuse_si_zero", poolZero.Kind == "refuse");
+
+        var ok = CursorFuel.ExplicitCursorDecision(fakeCmd, null);
+        Check("fuel_allow_unknown_pool", ok.Kind == "cursor");
+
+        var grokAttempt = CursorFuel.ResolveExplicitAgent("grok", fakeCmd, null);
+        Check("explicit_no_fallthrough", grokAttempt.Kind == "refuse");
+
+        var runDir = Path.Combine(Path.GetTempPath(), "bw-cursor-selftest-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var spec = new CursorLaunchSpec
+            {
+                CursorCmd = fakeCmd,
+                Cwd = Environment.CurrentDirectory,
+                Prompt = "FROM jeeves test",
+                RunDir = runDir,
+            };
+            var (_, _, body) = CursorSpawn.WriteLauncherFiles(spec);
+            Check("launcher_trust_force", body.Contains("--trust") && body.Contains("--force"));
+            var argv = CursorSpawn.BuildArgv(spec);
+            Check("argv_powershell_file", argv[0] == "powershell.exe" && argv.Contains("-File"));
+        }
+        finally
+        {
+            try { Directory.Delete(runDir, true); } catch { /* ignore */ }
+            try { File.Delete(fakeCmd); } catch { /* ignore */ }
         }
 
         return failures == 0 ? 0 : 1;
