@@ -593,6 +593,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - gitcust catalog: normalize flat tasks[] into customer.tasks on read; serve nested shape only.
 <!-- harvest-tip:intake-in_ens_15b31b700011 -->
 - When FIX acks find state MERGED and issue closed, DONE FIX with PR URL; local fast-forward to main is enough.
+<!-- harvest-tip:intake-in_6aa343d6984d48a6 -->
+- MRB rows for issues that Closes/refs share held-digest gate: Depends-on OPEN fr-digest with hold blocks offer; unheld digest does not. Confirm offered_count 0 before treating gate live (SimonBarnett/bobiverse#10393 / FR #9821 class).
 <!-- harvest-lessons-eof -->
  with unique tip_anchor (FR #9915)
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
