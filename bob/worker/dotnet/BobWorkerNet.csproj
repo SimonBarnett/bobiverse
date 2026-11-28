@@ -16,6 +16,9 @@
     <DebugType>embedded</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="BobWorkerNet.Tests/**" />
+    <Content Remove="BobWorkerNet.Tests/**" />
+    <None Remove="BobWorkerNet.Tests/**" />
     <InternalsVisibleTo Include="BobWorkerNet.Tests" />
   </ItemGroup>
 </Project>

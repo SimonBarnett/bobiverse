@@ -14,6 +14,7 @@ on:
       - bob/tests/test_fr9800_bob_worker_net_build_ci.py
       - bob/tests/test_fr9804_irc_seat_join_gate.py
       - bob/tests/test_fr9806_grok_spawn_one_console.py
+      - bob/tests/test_fr9808_cursor_spawn_fuel.py
       - bob/docs/bob-worker-net.md
   push:
     branches: [main]
@@ -25,6 +26,7 @@ on:
       - bob/tests/test_fr9800_bob_worker_net_build_ci.py
       - bob/tests/test_fr9804_irc_seat_join_gate.py
       - bob/tests/test_fr9806_grok_spawn_one_console.py
+      - bob/tests/test_fr9808_cursor_spawn_fuel.py
       - bob/docs/bob-worker-net.md
 
 permissions:
@@ -45,6 +47,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+
+      - name: dotnet test BobWorkerNet.Tests (FR #9808)
+        run: |
+          $testProj = Join-Path (Get-Location) "bob\worker\dotnet\BobWorkerNet.Tests\BobWorkerNet.Tests.csproj"
+          if (-not (Test-Path -LiteralPath $testProj)) { throw "missing test csproj" }
+          dotnet test $testProj -c Release
+          if ($LASTEXITCODE -ne 0) { throw "dotnet test failed exit $LASTEXITCODE" }
 
       - name: Build bob-worker-net.exe with Build-BobWorkerNet.ps1
         env:
@@ -94,6 +103,15 @@ jobs:
           $ErrorActionPreference = $prevEap
           Write-Host ($stOut | Out-String)
           if ($stCode -ne 0) { throw "bob-worker-net.exe --selftest-spawn failed exit $stCode" }
+
+          # FR #9808: cursor fuel gate + launcher argv smoke.
+          $ErrorActionPreference = 'Continue'
+          $stCursor = & $exe --selftest-cursor 2>&1
+          $stCursorCode = $LASTEXITCODE
+          $ErrorActionPreference = $prevEap
+          Write-Host ($stCursor | Out-String)
+          if ($stCursorCode -ne 0) { throw "bob-worker-net.exe --selftest-cursor failed exit $stCursorCode" }
+
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
           $size = (Get-Item -LiteralPath $exe).Length
           $builtAt = [DateTime]::UtcNow.ToString("o")
@@ -111,9 +129,10 @@ jobs:
             "builder=Build-BobWorkerNet.ps1"
             "runtime=win-x64"
             "target=net8.0"
-            "fr=9800,9804,9806"
+            "fr=9800,9804,9806,9808"
             "self_test_irc=pass"
             "selftest_spawn=ok"
+            "selftest_cursor=ok"
           ) | Set-Content -Encoding ascii (Join-Path $stage "provenance.txt")
 
       - uses: actions/upload-artifact@v4

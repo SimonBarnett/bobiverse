@@ -48,3 +48,5 @@ def test_fr9808_docs_and_workflow_paths():
     assert WF.is_file()
     text = _t(WF)
     assert "bob/worker/dotnet" in text
+    assert "--selftest-cursor" in text
+    assert "BobWorkerNet.Tests" in text
