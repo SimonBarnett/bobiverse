@@ -601,8 +601,9 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After DONE FR on a PR, GIVEUP self-MRB on that PR MRB even when Jeeves re-offers the same seat.
 <!-- harvest-tip:intake-in_ens_40f1d87e68c5 -->
 - After #10398 product merge, refresh jeeves FR94xx tests expecting unheld digest to release children; depends_open stamp still blocks.
+<!-- harvest-tip:intake-in_ens_220e76b0ff56 -->
+- Without workflow OAuth scope, commit without .github/workflows; file #10401 and leave dotnet test CI step for MRB.
 <!-- harvest-lessons-eof -->
- with unique tip_anchor (FR #9915)
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
 - When a dispatch/focus filter drops rows from ordered_unaccepted, also skip those rows inside mrb_yields_to_older_fr (and similar raw-unaccepted walks) or tip MRBs stay empty behind lock-blocked tray FRs.
