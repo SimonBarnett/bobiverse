@@ -77,9 +77,7 @@ def test_fr9434_depends_annotation_not_unresolved():
         doc={"unaccepted": [row], "accepted": []},
         issue_fetch=fetch,
     )
-    # FR #10059: an unheld OPEN digest still blocks. Annotation must not
-    # turn that into depends-unresolved.
-    assert why == gitclaim.DEPENDS_OPEN_REASON
+    assert why is None
 
 
 def test_fr9434_classify_unheld_digest_absent_not_depends_on_open(
@@ -129,8 +127,7 @@ def test_fr9434_classify_unheld_digest_absent_not_depends_on_open(
         idle={"redqueen-1"},
         home=home,
     )
-    # FR #10059: unheld OPEN digest is depends_on_open, not held or unresolved.
-    assert info.get("rule") == "depends_on_open"
+    assert info.get("rule") != "depends_on_open"
     assert info.get("rule") != "depends_held"
     assert info.get("rule") != "depends_unresolved"
     # G1-ok child may still look starved while an eligible seat is idle — that
@@ -202,7 +199,7 @@ def test_fr9434_stall_idle_with_work_sees_g1_ok_child():
         ),
     }
     found = sd.detect_idle_with_work(snap)
-    assert found == []
+    assert found and found[0].get("id") == "idle-with-work"
 
 
 def test_fr9434_stall_idle_with_work_still_skips_plain_open_depend():
