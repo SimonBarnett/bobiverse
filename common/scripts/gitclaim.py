@@ -1480,6 +1480,11 @@ def row_fr_depends_blocked_reason(
                 if g1 == DEPENDS_HELD_REASON:
                     return f"{DEPENDS_HELD_REASON}: {tok}"
                 if g1 == "ok-fr-digest":
+                    why_up = _digest_ancestor_block(
+                        doc, repo, oid, open_keys=open_keys, issue_fetch=issue_fetch
+                    )
+                    if why_up:
+                        return why_up
                     continue
                 if (repo, oid) in open_keys:
                     return (
@@ -1498,6 +1503,11 @@ def row_fr_depends_blocked_reason(
             if g1 == DEPENDS_HELD_REASON:
                 return f"{DEPENDS_HELD_REASON}: {tok}"
             if g1 == "ok-fr-digest":
+                why_up = _digest_ancestor_block(
+                    doc, pair[0], pair[1], open_keys=open_keys, issue_fetch=issue_fetch
+                )
+                if why_up:
+                    return why_up
                 continue
             if pair in open_keys:
                 return f"depends-on open: {tok}"
@@ -1515,6 +1525,11 @@ def row_fr_depends_blocked_reason(
             if g1 == DEPENDS_HELD_REASON:
                 return f"{DEPENDS_HELD_REASON}: {tok}"
             if g1 == "ok-fr-digest":
+                why_up = _digest_ancestor_block(
+                    doc, home_repo, oid, open_keys=open_keys, issue_fetch=issue_fetch
+                )
+                if why_up:
+                    return why_up
                 continue
             if pair in open_keys:
                 return f"depends-on open: {tok}"
@@ -1808,6 +1823,50 @@ def _depend_fetched_closed(repo: str, num, issue_fetch) -> bool:
     return str(issue.get("state") or "").strip().lower() == "closed"
 
 
+def _digest_ancestor_block(
+    doc: dict | None,
+    repo: str,
+    num: int | str,
+    *,
+    open_keys: set[tuple[str, int]] | None,
+    issue_open=None,
+    issue_fetch=None,
+    seen: set[tuple[str, int]] | None = None,
+) -> str | None:
+    """Walk an unheld digest's own Depends-on. A hold anywhere above blocks.
+
+    An ordinary unclosed issue on that chain blocks too. A cycle stops.
+    """
+    try:
+        n = int(str(num).lstrip("#"))
+    except (TypeError, ValueError):
+        return None
+    pair = (_repo_key(repo), n)
+    seen = seen if seen is not None else set()
+    if pair in seen:
+        return None
+    seen.add(pair)
+    qdoc = doc if isinstance(doc, dict) else {}
+    dep = find_open_fr_row(qdoc, repo, n)
+    if dep is None and issue_fetch is not None:
+        try:
+            issue = issue_fetch(repo, str(n))
+        except Exception:
+            issue = None
+        if isinstance(issue, dict):
+            dep = _github_issue_dict_as_fr_row(repo, n, issue)
+    if not isinstance(dep, dict):
+        return None
+    return row_depends_open_reason(
+        dep,
+        open_keys,
+        issue_open=issue_open,
+        doc=qdoc,
+        issue_fetch=issue_fetch,
+        _seen=seen,
+    )
+
+
 def row_depends_open_reason(
     row: dict,
     open_keys: set[tuple[str, int]] | None = None,
@@ -1815,6 +1874,7 @@ def row_depends_open_reason(
     issue_open=None,
     doc: dict | None = None,
     issue_fetch=None,
+    _seen: set[tuple[str, int]] | None = None,
 ) -> str | None:
     """BOB-D3 / BOB-D5 + BOB-G1 digest go-gate.
 
@@ -1873,8 +1933,19 @@ def row_depends_open_reason(
         if g1 == DEPENDS_HELD_REASON:
             return DEPENDS_HELD_REASON
         if g1 == "ok-fr-digest":
-            # Unheld digest stays OPEN. It does not gate. A later ordinary
-            # unclosed depend still blocks.
+            # The digest itself is not a gate. A hold or an ordinary unclosed
+            # issue above it still is.
+            why_up = _digest_ancestor_block(
+                doc if isinstance(doc, dict) else {},
+                repo,
+                num,
+                open_keys=keys,
+                issue_open=issue_open,
+                issue_fetch=fetch,
+                seen=_seen,
+            )
+            if why_up:
+                return why_up
             continue
         dep = find_open_fr_row(doc, repo, num) if doc is not None else None
         if dep is not None:

@@ -39,6 +39,22 @@ def _digest(num):
     }
 
 
+def test_hold_on_epic_blocks_child_of_unheld_phase_digest():
+    epic = _digest(9793)
+    epic["labels"] = ["feature-request", "fr-digest", "hold"]
+    epic["body"] = "Kind: fr-digest\n"
+    phase = _digest(9795)
+    phase["body"] = "Depends-on: #9793\nKind: fr-digest\n"
+    child = _row(9803, "Depends-on: #9795\n", task="FR")
+    doc = {"unaccepted": [epic, phase, child], "accepted": [], "done": []}
+    keys = gitclaim.open_fr_issue_keys(doc)
+    why = gitclaim.depends_gate_reason(child, doc, open_keys=keys)
+    assert why == gitclaim.DEPENDS_HELD_REASON, why
+    assert gitclaim.depends_gate_reason(phase, doc, open_keys=keys) == (
+        gitclaim.DEPENDS_HELD_REASON
+    )
+
+
 def test_unheld_open_digest_does_not_block_fr_fix_or_mrb():
     parent = _digest(9798)
     doc = {"unaccepted": [parent], "accepted": [], "done": []}
