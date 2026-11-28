@@ -1083,7 +1083,8 @@ def handle_request(
             code, payload = gitcust.catalog(Path(home) if home else Path("."))
             stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
             return code, b"" if verb == "HEAD" else payload
-        if verb == "POST":
+        # POST, PUT, and PATCH all add. None of them replaces the catalog.
+        if verb in ("POST", "PUT", "PATCH"):
             code, payload = gitcust.register(
                 Path(home) if home else Path("."),
                 body if isinstance(body, (bytes, str)) else b"",
@@ -1430,6 +1431,9 @@ def make_handler(
 
         def do_PUT(self) -> None:
             self._run("PUT")
+
+        def do_PATCH(self) -> None:
+            self._run("PATCH")
 
         def log_message(self, _fmt: str, *_args: object) -> None:
             return
