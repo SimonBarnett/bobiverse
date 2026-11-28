@@ -795,10 +795,17 @@ def clear_offers_for_held_digest_children(
     want = (want_repo, want_num)
 
     def _depends_on_digest(row: dict) -> bool:
-        return want in _row_depends_on_issue_refs(row)
+        if want in _row_depends_on_issue_refs(row):
+            return True
+        if _canon_task(row) != "MRB":
+            return False
+        for covered in _mrb_covered_fr_rows(row, doc, issue_fetch=None):
+            if want in _row_depends_on_issue_refs(covered):
+                return True
+        return False
 
     for row in list(doc.get("unaccepted") or []):
-        if not isinstance(row, dict) or _canon_task(row) != "FR":
+        if not isinstance(row, dict) or _canon_task(row) not in ("FR", "MRB"):
             continue
         if not _depends_on_digest(row):
             continue
@@ -809,7 +816,7 @@ def clear_offers_for_held_digest_children(
                 _clear_job_seat_holds_unlocked(
                     home,
                     str(row.get("repo") or ""),
-                    "FR",
+                    str(row.get("task") or "FR"),
                     str(row.get("id") or ""),
                 )
         if had:
@@ -820,7 +827,7 @@ def clear_offers_for_held_digest_children(
     for row in list(doc.get("accepted") or []):
         if not isinstance(row, dict):
             continue
-        if _canon_task(row) != "FR" or not _depends_on_digest(row):
+        if _canon_task(row) not in ("FR", "MRB") or not _depends_on_digest(row):
             kept_acc.append(row)
             continue
         if home is not None:
@@ -828,7 +835,7 @@ def clear_offers_for_held_digest_children(
                 _clear_job_seat_holds_unlocked(
                     home,
                     str(row.get("repo") or ""),
-                    "FR",
+                    str(row.get("task") or "FR"),
                     str(row.get("id") or ""),
                 )
         retry = _row_to_unaccepted_retry(row)
@@ -1231,6 +1238,106 @@ def find_open_fr_row(doc: dict | None, repo: str, num: int) -> dict | None:
     return None
 
 
+def find_fr_queue_row(doc: dict | None, repo: str, num: int) -> dict | None:
+    """FR queue row by ``(repo, number)`` in unaccepted/accepted (any state).
+
+    FR #10393: MRB ``refs`` / Closes issues inherit Depends-on from the covered FR.
+    """
+    if not isinstance(doc, dict) or num < 1:
+        return None
+    want = (_repo_key(repo), int(num))
+    for bucket in (doc.get("unaccepted") or [], doc.get("accepted") or []):
+        for row in bucket:
+            if not isinstance(row, dict) or _canon_task(row) != "FR":
+                continue
+            rkey = _repo_key(str(row.get("repo") or ""))
+            raw = str(row.get("id") or "").strip().lstrip("#")
+            try:
+                n = int(raw) if raw else 0
+            except ValueError:
+                continue
+            if (rkey, n) == want:
+                return row
+    return None
+
+
+def _mrb_covered_fr_rows(
+    row: dict,
+    doc: dict | None,
+    *,
+    issue_fetch=None,
+) -> list[dict]:
+    """Synthetic/queued FR rows for each MRB ``refs`` issue (FR #10393)."""
+    if _canon_task(row) != "MRB":
+        return []
+    repo = str(row.get("repo") or "").strip()
+    if not repo:
+        return []
+    qdoc = doc if isinstance(doc, dict) else {}
+    out: list[dict] = []
+    seen: set[tuple[str, int]] = set()
+    for ref in _row_refs(row):
+        try:
+            num = int(str(ref).strip().lstrip("#"))
+        except ValueError:
+            continue
+        if num < 1:
+            continue
+        rkey = _repo_key(repo)
+        key = (rkey, num)
+        if key in seen:
+            continue
+        covered = find_fr_queue_row(qdoc, repo, num)
+        if covered is None and issue_fetch is not None:
+            try:
+                issue = issue_fetch(repo, str(num))
+            except Exception:
+                issue = None
+            if isinstance(issue, dict):
+                covered = _github_issue_dict_as_fr_row(repo, num, issue)
+        if covered is None:
+            continue
+        seen.add(key)
+        out.append(covered)
+    return out
+
+
+def _depends_gate_reason_for_row(
+    row: dict,
+    qdoc: dict,
+    *,
+    open_keys: set[tuple[str, int]] | None,
+    issue_open=None,
+    issue_fetch=None,
+    docs_root: Path | None = None,
+) -> str | None:
+    """Depends-on slice of ``depends_gate_reason`` (one probe row)."""
+    why = row_depends_open_reason(
+        row,
+        open_keys if open_keys is not None else open_fr_issue_keys(qdoc),
+        issue_open=issue_open,
+        doc=qdoc,
+        issue_fetch=issue_fetch,
+    )
+    if why:
+        return why
+    blocked = row_fr_depends_blocked_reason(
+        row, qdoc, docs_root=docs_root, issue_fetch=issue_fetch
+    )
+    if not blocked:
+        return None
+    if blocked == DEPENDS_HELD_REASON or blocked.startswith(f"{DEPENDS_HELD_REASON}:"):
+        return DEPENDS_HELD_REASON
+    if blocked == DEPENDS_OPEN_REASON or blocked.startswith("depends-on open"):
+        return DEPENDS_OPEN_REASON
+    if (
+        blocked == DEPENDS_UNRESOLVED_REASON
+        or blocked.startswith(f"{DEPENDS_UNRESOLVED_REASON}:")
+    ):
+        return DEPENDS_UNRESOLVED_REASON
+    return DEPENDS_OPEN_REASON
+
+
 def _github_issue_dict_as_fr_row(repo: str, num: int, issue: dict) -> dict:
     """Synthetic FR row from a GitHub issue dict for BOB-G1 digest recognition (FR #9418)."""
     labels = issue.get("labels") or ()
@@ -1468,30 +1575,22 @@ def depends_gate_reason(
     fetch = issue_fetch
     opener = issue_open
     keys = open_keys if open_keys is not None else open_fr_issue_keys(qdoc)
-    why = row_depends_open_reason(
-        row,
-        keys,
-        issue_open=opener,
-        doc=qdoc,
-        issue_fetch=fetch,
-    )
-    if why:
-        return why
-    blocked = row_fr_depends_blocked_reason(
-        row, qdoc, docs_root=docs_root, issue_fetch=fetch
-    )
-    if not blocked:
-        return None
-    if blocked == DEPENDS_HELD_REASON or blocked.startswith(f"{DEPENDS_HELD_REASON}:"):
-        return DEPENDS_HELD_REASON
-    if blocked == DEPENDS_OPEN_REASON or blocked.startswith("depends-on open"):
-        return DEPENDS_OPEN_REASON
-    if (
-        blocked == DEPENDS_UNRESOLVED_REASON
-        or blocked.startswith(f"{DEPENDS_UNRESOLVED_REASON}:")
-    ):
-        return DEPENDS_UNRESOLVED_REASON
-    return DEPENDS_OPEN_REASON
+    probes: list[dict] = [row]
+    # FR #10393: MRB offer/assign uses the covered issue Depends-on (refs / Closes).
+    if _canon_task(row) == "MRB":
+        probes.extend(_mrb_covered_fr_rows(row, qdoc, issue_fetch=fetch))
+    for probe in probes:
+        why = _depends_gate_reason_for_row(
+            probe,
+            qdoc,
+            open_keys=keys,
+            issue_open=opener,
+            issue_fetch=fetch,
+            docs_root=docs_root,
+        )
+        if why:
+            return why
+    return None
 
 
 def walk_depends_on_offer_reason(
@@ -2240,7 +2339,7 @@ def format_unaccepted_list(
         for r in rows
         if not (
             isinstance(r, dict)
-            and _canon_task(r) == "FR"
+            and _canon_task(r) in ("FR", "MRB")
             and depends_gate_reason(
                 r, doc, open_keys=open_keys, issue_fetch=_list_fetch
             )
