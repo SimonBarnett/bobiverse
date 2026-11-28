@@ -7,6 +7,11 @@ when a live PR changed paths outside that set.
 from __future__ import annotations
 
 SKILL_PREFIX = "common/.grok/skills/"
+PRODUCT_SKILL_PREFIXES = (
+    "bob/.grok/skills/",
+    "jeeves/.grok/skills/",
+    "airc/.grok/skills/",
+)
 GROK_SKILL_PREFIX = ".grok/skills/"
 INTAKE_HARVEST_PREFIX = "docs/intake-harvest/"
 SKILL_SOURCES_PREFIX = "docs/skill-sources/"
@@ -33,13 +38,17 @@ def harvest_lesson_path_allowed(path: str) -> bool:
     if p.startswith(MCP_CATALOG_PREFIX) and ".." not in p:
         tail = p[len(MCP_CATALOG_PREFIX) :]
         return tail.endswith("/SKILL.md") or tail.endswith("/meta.json")
-    skill_tail = None
-    if p.startswith(SKILL_PREFIX):
-        skill_tail = p[len(SKILL_PREFIX) :]
-    elif p.startswith(GROK_SKILL_PREFIX):
-        skill_tail = p[len(GROK_SKILL_PREFIX) :]
-    if skill_tail is not None:
-        return skill_tail.endswith("/SKILL.md") or skill_tail.endswith("/lessons.md")
+    for prefix in (SKILL_PREFIX, *PRODUCT_SKILL_PREFIXES):
+        if p.startswith(prefix):
+            tail = p[len(prefix) :]
+            if ".." in tail:
+                return False
+            return tail.endswith("/SKILL.md") or tail.endswith("/lessons.md")
+    if p.startswith(GROK_SKILL_PREFIX):
+        tail = p[len(GROK_SKILL_PREFIX) :]
+        if ".." in tail:
+            return False
+        return tail.endswith("/SKILL.md") or tail.endswith("/lessons.md")
     return False
 
 
