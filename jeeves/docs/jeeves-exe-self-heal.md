@@ -37,7 +37,7 @@ IIS ARR -> still proxies to 127.0.0.1:7700
 
 - **One writer** for `queue.json` / claim lock: in-process `threading.RLock` shared by HTTP + chair; on-disk `git-claim.lock` only for cross-process / legacy tools.
 - Digest lock: chair updates and HTTP `/report` share an in-process digest mutex; break foreign locks only for other PIDs.
-- Refuse second instance: bind `:7700` exclusive + named Windows mutex `Global\BobiverseJeeves-<digestHomeHash>`; second start exits **2** with JSON `{ok:false,err:"already_running"}`.
+- Refuse second instance: bind `:7700` exclusive + named Windows mutex. Legacy (FR #1993, empty role / self-test): `Global\BobiverseJeeves-<digestHomeHash>`. Split BobWebhooks + ircJeeves on one digest home (FR #10152 / #10343): `Global\BobiverseJeeves-<digestHomeHash>-http` vs `-chair`. Two processes with the **same** role still exit **2** with JSON `{ok:false,err:"already_running","role":...}`. Legacy and role-suffixed names do not contend; stop legacy binaries before cutover.
 
 ### Listener self-exit and first restart (FR #7618 / #9236)
 
