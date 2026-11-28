@@ -599,6 +599,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - MRB gated like FR: depends_gate_reason must probe queued or fetched bodies for each refs Closes issue, not only the pull row body
 <!-- harvest-tip:intake-in_ens_8a0796f475bb -->
 - After DONE FR on a PR, GIVEUP self-MRB on that PR MRB even when Jeeves re-offers the same seat.
+<!-- harvest-tip:intake-in_ens_40f1d87e68c5 -->
+- After #10398 product merge, refresh jeeves FR94xx tests expecting unheld digest to release children; depends_open stamp still blocks.
 <!-- harvest-lessons-eof -->
  with unique tip_anchor (FR #9915)
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
