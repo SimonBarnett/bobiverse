@@ -54,15 +54,19 @@ def resolve_instance_mutex_role(
     return "http"
 
 
-def mutex_name_for_home(home: Path, role: str = "chair") -> str:
+def mutex_name_for_home(home: Path, role: str = "") -> str:
+    """FR #10152 / #10343: empty role keeps the legacy FR #1993 name (digest only)."""
     raw = str(Path(home).expanduser().resolve()).lower().encode("utf-8", errors="replace")
     digest = hashlib.sha256(raw).hexdigest()[:16]
-    role_s = "".join(ch if ch.isalnum() or ch == "-" else "-" for ch in str(role or "chair").lower())
+    role_stripped = (role or "").strip()
+    if not role_stripped:
+        return f"Global\\BobiverseJeeves-{digest}"
+    role_s = "".join(ch if ch.isalnum() or ch == "-" else "-" for ch in role_stripped.lower())
     role_s = role_s.strip("-") or "chair"
     return f"Global\\BobiverseJeeves-{digest}-{role_s}"
 
 
-def try_acquire_instance_mutex(home: Path, role: str = "chair") -> bool:
+def try_acquire_instance_mutex(home: Path, role: str = "") -> bool:
     """Windows named mutex; True if this process owns the instance. Non-Windows: always True."""
     global _MUTEX_HANDLE
     if os.name != "nt":
