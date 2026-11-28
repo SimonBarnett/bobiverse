@@ -591,6 +591,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - FR #10009 skip stamps need done row state/event/url in tests; webhook count tracks registry pages
 <!-- harvest-tip:intake-in_ens_a7c2514e972c -->
 - gitcust catalog: normalize flat tasks[] into customer.tasks on read; serve nested shape only.
+<!-- harvest-tip:intake-in_ens_15b31b700011 -->
+- When FIX acks find state MERGED and issue closed, DONE FIX with PR URL; local fast-forward to main is enough.
 <!-- harvest-lessons-eof -->
  with unique tip_anchor (FR #9915)
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
