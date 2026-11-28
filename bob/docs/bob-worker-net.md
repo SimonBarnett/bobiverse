@@ -1,4 +1,4 @@
-# bob-worker-net (.NET 8, FR #9800 / #9804 / #9806)
+# bob-worker-net (.NET 8, FR #9800 / #9802 / #9804 / #9806)
 
 Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796**) and Phase 3 Grok spawn (digest **#9797** / epic **#9793**): a console host compiled with the **.NET 8 SDK**, not the in-box Framework 4 `csc.exe` used by tray dialogs. Airc min-spec / no-SDK does **not** apply.
 
@@ -15,13 +15,22 @@ Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796*
 | `bob/worker/dotnet/ErgoPassword.cs` | Same search paths as Python `find_ergo_password` (never log secret) |
 | `bob/worker/dotnet/AssertFresh.cs` | FR #9806: refuse `--resume` / `-r` / `--continue` / `-c` / session attach flags |
 | `bob/worker/dotnet/GrokSpawn.cs` | FR #9806: build argv + spawn with creation flags 0 (inherit console; never `CREATE_NEW_CONSOLE`) |
-| `bob/worker/dotnet/StartupProgress.cs` | Stop-before-spawn clear (full spinner UX is FR-C #9802) |
+| `bob/worker/dotnet/StartupProgress.cs` | FR #9802: named steps + stdout spinner; `duration_ms=` on Stop |
+| `bob/worker/dotnet/BobWorkerNet.Tests/` | FR #9802: xUnit + fake clock for StartupProgress |
 | `bob/worker/dotnet/GeneratedSourceCommit.cs` | Placeholder overwritten by the build script before publish |
 | `bob/scripts/Build-BobWorkerNet.ps1` | Invokes `dotnet publish`; embeds source commit; restores placeholder |
 | `.github/workflows/build-bob-worker-net.yml` | CI: setup-dotnet -> publish -> PE + `--version` + `--self-test-irc` + `--selftest-spawn` -> artifact |
 | `bob/tests/test_fr9800_bob_worker_net_build_ci.py` | Phase 0 pins (dotnet not csc) |
 | `bob/tests/test_fr9804_irc_seat_join_gate.py` | Source pins for IrcSeat JOIN gate, SslStream, Ergo paths, CI self-test |
 | `bob/tests/test_fr9806_grok_spawn_one_console.py` | Phase 3 pins (assert_fresh + one console) |
+| `bob/tests/test_fr9802_startup_progress_spinner.py` | FR #9802 spinner + duration_ms + dotnet test pins |
+
+## FR #9802: StartupProgress spinner
+
+* Named `Start(step)` writes `\rstartup-step {step} ... {frame}` with a rotating frame on stdout until `Stop()`.
+* `Stop()` clears the spinner line, then logs `startup-step {step} duration_ms={n}` (new line).
+* `BOB_WORKER_STARTUP_PROGRESS=0` disables spinner and logging (opt-out).
+* `Stop()` before agent spawn (FR #9806) remains required so the TUI owns the console.
 
 ## CLI
 
@@ -65,4 +74,4 @@ Parity with Python `bob_worker.assert_fresh` / `default_spawn` (t765u / t771u):
 
 ## Out of scope
 
-FR-C #9802 full StartupProgress spinner UX, FR-H..J inject/Cursor/OpenCode spawn, fuel wiring, MSI, retiring PyInstaller worker. CLI argv stubs are FR #9801.
+FR-H..J inject/Cursor/OpenCode spawn, fuel wiring, MSI, retiring PyInstaller worker. CLI argv stubs are FR #9801.
