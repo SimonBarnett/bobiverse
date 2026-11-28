@@ -605,6 +605,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Without workflow OAuth scope, commit without .github/workflows; file #10401 and leave dotnet test CI step for MRB.
 <!-- harvest-tip:intake-in_09a9008bcfe7438d -->
 - Nested test csproj under worker/dotnet needs Compile Remove BobWorkerNet.Tests/** on the exe csproj or SDK picks up xunit sources.
+<!-- harvest-tip:intake-in_b2582296b5fd4638 -->
+- Mirror Python explicit_cursor_si_decision in CursorFuel; launcher via powershell -File; xUnit for offline gates.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
