@@ -1862,6 +1862,19 @@ def _start_health_watchdog(home: Path, host: str, port: int, httpd) -> None:
     threading.Thread(target=_loop, name="bobcallback-health-watchdog", daemon=True).start()
 
 
+def seed_models_valid_combos(home: Path) -> None:
+    """BOB-04 / FR #8709 / FR #10153: merge shipped allow-list before GET /bob/v1/models.
+
+    ``jeeves.exe --http-only`` calls ``serve()`` without ``__main__``; this must run here too.
+    """
+    try:
+        import models_catalog as _models_catalog
+
+        _models_catalog.ensure_valid_combos_seeded(home)
+    except Exception as exc:  # noqa: BLE001 - never block listen on seed faults
+        print(f"WARN models-valid-combos seed skipped err={exc}", flush=True)
+
+
 def serve(
     home: Path,
     host: str = "127.0.0.1",
@@ -1873,6 +1886,8 @@ def serve(
 ):
     """Blocking listener: public GET digest + validated, secret-free POST report/git/intake/jira."""
     from http.server import ThreadingHTTPServer
+
+    seed_models_valid_combos(home)
 
     class _BobCallbackHTTPServer(ThreadingHTTPServer):
         # FR #9238 / #9236: Thread.start failure must not kill serve_forever (FR #7618 exit).
@@ -1975,13 +1990,7 @@ def main() -> None:
     args = p.parse_args()
     home = Path(args.home).expanduser() if args.home else bobreport.digest_path(Path(".")).parent
     assert_home_usable(home)
-    # BOB-04 / FR #8709: seed models-valid-combos.json before serving validate.
-    try:
-        import models_catalog as _models_catalog
-
-        _models_catalog.ensure_valid_combos_seeded(home)
-    except Exception as exc:  # noqa: BLE001 - never block listen on seed faults
-        print(f"WARN models-valid-combos seed skipped err={exc}", flush=True)
+    seed_models_valid_combos(home)
     try:
         httpd = serve(home, host=args.bind, port=args.port)
     except OSError as exc:
