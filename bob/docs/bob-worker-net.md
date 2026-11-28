@@ -1,4 +1,4 @@
-# bob-worker-net (.NET 8, FR #9800 / #9801 / #9802 / #9804 / #9805 / #9806 / #9808)
+# bob-worker-net (.NET 8, FR #9800 / #9801 / #9802 / #9804 / #9805 / #9806 / #9808 / #10401)
 
 Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796**) and Phase 3 Grok spawn (digest **#9797** / epic **#9793**): a console host compiled with the **.NET 8 SDK**, not the in-box Framework 4 `csc.exe` used by tray dialogs. Airc min-spec / no-SDK does **not** apply.
 
@@ -22,7 +22,8 @@ Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796*
 | `bob/worker/dotnet/BobWorkerNet.Tests/` | FR #9802 / #9808: xUnit StartupProgress + Cursor fuel/spawn pins |
 | `bob/worker/dotnet/GeneratedSourceCommit.cs` | Placeholder overwritten by the build script before publish |
 | `bob/scripts/Build-BobWorkerNet.ps1` | Invokes `dotnet publish`; embeds source commit; restores placeholder |
-| `.github/workflows/build-bob-worker-net.yml` | CI: setup-dotnet -> publish -> PE + `--version` + `--self-test-irc` + `--selftest-spawn` -> artifact |
+| `.github/workflows/build-bob-worker-net.yml` | CI: setup-dotnet -> `dotnet test BobWorkerNet.Tests` -> publish -> PE + self-tests -> artifact |
+| `bob/tests/test_fr10401_workflow_oauth_scope_playbook.py` | FR #10401: OAuth workflow scope playbook + dotnet test CI pins |
 | `bob/tests/test_fr9800_bob_worker_net_build_ci.py` | Phase 0 pins (dotnet not csc) |
 | `bob/tests/test_fr9804_irc_seat_join_gate.py` | Source pins for IrcSeat JOIN gate, SslStream, Ergo paths, CI self-test |
 | `bob/tests/test_fr9806_grok_spawn_one_console.py` | Phase 3 pins (assert_fresh + one console) |
@@ -80,6 +81,16 @@ Parity with Python `bob_worker.assert_fresh` / `default_spawn` (t765u / t771u):
 2. **Fuel** - explicit `cursor` uses the **si@ntsa.uk** fleet pool snapshot (FR #8649 parity); missing cmd or `remaining=0` when fresh **refuse**; never fall through to Grok/OpenCode.
 3. **Launch** - prompt in `prompt.txt`; `launch-cursor.ps1` runs `agent.cmd --trust --force --approve-mcps --workspace <cwd>` (plan mode uses `--plan`).
 4. **Spawn** - `CursorSpawn.Start` stops `StartupProgress` then inherits console via PowerShell child (`creationFlags = 0` path).
+
+## FR #10401: workflow OAuth scope (FR seats vs MRB)
+
+OAuth seat credentials used by worker FR seats often lack the GitHub **`workflow`** scope. A `git push` that changes `.github/workflows/build-bob-worker-net.yml` is rejected remotely even when the branch tip is otherwise valid (live class: FR #9802 / `fr-9802` on marchhare, intake #10401).
+
+Playbook:
+
+1. **FR implement seat** - land product code, pytest pins, and docs under `bob/` / `common/`; **do not** commit workflow YAML on the FR branch when push is blocked.
+2. **Same PR body** - note that MRB (or an owner token with `workflow` scope) must add or refresh the workflow step on the PR tip before merge.
+3. **MRB merge** - PR #10403 added `dotnet test BobWorkerNet.Tests` to `build-bob-worker-net.yml` on main, closing the gap filed as #10401.
 
 ## Local build
 
