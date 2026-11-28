@@ -170,7 +170,7 @@ def _inbound() -> list[DocEntry]:
             method="POST",
             path="/bob/v1/gitcust",
             direction="in",
-            purpose="Register a customer and/or a task subfolder. Metadata only; does not create folders.",
+            purpose="Add a customer and/or a task subfolder. PUT and PATCH use this same body and do not replace the catalog. Metadata only; does not create folders.",
             callers="Operators registering Priority customer or SC/SO/WBS task folders.",
             auth="None. Schema gate on the JSON body.",
             request_schema='JSON: customer (name), optional path, optional task {kind: sc|so|wbs, title, path, customer}.',

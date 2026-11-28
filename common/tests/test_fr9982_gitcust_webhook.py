@@ -58,3 +58,18 @@ def test_fr9982_flat_tasks_fold_under_customer(tmp_path):
     doc = gitcust.load_store(home)
     assert "tasks" not in doc
     assert doc["customers"][0]["tasks"][0]["path"] == "rees/SC263182"
+
+
+def test_fr9982_put_and_patch_add(tmp_path):
+    body = json.dumps(
+        {"customer": "acme", "task": {"kind": "wbs", "title": "Roof", "path": "acme/WBS-1"}}
+    ).encode("utf-8")
+    for verb in ("PUT", "PATCH"):
+        code, raw = bobcallback.handle_request(verb, "/bob/v1/gitcust", {}, body, "127.0.0.1", tmp_path)
+        assert code == 202, verb
+        assert json.loads(raw.decode("utf-8")) == {"ok": True}
+    code, raw = bobcallback.handle_request("GET", "/bob/v1/gitcust", {}, b"", "127.0.0.1", tmp_path)
+    doc = json.loads(raw.decode("utf-8"))
+    tasks = doc["customers"][0]["tasks"]
+    assert len(tasks) == 1
+    assert tasks[0]["title"] == "Roof"

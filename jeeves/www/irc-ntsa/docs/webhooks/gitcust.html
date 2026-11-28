@@ -60,7 +60,7 @@ a.brand:focus{outline:2px solid #0645ad;outline-offset:2px}
 
 <section id="gitcust-post">
 <h2>Register a customer or task <span class="badge">POST /bob/v1/gitcust</span></h2>
-<p><strong>Direction:</strong> in · <strong>Purpose:</strong> Register a customer and/or a task subfolder. Metadata only; does not create folders.</p>
+<p><strong>Direction:</strong> in · <strong>Purpose:</strong> Add a customer and/or a task subfolder. PUT and PATCH use this same body and do not replace the catalog. Metadata only; does not create folders.</p>
 <p><strong>Who calls it:</strong> Operators registering Priority customer or SC/SO/WBS task folders.</p>
 <p><strong>Auth (named only):</strong> None. Schema gate on the JSON body.</p>
 <p><strong>Request schema:</strong> JSON: customer (name), optional path, optional task {kind: sc|so|wbs, title, path, customer}.</p>
