@@ -597,6 +597,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - MRB rows for issues that Closes/refs share held-digest gate: Depends-on OPEN fr-digest with hold blocks offer; unheld digest does not. Confirm offered_count 0 before treating gate live (SimonBarnett/bobiverse#10393 / FR #9821 class).
 <!-- harvest-tip:intake-in_ens_52db95870192 -->
 - MRB gated like FR: depends_gate_reason must probe queued or fetched bodies for each refs Closes issue, not only the pull row body
+<!-- harvest-tip:intake-in_ens_8a0796f475bb -->
+- After DONE FR on a PR, GIVEUP self-MRB on that PR MRB even when Jeeves re-offers the same seat.
 <!-- harvest-lessons-eof -->
  with unique tip_anchor (FR #9915)
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
