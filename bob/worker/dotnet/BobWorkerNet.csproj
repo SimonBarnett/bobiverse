@@ -17,8 +17,6 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="BobWorkerNet.Tests" />
-  </ItemGroup>
-  <ItemGroup>
     <Compile Remove="BobWorkerNet.Tests/**" />
     <Content Remove="BobWorkerNet.Tests/**" />
     <EmbeddedResource Remove="BobWorkerNet.Tests/**" />
