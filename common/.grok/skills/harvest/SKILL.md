@@ -611,6 +611,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Jeeves split webhooks/chair: empty role = legacy Global\\BobiverseJeeves-<digest>; explicit http|chair suffixes share digest home.
 <!-- harvest-tip:intake-in_fc2dc659321d4a05 -->
 - FR #10373 allowlist must include bob/.grok/skills/... not only common/ or .grok/skills/ relative paths.
+<!-- harvest-tip:intake-in_4b4ab48b633c4c36 -->
+- OAuth FR seats push bob/ only; MRB or owner with workflow scope adds .github/workflows path pins on the PR tip before merge.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
