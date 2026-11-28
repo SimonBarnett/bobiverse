@@ -187,6 +187,25 @@ def _build_report_scoped(home, gc, *, limit: int, issue_fetch) -> dict[str, Any]
     }
 
 
+def check(args) -> tuple[dict[str, Any], int]:
+    """Monitor hook: token-free queue snapshot of the next ungated offers."""
+    from _common import EXIT_OK, resolve_homes
+
+    _chair, digest = resolve_homes(args)
+    report = build_report(digest, limit=12, issue_fetch=None)
+    return (
+        {
+            "ok": True,
+            "soft_ok": "next_offers_report",
+            "findings": [],
+            "next_count": len(report.get("next") or []),
+            "held_ahead_sample": report.get("held_ahead_sample") or [],
+            "unaccepted_count": report.get("unaccepted_count"),
+        },
+        EXIT_OK,
+    )
+
+
 def format_text(report: dict[str, Any]) -> str:
     lines = [
         "queue %s unaccepted=%s ordered=%s fetch=%s"
@@ -220,7 +239,7 @@ def format_text(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main(argv: list[str] | None = None) -> int:
+def cli_main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Next ungated offers in chair order")
     p.add_argument("--digest-home", default="")
     p.add_argument("--limit", type=int, default=12)
@@ -247,5 +266,20 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def monitor_main(argv: list[str] | None = None) -> int:
+    from _common import run_check
+
+    return run_check(
+        "next_offers",
+        "Next ungated queue rows in chair order (held ancestors excluded)",
+        check,
+        argv,
+    )
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    av = list(sys.argv[1:])
+    if "--limit" in av or "--json" in av:
+        raise SystemExit(cli_main(av))
+    raise SystemExit(monitor_main(av))
