@@ -29,7 +29,7 @@ internal static class Program
 
         if (cli.Help)
         {
-            Console.Out.WriteLine("bob-worker-net (.NET 8, FR #9800 / #9801 / #9804 / #9806)");
+            Console.Out.WriteLine("bob-worker-net (.NET 8, FR #9800 / #9801 / #9804 / #9805 / #9806)");
             Console.Out.WriteLine("Dual-build name bob-worker-net.exe until cutover (FR #9801).");
             Console.Out.WriteLine("  --version         print embedded source commit and exit 0");
             Console.Out.WriteLine("  --help            this text");
@@ -42,12 +42,18 @@ internal static class Program
             Console.Out.WriteLine("  --echo            accepted; dry-run echoes the flag");
             Console.Out.WriteLine("  --self-test-irc   hermetic IrcSeat JOIN gate tests (no live Ergo)");
             Console.Out.WriteLine("  --selftest-spawn  FR #9806 assert_fresh + one-console spawn smoke");
+            Console.Out.WriteLine("  --self-test-outbox FR #9805 outbox drain + program !bored (hermetic)");
             return 0;
         }
 
         if (cli.SelfTestIrc)
         {
             return RunIrcSelfTest();
+        }
+
+        if (cli.SelfTestOutbox)
+        {
+            return RunOutboxSelfTest();
         }
 
         if (cli.SelftestSpawn)
@@ -301,6 +307,80 @@ internal static class Program
             OperatingSystem.IsWindows()
                 ? static (list, count) => GetConsoleProcessListNative(list, count)
                 : null;
+    }
+
+    /// <summary>FR #9805: outbox under run dir, drain ACK/DONE, refuse agent !bored, program posts !bored.</summary>
+    internal static int RunOutboxSelfTest()
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (ok)
+            {
+                Console.Out.WriteLine("PASS " + name);
+            }
+            else
+            {
+                Console.Error.WriteLine("FAIL " + name);
+                failures++;
+            }
+        }
+
+        var logs = new List<string>();
+        void Log(string m) => logs.Add(m);
+
+        var runDir = Path.Combine(Path.GetTempPath(), "bob-worker-net-outbox-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(runDir);
+        var outbox = SeatRunPaths.OutboxFilePath(runDir);
+        Check("outbox under run dir", outbox.EndsWith("outbox.txt", StringComparison.OrdinalIgnoreCase)
+                                          && outbox.Contains(runDir, StringComparison.OrdinalIgnoreCase));
+
+        var fake = new FakeIrcTransport();
+        fake.ArmWelcome("flamingo-9805", "#flamingo");
+        using var seat = new IrcSeat("flamingo-9805", "flamingo", transport: fake, log: Log);
+        seat.ConnectWithRetries(attempts: 1, timeout: TimeSpan.FromSeconds(3), backoffSeconds: new[] { 0.0 });
+        var busy = new BusyBookkeeping(Log);
+
+        File.WriteAllText(
+            outbox,
+            "PRIVMSG #flamingo :!bored\nPRIVMSG #flamingo :ACK FR SimonBarnett/bobiverse#9805\n",
+            new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        var n = OutboxDrain.DrainOnce(outbox, seat, busy, Log);
+        Check("drain sent ACK", n == 1);
+        Check("refuse agent bored logged", logs.Any(l => l.Contains("refused agent-written !bored", StringComparison.OrdinalIgnoreCase)));
+        Check("no agent bored on wire", !fake.Sent.Any(l => l.Contains("!bored", StringComparison.OrdinalIgnoreCase)));
+        Check("ACK on wire", fake.Sent.Any(l => l.Contains("ACK FR", StringComparison.OrdinalIgnoreCase)));
+        Check("busy blocks program bored", busy.BlocksProgramBored);
+        Check("program bored blocked while busy", !BoredPoster.TryPostProgramBored(seat, busy, Log));
+        Check("program bored not on wire yet", fake.Sent.Count(s => s.Contains("!bored", StringComparison.OrdinalIgnoreCase)) == 0);
+
+        File.WriteAllText(outbox, "PRIVMSG #flamingo :DONE FR SimonBarnett/bobiverse#9805 https://example.invalid/pull/1\n");
+        n = OutboxDrain.DrainOnce(outbox, seat, busy, Log);
+        Check("drain sent DONE", n == 1);
+        Check("busy cleared after DONE", !busy.BlocksProgramBored);
+        Check("program bored posts", BoredPoster.TryPostProgramBored(seat, busy, Log));
+        Check("program bored on wire", fake.Sent.Any(l => l.Equals("PRIVMSG #flamingo :!bored", StringComparison.OrdinalIgnoreCase)));
+
+        OutboxDrain.EnsureOutbox(outbox);
+        Check("outbox recreated empty", File.Exists(outbox));
+
+        try
+        {
+            Directory.Delete(runDir, recursive: true);
+        }
+        catch
+        {
+            /* ignore */
+        }
+
+        if (failures == 0)
+        {
+            Console.Out.WriteLine("bob-worker-net --self-test-outbox: all passed");
+            return 0;
+        }
+
+        Console.Error.WriteLine($"bob-worker-net --self-test-outbox: {failures} failure(s)");
+        return 1;
     }
 
     /// <summary>FR #9804: mock contract — JOIN required before start_agent; retries; Ergo paths.</summary>

@@ -19,6 +19,7 @@ internal sealed class CliArgs
     internal bool Help { get; private set; }
     internal bool SelfTestIrc { get; private set; }
     internal bool SelftestSpawn { get; private set; }
+    internal bool SelfTestOutbox { get; private set; }
 
     internal static bool TryParse(string[] args, out CliArgs cli, out string error)
     {
@@ -95,6 +96,7 @@ internal sealed class CliArgs
             if (Is(a, "--help") || Is(a, "-h")) { cli.Help = true; continue; }
             if (Is(a, "--self-test-irc")) { cli.SelfTestIrc = true; continue; }
             if (Is(a, "--selftest-spawn")) { cli.SelftestSpawn = true; continue; }
+            if (Is(a, "--self-test-outbox")) { cli.SelfTestOutbox = true; continue; }
 
             error = "unknown argument '" + a + "'";
             return false;

@@ -22,6 +22,11 @@ Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796*
 | `bob/tests/test_fr9800_bob_worker_net_build_ci.py` | Phase 0 pins (dotnet not csc) |
 | `bob/tests/test_fr9804_irc_seat_join_gate.py` | Source pins for IrcSeat JOIN gate, SslStream, Ergo paths, CI self-test |
 | `bob/tests/test_fr9806_grok_spawn_one_console.py` | Phase 3 pins (assert_fresh + one console) |
+| `bob/worker/dotnet/OutboxDrain.cs` | FR #9805: atomic drain, refuse agent `!bored` |
+| `bob/worker/dotnet/BusyBookkeeping.cs` | Minimal ACK-open busy parity for program `!bored` |
+| `bob/worker/dotnet/BoredPoster.cs` | Program posts `!bored` (never the agent) |
+| `bob/worker/dotnet/SeatRunPaths.cs` | Run-dir `outbox.txt` path |
+| `bob/tests/test_fr9805_outbox_bored.py` | FR #9805 pins |
 
 ## CLI
 
@@ -29,6 +34,7 @@ Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796*
 * `bob-worker-net.exe --help` - short usage; exits 0.
 * `bob-worker-net.exe --self-test-irc` - hermetic mock contract (FR #9804): JOIN required before `StartAgentGate` opens; Ergo path candidates; never needs live Ergo.
 * `bob-worker-net.exe --selftest-spawn` - FR #9806: assert_fresh cases + spinner Stop + inherit-console `cmd /c exit 0` smoke; exits **0** on pass.
+* `bob-worker-net.exe --self-test-outbox` - FR #9805: hermetic outbox drain, refuse agent `!bored`, program `!bored` when not busy; exits **0** on pass.
 * `--mode` `agent|plan|monitor|maintenance|jeeves`, `--install-root`, `--machine-id`, `--agent` `grok|cursor|opencode`, `--echo` (FR #9801). Same names the tray passes to `bob-worker.exe`. The published file stays **`bob-worker-net.exe`** until cutover.
 * `--list-agents` prints one JSON object and exits **0**. It does not read fuel. Shape: `agents` (rows with `id`, `label`, `available`, `installed`, `fuel_state`, `reason`), `refresh` false, `stub` true.
 * `--dry-run` prints one JSON object and exits **0**: `mode`, `agent`, `install_root`, `machine_id`, `echo`, `started` false, `stub` true. It starts nothing.
@@ -63,6 +69,13 @@ Parity with Python `bob_worker.assert_fresh` / `default_spawn` (t765u / t771u):
 & bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --selftest-spawn
 ```
 
+## Outbox + program !bored (FR #9805)
+
+* Outbox path: `<run_dir>/outbox.txt` under `%LOCALAPPDATA%\Bobiverse\worker\run\...` (see `SeatRunPaths.OutboxFilePath`).
+* `OutboxDrain.DrainOnce` atomically moves `outbox.txt` aside, sends `PRIVMSG` lines via `IrcSeat.Say`, refuses agent-written `!bored`, and recreates an empty outbox.
+* `BusyBookkeeping` tracks open ACK and minimal refuse tags before IRC send.
+* `BoredPoster.TryPostProgramBored` is the only path that posts `!bored` (blocked while ACK is open).
+
 ## Out of scope
 
-FR-C #9802 full StartupProgress spinner UX, FR-H..J inject/Cursor/OpenCode spawn, fuel wiring, MSI, retiring PyInstaller worker. CLI argv stubs are FR #9801.
+FR-C #9802 full StartupProgress spinner UX, FR-H..J inject/Cursor/OpenCode spawn, fuel wiring, MSI, retiring PyInstaller worker. CLI argv stubs are FR #9801. Full harvest hold / done-miss parity is later phase FRs.

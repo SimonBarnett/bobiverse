@@ -14,6 +14,7 @@ on:
       - bob/tests/test_fr9800_bob_worker_net_build_ci.py
       - bob/tests/test_fr9804_irc_seat_join_gate.py
       - bob/tests/test_fr9806_grok_spawn_one_console.py
+      - bob/tests/test_fr9805_outbox_bored.py
       - bob/docs/bob-worker-net.md
   push:
     branches: [main]
@@ -25,6 +26,7 @@ on:
       - bob/tests/test_fr9800_bob_worker_net_build_ci.py
       - bob/tests/test_fr9804_irc_seat_join_gate.py
       - bob/tests/test_fr9806_grok_spawn_one_console.py
+      - bob/tests/test_fr9805_outbox_bored.py
       - bob/docs/bob-worker-net.md
 
 permissions:
@@ -94,6 +96,19 @@ jobs:
           $ErrorActionPreference = $prevEap
           Write-Host ($stOut | Out-String)
           if ($stCode -ne 0) { throw "bob-worker-net.exe --selftest-spawn failed exit $stCode" }
+
+          # FR #9805: outbox drain + program !bored (hermetic).
+          $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+          $stOb = & $exe --self-test-outbox 2>&1
+          $stObCode = $LASTEXITCODE
+          $ErrorActionPreference = $prevEap
+          $stObText = ($stOb | Out-String)
+          if ($stObCode -ne 0) {
+            throw "bob-worker-net.exe --self-test-outbox failed (exit $stObCode): $stObText"
+          }
+          if ($stObText -notmatch 'all passed') {
+            throw "bob-worker-net.exe --self-test-outbox missing 'all passed': $stObText"
+          }
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
           $size = (Get-Item -LiteralPath $exe).Length
           $builtAt = [DateTime]::UtcNow.ToString("o")
@@ -111,8 +126,9 @@ jobs:
             "builder=Build-BobWorkerNet.ps1"
             "runtime=win-x64"
             "target=net8.0"
-            "fr=9800,9804,9806"
+            "fr=9800,9804,9805,9806"
             "self_test_irc=pass"
+            "self_test_outbox=pass"
             "selftest_spawn=ok"
           ) | Set-Content -Encoding ascii (Join-Path $stage "provenance.txt")
 
