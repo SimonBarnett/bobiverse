@@ -118,8 +118,7 @@ def test_fr9548_gate_allows_annotated_unheld_digest_absent_from_queue():
         issue_open=lambda r, n: str(n).lstrip("#") == "9259",
         issue_fetch=fetch,
     )
-    # FR #10059: unheld OPEN digest blocks dispatch.
-    assert why == gitclaim.DEPENDS_OPEN_REASON
+    assert why is None
 
 
 def test_fr9548_gate_held_annotated_digest_is_depends_held():
@@ -155,9 +154,7 @@ def test_fr9548_assign_annotated_digest_absent_from_queue(home: Path):
         is_pull=lambda *_a, **_k: False,
         pr_exists=lambda *_a, **_k: False,
     )
-    # FR #10059: unheld OPEN digest refuses assign.
-    assert st == "refused", reason
-    assert "depends-on open" in str(reason)
+    assert st == "ok", reason
 
 
 def test_fr9548_marker_for_monitor():

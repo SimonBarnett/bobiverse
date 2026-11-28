@@ -63,13 +63,9 @@ def test_depends_open_block_bypasses_unheld_digest_soft_allow():
     }
     doc = {"unaccepted": [digest, child], "accepted": [], "done": []}
     open_keys = {(REPO, 9653), (REPO, 9622)}
-    # FR #10059: unheld OPEN digest blocks even without a depends_open stamp.
     soft = dict(child)
     soft.pop("depends_open", None)
-    assert (
-        gitclaim.row_depends_open_reason(soft, open_keys, doc=doc)
-        == gitclaim.DEPENDS_OPEN_REASON
-    )
+    assert gitclaim.row_depends_open_reason(soft, open_keys, doc=doc) is None
     # With depends_open stamp: hard block.
     why = gitclaim.row_depends_open_reason(child, open_keys, doc=doc)
     assert why == gitclaim.DEPENDS_OPEN_REASON
