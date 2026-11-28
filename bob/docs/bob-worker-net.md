@@ -1,4 +1,4 @@
-# bob-worker-net (.NET 8, FR #9800 / #9801 / #9802 / #9804 / #9806 / #9808)
+# bob-worker-net (.NET 8, FR #9800 / #9801 / #9802 / #9804 / #9805 / #9806 / #9808)
 
 Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796**) and Phase 3 Grok spawn (digest **#9797** / epic **#9793**): a console host compiled with the **.NET 8 SDK**, not the in-box Framework 4 `csc.exe` used by tray dialogs. Airc min-spec / no-SDK does **not** apply.
 
@@ -26,7 +26,12 @@ Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796*
 | `bob/tests/test_fr9800_bob_worker_net_build_ci.py` | Phase 0 pins (dotnet not csc) |
 | `bob/tests/test_fr9804_irc_seat_join_gate.py` | Source pins for IrcSeat JOIN gate, SslStream, Ergo paths, CI self-test |
 | `bob/tests/test_fr9806_grok_spawn_one_console.py` | Phase 3 pins (assert_fresh + one console) |
+| `bob/worker/dotnet/OutboxDrain.cs` | FR #9805: atomic drain, refuse agent `!bored` |
+| `bob/worker/dotnet/BusyBookkeeping.cs` | Minimal ACK-open busy parity for program `!bored` |
+| `bob/worker/dotnet/BoredPoster.cs` | Program posts `!bored` (never the agent) |
+| `bob/worker/dotnet/SeatRunPaths.cs` | Run-dir `outbox.txt` path |
 | `bob/tests/test_fr9802_startup_progress_spinner.py` | FR #9802 spinner + duration_ms + dotnet test pins |
+| `bob/tests/test_fr9805_outbox_bored.py` | FR #9805 pins |
 | `bob/tests/test_fr9808_cursor_spawn_fuel.py` | FR #9808 Cursor fuel + spawn pins |
 
 ## FR #9802: StartupProgress spinner
@@ -42,6 +47,7 @@ Phase 0 scaffold (digest **#9794**) plus FR-E IrcSeat JOIN gate (digest **#9796*
 * `bob-worker-net.exe --help` - short usage; exits 0.
 * `bob-worker-net.exe --self-test-irc` - hermetic mock contract (FR #9804): JOIN required before `StartAgentGate` opens; Ergo path candidates; never needs live Ergo.
 * `bob-worker-net.exe --selftest-spawn` - FR #9806: assert_fresh cases + spinner Stop + inherit-console `cmd /c exit 0` smoke; exits **0** on pass.
+* `bob-worker-net.exe --self-test-outbox` - FR #9805: hermetic outbox drain, refuse agent `!bored`, program `!bored` when not busy; exits **0** on pass.
 * `bob-worker-net.exe --selftest-cursor` - FR #9808: explicit cursor fuel gate + launcher argv smoke; exits **0** on pass.
 * `--mode` `agent|plan|monitor|maintenance|jeeves`, `--install-root`, `--machine-id`, `--agent` `grok|cursor|opencode`, `--echo` (FR #9801). Same names the tray passes to `bob-worker.exe`. The published file stays **`bob-worker-net.exe`** until cutover.
 * `--list-agents` prints one JSON object and exits **0**. It does not read fuel. Shape: `agents` (rows with `id`, `label`, `available`, `installed`, `fuel_state`, `reason`), `refresh` false, `stub` true.
@@ -82,9 +88,17 @@ Parity with Python `bob_worker.assert_fresh` / `default_spawn` (t765u / t771u):
 & bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --version
 & bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --self-test-irc
 & bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --selftest-spawn
+& bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --self-test-outbox
 & bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --selftest-cursor
 ```
 
+## Outbox + program !bored (FR #9805)
+
+* Outbox path: `<run_dir>/outbox.txt` under `%LOCALAPPDATA%\Bobiverse\worker\run\...` (see `SeatRunPaths.OutboxFilePath`).
+* `OutboxDrain.DrainOnce` atomically moves `outbox.txt` aside, sends `PRIVMSG` lines via `IrcSeat.Say`, refuses agent-written `!bored`, and recreates an empty outbox.
+* `BusyBookkeeping` tracks open ACK and minimal refuse tags before IRC send.
+* `BoredPoster.TryPostProgramBored` is the only path that posts `!bored` (blocked while ACK is open).
+
 ## Out of scope
 
-FR-H #9807 relay inject, FR-J #9809 OpenCode spawn, full fuel digest wiring (FR-D), MSI, retiring PyInstaller worker.
+FR-H #9807 relay inject, FR-J #9809 OpenCode spawn, full fuel digest wiring (FR-D), MSI, retiring PyInstaller worker. Full harvest hold / done-miss parity is later phase FRs.

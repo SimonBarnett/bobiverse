@@ -53,7 +53,7 @@ FR #6862: local stdio MCP `bob/scripts/skill_dag_mcp.py` (`--root`, `--max-bytes
 
 ## .NET 8 bob-worker-net (FR #9800 / #9804)
 
-Scaffold under `bob/worker/dotnet` publishes self-contained `bob-worker-net.exe` via `bob/scripts/Build-BobWorkerNet.ps1` and `.github/workflows/build-bob-worker-net.yml` (`setup-dotnet@v4`). **Airc min-spec / no-SDK does not apply** — this path needs the .NET 8 SDK (`dotnet publish`), unlike tray dialogs that use Framework 4 `csc.exe`. FR #9804 adds `IrcSeat` (SslStream TLS, Ergo PASS paths, JOIN `#machine` before `StartAgentGate` / `CanStartAgent`) with hermetic `--self-test-irc`. Details: `bob/docs/bob-worker-net.md`. Full CLI/fuel/spawn parity is later FRs under digest #9794.
+Scaffold under `bob/worker/dotnet` publishes self-contained `bob-worker-net.exe` via `bob/scripts/Build-BobWorkerNet.ps1` and `.github/workflows/build-bob-worker-net.yml` (`setup-dotnet@v4`). **Airc min-spec / no-SDK does not apply** — this path needs the .NET 8 SDK (`dotnet publish`), unlike tray dialogs that use Framework 4 `csc.exe`. FR #9804 adds `IrcSeat` (SslStream TLS, Ergo PASS paths, JOIN `#machine` before `StartAgentGate` / `CanStartAgent`) with hermetic `--self-test-irc`. FR #9805 adds run-dir outbox drain, refuse agent `!bored`, and program `!bored` via `--self-test-outbox`. Details: `bob/docs/bob-worker-net.md`. Full CLI/fuel/spawn parity is later FRs under digest #9794.
 
 ## CI artifact (FR #6349)
 
