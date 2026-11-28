@@ -29,10 +29,15 @@ def outside_operator_wave_reason(row: dict) -> str | None:
 
 
 def open_depend_blocks(depend_state: str, labels: list) -> bool:
-    """An OPEN Depends-on blocks the offer. A held digest always blocks (FR #10059)."""
+    """Hold gates a digest. An unheld open digest does not block its children.
+
+    An ordinary OPEN depend (no digest label) still blocks. A closed depend does not.
+    """
     if str(depend_state or "").strip().lower() != "open":
         return False
     labs = {str(x).strip().lower() for x in (labels or [])}
     if "hold" in labs or "on-hold" in labs:
         return True
+    if "fr-digest" in labs or "digest" in labs:
+        return False
     return True

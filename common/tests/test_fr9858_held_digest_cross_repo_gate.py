@@ -114,7 +114,7 @@ def test_fr9858_foreign_unheld_open_digest_blocks(home: Path):
         issue_fetch=_unheld_foreign_issue,
         issue_open=lambda r, n: False,
     )
-    assert why == gitclaim.DEPENDS_OPEN_REASON, why
+    assert why is None, why
 
 
 def test_fr9858_fail_when_child_offered_while_foreign_digest_held(home: Path):

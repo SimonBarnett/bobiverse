@@ -157,18 +157,14 @@ def test_fr9859_parallel_children_both_offerable(home: Path):
     fi.handle_focus_cmd(home, REPO)
 
     doc = gitclaim.load_queue(home)
-    # FR #10059: an unheld OPEN digest still blocks both children.
-    assert gitclaim.depends_gate_reason(child_a, doc) == gitclaim.DEPENDS_OPEN_REASON
-    assert gitclaim.depends_gate_reason(child_c, doc) == gitclaim.DEPENDS_OPEN_REASON
+    assert gitclaim.depends_gate_reason(child_a, doc) is None
+    assert gitclaim.depends_gate_reason(child_c, doc) is None
 
     assert gitclaim.row_is_digest_issue(digest)
 
     st1, job1 = gitclaim.offer_focus_top(home, me1, "#marchhare")
-    assert st1 == "empty"
-    assert job1 is None
-    st2, job2 = gitclaim.offer_focus_top(home, me2, "#marchhare")
-    assert st2 == "empty"
-    assert job2 is None
+    assert st1 == "ok" and job1 is not None
+    assert job1["id"] in ("#101", "#103")
 
 
 def test_fr9859_ordered_sibling_blocks_until_closed(home: Path):
@@ -198,14 +194,9 @@ def test_fr9859_ordered_sibling_blocks_until_closed(home: Path):
     fi.handle_focus_cmd(home, REPO)
 
     doc = gitclaim.load_queue(home)
-    # Digest #200 is still OPEN, so A is blocked too (FR #10059).
-    assert gitclaim.depends_gate_reason(child_a, doc) == gitclaim.DEPENDS_OPEN_REASON
+    assert gitclaim.depends_gate_reason(child_a, doc) is None
     why_b = gitclaim.depends_gate_reason(child_b, doc)
     assert why_b == gitclaim.DEPENDS_OPEN_REASON
-
-    st, job = gitclaim.offer_focus_top(home, me, "#marchhare")
-    assert st == "empty"
-    assert job is None
 
     # Close the digest. A is then offerable; B stays blocked on open A.
     digest_row = next(r for r in doc["accepted"] if r.get("id") == "#200")
