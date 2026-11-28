@@ -1,4 +1,4 @@
-"""FR #10059: OPEN Depends-on blocks offer and !assign, including an unheld digest."""
+"""Hold on a digest blocks. An unheld open digest does not."""
 from __future__ import annotations
 
 import importlib
@@ -39,14 +39,14 @@ def _digest(num):
     }
 
 
-def test_fr10059_unheld_open_digest_blocks_fr_fix_and_mrb():
+def test_unheld_open_digest_does_not_block_fr_fix_or_mrb():
     parent = _digest(9798)
     doc = {"unaccepted": [parent], "accepted": [], "done": []}
     keys = gitclaim.open_fr_issue_keys(doc)
     for task in ("FR", "FIX", "MRB"):
         child = _row(9810, "Depends-on: #9798\n", task=task)
         why = gitclaim.depends_gate_reason(child, doc, open_keys=keys)
-        assert why == gitclaim.DEPENDS_OPEN_REASON, (task, why)
+        assert why is None, (task, why)
 
 
 def test_fr10059_unknown_without_checker_fails_closed():

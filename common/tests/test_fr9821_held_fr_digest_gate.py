@@ -114,8 +114,8 @@ def test_fr9821_held_digest_child_not_offered(home: Path):
     assert why == gitclaim.DEPENDS_HELD_REASON
 
 
-def test_fr9821_unheld_open_digest_child_still_blocked(home: Path):
-    """FR #10059: an unheld OPEN digest still blocks its children (depends-open)."""
+def test_fr9821_unheld_open_digest_child_is_offered(home: Path):
+    """An unheld OPEN digest does not block its child."""
     me = "marchhare-35600"
     digest = _row(
         9795,
@@ -134,10 +134,8 @@ def test_fr9821_unheld_open_digest_child_still_blocked(home: Path):
     fi.handle_focus_cmd(home, REPO)
 
     st, job = gitclaim.offer_focus_top(home, me, "#marchhare")
-    assert job is None or job["id"] != "#9803"
-    assert gitclaim.depends_gate_reason(child, gitclaim.load_queue(home)) == (
-        gitclaim.DEPENDS_OPEN_REASON
-    )
+    assert st == "ok" and job is not None and job["id"] == "#9803"
+    assert gitclaim.depends_gate_reason(child, gitclaim.load_queue(home)) is None
 
 
 def test_fr9821_offerable_count_skips_held_digest_child(home: Path):

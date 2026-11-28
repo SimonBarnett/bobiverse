@@ -37,5 +37,7 @@ def test_fr10055_queue_done_and_wave_feed_the_gate():
 
 def test_fr10059_open_depend_blocks():
     assert gate.open_depend_blocks("open", ["hold"]) is True
+    assert gate.open_depend_blocks("open", ["fr-digest", "hold"]) is True
+    assert gate.open_depend_blocks("open", ["fr-digest"]) is False
     assert gate.open_depend_blocks("open", []) is True
     assert gate.open_depend_blocks("closed", ["hold"]) is False

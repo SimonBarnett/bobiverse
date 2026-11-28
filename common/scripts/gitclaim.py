@@ -1480,7 +1480,7 @@ def row_fr_depends_blocked_reason(
                 if g1 == DEPENDS_HELD_REASON:
                     return f"{DEPENDS_HELD_REASON}: {tok}"
                 if g1 == "ok-fr-digest":
-                    return f"depends-on open: {tok}"
+                    continue
                 if (repo, oid) in open_keys:
                     return (
                         f"depends-on open: {tok} "
@@ -1498,7 +1498,7 @@ def row_fr_depends_blocked_reason(
             if g1 == DEPENDS_HELD_REASON:
                 return f"{DEPENDS_HELD_REASON}: {tok}"
             if g1 == "ok-fr-digest":
-                return f"depends-on open: {tok}"
+                continue
             if pair in open_keys:
                 return f"depends-on open: {tok}"
             continue
@@ -1515,7 +1515,7 @@ def row_fr_depends_blocked_reason(
             if g1 == DEPENDS_HELD_REASON:
                 return f"{DEPENDS_HELD_REASON}: {tok}"
             if g1 == "ok-fr-digest":
-                return f"depends-on open: {tok}"
+                continue
             if pair in open_keys:
                 return f"depends-on open: {tok}"
     return None
@@ -1873,19 +1873,16 @@ def row_depends_open_reason(
         if g1 == DEPENDS_HELD_REASON:
             return DEPENDS_HELD_REASON
         if g1 == "ok-fr-digest":
-            # FR #10059: an unheld OPEN digest still blocks dispatch.
-            import digest_offer_gate as _wave
-
-            if _wave.open_depend_blocks("open", ["fr-digest"]):
-                return DEPENDS_OPEN_REASON
-            return DEPENDS_OPEN_REASON
+            # Unheld digest stays OPEN. It does not gate. A later ordinary
+            # unclosed depend still blocks.
+            continue
         dep = find_open_fr_row(doc, repo, num) if doc is not None else None
         if dep is not None:
             labs = _depend_row_label_names(dep)
             if "hold" in labs or "on-hold" in labs:
                 return DEPENDS_HELD_REASON
             if row_is_digest_issue(dep):
-                return DEPENDS_OPEN_REASON
+                continue
         if (repo, num) in keys:
             return DEPENDS_OPEN_REASON
         if _depend_queue_state(doc if isinstance(doc, dict) else {}, repo, num) == "closed":
