@@ -59,7 +59,7 @@ public sealed class AgentIrcSessionTests
         session.JoinChannelProvider = () => new[] { "#chan" };
         await session.ConnectWithRetriesAsync();
 
-        session.Send("#chan", "hello");
+        await session.SendAsync("#chan", "hello");
         Assert.Contains(fake.SentFrames, f => f == "PRIVMSG #chan :hello");
     }
 
@@ -95,7 +95,7 @@ public sealed class AgentIrcSessionTests
         await using var session = new AgentIrcSession(opt, fake);
         session.JoinChannelProvider = () => new[] { "#z" };
         await session.ConnectWithRetriesAsync();
-        session.Send("#z", "ping");
+        await session.SendAsync("#z", "ping");
 
         Assert.Contains(fake.SentFrames, f => f.StartsWith("PASS ", StringComparison.Ordinal));
         Assert.Equal("PASS <redacted>", AgentIrcWire.RedactForLog(fake.SentFrames[0]));

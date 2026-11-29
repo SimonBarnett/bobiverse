@@ -12,7 +12,7 @@ public static class IrcInboundParser
         }
 
         var rest = line.TrimEnd('\r', '\n');
-        if (rest.StartsWith('@', StringComparison.Ordinal))
+        if (rest.StartsWith("@", StringComparison.Ordinal))
         {
             var sp = rest.IndexOf(' ');
             if (sp < 0)
@@ -23,7 +23,7 @@ public static class IrcInboundParser
             rest = rest[(sp + 1)..].TrimStart();
         }
 
-        if (!rest.StartsWith(':', StringComparison.Ordinal))
+        if (!rest.StartsWith(":", StringComparison.Ordinal))
         {
             return false;
         }
@@ -121,7 +121,7 @@ public static class IrcInboundParser
         }
 
         var tail = line[(idx + 6)..].TrimStart();
-        if (tail.StartsWith(':', StringComparison.Ordinal))
+        if (tail.StartsWith(":", StringComparison.Ordinal))
         {
             newNick = tail[1..].Trim();
             return newNick.Length > 0;

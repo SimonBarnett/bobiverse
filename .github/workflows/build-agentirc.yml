@@ -9,6 +9,7 @@ on:
       - bob/dotnet/AgentIrc/**
       - bob/tests/test_fr9973_agentirc_scaffold_ci.py
       - bob/tests/test_fr9974_agentirc_session_ci.py
+      - bob/tests/test_fr9975_agentirc_listen_ci.py
       - bob/docs/feature-request-agentirc-2026-11-25.md
   push:
     branches: [main]
@@ -17,6 +18,7 @@ on:
       - bob/dotnet/AgentIrc/**
       - bob/tests/test_fr9973_agentirc_scaffold_ci.py
       - bob/tests/test_fr9974_agentirc_session_ci.py
+      - bob/tests/test_fr9975_agentirc_listen_ci.py
       - bob/docs/feature-request-agentirc-2026-11-25.md
 
 permissions:
@@ -48,6 +50,14 @@ jobs:
           test_proj=bob/dotnet/AgentIrc/AgentIrc.Tests/AgentIrc.Tests.csproj
           test -f "$test_proj"
           dotnet test "$test_proj" -c Release --verbosity minimal
+
+      # Pin bob/tests/test_fr9975_agentirc_listen_ci.py — Category=Listen|Category=Stdin
+      - name: dotnet test AgentIrc Listen and Stdin (FR #9975)
+        run: |
+          set -euo pipefail
+          test_proj=bob/dotnet/AgentIrc/AgentIrc.Tests/AgentIrc.Tests.csproj
+          dotnet test "$test_proj" -c Release --verbosity minimal \
+            --filter "Category=Listen|Category=Stdin"
 
       - name: dotnet build AgentIrc.dll
         run: |

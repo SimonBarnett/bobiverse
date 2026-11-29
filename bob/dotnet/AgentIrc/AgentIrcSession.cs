@@ -65,7 +65,7 @@ public sealed class AgentIrcSession : IAsyncDisposable
             last);
     }
 
-    public void Send(string target, string text)
+    public async Task SendAsync(string target, string text, CancellationToken cancellationToken = default)
     {
         if (!IsJoined)
         {
@@ -73,7 +73,7 @@ public sealed class AgentIrcSession : IAsyncDisposable
         }
 
         var line = AgentIrcWire.Privmsg(target, text);
-        SendLineAsync(line, CancellationToken.None).GetAwaiter().GetResult();
+        await SendLineAsync(line, cancellationToken).ConfigureAwait(false);
     }
 
     public void AppendOutbox(string path, string wireLine)

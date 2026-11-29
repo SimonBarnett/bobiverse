@@ -19,7 +19,7 @@ Airc Framework 4 / no-SDK floor does **not** apply.
 | --- | --- |
 | `AgentIrcSession.ConnectWithRetriesAsync` | WSS connect + register + JOIN channels from `JoinChannelProvider` |
 | `JoinChannelProvider` | Host callback; DLL never hard-codes shop channels |
-| `Send(target, text)` | `PRIVMSG` on the live session |
+| `SendAsync(target, text)` | `PRIVMSG` on the live session |
 | `AppendOutbox(path, line)` | Append one wire line (UTF-8, no BOM) |
 | `EnsureReadyForCliStart` / `CanStartCli` | Fail closed before CLI spawn |
 
