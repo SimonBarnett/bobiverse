@@ -4940,9 +4940,40 @@ if (-not (Test-Path -LiteralPath $planGantt)) {
 Write-TrayLog ('Plan: GANTT icon ' + $planGantt)
 if (Test-Path -LiteralPath $planGantt) {
     try {
-        $planIcon = New-Object System.Drawing.Icon $planGantt, 16, 16
-        $miPlan.Image = $planIcon.ToBitmap()
-        $planIcon.Dispose()
+        # PNG-in-ICO (plan-v1.0.7). Icon.ToBitmap paints garbage; decode the PNG frame.
+        $planBytes = [IO.File]::ReadAllBytes($planGantt)
+        $planPng = $null
+        if ($planBytes.Length -ge 22 -and $planBytes[2] -eq 1) {
+            $planCount = [BitConverter]::ToUInt16($planBytes, 4)
+            $best = -1; $bestScore = [int]::MaxValue
+            for ($i = 0; $i -lt $planCount; $i++) {
+                $entry = 6 + ($i * 16)
+                $w = $planBytes[$entry]; if ($w -eq 0) { $w = 256 }
+                $score = $(if ($w -ge 16) { $w - 16 } else { 1000 + (16 - $w) })
+                if ($score -lt $bestScore) { $bestScore = $score; $best = $i }
+            }
+            if ($best -ge 0) {
+                $entry = 6 + ($best * 16)
+                $len = [BitConverter]::ToInt32($planBytes, $entry + 8)
+                $off = [BitConverter]::ToInt32($planBytes, $entry + 12)
+                if ($len -gt 8 -and ($off + $len) -le $planBytes.Length -and $planBytes[$off] -eq 0x89 -and $planBytes[$off+1] -eq 0x50) {
+                    $ms = New-Object IO.MemoryStream(,$planBytes[$off..($off+$len-1)])
+                    $src = [System.Drawing.Image]::FromStream($ms)
+                    $planPng = New-Object System.Drawing.Bitmap 16, 16
+                    $g = [System.Drawing.Graphics]::FromImage($planPng)
+                    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                    $g.Clear([System.Drawing.Color]::Transparent)
+                    $g.DrawImage($src, 0, 0, 16, 16)
+                    $g.Dispose(); $src.Dispose(); $ms.Dispose()
+                }
+            }
+        }
+        if ($planPng) { $miPlan.Image = $planPng }
+        else {
+            $planIcon = New-Object System.Drawing.Icon $planGantt, 16, 16
+            $miPlan.Image = $planIcon.ToBitmap()
+            $planIcon.Dispose()
+        }
     } catch {
         Write-TrayLog ('Plan GANTT icon failed: ' + $_.Exception.Message)
         Write-TrayLog ('menu-icon MISSING file=plan-gantt.ico path=' + $planGantt)

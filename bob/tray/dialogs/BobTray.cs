@@ -2137,6 +2137,53 @@ namespace BobDialogs
             return install;
         }
 
+        // plan-gantt.ico from skills-visionary is PNG-compressed inside the ICO.
+        // Icon.ToBitmap treats those bytes as a DIB and paints garbage.
+        internal static Bitmap BitmapFromMenuIco(string path, int size)
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            if (bytes.Length < 22 || bytes[0] != 0 || bytes[1] != 0 || bytes[2] != 1 || bytes[3] != 0)
+            {
+                using (Icon ico = new Icon(path, size, size))
+                    return new Bitmap(ico.ToBitmap());
+            }
+            int count = bytes[4] | (bytes[5] << 8);
+            int best = -1;
+            int bestScore = int.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                int entry = 6 + (i * 16);
+                if (entry + 16 > bytes.Length) break;
+                int w = bytes[entry] == 0 ? 256 : bytes[entry];
+                int score = w >= size ? (w - size) : (1000 + (size - w));
+                if (score < bestScore) { bestScore = score; best = i; }
+            }
+            if (best >= 0)
+            {
+                int entry = 6 + (best * 16);
+                int len = BitConverter.ToInt32(bytes, entry + 8);
+                int off = BitConverter.ToInt32(bytes, entry + 12);
+                if (len > 8 && off >= 0 && off + len <= bytes.Length
+                    && bytes[off] == 0x89 && bytes[off + 1] == 0x50 && bytes[off + 2] == 0x4E && bytes[off + 3] == 0x47)
+                {
+                    using (MemoryStream ms = new MemoryStream(bytes, off, len))
+                    using (Image src = Image.FromStream(ms))
+                    {
+                        Bitmap bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                        using (Graphics g = Graphics.FromImage(bmp))
+                        {
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.Clear(Color.Transparent);
+                            g.DrawImage(src, new Rectangle(0, 0, size, size));
+                        }
+                        return bmp;
+                    }
+                }
+            }
+            using (Icon ico = new Icon(path, size, size))
+                return new Bitmap(ico.ToBitmap());
+        }
+
         internal static bool TryApplyTrayMenuIcon(ToolStripMenuItem mi, string installRoot, string fileName, string logKey)
         {
             if (mi == null) return false;
@@ -2146,8 +2193,7 @@ namespace BobDialogs
             {
                 if (p.Length > 0 && File.Exists(p))
                 {
-                    using (Icon ico = new Icon(p, 16, 16))
-                        mi.Image = ico.ToBitmap();
+                    mi.Image = BitmapFromMenuIco(p, 16);
                     ok = mi.Image != null;
                 }
             }
