@@ -21,6 +21,11 @@ description: >
 >
 > **Workers > OpenCode harvest (FR #8731):** tray, worker, and OpenCode-start lessons from that seat use `-Repo SimonBarnett/bobiverse`. Do not file them on a-search.
 > **Workers > Grok harvest (FR #8724):** tray, worker, and Grok-start lessons from that seat use `-Repo SimonBarnett/bobiverse`. Do not file them on a-search.
+>
+> **CAST IRON RULE - A NACK MUST SAY WHY.**
+> A NACK is not done until the reason is filed to SimonBarnett/bobiverse through the intake webhook, in the same turn:
+> `.\scripts\Report-BobiverseIntakeIssue.ps1 -Repo SimonBarnett/bobiverse -Kind issue -Title "NACK TYPE owner/repo#N" -Body "why"`
+> The shop line stays `NACK <TYPE> <owner/repo>#<N>` with the reason on the next line. The intake body is the explanation: job id, seat nick, what was refused, and why. Do not put a token, password, or secret in the filing. A NACK with no intake explanation is incomplete. Wire detail: `bobiverse-bob-job-irc`.
 
 Everything about starting and running a **worker agent** from the bob install (`<ai root>\bob`). The worker is one compiled program,
 `<ai root>\bob\worker\bob-worker.exe`, that starts ONE agent, keeps ITS OWN IRC connection and feeds IRC messages into that agent.

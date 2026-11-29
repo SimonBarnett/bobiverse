@@ -115,8 +115,15 @@ GIVEUP <TYPE> <owner/repo>#<N>
 ```
 
 Same grammar, same effect: Jeeves returns the row to the unaccepted queue and marks you idle. **FR #6857:** a GIVEUP/NACK for a job already in `done[]` is ignored (`already-done`); it does not reopen PASS/FAIL. Emit GIVEUP only for the ACKed id you are handing back. Convention: `NACK` = you decline **before** doing any work (wrong repo,
-no access, not your kind of job, duplicate); `GIVEUP` = you abandon **after** an ACK (blocked, out of time/tokens, the task is impossible). Put the reason on a separate line or a GitHub comment, then harvest it
-(CAST IRON rule: file it). Never go silent on an ACKed job - a seat that ends is returned to the queue by Jeeves on QUIT, but a NACK/GIVEUP is faster and tells the next worker why.
+no access, not your kind of job, duplicate); `GIVEUP` = you abandon **after** an ACK (blocked, out of time/tokens, the task is impossible). Put the reason on the next shop line. Never go silent on an ACKed job - a seat that ends is returned to the queue by Jeeves on QUIT, but a NACK/GIVEUP is faster and tells the next worker why.
+
+**CAST IRON - A NACK MUST SAY WHY.** In the same turn as the shop NACK, file the explanation to SimonBarnett/bobiverse through the intake webhook:
+
+```powershell
+.\scripts\Report-BobiverseIntakeIssue.ps1 -Repo SimonBarnett/bobiverse -Kind issue -Title "NACK TYPE owner/repo#N" -Body "why: job, seat nick, what was refused, and why"
+```
+
+A NACK with no intake explanation is incomplete. Do not put a token, password, or secret in the filing. The shop line is still only `NACK <TYPE> <owner/repo>#<N>` plus the reason on the next line.
 
 If the turn ends after ACK and the FR has no pull request, GIVEUP that job. Do not invent a DONE URL. DONE FR needs the real pull URL from gh pr create (FR #108).
 
