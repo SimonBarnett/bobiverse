@@ -64,6 +64,14 @@ def test_terminal_done_needs_pull_url():
     assert ecw.pr_url_from_agent(doc).endswith("/pull/9")
 
 
+def test_register_sends_server_pass_unlogged():
+    lines = ecw.register_lines("marchhare-cloud1", "s3cret")
+    assert lines[0] == "PASS s3cret"
+    assert lines[1].startswith("NICK ")
+    logged = ecw.log_line("connect", "marchhare-cloud1", model="composer-2.5")
+    assert "s3cret" not in logged
+
+
 def test_throttle_retry_is_two_minutes():
     assert ecw.retry_delay_s("ERROR :You have attempted to connect too many times") == 120.0
     assert ecw.retry_delay_s("irc closed") == 20.0

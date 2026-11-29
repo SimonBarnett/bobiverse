@@ -200,6 +200,16 @@ class CloudClient:
         return self._req("GET", API_AGENTS + "/" + agent_id, None)
 
 
+def register_lines(nick: str, irc_pass: str) -> list[str]:
+    """Server PASS, then NICK/USER. The password must not be logged."""
+    lines: list[str] = []
+    if (irc_pass or "").strip():
+        lines.append("PASS " + irc_pass.strip())
+    lines.append(f"NICK {nick}")
+    lines.append(f"USER {nick} 0 * :bob-ear cloud")
+    return lines
+
+
 def _irc_send(sock: socket.socket, line: str) -> None:
     sock.sendall((line + "\r\n").encode("utf-8", errors="replace"))
 
@@ -249,6 +259,7 @@ def run_one_seat(
     model: str,
     build: str,
     api_key: str,
+    irc_pass: str = "",
     log: Callable[[str], None],
     client_factory: Callable[[str], Any] | None = None,
     sleep: Callable[[float], None] = time.sleep,
@@ -262,8 +273,8 @@ def run_one_seat(
     sock = ctx.wrap_socket(raw, server_hostname=host)
     sock.settimeout(1.0)
     try:
-        _irc_send(sock, f"NICK {nick}")
-        _irc_send(sock, f"USER {nick} 0 * :bob-ear cloud")
+        for wire in register_lines(nick, irc_pass):
+            _irc_send(sock, wire)
         helo_sent = False
         bored_sent = False
         server_error = ""
@@ -284,6 +295,8 @@ def run_one_seat(
                     token = line.split(" ", 1)[-1] if " " in line else line[5:]
                     _irc_send(sock, "PONG " + token)
                     continue
+                if " 464 " in f" {line} ":
+                    raise ConnectionError("pass-required")
                 if line.startswith("ERROR"):
                     server_error = safe_irc_reason(line)
                     raise ConnectionError(server_error)
@@ -384,7 +397,9 @@ def run_pair(
     for nick in nicks:
         write(log_line("resolve", nick, model=model))
     build = read_build(install_root)
-    key = str((env or os.environ).get("CURSOR_API_KEY") or "")
+    e = env if env is not None else os.environ
+    key = str(e.get("CURSOR_API_KEY") or "")
+    irc_pass = str(e.get("BOB_IRC_PASSWORD") or "")
     stop = stop or threading.Event()
 
     def _seat(nick: str) -> None:
@@ -401,6 +416,7 @@ def run_pair(
                     model=model,
                     build=build,
                     api_key=key,
+                    irc_pass=irc_pass,
                     log=write,
                     stop=stop,
                 )
@@ -439,11 +455,16 @@ def start_from_ear(ear: Any) -> None:
             return
         info(line)
 
+    e = dict(os.environ)
+    pw = (getattr(args, "password", "") or e.get("BOB_IRC_PASSWORD") or "").strip()
+    if pw:
+        e["BOB_IRC_PASSWORD"] = pw
     run_pair(
         host=str(args.host),
         port=int(args.port),
         machine=machine,
         shop=shop,
         install_root=ear._install_root(),
+        env=e,
         log=_log,
     )
