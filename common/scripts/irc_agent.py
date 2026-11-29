@@ -6715,7 +6715,20 @@ class Client:
                 self.say("AGPK v1 " + self.ident["pk"])
         info(f"INFO joined {','.join(self.channels)} as {self.live_nick}")
         debug_log(self.debug, f"joined {','.join(self.channels)} as {self.live_nick}")
-        if not getattr(self.args, "once", False):
+        helo = getattr(self.args, "cloud_shop_helo", None)
+        if helo:
+            shop = self._shop_channel() or self.chan
+            dest = shop if str(shop).startswith("#") else "#" + str(shop)
+            self.send_privmsg_lines(f"PRIVMSG {dest} :{helo}")
+            pair = getattr(self, "_cursor_cloud_pair_ref", None)
+            if pair is not None:
+                with contextlib.suppress(Exception):
+                    pair._log(
+                        ear_cursor_cloud_pair.format_debug_log(
+                            "helo", self.live_nick, model=getattr(pair.state, "model", None)
+                        )
+                    )
+        if not getattr(self.args, "once", False) and not getattr(self.args, "cloud_shop_client", False):
             try:
                 import ear_cursor_cloud_pair as eccp
 
@@ -7105,7 +7118,7 @@ def main() -> None:
         info(f"WARN live-tree guard skipped {type(e).__name__}")
     # FR #9861: OS mutex BEFORE prior-clean / Client / outbox so NSSM twin starts
     # in the same second cannot both connect (file advisory lock alone can race).
-    if home and not bool(args.once):
+    if home and not bool(args.once) and not getattr(args, "cloud_shop_client", False):
         if not try_acquire_ear_instance_mutex(home, args.nick):
             info(
                 f"ERROR ear instance mutex busy home={home} nick={args.nick} "
@@ -7124,7 +7137,7 @@ def main() -> None:
             ear_lock_home = str(seal.home())
         except Exception:
             ear_lock_home = ""
-    if ear_lock_home and not bool(args.once):
+    if ear_lock_home and not bool(args.once) and not getattr(args, "cloud_shop_client", False):
         holder = acquire_ear_instance_lock(ear_lock_home, args.nick)
         if holder is None:
             info(
