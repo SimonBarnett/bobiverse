@@ -79,6 +79,7 @@ def test_cloud_nick_any_number_is_a_shop_seat():
     assert bobreport.parse_cloud_seat_nick("marchhare-cloud") is None
     assert bobreport.parse_cloud_seat_nick("bob-marchhare") is None
     assert gitclaim.canonical_worker_nick("marchhare-cloud3") == "marchhare-cloud3"
+    assert gitclaim.seat_agent_kind(__import__("pathlib").Path("."), "marchhare-cloud1") == "cursor"
     assert gitclaim.worker_shop_channel("marchhare-cloud3") == "#marchhare"
 
 
