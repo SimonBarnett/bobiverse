@@ -110,6 +110,8 @@ Moved so SKILL.md stays under the 65536-byte skill-dag cap (MRB #8632).
 - **FR #10102 / Digest #10078:** public `https://bob.ntsa.uk/mcp` matches plan.ntsa.uk — GET describes tools, POST `tools/call` `list_catalog` and `get_skill`; tray `Copy-BobProjectSkills` hydrates `~/.grok/skills` over HTTPS (no git clone of the skill book). Stack #10092 / #10093 / #10094.
 <!-- harvest-tip:intake-in_ens_bec834c6632d -->
 - An explicit Cursor click must not launch opencode.exe for fuel. Log fuel read start and end, and put the helper in its own process group so a child CLI cannot end the seat console.
+<!-- harvest-tip:intake-in_ens_2e24e2582f11 -->
+- Update-BobFleet.ps1 needs CredMan target Bobiverse/UpdateFleet. Prefer FQDN for WinRM (short hostname can hang on New-PSSession). Do not run bob-worker.exe --version in a remote Invoke-Command; hash the file. If Invoke-Command stops returning, do not start a second remote session.
 <!-- harvest-tip:intake-in_ens_c339987618f0 -->
 - worktree-create-failed:timeout (30s) often means a sibling bob-bridge git op held index.lock; wait for the lock to clear and retry one fetch (WORKTREE_FETCH_TIMEOUT_S). Skill-dag MCP is not the job clone. Do not park under harvest/SKILL.md.
 <!-- harvest-lessons-eof -->
