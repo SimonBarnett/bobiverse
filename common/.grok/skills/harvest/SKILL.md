@@ -627,6 +627,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Public skill-dag default_roots must include bob/agents/*/.grok/skills for bobiverse-worker-seat
 <!-- harvest-tip:intake-in_ens_122372e1b469 -->
 - HTTP bob_mcp must 204 empty on notifications/* with no id (after initialize) before tools/list
+<!-- harvest-tip:intake-in_ens_39d16cab5ecc -->
+- Harvest intake MRB playbooks land in bobiverse-bob-job-mrb with fr10468 hostile pin, not harvest/SKILL.md
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
