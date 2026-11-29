@@ -1020,8 +1020,8 @@ $namedBook = $null
 foreach ($candidate in @(
         'bobiverse-bob-job-irc', 'bobiverse-bob-job-mrb', 'bobiverse-bob-job-fr',
         'bobiverse-bob-job-uat', 'bobiverse-bob-worker', 'bobiverse-bob-commands',
-        'bobiverse-bob-troubleshooting', 'bobiverse-worker-seat',
-        'bobiverse-fleet-ops', 'bobiverse-bob', 'bobiverse-jeeves-commands',
+        'bobiverse-bob-troubleshooting', 'bobiverse-bob', 'bobiverse-worker-seat',
+        'bobiverse-fleet-ops', 'bobiverse-jeeves-commands',
         'bobiverse-jeeves-monitor', 'bobiverse-jeeves-troubleshooting', 'bobiverse-jeeves',
         'bobiverse-airc-commands', 'bobiverse-airc-troubleshooting', 'bobiverse-airc',
         'harvest-agent-skills', 'harvest-skills-visionary', 'harvest'
@@ -1044,12 +1044,12 @@ if (-not $namedBook -and $bookName -eq 'harvest') {
     if ($inferBlob -match 'bob-worker|_release_gen|release_gen|done-miss|boredemitter') {
         $bookName = 'bobiverse-bob-worker'
         Write-Host "INFO FR #3004 inferred skill_book=bobiverse-bob-worker from Summary/Lesson cues"
+    } elseif ($inferBlob -match 'healengine|heal engine|tray watchdog|engine\.alive|engine_stale|watch-bobtray|tray-engine|tray-status') {
+        $bookName = 'bobiverse-bob-troubleshooting'
+        Write-Host "INFO FR #10475 inferred skill_book=bobiverse-bob-troubleshooting from tray/HealEngine cues"
     } elseif ($inferBlob -match 'fleet-ops|hotpatch') {
         $bookName = 'bobiverse-fleet-ops'
         Write-Host "INFO FR #3004 inferred skill_book=bobiverse-fleet-ops from Summary/Lesson cues"
-    } elseif ($inferBlob -match 'healengine|engine\.alive|engine_stale|watch-bobtray|tray-engine|tray-status') {
-        $bookName = 'bobiverse-bob-troubleshooting'
-        Write-Host "INFO FR #10475 inferred skill_book=bobiverse-bob-troubleshooting from tray/HealEngine cues"
     }
 }
 # FR #3189 split: Bob tooling (worker/fleet/chair/tray/intake process) stays on bobiverse
