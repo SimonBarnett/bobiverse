@@ -1,4 +1,4 @@
-# bob-worker-net (.NET 8, FR #9800 / #9801 / #9802 / #9803 / #9804 / #9805 / #9806 / #9808 / #10401)
+# bob-worker-net (.NET 8, FR #9800 / #9801 / #9802 / #9803 / #9804 / #9805 / #9806 / #9808 / #9809 / #10401)
 
 Phase 0 scaffold (digest **#9794**) plus Phase 1 fuel (digest **#9795** / FR **#9803**), FR-E IrcSeat JOIN gate (digest **#9796**), and Phase 3 Grok/Cursor spawn (digest **#9797** / epic **#9793**): a console host compiled with the **.NET 8 SDK**, not the in-box Framework 4 `csc.exe` used by tray dialogs. Airc min-spec / no-SDK does **not** apply.
 
@@ -20,7 +20,11 @@ Phase 0 scaffold (digest **#9794**) plus Phase 1 fuel (digest **#9795** / FR **#
 | `bob/worker/dotnet/CursorPaths.cs` | FR #9808: resolve `agent.cmd` / `cursor-agent.cmd` (never `agent.exe`) |
 | `bob/worker/dotnet/CursorFuel.cs` | FR #9808: explicit `--agent cursor` si@ntsa.uk pool gate; refuse without fallthrough |
 | `bob/worker/dotnet/CursorSpawn.cs` | FR #9808: PowerShell launcher + prompt file; `--trust --force --workspace` |
-| `bob/worker/dotnet/BobWorkerNet.Tests/` | FR #9802 / #9803 / #9808: xUnit pins |
+| `bob/worker/dotnet/OpenCodePaths.cs` | FR #9809: resolve `opencode.exe` (+ optional auth.json probe) |
+| `bob/worker/dotnet/OpenCodeModelResolve.cs` | FR #9809: `BOB_OPENCODE_MODEL` + seat fuel pool |
+| `bob/worker/dotnet/OpenCodeFuel.cs` | FR #9809: explicit `opencode` fuel gate; no fallthrough |
+| `bob/worker/dotnet/OpenCodeSpawn.cs` | FR #9809: `launch-opencode.ps1` + `opencode run` via PowerShell |
+| `bob/worker/dotnet/BobWorkerNet.Tests/` | FR #9802 / #9803 / #9808 / #9809: xUnit pins |
 | `bob/worker/dotnet/GeneratedSourceCommit.cs` | Placeholder overwritten by the build script before publish |
 | `bob/scripts/Build-BobWorkerNet.ps1` | Invokes `dotnet publish`; embeds source commit; restores placeholder |
 | `.github/workflows/build-bob-worker-net.yml` | CI: setup-dotnet -> `dotnet test BobWorkerNet.Tests` -> publish -> PE + self-tests -> artifact |
@@ -37,6 +41,7 @@ Phase 0 scaffold (digest **#9794**) plus Phase 1 fuel (digest **#9795** / FR **#
 | `bob/tests/test_fr9802_startup_progress_spinner.py` | FR #9802 spinner + duration_ms + dotnet test pins |
 | `bob/tests/test_fr9805_outbox_bored.py` | FR #9805 pins |
 | `bob/tests/test_fr9808_cursor_spawn_fuel.py` | FR #9808 Cursor fuel + spawn pins |
+| `bob/tests/test_fr9809_opencode_spawn_fuel.py` | FR #9809 OpenCode fuel + spawn pins |
 
 ## FR #9802: StartupProgress spinner
 
@@ -60,6 +65,7 @@ Phase 0 scaffold (digest **#9794**) plus Phase 1 fuel (digest **#9795** / FR **#
 * `bob-worker-net.exe --self-test-outbox` - FR #9805: hermetic outbox drain, refuse agent `!bored`, program `!bored` when not busy; exits **0** on pass.
 * `bob-worker-net.exe --self-test-fuel` - FR #9803: hermetic cache + parallel fake-runner smoke; exits **0** on pass.
 * `bob-worker-net.exe --selftest-cursor` - FR #9808: explicit cursor fuel gate + launcher argv smoke; exits **0** on pass.
+* `bob-worker-net.exe --selftest-opencode` - FR #9809: explicit opencode fuel + model pool + launcher argv smoke; exits **0** on pass.
 * `--mode` `agent|plan|monitor|maintenance|jeeves`, `--install-root`, `--machine-id`, `--agent` `grok|cursor|opencode`, `--echo` (FR #9801). Same names the tray passes to `bob-worker.exe`. The published file stays **`bob-worker-net.exe`** until cutover.
 * `--list-agents` prints one JSON object and exits **0**. It does not read fuel. Shape: `agents` (rows with `id`, `label`, `available`, `installed`, `fuel_state`, `reason`), `refresh` false, `stub` true.
 * `--dry-run` prints one JSON object and exits **0**: `mode`, `agent`, `install_root`, `machine_id`, `echo`, `started` false, `stub` true. It starts nothing.
@@ -92,6 +98,12 @@ Parity with Python `bob_worker.assert_fresh` / `default_spawn` (t765u / t771u):
 3. **Launch** - prompt in `prompt.txt`; `launch-cursor.ps1` runs `agent.cmd --trust --force --approve-mcps --workspace <cwd>` (plan mode uses `--plan`).
 4. **Spawn** - `CursorSpawn.Start` stops `StartupProgress` then inherits console via PowerShell child (`creationFlags = 0` path).
 
+## FR #9809: OpenCode explicit spawn
+
+1. **Model** - `OpenCodeModelResolve.ResolveStartModel` reads `BOB_OPENCODE_MODEL`; `SeatFuelPool` maps to `opencode_go` / `opencode_free`.
+2. **Fuel** - `OpenCodeFuel.ExplicitOpenCodeDecision` refuses missing exe, known-empty pools, Go without `auth.json`; no Grok/Cursor fallthrough.
+3. **Spawn** - `OpenCodeSpawn` writes launcher files; `opencode run --dir --model` via `powershell -File` (no resume flags).
+
 ## FR #10401: workflow OAuth scope (FR seats vs MRB)
 
 OAuth seat credentials used by worker FR seats often lack the GitHub **`workflow`** scope. A `git push` that changes `.github/workflows/build-bob-worker-net.yml` is rejected remotely even when the branch tip is otherwise valid (live class: FR #9802 / `fr-9802` on marchhare, intake #10401).
@@ -112,6 +124,7 @@ Playbook:
 & bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --self-test-outbox
 & bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --self-test-fuel
 & bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --selftest-cursor
+& bob/worker/dotnet/bin/Release/net8.0/win-x64/publish/bob-worker-net.exe --selftest-opencode
 ```
 
 ## Outbox + program !bored (FR #9805)
@@ -123,4 +136,4 @@ Playbook:
 
 ## Out of scope
 
-FR-H #9807 relay inject, FR-J #9809 OpenCode spawn, seat-loop automatic fuel wiring, MSI, retiring PyInstaller worker. Full harvest hold / done-miss parity is later phase FRs.
+FR-H #9807 relay inject, seat-loop automatic fuel wiring, MSI, retiring PyInstaller worker. Full harvest hold / done-miss parity is later phase FRs.
