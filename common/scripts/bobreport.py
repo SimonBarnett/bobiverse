@@ -2339,6 +2339,19 @@ class _DigestThreadGate:
                 self._count = 0
                 self._cond.notify_all()
 
+    def purge_dead_holder(self) -> bool:
+        """Drop the gate when the holder thread has exited (FR #10455)."""
+        with self._cond:
+            if self._holder is None:
+                return False
+            alive = {t.ident for t in threading.enumerate() if t.is_alive()}
+            if self._holder in alive:
+                return False
+            self._holder = None
+            self._count = 0
+            self._cond.notify_all()
+            return True
+
 
 _DIGEST_THREAD_LOCK = _DigestThreadGate()
 _LOCK_STATE = threading.local()
@@ -2664,6 +2677,8 @@ def break_stale_digest_lock(home: Path, max_age_s: float | None = None) -> dict 
         with contextlib.suppress(OSError):
             open_fh.close()  # type: ignore[union-attr]
         _clear_holder_meta()
+        if isinstance(open_ident, int):
+            _DIGEST_THREAD_LOCK.purge_dead_holder()
     info = {"age": round(age, 3), "pid": pid, "reason": reason, "stamped": stamped}
     cause = f"{reason}|{thread_name or '-'}|{site or '-'}"
     _record_lock_break(
@@ -2808,6 +2823,8 @@ def digest_lock(
     wait_s = DEFAULT_DIGEST_LOCK_TIMEOUT_S if timeout_s is None else float(timeout_s)
     root = Path(home)
     reclaim_orphaned_digest_lock(root)
+    # FR #10455: dead-thread file reclaim must also drop the in-process gate before wait.
+    _DIGEST_THREAD_LOCK.purge_dead_holder()
 
     fh = None
     locked = False
