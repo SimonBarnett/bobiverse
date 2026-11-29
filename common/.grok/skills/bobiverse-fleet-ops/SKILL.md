@@ -207,3 +207,4 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 <!-- harvest-tip:intake-in_f1e23e89cb564dfb -->
 - Stop BobWebhooks then ircJeeves before replacing the shared chair binary. Copy jeeves.exe over the UNC admin share, require sha256 3b57f06eeb221090ca2694c0818127593a287321eb2f9df4c6f0a6f1081206c1 to match MANIFEST, then start BobWebhooks and ircJeeves. Rollback script _hotpatch_20261128-recurse-8ce4ee12 restores hash 91092340.
 <!-- harvest-lessons-eof -->
+- When hotpatching walrus jeeves.exe, stop and start both ircJeeves and BobWebhooks; BobWebhooks is the --http-only holder of the same exe.
