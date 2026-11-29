@@ -134,5 +134,8 @@ Troubleshoot: compare TipForm vs `Invoke-JeevesMonitorCheck -Check stuck_accepte
 
 ## Harvested lessons (intake)
 
+<!-- harvest-tip:intake-in_ens_3895617d75ae -->
+- Replacing assets/plan-gantt.ico is invisible until Watch-BobTray rebuilds the menu. Recycle with Start-BobTray.ps1 -ForceNew -SkipTidy -SkipServiceRestart so ircBob and worker seats stay up. FR #9205 may leave bob-tray.exe running when it parents TipForm seats; the watcher still logs Plan: GANTT icon from assets/plan-gantt.ico. The skills-visionary plan-v GitHub release does not attach the ico; take it from the tag tree.
+- Do not park this playbook under harvest/SKILL.md (moved from harvest tip #10458).
 - When flamingo seat is idle but chair offered_to is set, file tray agent-watcher dispatch delivery under BOB-TRAY-UI digest (#9259 / #9403); pair with chair offered_to ghost (#9402).
 - Redqueen tray test-install: Install-BobTrayRedqueen.ps1 -WorkflowRunId <green> -Install. Pair with hash-verified bob-worker (#9547 dispatch NACK) + bob-ear; stop ircBob before ear exe swap. Existing seats keep prior bob-worker run-copy until !recycleseat/new Agents click.
