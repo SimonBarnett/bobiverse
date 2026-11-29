@@ -639,6 +639,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - AgentIrc MRB: dotnet test AgentIrc.Tests on seat; never assign Task.GetResult() to discard; sync tests cannot use IAsyncDisposable session types in synchronous tests.
 <!-- harvest-tip:intake-in_3da77749fd7e4572 -->
 - FR intake/heal: tray HealEngine keyword hints must live in both intake.py and Invoke-BobiverseHarvest.ps1 inference.
+<!-- harvest-tip:intake-in_298b3a41eb344b10 -->
+- Stale origin/main on seat: fetch main with explicit remote refresh before MRB fold; twin FIX #10504 may land first.
 <!-- harvest-tip:intake-in_039168f3a00242bd -->
 - worker ready: queue_worker_ready_line at launch; _announce_worker_ready_after_first_turn on first grok/opencode/cursor/aider turn_ended.
 <!-- harvest-tip:intake-in_ens_a27f18d4c0d8 -->
