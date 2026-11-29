@@ -623,6 +623,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - New bob/dotnet library: mirror BobWorkerNet layout (Tests sibling, .gitignore bin/obj, path-filtered workflow ubuntu+windows).
 <!-- harvest-tip:intake-in_08a2833ebce6414a -->
 - If skill-dag namespaceStatus=error on Cursor, GIVEUP skill-dag-mcp-down same turn; do not read local skills or invent bodies
+<!-- harvest-tip:intake-in_ens_73c7f510921f -->
+- Public skill-dag default_roots must include bob/agents/*/.grok/skills for bobiverse-worker-seat
 <!-- harvest-tip:intake-in_ens_122372e1b469 -->
 - HTTP bob_mcp must 204 empty on notifications/* with no id (after initialize) before tools/list
 <!-- harvest-lessons-eof -->
