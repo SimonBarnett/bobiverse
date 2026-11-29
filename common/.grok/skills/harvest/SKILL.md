@@ -653,6 +653,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - AgentIrc default busy marker busy: is substring of not-busy:; classify idle lines before busy.
 <!-- harvest-tip:intake-in_9077aa9ef0d444aa -->
 - AgentIrc FIX: char StartsWith+Ordinal needs string prefix; public IRC send should be SendAsync not sync GetAwaiter
+<!-- harvest-tip:intake-in_ens_044c6086e01c -->
+- Vision-pack park MRB: run validate-vision-pack with --mocks-dir; Refs-only PRs keep parent FR open by design.
 <!-- harvest-tip:intake-in_1ec6b959d0ac46a4 -->
 - Ear cloud pair: pure routing module + shop nick-prefixed HELO/ACK before second IRC socket lands
 <!-- harvest-lessons-eof -->
