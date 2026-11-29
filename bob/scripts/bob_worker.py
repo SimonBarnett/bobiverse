@@ -4077,8 +4077,8 @@ def rules_text(folder: str, kind: str) -> str:
         # FR #3623: headless shop seats must never block on interactive ask_user_question.
         "agent": (
             "Worker seat: IRC is handled for you. "
-            "Never call ask_user_question (or any interactive ask-user tool); there is no human at this console. "
-            "If blocked, proceed with a safe default or NACK/GIVEUP."
+            "Never call ask_user_question, AskQuestion, or any interactive ask-user tool; there is no human at this console. "
+            "If blocked, proceed with a safe default or NACK/GIVEUP in the same turn (never wait on a person)."
         ),
     }.get(kind, "Worker seat: IRC is handled for you.")
     head = ("Maintenance session (resumed when a previous one exists, else new). " if kind == "maintenance" else "NEW session. ")
@@ -9119,6 +9119,108 @@ def cursor_transcript_still_open(path: Path | str) -> Optional[bool]:
     return None
 
 
+# FR #10481: Cursor AskQuestion (and kin) leaves ACK open with a live CLI; HangDetector misses.
+CURSOR_INTERACTION_TOOL_NAMES = frozenset(
+    {"AskQuestion", "ask_user_question", "ask_user", "UserQuestion"}
+)
+_CURSOR_HUMAN_WAIT_TEXT_RX = re.compile(
+    r"(?i)\b(would you like|should i retry|do you want me to|please confirm|waiting for your)\b"
+)
+
+
+def _assistant_tool_names(obj: dict) -> list[str]:
+    msg = obj.get("message")
+    if not isinstance(msg, dict):
+        return []
+    content = msg.get("content")
+    if not isinstance(content, list):
+        return []
+    names: list[str] = []
+    for part in content:
+        if not isinstance(part, dict):
+            continue
+        if part.get("type") in ("tool_use", "tool_call"):
+            n = str(part.get("name") or "").strip()
+            if n:
+                names.append(n)
+    return names
+
+
+def _assistant_text_asks_human(text: str) -> bool:
+    t = (text or "").strip()
+    if not t:
+        return False
+    if _CURSOR_HUMAN_WAIT_TEXT_RX.search(t):
+        return True
+    return "?" in t and len(t) <= 400
+
+
+def cursor_transcript_interaction_pending_since(
+    path: Path | str,
+    *,
+    tool_names: frozenset | set | None = None,
+) -> Optional[float]:
+    """Wall time when the current unanswered human-interaction wait started, or None."""
+    names = tool_names if tool_names is not None else CURSOR_INTERACTION_TOOL_NAMES
+    objs = _cursor_transcript_tail_objs(path)
+    if not objs:
+        return None
+    pending_since: Optional[float] = None
+    waiting = False
+    for obj in objs:
+        typ = str(obj.get("type") or "")
+        if typ == "turn_ended":
+            waiting = False
+            pending_since = None
+            continue
+        role = obj.get("role")
+        if role == "user":
+            if _user_message_text(obj).strip():
+                waiting = False
+                pending_since = None
+            continue
+        if role != "assistant":
+            continue
+        tools = _assistant_tool_names(obj)
+        if any(t in names for t in tools):
+            waiting = True
+            ts = _parse_iso_ts(str(obj.get("ts") or ""))
+            if ts is not None:
+                pending_since = ts
+            continue
+        text = _user_message_text(obj).strip()
+        if text and _assistant_text_asks_human(text):
+            waiting = True
+            ts = _parse_iso_ts(str(obj.get("ts") or ""))
+            if ts is not None:
+                pending_since = ts
+            continue
+        if waiting and text and not tools:
+            waiting = False
+            pending_since = None
+    if not waiting:
+        return None
+    if pending_since is None:
+        try:
+            pending_since = float(Path(path).stat().st_mtime)
+        except OSError:
+            return None
+    return pending_since
+
+
+def probe_cursor_interaction_pending_age(
+    path: Path | str,
+    *,
+    now_wall: float | None = None,
+    tool_names: frozenset | set | None = None,
+) -> Optional[float]:
+    """Seconds since an unanswered Cursor human-interaction wait began, or None."""
+    since = cursor_transcript_interaction_pending_since(path, tool_names=tool_names)
+    if since is None:
+        return None
+    now = float(time.time() if now_wall is None else now_wall)
+    return max(0.0, now - float(since))
+
 
 def _user_message_text(obj: dict) -> str:
     """Flatten text parts from a transcript user/assistant message object."""
@@ -13636,6 +13738,26 @@ class AskUserPendingWatch:
         return None
 
 
+class CursorInteractionPendingWatch:
+    """FR #10481: Cursor transcript waiting on a human → GIVEUP (no Enter path)."""
+
+    def __init__(self, *, pending_s: float | None = None):
+        self.pending_s = (
+            float(pending_s)
+            if pending_s is not None
+            else _env_float(
+                "BOB_WORKER_CURSOR_INTERACTION_PENDING_S", 60.0, 5.0, 3600.0
+            )
+        )
+
+    def tick(self, age_s: Optional[float], _now: float) -> Optional[str]:
+        if age_s is None:
+            return None
+        if float(age_s) >= self.pending_s:
+            return "giveup"
+        return None
+
+
 def sample_tree(root_pid: int) -> Sample:  # pragma: no cover - needs a live Windows tree
     if os.name != "nt":
         return Sample()
@@ -18050,6 +18172,7 @@ class Supervisor:
         # FR #3623: ask_user pending → Enter then hang-restart.
         self.send_enter = send_enter if send_enter is not None else send_console_enter
         self.ask_user_watch = ask_user_watch if ask_user_watch is not None else AskUserPendingWatch()
+        self.cursor_interaction_watch = CursorInteractionPendingWatch()
         self.sessions_root = sessions_root
         self.health_interval_s, self.startup_grace_s, self.clock = health_interval_s, startup_grace_s, clock
         # FR #2884: floor before first-turn_ended can end the startup hold (malformed instant events).
@@ -20896,6 +21019,59 @@ class Supervisor:
             return True
         return False
 
+    def _cursor_interaction_transcript_path(self) -> Optional[Path]:
+        if (self.kind or "").strip().lower() != "cursor":
+            return None
+        watcher = getattr(self, "_session_cursor", None)
+        if watcher is None:
+            return None
+        directory = watcher._bind()
+        if directory is None:
+            return None
+        return watcher._transcript_file(directory)
+
+    def _check_cursor_waiting_for_interaction(self, proc) -> bool:
+        """FR #10481: transcript waiting on human interaction → GIVEUP + recycle."""
+        del proc  # health_loop passes it for symmetry with other checks
+        if (self.kind or "").strip().lower() != "cursor":
+            return False
+        if not (self.bored and getattr(self.bored, "_ack_open", False)):
+            return False
+        path = self._cursor_interaction_transcript_path()
+        if path is None or not path.is_file():
+            return False
+        age = probe_cursor_interaction_pending_age(path)
+        action = self.cursor_interaction_watch.tick(age, self.clock())
+        if action != "giveup":
+            return False
+        job_key = ""
+        try:
+            job_key = str(getattr(self.bored, "_ack_job_key", None) or "").strip()
+        except Exception:
+            job_key = ""
+        age_s = float(age or 0.0)
+        self.log(
+            f"stuck: cursor waiting-for-interaction {age_s:.0f}s "
+            f"job={job_key or '-'} (FR #10481)"
+        )
+        if job_key:
+            try:
+                if self.bored is not None:
+                    self.bored._ack_open = False
+                    self.bored._ack_job_key = None
+            except Exception:
+                pass
+            try:
+                self._release_seat_giveup_job(job_key, "waiting-for-interaction")
+            except Exception as e:
+                self.log(f"stuck: waiting-for-interaction GIVEUP failed {type(e).__name__}")
+        try:
+            self.restart_agent("waiting-for-interaction")
+        except Exception as e:
+            self.log(f"stuck: waiting-for-interaction restart failed {type(e).__name__}")
+            self.shutdown("waiting-for-interaction", EXIT_GAVE_UP)
+        return True
+
     def health_loop(self) -> None:
         while not self.stop.wait(self.health_interval_s):
             with self._lock:
@@ -20925,6 +21101,9 @@ class Supervisor:
                 continue
             # FR #3623: ask_user_question Pending (alive process, ACK held) - Enter then recycle.
             if self._check_ask_user_pending(proc):
+                continue
+            # FR #10481: Cursor AskQuestion / human-wait transcript → GIVEUP waiting-for-interaction.
+            if self._check_cursor_waiting_for_interaction(proc):
                 continue
             # FR #9612: Grok empty terminal/call-*.log after run_terminal_command → shell-hung.
             if self._check_grok_shell_hung():
