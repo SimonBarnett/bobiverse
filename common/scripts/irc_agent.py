@@ -6577,6 +6577,9 @@ class Client:
                 self._chair_jobs_tick()
                 self._maybe_depart_request()
                 self._maybe_prune_talk_seat_ghosts()
+            except bobreport.DigestLockBusy as exc:
+                # FR #10455: transient lock contention is normal; bobcallback maps to 503.
+                info(f"INFO outbox-loop digest.lock busy: {exc}"[:220])
             except Exception as exc:  # noqa: BLE001 -- FR #5157 / #7839: one tick must not kill fuel
                 info(f"ERROR outbox-loop {type(exc).__name__}: {exc}"[:220])
                 try:
