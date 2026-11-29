@@ -1047,6 +1047,9 @@ if (-not $namedBook -and $bookName -eq 'harvest') {
     } elseif ($inferBlob -match 'fleet-ops|hotpatch') {
         $bookName = 'bobiverse-fleet-ops'
         Write-Host "INFO FR #3004 inferred skill_book=bobiverse-fleet-ops from Summary/Lesson cues"
+    } elseif ($inferBlob -match 'healengine|engine\.alive|engine_stale|watch-bobtray|tray-engine|tray-status') {
+        $bookName = 'bobiverse-bob-troubleshooting'
+        Write-Host "INFO FR #10475 inferred skill_book=bobiverse-bob-troubleshooting from tray/HealEngine cues"
     }
 }
 # FR #3189 split: Bob tooling (worker/fleet/chair/tray/intake process) stays on bobiverse
