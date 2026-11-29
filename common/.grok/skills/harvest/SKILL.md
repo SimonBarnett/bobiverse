@@ -651,6 +651,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Fleet gh push without workflow scope: omit .github/workflows from FR tip; file intake; MRB patches CI filter.
 <!-- harvest-tip:intake-in_89c07a444ffc43a2 -->
 - AgentIrc default busy marker busy: is substring of not-busy:; classify idle lines before busy.
+<!-- harvest-tip:intake-in_9077aa9ef0d444aa -->
+- AgentIrc FIX: char StartsWith+Ordinal needs string prefix; public IRC send should be SendAsync not sync GetAwaiter
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
