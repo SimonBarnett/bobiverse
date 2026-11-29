@@ -641,6 +641,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - FR intake/heal: tray HealEngine keyword hints must live in both intake.py and Invoke-BobiverseHarvest.ps1 inference.
 <!-- harvest-tip:intake-in_039168f3a00242bd -->
 - worker ready: queue_worker_ready_line at launch; _announce_worker_ready_after_first_turn on first grok/opencode/cursor/aider turn_ended.
+<!-- harvest-tip:intake-in_ens_a27f18d4c0d8 -->
+- AgentIRC FRs: dotnet test needs SDK on seat; workflow path pins need workflow OAuth scope.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
