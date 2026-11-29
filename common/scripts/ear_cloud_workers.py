@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 ACCEPT_TYPES = frozenset({"FR", "MRB", "FIX"})
+BORED_EVERY_S = 60.0
 API_AGENTS = "https://api.cursor.com/v1/agents"
 # Fleet DAG MCP. Host is mcp.ntsa.uk (not nsta). Name matches the tray registration.
 DAG_MCP_NAME = "priority-catalog"
@@ -200,6 +201,15 @@ class CloudClient:
         return self._req("GET", API_AGENTS + "/" + agent_id, None)
 
 
+def bored_due(has_work: bool, last_bored: float, now: float, every: float = BORED_EVERY_S) -> bool:
+    """Idle cloud seats say !bored once a minute. A seat with work stays quiet."""
+    if has_work:
+        return False
+    if last_bored <= 0:
+        return True
+    return (float(now) - float(last_bored)) >= float(every)
+
+
 def register_lines(nick: str, irc_pass: str) -> list[str]:
     """Server PASS, then NICK/USER. The password must not be logged."""
     lines: list[str] = []
@@ -276,13 +286,25 @@ def run_one_seat(
         for wire in register_lines(nick, irc_pass):
             _irc_send(sock, wire)
         helo_sent = False
-        bored_sent = False
+        has_work = False
+        last_bored = 0.0
         server_error = ""
         buf = ""
+
+        def _say_bored() -> None:
+            nonlocal last_bored
+            if not bored_due(has_work, last_bored, time.monotonic()):
+                return
+            _irc_send(sock, f"PRIVMSG {shop} :!bored")
+            log(log_line("!BORED", nick))
+            last_bored = time.monotonic()
+
         while not stop.is_set():
             try:
                 chunk = sock.recv(4096)
             except socket.timeout:
+                if helo_sent:
+                    _say_bored()
                 continue
             if not chunk:
                 raise ConnectionError(server_error or "irc closed")
@@ -305,9 +327,7 @@ def run_one_seat(
                     _irc_send(sock, f"PRIVMSG {shop} :{helo_line(model, nick, build)}")
                     log(log_line("HELO", nick, model=model, build=build))
                     helo_sent = True
-                    _irc_send(sock, f"PRIVMSG {shop} :!bored")
-                    log(log_line("!BORED", nick))
-                    bored_sent = True
+                    _say_bored()
                 if "PRIVMSG" not in line or not helo_sent:
                     continue
                 _prefix, _, rest = line.partition("PRIVMSG")
@@ -343,7 +363,7 @@ def run_one_seat(
                         raise RuntimeError("cloud agent id missing")
                     _irc_send(sock, f"PRIVMSG {shop} :{wire}")
                     log(log_line("ACK", nick, task=parsed["task"], job=job))
-                    bored_sent = False
+                    has_work = True
                     while not stop.is_set():
                         doc = client.fetch(agent_id)
                         url = pr_url_from_agent(doc)
@@ -352,11 +372,13 @@ def run_one_seat(
                             done = done_line(parsed["task"], parsed["repo"], parsed["num"], url)
                             _irc_send(sock, f"PRIVMSG {shop} :{done}")
                             log(log_line("DONE", nick, task=parsed["task"], job=job))
+                            has_work = False
                             break
                         if verb == "nack":
                             nack = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                             _irc_send(sock, f"PRIVMSG {shop} :{nack}")
                             log(log_line("NACK", nick, task=parsed["task"], job=job, reason="agent_terminal"))
+                            has_work = False
                             break
                         sleep(5)
                 except Exception as exc:  # noqa: BLE001 - one job must not kill the seat
@@ -364,10 +386,8 @@ def run_one_seat(
                     _irc_send(sock, f"PRIVMSG {shop} :{nack}")
                     log(log_line("cloud-agent-failure", nick, job=job, reason=type(exc).__name__))
                     log(log_line("NACK", nick, task=parsed["task"], job=job))
-                if not bored_sent:
-                    _irc_send(sock, f"PRIVMSG {shop} :!bored")
-                    log(log_line("!BORED", nick))
-                    bored_sent = True
+                    has_work = False
+                _say_bored()
     finally:
         try:
             sock.close()

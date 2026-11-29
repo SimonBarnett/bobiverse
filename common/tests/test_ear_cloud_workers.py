@@ -64,6 +64,24 @@ def test_terminal_done_needs_pull_url():
     assert ecw.pr_url_from_agent(doc).endswith("/pull/9")
 
 
+def test_bored_once_a_minute_and_never_while_working():
+    assert ecw.bored_due(False, 0, 100) is True
+    assert ecw.bored_due(True, 0, 100) is False
+    assert ecw.bored_due(False, 100, 159) is False
+    assert ecw.bored_due(False, 100, 160) is True
+
+
+def test_cloud_nick_any_number_is_a_shop_seat():
+    import bobreport
+    import gitclaim
+
+    assert bobreport.parse_cloud_seat_nick("MarchHare-cloud12") == ("marchhare", "cloud12")
+    assert bobreport.parse_cloud_seat_nick("marchhare-cloud") is None
+    assert bobreport.parse_cloud_seat_nick("bob-marchhare") is None
+    assert gitclaim.canonical_worker_nick("marchhare-cloud3") == "marchhare-cloud3"
+    assert gitclaim.worker_shop_channel("marchhare-cloud3") == "#marchhare"
+
+
 def test_register_sends_server_pass_unlogged():
     lines = ecw.register_lines("marchhare-cloud1", "s3cret")
     assert lines[0] == "PASS s3cret"
