@@ -1,7 +1,7 @@
 namespace Bobiverse.AgentIrc;
 
 /// <summary>
-/// FR #9973 scaffold marker. IRC session, listen.txt, and NotBusy APIs land in child FRs (#9974+).
+/// AgentIRC package marker. FR #9973 scaffold; FR #9974 WSS session + Send/outbox APIs; listen/NotBusy in later FRs.
 /// </summary>
 public static class AgentIrcPackage
 {
