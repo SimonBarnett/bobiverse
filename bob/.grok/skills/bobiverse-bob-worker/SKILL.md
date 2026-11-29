@@ -254,5 +254,5 @@ Intake bullets for this book are the second lesson, `lessons.md`, beside this fi
 - On Cursor boot wait and retry skill-dag list_catalog; if worker-seat missing use bobiverse-bob-worker from catalog
 <!-- harvest-tip:intake-in_ens_4b2a3f928bdb -->
 - Local worker hotpatch: Install-BobWorkerHotpatch.ps1 from CI artifact; never copy bob-worker.exe without provenance.txt.
-<!-- harvest-lessons-eof -->
 - Worker hotpatch copies exe, sha256 and provenance.txt together. Seats keep the hashed copy under LocalAppData until the next start.
+<!-- harvest-lessons-eof -->
