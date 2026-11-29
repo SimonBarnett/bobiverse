@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 
 namespace Bobiverse.AgentIrc;
 
@@ -67,7 +67,7 @@ public sealed class AgentIrcSession : IAsyncDisposable
         }
 
         var line = AgentIrcWire.Privmsg(target, text);
-        _ = SendLineAsync(line, CancellationToken.None).GetAwaiter().GetResult();
+        SendLineAsync(line, CancellationToken.None).GetAwaiter().GetResult();
     }
 
     public void AppendOutbox(string path, string wireLine)
