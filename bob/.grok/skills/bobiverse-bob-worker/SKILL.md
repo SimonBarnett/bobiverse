@@ -257,4 +257,6 @@ Intake bullets for this book are the second lesson, `lessons.md`, beside this fi
 <!-- harvest-tip:intake-in_ens_4b2a3f928bdb -->
 - Local worker hotpatch: Install-BobWorkerHotpatch.ps1 from CI artifact; never copy bob-worker.exe without provenance.txt.
 - Worker hotpatch copies exe, sha256 and provenance.txt together. Seats keep the hashed copy under LocalAppData until the next start.
+<!-- harvest-tip:intake-in_ens_99026e89f7d4 -->
+- Harvest MRB on CONFLICTING lesson tip: merge main keep-both; FR workflow-scope doc in bob-worker.md.
 <!-- harvest-lessons-eof -->

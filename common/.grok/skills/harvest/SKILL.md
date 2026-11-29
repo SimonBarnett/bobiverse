@@ -639,6 +639,28 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - AgentIrc MRB: dotnet test AgentIrc.Tests on seat; never assign Task.GetResult() to discard; sync tests cannot use IAsyncDisposable session types in synchronous tests.
 <!-- harvest-tip:intake-in_3da77749fd7e4572 -->
 - FR intake/heal: tray HealEngine keyword hints must live in both intake.py and Invoke-BobiverseHarvest.ps1 inference.
+<!-- harvest-tip:intake-in_298b3a41eb344b10 -->
+- Stale origin/main on seat: fetch main with explicit remote refresh before MRB fold; twin FIX #10504 may land first.
+<!-- harvest-tip:intake-in_039168f3a00242bd -->
+- worker ready: queue_worker_ready_line at launch; _announce_worker_ready_after_first_turn on first grok/opencode/cursor/aider turn_ended.
+<!-- harvest-tip:intake-in_ens_a27f18d4c0d8 -->
+- AgentIRC FRs: dotnet test needs SDK on seat; workflow path pins need workflow OAuth scope.
+<!-- harvest-tip:intake-in_df64f28aa358408d -->
+- After DONE PASS on open harvest MRB, chair re-offer until finalize_mrb_merged_done+resync keep PASS rows until merge.
+<!-- harvest-tip:intake-in_ens_65102b51c094 -->
+- Fleet gh push without workflow scope: omit .github/workflows from FR tip; file intake; MRB patches CI filter.
+<!-- harvest-tip:intake-in_89c07a444ffc43a2 -->
+- AgentIrc default busy marker busy: is substring of not-busy:; classify idle lines before busy.
+<!-- harvest-tip:intake-in_9077aa9ef0d444aa -->
+- AgentIrc FIX: char StartsWith+Ordinal needs string prefix; public IRC send should be SendAsync not sync GetAwaiter
+<!-- harvest-tip:intake-in_ens_044c6086e01c -->
+- Vision-pack park MRB: run validate-vision-pack with --mocks-dir; Refs-only PRs keep parent FR open by design.
+<!-- harvest-tip:intake-in_1ec6b959d0ac46a4 -->
+- Ear cloud pair: pure routing module + shop nick-prefixed HELO/ACK before second IRC socket lands
+<!-- harvest-tip:intake-in_3474f392e09a4432 -->
+- Cloud shop seats: child Client + cloud_shop_client skips mutex and nested pair; ACK via register_cloud_client_send
+<!-- harvest-tip:intake-in_253f910cc5884084 -->
+- When #10530 lands ear_cloud_workers on 001, gate eccp.attach on _cloud_workers_started after folding #10525 pair into main.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
