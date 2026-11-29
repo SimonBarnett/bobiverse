@@ -1,6 +1,6 @@
 # AgentIrc.dll (FR #9973 scaffold)
 
-.NET 8 **class library** at `bob/dotnet/AgentIrc`. Shared IRC host for bob-worker and Jeeves/Priority agents (digest **#9972**). This FR ships layout + CI only; session APIs land in **#9974+**.
+.NET 8 **class library** at `bob/dotnet/AgentIrc`. Shared IRC host for bob-worker and Jeeves/Priority agents (digest **#9972**). **FR #9974** adds `AgentIrcSession` (WSS `wss://wsirc.ntsa.uk/`, host join callback, `Send`, outbox append, CLI start gate). listen.txt / NotBusy land in **#9975+**.
 
 ## Identity
 
@@ -12,6 +12,18 @@
 | Target framework | `net8.0` |
 
 Airc Framework 4 / no-SDK floor does **not** apply.
+
+## FR #9974 session API (summary)
+
+| API | Role |
+| --- | --- |
+| `AgentIrcSession.ConnectWithRetriesAsync` | WSS connect + register + JOIN channels from `JoinChannelProvider` |
+| `JoinChannelProvider` | Host callback; DLL never hard-codes shop channels |
+| `Send(target, text)` | `PRIVMSG` on the live session |
+| `AppendOutbox(path, line)` | Append one wire line (UTF-8, no BOM) |
+| `EnsureReadyForCliStart` / `CanStartCli` | Fail closed before CLI spawn |
+
+Default URI: `wss://wsirc.ntsa.uk/` (port **443**). Tests use `FakeIrcWebSocket` (IRC lines in WebSocket text frames).
 
 ## Build (local)
 
@@ -33,7 +45,7 @@ Until **#9977** / **#9978**, consumers do not wire the DLL in product hosts. Sca
 
 ## CI
 
-`.github/workflows/build-agentirc.yml` runs on changes under `bob/dotnet/AgentIrc/**` (path-filtered). Pins: `bob/tests/test_fr9973_agentirc_scaffold_ci.py`.
+`.github/workflows/build-agentirc.yml` runs on changes under `bob/dotnet/AgentIrc/**` (path-filtered). Pins: `bob/tests/test_fr9973_agentirc_scaffold_ci.py`, `bob/tests/test_fr9974_agentirc_session_ci.py`.
 
 ## Vision
 
