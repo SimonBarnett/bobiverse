@@ -1483,23 +1483,42 @@ namespace BobDialogs
                 }
                 return;
             }
+            // FR #10457: defer tray_engine_report until relaunch fails or storm stops healing.
+            string failKind = "dead";
+            string failDetail = "engine.alive stale";
             if (exited)
-                TrayEngineFailure.Report(root, "dead", machine, snapFile, lastEngineExitCode, "engine process exited");
+            {
+                failKind = "dead";
+                failDetail = "engine process exited";
+            }
             else if (writerReason == "starting-stuck")
-                TrayEngineFailure.Report(root, "starting-stuck", machine, snapFile, lastEngineExitCode, "status card stuck on starting");
+            {
+                failKind = "starting-stuck";
+                failDetail = "status card stuck on starting";
+            }
             else if (writerReason == "status-vs-alive")
-                TrayEngineFailure.Report(root, "status-vs-alive", machine, snapFile, lastEngineExitCode, "tray-status.json stale while tray.alive fresh");
+            {
+                failKind = "status-vs-alive";
+                failDetail = "tray-status.json stale while tray.alive fresh";
+            }
             else if (statusStale)
-                TrayEngineFailure.Report(root, "status-stale", machine, snapFile, lastEngineExitCode, "tray-status.json stale >= 120s");
+            {
+                failKind = "status-stale";
+                failDetail = "tray-status.json stale >= 120s";
+            }
             else
-                TrayEngineFailure.Report(root, "dead", machine, snapFile, lastEngineExitCode, "engine.alive stale");
-            engineFailureArmed = true;
+            {
+                failKind = "dead";
+                failDetail = "engine.alive stale";
+            }
             if ((DateTime.Now - engineWindow).TotalMinutes > 5) { engineWindow = DateTime.Now; engineStarts = 0; }
             if (++engineStarts > 3)
             {
                 // FR #7564 / #7505: stop relaunching and report once per storm window.
                 if (stale || exited || statusStale)
                 {
+                    TrayEngineFailure.Report(root, failKind, machine, snapFile, lastEngineExitCode, failDetail);
+                    engineFailureArmed = true;
                     TrayLifecycle.Write("engine-restart-storm", "age", ageS.ToString("0.0"), "max", EngineAliveStamp.MaxAgeSeconds.ToString("0"), "pid", SafeEnginePid());
                     TrayLifecycle.Write("engine-relaunch", "result", "storm-limit", "via", "bob-tray-watchdog");
                     if (engineStarts == 4)
@@ -1545,7 +1564,20 @@ namespace BobDialogs
             try { up = engine != null && !engine.HasExited; } catch { up = false; }
             TrayLifecycle.Write("engine-relaunch", "result", up ? "ok" : "fail", "pid", SafeEnginePid(), "via", "bob-tray-watchdog");
             if (!up)
+            {
                 TrayEngineFailure.Report(root, "relaunch-fail", machine, snapFile, lastEngineExitCode, "StartEngine left engine down");
+                engineFailureArmed = true;
+            }
+            else if (exited)
+            {
+                // FR #10457: transient engine exit with successful same-tick relaunch (ForceNew class).
+            }
+            else
+            {
+                // Still unhealthy after relaunch (stale/stuck) — report once.
+                TrayEngineFailure.Report(root, failKind, machine, snapFile, lastEngineExitCode, failDetail);
+                engineFailureArmed = true;
+            }
         }
 
         string SafeEnginePid()
