@@ -653,6 +653,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - AgentIrc default busy marker busy: is substring of not-busy:; classify idle lines before busy.
 <!-- harvest-tip:intake-in_9077aa9ef0d444aa -->
 - AgentIrc FIX: char StartsWith+Ordinal needs string prefix; public IRC send should be SendAsync not sync GetAwaiter
+<!-- harvest-tip:intake-in_ens_93f0710201c5 -->
+- After DONE FR on a tip, GIVEUP hostile MRB on that PR; chair must offer another seat (already in harvest; reinforce on live re-offer).
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
