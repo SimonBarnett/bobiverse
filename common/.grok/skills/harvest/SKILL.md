@@ -645,6 +645,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - AgentIRC FRs: dotnet test needs SDK on seat; workflow path pins need workflow OAuth scope.
 <!-- harvest-tip:intake-in_df64f28aa358408d -->
 - After DONE PASS on open harvest MRB, chair re-offer until finalize_mrb_merged_done+resync keep PASS rows until merge.
+<!-- harvest-tip:intake-in_ens_65102b51c094 -->
+- Fleet gh push without workflow scope: omit .github/workflows from FR tip; file intake; MRB patches CI filter.
 <!-- harvest-tip:intake-in_89c07a444ffc43a2 -->
 - AgentIrc default busy marker busy: is substring of not-busy:; classify idle lines before busy.
 <!-- harvest-lessons-eof -->
