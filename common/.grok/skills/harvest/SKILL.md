@@ -619,6 +619,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After widening intake allowlist to product skills, add a pytest pin for each path class you hit in prod (jeeves-monitor intake #10422)
 <!-- harvest-tip:intake-in_ens_30c857d5fdc6 -->
 - Watch-BobTray update-hover-engine uses Get-BobTrayHover -LocalOnly --- pass -SkipGit on running/queued job rows so per-job git cannot hit the 45s engine step.
+<!-- harvest-tip:intake-in_04ccb0c47cec411e -->
+- New bob/dotnet library: mirror BobWorkerNet layout (Tests sibling, .gitignore bin/obj, path-filtered workflow ubuntu+windows).
 <!-- harvest-tip:intake-in_08a2833ebce6414a -->
 - If skill-dag namespaceStatus=error on Cursor, GIVEUP skill-dag-mcp-down same turn; do not read local skills or invent bodies
 <!-- harvest-lessons-eof -->
