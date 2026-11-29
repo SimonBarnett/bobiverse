@@ -5025,6 +5025,72 @@ def pop_done_fr_rows(doc: dict, repo: str, ident: str) -> list[dict]:
     return removed
 
 
+def finalize_mrb_merged_done(
+    doc: dict,
+    repo: str,
+    ident: str,
+    *,
+    url: str = "",
+    merged: bool = True,
+) -> bool:
+    """FR #10501 / #4661: terminal MERGED/CLOSED row after merge; stop re-offer thrash.
+
+    Replaces any prior ``done[]`` MRB PASS/FAIL for this pull with one MERGED (or
+    CLOSED) row and drops lingering unaccepted MRB/FIX phantoms for the same id.
+    """
+    repo_c = canonical_queue_repo(repo)
+    ident_n = _norm_row_id(ident)
+    if not repo_c or not ident_n:
+        return False
+    done = doc.setdefault("done", [])
+    prior: dict | None = None
+    for row in done:
+        if isinstance(row, dict) and _same(row, repo_c, "MRB", ident_n):
+            if prior is None or str(row.get("result") or "").strip().upper() == "PASS":
+                prior = dict(row)
+    removed = pop_done_mrb_rows(doc, repo_c, ident_n)
+    if not removed and prior is None:
+        return False
+    # pop_done_mrb_rows may replace doc["done"] with a new list — re-bind.
+    done = doc.setdefault("done", [])
+    base = prior or (dict(removed[0]) if removed else {})
+    fin: dict = {
+        "repo": repo_c,
+        "task": "MRB",
+        "id": ident_n,
+        "result": "MERGED" if merged else "CLOSED",
+        "merged": bool(merged),
+        "done_ts": _utc_now(),
+        "state": "closed",
+    }
+    for key in (
+        "url",
+        "nick",
+        "done_by",
+        "accepted_by",
+        "offered_to",
+        "line",
+        "title",
+        "pass_sha",
+        "head_sha",
+    ):
+        val = base.get(key)
+        if val and not fin.get(key):
+            fin[key] = val
+    if url and not fin.get("url"):
+        fin["url"] = str(url).strip()
+    elif not fin.get("url"):
+        num = ident_n.lstrip("#")
+        if num.isdigit():
+            fin["url"] = f"https://github.com/{repo_c}/pull/{num}"
+    done.append(fin)
+    if len(done) > DONE_CAP:
+        doc["done"] = done[-DONE_CAP:]
+    _remove_unaccepted(doc, repo_c, "MRB", ident_n)
+    _remove_unaccepted(doc, repo_c, "FIX", ident_n)
+    return True
+
+
 def pop_done_mrb_rows(doc: dict, repo: str, ident: str) -> list[dict]:
     """Remove matching MRB rows from ``done`` (FR #4929 head-move requeue).
 
@@ -6605,6 +6671,17 @@ def _apply_claim_to_doc(doc: dict, claim: GitClaim, home: Path | None = None) ->
         # FR #4682: FIX rows target the same PR id; drop them with the pull.
         _remove_unaccepted(doc, claim.repo, "FIX", claim.id)
         _remove_unaccepted_tasks(doc, claim.repo, claim.id, {"UAT", "PR"})
+        pull_url = (
+            str(claim.line or "").strip()
+            or f"https://github.com/{claim.repo}/pull/{str(claim.id).lstrip('#')}"
+        )
+        finalize_mrb_merged_done(
+            doc,
+            claim.repo,
+            claim.id,
+            url=pull_url,
+            merged=bool(claim.merged),
+        )
         if claim.merged:
             # FR #2375: move any accepted MRB for this PR into done (lost webhook race /
             # self-authored fix PR must not stay ACC and re-offer after merge).
@@ -22043,7 +22120,15 @@ def resync_from_github(
                             (_repo_key(str(r.get("repo") or "")), _norm_row_id(r.get("id")))
                         ] = r
                         continue
-                    # Drop premature DONE for non-FR (issue/PR still open).
+                    # FR #4661 / #10501: keep worker DONE MRB PASS/FAIL while the
+                    # pull is still open (ci-wait / merge-on-green). Only strip
+                    # non-terminal MRB done rows so resync cannot re-queue after merge.
+                    if str(r.get("task") or "").upper() == "MRB":
+                        res_u = str(r.get("result") or "").strip().upper()
+                        if res_u in ("PASS", "FAIL", "MERGED", "CLOSED"):
+                            kept_done.append(r)
+                            continue
+                    # Drop premature DONE for other tasks still open on GitHub.
                 doc["done"] = kept_done
             ledger_now = ledger_load(home)
 
