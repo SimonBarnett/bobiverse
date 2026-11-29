@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- FR #9973: shared IRC class library (not a seat EXE). Airc Framework 4 / no-SDK floor does NOT apply. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>AgentIrc</AssemblyName>
+    <RootNamespace>Bobiverse.AgentIrc</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Bobiverse.AgentIrc</PackageId>
+    <Version>0.1.0-scaffold</Version>
+    <Authors>Bobiverse</Authors>
+    <Description>Shared IRC host library for bob-worker and agent seats (FR #9972 digest).</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentIrc.Tests" />
+    <Compile Remove="AgentIrc.Tests/**" />
+    <Content Remove="AgentIrc.Tests/**" />
+    <EmbeddedResource Remove="AgentIrc.Tests/**" />
+    <None Remove="AgentIrc.Tests/**" />
+  </ItemGroup>
+</Project>

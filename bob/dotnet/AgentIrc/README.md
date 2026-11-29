@@ -1,0 +1,40 @@
+# AgentIrc.dll (FR #9973 scaffold)
+
+.NET 8 **class library** at `bob/dotnet/AgentIrc`. Shared IRC host for bob-worker and Jeeves/Priority agents (digest **#9972**). This FR ships layout + CI only; session APIs land in **#9974+**.
+
+## Identity
+
+| Field | Value |
+| --- | --- |
+| Assembly name | `AgentIrc` → output **`AgentIrc.dll`** |
+| Root namespace | `Bobiverse.AgentIrc` |
+| NuGet package id (metadata) | `Bobiverse.AgentIrc` (not published yet) |
+| Target framework | `net8.0` |
+
+Airc Framework 4 / no-SDK floor does **not** apply.
+
+## Build (local)
+
+```powershell
+dotnet build bob/dotnet/AgentIrc/AgentIrc.csproj -c Release
+dotnet test bob/dotnet/AgentIrc/AgentIrc.Tests/AgentIrc.Tests.csproj -c Release
+```
+
+Release build writes `bob/dotnet/AgentIrc/bin/Release/net8.0/AgentIrc.dll`.
+
+## Vendor / consumer layout (planned)
+
+| Consumer | How it references AgentIrc | Owner FR |
+| --- | --- | --- |
+| bob-worker-net | `ProjectReference` or copied `AgentIrc.dll` beside publish output | #9977 / epic #9793 |
+| JeevesAgent / PriorityAgent | same bobiverse vendor path in agent repos | #9978 / jeeves-mcp#2 |
+
+Until **#9977** / **#9978**, consumers do not wire the DLL in product hosts. Scaffold proves the library builds on **Windows and Linux** CI agents.
+
+## CI
+
+`.github/workflows/build-agentirc.yml` runs on changes under `bob/dotnet/AgentIrc/**` (path-filtered). Pins: `bob/tests/test_fr9973_agentirc_scaffold_ci.py`.
+
+## Vision
+
+`bob/docs/feature-request-agentirc-2026-11-25.md`, digest **#9972**.
