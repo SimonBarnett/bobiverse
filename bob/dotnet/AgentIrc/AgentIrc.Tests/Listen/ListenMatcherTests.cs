@@ -10,6 +10,7 @@ public sealed class ListenMatcherTests
     public void Parse_ignores_comments_and_blanks()
     {
         var text = """
+
             # comment
             ^hello$
 

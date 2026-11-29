@@ -10,6 +10,8 @@ public static class ListenNickSubstitutor
     {
         ArgumentNullException.ThrowIfNull(pattern);
         var nick = liveNick ?? string.Empty;
-        return pattern.Replace(NickToken, Regex.Escape(nick), StringComparison.Ordinal);
+        // Regex.Escape does not escape ']' — nicks like [bob] must stay literal in the compiled pattern.
+        var escaped = Regex.Escape(nick).Replace("]", "\\]", StringComparison.Ordinal);
+        return pattern.Replace(NickToken, escaped, StringComparison.Ordinal);
     }
 }

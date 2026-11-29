@@ -1,4 +1,5 @@
 using System.Text;
+using Bobiverse.AgentIrc.Inbound;
 
 namespace Bobiverse.AgentIrc.Tests;
 
