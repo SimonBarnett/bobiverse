@@ -239,4 +239,6 @@ Intake bullets for this book are the second lesson, `lessons.md`, beside this fi
 
 <!-- harvest-tip:intake-in_74aef7c4163b48a8 -->
 - Cursor composer does not attach an approved project HTTP MCP unless the agent process is started with --approve-mcps. agent mcp list ready is not evidence the seat can call the server.
+<!-- harvest-tip:intake-in_ens_7e1fd149e274 -->
+- Hostile bob-worker-net MRB: pytest pins + build-bob-worker-net green; agent !bored refuse in OutboxDrain is CAST IRON.
 <!-- harvest-lessons-eof -->

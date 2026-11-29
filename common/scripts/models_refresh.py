@@ -474,6 +474,15 @@ class ModelsRefreshController:
         except OSError:
             return 503, _json_bytes({"error": "catalog_unavailable"})
 
+        # FR #10153: GET /models reads models-valid-combos.json, not models-catalog.json.
+        combos_status = mc.ensure_valid_combos_seeded(self.home)
+        if combos_status.get("ok") and combos_status.get("added"):
+            log.info(
+                "models_refresh valid_combos %s added=%s",
+                combos_status.get("action"),
+                combos_status.get("added"),
+            )
+
         clis_public = mc.clis_public_from_document(doc)
         out: dict[str, Any] = {"clis": clis_public, "refresh": results}
         if client_catalog is not None:

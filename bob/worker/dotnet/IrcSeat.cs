@@ -31,6 +31,44 @@ internal sealed class IrcSeat : IDisposable
     public bool CanStartAgent =>
         !_disposed && Failed is null && IsRegistered && IsJoined;
 
+    /// <summary>FR #9805: seats speak only in their shop channel.</summary>
+    public bool Say(string target, string text)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (Failed is not null)
+        {
+            return false;
+        }
+
+        var shop = ShopChannel;
+        var t = (target ?? "").Trim();
+        if (!string.Equals(t, shop, StringComparison.OrdinalIgnoreCase))
+        {
+            _log($"irc: refused PRIVMSG to '{t}' (seat may only speak in {shop})");
+            return false;
+        }
+
+        var body = OneLine(text ?? "", 400);
+        try
+        {
+            _transport.WriteLine("PRIVMSG " + shop + " :" + body);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _log($"irc: say failed ({ex.GetType().Name})");
+            return false;
+        }
+    }
+
+    public bool SayShop(string text) => Say(ShopChannel, text);
+
+    private static string OneLine(string s, int max)
+    {
+        var flat = s.Replace("\r", " ").Replace("\n", " ").Trim();
+        return flat.Length <= max ? flat : flat[..max];
+    }
+
     public IrcSeat(
         string nick,
         string machine,

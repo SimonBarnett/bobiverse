@@ -44,7 +44,9 @@ def test_fr9809_dotnet_tests_present():
     assert "free exhausted" in _t(TESTS_DIR / "OpenCodeFuelTests.cs")
 
 
-def test_fr9809_docs_mention_opencode_selftest():
+def test_fr9809_docs_and_workflow_selftest():
     docs = _t(DOCS)
     assert "9809" in docs or "OpenCode" in docs
     assert "--selftest-opencode" in docs
+    wf = ROOT / ".github" / "workflows" / "build-bob-worker-net.yml"
+    assert "--selftest-opencode" in wf.read_text(encoding="utf-8")

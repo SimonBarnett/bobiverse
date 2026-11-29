@@ -45,7 +45,7 @@ internal static class OpenCodeFuel
         {
             return new AgentDecision(
                 "opencode",
-                $"explicit opencode: fuel unknown, starting (model={startModel or "-"} pool={pool})");
+                $"explicit opencode: fuel unknown, starting (model={(string.IsNullOrEmpty(startModel) ? "-" : startModel)} pool={pool})");
         }
 
         if (!fuel.PoolHasTokens(pool))
@@ -55,12 +55,12 @@ internal static class OpenCodeFuel
             {
                 return new AgentDecision(
                     "opencode",
-                    $"explicit opencode: free exhausted, trying paid (model={startModel or "-"} free={fuel.FreePercent} go={fuel.GoPercent})");
+                    $"explicit opencode: free exhausted, trying paid (model={(string.IsNullOrEmpty(startModel) ? "-" : startModel)} free={fuel.FreePercent} go={fuel.GoPercent})");
             }
 
             return new AgentDecision(
                 "refuse",
-                $"explicit opencode: no usable fuel (model={startModel or "-"} pool={pool} free={fuel.FreePercent} go={fuel.GoPercent})");
+                $"explicit opencode: no usable fuel (model={(string.IsNullOrEmpty(startModel) ? "-" : startModel)} pool={pool} free={fuel.FreePercent} go={fuel.GoPercent})");
         }
 
         var goPool = pool == "opencode_go";
@@ -77,7 +77,7 @@ internal static class OpenCodeFuel
 
         return new AgentDecision(
             "opencode",
-            $"explicit opencode (model={startModel or "-"} pool={pool} free={fuel.FreePercent} go={fuel.GoPercent})");
+            $"explicit opencode (model={(string.IsNullOrEmpty(startModel) ? "-" : startModel)} pool={pool} free={fuel.FreePercent} go={fuel.GoPercent})");
     }
 
     internal static AgentDecision ResolveExplicitAgent(

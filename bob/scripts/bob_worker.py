@@ -21847,6 +21847,21 @@ class Supervisor:
         except Exception as e:
             self.log(f"irc: re-ACK failed {type(e).__name__}")
 
+    def _post_worker_remove_on_shutdown(self, reason: str) -> None:
+        """FR #10156: POST worker-remove so digest drops the seat when chair IRC is down."""
+        _ = reason
+        env = self.base_env if isinstance(self.base_env, dict) else os.environ
+        flag = (env.get("BOB_WORKER_NO_DIGEST_REMOVE") or "").strip().lower()
+        if flag in ("1", "true", "yes", "on"):
+            return
+        post_digest_worker_remove(
+            machine=self.machine,
+            nick=self.nick,
+            pid=os.getpid(),
+            env=env,
+            log=self.log,
+        )
+
     def shutdown(self, reason: str, code: int) -> None:
 
         with self._lock:
@@ -21859,6 +21874,10 @@ class Supervisor:
             if proc is not None:
                 self._expected_exit.add(proc.pid)
         self.log(f"worker: shutting down ({reason}) exit={code}")
+        try:
+            self._post_worker_remove_on_shutdown(reason)
+        except Exception as e:
+            self.log(f"worker: worker-remove on shutdown failed {type(e).__name__}")
         # FR #8154: console-close / Ctrl path must GIVEUP an ACKed job and save WIP
         # before IRC close. Shared for every seat kind.
         try:

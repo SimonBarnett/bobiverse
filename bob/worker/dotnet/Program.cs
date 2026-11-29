@@ -1,6 +1,7 @@
 // FR #9800: Phase 0 .NET 8 bob-worker console scaffold.
 // FR #9804: IrcSeat TLS + JOIN gate self-test (--self-test-irc).
 // FR #9806: Grok spawn always-new one console (--selftest-spawn).
+// FR #9808: Cursor explicit spawn + si pool fuel gate (--selftest-cursor).
 // FR #9809: OpenCode spawn + model resolve + fuel gate (--selftest-opencode).
 namespace Bobiverse.WorkerNet;
 
@@ -30,7 +31,7 @@ internal static class Program
 
         if (cli.Help)
         {
-            Console.Out.WriteLine("bob-worker-net (.NET 8, FR #9800 / #9801 / #9804 / #9806 / #9809)");
+            Console.Out.WriteLine("bob-worker-net (.NET 8, FR #9800 / #9801 / #9804 / #9805 / #9806 / #9808 / #9809)");
             Console.Out.WriteLine("Dual-build name bob-worker-net.exe until cutover (FR #9801).");
             Console.Out.WriteLine("  --version         print embedded source commit and exit 0");
             Console.Out.WriteLine("  --help            this text");
@@ -43,6 +44,8 @@ internal static class Program
             Console.Out.WriteLine("  --echo            accepted; dry-run echoes the flag");
             Console.Out.WriteLine("  --self-test-irc   hermetic IrcSeat JOIN gate tests (no live Ergo)");
             Console.Out.WriteLine("  --selftest-spawn  FR #9806 assert_fresh + one-console spawn smoke");
+            Console.Out.WriteLine("  --self-test-outbox FR #9805 outbox drain + program !bored (hermetic)");
+            Console.Out.WriteLine("  --selftest-cursor FR #9808 cursor fuel gate + launcher argv smoke");
             Console.Out.WriteLine("  --selftest-opencode FR #9809 opencode fuel gate + launcher argv smoke");
             return 0;
         }
@@ -52,9 +55,19 @@ internal static class Program
             return RunIrcSelfTest();
         }
 
+        if (cli.SelfTestOutbox)
+        {
+            return RunOutboxSelfTest();
+        }
+
         if (cli.SelftestSpawn)
         {
             return RunSelftestSpawn();
+        }
+
+        if (cli.SelftestCursor)
+        {
+            return RunSelftestCursor();
         }
 
         if (cli.SelftestOpencode)
@@ -234,6 +247,61 @@ internal static class Program
         return failures == 0 ? 0 : 1;
     }
 
+    /// <summary>FR #9808: cursor fuel gate + launcher argv smoke (no live agent.cmd required).</summary>
+    private static int RunSelftestCursor()
+    {
+        var failures = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) { Console.Out.WriteLine("ok " + name); }
+            else
+            {
+                failures++;
+                Console.Error.WriteLine("FAIL " + name + (detail.Length > 0 ? ": " + detail : ""));
+            }
+        }
+
+        var fakeCmd = Path.Combine(Path.GetTempPath(), "agent-9808-fake.cmd");
+        File.WriteAllText(fakeCmd, "@echo stub\r\n");
+
+        var missing = CursorFuel.ExplicitCursorDecision(null, null);
+        Check("fuel_refuse_missing_cmd", missing.Kind == "refuse");
+
+        var poolZero = CursorFuel.ExplicitCursorDecision(
+            fakeCmd,
+            new FleetCursorPoolSnapshot { Fresh = true, Remaining = 0 });
+        Check("fuel_refuse_si_zero", poolZero.Kind == "refuse");
+
+        var ok = CursorFuel.ExplicitCursorDecision(fakeCmd, null);
+        Check("fuel_allow_unknown_pool", ok.Kind == "cursor");
+
+        var grokAttempt = CursorFuel.ResolveExplicitAgent("grok", fakeCmd, null);
+        Check("explicit_no_fallthrough", grokAttempt.Kind == "refuse");
+
+        var runDir = Path.Combine(Path.GetTempPath(), "bw-cursor-selftest-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var spec = new CursorLaunchSpec
+            {
+                CursorCmd = fakeCmd,
+                Cwd = Environment.CurrentDirectory,
+                Prompt = "FROM jeeves test",
+                RunDir = runDir,
+            };
+            var (_, _, body) = CursorSpawn.WriteLauncherFiles(spec);
+            Check("launcher_trust_force", body.Contains("--trust") && body.Contains("--force"));
+            var argv = CursorSpawn.BuildArgv(spec);
+            Check("argv_powershell_file", argv[0] == "powershell.exe" && argv.Contains("-File"));
+        }
+        finally
+        {
+            try { Directory.Delete(runDir, true); } catch { /* ignore */ }
+            try { File.Delete(fakeCmd); } catch { /* ignore */ }
+        }
+
+        return failures == 0 ? 0 : 1;
+    }
+
     /// <summary>FR #9809: opencode fuel gate + launcher argv smoke (no live opencode.exe required).</summary>
     private static int RunSelftestOpencode()
     {
@@ -374,6 +442,80 @@ internal static class Program
             OperatingSystem.IsWindows()
                 ? static (list, count) => GetConsoleProcessListNative(list, count)
                 : null;
+    }
+
+    /// <summary>FR #9805: outbox under run dir, drain ACK/DONE, refuse agent !bored, program posts !bored.</summary>
+    internal static int RunOutboxSelfTest()
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (ok)
+            {
+                Console.Out.WriteLine("PASS " + name);
+            }
+            else
+            {
+                Console.Error.WriteLine("FAIL " + name);
+                failures++;
+            }
+        }
+
+        var logs = new List<string>();
+        void Log(string m) => logs.Add(m);
+
+        var runDir = Path.Combine(Path.GetTempPath(), "bob-worker-net-outbox-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(runDir);
+        var outbox = SeatRunPaths.OutboxFilePath(runDir);
+        Check("outbox under run dir", outbox.EndsWith("outbox.txt", StringComparison.OrdinalIgnoreCase)
+                                          && outbox.Contains(runDir, StringComparison.OrdinalIgnoreCase));
+
+        var fake = new FakeIrcTransport();
+        fake.ArmWelcome("flamingo-9805", "#flamingo");
+        using var seat = new IrcSeat("flamingo-9805", "flamingo", transport: fake, log: Log);
+        seat.ConnectWithRetries(attempts: 1, timeout: TimeSpan.FromSeconds(3), backoffSeconds: new[] { 0.0 });
+        var busy = new BusyBookkeeping(Log);
+
+        File.WriteAllText(
+            outbox,
+            "PRIVMSG #flamingo :!bored\nPRIVMSG #flamingo :ACK FR SimonBarnett/bobiverse#9805\n",
+            new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        var n = OutboxDrain.DrainOnce(outbox, seat, busy, Log);
+        Check("drain sent ACK", n == 1);
+        Check("refuse agent bored logged", logs.Any(l => l.Contains("refused agent-written !bored", StringComparison.OrdinalIgnoreCase)));
+        Check("no agent bored on wire", !fake.Sent.Any(l => l.Contains("!bored", StringComparison.OrdinalIgnoreCase)));
+        Check("ACK on wire", fake.Sent.Any(l => l.Contains("ACK FR", StringComparison.OrdinalIgnoreCase)));
+        Check("busy blocks program bored", busy.BlocksProgramBored);
+        Check("program bored blocked while busy", !BoredPoster.TryPostProgramBored(seat, busy, Log));
+        Check("program bored not on wire yet", fake.Sent.Count(s => s.Contains("!bored", StringComparison.OrdinalIgnoreCase)) == 0);
+
+        File.WriteAllText(outbox, "PRIVMSG #flamingo :DONE FR SimonBarnett/bobiverse#9805 https://example.invalid/pull/1\n");
+        n = OutboxDrain.DrainOnce(outbox, seat, busy, Log);
+        Check("drain sent DONE", n == 1);
+        Check("busy cleared after DONE", !busy.BlocksProgramBored);
+        Check("program bored posts", BoredPoster.TryPostProgramBored(seat, busy, Log));
+        Check("program bored on wire", fake.Sent.Any(l => l.Equals("PRIVMSG #flamingo :!bored", StringComparison.OrdinalIgnoreCase)));
+
+        OutboxDrain.EnsureOutbox(outbox);
+        Check("outbox recreated empty", File.Exists(outbox));
+
+        try
+        {
+            Directory.Delete(runDir, recursive: true);
+        }
+        catch
+        {
+            /* ignore */
+        }
+
+        if (failures == 0)
+        {
+            Console.Out.WriteLine("bob-worker-net --self-test-outbox: all passed");
+            return 0;
+        }
+
+        Console.Error.WriteLine($"bob-worker-net --self-test-outbox: {failures} failure(s)");
+        return 1;
     }
 
     /// <summary>FR #9804: mock contract — JOIN required before start_agent; retries; Ergo paths.</summary>
