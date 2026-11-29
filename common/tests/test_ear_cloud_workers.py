@@ -100,3 +100,28 @@ def test_read_build(tmp_path):
     (tmp_path / "VERSION").write_text("9.9.9\n", encoding="utf-8")
     assert ecw.read_build(tmp_path) == "9.9.9"
     assert ecw.read_build(tmp_path / "missing") == "unknown"
+
+
+def test_stream_feedback_is_shop_text_without_secrets():
+    lines = ecw.feedback_texts("status", '{"status":"RUNNING"}')
+    assert lines == ["cloud: status RUNNING"]
+    lines = ecw.feedback_texts("tool_call", '{"name":"shell","status":"started","args":{"token":"sekret"}}')
+    assert lines == ["cloud: tool shell started"]
+    assert "sekret" not in " ".join(lines)
+    lines = ecw.feedback_texts("assistant", '{"text":"password=hunter2"}')
+    assert lines == ["cloud: redacted"]
+    assert ecw.feedback_texts("heartbeat", "{}") == []
+
+
+def test_api_key_from_env_or_file_never_logged(tmp_path):
+    assert ecw.resolve_cursor_api_key({}, tmp_path) == ("", "none")
+    got, src = ecw.resolve_cursor_api_key({"CURSOR_API_KEY": "sekret"}, tmp_path)
+    assert got == "sekret" and src == "env:CURSOR_API_KEY"
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    (cfg / "cursor.api.key").write_text("filekey\n", encoding="utf-8")
+    got, src = ecw.resolve_cursor_api_key({}, tmp_path)
+    assert got == "filekey" and src == "file:config/cursor.api.key"
+    line = ecw.log_line("resolve", "marchhare-cloud1", credential=src)
+    assert "filekey" not in line
+    assert "credential=file:config/cursor.api.key" in line

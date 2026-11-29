@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import re
 import socket
 import urllib.parse
@@ -66,6 +67,27 @@ def log_line(step: str, nick: str, **fields: object) -> str:
             val = "redacted"
         parts.append(f"{key}={val}")
     return "INFO cloud-worker " + " ".join(parts)
+
+
+def resolve_cursor_api_key(env: dict[str, str] | None, install_root: Path | str) -> tuple[str, str]:
+    """Cloud Agents key. Source tag only; never log the value.
+
+    Order: process env CURSOR_API_KEY, then install config/cursor.api.key (one line).
+    A Cursor desktop session token is not an API key and is not read.
+    """
+    e = env if env is not None else os.environ
+    key = str(e.get("CURSOR_API_KEY") or "").strip()
+    if key:
+        return key, "env:CURSOR_API_KEY"
+    path = Path(install_root) / "config" / "cursor.api.key"
+    try:
+        if path.is_file():
+            line = path.read_text(encoding="utf-8").strip().splitlines()
+            if line and line[0].strip():
+                return line[0].strip(), "file:config/cursor.api.key"
+    except OSError:
+        pass
+    return "", "none"
 
 
 def read_build(install_root: Path | str) -> str:
@@ -162,6 +184,47 @@ def status_from_agent(doc: dict[str, Any]) -> str:
     return str(body.get("status") or run.get("status") or doc.get("status") or "")
 
 
+_IRC_CHUNK = 350
+
+
+def shop_chunks(text: str) -> list[str]:
+    """Shop lines from one cloud update. Secrets are dropped. Long text is split."""
+    flat = " ".join((text or "").split())
+    if not flat:
+        return []
+    if _SECRET_KEYS.search(flat):
+        flat = "redacted"
+    parts: list[str] = []
+    while flat and len(parts) < 8:
+        parts.append(flat[:_IRC_CHUNK])
+        flat = flat[_IRC_CHUNK:]
+    return [f"cloud: {part}" for part in parts]
+
+
+def feedback_texts(event: str, data: str) -> list[str]:
+    """Turn one Cloud Agents stream event into shop lines. Heartbeats stay quiet."""
+    kind = (event or "").strip().lower()
+    try:
+        doc = json.loads(data) if (data or "").strip() else {}
+    except json.JSONDecodeError:
+        doc = {}
+    if not isinstance(doc, dict):
+        doc = {}
+    if kind == "status":
+        st = str(doc.get("status") or "").strip()
+        return shop_chunks(f"status {st}") if st else []
+    if kind == "assistant":
+        return shop_chunks(str(doc.get("text") or ""))
+    if kind == "thinking":
+        thought = str(doc.get("text") or "").strip()
+        return shop_chunks("thinking " + thought) if thought else []
+    if kind == "tool_call":
+        name = str(doc.get("name") or "tool").strip()
+        st = str(doc.get("status") or "").strip()
+        return shop_chunks(f"tool {name} {st}".strip())
+    return []
+
+
 def terminal_verb(status: str, pr_url: str) -> str | None:
     st = (status or "").strip().upper()
     if st in _STATUS_DONE and pr_url:
@@ -199,6 +262,29 @@ class CloudClient:
 
     def fetch(self, agent_id: str) -> dict[str, Any]:
         return self._req("GET", API_AGENTS + "/" + agent_id, None)
+
+    def iter_stream(self, agent_id: str, stop: threading.Event):
+        """Yield (event, data) from the agent SSE stream until stop or EOF."""
+        url = API_AGENTS + "/" + agent_id + "/stream"
+        req = urllib.request.Request(url, method="GET")
+        req.add_header("Authorization", "Bearer " + self._key)
+        req.add_header("Accept", "text/event-stream")
+        with self._opener(req, timeout=90) as resp:
+            event = "message"
+            data: list[str] = []
+            while not stop.is_set():
+                raw = resp.readline()
+                if not raw:
+                    break
+                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                if line.startswith("event:"):
+                    event = line[6:].strip() or "message"
+                elif line.startswith("data:"):
+                    data.append(line[5:].lstrip())
+                elif line == "" and data:
+                    yield event, "\n".join(data)
+                    event = "message"
+                    data = []
 
 
 def bored_due(has_work: bool, last_bored: float, now: float, every: float = BORED_EVERY_S) -> bool:
@@ -269,6 +355,8 @@ def run_one_seat(
     model: str,
     build: str,
     api_key: str,
+    key_env: dict[str, str] | None = None,
+    install_root: Path | str = "",
     irc_pass: str = "",
     log: Callable[[str], None],
     client_factory: Callable[[str], Any] | None = None,
@@ -344,6 +432,8 @@ def run_one_seat(
                     _irc_send(sock, f"PRIVMSG {shop} :{wire}")
                     log(log_line("NACK", nick, task=parsed["task"], job=job))
                     continue
+                if key_env is not None or install_root:
+                    api_key, _src = resolve_cursor_api_key(key_env, install_root)
                 if not api_key:
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _irc_send(sock, f"PRIVMSG {shop} :{wire}")
@@ -364,24 +454,65 @@ def run_one_seat(
                     _irc_send(sock, f"PRIVMSG {shop} :{wire}")
                     log(log_line("ACK", nick, task=parsed["task"], job=job))
                     has_work = True
+                    feed: queue.Queue[str] = queue.Queue()
+                    job_stop = threading.Event()
+
+                    def _relay() -> None:
+                        try:
+                            for ev, data in client.iter_stream(agent_id, job_stop):
+                                for text in feedback_texts(ev, data):
+                                    feed.put(text)
+                        except Exception as exc:  # noqa: BLE001 - poll still finishes the job
+                            log(log_line("progress", nick, job=job, reason=type(exc).__name__))
+
+                    threading.Thread(target=_relay, name=f"cloud-feed-{nick}", daemon=True).start()
+                    for launched_line in shop_chunks(f"launched {agent_id}"):
+                        _irc_send(sock, f"PRIVMSG {shop} :{launched_line}")
+                        log(log_line("progress", nick, job=job))
                     while not stop.is_set():
+                        deadline = time.monotonic() + 5
+                        while time.monotonic() < deadline and not stop.is_set():
+                            while not feed.empty():
+                                text = feed.get_nowait()
+                                _irc_send(sock, f"PRIVMSG {shop} :{text}")
+                                log(log_line("progress", nick, job=job))
+                            try:
+                                chunk = sock.recv(4096)
+                            except socket.timeout:
+                                continue
+                            if not chunk:
+                                job_stop.set()
+                                raise ConnectionError(server_error or "irc closed")
+                            buf += chunk.decode("utf-8", errors="replace")
+                            while "\n" in buf:
+                                ping_line, buf = buf.split("\n", 1)
+                                ping_line = ping_line.rstrip("\r")
+                                if ping_line.startswith("PING ") or ping_line.startswith("PING:"):
+                                    token = ping_line.split(" ", 1)[-1] if " " in ping_line else ping_line[5:]
+                                    _irc_send(sock, "PONG " + token)
                         doc = client.fetch(agent_id)
                         url = pr_url_from_agent(doc)
                         verb = terminal_verb(status_from_agent(doc), url)
                         if verb == "done":
+                            job_stop.set()
                             done = done_line(parsed["task"], parsed["repo"], parsed["num"], url)
                             _irc_send(sock, f"PRIVMSG {shop} :{done}")
                             log(log_line("DONE", nick, task=parsed["task"], job=job))
                             has_work = False
                             break
                         if verb == "nack":
+                            job_stop.set()
                             nack = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                             _irc_send(sock, f"PRIVMSG {shop} :{nack}")
                             log(log_line("NACK", nick, task=parsed["task"], job=job, reason="agent_terminal"))
                             has_work = False
                             break
-                        sleep(5)
+                        sleep(0.2)
                 except Exception as exc:  # noqa: BLE001 - one job must not kill the seat
+                    try:
+                        job_stop.set()
+                    except Exception:
+                        pass
                     nack = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _irc_send(sock, f"PRIVMSG {shop} :{nack}")
                     log(log_line("cloud-agent-failure", nick, job=job, reason=type(exc).__name__))
@@ -418,7 +549,9 @@ def run_pair(
         write(log_line("resolve", nick, model=model))
     build = read_build(install_root)
     e = env if env is not None else os.environ
-    key = str(e.get("CURSOR_API_KEY") or "")
+    key, key_src = resolve_cursor_api_key(e, install_root)
+    for nick in nicks:
+        write(log_line("resolve", nick, credential=key_src))
     irc_pass = str(e.get("BOB_IRC_PASSWORD") or "")
     stop = stop or threading.Event()
 
@@ -436,6 +569,8 @@ def run_pair(
                     model=model,
                     build=build,
                     api_key=key,
+                    key_env=e,
+                    install_root=install_root,
                     irc_pass=irc_pass,
                     log=write,
                     stop=stop,
