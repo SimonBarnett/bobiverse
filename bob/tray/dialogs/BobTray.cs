@@ -1145,19 +1145,27 @@ namespace BobDialogs
                     TrayLifecycle.Write("jeeves", "action", "dialog-quit", "reason", "no-tokens");
                     return;
                 }
-                string hook = Environment.GetEnvironmentVariable("BOB_MODELS_WEBHOOK_FILE");
-                if (string.IsNullOrEmpty(hook))
-                    hook = System.IO.Path.Combine(root, "run", "models-webhook.json");
-                try
+                string jModel = WeightsLaunchField("Jeeves", "model");
+                string jContext = WeightsLaunchField("Jeeves", "context");
+                string jEffort = WeightsLaunchField("Jeeves", "effort");
+                TrayLifecycle.Write(
+                    "jeeves-models", "webhook", "model", jModel, "context", jContext, "effort", jEffort, "source", "models-webhook");
+                if (jModel.Length == 0)
                 {
-                    if (System.IO.File.Exists(hook))
+                    try
                     {
-                        string line = JeevesModelsWebhook.DryRunLine(System.IO.File.ReadAllText(hook));
-                        if (line.Length > 0)
-                            TrayLifecycle.Write("jeeves-models", "webhook", line);
+                        MessageBox.Show(
+                            "Weights has no Jeeves model (GET /bob/v1/models). Save Weights, then try again.",
+                            "Bob - Jeeves",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
                     }
+                    catch { }
+                    TrayLifecycle.Write("jeeves", "action", "refuse", "reason", "weights-model-missing");
+                    return;
                 }
-                catch { }
+                if (jContext.Length > 0)
+                    TrayLifecycle.Write("jeeves-models", "context-not-passed", "unsupported-by-cli", "context", jContext);
 
                 // FR #8683 / BOB-39: lazy skill DAG on J: skills (resolve/get_skill; not eager full load).
                 TrayLifecycle.Write("jeeves-dag", "lazy", JeevesLazyDag.DryRunLine());
@@ -1167,6 +1175,7 @@ namespace BobDialogs
                 TrayLifecycle.Write("jeeves", "cwd", "cwd J:");
                 System.Collections.Hashtable jeevesEnv = new System.Collections.Hashtable();
                 jeevesEnv[JeevesJMcp.EnvName] = JeevesJMcp.SkillsRoot;
+                ApplyWeightsLaunchEnv(jeevesEnv, "Jeeves", "BOB_GROK_MODEL");
                 TrayLifecycle.Write("jeeves", "via", "bob-tray-Jeeves", "action", "grok start");
                 // FR #9640: --mode jeeves is agent-like but outside Workers MaxWorkers=2 CapRefusal/Seats.
                 StartWorker("jeeves", "grok", jeevesEnv, "", @"J:\");
@@ -1483,23 +1492,42 @@ namespace BobDialogs
                 }
                 return;
             }
+            // FR #10457: defer tray_engine_report until relaunch fails or storm stops healing.
+            string failKind = "dead";
+            string failDetail = "engine.alive stale";
             if (exited)
-                TrayEngineFailure.Report(root, "dead", machine, snapFile, lastEngineExitCode, "engine process exited");
+            {
+                failKind = "dead";
+                failDetail = "engine process exited";
+            }
             else if (writerReason == "starting-stuck")
-                TrayEngineFailure.Report(root, "starting-stuck", machine, snapFile, lastEngineExitCode, "status card stuck on starting");
+            {
+                failKind = "starting-stuck";
+                failDetail = "status card stuck on starting";
+            }
             else if (writerReason == "status-vs-alive")
-                TrayEngineFailure.Report(root, "status-vs-alive", machine, snapFile, lastEngineExitCode, "tray-status.json stale while tray.alive fresh");
+            {
+                failKind = "status-vs-alive";
+                failDetail = "tray-status.json stale while tray.alive fresh";
+            }
             else if (statusStale)
-                TrayEngineFailure.Report(root, "status-stale", machine, snapFile, lastEngineExitCode, "tray-status.json stale >= 120s");
+            {
+                failKind = "status-stale";
+                failDetail = "tray-status.json stale >= 120s";
+            }
             else
-                TrayEngineFailure.Report(root, "dead", machine, snapFile, lastEngineExitCode, "engine.alive stale");
-            engineFailureArmed = true;
+            {
+                failKind = "dead";
+                failDetail = "engine.alive stale";
+            }
             if ((DateTime.Now - engineWindow).TotalMinutes > 5) { engineWindow = DateTime.Now; engineStarts = 0; }
             if (++engineStarts > 3)
             {
                 // FR #7564 / #7505: stop relaunching and report once per storm window.
                 if (stale || exited || statusStale)
                 {
+                    TrayEngineFailure.Report(root, failKind, machine, snapFile, lastEngineExitCode, failDetail);
+                    engineFailureArmed = true;
                     TrayLifecycle.Write("engine-restart-storm", "age", ageS.ToString("0.0"), "max", EngineAliveStamp.MaxAgeSeconds.ToString("0"), "pid", SafeEnginePid());
                     TrayLifecycle.Write("engine-relaunch", "result", "storm-limit", "via", "bob-tray-watchdog");
                     if (engineStarts == 4)
@@ -1545,7 +1573,20 @@ namespace BobDialogs
             try { up = engine != null && !engine.HasExited; } catch { up = false; }
             TrayLifecycle.Write("engine-relaunch", "result", up ? "ok" : "fail", "pid", SafeEnginePid(), "via", "bob-tray-watchdog");
             if (!up)
+            {
                 TrayEngineFailure.Report(root, "relaunch-fail", machine, snapFile, lastEngineExitCode, "StartEngine left engine down");
+                engineFailureArmed = true;
+            }
+            else if (exited)
+            {
+                // FR #10457: transient engine exit with successful same-tick relaunch (ForceNew class).
+            }
+            else
+            {
+                // Still unhealthy after relaunch (stale/stuck) — report once.
+                TrayEngineFailure.Report(root, failKind, machine, snapFile, lastEngineExitCode, failDetail);
+                engineFailureArmed = true;
+            }
         }
 
         string SafeEnginePid()
@@ -2137,6 +2178,53 @@ namespace BobDialogs
             return install;
         }
 
+        // plan-gantt.ico from skills-visionary is PNG-compressed inside the ICO.
+        // Icon.ToBitmap treats those bytes as a DIB and paints garbage.
+        internal static Bitmap BitmapFromMenuIco(string path, int size)
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            if (bytes.Length < 22 || bytes[0] != 0 || bytes[1] != 0 || bytes[2] != 1 || bytes[3] != 0)
+            {
+                using (Icon ico = new Icon(path, size, size))
+                    return new Bitmap(ico.ToBitmap());
+            }
+            int count = bytes[4] | (bytes[5] << 8);
+            int best = -1;
+            int bestScore = int.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                int entry = 6 + (i * 16);
+                if (entry + 16 > bytes.Length) break;
+                int w = bytes[entry] == 0 ? 256 : bytes[entry];
+                int score = w >= size ? (w - size) : (1000 + (size - w));
+                if (score < bestScore) { bestScore = score; best = i; }
+            }
+            if (best >= 0)
+            {
+                int entry = 6 + (best * 16);
+                int len = BitConverter.ToInt32(bytes, entry + 8);
+                int off = BitConverter.ToInt32(bytes, entry + 12);
+                if (len > 8 && off >= 0 && off + len <= bytes.Length
+                    && bytes[off] == 0x89 && bytes[off + 1] == 0x50 && bytes[off + 2] == 0x4E && bytes[off + 3] == 0x47)
+                {
+                    using (MemoryStream ms = new MemoryStream(bytes, off, len))
+                    using (Image src = Image.FromStream(ms))
+                    {
+                        Bitmap bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                        using (Graphics g = Graphics.FromImage(bmp))
+                        {
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.Clear(Color.Transparent);
+                            g.DrawImage(src, new Rectangle(0, 0, size, size));
+                        }
+                        return bmp;
+                    }
+                }
+            }
+            using (Icon ico = new Icon(path, size, size))
+                return new Bitmap(ico.ToBitmap());
+        }
+
         internal static bool TryApplyTrayMenuIcon(ToolStripMenuItem mi, string installRoot, string fileName, string logKey)
         {
             if (mi == null) return false;
@@ -2146,8 +2234,7 @@ namespace BobDialogs
             {
                 if (p.Length > 0 && File.Exists(p))
                 {
-                    using (Icon ico = new Icon(p, 16, 16))
-                        mi.Image = ico.ToBitmap();
+                    mi.Image = BitmapFromMenuIco(p, 16);
                     ok = mi.Image != null;
                 }
             }
@@ -2370,6 +2457,8 @@ namespace BobDialogs
                     TrayLifecycle.Write("workers-grok", "action", "refuse", "reason", "weights-model-missing");
                     return;
                 }
+                if (context.Length > 0)
+                    TrayLifecycle.Write("workers-grok", "context-not-passed", "unsupported-by-cli", "context", context);
                 Hashtable grokEnv = new Hashtable(StringComparer.OrdinalIgnoreCase);
                 ApplyWeightsLaunchEnv(grokEnv, "Grok", "BOB_GROK_MODEL");
                 StartWorker("agent", "grok", grokEnv, "");
@@ -2574,6 +2663,27 @@ namespace BobDialogs
         void StartPriorityExe()
         {
             string exe = Path.Combine(root, "vendor\\priority\\PriorityAgent.exe");
+            string model = WeightsLaunchField("Priority", "model");
+            string context = WeightsLaunchField("Priority", "context");
+            string effort = WeightsLaunchField("Priority", "effort");
+            TrayLifecycle.Write(
+                "priority-models", "webhook", "model", model, "context", context, "effort", effort, "source", "models-webhook");
+            if (model.Length == 0)
+            {
+                try
+                {
+                    MessageBox.Show(
+                        "Weights has no Priority model (GET /bob/v1/models). Save Weights, then try again.",
+                        "Priority - model",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+                catch { }
+                TrayLifecycle.Write("priority", "action", "refuse", "reason", "weights-model-missing");
+                return;
+            }
+            if (context.Length > 0)
+                TrayLifecycle.Write("priority-models", "context-not-passed", "unsupported-by-cli", "context", context);
             TrayLifecycle.Write("priority", "via", "bob-tray-Priority", "action", "start exe", "path", exe);
             if (!File.Exists(exe)) return;
             try
@@ -2582,6 +2692,10 @@ namespace BobDialogs
                 psi.FileName = exe;
                 psi.WorkingDirectory = Path.GetDirectoryName(exe);
                 psi.UseShellExecute = false;
+                string priArgs = "--model " + model;
+                if (context.Length > 0) priArgs += " --context " + context;
+                if (effort.Length > 0) priArgs += " --effort " + effort;
+                psi.Arguments = priArgs;
                 Process.Start(psi);
             }
             catch (Exception ex)
@@ -2659,19 +2773,27 @@ namespace BobDialogs
             string exe = Path.Combine(root, "vendor", "plan", "PlanAgent.exe");
             string planRoot = Path.Combine(root, "plan");
             string agentsMd = Path.Combine(planRoot, "AGENTS.md");
-            string hook = Environment.GetEnvironmentVariable("BOB_MODELS_WEBHOOK_FILE");
-            if (string.IsNullOrEmpty(hook))
-                hook = Path.Combine(root, "run", "models-webhook.json");
-            try
+            string model = WeightsLaunchField("Plan", "model");
+            string context = WeightsLaunchField("Plan", "context");
+            string effort = WeightsLaunchField("Plan", "effort");
+            TrayLifecycle.Write(
+                "plan-models", "webhook", "model", model, "context", context, "effort", effort, "source", "models-webhook");
+            if (model.Length == 0)
             {
-                if (File.Exists(hook))
+                try
                 {
-                    string line = PlanModelsWebhook.DryRunLine(File.ReadAllText(hook));
-                    if (line.Length > 0)
-                        TrayLifecycle.Write("plan-models", "webhook", line);
+                    MessageBox.Show(
+                        "Weights has no Plan model (GET /bob/v1/models). Save Weights, then try again.",
+                        "Plan - model",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
                 }
+                catch { }
+                TrayLifecycle.Write("plan", "action", "refuse", "reason", "weights-model-missing");
+                return;
             }
-            catch { }
+            if (context.Length > 0)
+                TrayLifecycle.Write("plan-models", "context-not-passed", "unsupported-by-cli", "context", context);
             string mcpPath = PlanMcpConfig.WriteConfig(root);
             TrayLifecycle.Write("plan-mcp", "url", PlanMcpConfig.Url, "config", mcpPath);
             TrayLifecycle.Write("plan", "via", "bob-tray-Plan", "action", "start exe", "path", exe, "root", planRoot);
@@ -2693,7 +2815,10 @@ namespace BobDialogs
                 psi.FileName = exe;
                 psi.WorkingDirectory = Path.GetDirectoryName(exe);
                 psi.UseShellExecute = false;
-                psi.Arguments = "--root \"" + planRoot.Replace("\"", "\\\"") + "\"";  // TrayContext: no WorkerLauncher.Quote (CS0103 / FR #9661 fix)
+                string planArgs = "--root \"" + planRoot.Replace("\"", "") + "\" --model " + model;
+                if (context.Length > 0) planArgs += " --context " + context;
+                if (effort.Length > 0) planArgs += " --effort " + effort;
+                psi.Arguments = planArgs;
                 try { psi.EnvironmentVariables["PLAN_AGENT_ROOT"] = planRoot; } catch { }
                 Process.Start(psi);
             }

@@ -21,6 +21,11 @@ description: >
 >
 > **Workers > OpenCode harvest (FR #8731):** tray, worker, and OpenCode-start lessons from that seat use `-Repo SimonBarnett/bobiverse`. Do not file them on a-search.
 > **Workers > Grok harvest (FR #8724):** tray, worker, and Grok-start lessons from that seat use `-Repo SimonBarnett/bobiverse`. Do not file them on a-search.
+>
+> **CAST IRON RULE - A NACK MUST SAY WHY.**
+> A NACK is not done until the reason is filed to SimonBarnett/bobiverse through the intake webhook, in the same turn:
+> `.\scripts\Report-BobiverseIntakeIssue.ps1 -Repo SimonBarnett/bobiverse -Kind issue -Title "NACK TYPE owner/repo#N" -Body "why"`
+> The shop line stays `NACK <TYPE> <owner/repo>#<N>` with the reason on the next line. The intake body is the explanation: job id, seat nick, what was refused, and why. Do not put a token, password, or secret in the filing. A NACK with no intake explanation is incomplete. Wire detail: `bobiverse-bob-job-irc`.
 
 Everything about starting and running a **worker agent** from the bob install (`<ai root>\bob`). The worker is one compiled program,
 `<ai root>\bob\worker\bob-worker.exe`, that starts ONE agent, keeps ITS OWN IRC connection and feeds IRC messages into that agent.
@@ -123,6 +128,8 @@ by a **NEW agent** (never a resume) after a backoff of 5 s, then 15 s, then 45 s
 **FR #8249 progress heartbeat:** digest `last_progress` is posted by a dedicated `progress-heartbeat` thread (not the health loop) for as long as the ACK is open and the seat wrapper is alive. Turn ends, FINISH re-injects and failed-turn retries must not stop it. Skip-reason log lines attribute a missed POST. A heartbeat is liveness for the silent-seat sweep, not proof of useful work.
 
 **FR #3623 ask_user pending:** a Grok `ask_user_question` that stays open (events.jsonl `tool_started` without `tool_completed`) leaves the process alive with ACK held, so HangDetector never fires. Agent launches deny that tool; if it still appears, after `BOB_WORKER_ASK_USER_PENDING_S` (default 60 s) the seat logs `stuck: ask_user pending <s>s`, sends Enter once (auto-answer), then after `BOB_WORKER_ASK_USER_ENTER_GRACE_S` (default 15 s) recycles with reason `ask-user-pending` (NEW agent; prior ACK void / job re-offered via re-deliver). Needs rebuilt `bob-worker.exe`.
+
+**FR #10481 Cursor waiting-for-interaction:** a Cursor agent that calls `AskQuestion` (or asks the operator in transcript text) while ACK is open keeps the CLI alive with no DONE — HangDetector does not fire. After `BOB_WORKER_CURSOR_INTERACTION_PENDING_S` (default 60 s) the health loop logs `stuck: cursor waiting-for-interaction`, posts `GIVEUP <TYPE> owner/repo#N waiting-for-interaction` (FR #4784), clears the local ACK, and recycles with reason `waiting-for-interaction` (NEW agent; job re-offered via re-deliver). Agent rules forbid interactive ask tools; do not wait on a person — NACK/GIVEUP in the same turn. Needs rebuilt `bob-worker.exe`.
 
 ## `!bored`, ACK and DONE (the program posts `!bored`, you write ACK/DONE)
 
@@ -241,4 +248,15 @@ Intake bullets for this book are the second lesson, `lessons.md`, beside this fi
 - Cursor composer does not attach an approved project HTTP MCP unless the agent process is started with --approve-mcps. agent mcp list ready is not evidence the seat can call the server.
 <!-- harvest-tip:intake-in_ens_7e1fd149e274 -->
 - Hostile bob-worker-net MRB: pytest pins + build-bob-worker-net green; agent !bored refuse in OutboxDrain is CAST IRON.
+<!-- harvest-tip:intake-in_ens_527d18c9d56a -->
+- In bob-worker-net C# interpolations use ModelTag or null-coalesce, not Python or syntax.
+<!-- harvest-tip:intake-in_ens_d863bea18b0b -->
+- Chair down: bob-worker must POST worker-remove on shutdown; do not rely on chan_workers IRC alone.
+<!-- harvest-tip:intake-in_ens_e3e89950559b -->
+- On Cursor boot wait and retry skill-dag list_catalog; if worker-seat missing use bobiverse-bob-worker from catalog
+<!-- harvest-tip:intake-in_ens_4b2a3f928bdb -->
+- Local worker hotpatch: Install-BobWorkerHotpatch.ps1 from CI artifact; never copy bob-worker.exe without provenance.txt.
+- Worker hotpatch copies exe, sha256 and provenance.txt together. Seats keep the hashed copy under LocalAppData until the next start.
+<!-- harvest-tip:intake-in_ens_99026e89f7d4 -->
+- Harvest MRB on CONFLICTING lesson tip: merge main keep-both; FR workflow-scope doc in bob-worker.md.
 <!-- harvest-lessons-eof -->

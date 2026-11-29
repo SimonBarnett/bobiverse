@@ -1,0 +1,62 @@
+# FR #9973: AgentIrc.dll class library scaffold (net8.0). Not a seat EXE or MSI publish.
+name: build-agentirc
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-agentirc.yml
+      - bob/dotnet/AgentIrc/**
+      - bob/tests/test_fr9973_agentirc_scaffold_ci.py
+      - bob/tests/test_fr9974_agentirc_session_ci.py
+      - bob/tests/test_fr9976_agentirc_notbusy_ci.py
+      - bob/docs/feature-request-agentirc-2026-11-25.md
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-agentirc.yml
+      - bob/dotnet/AgentIrc/**
+      - bob/tests/test_fr9973_agentirc_scaffold_ci.py
+      - bob/tests/test_fr9974_agentirc_session_ci.py
+      - bob/tests/test_fr9976_agentirc_notbusy_ci.py
+      - bob/docs/feature-request-agentirc-2026-11-25.md
+
+permissions:
+  contents: read
+
+jobs:
+  build-agentirc:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: dotnet test AgentIrc.Tests (FR #9973)
+        run: |
+          set -euo pipefail
+          test_proj=bob/dotnet/AgentIrc/AgentIrc.Tests/AgentIrc.Tests.csproj
+          test -f "$test_proj"
+          dotnet test "$test_proj" -c Release --verbosity minimal
+
+      - name: dotnet build AgentIrc.dll
+        run: |
+          set -euo pipefail
+          lib=bob/dotnet/AgentIrc/AgentIrc.csproj
+          test -f "$lib"
+          dotnet build "$lib" -c Release --no-restore 2>/dev/null || dotnet build "$lib" -c Release
+          dll=bob/dotnet/AgentIrc/bin/Release/net8.0/AgentIrc.dll
+          test -f "$dll"
+          echo "AgentIrc.dll ok ($(wc -c < "$dll") bytes)"

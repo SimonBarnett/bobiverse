@@ -321,4 +321,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Prove the claim literally:** routing claims need explicit cases (empty labels, line-text skip, pull-URL repo match). State transitions must fire at the right wire event (`on_offer` at assign, `on_ack` only on ACK, no fan-out of remaining work to every seat). Intentional agent-overlay ordering, such as keep-the-flow first, is not a nit. (3 lessons: harvest #775, #723, #614)
 
 ## Harvested lessons
+- MRB on already-merged PR: hostile pin run local-only; cite on board without tip push.
 - When many open PRs fail build-jeeves because test_fr8645 wants the ocStopClosed early-return line and origin/main already has that line with green CI, fold origin/main. Do not file a new product FR and do not FAIL every tip.
+- DIRTY/CONFLICTING with auto-merge armed: `gh pr view mergedAt` before fold or force-push; GitHub may merge the fold commit while the seat rebases to one commit on main (MRB #10465). Prefer a merge commit onto current main before arming auto-merge when `mergeStateStatus` is DIRTY.

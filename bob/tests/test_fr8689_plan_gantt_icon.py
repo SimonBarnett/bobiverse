@@ -38,3 +38,11 @@ def test_tray_and_docs_name_the_gantt_path_not_a_generic_icon():
     assert "Plan: GANTT icon" in ps
     assert 'src="plan-gantt.png"' in html
     assert 'alt="Plan GANTT"' in html
+
+
+def test_bob_skill_pins_plan_gantt_hotpatch_recycle_lesson():
+  skill = REPO / "bob" / ".grok" / "skills" / "bobiverse-bob" / "SKILL.md"
+  text = skill.read_text(encoding="utf-8")
+  assert "Watch-BobTray rebuilds the menu" in text
+  assert "Start-BobTray.ps1 -ForceNew -SkipTidy -SkipServiceRestart" in text
+  assert "intake-in_ens_3895617d75ae" in text

@@ -609,6 +609,58 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Mirror Python explicit_cursor_si_decision in CursorFuel; launcher via powershell -File; xUnit for offline gates.
 <!-- harvest-tip:intake-in_ens_fde6b0c0efb7 -->
 - Jeeves split webhooks/chair: empty role = legacy Global\\BobiverseJeeves-<digest>; explicit http|chair suffixes share digest home.
+<!-- harvest-tip:intake-in_fc2dc659321d4a05 -->
+- FR #10373 allowlist must include bob/.grok/skills/... not only common/ or .grok/skills/ relative paths.
+<!-- harvest-tip:intake-in_4b4ab48b633c4c36 -->
+- OAuth FR seats push bob/ only; MRB or owner with workflow scope adds .github/workflows path pins on the PR tip before merge.
+<!-- harvest-tip:intake-in_ens_716f3cd10194 -->
+- New jeeves/tools/monitor/*.py must land in Invoke-JeevesMonitorCheck ValidateSet the same PR or build-jeeves fails test_fr9049.
+<!-- harvest-tip:intake-in_ens_28c4cb9bb735 -->
+- After widening intake allowlist to product skills, add a pytest pin for each path class you hit in prod (jeeves-monitor intake #10422)
+<!-- harvest-tip:intake-in_ens_30c857d5fdc6 -->
+- Watch-BobTray update-hover-engine uses Get-BobTrayHover -LocalOnly --- pass -SkipGit on running/queued job rows so per-job git cannot hit the 45s engine step.
+<!-- harvest-tip:intake-in_04ccb0c47cec411e -->
+- New bob/dotnet library: mirror BobWorkerNet layout (Tests sibling, .gitignore bin/obj, path-filtered workflow ubuntu+windows).
+<!-- harvest-tip:intake-in_08a2833ebce6414a -->
+- If skill-dag namespaceStatus=error on Cursor, GIVEUP skill-dag-mcp-down same turn; do not read local skills or invent bodies
+<!-- harvest-tip:intake-in_ens_73c7f510921f -->
+- Public skill-dag default_roots must include bob/agents/*/.grok/skills for bobiverse-worker-seat
+<!-- harvest-tip:intake-in_ens_122372e1b469 -->
+- HTTP bob_mcp must 204 empty on notifications/* with no id (after initialize) before tools/list
+<!-- harvest-tip:intake-in_ens_a6407acf78ec -->
+- After DONE FR on the same tip, GIVEUP MRB on that PR; chair needs another seat for hostile review
+<!-- harvest-tip:intake-in_ens_0252e48ea0dd -->
+- AgentIrc.dll: JoinChannelProvider before connect; CanStartCli gate; default wss://wsirc.ntsa.uk/.
+<!-- harvest-tip:intake-in_ens_99ede3f4ba67 -->
+- MRB FIX for seat-marker accidents: git rm .bobiverse-seat when main lacks the path, not swap stale nicks
+<!-- harvest-tip:intake-in_a62214a6dfe5431d -->
+- After MRB FAIL fix PR from your seat, GIVEUP the follow-on MRB on that fix; chair must offer a different seat.
+<!-- harvest-tip:intake-in_61bd447bd8244949 -->
+- AgentIrc MRB: dotnet test AgentIrc.Tests on seat; never assign Task.GetResult() to discard; sync tests cannot use IAsyncDisposable session types in synchronous tests.
+<!-- harvest-tip:intake-in_3da77749fd7e4572 -->
+- FR intake/heal: tray HealEngine keyword hints must live in both intake.py and Invoke-BobiverseHarvest.ps1 inference.
+<!-- harvest-tip:intake-in_298b3a41eb344b10 -->
+- Stale origin/main on seat: fetch main with explicit remote refresh before MRB fold; twin FIX #10504 may land first.
+<!-- harvest-tip:intake-in_039168f3a00242bd -->
+- worker ready: queue_worker_ready_line at launch; _announce_worker_ready_after_first_turn on first grok/opencode/cursor/aider turn_ended.
+<!-- harvest-tip:intake-in_ens_a27f18d4c0d8 -->
+- AgentIRC FRs: dotnet test needs SDK on seat; workflow path pins need workflow OAuth scope.
+<!-- harvest-tip:intake-in_df64f28aa358408d -->
+- After DONE PASS on open harvest MRB, chair re-offer until finalize_mrb_merged_done+resync keep PASS rows until merge.
+<!-- harvest-tip:intake-in_ens_65102b51c094 -->
+- Fleet gh push without workflow scope: omit .github/workflows from FR tip; file intake; MRB patches CI filter.
+<!-- harvest-tip:intake-in_89c07a444ffc43a2 -->
+- AgentIrc default busy marker busy: is substring of not-busy:; classify idle lines before busy.
+<!-- harvest-tip:intake-in_9077aa9ef0d444aa -->
+- AgentIrc FIX: char StartsWith+Ordinal needs string prefix; public IRC send should be SendAsync not sync GetAwaiter
+<!-- harvest-tip:intake-in_ens_044c6086e01c -->
+- Vision-pack park MRB: run validate-vision-pack with --mocks-dir; Refs-only PRs keep parent FR open by design.
+<!-- harvest-tip:intake-in_1ec6b959d0ac46a4 -->
+- Ear cloud pair: pure routing module + shop nick-prefixed HELO/ACK before second IRC socket lands
+<!-- harvest-tip:intake-in_3474f392e09a4432 -->
+- Cloud shop seats: child Client + cloud_shop_client skips mutex and nested pair; ACK via register_cloud_client_send
+<!-- harvest-tip:intake-in_253f910cc5884084 -->
+- When #10530 lands ear_cloud_workers on 001, gate eccp.attach on _cloud_workers_started after folding #10525 pair into main.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).

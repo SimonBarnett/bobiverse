@@ -632,6 +632,10 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 FORBIDDEN_FLAGS = ("--resume", "-r", "--continue", "-c", "--resume-session", "--session", "--chat")
 CREATE_NEW_CONSOLE = 0x00000010
 CREATE_NO_WINDOW = 0x08000000
+# Fuel helper must not share the seat console's process group. A child CLI
+# (OpenCode models/stats) can signal that group and end the seat with no
+# Python traceback (MarchHare pid 20168, 2026-11-29).
+CREATE_NEW_PROCESS_GROUP = 0x00000200
 # FR #8568: break away from parent job objects (monitor/shell kill-on-close).
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 # FR #7117: console QuickEdit freezes the seat until Enter (looks like a crash).
@@ -860,7 +864,7 @@ def read_fuel(install_root: Path, run: Callable = subprocess.run, timeout: float
             capture_output=True,
             text=True,
             timeout=timeout,
-            creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0,
+            creationflags=(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0,
             env=env_for_powershell_exe(),
         )
         return parse_fuel(r.stdout or "")
@@ -4073,8 +4077,8 @@ def rules_text(folder: str, kind: str) -> str:
         # FR #3623: headless shop seats must never block on interactive ask_user_question.
         "agent": (
             "Worker seat: IRC is handled for you. "
-            "Never call ask_user_question (or any interactive ask-user tool); there is no human at this console. "
-            "If blocked, proceed with a safe default or NACK/GIVEUP."
+            "Never call ask_user_question, AskQuestion, or any interactive ask-user tool; there is no human at this console. "
+            "If blocked, proceed with a safe default or NACK/GIVEUP in the same turn (never wait on a person)."
         ),
     }.get(kind, "Worker seat: IRC is handled for you.")
     head = ("Maintenance session (resumed when a previous one exists, else new). " if kind == "maintenance" else "NEW session. ")
@@ -8467,25 +8471,39 @@ def _submit_verify_giveup_grace_s(default: float = 20.0) -> float:
     return max(0.0, min(120.0, v))
 
 
-def cursor_submit_verify_stop(bored, *, probe: Optional[Callable[[], bool]] = None) -> Callable[[], bool]:
+def cursor_submit_verify_stop(
+    bored,
+    *,
+    probe: Optional[Callable[[], bool]] = None,
+    require_probe: bool = False,
+) -> Callable[[], bool]:
     """FR #4732 / FR #4889: stop on turn_open or probe; never receipt ack_open alone.
 
     Cursor (#4732) and grok (#4889) both ACK on receipt (FR #4115). That ACK must
     not end submit-verify as ok (stop/ACK) before the paste is submitted.
+
+    FR #10430: Cursor ``require_probe`` ignores ``turn_open``. A key-inject can
+    start a turn (or the receipt ACK can leave one looking open) while
+    prompt_history never contains the job. Only the prompt probe means the
+    agent got it.
     """
 
     def _stop() -> bool:
+        saw_probe = False
+        if probe is not None:
+            try:
+                saw_probe = bool(probe())
+            except Exception:
+                saw_probe = False
+            if saw_probe:
+                return True
+            if require_probe:
+                return False
         try:
             if bored is not None and bool(getattr(bored, "turn_open", False)):
                 return True
         except Exception:
             pass
-        if probe is not None:
-            try:
-                if probe():
-                    return True
-            except Exception:
-                pass
         return False
 
     return _stop
@@ -9100,6 +9118,108 @@ def cursor_transcript_still_open(path: Path | str) -> Optional[bool]:
             return True
     return None
 
+
+# FR #10481: Cursor AskQuestion (and kin) leaves ACK open with a live CLI; HangDetector misses.
+CURSOR_INTERACTION_TOOL_NAMES = frozenset(
+    {"AskQuestion", "ask_user_question", "ask_user", "UserQuestion"}
+)
+_CURSOR_HUMAN_WAIT_TEXT_RX = re.compile(
+    r"(?i)\b(would you like|should i retry|do you want me to|please confirm|waiting for your)\b"
+)
+
+
+def _assistant_tool_names(obj: dict) -> list[str]:
+    msg = obj.get("message")
+    if not isinstance(msg, dict):
+        return []
+    content = msg.get("content")
+    if not isinstance(content, list):
+        return []
+    names: list[str] = []
+    for part in content:
+        if not isinstance(part, dict):
+            continue
+        if part.get("type") in ("tool_use", "tool_call"):
+            n = str(part.get("name") or "").strip()
+            if n:
+                names.append(n)
+    return names
+
+
+def _assistant_text_asks_human(text: str) -> bool:
+    t = (text or "").strip()
+    if not t:
+        return False
+    if _CURSOR_HUMAN_WAIT_TEXT_RX.search(t):
+        return True
+    return "?" in t and len(t) <= 400
+
+
+def cursor_transcript_interaction_pending_since(
+    path: Path | str,
+    *,
+    tool_names: frozenset | set | None = None,
+) -> Optional[float]:
+    """Wall time when the current unanswered human-interaction wait started, or None."""
+    names = tool_names if tool_names is not None else CURSOR_INTERACTION_TOOL_NAMES
+    objs = _cursor_transcript_tail_objs(path)
+    if not objs:
+        return None
+    pending_since: Optional[float] = None
+    waiting = False
+    for obj in objs:
+        typ = str(obj.get("type") or "")
+        if typ == "turn_ended":
+            waiting = False
+            pending_since = None
+            continue
+        role = obj.get("role")
+        if role == "user":
+            if _user_message_text(obj).strip():
+                waiting = False
+                pending_since = None
+            continue
+        if role != "assistant":
+            continue
+        tools = _assistant_tool_names(obj)
+        if any(t in names for t in tools):
+            waiting = True
+            ts = _parse_iso_ts(str(obj.get("ts") or ""))
+            if ts is not None:
+                pending_since = ts
+            continue
+        text = _user_message_text(obj).strip()
+        if text and _assistant_text_asks_human(text):
+            waiting = True
+            ts = _parse_iso_ts(str(obj.get("ts") or ""))
+            if ts is not None:
+                pending_since = ts
+            continue
+        if waiting and text and not tools:
+            waiting = False
+            pending_since = None
+    if not waiting:
+        return None
+    if pending_since is None:
+        try:
+            pending_since = float(Path(path).stat().st_mtime)
+        except OSError:
+            return None
+    return pending_since
+
+
+def probe_cursor_interaction_pending_age(
+    path: Path | str,
+    *,
+    now_wall: float | None = None,
+    tool_names: frozenset | set | None = None,
+) -> Optional[float]:
+    """Seconds since an unanswered Cursor human-interaction wait began, or None."""
+    since = cursor_transcript_interaction_pending_since(path, tool_names=tool_names)
+    if since is None:
+        return None
+    now = float(time.time() if now_wall is None else now_wall)
+    return max(0.0, now - float(since))
 
 
 def _user_message_text(obj: dict) -> str:
@@ -13618,6 +13738,26 @@ class AskUserPendingWatch:
         return None
 
 
+class CursorInteractionPendingWatch:
+    """FR #10481: Cursor transcript waiting on a human → GIVEUP (no Enter path)."""
+
+    def __init__(self, *, pending_s: float | None = None):
+        self.pending_s = (
+            float(pending_s)
+            if pending_s is not None
+            else _env_float(
+                "BOB_WORKER_CURSOR_INTERACTION_PENDING_S", 60.0, 5.0, 3600.0
+            )
+        )
+
+    def tick(self, age_s: Optional[float], _now: float) -> Optional[str]:
+        if age_s is None:
+            return None
+        if float(age_s) >= self.pending_s:
+            return "giveup"
+        return None
+
+
 def sample_tree(root_pid: int) -> Sample:  # pragma: no cover - needs a live Windows tree
     if os.name != "nt":
         return Sample()
@@ -14587,6 +14727,12 @@ class InjectRecovery:
     def on_failed(self, line: str, attempt: int = 1) -> str:
         """Returns ``retried``, ``nacked``, ``giveup``, ``running``, ``acked`` or ``ignored``."""
         if not assign_job_ref(line):
+            return "ignored"
+        # A done-miss reminder names a job but is not that job's assign. Failing
+        # to see a prompt must not GIVEUP it (often already DONE, or a newer ACK
+        # is open and the GIVEUP is then dropped as cross-job).
+        if "your turn ended with" in (line or "").lower():
+            self.log("relay: submit-verify miss on done-miss reminder; no GIVEUP")
             return "ignored"
         try:
             if self.turn_running():
@@ -18026,6 +18172,7 @@ class Supervisor:
         # FR #3623: ask_user pending → Enter then hang-restart.
         self.send_enter = send_enter if send_enter is not None else send_console_enter
         self.ask_user_watch = ask_user_watch if ask_user_watch is not None else AskUserPendingWatch()
+        self.cursor_interaction_watch = CursorInteractionPendingWatch()
         self.sessions_root = sessions_root
         self.health_interval_s, self.startup_grace_s, self.clock = health_interval_s, startup_grace_s, clock
         # FR #2884: floor before first-turn_ended can end the startup hold (malformed instant events).
@@ -18946,6 +19093,10 @@ class Supervisor:
             with contextlib.suppress(Exception):
                 self.drain_run_outbox_now("turn_ended")
             try:
+                self._announce_worker_ready_after_first_turn()
+            except Exception:
+                pass
+            try:
                 n = self.relay.release_held_assigns()
                 if n and self.bored:
                     self.bored.activity(mark_work=True)
@@ -18984,9 +19135,13 @@ class Supervisor:
         def _on_ended(turn: Optional[int], wall: float, **_k) -> None:
             if self.bored:
                 self.bored.turn_ended(turn=turn, sid=None)
-            # FR #9919 / #10362: agent may append DONE after turn_ended; flush before !bored harvest fire.
+             # FR #9919 / #10362: agent may append DONE after turn_ended; flush before !bored harvest fire.
             with contextlib.suppress(Exception):
                 self.drain_run_outbox_now("turn_ended")
+            try:
+                self._announce_worker_ready_after_first_turn()
+            except Exception:
+                pass
             try:
                 n = self.relay.release_held_assigns()
                 if n and self.bored:
@@ -19088,6 +19243,10 @@ class Supervisor:
             # FR #2884: first turn_ended after spawn can end the startup inject/!bored hold.
             try:
                 self._maybe_ready_on_first_turn_ended(sid)
+            except Exception:
+                pass
+            try:
+                self._announce_worker_ready_after_first_turn()
             except Exception:
                 pass
             # FR #2811 / #3192: flush parked assigns before clearing the held flag so a
@@ -19648,6 +19807,48 @@ class Supervisor:
                 return
             self._startup_saw_turn_started = True
 
+    def queue_worker_ready_line(self, line: str) -> None:
+        """Hold the shop ``worker ready`` line until the first turn_ended.
+
+        If that turn already finished before the line was built, say it now.
+        """
+        text = (line or "").strip()
+        if not text:
+            return
+        say_now = False
+        with self._lock:
+            if getattr(self, "_worker_ready_said", False):
+                return
+            self._pending_worker_ready_line = text
+            if getattr(self, "_first_turn_ended_for_ready", False):
+                self._worker_ready_said = True
+                self._pending_worker_ready_line = None
+                say_now = True
+        if say_now:
+            self._say_worker_ready_line(text)
+
+    def _announce_worker_ready_after_first_turn(self) -> None:
+        """Shop ``worker ready`` only after the first turn has finished."""
+        line = None
+        with self._lock:
+            self._first_turn_ended_for_ready = True
+            if getattr(self, "_worker_ready_said", False):
+                return
+            pending = getattr(self, "_pending_worker_ready_line", None)
+            if not pending:
+                return
+            self._worker_ready_said = True
+            self._pending_worker_ready_line = None
+            line = pending
+        self._say_worker_ready_line(line)
+
+    def _say_worker_ready_line(self, line: str) -> None:
+        irc = self.irc
+        if irc is not None and irc.say(irc.shop, line):
+            self.log(f"worker: hello {line} (after first turn_ended)")
+        else:
+            self.log("worker: hello say failed (after first turn_ended)")
+
     def _maybe_ready_on_first_turn_ended(self, sid: Optional[str]) -> None:
         """FR #2884: end startup hold on first grok turn_ended (after startup_min_s floor)."""
         with self._lock:
@@ -20114,6 +20315,15 @@ class Supervisor:
         receipt_ack = is_cursor or is_grok or is_opencode
 
         def _turn_running() -> bool:
+            # FR #10430: a Cursor turn_open without the prompt is not "got the job".
+            if is_cursor:
+                p = getattr(self, "_submit_probe", None)
+                if p is None:
+                    return False
+                try:
+                    return bool(p())
+                except Exception:
+                    return False
             b = self.bored
             return bool(b is not None and getattr(b, "turn_open", False))
 
@@ -20569,7 +20779,11 @@ class Supervisor:
             # FR #4732 Cursor / FR #4889 Grok: with a probe, never stop on receipt
             # ack_open alone (ACK-on-receipt FR #4115) --- turn_open|probe only.
             if probe is not None:
-                stop = cursor_submit_verify_stop(self.bored, probe=probe)
+                # FR #10430: Cursor stop only when prompt_history has this job.
+                self._submit_probe = probe
+                stop = cursor_submit_verify_stop(
+                    self.bored, probe=probe, require_probe=is_cursor
+                )
             else:
                 stop = lambda b=self.bored, w=want: bool(getattr(b, "ack_open", False)) and (
                     getattr(b, "ack_job_ref", None) == w
@@ -20859,6 +21073,59 @@ class Supervisor:
             return True
         return False
 
+    def _cursor_interaction_transcript_path(self) -> Optional[Path]:
+        if (self.kind or "").strip().lower() != "cursor":
+            return None
+        watcher = getattr(self, "_session_cursor", None)
+        if watcher is None:
+            return None
+        directory = watcher._bind()
+        if directory is None:
+            return None
+        return watcher._transcript_file(directory)
+
+    def _check_cursor_waiting_for_interaction(self, proc) -> bool:
+        """FR #10481: transcript waiting on human interaction → GIVEUP + recycle."""
+        del proc  # health_loop passes it for symmetry with other checks
+        if (self.kind or "").strip().lower() != "cursor":
+            return False
+        if not (self.bored and getattr(self.bored, "_ack_open", False)):
+            return False
+        path = self._cursor_interaction_transcript_path()
+        if path is None or not path.is_file():
+            return False
+        age = probe_cursor_interaction_pending_age(path)
+        action = self.cursor_interaction_watch.tick(age, self.clock())
+        if action != "giveup":
+            return False
+        job_key = ""
+        try:
+            job_key = str(getattr(self.bored, "_ack_job_key", None) or "").strip()
+        except Exception:
+            job_key = ""
+        age_s = float(age or 0.0)
+        self.log(
+            f"stuck: cursor waiting-for-interaction {age_s:.0f}s "
+            f"job={job_key or '-'} (FR #10481)"
+        )
+        if job_key:
+            try:
+                if self.bored is not None:
+                    self.bored._ack_open = False
+                    self.bored._ack_job_key = None
+            except Exception:
+                pass
+            try:
+                self._release_seat_giveup_job(job_key, "waiting-for-interaction")
+            except Exception as e:
+                self.log(f"stuck: waiting-for-interaction GIVEUP failed {type(e).__name__}")
+        try:
+            self.restart_agent("waiting-for-interaction")
+        except Exception as e:
+            self.log(f"stuck: waiting-for-interaction restart failed {type(e).__name__}")
+            self.shutdown("waiting-for-interaction", EXIT_GAVE_UP)
+        return True
+
     def health_loop(self) -> None:
         while not self.stop.wait(self.health_interval_s):
             with self._lock:
@@ -20888,6 +21155,9 @@ class Supervisor:
                 continue
             # FR #3623: ask_user_question Pending (alive process, ACK held) - Enter then recycle.
             if self._check_ask_user_pending(proc):
+                continue
+            # FR #10481: Cursor AskQuestion / human-wait transcript → GIVEUP waiting-for-interaction.
+            if self._check_cursor_waiting_for_interaction(proc):
                 continue
             # FR #9612: Grok empty terminal/call-*.log after run_terminal_command → shell-hung.
             if self._check_grok_shell_hung():
@@ -22244,7 +22514,15 @@ def _choose(args, log: Log, folder: Path, mode: str):
             log("opencode: " + reason)
         if reasons:
             log("opencode: readiness miss (untrusted WinGet Links or not installed)")
-    fuel = read_fuel(Path(args.install_root))
+    # Explicit Cursor/Grok/OpenCode only needs that provider. Provider "all"
+    # also starts opencode.exe models/stats (up to 25s each). Two Cursor clicks
+    # on MarchHare 2026-11-29 both entered that helper; pid 20168 vanished
+    # before the xai-auth line, with no fatal log and no Windows fault event.
+    explicit = normalize_explicit_agent(getattr(args, "agent", "") or "")
+    provider = explicit if explicit in ("cursor", "grok", "opencode") else ""
+    log("fuel: read start provider=%s" % (provider or "all"))
+    fuel = read_fuel(Path(args.install_root), provider=provider)
+    log("fuel: read end provider=%s" % (provider or "all"))
     signin = preflight_xai_signin()
     signin_ok = signin == "ok"
     log(f"xai-auth[{mode}]: {signin}")
@@ -23181,10 +23459,11 @@ def run_agent(args, log: Log) -> int:
             hello = worker_hello_line(
                 kind, model=hello_model or seat_model or actual, build=build
             )
-            if irc.say(irc.shop, hello):
-                log(f"worker: hello {hello}")
-            else:
-                log("worker: hello say failed")
+            # Do not tell the chair the seat is ready until the first turn has ended.
+            # Jeeves offers on "worker ready" (FR #9882). A line at launch offers into
+            # an agent that is still on its standing prompt.
+            sup.queue_worker_ready_line(hello)
+            log(f"worker: hello deferred until first turn_ended ({hello})")
         else:
             hello = worker_needs_signin_line(
                 kind, build=build, reason="no-seat-auth" if kind == "grok" else None

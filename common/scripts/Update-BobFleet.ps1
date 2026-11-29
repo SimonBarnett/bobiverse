@@ -301,9 +301,11 @@ function Install-UpdateFleetWorkerLocal {
         if (Test-Path -LiteralPath (Join-Path $InstallWorker 'bob-worker.exe')) {
             New-Item -ItemType Directory -Force -Path $backup | Out-Null
             Copy-Item -LiteralPath (Join-Path $InstallWorker 'bob-worker.exe') -Destination (Join-Path $backup 'bob-worker.exe') -Force
-            $shaSrc = Join-Path $InstallWorker 'bob-worker.exe.sha256'
-            if (Test-Path -LiteralPath $shaSrc) {
-                Copy-Item -LiteralPath $shaSrc -Destination (Join-Path $backup 'bob-worker.exe.sha256') -Force
+            foreach ($bakLeaf in @('bob-worker.exe.sha256', 'provenance.txt', 'provenance-8400.txt', 'manifest.txt')) {
+                $bakSrc = Join-Path $InstallWorker $bakLeaf
+                if (Test-Path -LiteralPath $bakSrc) {
+                    Copy-Item -LiteralPath $bakSrc -Destination (Join-Path $backup $bakLeaf) -Force
+                }
             }
         }
         Copy-Item -LiteralPath (Join-Path $ArtifactDir 'bob-worker.exe') -Destination (Join-Path $InstallWorker 'bob-worker.exe') -Force
@@ -320,13 +322,29 @@ function Install-UpdateFleetWorkerLocal {
             New-Item -ItemType Directory -Force -Path $destScripts | Out-Null
             Copy-Item -Path (Join-Path $artScripts '*') -Destination $destScripts -Recurse -Force
         }
-        foreach ($extra in @('provenance.txt', 'provenance-8400.txt')) {
+        foreach ($extra in @('provenance.txt', 'provenance-8400.txt', 'manifest.txt')) {
             $ep = Join-Path $ArtifactDir $extra
             if (Test-Path -LiteralPath $ep) {
                 Copy-Item -LiteralPath $ep -Destination (Join-Path $InstallWorker $extra) -Force
             }
         }
+        if (Test-Path -LiteralPath (Join-Path $ArtifactDir 'provenance.txt')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $InstallWorker 'provenance.txt'))) {
+                throw 'FR #10450: provenance.txt missing after worker swap'
+            }
+        }
         $got = (Get-FileHash -LiteralPath (Join-Path $InstallWorker 'bob-worker.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+        $provPath = Join-Path $InstallWorker 'provenance.txt'
+        if (Test-Path -LiteralPath $provPath) {
+            foreach ($line in (Get-Content -LiteralPath $provPath -ErrorAction SilentlyContinue)) {
+                if ([string]$line -match '^\s*exe_sha256\s*=\s*([0-9a-fA-F]{64})\s*$') {
+                    if ($Matches[1].ToLowerInvariant() -ne $got) {
+                        throw "provenance exe_sha256 mismatch installed=$got"
+                    }
+                    break
+                }
+            }
+        }
         $result.installed = $got
         if ($got -ne $ExpectedSha) { throw "sha256 mismatch got=$got expected=$ExpectedSha" }
         $result.ok = $true
@@ -381,9 +399,11 @@ function Install-UpdateFleetWorkerRemote {
             if (Test-Path -LiteralPath (Join-Path $InstallWorker 'bob-worker.exe')) {
                 New-Item -ItemType Directory -Force -Path $backup | Out-Null
                 Copy-Item -LiteralPath (Join-Path $InstallWorker 'bob-worker.exe') -Destination (Join-Path $backup 'bob-worker.exe') -Force
-                $shaSrc = Join-Path $InstallWorker 'bob-worker.exe.sha256'
-                if (Test-Path -LiteralPath $shaSrc) {
-                    Copy-Item -LiteralPath $shaSrc -Destination (Join-Path $backup 'bob-worker.exe.sha256') -Force
+                foreach ($bakLeaf in @('bob-worker.exe.sha256', 'provenance.txt', 'provenance-8400.txt', 'manifest.txt')) {
+                    $bakSrc = Join-Path $InstallWorker $bakLeaf
+                    if (Test-Path -LiteralPath $bakSrc) {
+                        Copy-Item -LiteralPath $bakSrc -Destination (Join-Path $backup $bakLeaf) -Force
+                    }
                 }
             }
             return $backup
@@ -407,14 +427,41 @@ function Install-UpdateFleetWorkerRemote {
             } -ArgumentList $remoteScripts
             Copy-Item -Path (Join-Path $artScripts '*') -Destination $remoteScripts -ToSession $session -Recurse -Force
         }
+        foreach ($extra in @('provenance.txt', 'provenance-8400.txt', 'manifest.txt')) {
+            $ep = Join-Path $ArtifactDir $extra
+            if (Test-Path -LiteralPath $ep) {
+                Copy-Item -LiteralPath $ep -Destination (Join-Path $InstallWorker $extra) -ToSession $session -Force
+            }
+        }
+
+        if (Test-Path -LiteralPath (Join-Path $ArtifactDir 'provenance.txt')) {
+            $provOk = Invoke-Command -Session $session -ScriptBlock {
+                param($WorkerDir)
+                Test-Path -LiteralPath (Join-Path $WorkerDir 'provenance.txt')
+            } -ArgumentList $InstallWorker
+            if (-not $provOk) { throw 'FR #10450: provenance.txt missing after remote worker swap' }
+        }
 
         $got = Invoke-Command -Session $session -ScriptBlock {
-            param($ExePath, $ShaPath, $Expected)
+            param($ExePath, $ShaPath, $Expected, $WorkerDir)
             if (-not (Test-Path -LiteralPath $ShaPath)) {
                 Set-Content -LiteralPath $ShaPath -Value "$Expected  bob-worker.exe" -Encoding ascii
             }
-            return (Get-FileHash -LiteralPath $ExePath -Algorithm SHA256).Hash.ToLowerInvariant()
-        } -ArgumentList $remoteExe, $remoteSha, $ExpectedSha
+            $hash = (Get-FileHash -LiteralPath $ExePath -Algorithm SHA256).Hash.ToLowerInvariant()
+            $provPath = Join-Path $WorkerDir 'provenance.txt'
+            if (Test-Path -LiteralPath $provPath) {
+                $lines = Get-Content -LiteralPath $provPath -ErrorAction SilentlyContinue
+                foreach ($line in $lines) {
+                    if ($line -match '^\s*exe_sha256\s*=\s*([0-9a-fA-F]{64})\s*$') {
+                        if ($Matches[1].ToLowerInvariant() -ne $hash) {
+                            throw "provenance exe_sha256 mismatch installed=$hash"
+                        }
+                        break
+                    }
+                }
+            }
+            return $hash
+        } -ArgumentList $remoteExe, $remoteSha, $ExpectedSha, $InstallWorker
         $result.installed = [string]$got
         if ([string]$got -ne $ExpectedSha) { throw "sha256 mismatch got=$got expected=$ExpectedSha" }
         $result.ok = $true

@@ -211,6 +211,37 @@ def test_git_worktree_nack_includes_redacted_stderr(tmp_path: Path):
     assert "[REDACTED]" in decision["nack"]
 
 
+def test_checkout_file_exists_recovers_directory_blocker(tmp_path: Path):
+    clone = _init_clone(tmp_path / "clone")
+    (clone / "pkg").write_text("file\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(clone), "add", "pkg"], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(clone), "commit", "-m", "file"],
+        check=True,
+        capture_output=True,
+    )
+    wt = tmp_path / "wt"
+    subprocess.run(
+        ["git", "-C", str(clone), "worktree", "add", str(wt), "HEAD"],
+        check=True,
+        capture_output=True,
+    )
+    victim = wt / "pkg"
+    victim.unlink()
+    victim.mkdir()
+    (victim / "blocker").write_text("dir\n", encoding="utf-8")
+    err = "error: unable to create file pkg: File exists\n"
+    assert c._recover_checkout_file_exists(subprocess.run, wt, err) is True
+    assert victim.is_file()
+    assert victim.read_text(encoding="utf-8") == "file\n"
+
+
+def test_checkout_file_exists_rejects_parent_escape(tmp_path: Path):
+    assert c._checkout_file_exists_rel(
+        "unable to create file ../secret: File exists"
+    ) == ""
+
+
 def test_redact_git_detail_collapses_and_truncates():
     raw = "fatal: oops\n  path=C:\\Users\\x\\wt\n\n"
     out = c.redact_git_detail(raw, max_len=40)

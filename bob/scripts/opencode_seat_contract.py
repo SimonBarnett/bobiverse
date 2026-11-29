@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 # FR #8152: shared clone resolver lives in common/scripts (all seat kinds).
@@ -74,6 +75,10 @@ CREATE_FAILED_MESSAGE = (
 # Create itself runs off the IRC read thread; these caps still limit wall time.
 WORKTREE_FETCH_TIMEOUT_S = 30.0
 WORKTREE_ADD_TIMEOUT_S = 60.0
+# One git attempt stays short (FR #6328). When the shared clone is locked by
+# another fetch or worktree add, wait for that work to finish and then run.
+WORKTREE_LOCK_WAIT_S = 600.0
+WORKTREE_LOCK_POLL_S = 1.0
 WORKTREE_SPARSE_TIMEOUT_S = 30.0
 WORKTREE_REV_TIMEOUT_S = 15.0
 BASE_REFUSED_MESSAGE = (
@@ -722,16 +727,119 @@ def _job_branch_from_key(key: str) -> str:
     return f"{match.group(1).lower()}-{match.group(3)}"
 
 
+def _git_dir_for_clone(clone: str) -> Path | None:
+    """``.git`` directory for a normal checkout, or the repo dir when bare."""
+    root = Path(clone)
+    git = root / ".git"
+    if git.is_dir():
+        return git
+    if git.is_file():
+        try:
+            line = git.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            return None
+        if line.lower().startswith("gitdir:"):
+            raw = line.split(":", 1)[1].strip()
+            found = Path(raw)
+            if not found.is_absolute():
+                found = (root / found).resolve()
+            return found if found.is_dir() else None
+    if (root / "HEAD").is_file() and (root / "objects").is_dir():
+        return root
+    return None
+
+
+def _clone_git_busy(clone: str) -> bool:
+    """True when this clone holds a git lock from other work on the same repo."""
+    git_dir = _git_dir_for_clone(clone)
+    if git_dir is None:
+        return False
+    for name in ("index.lock", "HEAD.lock", "config.lock", "shallow.lock", "packed-refs.lock"):
+        if (git_dir / name).exists():
+            return True
+    refs = git_dir / "refs"
+    if refs.is_dir():
+        try:
+            next(refs.rglob("*.lock"))
+        except StopIteration:
+            return False
+        except OSError:
+            return False
+        return True
+    return False
+
+
+def _clone_from_git_c(args: list[str]) -> str:
+    """Return the ``git -C <path>`` directory, else empty."""
+    for index, part in enumerate(args):
+        if part == "-C" and index + 1 < len(args):
+            return str(args[index + 1])
+    return ""
+
+
+def _git_command_waits_for_clone_lock(args: list[str]) -> bool:
+    """Fetch and worktree add/remove share the clone and must outlast a sibling lock."""
+    tokens = [str(part) for part in args]
+    if "fetch" in tokens:
+        return True
+    if "worktree" in tokens and ({"add", "remove"} & set(tokens)):
+        return True
+    return False
+
+
+def _wait_until_clone_free(clone: str) -> None:
+    """Block until *clone* has no git lock, or raise TimeoutExpired at the wait cap."""
+    import subprocess as _sp
+
+    deadline = time.monotonic() + float(WORKTREE_LOCK_WAIT_S)
+    while _clone_git_busy(clone):
+        if time.monotonic() >= deadline:
+            raise _sp.TimeoutExpired(cmd=["git", "-C", clone], timeout=WORKTREE_LOCK_WAIT_S)
+        time.sleep(float(WORKTREE_LOCK_POLL_S))
+
+
+def _git_stderr_is_lock(proc) -> bool:
+    err = (getattr(proc, "stderr", "") or "").lower()
+    if "another git process" in err:
+        return True
+    return "unable to create" in err and ".lock" in err
+
+
 def _git_run(run, args: list[str], *, timeout: float = 120.0):
     # docs/mrb-6324: UTF-8 decode (Windows default cp can strict-fail on git UTF-8).
-    return run(
-        args,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
+    # FR #6328 keeps one attempt short. A sibling git on this clone (bob-bridge
+    # fetch or worktree add) must finish first; killing our fetch at 30s NACKs
+    # worktree-create-failed:timeout while the object was about to arrive.
+    clone = ""
+    if _git_command_waits_for_clone_lock(args):
+        clone = _clone_from_git_c(args)
+    tries = 0
+    while True:
+        tries += 1
+        if clone:
+            _wait_until_clone_free(clone)
+        try:
+            proc = run(
+                args,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
+        except BaseException as exc:
+            if (
+                clone
+                and tries < 4
+                and _is_timeout_exc(exc)
+                and _clone_git_busy(clone)
+            ):
+                continue
+            raise
+        if clone and tries < 4 and _git_stderr_is_lock(proc):
+            time.sleep(float(WORKTREE_LOCK_POLL_S))
+            continue
+        return proc
 
 
 def _is_timeout_exc(exc: BaseException) -> bool:
@@ -1857,8 +1965,66 @@ def create_job_worktree(
                 return False, "checked-out", extra or detail
         return False, "git-worktree", detail or why
 
+    if folder.is_dir() and _recover_checkout_file_exists(run, folder, err_raw):
+        return _finish_ok()
+
     return False, "git-worktree", detail
 
+
+_FILE_EXISTS_RX = re.compile(
+    r"unable to create file\s+(.+?):\s*File exists",
+    re.IGNORECASE,
+)
+
+
+def _checkout_file_exists_rel(err_raw: str) -> str:
+    """Relative path from ``unable to create file <path>: File exists``, or ''."""
+    m = _FILE_EXISTS_RX.search(err_raw or "")
+    if not m:
+        return ""
+    rel = m.group(1).strip().strip("'\"")
+    rel = rel.replace("\\", "/").lstrip("/")
+    if not rel or ".." in Path(rel).parts:
+        return ""
+    return rel
+
+
+def _recover_checkout_file_exists(run, folder: Path, err_raw: str) -> bool:
+    """Drop a file/dir that blocks checkout, then ``git checkout -f HEAD``.
+
+    Git prints ``unable to create file <path>: File exists`` when the worktree
+    has a directory where the commit has a file (or the reverse). Removing that
+    path and forcing checkout finishes a worktree add that already registered
+    the tree. Paths outside *folder* are ignored.
+    """
+    import shutil
+
+    rel = _checkout_file_exists_rel(err_raw)
+    if not rel or not folder.is_dir():
+        return False
+    target = folder.joinpath(*Path(rel).parts)
+    try:
+        target.resolve().relative_to(folder.resolve())
+    except (OSError, ValueError):
+        return False
+    if not target.exists() and not target.is_symlink():
+        return False
+    try:
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+    except OSError:
+        return False
+    try:
+        proc = _git_run(
+            run,
+            ["git", "-C", str(folder), "checkout", "-f", "HEAD"],
+            timeout=WORKTREE_ADD_TIMEOUT_S,
+        )
+    except Exception:
+        return False
+    return int(getattr(proc, "returncode", 1)) == 0
 
 
 # FR #6333: in-worktree outbox so headless opencode run can write without external_directory.

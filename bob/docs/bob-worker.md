@@ -63,13 +63,13 @@ Scaffold under `bob/worker/dotnet` publishes self-contained `bob-worker-net.exe`
 
 **FR #7347:** hub `/bob/v1/report` worker schema accepts `needs_sign_in` and `unhealthy` (hyphen form `needs-sign-in` is normalized). Start-up digest POSTs (idle or needs-sign-in, before any job/pool state) must return 2xx. On 4xx the worker logs a scrubbed response-body snippet (max 200 chars, no secrets) with status / responder / CF-Ray; the hub returns `{"error":"<why>"}` on schema reject.
 
-After IRC join and a successful agent launch the seat posts a hello line on `#<machine>` (MRB #6411: no ready claim when launch fails):
+After IRC join and a successful agent launch the seat eventually posts a hello line on `#<machine>` (MRB #6411: no ready claim when launch fails):
 
 `worker ready kind=<grok|cursor|opencode> model=<configured model> build=<short sha>`
 
 **FR #7832:** do not close a `release-blocker` as already green from a seat run. Drop `GROK_AUTH_PATH` and `BOB_GROK_AUTH_PATH` (`common/scripts/release_blocker_close.py`) or cite build CI. The close comment needs `builder-env`, the command or Actions link, and the ref SHA. Names only.
 
-**FR #7180:** `worker ready` means the seat is assignable: signed in with its model loaded. It sends `!bored` at once (bob-git-accept: on join and every 2 min idle). It must not wait for a first agent turn (that deadlocks: a turn starts only after a job, and a job arrives only after `!bored`). A Grok seat without a usable machine login posts `worker needs sign-in kind=grok reason=no-seat-auth` and never `ready` / `!bored`. FR #8222 links or copies a valid machine `auth.json` into `GROK_HOME` before start. Digest `post_digest_seat_kind` sets `assignable=false` / `error=needs-sign-in` so Jeeves live-seat agrees. Opt-in `BOB_WORKER_STARTUP_WAIT_READY=1` restores the old hold-until-first-`turn_ended` (FR #4115 / #4123). Hang-recycle of a dead first turn remains that opt-in path.
+**FR #7180 / #10503:** `worker ready` means the seat is assignable: signed in with its model loaded. **FR #10503 / #9882:** the IRC `worker ready` line is deferred until the first agent `turn_ended` (grok/cursor/aider turn watchers call `_announce_worker_ready_after_first_turn`; launch only queues the line). Jeeves must not offer on an early hello while the agent is still on its standing prompt. `!bored` and startup inject gating are unchanged: idle `!bored` still follows bob-git-accept; opt-in `BOB_WORKER_STARTUP_WAIT_READY=1` still holds the first startup inject/`!bored` until first `turn_ended` (FR #4115 / #4123). A Grok seat without a usable machine login posts `worker needs sign-in kind=grok reason=no-seat-auth` immediately (not `worker ready`). FR #8222 links or copies a valid machine `auth.json` into `GROK_HOME` before start. Digest `post_digest_seat_kind` sets `assignable=false` / `error=needs-sign-in` so Jeeves live-seat agrees.
 
 `<short sha>` is the first 12 characters of the freeze-time source commit (`bob-worker.exe --version` / FR #6349). When `bob_worker_build_meta` is missing or unset, the field is `unknown` (never omitted).
 
@@ -88,7 +88,7 @@ GitHub Actions workflow `.github/workflows/build-bob-worker.yml` builds `bob-wor
 
 ## Installer / updater
 
-The MSI lays `worker\bob-worker.exe`, `worker\scripts` (FR #7910 by-path helpers), `worker\` and `plan\` (skills, AGENTS, generated CLAUDE/GROK/.cursor), `tools\Get-BobAgentFuel.ps1`. A worker-artifact hotpatch must copy `scripts\` to `<install>\worker\scripts` along with the exe. Repo installs and `Sync-BobiverseFromRepo.ps1` build the folders with `Sync-BobiverseAgentFolders` (never deletes `plan\work` or a running exe; the exe only ever arrives with the MSI).
+The MSI lays `worker\bob-worker.exe`, `worker\scripts` (FR #7910 by-path helpers), `worker\` and `plan\` (skills, AGENTS, generated CLAUDE/GROK/.cursor), `tools\Get-BobAgentFuel.ps1`. A worker-artifact hotpatch must copy `scripts\` to `<install>\worker\scripts` along with the exe. **FR #10450:** use `bob/scripts/Install-BobWorkerHotpatch.ps1 -InstallRoot <ai root>\bob -ArtifactDir <unzipped bob-worker CI artifact>` so `bob-worker.exe`, `bob-worker.exe.sha256`, and `provenance.txt` swap together (backup under `_hotpatch_*-worker-<sha8>\` + `ROLLBACK.ps1`). Never copy the exe alone. `Update-BobFleet.ps1` follows the same bundle rule for fleet WinRM installs. Repo installs and `Sync-BobiverseFromRepo.ps1` build the folders with `Sync-BobiverseAgentFolders` (never deletes `plan\work` or a running exe; the exe only ever arrives with the MSI).
 The self-updater applies the MSI; running seats use their run copy and are not killed.
 
 ## Port notes for agentic_build (the tray is vendored from there)
@@ -116,3 +116,9 @@ The wire contract is unchanged: `ACK UAT owner/repo#0`, then `DONE UAT owner/rep
 ## Seat marker and job worktree env (FR #6341)
 
 At agent start the exe rewrites worker\.bobiverse-seat with the live nick/pid and exports BOB_JOB_WORKTREE_BASE (and BOB_JOB_WORKTREE when a job tree is prepared). Seats use those env vars; shell is Windows PowerShell 5.1 (Get-ChildItem -Depth).
+
+## Worker `gh` push and workflow files (FR #10514)
+
+Fleet worker seats use `gh` with the machine `config/github.token` OAuth app. GitHub **rejects** `git push` that creates or updates `.github/workflows/**` when that token lacks the **`workflow`** scope (`refusing to allow an OAuth App to create or update workflow … without workflow scope`).
+
+**FR implementer playbook:** land product code under `bob/` / `common/` only; omit workflow YAML from the FR tip. File intake when CI path filters need updating. **MRB** (or an operator with workflow scope) adds the workflow diff in the same PR or a follow-on `docs/mrb-*` patch before merge. Class: FR #9975 / #9976 AgentIRC (`build-agentirc.yml` listen/NotBusy path filters). Longer fix: grant `workflow` on the fleet token used by worker `gh` (ops; never commit token values).

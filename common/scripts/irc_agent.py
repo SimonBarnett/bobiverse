@@ -232,6 +232,7 @@ import seal  # noqa: E402
 import shop_ops  # noqa: E402
 import shop_chanserv  # noqa: E402
 import shop_listen  # noqa: E402
+import ear_cursor_cloud_pair  # noqa: E402 FR #10522 frozen ear
 import agent_control  # noqa: E402
 import registered_machines  # noqa: E402
 import unregister_cmd  # noqa: E402
@@ -5826,6 +5827,14 @@ class Client:
             return
         if self._maybe_git_help(src, target, body, to_channel=to_channel):
             return
+        if to_channel:
+            try:
+                import ear_cursor_cloud_pair as eccp
+
+                if eccp.maybe_handle_shop_privmsg(self, src, body):
+                    return
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN cursor-cloud-pair assign {type(exc).__name__}")
         if self._maybe_assign(src, target, body, to_channel=to_channel):
             return
         if self._maybe_cleargiveup(src, target, body, to_channel=to_channel):
@@ -6230,8 +6239,13 @@ class Client:
                         )
                     if cmd == "001":
                         self.ready.set()
-
                         self._throttle_n = 0
+                        try:
+                            import ear_cloud_workers
+
+                            ear_cloud_workers.start_from_ear(self)
+                        except Exception as exc:  # noqa: BLE001 - cloud seats must not kill the ear
+                            info(f"INFO cloud-worker step=resolve nick= reason={type(exc).__name__}")
 
                     if cmd == "005" or cmd == "RPL_ISUPPORT":
                         # ISUPPORT tokens in parts[1:] until :trailing
@@ -6577,6 +6591,9 @@ class Client:
                 self._chair_jobs_tick()
                 self._maybe_depart_request()
                 self._maybe_prune_talk_seat_ghosts()
+            except bobreport.DigestLockBusy as exc:
+                # FR #10455: transient lock contention is normal; bobcallback maps to 503.
+                info(f"INFO outbox-loop digest.lock busy: {exc}"[:220])
             except Exception as exc:  # noqa: BLE001 -- FR #5157 / #7839: one tick must not kill fuel
                 info(f"ERROR outbox-loop {type(exc).__name__}: {exc}"[:220])
                 try:
@@ -6703,6 +6720,15 @@ class Client:
                 self.say("AGPK v1 " + self.ident["pk"])
         info(f"INFO joined {','.join(self.channels)} as {self.live_nick}")
         debug_log(self.debug, f"joined {','.join(self.channels)} as {self.live_nick}")
+        if not getattr(self.args, "once", False) and not getattr(
+            self, "_cloud_workers_started", False
+        ):
+            try:
+                import ear_cursor_cloud_pair as eccp
+
+                eccp.attach_to_client(self)
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN cursor-cloud-pair start {type(exc).__name__}")
         self._last_server_rx = time.time()
         # FR #2351: --once means one connect/JOIN then exit (smoke/UAT), not an idle loop.
         if getattr(self.args, "once", False):

@@ -135,6 +135,51 @@ def test_create_job_worktree_fetch_timeout_is_bounded():
     """Individual git fetch timeout must stay short enough not to starve IRC (FR #6328)."""
     assert getattr(c, "WORKTREE_FETCH_TIMEOUT_S", 999) <= 45.0
     assert getattr(c, "WORKTREE_ADD_TIMEOUT_S", 999) <= 90.0
+    assert getattr(c, "WORKTREE_LOCK_WAIT_S", 0) >= 120.0
+
+
+def test_fetch_waits_for_clone_lock_then_runs(tmp_path: Path, monkeypatch):
+    """A sibling git lock must delay fetch, not become worktree-create-failed:timeout."""
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    git_dir = clone / ".git"
+    git_dir.mkdir()
+    lock = git_dir / "index.lock"
+    lock.write_text("busy\n", encoding="utf-8")
+    monkeypatch.setattr(c, "WORKTREE_LOCK_POLL_S", 0.05)
+
+    def drop_lock():
+        time.sleep(0.15)
+        lock.unlink()
+
+    threading.Thread(target=drop_lock, daemon=True).start()
+    calls: list[list[str]] = []
+
+    class Proc:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def run(cmd, **kwargs):
+        calls.append(list(cmd))
+        assert not lock.exists()
+        return Proc()
+
+    proc = c._git_run(run, ["git", "-C", str(clone), "fetch", "origin", "docs/mrb-10451"], timeout=30)
+    assert proc.returncode == 0
+    assert calls and "fetch" in calls[0]
+
+
+def test_fetch_timeout_without_lock_still_raises(tmp_path: Path):
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    (clone / ".git").mkdir()
+
+    def run(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=kwargs.get("timeout") or 1)
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        c._git_run(run, ["git", "-C", str(clone), "fetch", "origin", "main"], timeout=30)
 
 
 def test_create_maps_timeout_expired_to_timeout_class(tmp_path: Path):

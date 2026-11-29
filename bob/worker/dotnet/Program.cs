@@ -1,6 +1,7 @@
 // FR #9800: Phase 0 .NET 8 bob-worker console scaffold.
 // FR #9804: IrcSeat TLS + JOIN gate self-test (--self-test-irc).
 // FR #9806: Grok spawn always-new one console (--selftest-spawn).
+// FR #9803: fuel cache + bounded provider reads (--self-test-fuel).
 // FR #9808: Cursor explicit spawn + si pool fuel gate (--selftest-cursor).
 // FR #9809: OpenCode spawn + model resolve + fuel gate (--selftest-opencode).
 namespace Bobiverse.WorkerNet;
@@ -31,7 +32,7 @@ internal static class Program
 
         if (cli.Help)
         {
-            Console.Out.WriteLine("bob-worker-net (.NET 8, FR #9800 / #9801 / #9804 / #9805 / #9806 / #9808 / #9809)");
+            Console.Out.WriteLine("bob-worker-net (.NET 8, FR #9800 / #9801 / #9803 / #9804 / #9805 / #9806 / #9808 / #9809)");
             Console.Out.WriteLine("Dual-build name bob-worker-net.exe until cutover (FR #9801).");
             Console.Out.WriteLine("  --version         print embedded source commit and exit 0");
             Console.Out.WriteLine("  --help            this text");
@@ -45,9 +46,15 @@ internal static class Program
             Console.Out.WriteLine("  --self-test-irc   hermetic IrcSeat JOIN gate tests (no live Ergo)");
             Console.Out.WriteLine("  --selftest-spawn  FR #9806 assert_fresh + one-console spawn smoke");
             Console.Out.WriteLine("  --self-test-outbox FR #9805 outbox drain + program !bored (hermetic)");
+            Console.Out.WriteLine("  --self-test-fuel FR #9803 hermetic fuel cache/parallel reader smoke");
             Console.Out.WriteLine("  --selftest-cursor FR #9808 cursor fuel gate + launcher argv smoke");
             Console.Out.WriteLine("  --selftest-opencode FR #9809 opencode fuel gate + launcher argv smoke");
             return 0;
+        }
+
+        if (cli.SelfTestFuel)
+        {
+            return FuelSelfTest.Run();
         }
 
         if (cli.SelfTestIrc)
