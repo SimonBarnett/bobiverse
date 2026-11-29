@@ -78,6 +78,33 @@ def read_build(install_root: Path | str) -> str:
     return "unknown"
 
 
+def resolve_cursor_cloud_api_key(
+    install_root: Path | str,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Cursor Cloud Agents API key: ``CURSOR_API_KEY`` then ``config/cursor.api.key`` (FR #10538).
+
+    Desktop CLI auth tokens are not Cloud Agents keys; do not substitute them here.
+    """
+    merged = env if env is not None else os.environ
+    key = str(merged.get("CURSOR_API_KEY") or "").strip()
+    if key:
+        return key
+    root = Path(install_root)
+    for rel in (
+        Path("config") / "cursor.api.key",
+        Path("bob") / "config" / "cursor.api.key",
+    ):
+        path = root / rel
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            got = line.strip()
+            if got:
+                return got
+    return ""
+
+
 def resolve_cursor_model(env: dict[str, str] | None = None) -> str:
     """Cursor model from the fleet /models settings, then the Cursor CLI file.
 
@@ -384,7 +411,7 @@ def run_pair(
     for nick in nicks:
         write(log_line("resolve", nick, model=model))
     build = read_build(install_root)
-    key = str((env or os.environ).get("CURSOR_API_KEY") or "")
+    key = resolve_cursor_cloud_api_key(install_root, env)
     stop = stop or threading.Event()
 
     def _seat(nick: str) -> None:
