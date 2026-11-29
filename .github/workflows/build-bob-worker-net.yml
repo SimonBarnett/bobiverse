@@ -17,6 +17,8 @@ on:
       - bob/tests/test_fr9802_startup_progress_spinner.py
       - bob/tests/test_fr9805_outbox_bored.py
       - bob/tests/test_fr9808_cursor_spawn_fuel.py
+      - bob/tests/test_fr9803_worker_net_fuel.py
+      - bob/tests/test_fr9803_worker_net_ci.py
       - bob/docs/bob-worker-net.md
   push:
     branches: [main]
@@ -31,6 +33,8 @@ on:
       - bob/tests/test_fr9802_startup_progress_spinner.py
       - bob/tests/test_fr9805_outbox_bored.py
       - bob/tests/test_fr9808_cursor_spawn_fuel.py
+      - bob/tests/test_fr9803_worker_net_fuel.py
+      - bob/tests/test_fr9803_worker_net_ci.py
       - bob/docs/bob-worker-net.md
 
 permissions:
@@ -52,12 +56,12 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
-      - name: dotnet test BobWorkerNet.Tests (FR #9802 / #9808)
+      - name: dotnet test BobWorkerNet.Tests (FR #9802 / #9803 / #9808)
         run: |
           $root = (Get-Location).Path
           $testProj = Join-Path $root 'bob/worker/dotnet/BobWorkerNet.Tests/BobWorkerNet.Tests.csproj'
           if (-not (Test-Path -LiteralPath $testProj)) { throw "missing $testProj" }
-          dotnet test $testProj -c Release
+          dotnet test $testProj -c Release --verbosity minimal
           if ($LASTEXITCODE -ne 0) { throw "dotnet test BobWorkerNet.Tests exit $LASTEXITCODE" }
 
       - name: Build bob-worker-net.exe with Build-BobWorkerNet.ps1
@@ -122,6 +126,19 @@ jobs:
             throw "bob-worker-net.exe --self-test-outbox missing 'all passed': $stObText"
           }
 
+          # FR #9803: hermetic fuel cache + bounded parallel reader smoke.
+          $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+          $stFuel = & $exe --self-test-fuel 2>&1
+          $stFuelCode = $LASTEXITCODE
+          $ErrorActionPreference = $prevEap
+          $stFuelText = ($stFuel | Out-String)
+          if ($stFuelCode -ne 0) {
+            throw "bob-worker-net.exe --self-test-fuel failed (exit $stFuelCode): $stFuelText"
+          }
+          if ($stFuelText -notmatch 'all passed') {
+            throw "bob-worker-net.exe --self-test-fuel missing 'all passed': $stFuelText"
+          }
+
           # FR #9808: cursor fuel gate + launcher argv smoke.
           $ErrorActionPreference = 'Continue'
           $stCursor = & $exe --selftest-cursor 2>&1
@@ -146,10 +163,11 @@ jobs:
             "builder=Build-BobWorkerNet.ps1"
             "runtime=win-x64"
             "target=net8.0"
-            "fr=9800,9802,9804,9805,9806,9808"
+            "fr=9800,9802,9803,9804,9805,9806,9808"
             "dotnet_test_bob_worker_net=pass"
             "self_test_irc=pass"
             "self_test_outbox=pass"
+            "self_test_fuel=pass"
             "selftest_spawn=ok"
             "selftest_cursor=ok"
           ) | Set-Content -Encoding ascii (Join-Path $stage "provenance.txt")
