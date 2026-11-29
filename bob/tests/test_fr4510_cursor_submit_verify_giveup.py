@@ -66,6 +66,25 @@ def test_both_attempts_fail_sends_one_giveup_and_clears_input():
     assert state["outbox"] == [GIVEUP]
 
 
+def test_done_miss_reminder_miss_does_not_giveup():
+    """A reminder that names a job is not that job's assign."""
+    pasted: list[str] = []
+
+    def reinject(line, cb):
+        pasted.append(line)
+        return True
+
+    reminder = bw.done_miss_reminder_line(
+        shop="#marchhare",
+        outbox=r"C:\outbox.txt",
+        job_key="MRB SimonBarnett/bobiverse#10443",
+    )
+    rec, state = _cursor_recovery(reinject=reinject, acked=True)
+    assert rec.on_failed(reminder, attempt=2) == "ignored"
+    assert pasted == []
+    assert state["outbox"] == []
+
+
 def test_no_giveup_while_a_turn_is_running():
     pasted: list[str] = []
 

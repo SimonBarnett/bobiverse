@@ -1857,8 +1857,66 @@ def create_job_worktree(
                 return False, "checked-out", extra or detail
         return False, "git-worktree", detail or why
 
+    if folder.is_dir() and _recover_checkout_file_exists(run, folder, err_raw):
+        return _finish_ok()
+
     return False, "git-worktree", detail
 
+
+_FILE_EXISTS_RX = re.compile(
+    r"unable to create file\s+(.+?):\s*File exists",
+    re.IGNORECASE,
+)
+
+
+def _checkout_file_exists_rel(err_raw: str) -> str:
+    """Relative path from ``unable to create file <path>: File exists``, or ''."""
+    m = _FILE_EXISTS_RX.search(err_raw or "")
+    if not m:
+        return ""
+    rel = m.group(1).strip().strip("'\"")
+    rel = rel.replace("\\", "/").lstrip("/")
+    if not rel or ".." in Path(rel).parts:
+        return ""
+    return rel
+
+
+def _recover_checkout_file_exists(run, folder: Path, err_raw: str) -> bool:
+    """Drop a file/dir that blocks checkout, then ``git checkout -f HEAD``.
+
+    Git prints ``unable to create file <path>: File exists`` when the worktree
+    has a directory where the commit has a file (or the reverse). Removing that
+    path and forcing checkout finishes a worktree add that already registered
+    the tree. Paths outside *folder* are ignored.
+    """
+    import shutil
+
+    rel = _checkout_file_exists_rel(err_raw)
+    if not rel or not folder.is_dir():
+        return False
+    target = folder.joinpath(*Path(rel).parts)
+    try:
+        target.resolve().relative_to(folder.resolve())
+    except (OSError, ValueError):
+        return False
+    if not target.exists() and not target.is_symlink():
+        return False
+    try:
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+    except OSError:
+        return False
+    try:
+        proc = _git_run(
+            run,
+            ["git", "-C", str(folder), "checkout", "-f", "HEAD"],
+            timeout=WORKTREE_ADD_TIMEOUT_S,
+        )
+    except Exception:
+        return False
+    return int(getattr(proc, "returncode", 1)) == 0
 
 
 # FR #6333: in-worktree outbox so headless opencode run can write without external_directory.
