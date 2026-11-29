@@ -26,7 +26,9 @@ def test_fr9661_watch_passes_root_and_guards_agents():
     fn = ps.split("function Start-BobTrayPlanExe {", 1)[1].split("function Start-BobTrayWorkerExe {", 1)[0]
     assert "Join-Path $RepoRoot 'plan'" in fn
     assert "Join-Path $planRoot 'AGENTS.md'" in fn
-    assert "ArgumentList @('--root', $planRoot)" in fn
+    assert "'--root', $planRoot" in fn
+    assert "'--model'" in fn
+    assert "Get-BobTrayWeightsLaunchField -AgentName 'Plan'" in fn
     assert "$env:PLAN_AGENT_ROOT = $planRoot" in fn
     assert "Plan - missing AGENTS.md" in fn
     assert "vendor\\plan\\PlanAgent.exe" in fn

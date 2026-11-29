@@ -2209,13 +2209,31 @@ function Test-BobTrayJeevesDrive {
 
 function Start-BobTrayPriorityExe {
     # FR #8699 / BOB-50: vendored PriorityAgent.exe.
+    # Weights row Priority from live GET /bob/v1/models (model, context, effort).
     $exe = Join-Path $RepoRoot 'vendor\priority\PriorityAgent.exe'
+    $model = Get-BobTrayWeightsLaunchField -AgentName 'Priority' -Field 'model'
+    $context = Get-BobTrayWeightsLaunchField -AgentName 'Priority' -Field 'context'
+    $effort = Get-BobTrayWeightsLaunchField -AgentName 'Priority' -Field 'effort'
+    Write-TrayLog ("priority-models webhook model=$model context=$context effort=$effort source=models-webhook")
+    if (-not $model) {
+        Write-TrayLog 'priority refuse reason=weights-model-missing'
+        [void][System.Windows.Forms.MessageBox]::Show(
+            'Weights has no Priority model (GET /bob/v1/models). Save Weights, then try again.',
+            'Priority - model',
+            [System.Windows.Forms.MessageBoxButtons]::OK,
+            [System.Windows.Forms.MessageBoxIcon]::Warning)
+        return
+    }
+    if ($context) { Write-TrayLog ("priority-models context-not-passed unsupported-by-cli context=$context") }
     Write-TrayLog ('Priority: start exe ' + $exe)
     if (-not (Test-Path -LiteralPath $exe)) {
         Write-TrayLog ('Priority exe missing: ' + $exe)
         return
     }
-    Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) | Out-Null
+    $pargs = @('--model', $model)
+    if ($context) { $pargs += @('--context', $context) }
+    if ($effort) { $pargs += @('--effort', $effort) }
+    Start-Process -FilePath $exe -ArgumentList $pargs -WorkingDirectory (Split-Path -Parent $exe) | Out-Null
 }
 
 function Test-BobTrayPriorityFuelEmpty {
@@ -2258,20 +2276,20 @@ function Start-BobTrayPlanExe {
     $exe = Join-Path $RepoRoot 'vendor\plan\PlanAgent.exe'
     $planRoot = Join-Path $RepoRoot 'plan'
     $agentsMd = Join-Path $planRoot 'AGENTS.md'
-    $hook = $env:BOB_MODELS_WEBHOOK_FILE
-    if (-not $hook) { $hook = Join-Path $RepoRoot 'run\models-webhook.json' }
-    if (Test-Path -LiteralPath $hook) {
-        $raw = Get-Content -LiteralPath $hook -Raw
-        if ($raw -match '"Plan"\s*:\s*\{([^}]+)\}') {
-            $body = $Matches[1]
-            $model = if ($body -match '"model"\s*:\s*"([^"]*)"') { $Matches[1] } else { '' }
-            $context = if ($body -match '"context"\s*:\s*"([^"]*)"') { $Matches[1] } else { '' }
-            $effort = if ($body -match '"effort"\s*:\s*"([^"]*)"') { $Matches[1] } else { '' }
-            if ($model -or $context -or $effort) {
-                Write-TrayLog ("plan-models webhook model=$model context=$context effort=$effort")
-            }
-        }
+    $model = Get-BobTrayWeightsLaunchField -AgentName 'Plan' -Field 'model'
+    $context = Get-BobTrayWeightsLaunchField -AgentName 'Plan' -Field 'context'
+    $effort = Get-BobTrayWeightsLaunchField -AgentName 'Plan' -Field 'effort'
+    Write-TrayLog ("plan-models webhook model=$model context=$context effort=$effort source=models-webhook")
+    if (-not $model) {
+        Write-TrayLog 'plan refuse reason=weights-model-missing'
+        [void][System.Windows.Forms.MessageBox]::Show(
+            'Weights has no Plan model (GET /bob/v1/models). Save Weights, then try again.',
+            'Plan - model',
+            [System.Windows.Forms.MessageBoxButtons]::OK,
+            [System.Windows.Forms.MessageBoxIcon]::Warning)
+        return
     }
+    if ($context) { Write-TrayLog ("plan-models context-not-passed unsupported-by-cli context=$context") }
     $mcpDir = Join-Path $RepoRoot 'run'
     New-Item -ItemType Directory -Force -Path $mcpDir | Out-Null
     $mcpPath = Join-Path $mcpDir 'plan-mcp.json'
@@ -2301,7 +2319,10 @@ function Start-BobTrayPlanExe {
     $prevPlanRoot = $env:PLAN_AGENT_ROOT
     $env:PLAN_AGENT_ROOT = $planRoot
     try {
-        Start-Process -FilePath $exe -ArgumentList @('--root', $planRoot) -WorkingDirectory (Split-Path -Parent $exe) | Out-Null
+        $pargs = @('--root', $planRoot, '--model', $model)
+        if ($context) { $pargs += @('--context', $context) }
+        if ($effort) { $pargs += @('--effort', $effort) }
+        Start-Process -FilePath $exe -ArgumentList $pargs -WorkingDirectory (Split-Path -Parent $exe) | Out-Null
     } finally {
         if ($null -eq $prevPlanRoot) { Remove-Item Env:PLAN_AGENT_ROOT -ErrorAction SilentlyContinue }
         else { $env:PLAN_AGENT_ROOT = $prevPlanRoot }
@@ -2320,7 +2341,7 @@ function Start-BobTrayWorkerExe {
       IRC-loss exit and hang restarts, and ending either the exe or the agent ends both. Plan = exe --mode plan (no IRC).
     #>
     param(
-        [ValidateSet('agent', 'plan')][string]$Mode,
+        [ValidateSet('agent', 'plan', 'jeeves')][string]$Mode,
         [ValidateSet('', 'auto', 'grok', 'cursor', 'opencode')][string]$Agent = '',
         [string]$SeatId = '',
         # FR #9346: default 'other' is fail-closed (blocked when empty-online.disabled).
@@ -4836,6 +4857,7 @@ function Update-BobTrayWorkerAgentsMenu {
                     $context = Get-BobTrayWeightsLaunchField -AgentName 'Grok' -Field 'context' -CatalogPath $catalog
                     $effort = Get-BobTrayWeightsLaunchField -AgentName 'Grok' -Field 'effort' -CatalogPath $catalog
                     Write-TrayLog ('Workers Grok: webhook model ' + $model + ' context=' + $context + ' effort=' + $effort + ' source=models-webhook')
+                    if ($context) { Write-TrayLog ('workers-grok context-not-passed unsupported-by-cli context=' + $context) }
                     if ([string]::IsNullOrWhiteSpace($model)) {
                         Write-TrayLog 'workers-grok refuse reason=weights-model-missing'
                         try {
@@ -5210,24 +5232,26 @@ $miJeeves.Add_Click({
                 return
             }
         }
-        $hook = $env:BOB_MODELS_WEBHOOK_FILE
-        if (-not $hook) { $hook = Join-Path $RepoRoot 'run\models-webhook.json' }
-        if (Test-Path -LiteralPath $hook) {
-            $raw = Get-Content -LiteralPath $hook -Raw
-            if ($raw -match '"Jeeves"\s*:\s*\{([^}]+)\}') {
-                $body = $Matches[1]
-                $model = if ($body -match '"model"\s*:\s*"([^"]*)"') { $Matches[1] } else { '' }
-                $context = if ($body -match '"context"\s*:\s*"([^"]*)"') { $Matches[1] } else { '' }
-                $effort = if ($body -match '"effort"\s*:\s*"([^"]*)"') { $Matches[1] } else { '' }
-                Write-TrayLog ("jeeves-models webhook model=$model context=$context effort=$effort")
-            }
+        $jModel = Get-BobTrayWeightsLaunchField -AgentName 'Jeeves' -Field 'model'
+        $jContext = Get-BobTrayWeightsLaunchField -AgentName 'Jeeves' -Field 'context'
+        $jEffort = Get-BobTrayWeightsLaunchField -AgentName 'Jeeves' -Field 'effort'
+        Write-TrayLog ("jeeves-models webhook model=$jModel context=$jContext effort=$jEffort source=models-webhook")
+        if (-not $jModel) {
+            Write-TrayLog 'jeeves refuse reason=weights-model-missing'
+            [void][System.Windows.Forms.MessageBox]::Show(
+                'Weights has no Jeeves model (GET /bob/v1/models). Save Weights, then try again.',
+                'Bob - Jeeves',
+                [System.Windows.Forms.MessageBoxButtons]::OK,
+                [System.Windows.Forms.MessageBoxIcon]::Warning)
+            return
         }
+        if ($jContext) { Write-TrayLog ("jeeves-models context-not-passed unsupported-by-cli context=$jContext") }
         Write-TrayLog 'jeeves-dag lazy root=J:\.grok\skills'
         Write-TrayLog 'jeeves-mcp path=J:\.grok\skills'
         Write-TrayLog 'cwd J:'
         Write-TrayLog 'Jeeves: grok start'
         # FR #9640: --mode jeeves is uncapped (Agents > Jeeves outside Workers MaxWorkers=2).
-        Start-BobTrayWorkerExe -Mode 'jeeves' -Agent 'grok' -Trigger 'jeeves-menu'
+        Start-BobTrayWorkerExe -Mode 'jeeves' -Agent 'grok' -Trigger 'jeeves-menu' -Model $jModel -Effort $jEffort -Context $jContext
     })
 $miWeights.Add_Click({
         Write-TrayLog 'Weights: menu click (BOB-06 tree; form is BOB-12/13)'
