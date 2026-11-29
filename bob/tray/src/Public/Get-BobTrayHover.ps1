@@ -4321,9 +4321,12 @@ function ConvertTo-BobTrayJobRow {
 function Get-BobTrayHover {
     <#
       FR #8884: -LocalOnly skips Win32_Process (live grok) and peer peeks.
+      FR #10435: -LocalOnly also skips per-job git (rev-parse / remote) so many fleet
+      rows cannot burn the 45s update-hover-engine step.
       Startup hover must finish inside the 45s engine step.
     #>
     param([switch]$LocalOnly)
+    $skipGitJobs = [bool]$LocalOnly
     # FR #8987 / BOB-HOVER-XAI: hover weekly pool label is xAI (never SG / SuperGrok abbrev).
     $tier = 'xAI'
     try {
@@ -4382,12 +4385,12 @@ function Get-BobTrayHover {
     $jobs = @()
     $localIds = @{}
     foreach ($b in $running) {
-        $row = ConvertTo-BobTrayJobRow -Job $b -DefaultMachine $machineId -State $(if ($b.state) { [string]$b.state } else { 'running' })
+        $row = ConvertTo-BobTrayJobRow -Job $b -DefaultMachine $machineId -State $(if ($b.state) { [string]$b.state } else { 'running' }) -SkipGit:$skipGitJobs
         $jobs += ,$row
         if ($row.id) { $localIds[$row.id] = $true }
     }
     foreach ($b in $queuedJobs) {
-        $row = ConvertTo-BobTrayJobRow -Job $b -DefaultMachine $machineId -State 'queued'
+        $row = ConvertTo-BobTrayJobRow -Job $b -DefaultMachine $machineId -State 'queued' -SkipGit:$skipGitJobs
         $jobs += ,$row
         if ($row.id) { $localIds[$row.id] = $true }
     }
