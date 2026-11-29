@@ -70,24 +70,14 @@ def log_line(step: str, nick: str, **fields: object) -> str:
 
 
 def resolve_cursor_api_key(env: dict[str, str] | None, install_root: Path | str) -> tuple[str, str]:
-    """Cloud Agents key. Source tag only; never log the value.
-
-    Order: process env CURSOR_API_KEY, then install config/cursor.api.key (one line).
-    A Cursor desktop session token is not an API key and is not read.
-    """
+    """Cloud Agents key plus a source tag. Never log the value."""
+    key = resolve_cursor_cloud_api_key(install_root, env)
+    if not key:
+        return "", "none"
     e = env if env is not None else os.environ
-    key = str(e.get("CURSOR_API_KEY") or "").strip()
-    if key:
+    if str(e.get("CURSOR_API_KEY") or "").strip():
         return key, "env:CURSOR_API_KEY"
-    path = Path(install_root) / "config" / "cursor.api.key"
-    try:
-        if path.is_file():
-            line = path.read_text(encoding="utf-8").strip().splitlines()
-            if line and line[0].strip():
-                return line[0].strip(), "file:config/cursor.api.key"
-    except OSError:
-        pass
-    return "", "none"
+    return key, "file:config/cursor.api.key"
 
 
 def read_build(install_root: Path | str) -> str:
@@ -99,6 +89,33 @@ def read_build(install_root: Path | str) -> str:
             if line and line[0].strip():
                 return line[0].strip()
     return "unknown"
+
+
+def resolve_cursor_cloud_api_key(
+    install_root: Path | str,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Cursor Cloud Agents API key: ``CURSOR_API_KEY`` then ``config/cursor.api.key`` (FR #10538).
+
+    Desktop CLI auth tokens are not Cloud Agents keys; do not substitute them here.
+    """
+    merged = env if env is not None else os.environ
+    key = str(merged.get("CURSOR_API_KEY") or "").strip()
+    if key:
+        return key
+    root = Path(install_root)
+    for rel in (
+        Path("config") / "cursor.api.key",
+        Path("bob") / "config" / "cursor.api.key",
+    ):
+        path = root / rel
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            got = line.strip()
+            if got:
+                return got
+    return ""
 
 
 def resolve_cursor_model(env: dict[str, str] | None = None) -> str:
