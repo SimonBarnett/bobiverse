@@ -6239,8 +6239,13 @@ class Client:
                         )
                     if cmd == "001":
                         self.ready.set()
-
                         self._throttle_n = 0
+                        try:
+                            import ear_cloud_workers
+
+                            ear_cloud_workers.start_from_ear(self)
+                        except Exception as exc:  # noqa: BLE001 - cloud seats must not kill the ear
+                            info(f"INFO cloud-worker step=resolve nick= reason={type(exc).__name__}")
 
                     if cmd == "005" or cmd == "RPL_ISUPPORT":
                         # ISUPPORT tokens in parts[1:] until :trailing
@@ -6715,7 +6720,9 @@ class Client:
                 self.say("AGPK v1 " + self.ident["pk"])
         info(f"INFO joined {','.join(self.channels)} as {self.live_nick}")
         debug_log(self.debug, f"joined {','.join(self.channels)} as {self.live_nick}")
-        if not getattr(self.args, "once", False):
+        if not getattr(self.args, "once", False) and not getattr(
+            self, "_cloud_workers_started", False
+        ):
             try:
                 import ear_cursor_cloud_pair as eccp
 
