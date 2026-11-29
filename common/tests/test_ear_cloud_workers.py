@@ -1,0 +1,70 @@
+"""Ear-owned Cursor cloud shop clients (issue #10522)."""
+from __future__ import annotations
+
+import ear_cloud_workers as ecw
+
+
+def test_nicks_and_helo_fields():
+    assert ecw.cloud_nicks("MarchHare") == ("marchhare-cloud1", "marchhare-cloud2")
+    line = ecw.helo_line("composer-2", "marchhare-cloud1", "1.2.3")
+    assert line == "HELO model=composer-2 nick=marchhare-cloud1 build=1.2.3"
+
+
+def test_assign_accepts_only_fr_mrb_fix():
+    nick = "marchhare-cloud1"
+    fr = ecw.parse_assign("marchhare-cloud1: FR SimonBarnett/bobiverse#10522 https://github.com/x", nick)
+    assert fr is not None and ecw.decide_assign(fr) == "ack"
+    assert ecw.ack_line(fr["task"], fr["repo"], fr["num"]) == "ACK FR SimonBarnett/bobiverse#10522"
+    uat = ecw.parse_assign("marchhare-cloud1: UAT SimonBarnett/bobiverse#9 https://github.com/x", nick)
+    assert uat is not None and ecw.decide_assign(uat) == "nack"
+    other = ecw.parse_assign("marchhare-cloud2: FR SimonBarnett/bobiverse#1 http://x", nick)
+    assert other is None
+
+
+def test_log_line_drops_secrets():
+    line = ecw.log_line("resolve", "marchhare-cloud1", model="composer-2", token="sekret")
+    assert "model=composer-2" in line
+    assert "sekret" not in line
+    assert "token=" not in line
+    leaked = ecw.log_line("ACK", "marchhare-cloud1", job="o/r#1", note="password=hunter2")
+    assert "hunter2" not in leaked
+    assert "redacted" in leaked
+
+
+def test_empty_model_does_not_start_and_never_launches_worker(monkeypatch):
+    monkeypatch.setattr(ecw, "resolve_cursor_model", lambda env=None: "")
+    lines: list[str] = []
+    ecw.run_pair(
+        host="127.0.0.1",
+        port=1,
+        machine="marchhare",
+        shop="#marchhare",
+        install_root=".",
+        env={},
+        log=lines.append,
+    )
+    assert len(lines) == 2
+    assert all("step=resolve" in line and "reason=models_empty" in line for line in lines)
+    assert ecw.starts_bob_worker() is False
+
+
+def test_launch_payload_requires_dag_mcp():
+    body = ecw.launch_payload("composer-2", "SimonBarnett/bobiverse", "marchhare-cloud1: FR SimonBarnett/bobiverse#1")
+    servers = body["mcpServers"]
+    assert servers == [{"name": "priority-catalog", "type": "http", "url": "https://mcp.ntsa.uk/mcp"}]
+    assert "https://mcp.ntsa.uk/mcp" in body["prompt"]["text"]
+    assert body["model"] == {"id": "composer-2"}
+
+
+def test_terminal_done_needs_pull_url():
+    assert ecw.terminal_verb("FINISHED", "") == "nack"
+    assert ecw.terminal_verb("FINISHED", "https://github.com/o/r/pull/3") == "done"
+    assert ecw.terminal_verb("RUNNING", "") is None
+    doc = {"status": "FINISHED", "target": {"prUrl": "https://github.com/o/r/pull/9"}}
+    assert ecw.pr_url_from_agent(doc).endswith("/pull/9")
+
+
+def test_read_build(tmp_path):
+    (tmp_path / "VERSION").write_text("9.9.9\n", encoding="utf-8")
+    assert ecw.read_build(tmp_path) == "9.9.9"
+    assert ecw.read_build(tmp_path / "missing") == "unknown"

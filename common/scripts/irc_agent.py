@@ -6230,8 +6230,13 @@ class Client:
                         )
                     if cmd == "001":
                         self.ready.set()
-
                         self._throttle_n = 0
+                        try:
+                            import ear_cloud_workers
+
+                            ear_cloud_workers.start_from_ear(self)
+                        except Exception as exc:  # noqa: BLE001 - cloud seats must not kill the ear
+                            info(f"INFO cloud-worker step=resolve nick= reason={type(exc).__name__}")
 
                     if cmd == "005" or cmd == "RPL_ISUPPORT":
                         # ISUPPORT tokens in parts[1:] until :trailing
