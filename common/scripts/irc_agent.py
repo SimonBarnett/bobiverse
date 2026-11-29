@@ -6720,7 +6720,9 @@ class Client:
                 self.say("AGPK v1 " + self.ident["pk"])
         info(f"INFO joined {','.join(self.channels)} as {self.live_nick}")
         debug_log(self.debug, f"joined {','.join(self.channels)} as {self.live_nick}")
-        if not getattr(self.args, "once", False):
+        if not getattr(self.args, "once", False) and not getattr(
+            self, "_cloud_workers_started", False
+        ):
             try:
                 import ear_cursor_cloud_pair as eccp
 
