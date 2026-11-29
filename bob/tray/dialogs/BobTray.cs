@@ -1145,19 +1145,27 @@ namespace BobDialogs
                     TrayLifecycle.Write("jeeves", "action", "dialog-quit", "reason", "no-tokens");
                     return;
                 }
-                string hook = Environment.GetEnvironmentVariable("BOB_MODELS_WEBHOOK_FILE");
-                if (string.IsNullOrEmpty(hook))
-                    hook = System.IO.Path.Combine(root, "run", "models-webhook.json");
-                try
+                string jModel = WeightsLaunchField("Jeeves", "model");
+                string jContext = WeightsLaunchField("Jeeves", "context");
+                string jEffort = WeightsLaunchField("Jeeves", "effort");
+                TrayLifecycle.Write(
+                    "jeeves-models", "webhook", "model", jModel, "context", jContext, "effort", jEffort, "source", "models-webhook");
+                if (jModel.Length == 0)
                 {
-                    if (System.IO.File.Exists(hook))
+                    try
                     {
-                        string line = JeevesModelsWebhook.DryRunLine(System.IO.File.ReadAllText(hook));
-                        if (line.Length > 0)
-                            TrayLifecycle.Write("jeeves-models", "webhook", line);
+                        MessageBox.Show(
+                            "Weights has no Jeeves model (GET /bob/v1/models). Save Weights, then try again.",
+                            "Bob - Jeeves",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
                     }
+                    catch { }
+                    TrayLifecycle.Write("jeeves", "action", "refuse", "reason", "weights-model-missing");
+                    return;
                 }
-                catch { }
+                if (jContext.Length > 0)
+                    TrayLifecycle.Write("jeeves-models", "context-not-passed", "unsupported-by-cli", "context", jContext);
 
                 // FR #8683 / BOB-39: lazy skill DAG on J: skills (resolve/get_skill; not eager full load).
                 TrayLifecycle.Write("jeeves-dag", "lazy", JeevesLazyDag.DryRunLine());
@@ -1167,6 +1175,7 @@ namespace BobDialogs
                 TrayLifecycle.Write("jeeves", "cwd", "cwd J:");
                 System.Collections.Hashtable jeevesEnv = new System.Collections.Hashtable();
                 jeevesEnv[JeevesJMcp.EnvName] = JeevesJMcp.SkillsRoot;
+                ApplyWeightsLaunchEnv(jeevesEnv, "Jeeves", "BOB_GROK_MODEL");
                 TrayLifecycle.Write("jeeves", "via", "bob-tray-Jeeves", "action", "grok start");
                 // FR #9640: --mode jeeves is agent-like but outside Workers MaxWorkers=2 CapRefusal/Seats.
                 StartWorker("jeeves", "grok", jeevesEnv, "", @"J:\");
@@ -2416,6 +2425,8 @@ namespace BobDialogs
                     TrayLifecycle.Write("workers-grok", "action", "refuse", "reason", "weights-model-missing");
                     return;
                 }
+                if (context.Length > 0)
+                    TrayLifecycle.Write("workers-grok", "context-not-passed", "unsupported-by-cli", "context", context);
                 Hashtable grokEnv = new Hashtable(StringComparer.OrdinalIgnoreCase);
                 ApplyWeightsLaunchEnv(grokEnv, "Grok", "BOB_GROK_MODEL");
                 StartWorker("agent", "grok", grokEnv, "");
@@ -2620,6 +2631,27 @@ namespace BobDialogs
         void StartPriorityExe()
         {
             string exe = Path.Combine(root, "vendor\\priority\\PriorityAgent.exe");
+            string model = WeightsLaunchField("Priority", "model");
+            string context = WeightsLaunchField("Priority", "context");
+            string effort = WeightsLaunchField("Priority", "effort");
+            TrayLifecycle.Write(
+                "priority-models", "webhook", "model", model, "context", context, "effort", effort, "source", "models-webhook");
+            if (model.Length == 0)
+            {
+                try
+                {
+                    MessageBox.Show(
+                        "Weights has no Priority model (GET /bob/v1/models). Save Weights, then try again.",
+                        "Priority - model",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+                catch { }
+                TrayLifecycle.Write("priority", "action", "refuse", "reason", "weights-model-missing");
+                return;
+            }
+            if (context.Length > 0)
+                TrayLifecycle.Write("priority-models", "context-not-passed", "unsupported-by-cli", "context", context);
             TrayLifecycle.Write("priority", "via", "bob-tray-Priority", "action", "start exe", "path", exe);
             if (!File.Exists(exe)) return;
             try
@@ -2628,6 +2660,10 @@ namespace BobDialogs
                 psi.FileName = exe;
                 psi.WorkingDirectory = Path.GetDirectoryName(exe);
                 psi.UseShellExecute = false;
+                string priArgs = "--model " + model;
+                if (context.Length > 0) priArgs += " --context " + context;
+                if (effort.Length > 0) priArgs += " --effort " + effort;
+                psi.Arguments = priArgs;
                 Process.Start(psi);
             }
             catch (Exception ex)
@@ -2705,19 +2741,27 @@ namespace BobDialogs
             string exe = Path.Combine(root, "vendor", "plan", "PlanAgent.exe");
             string planRoot = Path.Combine(root, "plan");
             string agentsMd = Path.Combine(planRoot, "AGENTS.md");
-            string hook = Environment.GetEnvironmentVariable("BOB_MODELS_WEBHOOK_FILE");
-            if (string.IsNullOrEmpty(hook))
-                hook = Path.Combine(root, "run", "models-webhook.json");
-            try
+            string model = WeightsLaunchField("Plan", "model");
+            string context = WeightsLaunchField("Plan", "context");
+            string effort = WeightsLaunchField("Plan", "effort");
+            TrayLifecycle.Write(
+                "plan-models", "webhook", "model", model, "context", context, "effort", effort, "source", "models-webhook");
+            if (model.Length == 0)
             {
-                if (File.Exists(hook))
+                try
                 {
-                    string line = PlanModelsWebhook.DryRunLine(File.ReadAllText(hook));
-                    if (line.Length > 0)
-                        TrayLifecycle.Write("plan-models", "webhook", line);
+                    MessageBox.Show(
+                        "Weights has no Plan model (GET /bob/v1/models). Save Weights, then try again.",
+                        "Plan - model",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
                 }
+                catch { }
+                TrayLifecycle.Write("plan", "action", "refuse", "reason", "weights-model-missing");
+                return;
             }
-            catch { }
+            if (context.Length > 0)
+                TrayLifecycle.Write("plan-models", "context-not-passed", "unsupported-by-cli", "context", context);
             string mcpPath = PlanMcpConfig.WriteConfig(root);
             TrayLifecycle.Write("plan-mcp", "url", PlanMcpConfig.Url, "config", mcpPath);
             TrayLifecycle.Write("plan", "via", "bob-tray-Plan", "action", "start exe", "path", exe, "root", planRoot);
@@ -2739,7 +2783,10 @@ namespace BobDialogs
                 psi.FileName = exe;
                 psi.WorkingDirectory = Path.GetDirectoryName(exe);
                 psi.UseShellExecute = false;
-                psi.Arguments = "--root \"" + planRoot.Replace("\"", "\\\"") + "\"";  // TrayContext: no WorkerLauncher.Quote (CS0103 / FR #9661 fix)
+                string planArgs = "--root \"" + planRoot.Replace("\"", "") + "\" --model " + model;
+                if (context.Length > 0) planArgs += " --context " + context;
+                if (effort.Length > 0) planArgs += " --effort " + effort;
+                psi.Arguments = planArgs;
                 try { psi.EnvironmentVariables["PLAN_AGENT_ROOT"] = planRoot; } catch { }
                 Process.Start(psi);
             }
