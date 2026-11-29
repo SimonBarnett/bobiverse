@@ -627,8 +627,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Public skill-dag default_roots must include bob/agents/*/.grok/skills for bobiverse-worker-seat
 <!-- harvest-tip:intake-in_ens_122372e1b469 -->
 - HTTP bob_mcp must 204 empty on notifications/* with no id (after initialize) before tools/list
-<!-- harvest-tip:intake-in_ens_c339987618f0 -->
-- worktree-create-failed:timeout on a 30s fetch means the attempt was killed. If the shared bob-bridge clone holds index.lock from another git fetch or worktree add, wait for that lock to clear and then fetch. Do not treat the skill MCP as that clone. One fetch attempt stays at WORKTREE_FETCH_TIMEOUT_S.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
