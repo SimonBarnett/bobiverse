@@ -661,6 +661,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Cloud shop seats: child Client + cloud_shop_client skips mutex and nested pair; ACK via register_cloud_client_send
 <!-- harvest-tip:intake-in_253f910cc5884084 -->
 - When #10530 lands ear_cloud_workers on 001, gate eccp.attach on _cloud_workers_started after folding #10525 pair into main.
+<!-- harvest-tip:intake-in_5b0c5f067f4b4033 -->
+- CONFLICTING cloud PR: merge latest main before PASS; resolve_cursor_api_key wraps resolve_cursor_cloud_api_key for source tags
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
