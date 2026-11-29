@@ -232,6 +232,7 @@ import seal  # noqa: E402
 import shop_ops  # noqa: E402
 import shop_chanserv  # noqa: E402
 import shop_listen  # noqa: E402
+import ear_cursor_cloud_pair  # noqa: E402 FR #10522 frozen ear
 import agent_control  # noqa: E402
 import registered_machines  # noqa: E402
 import unregister_cmd  # noqa: E402
@@ -5826,6 +5827,14 @@ class Client:
             return
         if self._maybe_git_help(src, target, body, to_channel=to_channel):
             return
+        if to_channel:
+            try:
+                import ear_cursor_cloud_pair as eccp
+
+                if eccp.maybe_handle_shop_privmsg(self, src, body):
+                    return
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN cursor-cloud-pair assign {type(exc).__name__}")
         if self._maybe_assign(src, target, body, to_channel=to_channel):
             return
         if self._maybe_cleargiveup(src, target, body, to_channel=to_channel):
@@ -6706,6 +6715,13 @@ class Client:
                 self.say("AGPK v1 " + self.ident["pk"])
         info(f"INFO joined {','.join(self.channels)} as {self.live_nick}")
         debug_log(self.debug, f"joined {','.join(self.channels)} as {self.live_nick}")
+        if not getattr(self.args, "once", False):
+            try:
+                import ear_cursor_cloud_pair as eccp
+
+                eccp.attach_to_client(self)
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN cursor-cloud-pair start {type(exc).__name__}")
         self._last_server_rx = time.time()
         # FR #2351: --once means one connect/JOIN then exit (smoke/UAT), not an idle loop.
         if getattr(self.args, "once", False):
