@@ -46,15 +46,16 @@ public sealed class AgentIrcCliBusyTracker : IDisposable
 
         lock (_gate)
         {
-            if (_markers.IsBusyLine(line))
-            {
-                EnterBusyLocked();
-                return;
-            }
-
+            // Not-busy before busy: default busy marker "busy:" is a substring of "not-busy:".
             if (_markers.IsNotBusyLine(line))
             {
                 EnterNotBusyLocked(raiseEdge: _busy);
+                return;
+            }
+
+            if (_markers.IsBusyLine(line))
+            {
+                EnterBusyLocked();
             }
         }
     }

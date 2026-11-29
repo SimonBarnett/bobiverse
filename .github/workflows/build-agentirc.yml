@@ -9,6 +9,7 @@ on:
       - bob/dotnet/AgentIrc/**
       - bob/tests/test_fr9973_agentirc_scaffold_ci.py
       - bob/tests/test_fr9974_agentirc_session_ci.py
+      - bob/tests/test_fr9976_agentirc_notbusy_ci.py
       - bob/docs/feature-request-agentirc-2026-11-25.md
   push:
     branches: [main]
@@ -17,6 +18,7 @@ on:
       - bob/dotnet/AgentIrc/**
       - bob/tests/test_fr9973_agentirc_scaffold_ci.py
       - bob/tests/test_fr9974_agentirc_session_ci.py
+      - bob/tests/test_fr9976_agentirc_notbusy_ci.py
       - bob/docs/feature-request-agentirc-2026-11-25.md
 
 permissions:
