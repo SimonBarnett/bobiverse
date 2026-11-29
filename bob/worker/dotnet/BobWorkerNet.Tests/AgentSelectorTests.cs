@@ -24,4 +24,12 @@ public sealed class AgentSelectorTests
         var op = AgentSelector.SelectAutomatic(noCursor, true, true, true);
         Assert.Equal("opencode", op.Kind);
     }
+
+    [Fact]
+    public void Dialog_when_all_exhausted_and_grok_installed()
+    {
+        var empty = new FuelReading { GrokPct = 0, GrokState = "exhausted" };
+        var dec = AgentSelector.SelectAutomatic(empty, grokInstalled: true, cursorInstalled: true, opencodeInstalled: true);
+        Assert.Equal("dialog", dec.Kind);
+    }
 }

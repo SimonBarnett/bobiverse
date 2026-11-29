@@ -60,7 +60,7 @@ internal static class AgentSelector
             return new AutomaticAgentDecision("none", whyGrok + "; " + whyCur + "; " + whyOp);
         }
 
-        return new AgentDecision(
+        return new AutomaticAgentDecision(
             "dialog",
             whyGrok + "; " + whyCur + "; " + whyOp + " -> ask for a session key");
     }

@@ -8467,25 +8467,39 @@ def _submit_verify_giveup_grace_s(default: float = 20.0) -> float:
     return max(0.0, min(120.0, v))
 
 
-def cursor_submit_verify_stop(bored, *, probe: Optional[Callable[[], bool]] = None) -> Callable[[], bool]:
+def cursor_submit_verify_stop(
+    bored,
+    *,
+    probe: Optional[Callable[[], bool]] = None,
+    require_probe: bool = False,
+) -> Callable[[], bool]:
     """FR #4732 / FR #4889: stop on turn_open or probe; never receipt ack_open alone.
 
     Cursor (#4732) and grok (#4889) both ACK on receipt (FR #4115). That ACK must
     not end submit-verify as ok (stop/ACK) before the paste is submitted.
+
+    FR #10430: Cursor ``require_probe`` ignores ``turn_open``. A key-inject can
+    start a turn (or the receipt ACK can leave one looking open) while
+    prompt_history never contains the job. Only the prompt probe means the
+    agent got it.
     """
 
     def _stop() -> bool:
+        saw_probe = False
+        if probe is not None:
+            try:
+                saw_probe = bool(probe())
+            except Exception:
+                saw_probe = False
+            if saw_probe:
+                return True
+            if require_probe:
+                return False
         try:
             if bored is not None and bool(getattr(bored, "turn_open", False)):
                 return True
         except Exception:
             pass
-        if probe is not None:
-            try:
-                if probe():
-                    return True
-            except Exception:
-                pass
         return False
 
     return _stop
@@ -20114,6 +20128,15 @@ class Supervisor:
         receipt_ack = is_cursor or is_grok or is_opencode
 
         def _turn_running() -> bool:
+            # FR #10430: a Cursor turn_open without the prompt is not "got the job".
+            if is_cursor:
+                p = getattr(self, "_submit_probe", None)
+                if p is None:
+                    return False
+                try:
+                    return bool(p())
+                except Exception:
+                    return False
             b = self.bored
             return bool(b is not None and getattr(b, "turn_open", False))
 
@@ -20569,7 +20592,11 @@ class Supervisor:
             # FR #4732 Cursor / FR #4889 Grok: with a probe, never stop on receipt
             # ack_open alone (ACK-on-receipt FR #4115) --- turn_open|probe only.
             if probe is not None:
-                stop = cursor_submit_verify_stop(self.bored, probe=probe)
+                # FR #10430: Cursor stop only when prompt_history has this job.
+                self._submit_probe = probe
+                stop = cursor_submit_verify_stop(
+                    self.bored, probe=probe, require_probe=is_cursor
+                )
             else:
                 stop = lambda b=self.bored, w=want: bool(getattr(b, "ack_open", False)) and (
                     getattr(b, "ack_job_ref", None) == w
