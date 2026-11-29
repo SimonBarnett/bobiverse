@@ -1,0 +1,23 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v8.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v8.0": {
+      "AgentIrc/0.1.0-scaffold": {
+        "runtime": {
+          "AgentIrc.dll": {}
+        }
+      }
+    }
+  },
+  "libraries": {
+    "AgentIrc/0.1.0-scaffold": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

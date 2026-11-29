@@ -1,0 +1,14 @@
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\bin\Release\net8.0\AgentIrc.deps.json
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\bin\Release\net8.0\AgentIrc.dll
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\bin\Release\net8.0\AgentIrc.pdb
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\bin\Release\net8.0\AgentIrc.xml
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\obj\Release\net8.0\AgentIrc.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\obj\Release\net8.0\AgentIrc.AssemblyInfoInputs.cache
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\obj\Release\net8.0\AgentIrc.AssemblyInfo.cs
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\obj\Release\net8.0\AgentIrc.csproj.CoreCompileInputs.cache
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\obj\Release\net8.0\AgentIrc.sourcelink.json
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\obj\Release\net8.0\AgentIrc.dll
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\obj\Release\net8.0\refint\AgentIrc.dll
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\obj\Release\net8.0\AgentIrc.xml
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\obj\Release\net8.0\AgentIrc.pdb
+C:\Users\Administrator\.grok\bob-bridge\worktrees\bobiverse\fr-9973\bob\dotnet\AgentIrc\obj\Release\net8.0\ref\AgentIrc.dll
