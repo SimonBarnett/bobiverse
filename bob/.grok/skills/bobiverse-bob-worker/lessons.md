@@ -114,4 +114,6 @@ Moved so SKILL.md stays under the 65536-byte skill-dag cap (MRB #8632).
 - Update-BobFleet.ps1 needs CredMan target Bobiverse/UpdateFleet. Prefer FQDN for WinRM (short hostname can hang on New-PSSession). Do not run bob-worker.exe --version in a remote Invoke-Command; hash the file. If Invoke-Command stops returning, do not start a second remote session.
 <!-- harvest-tip:intake-in_ens_c339987618f0 -->
 - worktree-create-failed:timeout (30s) often means a sibling bob-bridge git op held index.lock; wait for the lock to clear and retry one fetch (WORKTREE_FETCH_TIMEOUT_S). Skill-dag MCP is not the job clone. Do not park under harvest/SKILL.md.
+<!-- harvest-tip:intake-in_dc96106b21ff4fce -->
+- Seat tool wedge: stuck git.exe / python.exe / extra powershell.exe / dotnet text hosts with no stdout — do not spawn another PowerShell to taskkill (nested hosts wedge too). Live supervisor must reap stuck children and file intake with scrubbed stdout tail after >3m silence on open ACK. Bound CIM deadlines. Seat git: GIT_PAGER=cat and ~3m command cap (MRB #10485 / intake in_dc96106b21ff4fce).
 <!-- harvest-lessons-eof -->

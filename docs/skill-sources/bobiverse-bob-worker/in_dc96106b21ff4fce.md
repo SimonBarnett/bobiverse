@@ -1,3 +1,3 @@
 ## Lesson
 
-- Summary: the seat box wedged on stuck git.exe, python.exe, extra powershell.exe, and .NET text hosts. New PowerShell hosts, including taskkill and finish scripts, produced no stdout. Unbounded CIM was the first hung command. A local bob-...
+- **Seat tool wedge (monitoring 2026-11-29):** stuck `git.exe` / `python.exe` / extra `powershell.exe` / `dotnet` text hosts with no stdout — do not spawn another PowerShell (taskkill/finish hosts wedge too). The already-live supervisor must reap stuck children and file intake with a scrubbed stdout tail after >3m silence on an open ACK. CIM queries need a deadline. Seat git: `GIT_PAGER=cat` and a bounded kill window (e.g. 3 minutes).
