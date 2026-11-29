@@ -633,6 +633,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - AgentIrc.dll: JoinChannelProvider before connect; CanStartCli gate; default wss://wsirc.ntsa.uk/.
 <!-- harvest-tip:intake-in_61bd447bd8244949 -->
 - AgentIrc MRB: dotnet test AgentIrc.Tests on seat; never assign Task.GetResult() to discard; sync tests cannot use IAsyncDisposable session types in synchronous tests.
+<!-- harvest-tip:intake-in_5a32d2daaa2846d5 -->
+- Mirror FR #3623 on Cursor: transcript pending human interaction -> GIVEUP waiting-for-interaction + recycle, not HangDetector.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
