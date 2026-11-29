@@ -632,6 +632,10 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 FORBIDDEN_FLAGS = ("--resume", "-r", "--continue", "-c", "--resume-session", "--session", "--chat")
 CREATE_NEW_CONSOLE = 0x00000010
 CREATE_NO_WINDOW = 0x08000000
+# Fuel helper must not share the seat console's process group. A child CLI
+# (OpenCode models/stats) can signal that group and end the seat with no
+# Python traceback (MarchHare pid 20168, 2026-11-29).
+CREATE_NEW_PROCESS_GROUP = 0x00000200
 # FR #8568: break away from parent job objects (monitor/shell kill-on-close).
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 # FR #7117: console QuickEdit freezes the seat until Enter (looks like a crash).
@@ -860,7 +864,7 @@ def read_fuel(install_root: Path, run: Callable = subprocess.run, timeout: float
             capture_output=True,
             text=True,
             timeout=timeout,
-            creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0,
+            creationflags=(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0,
             env=env_for_powershell_exe(),
         )
         return parse_fuel(r.stdout or "")
@@ -22277,7 +22281,15 @@ def _choose(args, log: Log, folder: Path, mode: str):
             log("opencode: " + reason)
         if reasons:
             log("opencode: readiness miss (untrusted WinGet Links or not installed)")
-    fuel = read_fuel(Path(args.install_root))
+    # Explicit Cursor/Grok/OpenCode only needs that provider. Provider "all"
+    # also starts opencode.exe models/stats (up to 25s each). Two Cursor clicks
+    # on MarchHare 2026-11-29 both entered that helper; pid 20168 vanished
+    # before the xai-auth line, with no fatal log and no Windows fault event.
+    explicit = normalize_explicit_agent(getattr(args, "agent", "") or "")
+    provider = explicit if explicit in ("cursor", "grok", "opencode") else ""
+    log("fuel: read start provider=%s" % (provider or "all"))
+    fuel = read_fuel(Path(args.install_root), provider=provider)
+    log("fuel: read end provider=%s" % (provider or "all"))
     signin = preflight_xai_signin()
     signin_ok = signin == "ok"
     log(f"xai-auth[{mode}]: {signin}")
