@@ -402,6 +402,13 @@ _SKILL_BOOK_KEYWORD_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("release_gen",), "bobiverse-bob-worker"),
     (("done-miss",), "bobiverse-bob-worker"),
     (("boredemitter",), "bobiverse-bob-worker"),
+    # FR #10475: tray HealEngine / watchdog playbooks belong in bob-troubleshooting, not harvest.
+    (("healengine",), "bobiverse-bob-troubleshooting"),
+    (("engine.alive",), "bobiverse-bob-troubleshooting"),
+    (("engine_stale",), "bobiverse-bob-troubleshooting"),
+    (("watch-bobtray",), "bobiverse-bob-troubleshooting"),
+    (("tray-engine",), "bobiverse-bob-troubleshooting"),
+    (("tray-status",), "bobiverse-bob-troubleshooting"),
     (("worker", "seat"), "bobiverse-worker-seat"),
     (("outbox", "privmsg"), "bobiverse-worker-seat"),
     (("fleet-ops",), "bobiverse-fleet-ops"),
@@ -424,6 +431,13 @@ _SOFT_HARVEST_OVERRIDE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("boredemitter",), "bobiverse-bob-worker"),
     (("fleet-ops",), "bobiverse-fleet-ops"),
     (("hotpatch",), "bobiverse-fleet-ops"),
+    # FR #10475: same strong tray/engine cues as _SKILL_BOOK_KEYWORD_HINTS (not bare mrb/uat).
+    (("healengine",), "bobiverse-bob-troubleshooting"),
+    (("engine.alive",), "bobiverse-bob-troubleshooting"),
+    (("engine_stale",), "bobiverse-bob-troubleshooting"),
+    (("watch-bobtray",), "bobiverse-bob-troubleshooting"),
+    (("tray-engine",), "bobiverse-bob-troubleshooting"),
+    (("tray-status",), "bobiverse-bob-troubleshooting"),
 )
 
 
