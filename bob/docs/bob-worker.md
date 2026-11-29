@@ -63,13 +63,13 @@ Scaffold under `bob/worker/dotnet` publishes self-contained `bob-worker-net.exe`
 
 **FR #7347:** hub `/bob/v1/report` worker schema accepts `needs_sign_in` and `unhealthy` (hyphen form `needs-sign-in` is normalized). Start-up digest POSTs (idle or needs-sign-in, before any job/pool state) must return 2xx. On 4xx the worker logs a scrubbed response-body snippet (max 200 chars, no secrets) with status / responder / CF-Ray; the hub returns `{"error":"<why>"}` on schema reject.
 
-After IRC join and a successful agent launch the seat posts a hello line on `#<machine>` (MRB #6411: no ready claim when launch fails):
+After IRC join and a successful agent launch the seat eventually posts a hello line on `#<machine>` (MRB #6411: no ready claim when launch fails):
 
 `worker ready kind=<grok|cursor|opencode> model=<configured model> build=<short sha>`
 
 **FR #7832:** do not close a `release-blocker` as already green from a seat run. Drop `GROK_AUTH_PATH` and `BOB_GROK_AUTH_PATH` (`common/scripts/release_blocker_close.py`) or cite build CI. The close comment needs `builder-env`, the command or Actions link, and the ref SHA. Names only.
 
-**FR #7180:** `worker ready` means the seat is assignable: signed in with its model loaded. It sends `!bored` at once (bob-git-accept: on join and every 2 min idle). It must not wait for a first agent turn (that deadlocks: a turn starts only after a job, and a job arrives only after `!bored`). A Grok seat without a usable machine login posts `worker needs sign-in kind=grok reason=no-seat-auth` and never `ready` / `!bored`. FR #8222 links or copies a valid machine `auth.json` into `GROK_HOME` before start. Digest `post_digest_seat_kind` sets `assignable=false` / `error=needs-sign-in` so Jeeves live-seat agrees. Opt-in `BOB_WORKER_STARTUP_WAIT_READY=1` restores the old hold-until-first-`turn_ended` (FR #4115 / #4123). Hang-recycle of a dead first turn remains that opt-in path.
+**FR #7180 / #10503:** `worker ready` means the seat is assignable: signed in with its model loaded. **FR #10503 / #9882:** the IRC `worker ready` line is deferred until the first agent `turn_ended` (grok/cursor/aider turn watchers call `_announce_worker_ready_after_first_turn`; launch only queues the line). Jeeves must not offer on an early hello while the agent is still on its standing prompt. `!bored` and startup inject gating are unchanged: idle `!bored` still follows bob-git-accept; opt-in `BOB_WORKER_STARTUP_WAIT_READY=1` still holds the first startup inject/`!bored` until first `turn_ended` (FR #4115 / #4123). A Grok seat without a usable machine login posts `worker needs sign-in kind=grok reason=no-seat-auth` immediately (not `worker ready`). FR #8222 links or copies a valid machine `auth.json` into `GROK_HOME` before start. Digest `post_digest_seat_kind` sets `assignable=false` / `error=needs-sign-in` so Jeeves live-seat agrees.
 
 `<short sha>` is the first 12 characters of the freeze-time source commit (`bob-worker.exe --version` / FR #6349). When `bob_worker_build_meta` is missing or unset, the field is `unknown` (never omitted).
 
