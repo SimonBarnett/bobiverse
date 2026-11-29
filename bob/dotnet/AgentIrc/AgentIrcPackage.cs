@@ -1,7 +1,7 @@
 namespace Bobiverse.AgentIrc;
 
 /// <summary>
-/// AgentIRC package marker. FR #9973 scaffold; FR #9974 WSS session + Send/outbox APIs; listen/NotBusy in later FRs.
+/// AgentIRC package marker. FR #9973 scaffold; FR #9974 WSS session + Send/outbox APIs; FR #9976 NotBusy tracker; listen in #9975.
 /// </summary>
 public static class AgentIrcPackage
 {
