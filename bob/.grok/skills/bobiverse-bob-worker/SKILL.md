@@ -245,4 +245,6 @@ Intake bullets for this book are the second lesson, `lessons.md`, beside this fi
 - In bob-worker-net C# interpolations use ModelTag or null-coalesce, not Python or syntax.
 <!-- harvest-tip:intake-in_ens_d863bea18b0b -->
 - Chair down: bob-worker must POST worker-remove on shutdown; do not rely on chan_workers IRC alone.
+<!-- harvest-tip:intake-in_ens_e3e89950559b -->
+- On Cursor boot wait and retry skill-dag list_catalog; if worker-seat missing use bobiverse-bob-worker from catalog
 <!-- harvest-lessons-eof -->
