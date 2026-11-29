@@ -629,6 +629,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - HTTP bob_mcp must 204 empty on notifications/* with no id (after initialize) before tools/list
 <!-- harvest-tip:intake-in_ens_a6407acf78ec -->
 - After DONE FR on the same tip, GIVEUP MRB on that PR; chair needs another seat for hostile review
+<!-- harvest-tip:intake-in_ens_ba966e5d11b2 -->
+- MRB on already-merged PR: hostile pin run local-only; cite on board without tip push.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
