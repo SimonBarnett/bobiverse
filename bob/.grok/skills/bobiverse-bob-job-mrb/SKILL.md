@@ -322,3 +322,4 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 
 ## Harvested lessons
 - When many open PRs fail build-jeeves because test_fr8645 wants the ocStopClosed early-return line and origin/main already has that line with green CI, fold origin/main. Do not file a new product FR and do not FAIL every tip.
+- DIRTY/CONFLICTING with auto-merge armed: `gh pr view mergedAt` before fold or force-push; GitHub may merge the fold commit while the seat rebases to one commit on main (MRB #10465). Prefer a merge commit onto current main before arming auto-merge when `mergeStateStatus` is DIRTY.
