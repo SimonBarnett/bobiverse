@@ -621,6 +621,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Watch-BobTray update-hover-engine uses Get-BobTrayHover -LocalOnly --- pass -SkipGit on running/queued job rows so per-job git cannot hit the 45s engine step.
 <!-- harvest-tip:intake-in_04ccb0c47cec411e -->
 - New bob/dotnet library: mirror BobWorkerNet layout (Tests sibling, .gitignore bin/obj, path-filtered workflow ubuntu+windows).
+<!-- harvest-tip:intake-in_08a2833ebce6414a -->
+- If skill-dag namespaceStatus=error on Cursor, GIVEUP skill-dag-mcp-down same turn; do not read local skills or invent bodies
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
