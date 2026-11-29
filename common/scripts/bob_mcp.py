@@ -12,6 +12,24 @@ HOST = "https://bob.ntsa.uk"
 _PRODUCTS = ("bob", "jeeves", "common", "airc")
 
 
+def _skill_roots_for_repo(repo: Path) -> list[Path]:
+    """Product trees plus bob/agents/*/.grok/skills (worker seat books, FR #10442)."""
+    roots: list[Path] = []
+    for name in _PRODUCTS:
+        root = repo / name / ".grok" / "skills"
+        if root.is_dir():
+            roots.append(root)
+    agents = repo / "bob" / "agents"
+    if agents.is_dir():
+        for seat in sorted(agents.iterdir()):
+            if not seat.is_dir():
+                continue
+            root = seat / ".grok" / "skills"
+            if root.is_dir():
+                roots.append(root)
+    return roots
+
+
 def default_roots() -> list[Path]:
     """Skill books live in the bobiverse checkout, not inside the frozen exe.
 
@@ -30,10 +48,9 @@ def default_roots() -> list[Path]:
     found: list[Path] = []
     seen: set[str] = set()
     for repo in repos:
-        for name in _PRODUCTS:
-            root = repo / name / ".grok" / "skills"
+        for root in _skill_roots_for_repo(repo):
             key = str(root).lower()
-            if key in seen or not root.is_dir():
+            if key in seen:
                 continue
             seen.add(key)
             found.append(root)
