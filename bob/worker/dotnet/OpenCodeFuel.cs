@@ -29,6 +29,9 @@ internal sealed class OpenCodeFuelSnapshot
 
 internal static class OpenCodeFuel
 {
+    private static string ModelTag(string? model) =>
+        string.IsNullOrWhiteSpace(model) ? "-" : model;
+
     internal static AgentDecision ExplicitOpenCodeDecision(
         string? opencodeCmd,
         OpenCodeFuelSnapshot fuel,
@@ -45,7 +48,7 @@ internal static class OpenCodeFuel
         {
             return new AgentDecision(
                 "opencode",
-                $"explicit opencode: fuel unknown, starting (model={(string.IsNullOrEmpty(startModel) ? "-" : startModel)} pool={pool})");
+                $"explicit opencode: fuel unknown, starting (model={ModelTag(startModel)} pool={pool})");
         }
 
         if (!fuel.PoolHasTokens(pool))
@@ -55,12 +58,12 @@ internal static class OpenCodeFuel
             {
                 return new AgentDecision(
                     "opencode",
-                    $"explicit opencode: free exhausted, trying paid (model={(string.IsNullOrEmpty(startModel) ? "-" : startModel)} free={fuel.FreePercent} go={fuel.GoPercent})");
+                    $"explicit opencode: free exhausted, trying paid (model={ModelTag(startModel)} free={fuel.FreePercent} go={fuel.GoPercent})");
             }
 
             return new AgentDecision(
                 "refuse",
-                $"explicit opencode: no usable fuel (model={(string.IsNullOrEmpty(startModel) ? "-" : startModel)} pool={pool} free={fuel.FreePercent} go={fuel.GoPercent})");
+                $"explicit opencode: no usable fuel (model={ModelTag(startModel)} pool={pool} free={fuel.FreePercent} go={fuel.GoPercent})");
         }
 
         var goPool = pool == "opencode_go";
@@ -77,7 +80,7 @@ internal static class OpenCodeFuel
 
         return new AgentDecision(
             "opencode",
-            $"explicit opencode (model={(string.IsNullOrEmpty(startModel) ? "-" : startModel)} pool={pool} free={fuel.FreePercent} go={fuel.GoPercent})");
+            $"explicit opencode (model={ModelTag(startModel)} pool={pool} free={fuel.FreePercent} go={fuel.GoPercent})");
     }
 
     internal static AgentDecision ResolveExplicitAgent(
