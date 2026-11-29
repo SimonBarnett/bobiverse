@@ -14602,6 +14602,12 @@ class InjectRecovery:
         """Returns ``retried``, ``nacked``, ``giveup``, ``running``, ``acked`` or ``ignored``."""
         if not assign_job_ref(line):
             return "ignored"
+        # A done-miss reminder names a job but is not that job's assign. Failing
+        # to see a prompt must not GIVEUP it (often already DONE, or a newer ACK
+        # is open and the GIVEUP is then dropped as cross-job).
+        if "your turn ended with" in (line or "").lower():
+            self.log("relay: submit-verify miss on done-miss reminder; no GIVEUP")
+            return "ignored"
         try:
             if self.turn_running():
                 self.log("relay: submit-verify FAILED - agent turn running; no GIVEUP")
