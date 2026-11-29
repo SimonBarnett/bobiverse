@@ -52,6 +52,8 @@ def test_fr9587_tipform_jeeves_missing_log_and_16px():
     assert 'Path.Combine(installRoot ?? "", "assets", "menu-favicons", "cursor.com.ico")' in cs
     # Plan still via shared install-assets helper.
     assert 'TryApplyTrayMenuIcon(miPlan, root, "plan-gantt.ico", "plan")' in cs
+    # PNG-compressed ICO frames must not go through Icon.ToBitmap (paints garbage).
+    assert "BitmapFromMenuIco" in cs
 
 
 def test_fr9587_watch_applies_plan_at_build_and_jeeves_missing():
