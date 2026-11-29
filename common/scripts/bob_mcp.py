@@ -112,6 +112,10 @@ def handle_mcp(verb: str, body: bytes | str, roots: list[Path] | None = None) ->
     rid = req.get("id")
     method = str(req.get("method") or "")
     params = req.get("params") if isinstance(req.get("params"), dict) else {}
+    # Cursor live tool discovery: initialize, notifications/initialized, tools/list.
+    # Notifications have no id; an JSON-RPC error here breaks discovery (FR #10440).
+    if rid is None and method.startswith("notifications/"):
+        return 204, b""
     try:
         if method in ("initialize",):
             result = {
