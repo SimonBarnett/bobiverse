@@ -73,6 +73,18 @@ public sealed class AgentIrcSessionTests
     }
 
     [Fact]
+    public void Inbound_frame_raises_privmsg_event()
+    {
+        var opt = new AgentIrcSessionOptions { Nick = "seat" };
+        var session = new AgentIrcSession(opt, new FakeIrcWebSocket());
+        AgentIrcInboundMessage? caught = null;
+        session.InboundMessage += (_, m) => caught = m;
+        Assert.True(session.TryHandleInboundFrame(":j!u@h PRIVMSG #x :hello"));
+        Assert.NotNull(caught);
+        Assert.Equal("hello", caught!.Payload);
+    }
+
+    [Fact]
     public async Task Framing_round_trip_nick_join_privmsg()
     {
         var fake = new FakeIrcWebSocket();
