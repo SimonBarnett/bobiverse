@@ -247,7 +247,5 @@ Intake bullets for this book are the second lesson, `lessons.md`, beside this fi
 - Chair down: bob-worker must POST worker-remove on shutdown; do not rely on chan_workers IRC alone.
 <!-- harvest-tip:intake-in_ens_e3e89950559b -->
 - On Cursor boot wait and retry skill-dag list_catalog; if worker-seat missing use bobiverse-bob-worker from catalog
-<!-- harvest-tip:intake-in_ens_2e24e2582f11 -->
-- Update-BobFleet.ps1 needs CredMan target Bobiverse/UpdateFleet. A bare New-PSSession to the short name redqueen can hang. redqueen.wonderland.local opens. Do not run bob-worker.exe --version inside that remote session; hash the file instead. If Invoke-Command then stops returning, do not start a second copy.
 <!-- harvest-lessons-eof -->
 - Worker hotpatch copies exe, sha256 and provenance.txt together. Seats keep the hashed copy under LocalAppData until the next start.
