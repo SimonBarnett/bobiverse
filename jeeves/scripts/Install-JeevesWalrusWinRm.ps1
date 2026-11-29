@@ -8,8 +8,8 @@
   (or -ArtifactDir), verifies SHA-256, checks the Depends-on / Plan-agent gate
   issue list, then either prints a DryRun plan (default) or - only with -SiYes -
   opens WinRM to walrus, writes backup + ROLLBACK.ps1, swaps jeeves.exe (+ sha /
-  MANIFEST / provenance) under C:\ai\jeeves\jeeves\, restarts ircJeeves only, and
-  probes remote :7700/health.
+  MANIFEST / provenance) under C:\ai\jeeves\jeeves\, stops and restarts BobWebhooks
+  and ircJeeves (FR #10535: both hold jeeves.exe on walrus), and probes :7700/health.
 
   CAST IRON:
   - Live mutate requires -SiYes (agent/automation "go" is not enough).
@@ -258,6 +258,29 @@ function Assert-JeevesWalrusArtifact {
     }
 }
 
+# FR #10535: BobWebhooks NSSM children also load jeeves.exe; stop both before copy.
+$script:WalrusJeevesExeHolderStopPs = @'
+sc.exe stop BobWebhooks | Out-Null
+sc.exe stop ircJeeves | Out-Null
+for ($i = 0; $i -lt 90; $i++) {
+  $wh = Get-Service BobWebhooks -ErrorAction SilentlyContinue
+  $ircStopped = (Get-Service ircJeeves).Status -eq 'Stopped'
+  $whStopped = (-not $wh) -or ($wh.Status -eq 'Stopped')
+  $procGone = -not (Get-Process jeeves -ErrorAction SilentlyContinue)
+  if ($ircStopped -and $whStopped -and $procGone) { break }
+  Start-Sleep 1
+}
+if ((Get-Service ircJeeves).Status -ne 'Stopped') { throw 'ircJeeves did not stop' }
+$wh2 = Get-Service BobWebhooks -ErrorAction SilentlyContinue
+if ($wh2 -and $wh2.Status -ne 'Stopped') { throw 'BobWebhooks did not stop' }
+'@
+
+$script:WalrusJeevesExeHolderStartPs = @'
+sc.exe start BobWebhooks | Out-Null
+Start-Sleep 2
+sc.exe start ircJeeves | Out-Null
+'@
+
 function New-JeevesWalrusRollbackScript {
     param(
         [string]$WriteDir,
@@ -274,11 +297,7 @@ function New-JeevesWalrusRollbackScript {
 `$ErrorActionPreference = 'Stop'
 `$bak = '$bakEsc'
 `$dest = '$dirEsc'
-sc.exe stop ircJeeves | Out-Null
-for (`$i = 0; `$i -lt 60; `$i++) {
-  if ((Get-Service ircJeeves).Status -eq 'Stopped' -and -not (Get-Process jeeves -ErrorAction SilentlyContinue)) { break }
-  Start-Sleep 1
-}
+$($script:WalrusJeevesExeHolderStopPs)
 Copy-Item (Join-Path `$bak 'jeeves.exe') (Join-Path `$dest 'jeeves.exe') -Force
 foreach (`$f in 'jeeves.exe.sha256','MANIFEST.json','provenance.txt') {
   `$src = Join-Path `$bak `$f
@@ -286,7 +305,7 @@ foreach (`$f in 'jeeves.exe.sha256','MANIFEST.json','provenance.txt') {
 }
 `$h = (Get-FileHash (Join-Path `$dest 'jeeves.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
 if (`$h -ne '$hashEsc') { throw "rollback exe hash mismatch got=`$h expect=$hashEsc" }
-sc.exe start ircJeeves | Out-Null
+$($script:WalrusJeevesExeHolderStartPs)
 Start-Sleep 15
 (Invoke-WebRequest http://127.0.0.1:7700/health -UseBasicParsing).Content
 "@
@@ -360,7 +379,7 @@ $plan = [ordered]@{
     si_yes          = [bool]$SiYes
     dry_run         = [bool]$DryRun
     never           = @('ErgoWalrus', 'BobIrcd', 'ircd.yaml', 'NSSM env', 'identity.json', 'queue.json', 'IIS')
-    services        = @('ircJeeves')
+    services        = @('BobWebhooks', 'ircJeeves')
 }
 
 if (-not $live) {
@@ -438,12 +457,19 @@ try {
         $got = (Get-FileHash -LiteralPath $newExe -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($got -ne $ExpectHash) { throw "staged hash mismatch got=$got expect=$ExpectHash" }
 
+        sc.exe stop BobWebhooks | Out-Null
         sc.exe stop ircJeeves | Out-Null
         for ($i = 0; $i -lt 90; $i++) {
-            if ((Get-Service ircJeeves).Status -eq 'Stopped' -and -not (Get-Process jeeves -ErrorAction SilentlyContinue)) { break }
+            $wh = Get-Service BobWebhooks -ErrorAction SilentlyContinue
+            $ircStopped = (Get-Service ircJeeves).Status -eq 'Stopped'
+            $whStopped = (-not $wh) -or ($wh.Status -eq 'Stopped')
+            $procGone = -not (Get-Process jeeves -ErrorAction SilentlyContinue)
+            if ($ircStopped -and $whStopped -and $procGone) { break }
             Start-Sleep 1
         }
         if ((Get-Service ircJeeves).Status -ne 'Stopped') { throw 'ircJeeves did not stop' }
+        $wh2 = Get-Service BobWebhooks -ErrorAction SilentlyContinue
+        if ($wh2 -and $wh2.Status -ne 'Stopped') { throw 'BobWebhooks did not stop' }
 
         Copy-Item -LiteralPath $newExe -Destination (Join-Path $ExeDir 'jeeves.exe') -Force
         foreach ($f in @('jeeves.exe.sha256', 'MANIFEST.json', 'provenance.txt')) {
@@ -455,6 +481,8 @@ try {
         $after = (Get-FileHash -LiteralPath (Join-Path $ExeDir 'jeeves.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($after -ne $ExpectHash) { throw "post-copy hash mismatch got=$after expect=$ExpectHash" }
 
+        sc.exe start BobWebhooks | Out-Null
+        Start-Sleep 2
         sc.exe start ircJeeves | Out-Null
         $health = $null
         $deadline = (Get-Date).AddSeconds([Math]::Max(15, $HealthWaitSec))
