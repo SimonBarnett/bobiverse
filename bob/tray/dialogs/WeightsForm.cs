@@ -127,7 +127,7 @@ namespace BobDialogs
             save.Click += delegate { BeginSave(); };
 
             close = new Button();
-            close.Text = "Cancel";
+            close.Text = "Close";
             close.Location = new Point(680, 348);
             close.Size = new Size(88, 28);
             close.Click += delegate { Close(); };

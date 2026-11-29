@@ -23,7 +23,7 @@ def test_fr9053_weights_form_has_no_validate_button():
     assert 'Text = "Validate"' not in text
     assert "weightsValidate" not in text
     assert 'Text = "Save"' in text
-    assert 'Text = "Cancel"' in text
+    assert 'Text = "Close"' in text
     assert "models/validate" not in text
     assert "GET|PUT /bob/v1/models" in text
     assert "BobModelsClient.Get" in text
@@ -54,6 +54,6 @@ def test_fr9053_weights_mock_matches_no_validate_chrome():
     assert "GET|PUT /bob/v1/models" in mock
     assert 'class="bad">Validate</span>' in mock  # struck-through note only
     assert ">Save</button>" in mock
-    assert ">Cancel</button>" in mock
+    assert ">Close</button>" in mock
     assert "Agent" in mock and "Effort" in mock
     assert "GET|PUT /bob/v1/models" in home
