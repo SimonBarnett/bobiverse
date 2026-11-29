@@ -11,9 +11,9 @@ import intake  # noqa: E402
 
 def test_fr10475_infer_healengine_troubleshooting():
     summary = "HealEngine storm after tip tray reload; playbook for bob-tray watchdog"
-    book = intake.infer_skill_book_from_text(summary=summary)
+    book = intake.infer_skill_book_from_text(body=summary)
     assert book == "bobiverse-bob-troubleshooting"
-    soft = intake.infer_soft_harvest_override(summary=summary)
+    soft = intake.infer_soft_harvest_override(body=summary)
     assert soft == "bobiverse-bob-troubleshooting"
     resolved, path = intake.resolve_skill_book(
         skill_book="harvest", title="harvest tip", body=summary, repo="SimonBarnett/bobiverse"
