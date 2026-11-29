@@ -647,6 +647,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After DONE PASS on open harvest MRB, chair re-offer until finalize_mrb_merged_done+resync keep PASS rows until merge.
 <!-- harvest-tip:intake-in_ens_65102b51c094 -->
 - Fleet gh push without workflow scope: omit .github/workflows from FR tip; file intake; MRB patches CI filter.
+<!-- harvest-tip:intake-in_89c07a444ffc43a2 -->
+- AgentIrc default busy marker busy: is substring of not-busy:; classify idle lines before busy.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
