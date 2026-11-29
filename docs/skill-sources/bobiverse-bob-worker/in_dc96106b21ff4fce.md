@@ -1,0 +1,3 @@
+## Lesson
+
+- Summary: the seat box wedged on stuck git.exe, python.exe, extra powershell.exe, and .NET text hosts. New PowerShell hosts, including taskkill and finish scripts, produced no stdout. Unbounded CIM was the first hung command. A local bob-...
