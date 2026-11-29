@@ -13,4 +13,7 @@ public static class AgentIrcPackage
 
     /// <summary>Originating scaffold FR (documentation only).</summary>
     public const string ScaffoldFr = "9973";
+
+    /// <summary>Session API FR (documentation only).</summary>
+    public const string SessionFr = "9974";
 }
