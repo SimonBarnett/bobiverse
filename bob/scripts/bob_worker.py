@@ -19135,7 +19135,7 @@ class Supervisor:
         def _on_ended(turn: Optional[int], wall: float, **_k) -> None:
             if self.bored:
                 self.bored.turn_ended(turn=turn, sid=None)
-            # FR #9919 / #10362: agent may append DONE after turn_ended; flush before !bored harvest fire.
+             # FR #9919 / #10362: agent may append DONE after turn_ended; flush before !bored harvest fire.
             with contextlib.suppress(Exception):
                 self.drain_run_outbox_now("turn_ended")
             try:
