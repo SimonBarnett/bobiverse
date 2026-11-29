@@ -83,3 +83,38 @@ def test_fr10450_hotpatch_install_updates_provenance(tmp_path):
     assert "8dbdea9a" in prov
     rb = list(install.glob("_hotpatch_*-worker-*/ROLLBACK.ps1"))
     assert rb, "expected backup ROLLBACK.ps1"
+
+
+def test_fr10450_hotpatch_refuses_missing_artifact_provenance(tmp_path):
+    """MRB #10479: refuse swap when artifact has no provenance.txt (FR #10450)."""
+    install = tmp_path / "install"
+    worker = install / "worker"
+    worker.mkdir(parents=True)
+    (worker / "bob-worker.exe").write_bytes(b"MZ-old")
+    art = tmp_path / "art"
+    art.mkdir()
+    exe = art / "bob-worker.exe"
+    exe.write_bytes(b"MZ-new")
+    h = hashlib.sha256(exe.read_bytes()).hexdigest()
+    (art / "bob-worker.exe.sha256").write_text(f"{h}  bob-worker.exe\n", encoding="ascii")
+    proc = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-File",
+            str(HOTPATCH),
+            "-InstallRoot",
+            str(install),
+            "-ArtifactDir",
+            str(art),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=120,
+    )
+    assert proc.returncode != 0
+    assert "artifact missing provenance.txt" in (proc.stderr or proc.stdout)
+    assert (worker / "bob-worker.exe").read_bytes() == b"MZ-old"
