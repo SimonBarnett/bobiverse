@@ -230,6 +230,51 @@ def test_unknown_agent_is_usage(capsys, tmp_path: Path):
     assert "copilot" in err
 
 
+def test_explicit_cursor_fuel_read_is_cursor_only(monkeypatch, tmp_path: Path):
+    """Two Cursor clicks must not launch the OpenCode fuel CLI."""
+    seen = []
+
+    def read(install_root, run=None, timeout=90.0, provider=""):
+        seen.append(provider)
+        return _fuel(cursor_high=10, cursor_low=10)
+
+    class Args:
+        install_root = str(tmp_path)
+        agent = "cursor"
+
+    monkeypatch.setattr(bw, "read_fuel", read)
+    monkeypatch.setattr(bw, "resolve_cursor_cmd", lambda *a, **k: CUR)
+    monkeypatch.setattr(bw, "resolve_grok_exe", lambda *a, **k: GRK)
+    monkeypatch.setattr(bw, "resolve_opencode_cmd", lambda *a, **k: OP)
+    monkeypatch.setattr(bw, "preflight_xai_signin", lambda **k: "ok")
+    logs = []
+    bw._choose(Args(), logs.append, tmp_path, "agent")
+    assert seen == ["cursor"]
+    assert any(line.startswith("fuel: read start provider=cursor") for line in logs)
+    assert any(line.startswith("fuel: read end provider=cursor") for line in logs)
+
+
+def test_read_fuel_breaks_away_from_the_seat_process_group(tmp_path: Path):
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "Get-BobAgentFuel.ps1").write_text("x", encoding="utf-8")
+    flags = {}
+
+    def run(argv, **kwargs):
+        flags["creationflags"] = kwargs.get("creationflags")
+        flags["argv"] = argv
+
+        class R:
+            stdout = "{}"
+
+        return R()
+
+    bw.read_fuel(tmp_path, run=run, provider="cursor")
+    assert flags["argv"][flags["argv"].index("-Provider") + 1] == "cursor"
+    if __import__("os").name == "nt":
+        assert flags["creationflags"] & bw.CREATE_NEW_PROCESS_GROUP
+        assert flags["creationflags"] & bw.CREATE_NO_WINDOW
+
+
 def test_skill_start_it_agents_submenu_fr6220():
     """FR #6220: Start-it documents Agents submenu; no single-Agent / NO sub-menu claim."""
     skill = Path(__file__).resolve().parents[1] / ".grok" / "skills" / "bobiverse-bob-worker" / "SKILL.md"
