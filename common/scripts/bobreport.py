@@ -888,6 +888,26 @@ def seat_machine_ids() -> tuple[str, ...]:
     return _SEAT_ROSTER_CACHE["ids"]
 
 
+_CLOUD_SEAT_RE = re.compile(r"^(.+)-cloud(\d+)$")
+
+
+def parse_cloud_seat_nick(nick: str) -> tuple[str, str] | None:
+    """``<machine>-cloud<N>`` for any N >= 1. Not a pid seat and not ``bob-*``."""
+    n = (nick or "").strip().lower()
+    if not n or n.startswith("bob-") or n.startswith("w-"):
+        return None
+    match = _CLOUD_SEAT_RE.match(n)
+    if not match:
+        return None
+    mid = normalize_machine_id(match.group(1))
+    if not mid:
+        return None
+    num = int(match.group(2))
+    if num < 1:
+        return None
+    return mid, f"cloud{num}"
+
+
 def parse_seat_nick(nick: str) -> tuple[str, str] | None:
     """(machine_id, pid) for a legacy ``w-<short>-<pid>`` worker or a real
     ``<machine>-<pid>`` seat nick. None for bob-*, Jeeves, anything else."""

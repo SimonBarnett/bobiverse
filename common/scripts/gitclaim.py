@@ -6955,6 +6955,9 @@ def canonical_worker_nick(nick: str) -> str | None:
     ``w-io-*`` / ``w-mh-*`` !bored seats bypass GIVEUP / needs_human / ledger
     blocks and re-offer needs-mrb1 FRs forever while full-form seats got empty.
     """
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    if cloud:
+        return f"{cloud[0]}-{cloud[1]}"
     seat = bobreport.parse_seat_nick(nick)
     if seat:
         return f"{seat[0]}-{seat[1]}"
@@ -7107,7 +7110,7 @@ def _channel(target: str) -> str:
 
 
 def worker_shop_channel(nick: str) -> str | None:
-    parsed = bobreport.parse_seat_nick(nick)
+    parsed = bobreport.parse_seat_nick(nick) or bobreport.parse_cloud_seat_nick(nick)
     if not parsed:
         return None
     try:
