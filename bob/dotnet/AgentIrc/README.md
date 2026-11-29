@@ -1,6 +1,6 @@
 # AgentIrc.dll (FR #9973 scaffold)
 
-.NET 8 **class library** at `bob/dotnet/AgentIrc`. Shared IRC host for bob-worker and Jeeves/Priority agents (digest **#9972**). **FR #9974** adds `AgentIrcSession` (WSS `wss://wsirc.ntsa.uk/`, host join callback, `Send`, outbox append, CLI start gate). listen.txt / NotBusy land in **#9975+**.
+.NET 8 **class library** at `bob/dotnet/AgentIrc`. Shared IRC host for bob-worker and Jeeves/Priority agents (digest **#9972**). **FR #9974** adds `AgentIrcSession` (WSS `wss://wsirc.ntsa.uk/`, host join callback, `Send`, outbox append, CLI start gate). **FR #9976** adds `AgentIrcCliBusyTracker` (marker busy/idle, NotBusy edge + 1/min). listen.txt lands in **#9975+**.
 
 ## Identity
 
@@ -24,6 +24,16 @@ Airc Framework 4 / no-SDK floor does **not** apply.
 | `EnsureReadyForCliStart` / `CanStartCli` | Fail closed before CLI spawn |
 
 Default URI: `wss://wsirc.ntsa.uk/` (port **443**). Tests use `FakeIrcWebSocket` (IRC lines in WebSocket text frames).
+
+## FR #9976 NotBusy (summary)
+
+| API | Role |
+| --- | --- |
+| `AgentIrcBusyMarkers` | Configurable busy / not-busy substrings on CLI stdout/stderr |
+| `AgentIrcCliBusyTracker.ProcessStreamLine` | Marker-driven state; raises `NotBusy` on busy→not-busy edge |
+| `NotBusy` event | Immediate edge fire; then once per 60s while still not busy; timer cancels on busy |
+
+Primary busy detection is **marker-driven state change**; the 60s cadence repeats `NotBusy` only while idle.
 
 ## Build (local)
 
