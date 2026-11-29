@@ -11,6 +11,7 @@ import os
 import queue
 import re
 import socket
+import subprocess
 import urllib.parse
 import ssl
 import threading
@@ -32,6 +33,7 @@ _ASSIGN_RE = re.compile(
 )
 _STATUS_DONE = frozenset({"FINISHED", "COMPLETE", "COMPLETED"})
 _STATUS_FAIL = frozenset({"ERROR", "FAILED", "EXPIRED", "CANCELLED", "CANCELED"})
+_PR_URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\d+")
 
 
 def cloud_nicks(machine: str) -> tuple[str, str]:
@@ -55,6 +57,72 @@ def nack_line(task: str, repo: str, num: str) -> str:
 
 def done_line(task: str, repo: str, num: str, url: str) -> str:
     return f"DONE {task.upper()} {repo}#{num} {url}"
+
+
+def resolve_agent_cmd(env: dict[str, str] | None = None) -> tuple[str, str]:
+    """Cursor ``agent.cmd`` and the user profile that owns the login.
+
+    Never ``agent.exe`` (that is Grok). The Ultra weekly login lives in the
+    user's profile, not in ``CURSOR_API_KEY``.
+    """
+    e = env if env is not None else os.environ
+    found: list[Path] = []
+    local = (e.get("LOCALAPPDATA") or "").strip()
+    if local:
+        found.append(Path(local) / "cursor-agent" / "agent.cmd")
+    drive = (e.get("SystemDrive") or os.environ.get("SystemDrive") or "C:").rstrip("\\")
+    users = Path(drive + "\\Users")
+    if users.is_dir():
+        for home in users.iterdir():
+            found.append(home / "AppData" / "Local" / "cursor-agent" / "agent.cmd")
+    for path in found:
+        if path.is_file() and path.name.lower() == "agent.cmd":
+            return str(path), str(path.parents[3])
+    return "", ""
+
+
+def agent_child_env(profile: str, base: dict[str, str] | None = None) -> dict[str, str]:
+    """Run agent.cmd as the profile that is logged in. Drop the prepaid API key."""
+    env = dict(base or os.environ)
+    env.pop("CURSOR_API_KEY", None)
+    env.pop("CURSOR_API_ENDPOINT", None)
+    home = profile or env.get("USERPROFILE") or ""
+    if home:
+        env["USERPROFILE"] = home
+        env["HOME"] = home
+        env["LOCALAPPDATA"] = str(Path(home) / "AppData" / "Local")
+        env["APPDATA"] = str(Path(home) / "AppData" / "Roaming")
+    return env
+
+
+def workspace_for_repo(repo: str) -> str:
+    """Local git checkout for ``owner/name``, when one is already on disk."""
+    name = (repo or "").split("/")[-1].strip()
+    if not name:
+        return ""
+    candidates = [Path(r"C:\ai") / name]
+    if name == "bobiverse":
+        candidates.insert(0, Path(r"C:\ai\bob-ear-cloud"))
+    for path in candidates:
+        if (path / ".git").exists():
+            return str(path)
+    return ""
+
+
+def agent_cmd_argv(exe: str, model: str, workspace: str, prompt: str) -> list[str]:
+    """Headless ``agent.cmd``. No Cursor cloud-agents HTTP API."""
+    argv = [exe, "-p", "--trust", "--force", "--approve-mcps", "--output-format", "text"]
+    if (model or "").strip():
+        argv.extend(["--model", model.strip()])
+    if (workspace or "").strip():
+        argv.extend(["--workspace", workspace.strip(), "-w", "cloud-seat"])
+    argv.extend(["--", prompt])
+    return argv
+
+
+def pr_url_from_text(text: str) -> str:
+    match = _PR_URL_RE.search(text or "")
+    return match.group(0) if match else ""
 
 
 def log_line(step: str, nick: str, **fields: object) -> str:
@@ -449,41 +517,50 @@ def run_one_seat(
                     _irc_send(sock, f"PRIVMSG {shop} :{wire}")
                     log(log_line("NACK", nick, task=parsed["task"], job=job))
                     continue
-                if key_env is not None or install_root:
-                    api_key, _src = resolve_cursor_api_key(key_env, install_root)
-                if not api_key:
+                exe, profile = resolve_agent_cmd(key_env if key_env is not None else None)
+                if not exe:
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _irc_send(sock, f"PRIVMSG {shop} :{wire}")
-                    log(log_line("cloud-agent-failure", nick, job=job, reason="no_cursor_credential"))
+                    log(log_line("cloud-agent-failure", nick, job=job, reason="no_agent_cmd"))
                     log(log_line("NACK", nick, task=parsed["task"], job=job))
                     continue
+                workspace = workspace_for_repo(parsed["repo"])
+                prompt = trailing.strip()
+                argv = agent_cmd_argv(exe, model, workspace, prompt)
+                child_env = agent_child_env(profile, key_env if key_env is not None else None)
                 wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
-                log(log_line("route", nick, task=parsed["task"], job=job, model=model))
-                factory = client_factory or (lambda key: CloudClient(key))
+                log(log_line("route", nick, task=parsed["task"], job=job, model=model, launcher="agent.cmd"))
                 try:
-                    client = factory(api_key)
-                    launched = client.launch(
-                        launch_payload(model, parsed["repo"], trailing.strip())
+                    proc = subprocess.Popen(
+                        argv,
+                        cwd=workspace or None,
+                        env=child_env,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
                     )
-                    agent_id = agent_id_from_launch(launched)
-                    if not agent_id:
-                        raise RuntimeError("cloud agent id missing")
                     _irc_send(sock, f"PRIVMSG {shop} :{wire}")
                     log(log_line("ACK", nick, task=parsed["task"], job=job))
                     has_work = True
                     feed: queue.Queue[str] = queue.Queue()
+                    collected: list[str] = []
                     job_stop = threading.Event()
 
                     def _relay() -> None:
                         try:
-                            for ev, data in client.iter_stream(agent_id, job_stop):
-                                for text in feedback_texts(ev, data):
-                                    feed.put(text)
+                            assert proc.stdout is not None
+                            for line_out in proc.stdout:
+                                text = line_out.strip()
+                                if not text:
+                                    continue
+                                collected.append(text)
+                                for part in shop_chunks(text):
+                                    feed.put(part)
                         except Exception as exc:  # noqa: BLE001 - poll still finishes the job
                             log(log_line("progress", nick, job=job, reason=type(exc).__name__))
 
                     threading.Thread(target=_relay, name=f"cloud-feed-{nick}", daemon=True).start()
-                    for launched_line in shop_chunks(f"launched {agent_id}"):
+                    for launched_line in shop_chunks("launched agent.cmd"):
                         _irc_send(sock, f"PRIVMSG {shop} :{launched_line}")
                         log(log_line("progress", nick, job=job))
                     while not stop.is_set():
@@ -507,24 +584,23 @@ def run_one_seat(
                                 if ping_line.startswith("PING ") or ping_line.startswith("PING:"):
                                     token = ping_line.split(" ", 1)[-1] if " " in ping_line else ping_line[5:]
                                     _irc_send(sock, "PONG " + token)
-                        doc = client.fetch(agent_id)
-                        url = pr_url_from_agent(doc)
-                        verb = terminal_verb(status_from_agent(doc), url)
-                        if verb == "done":
-                            job_stop.set()
+                        code = proc.poll()
+                        if code is None:
+                            sleep(0.2)
+                            continue
+                        job_stop.set()
+                        url = pr_url_from_text("\n".join(collected))
+                        if code == 0 and url:
                             done = done_line(parsed["task"], parsed["repo"], parsed["num"], url)
                             _irc_send(sock, f"PRIVMSG {shop} :{done}")
                             log(log_line("DONE", nick, task=parsed["task"], job=job))
-                            has_work = False
-                            break
-                        if verb == "nack":
-                            job_stop.set()
+                        else:
                             nack = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                             _irc_send(sock, f"PRIVMSG {shop} :{nack}")
-                            log(log_line("NACK", nick, task=parsed["task"], job=job, reason="agent_terminal"))
-                            has_work = False
-                            break
-                        sleep(0.2)
+                            why = "no_pr" if code == 0 else f"exit_{code}"
+                            log(log_line("NACK", nick, task=parsed["task"], job=job, reason=why))
+                        has_work = False
+                        break
                 except Exception as exc:  # noqa: BLE001 - one job must not kill the seat
                     try:
                         job_stop.set()
@@ -566,9 +642,9 @@ def run_pair(
         write(log_line("resolve", nick, model=model))
     build = read_build(install_root)
     e = env if env is not None else os.environ
-    key, key_src = resolve_cursor_api_key(e, install_root)
+    exe, _profile = resolve_agent_cmd(e)
     for nick in nicks:
-        write(log_line("resolve", nick, credential=key_src))
+        write(log_line("resolve", nick, launcher="agent.cmd" if exe else "missing"))
     irc_pass = str(e.get("BOB_IRC_PASSWORD") or "")
     stop = stop or threading.Event()
 
@@ -585,7 +661,7 @@ def run_pair(
                     shop=shop,
                     model=model,
                     build=build,
-                    api_key=key,
+                    api_key="",
                     key_env=e,
                     install_root=install_root,
                     irc_pass=irc_pass,

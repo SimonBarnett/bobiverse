@@ -48,6 +48,22 @@ def test_empty_model_does_not_start_and_never_launches_worker(monkeypatch):
     assert ecw.starts_bob_worker() is False
 
 
+def test_agent_cmd_argv_skips_cloud_api():
+    argv = ecw.agent_cmd_argv(
+        r"C:\Users\Administrator\AppData\Local\cursor-agent\agent.cmd",
+        "composer-2.5",
+        r"C:\ai\bob-ear-cloud",
+        "marchhare-cloud1: FR SimonBarnett/bobiverse#1",
+    )
+    assert argv[0].endswith("agent.cmd")
+    assert "-p" in argv and "--force" in argv
+    assert "https://api.cursor.com" not in " ".join(argv)
+    env = ecw.agent_child_env(r"C:\Users\Administrator", {"CURSOR_API_KEY": "sekret", "PATH": "x"})
+    assert "CURSOR_API_KEY" not in env
+    assert env["USERPROFILE"].endswith("Administrator")
+    assert ecw.pr_url_from_text("opened https://github.com/SimonBarnett/bobiverse/pull/9") .endswith("/pull/9")
+
+
 def test_launch_payload_requires_dag_mcp():
     body = ecw.launch_payload("composer-2", "SimonBarnett/bobiverse", "marchhare-cloud1: FR SimonBarnett/bobiverse#1")
     servers = body["mcpServers"]
