@@ -67,7 +67,7 @@ public sealed class AgentIrcSessionTests
     public void Gate_refuses_cli_before_join()
     {
         var opt = new AgentIrcSessionOptions { Nick = "seat" };
-        using var session = new AgentIrcSession(opt, new FakeIrcWebSocket());
+        var session = new AgentIrcSession(opt, new FakeIrcWebSocket());
         session.JoinChannelProvider = () => new[] { "#a" };
         Assert.Throws<AgentIrcNotJoinedException>(() => session.EnsureReadyForCliStart());
     }
@@ -100,7 +100,7 @@ public sealed class AgentIrcSessionTests
         try
         {
             var opt = new AgentIrcSessionOptions();
-            using var session = new AgentIrcSession(opt, new FakeIrcWebSocket());
+            var session = new AgentIrcSession(opt, new FakeIrcWebSocket());
             session.AppendOutbox(path, "PRIVMSG #x :hi");
             var bytes = File.ReadAllBytes(path);
             Assert.Equal(Encoding.UTF8.GetBytes("PRIVMSG #x :hi" + Environment.NewLine), bytes);
