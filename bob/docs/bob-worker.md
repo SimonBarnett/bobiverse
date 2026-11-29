@@ -88,7 +88,7 @@ GitHub Actions workflow `.github/workflows/build-bob-worker.yml` builds `bob-wor
 
 ## Installer / updater
 
-The MSI lays `worker\bob-worker.exe`, `worker\scripts` (FR #7910 by-path helpers), `worker\` and `plan\` (skills, AGENTS, generated CLAUDE/GROK/.cursor), `tools\Get-BobAgentFuel.ps1`. A worker-artifact hotpatch must copy `scripts\` to `<install>\worker\scripts` along with the exe. Repo installs and `Sync-BobiverseFromRepo.ps1` build the folders with `Sync-BobiverseAgentFolders` (never deletes `plan\work` or a running exe; the exe only ever arrives with the MSI).
+The MSI lays `worker\bob-worker.exe`, `worker\scripts` (FR #7910 by-path helpers), `worker\` and `plan\` (skills, AGENTS, generated CLAUDE/GROK/.cursor), `tools\Get-BobAgentFuel.ps1`. A worker-artifact hotpatch must copy `scripts\` to `<install>\worker\scripts` along with the exe. **FR #10450:** use `bob/scripts/Install-BobWorkerHotpatch.ps1 -InstallRoot <ai root>\bob -ArtifactDir <unzipped bob-worker CI artifact>` so `bob-worker.exe`, `bob-worker.exe.sha256`, and `provenance.txt` swap together (backup under `_hotpatch_*-worker-<sha8>\` + `ROLLBACK.ps1`). Never copy the exe alone. `Update-BobFleet.ps1` follows the same bundle rule for fleet WinRM installs. Repo installs and `Sync-BobiverseFromRepo.ps1` build the folders with `Sync-BobiverseAgentFolders` (never deletes `plan\work` or a running exe; the exe only ever arrives with the MSI).
 The self-updater applies the MSI; running seats use their run copy and are not killed.
 
 ## Port notes for agentic_build (the tray is vendored from there)
