@@ -64,6 +64,12 @@ def test_terminal_done_needs_pull_url():
     assert ecw.pr_url_from_agent(doc).endswith("/pull/9")
 
 
+def test_throttle_retry_is_two_minutes():
+    assert ecw.retry_delay_s("ERROR :You have attempted to connect too many times") == 120.0
+    assert ecw.retry_delay_s("irc closed") == 20.0
+    assert "password" not in ecw.safe_irc_reason("ERROR password=hunter2")
+
+
 def test_read_build(tmp_path):
     (tmp_path / "VERSION").write_text("9.9.9\n", encoding="utf-8")
     assert ecw.read_build(tmp_path) == "9.9.9"

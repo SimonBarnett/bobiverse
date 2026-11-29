@@ -204,6 +204,42 @@ def _irc_send(sock: socket.socket, line: str) -> None:
     sock.sendall((line + "\r\n").encode("utf-8", errors="replace"))
 
 
+def retry_delay_s(reason: str) -> float:
+    """Ergo closes a flood of connects. A 5s retry keeps that ban up."""
+    text = (reason or "").lower()
+    if "too many" in text or "throttl" in text or "wait a while" in text:
+        return 120.0
+    return 20.0
+
+
+_connect_gate = threading.Lock()
+_next_connect = 0.0
+
+
+def note_connect_failure(reason: str) -> float:
+    global _next_connect
+    delay = retry_delay_s(reason)
+    with _connect_gate:
+        _next_connect = max(_next_connect, time.monotonic() + delay)
+    return delay
+
+
+def wait_connect_slot(stop: threading.Event) -> None:
+    while not stop.is_set():
+        with _connect_gate:
+            remain = _next_connect - time.monotonic()
+        if remain <= 0:
+            return
+        stop.wait(min(remain, 5.0))
+
+
+def safe_irc_reason(line: str) -> str:
+    text = " ".join((line or "").split())
+    if _SECRET_KEYS.search(text):
+        return "redacted"
+    return text[:140]
+
+
 def run_one_seat(
     *,
     host: str,
@@ -230,6 +266,7 @@ def run_one_seat(
         _irc_send(sock, f"USER {nick} 0 * :bob-ear cloud")
         helo_sent = False
         bored_sent = False
+        server_error = ""
         buf = ""
         while not stop.is_set():
             try:
@@ -237,18 +274,21 @@ def run_one_seat(
             except socket.timeout:
                 continue
             if not chunk:
-                raise ConnectionError("irc closed")
+                raise ConnectionError(server_error or "irc closed")
             if chunk:
                 buf += chunk.decode("utf-8", errors="replace")
             while "\n" in buf:
                 line, buf = buf.split("\n", 1)
                 line = line.rstrip("\r")
-                if line.startswith("PING"):
-                    _irc_send(sock, "PONG " + line[5:])
+                if line.startswith("PING ") or line.startswith("PING:"):
+                    token = line.split(" ", 1)[-1] if " " in line else line[5:]
+                    _irc_send(sock, "PONG " + token)
                     continue
+                if line.startswith("ERROR"):
+                    server_error = safe_irc_reason(line)
+                    raise ConnectionError(server_error)
                 if " 001 " in line and not helo_sent:
                     _irc_send(sock, f"JOIN {shop}")
-                    joined = True
                     _irc_send(sock, f"PRIVMSG {shop} :{helo_line(model, nick, build)}")
                     log(log_line("HELO", nick, model=model, build=build))
                     helo_sent = True
@@ -349,6 +389,9 @@ def run_pair(
 
     def _seat(nick: str) -> None:
         while not stop.is_set():
+            wait_connect_slot(stop)
+            if stop.is_set():
+                return
             try:
                 run_one_seat(
                     host=host,
@@ -362,10 +405,11 @@ def run_pair(
                     stop=stop,
                 )
             except Exception as exc:  # noqa: BLE001 - recycle this nick only
-                write(log_line("cloud-agent-failure", nick, reason=type(exc).__name__))
+                reason = safe_irc_reason(str(exc) or type(exc).__name__)
+                delay = note_connect_failure(reason)
+                write(log_line("cloud-agent-failure", nick, reason=reason, retry_s=int(delay)))
             if stop.is_set():
                 return
-            time.sleep(5)
 
     for nick in nicks:
         threading.Thread(target=_seat, args=(nick,), name=f"cloud-{nick}", daemon=True).start()
