@@ -647,4 +647,3 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - MRB: prior blocked board is not automatic FAIL when tip now meets FR acceptance and CI is green; cursor/aider turn_ended should also call drain_run_outbox_now (filed #10362)
 - MRB: when pytest tmp_path lives under job worktrees, assert against the synthetic job Path object (and fixture marker), never the literal substring 'worktrees'.
 - Public skill-dag MCP lists list_catalog+get_skill only; job briefs must not require resolve unless the MCP lists it. Link Closes to the open twin (#10268) not only the closed duplicate receipt.
-- An explicit Cursor click must not launch opencode.exe for fuel. Log fuel read start and end, and put the helper in its own process group so a child CLI cannot end the seat console.
