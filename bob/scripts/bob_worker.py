@@ -19093,6 +19093,10 @@ class Supervisor:
             with contextlib.suppress(Exception):
                 self.drain_run_outbox_now("turn_ended")
             try:
+                self._announce_worker_ready_after_first_turn()
+            except Exception:
+                pass
+            try:
                 n = self.relay.release_held_assigns()
                 if n and self.bored:
                     self.bored.activity(mark_work=True)
@@ -19134,6 +19138,10 @@ class Supervisor:
             # FR #9919 / #10362: agent may append DONE after turn_ended; flush before !bored harvest fire.
             with contextlib.suppress(Exception):
                 self.drain_run_outbox_now("turn_ended")
+            try:
+                self._announce_worker_ready_after_first_turn()
+            except Exception:
+                pass
             try:
                 n = self.relay.release_held_assigns()
                 if n and self.bored:
@@ -19235,6 +19243,10 @@ class Supervisor:
             # FR #2884: first turn_ended after spawn can end the startup inject/!bored hold.
             try:
                 self._maybe_ready_on_first_turn_ended(sid)
+            except Exception:
+                pass
+            try:
+                self._announce_worker_ready_after_first_turn()
             except Exception:
                 pass
             # FR #2811 / #3192: flush parked assigns before clearing the held flag so a
@@ -19794,6 +19806,48 @@ class Supervisor:
             if sid and self._startup_session_id and sid != self._startup_session_id:
                 return
             self._startup_saw_turn_started = True
+
+    def queue_worker_ready_line(self, line: str) -> None:
+        """Hold the shop ``worker ready`` line until the first turn_ended.
+
+        If that turn already finished before the line was built, say it now.
+        """
+        text = (line or "").strip()
+        if not text:
+            return
+        say_now = False
+        with self._lock:
+            if getattr(self, "_worker_ready_said", False):
+                return
+            self._pending_worker_ready_line = text
+            if getattr(self, "_first_turn_ended_for_ready", False):
+                self._worker_ready_said = True
+                self._pending_worker_ready_line = None
+                say_now = True
+        if say_now:
+            self._say_worker_ready_line(text)
+
+    def _announce_worker_ready_after_first_turn(self) -> None:
+        """Shop ``worker ready`` only after the first turn has finished."""
+        line = None
+        with self._lock:
+            self._first_turn_ended_for_ready = True
+            if getattr(self, "_worker_ready_said", False):
+                return
+            pending = getattr(self, "_pending_worker_ready_line", None)
+            if not pending:
+                return
+            self._worker_ready_said = True
+            self._pending_worker_ready_line = None
+            line = pending
+        self._say_worker_ready_line(line)
+
+    def _say_worker_ready_line(self, line: str) -> None:
+        irc = self.irc
+        if irc is not None and irc.say(irc.shop, line):
+            self.log(f"worker: hello {line} (after first turn_ended)")
+        else:
+            self.log("worker: hello say failed (after first turn_ended)")
 
     def _maybe_ready_on_first_turn_ended(self, sid: Optional[str]) -> None:
         """FR #2884: end startup hold on first grok turn_ended (after startup_min_s floor)."""
@@ -23405,10 +23459,11 @@ def run_agent(args, log: Log) -> int:
             hello = worker_hello_line(
                 kind, model=hello_model or seat_model or actual, build=build
             )
-            if irc.say(irc.shop, hello):
-                log(f"worker: hello {hello}")
-            else:
-                log("worker: hello say failed")
+            # Do not tell the chair the seat is ready until the first turn has ended.
+            # Jeeves offers on "worker ready" (FR #9882). A line at launch offers into
+            # an agent that is still on its standing prompt.
+            sup.queue_worker_ready_line(hello)
+            log(f"worker: hello deferred until first turn_ended ({hello})")
         else:
             hello = worker_needs_signin_line(
                 kind, build=build, reason="no-seat-auth" if kind == "grok" else None
