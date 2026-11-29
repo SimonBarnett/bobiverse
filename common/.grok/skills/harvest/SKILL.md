@@ -633,6 +633,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - AgentIrc.dll: JoinChannelProvider before connect; CanStartCli gate; default wss://wsirc.ntsa.uk/.
 <!-- harvest-tip:intake-in_ens_99ede3f4ba67 -->
 - MRB FIX for seat-marker accidents: git rm .bobiverse-seat when main lacks the path, not swap stale nicks
+<!-- harvest-tip:intake-in_a62214a6dfe5431d -->
+- After MRB FAIL fix PR from your seat, GIVEUP the follow-on MRB on that fix; chair must offer a different seat.
+<!-- harvest-tip:intake-in_61bd447bd8244949 -->
+- AgentIrc MRB: dotnet test AgentIrc.Tests on seat; never assign Task.GetResult() to discard; sync tests cannot use IAsyncDisposable session types in synchronous tests.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
