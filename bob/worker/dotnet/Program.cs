@@ -726,11 +726,13 @@ internal static class Program
             ? Directory.EnumerateFiles(dotnetDir, "*.cs", SearchOption.AllDirectories)
                 .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}BobWorkerNet.Tests{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             : Array.Empty<string>();
+        var clipToken = "Clip" + "board";
+        var keysToken = "Send" + "Keys";
         var bad = sources.Where(p =>
         {
             var text = File.ReadAllText(p);
-            return text.Contains("Clipboard", StringComparison.Ordinal)
-                   || text.Contains("SendKeys", StringComparison.Ordinal);
+            return text.Contains(clipToken, StringComparison.Ordinal)
+                   || text.Contains(keysToken, StringComparison.Ordinal);
         }).ToList();
         Check("no clipboard inject in worker host", bad.Count == 0, bad.Count > 0 ? bad[0] : "");
 
