@@ -53,10 +53,8 @@ class SERVICE_TABLE_ENTRY(ctypes.Structure):
 def _service_table_sentinel(row: SERVICE_TABLE_ENTRY) -> None:
     """Terminate a SERVICE_TABLE_ENTRY array (NULL name and proc pointers)."""
     row.lpServiceName = None
-    # ctypes rejects bare None on WINFUNCTYPE fields (FR #10903).
+    # ctypes rejects bare None on WINFUNCTYPE fields (FR #10902 / #10903).
     row.lpServiceProc = ctypes.cast(None, _ServiceMain)
-
-
 def _set_service_status(handle, state: int, controls: int = 0, exit_code: int = 0) -> None:
     if not _advapi32 or not handle:
         return

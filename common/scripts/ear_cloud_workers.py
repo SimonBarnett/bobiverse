@@ -38,6 +38,39 @@ _STATUS_DONE = frozenset({"FINISHED", "COMPLETE", "COMPLETED"})
 _STATUS_FAIL = frozenset({"ERROR", "FAILED", "EXPIRED", "CANCELLED", "CANCELED"})
 _PR_URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\d+")
 
+# FR #10678: map missing-batch / terminate-batch agent.cmd failures to launch_failed
+# instead of NameError / bare agent_exit.
+_BATCH_FAILURE_RE = re.compile(
+    r"(?i)(?:batch file cannot be found|terminate batch job|operable program or batch file)"
+)
+_VERDICT_RE = re.compile(
+    r"(?im)^\s*(?:[-*]\s+)?(?:#{1,3}\s*)?(?:\*{0,2})?(?:Drift\s+)?Verdict\*{0,2}\s*:\s*\*{0,2}\s*(PASS|FAIL)\b"
+)
+# "# MRB #123 — **PASS**", "## MRB: [PR #123](url) — **PASS**", "## MRB — PR #123 — **PASS**"
+_MRB_HEADING_PASS_RE = re.compile(
+    r"(?im)^(?:#{1,3}\s*)?(?:\*{0,2})?(?:MRB|UAT)\b[^\n]{0,200}?\*{0,2}\s*(PASS|FAIL|VOID)\b"
+)
+# "### Drift: **PASS**" (without the word Verdict)
+_DRIFT_PASS_RE = re.compile(
+    r"(?im)^\s*(?:#{1,3}\s*)?(?:\*{0,2})?Drift\*{0,2}\s*:\s*\*{0,2}\s*(PASS|FAIL)\b"
+)
+# "Full hostile review **PASS**" / "hostile review **FAIL**"
+_HOSTILE_REVIEW_RE = re.compile(
+    r"(?im)\b(?:full\s+)?hostile\s+review\s*\*{0,2}\s*(PASS|FAIL)\b"
+)
+# VOID / duplicate / superseded boards — seat finished; do not merge.
+_MRB_VOID_RE = re.compile(
+    r"(?is)(?:\bVOID\b(?:\s*\(not merged\))?|closed as duplicate|superseded by|duplicate of\s*#?\d+)"
+)
+_FIX_ALREADY_DONE_RE = re.compile(
+    r"(?is)(?:already\s+(?:fixed|merged)|merged\s+into\s+`?main`?|no\s+further\s+code\s+changes)"
+)
+_FR_INCOMPLETE_RE = re.compile(
+    r"(?is)(?:not committed|no PR\b|did not open a PR|say if you want a (?:branch|commit|PR)|I can open a PR if)"
+)
+_NEXT_LAUNCH_RE = re.compile(r"(?m)^launch (?:FR|MRB|FIX|UAT) ")
+
+
 
 def cloud_nicks(machine: str) -> tuple[str, str]:
     mid = re.sub(r"[^a-z0-9-]", "", (machine or "").strip().lower())
@@ -77,14 +110,19 @@ def resolve_agent_cmd(env: dict[str, str] | None = None) -> tuple[str, str]:
     cloud_user = (e.get("BOB_CLOUD_USER") or os.environ.get("BOB_CLOUD_USER") or "").strip().lstrip(">")
     if cloud_user:
         found.append(users / cloud_user / "AppData" / "Local" / "cursor-agent" / "agent.cmd")
-    local = (e.get("LOCALAPPDATA") or "").strip()
+    local = (e.get("LOCALAPPDATA") or os.environ.get("LOCALAPPDATA") or "").strip()
     if local:
         found.append(Path(local) / "cursor-agent" / "agent.cmd")
-    up = (e.get("USERPROFILE") or "").strip()
+    up = (e.get("USERPROFILE") or os.environ.get("USERPROFILE") or "").strip()
     if up:
         found.append(Path(up) / "AppData" / "Local" / "cursor-agent" / "agent.cmd")
+    console = interactive_user() if not cloud_user else ""
+    if console:
+        found.append(users / console / "AppData" / "Local" / "cursor-agent" / "agent.cmd")
+    for prefer in ("simon", "Simon"):
+        found.append(users / prefer / "AppData" / "Local" / "cursor-agent" / "agent.cmd")
     if users.is_dir():
-        for home in users.iterdir():
+        for home in sorted(users.iterdir(), key=lambda p: (p.name.lower() == "administrator", p.name.lower())):
             found.append(home / "AppData" / "Local" / "cursor-agent" / "agent.cmd")
     for path in found:
         if path.is_file() and path.name.lower() == "agent.cmd":
@@ -759,18 +797,130 @@ def explode_glued_shop(line: str) -> list[str]:
     return [bit.strip() for bit in bits if bit.strip()]
 
 
+
+def slice_agent_launch_chunk(raw_log: str, task: str, job: str) -> str:
+    """Text for one launch only — stop before the next ``launch KIND repo#num`` line."""
+    kind = (task or "").strip()
+    mark = f"launch {kind} {job}".strip()
+    if not raw_log:
+        return ""
+    at = raw_log.rfind(mark)
+    if at < 0:
+        # Fall back to last 200k when the mark is missing (truncated logs).
+        return raw_log[-200_000:] if len(raw_log) > 200_000 else raw_log
+    rest = raw_log[at:]
+    nxt = _NEXT_LAUNCH_RE.search(rest, pos=len(mark))
+    if nxt:
+        return rest[: nxt.start()]
+    return rest
+
+
+
+def recover_shop_finish(blob: str, task: str, repo: str, num: str) -> str:
+    """Build DONE from common agent board shapes when the outbox shop line is missing."""
+    kind = (task or "FR").upper()
+    if not blob:
+        return ""
+    launch_mark = f"launch {kind} {repo}#{int(num)}"
+    mark_at = blob.lower().rfind(launch_mark.lower())
+    if mark_at >= 0:
+        blob = blob[mark_at:]
+    nxt = _NEXT_LAUNCH_RE.search(blob, pos=len(launch_mark) if mark_at >= 0 else 0)
+    if nxt:
+        blob = blob[: nxt.start()]
+    # Explicit shop DONE/GIVEUP (plain, backticks, or fenced ```text).
+    wanted = re.compile(
+        rf"(?i)(DONE|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b[^\r\n`]*"
+    )
+    fence = re.search(
+        rf"(?is)```(?:text|irc)?\s*((?:DONE|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b[^\r\n`]*)",
+        blob,
+    )
+    if fence:
+        return fence.group(1).strip().rstrip("*`").strip()
+    for raw in blob.splitlines():
+        cleaned = outbox_payload(raw).strip().strip("*`").strip()
+        found = wanted.search(cleaned) or wanted.search(raw)
+        if found:
+            return found.group(0).strip().rstrip("*`").strip()
+    url = pr_url_from_text(blob) or f"https://github.com/{repo}/pull/{int(num)}"
+    if kind in {"MRB", "UAT"}:
+        if not re.search(
+            rf"(?i)\b{re.escape(repo)}#{int(num)}\b|\b(?:MRB|UAT|PR)\s*#{int(num)}\b|\[#?{int(num)}\]",
+            blob,
+        ):
+            return ""
+        if _MRB_VOID_RE.search(blob):
+            return f"DONE {kind} {repo}#{int(num)} FAIL {url}"
+        verdict_m = (
+            _VERDICT_RE.search(blob)
+            or _DRIFT_PASS_RE.search(blob)
+            or _MRB_HEADING_PASS_RE.search(blob)
+            or _HOSTILE_REVIEW_RE.search(blob)
+        )
+        if verdict_m:
+            verdict = str(verdict_m.group(1)).upper()
+            if verdict == "VOID":
+                verdict = "FAIL"
+            return f"DONE {kind} {repo}#{int(num)} {verdict} {url}"
+        return ""
+    if kind == "FIX":
+        if not re.search(rf"(?i)\b{re.escape(repo)}#{int(num)}\b|\b(?:FIX|PR)\s*#{int(num)}\b", blob):
+            return ""
+        if _FIX_ALREADY_DONE_RE.search(blob) and pr_url_from_text(blob):
+            return f"DONE FIX {repo}#{int(num)} {pr_url_from_text(blob)}"
+        if pr_url_from_text(blob) and re.search(
+            r"(?i)(?:opened|created|pushed).{0,40}(?:PR|pull request)|DONE FIX|###\s*PR\b",
+            blob,
+        ):
+            return f"DONE FIX {repo}#{int(num)} {pr_url_from_text(blob)}"
+        return ""
+    if kind == "FR":
+        pr = pr_url_from_text(blob)
+        closes = re.search(
+            rf"(?i)closes?\s+(?:[\w.-]+/[\w.-]+)?#?{int(num)}\b",
+            blob,
+        )
+        opened = re.search(
+            r"(?i)(?:opened|created|filed|pushed).{0,80}(?:PR|pull request)|###\s*PR\b",
+            blob,
+        )
+        implemented = re.search(
+            rf"(?i)implemented.{{0,120}}(?:FR\s*)?#?{int(num)}\b",
+            blob,
+        )
+        if pr and (closes or opened or implemented):
+            return f"DONE FR {repo}#{int(num)} {pr}"
+        if _FR_INCOMPLETE_RE.search(blob):
+            return f"GIVEUP FR {repo}#{int(num)} reason=no_pr"
+        return ""
+    return ""
+
+
+
 def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> str:
-    """DONE or GIVEUP for this job. Stdout only counts when it is the shop line. Else GIVEUP."""
+    """DONE or GIVEUP for this job. Stdout only counts when it is the shop line. Else GIVEUP.
+
+    Cloud agents often print a markdown board (``Verdict: PASS``, ``# MRB #N — PASS``,
+    FIX already-merged) and exit 0 without appending the shop DONE line. Recover those
+    shapes so the ear does not invent ``reason=no_shop_done``.
+    """
     kind = (task or "FR").upper()
     wanted = re.compile(rf"(?i)(DONE|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b[^\r\n]*")
+    chunks: list[str] = []
     for text in reversed(collected or []):
         for raw in (text or "").splitlines():
-            # Agents often wrap the shop line in markdown (**...** or `...`).
             payload = outbox_payload(raw)
             cleaned = payload.strip().strip("*`").strip()
             found = wanted.search(cleaned) or wanted.search(payload)
             if found:
                 return found.group(0).strip().rstrip("*`").strip()
+        if text:
+            chunks.append(text)
+    blob = "\n".join(reversed(chunks))
+    recovered = recover_shop_finish(blob, kind, repo, num)
+    if recovered:
+        return recovered
     return f"GIVEUP {kind} {repo}#{int(num)}"
 
 
@@ -836,7 +986,11 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outb
         f"MRB or UAT: PRIVMSG {channel} :DONE {kind} {repo}#{num} PASS|FAIL <url>\n"
         f"If you cannot finish: PRIVMSG {channel} :GIVEUP {kind} {repo}#{num}\n"
         "The turn is unfinished until that DONE or GIVEUP line is in the outbox. "
-        "Printing it in chat does not finish the turn.\n"
+        "Printing it in chat does not finish the turn. "
+        "Do not ask whether to open a PR or post DONE; open the PR when required and "
+        "append the shop line in the same turn. Chat Verdict: PASS is not enough. "
+        "For FR/FIX: create the PR yourself, put Closes {repo}#{num} on it, then append DONE. "
+        "Do not stop at 'say if you want a PR'.\n"
         "The program posts !bored. Do not post it yourself."
     )
 
@@ -1933,7 +2087,12 @@ def run_one_seat(
                             finish_blob = list(collected)
                             try:
                                 if agent_log.is_file():
-                                    finish_blob.append(agent_log.read_text(encoding="utf-8", errors="replace"))
+                                    raw_log = agent_log.read_text(encoding="utf-8", errors="replace")
+                                    finish_blob.append(
+                                        slice_agent_launch_chunk(
+                                            raw_log, parsed["task"], job
+                                        )
+                                    )
                             except OSError:
                                 pass
                             try:
@@ -1949,7 +2108,7 @@ def run_one_seat(
                                     detail = agent_exit_detail(code, collected, agent_log, launcher)
                                     finish = f"{finish} reason={detail or f'exit_{code}'}"
                                 else:
-                                    finish = f"{finish} reason=agent_exit"
+                                    finish = f"{finish} reason=no_shop_done"
                             append_seat_outbox(outbox, shop, finish)
                             _irc_send(sock, f"PRIVMSG {shop} :{finish}")
                             closed = {
