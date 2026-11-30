@@ -23,6 +23,7 @@ from typing import Any, Callable
 
 ACCEPT_TYPES = frozenset({"FR", "MRB", "FIX"})
 BORED_EVERY_S = 60.0
+AGENT_STALL_S = 20 * 60.0
 API_AGENTS = "https://api.cursor.com/v1/agents"
 # Bob skills. The seat loads them from this MCP. It does not clone a skill git repo.
 DAG_MCP_NAME = "skill-dag"
@@ -858,6 +859,27 @@ def append_agent_log(path: Path, text: str) -> None:
         handle.write(line + "\n")
 
 
+def seat_agent_log(seat_dir: Path | str) -> Path:
+    """Per-seat agent.cmd transcript (issue #10595)."""
+    return Path(seat_dir) / "agent.log"
+
+
+def outbox_has_ack(path: Path | str, task: str, repo: str, num: str) -> bool:
+    """True when the seat outbox already carries the program ACK for this job."""
+    wanted = ack_line(task, repo, num).upper()
+    file = Path(path)
+    if not file.is_file() or file.stat().st_size <= 0:
+        return False
+    try:
+        raw = file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    for line in raw.splitlines():
+        if outbox_payload(line).upper() == wanted:
+            return True
+    return False
+
+
 def report_agent_error(
     *,
     nick: str,
@@ -1048,7 +1070,19 @@ def run_one_seat(
                 child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
                 write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
                 outbox.parent.mkdir(parents=True, exist_ok=True)
-                _receipt(ack_line(parsed["task"], parsed["repo"], parsed["num"]), "outbox")
+                ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
+                _receipt(ack_wire, "outbox")
+                agent_log = seat_agent_log(outbox.parent)
+                if not outbox_has_ack(outbox, parsed["task"], parsed["repo"], parsed["num"]):
+                    log(log_line("cloud-agent-failure", nick, job=job, reason="no_outbox_ack"))
+                    report_agent_error(
+                        nick=nick,
+                        job=job,
+                        reason="no_outbox_ack",
+                        detail=f"ACK missing after receipt bytes={outbox.stat().st_size if outbox.is_file() else 0}",
+                        install_root=install_root,
+                        log=log,
+                    )
                 out_off = outbox.stat().st_size
                 log(log_line(
                     "route", nick, task=parsed["task"], job=job, model=model,
@@ -1056,6 +1090,7 @@ def run_one_seat(
                     session="api-key" if (child_env.get("CURSOR_API_KEY") or "").strip() else (interactive_user() or "direct"),
                 ))
                 try:
+                    append_agent_log(agent_log, f"launch {parsed['task']} {job}")
                     proc = start_agent_process(
                         argv,
                         cwd=workspace or "",
@@ -1068,6 +1103,8 @@ def run_one_seat(
                     collected: list[str] = []
                     reader_error = {"name": ""}
                     job_stop = threading.Event()
+                    job_started = time.monotonic()
+                    stall_reported = False
 
                     def _relay() -> None:
                         try:
@@ -1087,6 +1124,7 @@ def run_one_seat(
                                         if not text:
                                             continue
                                         collected.append(text)
+                                        append_agent_log(agent_log, text)
                                 return
                             assert proc.stdout is not None
                             for line_out in proc.stdout:
@@ -1094,7 +1132,7 @@ def run_one_seat(
                                 if not text:
                                     continue
                                 collected.append(text)
-                                append_agent_log(outbox.parent / "agent.log", text)
+                                append_agent_log(agent_log, text)
                         except Exception as exc:  # noqa: BLE001 - poll still finishes the job
                             reader_error["name"] = type(exc).__name__
                             log(log_line("agent", nick, job=job, reason=type(exc).__name__))
@@ -1138,6 +1176,26 @@ def run_one_seat(
                                         nick=nick, job=job, reason=payload.split()[0],
                                         detail=payload, install_root=install_root, log=log,
                                     )
+                        if (
+                            not finished
+                            and not stall_reported
+                            and proc.poll() is None
+                            and time.monotonic() - job_started >= AGENT_STALL_S
+                        ):
+                            stall_reported = True
+                            detail = (
+                                f"no DONE/NACK/GIVEUP after {int(AGENT_STALL_S)}s "
+                                f"agent_log_bytes={agent_log.stat().st_size if agent_log.is_file() else 0}"
+                            )
+                            log(log_line("cloud-agent-failure", nick, job=job, reason="agent_stall"))
+                            report_agent_error(
+                                nick=nick,
+                                job=job,
+                                reason="agent_stall",
+                                detail=detail,
+                                install_root=install_root,
+                                log=log,
+                            )
                         if code is None and not finished:
                             sleep(0.2)
                             continue
