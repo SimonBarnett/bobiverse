@@ -12217,6 +12217,82 @@ def offer_after_release(
     return 1, job
 
 
+def offer_giveup_to_other_seat(
+    home: Path,
+    repo: str,
+    task: str,
+    ident: str,
+    exclude_nick: str,
+    *,
+    say,
+    now: float | None = None,
+) -> tuple[int, dict | None]:
+    """Offer the job a seat just GIVEUP'd to a different idle seat.
+
+    The giver stays in giveup_seats and must not receive this row. Returns
+    ``(1, job)`` when another seat was assigned.
+    """
+    import time as _time
+
+    now_f = _time.time() if now is None else float(now)
+    exclude = (canonical_worker_nick(exclude_nick) or exclude_nick or "").strip().lower()
+    idle_rows = list_idle_after_empty(home, now=now_f)
+    seen = {
+        str(ent.get("nick") or "").strip().lower()
+        for ent in idle_rows
+        if str(ent.get("nick") or "").strip()
+    }
+    for extra in digest_idle_ready_seats(home, now=now_f):
+        nick_l = str(extra.get("nick") or "").strip().lower()
+        if nick_l and nick_l not in seen:
+            idle_rows.append(extra)
+            seen.add(nick_l)
+    key = (
+        canonical_queue_repo(repo),
+        str(task or "").strip().upper(),
+        str(ident or "").lstrip("#"),
+    )
+    for ent in idle_rows:
+        nick = str(ent.get("nick") or "").strip()
+        channel = str(ent.get("channel") or "").strip()
+        nick_l = (canonical_worker_nick(nick) or nick).strip().lower()
+        if not nick or not channel or not nick_l or nick_l == exclude:
+            continue
+        if seat_open_job(home, nick, now_f):
+            continue
+        status, job = offer_focus_top(
+            home,
+            nick,
+            channel,
+            now=now_f,
+            offered_via="giveup-other",
+            only_key=key,
+        )
+        if status != "ok" or not isinstance(job, dict):
+            continue
+        line = format_assign_line(nick, job)
+        try:
+            delivered = say(channel, line) is not False
+        except Exception:
+            delivered = False
+        if not delivered:
+            with contextlib.suppress(Exception):
+                clear_seat_offer(home, nick, job)
+            with contextlib.suppress(Exception):
+                clear_seat_hold(
+                    home,
+                    nick,
+                    repo=str(job.get("repo") or ""),
+                    task=str(job.get("task") or ""),
+                    ident=str(job.get("id") or ""),
+                )
+            continue
+        with contextlib.suppress(Exception):
+            clear_idle_after_empty(home, nick)
+        return 1, job
+    return 0, None
+
+
 def offer_after_giveup(
     home: Path,
     nick: str,
@@ -15660,6 +15736,7 @@ def offer_focus_top(
     offered_via: str | None = None,
     pr_merged=None,
     merged_twin=None,
+    only_key: tuple[str, str, str] | None = None,
 ) -> tuple[str, dict | None]:
     """Focus-ordered offer for !bored (#39 gap 2). Stamps offered_to (ACK accepts it, FR #207).
 
@@ -16187,7 +16264,23 @@ def offer_focus_top(
             # etc.). When strict is off, fall back to unaccepted minus ignored (FR #6208).
             order = ordered_unaccepted(home, doc["unaccepted"])
             pick = None
+
+            def _key_ok(cand: dict) -> bool:
+                if not only_key:
+                    return True
+                want_repo, want_task, want_id = only_key
+                got_repo = canonical_queue_repo(str(cand.get("repo") or ""))
+                got_task = str(cand.get("task") or "").strip().upper()
+                got_id = str(cand.get("id") or "").lstrip("#")
+                return (
+                    got_repo == canonical_queue_repo(want_repo)
+                    and got_task == want_task.strip().upper()
+                    and got_id == str(want_id).lstrip("#")
+                )
+
             for cand in order:
+                if not _key_ok(cand):
+                    continue
                 pick = _eligible(cand)
                 if pick is not None:
                     break
@@ -16231,6 +16324,8 @@ def offer_focus_top(
                 # FR #3205: fallback uses the same kind+number order as focus walk.
                 fallback.sort(key=lambda r: focus_ignore.offer_sort_key(home, r))
                 for cand in fallback:
+                    if not _key_ok(cand):
+                        continue
                     pick = _eligible(cand)
                     if pick is not None:
                         break

@@ -5734,6 +5734,22 @@ class Client:
                     )
                 else:
                     try:
+                        _give = shop_listen.parse_shop_job_line(body)
+                        if verb == "GIVEUP" and _give is not None:
+                            with contextlib.suppress(Exception):
+                                n_other, job_other = gitclaim.offer_giveup_to_other_seat(
+                                    self._digest_home(),
+                                    _give.repo,
+                                    _give.task,
+                                    _give.id,
+                                    src,
+                                    say=lambda ch, t: self._git_say(ch, t),
+                                )
+                                if n_other and isinstance(job_other, dict):
+                                    info(
+                                        f"INFO git-claim giveup-other nick={job_other.get('offered_to') or ''} "
+                                        f"from={src} job={_give.task} {_give.repo}{_give.id}"
+                                    )
                         n, job2 = gitclaim.offer_after_giveup(
                             self._digest_home(),
                             src,
