@@ -277,6 +277,7 @@ Checks:
 - **Hostile skill-pin refresh after product FR rewrite (class of FR #6522 / mrb3807 / FR #5190):** when a later FR rewrites a product skill and drops an older FR citation (example: FR #5190 dropped FR #3774 from bobiverse-airc-troubleshooting), update the hostile skill pins to the current behaviour sentences and the new FR instead of restoring the obsolete citation. Do not park this playbook under `harvest/SKILL.md` (move/fold here).
 - **Combined startup contract wiring (class of #6291/#6296):** when a tip adds `assert_ear_dispatch_contracts` (or any combined startup contract), MRB must pin that `main()` calls the combined helper --- tip tests that call the helper directly do not prove startup wiring. Do not park this playbook under `harvest/SKILL.md` (move/fold here).
 
+- **Tail module def past a fixed byte slice (class of MRB #2809 / FR #6674 / #10729):** when a hostile pin uses `text[i : i + 1200]` and the tail `def` in a module grows, assertions fall outside the window (example: `start_from_ear` in `ear_cloud_workers.py`). Slice from `def name` through the next module-level `def` or EOF (`src.find("\ndef ", i+1)`). Do not park this playbook under `harvest/SKILL.md` (harvest tip #10740 MOVED here).
 
 - **FR #4925 foreign `gh pr checkout`:** never checkout another repo's PR from the bob install CWD; use a `%TEMP%` worktree/clone. Install remote bobiverse + foreign `--repo` is a refuse/warn (`Assert-BobiverseForeignPrCheckout.ps1`).
 
