@@ -95,16 +95,54 @@ def agent_child_env(profile: str, base: dict[str, str] | None = None) -> dict[st
     return env
 
 
-def apply_seat_gh(env: dict[str, str], paths: list[Path] | None = None) -> str:
+def seat_github_token_paths(
+    env: dict[str, str],
+    install_root: Path | str | None = None,
+) -> list[Path]:
+    """Fleet github.token locations (same order as gh_filer) plus bob install config."""
+    import gh_filer
+
+    seen: set[str] = set()
+    out: list[Path] = []
+
+    def add(path: Path) -> None:
+        key = str(path)
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+
+    root = Path(install_root) if str(install_root or "").strip() else None
+    if root is not None:
+        add(root / "config" / "github.token")
+    for home in (env.get("USERPROFILE") or "", r"C:\Users\Administrator"):
+        if home:
+            add(Path(home) / ".grok" / "bob" / "github.token")
+    for path in gh_filer._token_candidate_paths():
+        add(path)
+    add(Path(r"C:\passwords\gitPAT.txt"))
+    return out
+
+
+def prime_cloud_seat_config(env: dict[str, str], install_root: Path | str | None) -> None:
+    """Let gh_filer inside the cloud agent resolve install config\\github.token."""
+    if (env.get("BOB_CONFIG_DIR") or "").strip():
+        return
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    env["BOB_CONFIG_DIR"] = str(root / "config")
+
+
+def apply_seat_gh(
+    env: dict[str, str],
+    paths: list[Path] | None = None,
+    *,
+    install_root: Path | str | None = None,
+) -> str:
     """Give the seat gh and git push. LocalSystem has no interactive gh login. Never log the token."""
     token = (env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") or "").strip()
     source = "env" if token else ""
     if not token:
         if paths is None:
-            homes = [env.get("USERPROFILE") or "", r"C:\Users\Administrator"]
-            paths = [Path(home) / ".grok" / "bob" / "github.token" for home in homes if home]
-            paths.append(Path(r"C:\ai\bob\config\github.token"))
-            paths.append(Path(r"C:\passwords\gitPAT.txt"))
+            paths = seat_github_token_paths(env, install_root)
         for path in paths:
             try:
                 if path.is_file():
@@ -290,8 +328,16 @@ def append_seat_outbox(path: Path, shop: str, payload: str) -> str:
     """Program ACK/NACK on receipt. Same file the ear relays."""
     text = (payload or "").strip()
     path.parent.mkdir(parents=True, exist_ok=True)
+    prefix = ""
+    if path.is_file():
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            raw = b""
+        if raw and not raw.endswith((b"\n", b"\r")):
+            prefix = "\n"
     with path.open("a", encoding="utf-8", errors="replace") as handle:
-        handle.write(f"PRIVMSG {shop} :{text}\n")
+        handle.write(prefix + f"PRIVMSG {shop} :{text}\n")
     return text
 
 
@@ -321,12 +367,13 @@ def explode_glued_shop(line: str) -> list[str]:
 def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> str:
     """DONE or GIVEUP for this job. Stdout only counts when it is the shop line. Else GIVEUP."""
     kind = (task or "FR").upper()
-    wanted = re.compile(rf"(?i)^(DONE|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b")
+    wanted = re.compile(rf"(?i)(DONE|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b[^\r\n]*")
     for text in reversed(collected or []):
         for raw in (text or "").splitlines():
             payload = outbox_payload(raw)
-            if wanted.match(payload):
-                return payload
+            found = wanted.search(payload)
+            if found:
+                return found.group(0).strip()
     return f"GIVEUP {kind} {repo}#{int(num)}"
 
 
@@ -971,7 +1018,8 @@ def run_one_seat(
                 child_env = agent_child_env(profile, key_env if key_env is not None else None)
                 child_env.pop("CURSOR_API_KEY", None)
                 child_env.pop("CURSOR_API_ENDPOINT", None)
-                gh_source = apply_seat_gh(child_env)
+                prime_cloud_seat_config(child_env, install_root)
+                gh_source = apply_seat_gh(child_env, install_root=install_root)
                 if gh_source == "none":
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _receipt(wire, "outbox")
