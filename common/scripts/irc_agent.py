@@ -5422,6 +5422,16 @@ class Client:
             info(f"INFO git-claim bored nak wait nick={src}")
             return
         if gate == "busy":
+            # A just-pinned offer (DONE push or this same !bored) is waiting for ACK.
+            # NAK busy (offered) here does not clear it and the next minute repeats.
+            _fresh = ""
+            with contextlib.suppress(Exception):
+                _fresh_row = gitclaim.fresh_pending_offer(self.home, src, now)
+                if isinstance(_fresh_row, dict):
+                    _fresh = gitclaim.seat_open_job(self.home, src, now) or "offered"
+            if _fresh:
+                info(f"INFO git-claim bored quiet fresh-offer nick={src} job={_fresh}")
+                return
             # FR #7912: the holder's own !bored streak releases the job. A NAK loop
             # on that holder is not a steady state.
             _released = ""
@@ -6982,12 +6992,18 @@ def clean_crashed_priors(nick: str, home: str, *, once: bool) -> None:
 
     # Talk-seat / worker listens are started by the launcher after this process.
     # Only a bob-* builder sweeps irc_listen here (no listen is spawned after it).
-    result = prior_irc.clean_priors(
-        nick,
-        home,
-        self_pid=os.getpid(),
-        include_listens=prior_irc.is_bob_builder_nick(nick),
-    )
+    try:
+        result = prior_irc.clean_priors(
+            nick,
+            home,
+            self_pid=os.getpid(),
+            include_listens=prior_irc.is_bob_builder_nick(nick),
+        )
+    except KeyboardInterrupt:
+        # FR #10563: NSSM stop during prior-clean pause/wait must not surface as an
+        # unhandled PYI "bob-ear.exe" crash (AppThrottle Pause thrash on flamingo).
+        info("INFO prior-clean interrupted (shutdown); skipping (FR #10563)")
+        return
     if not result.scanned:
         # FR #9236 logs attempt count. FR #9496: do not abort connect — a permanent
         # CIM/WMI scan failure (marchhare class) previously SystemExit'd into an nssm
@@ -7158,9 +7174,17 @@ def main() -> None:
         return
     try:
         c.run_forever()
+    except KeyboardInterrupt:
+        # FR #10563: orderly nssm/AppStop must not file as a product crash.
+        info("INFO ear shutdown KeyboardInterrupt (FR #10563)")
+        c.request_shutdown(":KeyboardInterrupt")
     finally:
         release_ear_instance_lock()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        # BaseException path if main returns before signal wiring (prior-clean class).
+        info("INFO ear exit KeyboardInterrupt (FR #10563)")

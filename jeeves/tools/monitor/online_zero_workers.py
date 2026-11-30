@@ -60,6 +60,19 @@ def _worker_count(ent: dict) -> int | None:
     return 0
 
 
+def machine_auto_seat_start_suppressed(ent: dict) -> bool:
+    """FR #10560: ops fuel-hold / seats-off — monitor must not escalate auto-start."""
+    if not isinstance(ent, dict):
+        return False
+    try:
+        st = ent.get("seat_target")
+        if st is not None and int(st) == 0:
+            return True
+    except (TypeError, ValueError):
+        pass
+    return bool(ent.get("seats_off"))
+
+
 def collect_online_zero_machines(
     machines: object,
     offerable_count: int,
@@ -76,6 +89,8 @@ def collect_online_zero_machines(
         if not isinstance(ent, dict):
             continue
         if not ent.get("online"):
+            continue
+        if machine_auto_seat_start_suppressed(ent):
             continue
         count = _worker_count(ent)
         if count is None or count > 0:

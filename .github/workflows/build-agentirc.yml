@@ -9,8 +9,12 @@ on:
       - bob/dotnet/AgentIrc/**
       - bob/tests/test_fr9973_agentirc_scaffold_ci.py
       - bob/tests/test_fr9974_agentirc_session_ci.py
+      - bob/tests/test_fr9975_agentirc_listen_ci.py
       - bob/tests/test_fr9976_agentirc_notbusy_ci.py
+      - bob/tests/test_fr9978_agentirc_consumer_ci.py
       - bob/docs/feature-request-agentirc-2026-11-25.md
+      - bob/docs/agentirc-consumer.md
+      - README.md
   push:
     branches: [main]
     paths:
@@ -18,8 +22,12 @@ on:
       - bob/dotnet/AgentIrc/**
       - bob/tests/test_fr9973_agentirc_scaffold_ci.py
       - bob/tests/test_fr9974_agentirc_session_ci.py
+      - bob/tests/test_fr9975_agentirc_listen_ci.py
       - bob/tests/test_fr9976_agentirc_notbusy_ci.py
+      - bob/tests/test_fr9978_agentirc_consumer_ci.py
       - bob/docs/feature-request-agentirc-2026-11-25.md
+      - bob/docs/agentirc-consumer.md
+      - README.md
 
 permissions:
   contents: read
@@ -50,6 +58,29 @@ jobs:
           test_proj=bob/dotnet/AgentIrc/AgentIrc.Tests/AgentIrc.Tests.csproj
           test -f "$test_proj"
           dotnet test "$test_proj" -c Release --verbosity minimal
+
+      # Pin bob/tests/test_fr9975_agentirc_listen_ci.py — Category=Listen|Category=Stdin
+      - name: dotnet test AgentIrc Listen and Stdin (FR #9975)
+        run: |
+          set -euo pipefail
+          test_proj=bob/dotnet/AgentIrc/AgentIrc.Tests/AgentIrc.Tests.csproj
+          dotnet test "$test_proj" -c Release --verbosity minimal \
+            --filter "Category=Listen|Category=Stdin"
+
+      # Pin bob/tests/test_fr9978_agentirc_consumer_ci.py — Category=ConsumerContract
+      - name: Build AgentIrc consumer fixture (FR #9978)
+        run: |
+          set -euo pipefail
+          fx=bob/dotnet/AgentIrc/AgentIrc.ConsumerFixture/AgentIrc.ConsumerFixture.csproj
+          test -f "$fx"
+          dotnet build "$fx" -c Release
+
+      - name: dotnet test AgentIrc ConsumerContract (FR #9978)
+        run: |
+          set -euo pipefail
+          test_proj=bob/dotnet/AgentIrc/AgentIrc.Tests/AgentIrc.Tests.csproj
+          dotnet test "$test_proj" -c Release --verbosity minimal \
+            --filter "Category=ConsumerContract"
 
       - name: dotnet build AgentIrc.dll
         run: |

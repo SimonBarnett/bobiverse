@@ -142,6 +142,8 @@ def _strip_bom_and_nested_privmsg(body: str) -> str:
 
 def parse_shop_job_line(body: str) -> ShopJobLine | None:
     text = _strip_bom_and_nested_privmsg(body or "")
+    # Markdown fences from a seat (`#10605` ...) must not hide the issue id.
+    text = text.replace("`", "")
     if not text:
         return None
     m = _VERB_RE.match(text)
@@ -325,13 +327,22 @@ def worker_pid_from_nick(nick: str) -> int | None:
 
 
 def is_shop_worker_nick(nick: str, channel: str) -> bool:
-    """Only {machine}-pid or w-* in their own #{machine}."""
+    """{machine}-pid, {machine}-cloudN, or w-* in their own #{machine}.
+
+    Cloud seats ACK through git-claim. DONE and GIVEUP only clear the accepted
+    row here. Leaving cloud nicks out of this gate made Jeeves NAK !bored busy
+    forever after a real finish.
+    """
     n = (nick or "").strip()
     if not n or n.lower().startswith("bob-") or n.lower() in ("jeeves", "simon"):
         return False
-    mid = bobreport.parse_talk_seat_nick(n) or (
-        bobreport.parse_worker_nick(n)[0] if bobreport.parse_worker_nick(n) else None
-    )
+    cloud = bobreport.parse_cloud_seat_nick(n)
+    if cloud:
+        mid = cloud[0]
+    else:
+        mid = bobreport.parse_talk_seat_nick(n) or (
+            bobreport.parse_worker_nick(n)[0] if bobreport.parse_worker_nick(n) else None
+        )
     if not mid:
         return False
     return bobreport.normalize_channel(channel).lower() == bobreport.shop_channel(mid).lower()
@@ -1064,10 +1075,18 @@ def handle_shop_worker_line(
         return out
     out["handled"] = True
     out["verb"] = parsed.verb
-    mid = bobreport.parse_talk_seat_nick(nick) or (
-        bobreport.parse_worker_nick(nick)[0] if bobreport.parse_worker_nick(nick) else None
-    )
-    pid = worker_pid_from_nick(nick)
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    if cloud:
+        mid = cloud[0]
+        try:
+            pid = int(str(cloud[1]).removeprefix("cloud"))
+        except (TypeError, ValueError):
+            pid = None
+    else:
+        mid = bobreport.parse_talk_seat_nick(nick) or (
+            bobreport.parse_worker_nick(nick)[0] if bobreport.parse_worker_nick(nick) else None
+        )
+        pid = worker_pid_from_nick(nick)
     if not mid or pid is None:
         out["status"] = "bad-nick"
         return out

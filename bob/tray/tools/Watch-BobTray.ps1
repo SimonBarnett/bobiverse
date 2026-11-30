@@ -2361,6 +2361,15 @@ function Start-BobTrayWorkerExe {
         }
     }
     try {
+        # Shop seats are cloud clients inside bob-ear. The tray must not launch a desktop CLI
+        # (bob-worker agent / grok / cursor / opencode), including menu, !startworker, empty-online
+        # fill, and recycle restore. Plan and Jeeves clicks stay.
+        if ($Mode -eq 'agent') {
+            $cliMsg = 'Desktop CLI seats are not started by the tray. Cloud seats run inside bob-ear.'
+            Write-TrayLog ('{0}: refused: desktop-cli trigger={1}' -f $Mode, $Trigger)
+            if (-not $Quiet) { try { [void][System.Windows.Forms.MessageBox]::Show($cliMsg, 'Bobiverse', 'OK', 'Information') } catch { } }
+            return 0
+        }
         # FR #7669: seat target 0 refuses every start path. Running seats are not stopped here.
         if ($Mode -eq 'agent' -and (Test-BobTraySeatsOff)) {
             $offMsg = 'Seats are off on this machine (seat target 0).'
@@ -5502,7 +5511,12 @@ $poll.Add_Tick({
                     foreach ($a in @($alerts)) {
                         if ($a -and ($a -notmatch 'online_zero_workers|engine_restart_storm|engine_stale_wake')) { $ozOnly = $false; break }
                     }
-                    if (-not $ozOnly -and (Get-Command Invoke-BobQueueIntervene -ErrorAction SilentlyContinue)) {
+                    # FR #10560: monitoring stall path must not nudge under-cap fill while fuel-hold.
+                    $suppressAutoIntervene = $false
+                    if (Get-Command Test-BobTrayBlocksAutoSeatStart -ErrorAction SilentlyContinue) {
+                        try { $suppressAutoIntervene = [bool](Test-BobTrayBlocksAutoSeatStart -Root $RepoRoot) } catch { $suppressAutoIntervene = $false }
+                    }
+                    if (-not $ozOnly -and -not $suppressAutoIntervene -and (Get-Command Invoke-BobQueueIntervene -ErrorAction SilentlyContinue)) {
                         $qi = Invoke-BobQueueIntervene -Alerts $alerts -StartWorkerDir $script:startWorkerDir
                         if ($qi.Intervened) { Write-TrayLog $qi.LogLine }
                     }
@@ -5803,7 +5817,21 @@ $startWorkerTimer.Add_Tick({
                     # One fill up to the hard cap, then a stamp so the next tick does not stack reqs.
                     # FR #9142 / #9240: honour empty-online.disabled; skip when grok=0 and no viable opencode free (#9023).
                     try {
-                        if (-not (Test-BobTraySeatsOff)) {
+                        $blockAutoFill = $false
+                        if (Get-Command Test-BobTrayBlocksAutoSeatStart -ErrorAction SilentlyContinue) {
+                            try { $blockAutoFill = [bool](Test-BobTrayBlocksAutoSeatStart -Root $RepoRoot) } catch { $blockAutoFill = $false }
+                        } elseif (Get-Command Test-BobTraySeatsOff -ErrorAction SilentlyContinue) {
+                            try { $blockAutoFill = [bool](Test-BobTraySeatsOff) } catch { $blockAutoFill = $false }
+                        }
+                        if ($blockAutoFill -and -not $script:fr10560AutoSkipLogged) {
+                            $script:fr10560AutoSkipLogged = $true
+                            Write-TrayLog ('empty-online skip: auto seats blocked bridge={0} (FR #10560)' -f (Get-BobTrayBridgeHome))
+                        }
+                        if (-not $blockAutoFill) {
+                            $seatsOff = $false
+                            if (Get-Command Test-BobTraySeatsOff -ErrorAction SilentlyContinue) {
+                                try { $seatsOff = [bool](Test-BobTraySeatsOff) } catch { $seatsOff = $false }
+                            }
                             $pending = @(Get-ChildItem -LiteralPath $script:startWorkerDir -Filter 'req-*.json' -File -ErrorAction SilentlyContinue).Count
                             $procs = @(Get-CimInstance Win32_Process -Filter "Name like 'bob-worker%'" -ErrorAction SilentlyContinue |
                                     Select-Object ProcessId, ParentProcessId, Name, CommandLine)
@@ -5826,7 +5854,7 @@ $startWorkerTimer.Add_Tick({
                             if (Get-Command Test-BobTrayEmptyOnlineDisabled -ErrorAction SilentlyContinue) {
                                 try { $emptyDisabled = [bool](Test-BobTrayEmptyOnlineDisabled -Root $RepoRoot) } catch { $emptyDisabled = $false }
                             }
-                            $fill = Get-BobTrayEmptyOnlineFillCount -LiveAgents $liveN -PendingReqs $pending -SeatsOff $false -Cooldown $cool -Cap ([int]$script:BobTrayHardMaxWorkers) -Disabled $emptyDisabled
+                            $fill = Get-BobTrayEmptyOnlineFillCount -LiveAgents $liveN -PendingReqs $pending -SeatsOff $seatsOff -Cooldown $cool -Cap ([int]$script:BobTrayHardMaxWorkers) -Disabled $emptyDisabled
 
                             if ($fill -gt 0) {
                                 # FR #9000 / #9142: pin opencode free when grok remaining is known 0; else skip no-fuel.
@@ -5859,7 +5887,7 @@ $startWorkerTimer.Add_Tick({
                             # FR #8890: 1 of cap while offerable work remains. One req, same cooldown stamp.
                             if ($fill -eq 0) {
                                 $offerable = [int](Get-BobTrayCachedOfferableCount)
-                                $under = Get-BobTrayUnderCapFillCount -LiveAgents $liveN -PendingReqs $pending -SeatsOff $false -Cooldown $cool -Cap ([int]$script:BobTrayHardMaxWorkers) -Offerable $offerable -Disabled $emptyDisabled
+                                $under = Get-BobTrayUnderCapFillCount -LiveAgents $liveN -PendingReqs $pending -SeatsOff $seatsOff -Cooldown $cool -Cap ([int]$script:BobTrayHardMaxWorkers) -Offerable $offerable -Disabled $emptyDisabled
                                 if ($under -gt 0) {
                                     $choice = [pscustomobject]@{ agent = ''; slot = ''; skip = $false; reason = '' }
                                     if (Get-Command Get-BobTrayEmptyOnlineFillAgentChoice -ErrorAction SilentlyContinue) {

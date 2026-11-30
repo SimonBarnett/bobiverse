@@ -663,6 +663,62 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When #10530 lands ear_cloud_workers on 001, gate eccp.attach on _cloud_workers_started after folding #10525 pair into main.
 <!-- harvest-tip:intake-in_8167201298c0486e -->
 - Operator-decision FRs: stamp needs-human, comment decision forks, GIVEUP needs_human; never Closes without human
+<!-- harvest-tip:intake-in_5b0c5f067f4b4033 -->
+- CONFLICTING cloud PR: merge latest main before PASS; resolve_cursor_api_key wraps resolve_cursor_cloud_api_key for source tags
+<!-- harvest-tip:intake-in_7cc709b39ec6462a -->
+- Ear cloud workers launch Cursor agent.cmd (Ultra weekly login). They do not POST api.cursor.com. NACK no_agent_cmd when agent.cmd is missing. CURSOR_API_KEY is stripped from the child.
+<!-- harvest-tip:intake-in_ffdd4d337d6149cd -->
+- After sc stop ircBob, terminate leftover bob-ear.exe before copying the new exe. A stopped service can leave the process holding the file.
+- Ear cloud workers: CURSOR_API_KEY then bob config/cursor.api.key; NACK no_cursor_credential when empty (not desktop CLI token).
+<!-- harvest-tip:intake-in_932455a414964db6 -->
+- On flamingo overlay, treat C:\AI\bob\home\digest.json as ear digest; do not fight seat_target=0 fuel-hold; de-dup !assign to #10557 and provenance notes to Digest #10549/#10550
+<!-- harvest-tip:intake-in_a2fb69a66003449e -->
+- Treat <machine>-cloud<N> as paid Cursor in seat_agent_kind or mrb_yields_to_older_fr will starve cloud seats behind depends-held FRs.
+- Ear cloud workers launch Cursor agent.cmd (Ultra weekly login). They do not POST api.cursor.com. NACK no_agent_cmd when agent.cmd is missing. CURSOR_API_KEY is stripped from the child. The seat finishes like a bob worker: append PRIVMSG ACK then DONE or NACK to $env:BOB_OUTBOX (home\cloud-seats\<nick>\outbox.txt). The ear only relays. Do not ACK from the ear and do not treat stdout as DONE. Log agent.cmd stdout to home\cloud-seats\<nick>\agent.log. CAST IRON: every agent error (NACK, GIVEUP, launch failure) is raised on SimonBarnett/bobiverse through POST /bob/v1/intake.
+<!-- harvest-tip:intake-in_72c03f72ba53483e -->
+- Behind-main harvest tips: fold main, keep main 7cc709 agent.cmd bullet, drop stale short credential bullet, hostile-pin 932455 flamingo digest path before merge.
+<!-- harvest-tip:intake-in_b7f7264cca5942f9 -->
+- Empty GIT_CONFIG_VALUE_0 in agent_child_env breaks git; set credential helper only inside apply_seat_gh when a token exists.
+<!-- harvest-tip:intake-in_8183415d58794c24 -->
+- Gate cloud seat outbox DONE/NACK/GIVEUP on task+repo#issue; redact shop relay like shop_chunks.
+<!-- harvest-tip:intake-in_2014ce37b7b74d56 -->
+- Flamingo seats-off: prefer `home\no-update.guard` + bridge `seat_target=0` + `empty-online.disabled`; `Get-BobiverseNoUpdateReason` suppresses Sync/Update for those files (FR #10581) as well as Machine `BOBIVERSE_NO_UPDATE=1`
+<!-- harvest-tip:intake-in_35dca426746840ef -->
+- Comment-only duplicate-close FRs: close the receipt issue and DONE with merged PR covering canonical issue (#10613 for #10573).
+<!-- harvest-tip:intake-in_08aca622a69349d7 -->
+- A cloud seat turn ends only when DONE or GIVEUP is on the seat outbox and relayed to the machine shop channel. Then !bored.
+<!-- harvest-tip:intake-in_409ede8999634ca8 -->
+- Intake dupes on gh 401: implement on canonical FR #10592; close dupes with Duplicate of #N / fixed by PR #M
+<!-- harvest-tip:intake-in_0bf1a122191d4b0e -->
+- Every cycle hash bob-ear; new tip hashes (7D4647A1/2F22089F) replace pin under live service --- restore suppress bak; seat_target=0 must also block !startworker not only cloud-worker
+<!-- harvest-tip:intake-in_7f6d6468736d434e -->
+- Already-merged FR: gh pr view closingIssuesReferences then DONE merged URL; 10 passed test_fr10601_second_writer_bob_ear.py on seat
+<!-- harvest-tip:intake-in_5a3bc47b6e5847c1 -->
+- Bridge config.json with UTF-8 BOM: never Get-Content -Encoding utf8 + ConvertFrom-Json; use [IO.File]::ReadAllText
+<!-- harvest-tip:intake-in_3a3b4cd6371c4930 -->
+- autoupdate.disabled and ear-pin.marker must exclude bob-ear.exe from compose robocopy, not only full sync skip (FR #10671).
+<!-- harvest-tip:intake-in_cde9563fa4e24831 -->
+- Expected FR #9258 grok-context gap must not use runtime_failure.report_message --- titles look like crash FRs
+<!-- harvest-tip:intake-in_edf3592c8f6d4f30 -->
+- Jeeves opencode_seats: read per-machine seat_target/online from live /report before comparing BOB_OPENCODE_EXPECT_SEATS (default 2); seats-off hosts must not EXIT 1 on have=0
+<!-- harvest-tip:intake-in_7902058502984855 -->
+- External AgentIrc consumers: ProjectReference-only fixture + Category=ConsumerContract filter in build-agentirc
+<!-- harvest-tip:intake-in_9e6e88678bc646e3 -->
+- prefer extract_harvest_lessons and lesson: footer before collapsing intake body in skill-source tips
+<!-- harvest-tip:intake-in_5b02e23d3b004980 -->
+- On cloud seat process exit, call read_new_outbox(..., flush=True) so a terminal DONE/NACK/GIVEUP without trailing newline is relayed before synthesizing GIVEUP reason=agent_exit.
+<!-- harvest-tip:intake-in_851f9698653d49bd -->
+- Verify job worktree latch against origin/fr-10769 after fr-10726 merges --- pin-aware latch can regress while ear_cloud_workers stays kill-first.
+<!-- harvest-tip:intake-in_43f1fb469da24ca3 -->
+- Flamingo seats-off thrash: merge PR #10746; ops still need elev for NSSM BOB_SEAT_TARGET and Admin-ACL Restore-FlamingoCloudOnly.ps1
+<!-- harvest-tip:intake-in_ens_16d8ac8fb517 -->
+- After cloud_seats_suppressed_detail refactors to _env_seat_target_pin, update every source-order pin in test_fr10679 and test_fr10771 together.
+<!-- harvest-tip:intake-in_ens_54ad276d0c36 -->
+- When cloud_seats_suppressed_detail gains _env_seat_target_pin, pin-order tests must split on that call name not on BOB_SEAT_TARGET substring in docstrings.
+<!-- harvest-tip:intake-in_3a187f3813ce423e -->
+- When LLM edits strip -LiteralPath paths, pin Start-Bob with find_bare_literalpath_hits + WinPS Parser::ParseFile; main may already lack the bad pin block
+<!-- harvest-tip:intake-in_9340b3688e2e41b2 -->
+- When default-branch SKILL lags open harvest-lesson tips, intake overlay_open_harvest_lesson_skill_md merges missing harvest-tip anchors from sibling open PR heads before apply_lessons_to_skill_md
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).

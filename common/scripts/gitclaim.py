@@ -13962,8 +13962,14 @@ def seat_agent_kind(home: Path, nick: str) -> str:
     Empty string when unknown. FR #6134: OpenCode seats skip hostile MRB/UAT offers.
     Prefer pid-keyed ``workers`` (merge reports carry ``kind``); fall back to
     ``worker_list`` kind/agent when present.
+
+    ``<machine>-cloud<N>`` is a Cursor cloud shop seat. ``parse_seat_nick`` only
+    accepts ``<machine>-<pid>``, so an unknown kind made ``mrb_yields_to_older_fr``
+    park every MRB behind held FRs and !bored logged ``no-eligible``.
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
+    if bobreport.parse_cloud_seat_nick(me):
+        return "cursor"
     parsed = bobreport.parse_seat_nick(me)
     if not parsed:
         return ""
@@ -20380,6 +20386,12 @@ def accept_offered(home: Path, nick: str, channel: str) -> tuple[str, dict | Non
                 return "error", None
             canon = (nick or "").strip()
             me = (canonical_worker_nick(canon) or canon).strip().lower()
+            def _offered_to_me(row: dict) -> bool:
+                raw = str(row.get("offered_to") or "").strip()
+                them = (canonical_worker_nick(raw) or raw).strip().lower()
+                if them and me and them == me:
+                    return True
+                return bool(raw) and raw == canon
             # FR #9254: one accepted row per nick - refuse a second ACK.
             holding: dict | None = None
             for row in doc.get("accepted") or []:
@@ -20394,7 +20406,7 @@ def accept_offered(home: Path, nick: str, channel: str) -> tuple[str, dict | Non
                     break
             idx = None
             for i, row in enumerate(doc["unaccepted"]):
-                if str(row.get("offered_to") or "").strip() == canon:
+                if _offered_to_me(row):
                     ch = str(row.get("offered_channel") or "").lower()
                     want = bobreport.normalize_channel(channel).lower() if channel else ""
                     if ch and want and ch != want:
@@ -22451,6 +22463,24 @@ def _offer_age_s(row: dict, now: float) -> float:
         return float(now) - parsed.timestamp()
     except (ValueError, OverflowError, OSError):
         return _unparseable_offer_age_s()
+
+
+# A !bored that lands while offer_after_done just pinned the row must not NAK.
+# The seat's ACK is in flight. NAK busy (offered) here leaves the row offered.
+FRESH_OFFER_QUIET_S = 15.0
+
+
+def fresh_pending_offer(home: Path, nick: str, now: float | None = None, within: float = FRESH_OFFER_QUIET_S) -> dict | None:
+    """Live offer younger than ``within`` seconds. None when the seat should be told busy."""
+    row = seat_pending_offer(home, nick, now)
+    if not row:
+        return None
+    import time as _time
+
+    now_f = _time.time() if now is None else float(now)
+    if _offer_age_s(row, now_f) < float(within):
+        return row
+    return None
 
 
 def seat_pending_offer(home: Path, nick: str, now: float | None = None) -> dict | None:

@@ -320,6 +320,24 @@ def attach_to_client(client) -> EarCursorCloudPair | None:
     if not mid:
         return None
 
+    install_root = (
+        getattr(client.args, "install_root", None) or os.environ.get("BOB_INSTALL_ROOT") or ""
+    )
+    import ear_cloud_workers as ecw
+
+    root = install_root or r"C:\ai\bob"
+    reason, source = ecw.cloud_seats_suppressed_detail(root, dict(os.environ))
+    if reason:
+        import irc_agent as ia
+
+        note = lambda msg: ia.info(f"INFO cloud-pair {msg}")
+        note(format_debug_log("suppressed", "-", repo_issue=f"reason={reason} source={source}"))
+        try:
+            ecw.disable_cloud_scheduled_tasks(mid, note)
+        except Exception:
+            pass
+        return None
+
     shop = client._shop_channel() or bobreport.shop_channel(mid)
 
     def send_as(nick: str, text: str) -> None:
@@ -334,7 +352,7 @@ def attach_to_client(client) -> EarCursorCloudPair | None:
         log=log_line,
         send_shop_line=send_as,
         read_models=default_read_models,
-        install_root=getattr(client.args, "install_root", None) or os.environ.get("BOB_INSTALL_ROOT"),
+        install_root=install_root or None,
     )
     if pair.start():
         client._cursor_cloud_pair = pair  # type: ignore[attr-defined]

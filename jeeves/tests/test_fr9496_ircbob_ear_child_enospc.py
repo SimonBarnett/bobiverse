@@ -60,6 +60,7 @@ def test_fr9496_running_without_ear_child_is_finding(tmp_path: Path, monkeypatch
     _fresh_digest(tmp_path)
     mod = _import_ircbob_ear()
     monkeypatch.setattr(mod, "_service_state", lambda _n: "Running")
+    monkeypatch.setattr(mod, "_ear_child_count", lambda: 0)
     monkeypatch.setattr(mod, "_ear_child_alive", lambda: False)
     monkeypatch.setattr(mod, "_restart_service", lambda _n: (False, "dry"))
     monkeypatch.setattr(mod, "_scan_enospc_logs", lambda: [])
@@ -76,9 +77,11 @@ def test_fr9496_running_without_child_heals_via_restart(tmp_path: Path, monkeypa
     mod = _import_ircbob_ear()
     states = iter(["Running", "Running"])
     child = iter([False, True])
+    counts = iter([0, 1])
     restarts: list[str] = []
 
     monkeypatch.setattr(mod, "_service_state", lambda _n: next(states))
+    monkeypatch.setattr(mod, "_ear_child_count", lambda: next(counts))
     monkeypatch.setattr(mod, "_ear_child_alive", lambda: next(child))
     monkeypatch.setattr(
         mod,
@@ -126,6 +129,7 @@ def test_fr9496_running_with_child_no_enospc_ok(tmp_path: Path, monkeypatch):
     _fresh_digest(tmp_path)
     mod = _import_ircbob_ear()
     monkeypatch.setattr(mod, "_service_state", lambda _n: "Running")
+    monkeypatch.setattr(mod, "_ear_child_count", lambda: 1)
     monkeypatch.setattr(mod, "_ear_child_alive", lambda: True)
     monkeypatch.setattr(mod, "_scan_enospc_logs", lambda: [])
 

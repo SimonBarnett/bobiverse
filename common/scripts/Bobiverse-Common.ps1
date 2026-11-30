@@ -1,4 +1,4 @@
-#Requires -Version 4.0
+﻿#Requires -Version 4.0
 <#
 .SYNOPSIS
   Shared helpers for bobiverse Install-*.ps1 (clean reinstall, NSSM, skills, shortcuts).
@@ -9,12 +9,126 @@ function Test-BobiverseIsAdmin {
     $p = New-Object Security.Principal.WindowsPrincipal($id)
     return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
+function Get-BobiverseBridgeConfigCandidates {
+    <# FR #10775: bridge config.json paths that may carry seat_target for tray/ear. #>
+    param([string[]]$ExtraPaths = @())
+    $paths = New-Object System.Collections.Generic.List[string]
+    foreach ($p in $ExtraPaths) {
+        if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) { [void]$paths.Add($p) }
+    }
+    $bridgeHome = [string]$env:BOB_BRIDGE_HOME
+    if (-not $bridgeHome.Trim()) {
+        $profile = [string]$env:USERPROFILE
+        if ($profile.Trim()) { $bridgeHome = Join-Path $profile '.grok\bob-bridge' }
+    }
+    if ($bridgeHome.Trim()) {
+        $cfg = Join-Path $bridgeHome 'config.json'
+        if (Test-Path -LiteralPath $cfg -PathType Leaf) { [void]$paths.Add($cfg) }
+    }
+    return @($paths | Select-Object -Unique)
+}
+
+function Set-BobiverseJsonSeatTarget {
+    <# FR #10775: set seat_target on a JSON config (UTF-8 no BOM); merge when the file exists. #>
+    param(
+        [Parameter(Mandatory)][string]$ConfigPath,
+        [int]$SeatTarget = 0,
+        [switch]$WhatIf
+    )
+    if (-not $ConfigPath.Trim()) { return $false }
+    try { $ConfigPath = [IO.Path]::GetFullPath($ConfigPath) } catch { return $false }
+    $data = @{ seat_target = $SeatTarget }
+    if (Test-Path -LiteralPath $ConfigPath -PathType Leaf) {
+        try {
+            $existing = [IO.File]::ReadAllText($ConfigPath) | ConvertFrom-Json
+            if ($existing) {
+                $merged = @{}
+                foreach ($p in @($existing.PSObject.Properties)) { $merged[$p.Name] = $p.Value }
+                $merged['seat_target'] = $SeatTarget
+                $data = $merged
+            }
+        } catch { }
+    }
+    $parent = Split-Path -Parent $ConfigPath
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+        if ($WhatIf) { return $true }
+        New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    }
+    $json = ($data | ConvertTo-Json -Depth 8 -Compress:$false)
+    if ($WhatIf) { return $true }
+    [IO.File]::WriteAllText($ConfigPath, $json + [Environment]::NewLine, (New-Object Text.UTF8Encoding $false))
+    return $true
+}
+
+function Ensure-BobiverseSeatsOffInstall {
+    <#
+      FR #10775: durable seats-off - create install kill-switches, never delete run\cloud-seats.disabled.
+      Does not copy hotpatch Start-Bob / ear scripts; sync from git for product bits.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$InstallRoot,
+        [string[]]$ExtraConfigPaths = @(),
+        [switch]$WhatIf
+    )
+    try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { return @() }
+    $stamp = "seats-off $(Get-Date -Format 'yyyy-MM-ddTHH:mm:ssZ')"
+    $actions = New-Object System.Collections.Generic.List[string]
+    $markers = @(
+        @{ Rel = 'run\cloud-seats.disabled'; Text = "$stamp`n" },
+        @{ Rel = 'run\startworker\empty-online.disabled'; Text = "operator fuel hold`n" }
+    )
+    foreach ($m in $markers) {
+        $path = Join-Path $InstallRoot $m.Rel
+        $parent = Split-Path -Parent $path
+        if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+            if (-not $WhatIf) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+        }
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            [void]$actions.Add("kept:$($m.Rel)")
+        } elseif ($WhatIf) {
+            [void]$actions.Add("would-create:$($m.Rel)")
+        } else {
+            [IO.File]::WriteAllText($path, $m.Text, (New-Object Text.UTF8Encoding $false))
+            [void]$actions.Add("created:$($m.Rel)")
+        }
+    }
+    foreach ($cfg in (Get-BobiverseBridgeConfigCandidates -ExtraPaths $ExtraConfigPaths)) {
+        $leaf = $cfg
+        try { $leaf = $cfg.Replace($InstallRoot, '').TrimStart('\') } catch { $leaf = (Split-Path -Leaf $cfg) }
+        if (Set-BobiverseJsonSeatTarget -ConfigPath $cfg -SeatTarget 0 -WhatIf:$WhatIf) {
+            [void]$actions.Add("seat_target=0:$leaf")
+        }
+    }
+    return @($actions)
+}
+
+function Get-BobiverseBridgeSeatTarget {
+    <# FR #10581: bridge config.json seat_target (0 = seats off); read each call.
+       FR #10732: [IO.File]::ReadAllText (BOM-aware); Get-Content -Encoding utf8 mis-parses BOM config.json. #>
+    $bridgeHome = [string]$env:BOB_BRIDGE_HOME
+    if (-not $bridgeHome.Trim()) {
+        $profile = [string]$env:USERPROFILE
+        if ($profile.Trim()) { $bridgeHome = Join-Path $profile '.grok\bob-bridge' }
+    }
+    if (-not $bridgeHome.Trim()) { return $null }
+    $cfg = Join-Path $bridgeHome 'config.json'
+    if (-not (Test-Path -LiteralPath $cfg -PathType Leaf)) { return $null }
+    try {
+        $j = [IO.File]::ReadAllText($cfg) | ConvertFrom-Json
+        if ($j.PSObject.Properties.Name -notcontains 'seat_target') { return $null }
+        return [int]$j.seat_target
+    } catch { return $null }
+}
+
 function Get-BobiverseNoUpdateReason {
     <#
       FR #6259: documented no-update guard BOBIVERSE_NO_UPDATE=1 (skips Sync + Update on service start).
       Trim Process and Machine values: NSSM AppEnvironmentExtra / REG_MULTI_SZ often carry trailing CR/space,
       and Start-Bob previously compared $env: exactly to "1" so Sync still ran while Update (which Trimmed)
       skipped. Returns a non-secret reason string when the guard is effective; else $null.
+      FR #10581 / #10599: honour install home\no-update.guard (ircBob SYSTEM home), install-root guard,
+      profile .bobiverse\no-update.guard, bridge seat_target=0, and empty-online.disabled so tip sync does
+      not replace a pinned bob-ear.exe on seats-off machines.
       Does not cover BOB_AUTOUPDATE=0 or config\autoupdate.disabled (those opt out of release Update only).
     #>
     param([string]$InstallRoot = '')
@@ -22,9 +136,89 @@ function Get-BobiverseNoUpdateReason {
         $n = [Environment]::GetEnvironmentVariable('BOBIVERSE_NO_UPDATE', $scope)
         if ($n -and ($n.Trim() -eq '1')) { return 'BOBIVERSE_NO_UPDATE=1' }
     }
+    if ($InstallRoot) {
+        try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { }
+    }
+    if ($InstallRoot) {
+        foreach ($rel in @('home\no-update.guard', 'no-update.guard')) {
+            $guard = Join-Path $InstallRoot $rel
+            if (Test-Path -LiteralPath $guard -PathType Leaf) { return "$rel present" }
+        }
+        $emptyOnline = Join-Path $InstallRoot 'run\startworker\empty-online.disabled'
+        if (Test-Path -LiteralPath $emptyOnline -PathType Leaf) {
+            return 'empty-online.disabled present'
+        }
+    }
+    $profile = [string]$env:USERPROFILE
+    if ($profile.Trim()) {
+        $profileGuard = Join-Path $profile '.bobiverse\no-update.guard'
+        if (Test-Path -LiteralPath $profileGuard -PathType Leaf) {
+            return 'profile\no-update.guard present'
+        }
+    }
+    $seatTarget = Get-BobiverseBridgeSeatTarget
+    if ($null -ne $seatTarget -and [int]$seatTarget -eq 0) { return 'seat_target=0' }
     return $null
 }
 
+function Get-BobiverseBobEarInstallRefused {
+    <#
+      FR #10601 / FR #10671: refuse replacing scripts\bob-ear.exe (and provenance.txt beside it).
+      Includes Get-BobiverseNoUpdateReason plus operator release/ear pin markers that must
+      not be overridden by Sync compose robocopy or Install-BobEarExe.
+    #>
+    param([string]$InstallRoot = '')
+    $r = Get-BobiverseNoUpdateReason -InstallRoot $InstallRoot
+    if ($r) { return $r }
+    if ($InstallRoot) {
+        try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { }
+        $auto = Join-Path $InstallRoot 'config\autoupdate.disabled'
+        if (Test-Path -LiteralPath $auto -PathType Leaf) {
+            return 'config\autoupdate.disabled present'
+        }
+        $pin = Join-Path $InstallRoot 'config\ear-pin.marker'
+        if (Test-Path -LiteralPath $pin -PathType Leaf) {
+            return 'config\ear-pin.marker present'
+        }
+    }
+    return $null
+}
+
+function Set-BobiverseSeatsOffEarLatch {
+    <#
+      Flamingo cloud-only: NSSM BOB_SEAT_TARGET / BOB_CLOUD_SEAT_TARGET > 0 wins.
+      empty-online.disabled is desktop-only. Kill marker is run\cloud-seats.disabled FILE only.
+      When pinned, do not zero seat targets or set BOB_CLOUD_DISABLED.
+    #>
+    param([string]$InstallRoot = '')
+    if (-not $InstallRoot) { return $false }
+    try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { return $false }
+    $pinned = 0
+    foreach ($k in @('BOB_SEAT_TARGET', 'BOB_CLOUD_SEAT_TARGET')) {
+        $raw = [string](Get-Item -Path "Env:$k" -ErrorAction SilentlyContinue).Value
+        if ($raw -match '^\d+$' -and [int]$raw -gt $pinned) { $pinned = [int]$raw }
+    }
+    if ($pinned -gt 0) {
+        Remove-Item Env:BOB_CLOUD_DISABLED -ErrorAction SilentlyContinue
+        return $false
+    }
+    $reason = $null
+    foreach ($marker in @(
+            (Join-Path $InstallRoot 'run\startworker\fuel-hold.disabled'),
+            (Join-Path $InstallRoot 'run\cloud-seats.disabled')
+        )) {
+        if (Test-Path -LiteralPath $marker -PathType Leaf) {
+            $reason = (Split-Path $marker -Leaf)
+            break
+        }
+    }
+    if (-not $reason) { return $false }
+    $env:BOB_CLOUD_DISABLED = '1'
+    $env:BOB_SEAT_TARGET = '0'
+    $env:BOB_CLOUD_SEAT_TARGET = '0'
+    Write-Host ("INFO seats-off-ear-latch reason={0} BOB_CLOUD_DISABLED=1 (FR #10679 pin-aware)" -f $reason)
+    return $true
+}
 
 function Protect-BobiverseSecretPath {
     <#
@@ -1369,6 +1563,9 @@ function Resolve-BobiversePython {
                 if ($line -and "$line".Trim()) { [void]$cands.Add(("$line").Trim().Trim('"')) }
             } catch { }
         }
+        # FR #10591: LocalSystem sync may only have install scripts\ on AppDirectory.
+        $pyShim = Join-Path $root 'scripts\python.cmd'
+        if (Test-Path -LiteralPath $pyShim -PathType Leaf) { [void]$cands.Add($pyShim) }
     }
     if ($env:OS -match 'Windows') {
         foreach ($base in @(

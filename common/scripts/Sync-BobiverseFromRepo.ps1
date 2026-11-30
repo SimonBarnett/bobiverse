@@ -373,27 +373,51 @@ if ($viaWorkTree -and -not $ComposeOnly) {
     }
 }
 
-# FR #10023: tip flat scripts\ beside a stale frozen bob-ear.exe can exit-2 loop.
+# FR #10023 / #10591: tip flat scripts\ beside a stale frozen bob-ear.exe can exit-2 loop.
 $skipFrozenEarScripts = $false
 if ($Product -eq 'bob' -and -not $AllowFrozenEarScriptsCompose -and -not $skipStaleCompose) {
     $gatePy = Join-Path $PSScriptRoot 'sync_frozen_ear_compose_gate.py'
     if (Test-Path -LiteralPath $gatePy) {
         try {
-            $gateJson = & python $gatePy --install $InstallRoot --clone $clone 2>&1 | Out-String
-            $gateJson = $gateJson.Trim()
-            if ($gateJson.StartsWith('{')) {
-                $gate = $gateJson | ConvertFrom-Json
-                if ($gate.blocked) {
+            $gatePyExe = $null
+            try { $gatePyExe = Resolve-BobiversePython -InstallRoot $InstallRoot -AllowMissing } catch { }
+            $frozenEar = Join-Path $InstallRoot 'scripts\bob-ear.exe'
+            if (-not $gatePyExe) {
+                if (Test-Path -LiteralPath $frozenEar) {
                     $skipFrozenEarScripts = $true
-                    $line = [string]$gate.line
-                    if ($line) { Write-Host ("WARN {0}" -f $line) }
-                    else { Write-Host 'WARN sync-skip-frozen-ear-scripts ear lags tip - rebuild bob-ear.exe first (FR #10023)' }
+                    Write-Host 'WARN sync-skip-frozen-ear-scripts gate python missing (Resolve-BobiversePython) - keeping installed scripts\ (FR #10591)'
+                } else {
+                    Write-Host 'WARN sync-frozen-ear-gate skipped: python missing (FR #10591)'
+                }
+            } else {
+                $gateJson = & $gatePyExe $gatePy --install $InstallRoot --clone $clone 2>&1 | Out-String
+                $gateJson = $gateJson.Trim()
+                if ($gateJson.StartsWith('{')) {
+                    $gate = $gateJson | ConvertFrom-Json
+                    if ($gate.blocked) {
+                        $skipFrozenEarScripts = $true
+                        $line = [string]$gate.line
+                        if ($line) { Write-Host ("WARN {0}" -f $line) }
+                        else { Write-Host 'WARN sync-skip-frozen-ear-scripts ear lags tip - rebuild bob-ear.exe first (FR #10023)' }
+                    }
+                } elseif (Test-Path -LiteralPath $frozenEar) {
+                    $skipFrozenEarScripts = $true
+                    Write-Host 'WARN sync-skip-frozen-ear-scripts gate invalid output - keeping installed scripts\ (FR #10591)'
                 }
             }
         } catch {
             Write-Host ("WARN sync-frozen-ear-gate failed: {0}" -f $_.Exception.Message)
+            if (Test-Path -LiteralPath (Join-Path $InstallRoot 'scripts\bob-ear.exe')) {
+                $skipFrozenEarScripts = $true
+                Write-Host 'WARN sync-skip-frozen-ear-scripts gate error - keeping installed scripts\ (FR #10591)'
+            }
         }
     }
+}
+
+$bobEarComposeRefused = $null
+if ($Product -eq 'bob') {
+    $bobEarComposeRefused = Get-BobiverseBobEarInstallRefused -InstallRoot $InstallRoot
 }
 
 if (-not $skipStaleCompose) {
@@ -408,6 +432,11 @@ foreach ($d in @('scripts', 'third_party')) {
         # previous compose, so /XO left scripts\gitclaim.py stale after ff-only.
         if ($d -eq 'scripts') {
             $roboArgs = @($s, $t, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/nc', '/ns', '/np')
+            # FR #10671: seats-off / pin markers must not lose operator bob-ear.exe on compose (class of flamingo 65AEF).
+            if ($bobEarComposeRefused) {
+                $roboArgs += '/XF', 'bob-ear.exe', 'provenance.txt'
+                Write-Host ("INFO sync-skip-bob-ear-compose reason={0} (FR #10671)" -f $bobEarComposeRefused)
+            }
         } else {
             $roboArgs = @($s, $t, '/E', '/XO', '/NFL', '/NDL', '/NJH', '/NJS', '/nc', '/ns', '/np')
         }
