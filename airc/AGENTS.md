@@ -43,10 +43,11 @@ Docs in `docs\`:
 ## Common ops
 
 ```powershell
-Get-Service Airc,AircConsole
+powershell -NoProfile -File <ai root>\airc\scripts\Invoke-AircServiceControl.ps1 status
+Get-Service AircConsole -ErrorAction SilentlyContinue
 Get-Content <ai root>\airc\logs\*.log -Tail 40
-.\scripts\Install-Airc.cmd -MachineId <id>   # re-bind NSSM after an MSI if it points at an old tree
-Restart-Service Airc                          # ONLY this service
+.\scripts\Install-Airc.cmd -MachineId <id>   # re-bind service after MSI if binPath/home stale
+.\scripts\Invoke-AircServiceControl.ps1 restart   # ONLY service Airc (FR #9133; not MMC after hide)
 .\scripts\Invoke-BobiverseHarvest.ps1 -Summary '...' -Lesson '...'   # end of every session
 ```
 
