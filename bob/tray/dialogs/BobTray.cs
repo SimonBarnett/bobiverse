@@ -482,6 +482,12 @@ namespace BobDialogs
         public static int Launch(string root, string mode, string machine, string agent, IDictionary childEnv, out string error, string cwdOverride, string trigger)
         {
             error = "";
+            // Shop seats are cloud clients inside bob-ear. Never launch a desktop CLI worker.
+            if (string.Equals(mode, "agent", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "Desktop CLI seats are not started by the tray. Cloud seats run inside bob-ear.";
+                return 0;
+            }
             if (string.Equals(mode, "agent", StringComparison.OrdinalIgnoreCase) && SeatsOff())
             {
                 error = "Seats are off on this machine (seat target 0).";
@@ -1482,6 +1488,8 @@ namespace BobDialogs
                 snapFile, aliveFile, engineStartedUtc, DateTime.UtcNow, TrayEngineFailure.StatusStaleSeconds);
             bool statusStale = writerReason.Length > 0
                 || TrayStatusAge.IsStale(snapFile, engineStartedUtc, TrayEngineFailure.StatusStaleSeconds);
+            // FR #10823: status-vs-alive is report-only (harvest); never KillEngineTree for that alone.
+            bool statusKillStale = statusStale && writerReason != "status-vs-alive";
             if (!exited && !stale && !statusStale)
             {
                 if (engineFailureArmed)
@@ -1561,11 +1569,19 @@ namespace BobDialogs
                 }
                 return;       // no restart storm
             }
-            if (stale || statusStale)
+            if (stale || statusKillStale)
             {
                 if (stale)
                     TrayLifecycle.Write("engine-stale", "age", ageS.ToString("0.0"), "max", EngineAliveStamp.MaxAgeSeconds.ToString("0"), "pid", SafeEnginePid());
                 KillEngineTree();
+            }
+            // FR #10762: status-vs-alive is report-only (no KillEngineTree / StartEngine churn).
+            if (!exited && !stale && writerReason == "status-vs-alive")
+            {
+                TrayLifecycle.Write("engine-status-vs-alive", "result", "report-only", "via", "bob-tray-watchdog");
+                TrayEngineFailure.Report(root, failKind, machine, snapFile, lastEngineExitCode, failDetail);
+                engineFailureArmed = true;
+                return;
             }
             TrayLifecycle.Write("engine-relaunch", "result", "attempt", "exited", exited ? "1" : "0", "statusStale", statusStale ? "1" : "0", "via", "bob-tray-watchdog");
             StartEngine();
@@ -1695,12 +1711,14 @@ namespace BobDialogs
         }
 
         // FR #9526: taskkill orphan engine powershells whose command line cites Watch-BobTray.
+        // FR #10762: only when ParentProcessId is this TipForm — never sweep sibling trays/ears.
         void KillOrphanTrayEngines()
         {
+            int tipPid = Process.GetCurrentProcess().Id;
             try
             {
                 using (ManagementObjectSearcher q = new ManagementObjectSearcher(
-                    "SELECT ProcessId,CommandLine FROM Win32_Process WHERE Name='powershell.exe' OR Name='pwsh.exe'"))
+                    "SELECT ProcessId,ParentProcessId,CommandLine FROM Win32_Process WHERE Name='powershell.exe' OR Name='pwsh.exe'"))
                 {
                     foreach (ManagementObject mo in q.Get())
                     {
@@ -1710,9 +1728,19 @@ namespace BobDialogs
                         if (cl.IndexOf("Watch-BobTray", StringComparison.OrdinalIgnoreCase) < 0
                             && cl.IndexOf("BOB_TRAY_ENGINE", StringComparison.OrdinalIgnoreCase) < 0)
                             continue;
+                        int ppid = 0;
+                        try { ppid = Convert.ToInt32(mo["ParentProcessId"]); } catch { ppid = 0; }
+                        if (ppid != tipPid) continue;
                         int opid = 0;
                         try { opid = Convert.ToInt32(mo["ProcessId"]); } catch { opid = 0; }
                         if (opid <= 0) continue;
+                        try
+                        {
+                            int tracked = 0;
+                            try { if (engine != null && !engine.HasExited) tracked = engine.Id; } catch { tracked = 0; }
+                            if (tracked > 0 && opid == tracked) continue;
+                        }
+                        catch { }
                         try
                         {
                             ProcessStartInfo tk = new ProcessStartInfo(

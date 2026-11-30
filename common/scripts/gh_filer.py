@@ -487,17 +487,7 @@ class GhCliFiler:
         except json.JSONDecodeError as exc:
             raise GitHubDown(f"gh api non-json: {text_out[:200]}") from exc
 
-    def get_file_content(self, repo: str, path: str) -> str:
-        """Return UTF-8 file contents from the default branch (FR #2705)."""
-        ensure_gh_token_env()
-        repo = str(repo or "").strip()
-        path = str(path or "").strip().replace("\\", "/").lstrip("/")
-        if not repo or "/" not in repo or not path:
-            return ""
-        try:
-            meta = self._api("GET", f"repos/{repo}/contents/{path}")
-        except GitHubDown:
-            return ""
+    def _decode_contents_api(self, meta: dict[str, Any]) -> str:
         if not isinstance(meta, dict):
             return ""
         import base64
@@ -510,6 +500,39 @@ class GhCliFiler:
             except Exception:
                 return ""
         return content
+
+    def get_file_content(self, repo: str, path: str) -> str:
+        """Return UTF-8 file contents from the default branch (FR #2705)."""
+        ensure_gh_token_env()
+        repo = str(repo or "").strip()
+        path = str(path or "").strip().replace("\\", "/").lstrip("/")
+        if not repo or "/" not in repo or not path:
+            return ""
+        try:
+            meta = self._api("GET", f"repos/{repo}/contents/{path}")
+        except GitHubDown:
+            return ""
+        return self._decode_contents_api(meta)
+
+    def get_file_content_at_ref(self, repo: str, path: str, ref: str) -> str:
+        """Return file contents at a branch/ref (FR #10791 open harvest-lesson overlay)."""
+        ensure_gh_token_env()
+        repo = str(repo or "").strip()
+        path = str(path or "").strip().replace("\\", "/").lstrip("/")
+        ref = str(ref or "").strip()
+        if not repo or "/" not in repo or not path or not ref:
+            return ""
+        from urllib.parse import quote
+
+        qpath = quote(path, safe="/")
+        qref = quote(ref, safe="")
+        try:
+            meta = self._api(
+                "GET", f"repos/{repo}/contents/{qpath}?ref={qref}", timeout=60
+            )
+        except GitHubDown:
+            return ""
+        return self._decode_contents_api(meta)
 
     def create_pr(
         self,

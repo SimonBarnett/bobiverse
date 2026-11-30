@@ -1212,6 +1212,12 @@ def _depend_queue_state(doc: dict | None, repo: str, num: int) -> str:
             except ValueError:
                 continue
             if (rkey, n) == want:
+                # A seat already moved the depend to done (PR linked). The row's
+                # state field often stays "open" until GitHub closes the issue.
+                # That must not leave children depends-unresolved after an unheld
+                # digest (issue #9128).
+                if row in (doc.get("done") or []):
+                    return "closed"
                 return str(row.get("state") or "").strip().lower()
     return ""
 
@@ -3210,6 +3216,10 @@ def issue_skip_fr_reason(
     # already handled by GIVEUP + seat restart. Do not offer them as FR work.
     if title_s == "bug: agent CLI nonzero exit (FR #7593)":
         return "cli_exit_receipt"
+    # FR #10830: bob-worker files these when Grok context argv is omitted (FR #9258).
+    # Healthy-seat ops receipts; do not offer as FR work (same pattern as #9038).
+    if title_s == "ops: bob-worker grok-context-unsupported-by-cli":
+        return "grok_context_ops_receipt"
     # FR #3658 / #3317: owner-missing hold titles (even with empty labels).
     if HARVEST_OWNER_MISSING_HOLD_TITLE_RE.search(title_s):
         return "owner_missing_hold_title"
@@ -3982,6 +3992,8 @@ _REQUIRE_MACHINE_ISSUE_PINS: dict[tuple[str, str], str] = {
     # FR #6229 / #6144: live MarchHare source->digest->tray gate (mis-offered to redqueen
     # while covering merges already on main; bobiverse soft cues never pin per FR #4512).
     ("simonbarnett/bobiverse", "#6144"): "marchhare",
+    # FR #10028: live HR Smith tabula prepare via airc relay + CredMan on the airc host.
+    ("simonbarnett/bobiverse", "#10028"): "marchhare",
     # FR #9543 / #9526: host-heal TipForm on marchhare - body pin added after enqueue;
     # hard pin until living residual closes (issues.edited refresh is the durable path).
     ("simonbarnett/bobiverse", "#9526"): "marchhare",
@@ -7014,9 +7026,22 @@ def drop_nick_from_giveup_seats(row: dict, nick: str) -> None:
 
 def _seat_machine_id(nick: str) -> str:
     """Folded machine id from a seat nick, or empty."""
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    if cloud:
+        try:
+            return bobreport.fold_machine_id(cloud[0])
+        except Exception:
+            return str(cloud[0] or "").strip().lower()
     p = bobreport.parse_seat_nick(nick) or bobreport.parse_worker_nick(nick)
     if not p:
         c = canonical_worker_nick(nick)
+        if c:
+            cloud = bobreport.parse_cloud_seat_nick(c)
+            if cloud:
+                try:
+                    return bobreport.fold_machine_id(cloud[0])
+                except Exception:
+                    return str(cloud[0] or "").strip().lower()
         p = bobreport.parse_seat_nick(c) if c else None
     if not p:
         # FR #8768: cold digest roster - peel ``<machine>-<pid>`` without parse_seat_nick.
@@ -11619,6 +11644,82 @@ def clear_idle_after_empty(home: Path, nick: str) -> None:
         return
 
 
+def is_agent_exit_giveup_reason(reason: str) -> bool:
+    """True for ear ``GIVEUP reason=agent_exit`` (process exited with no terminal line).
+
+    That is a seat-process fault, not a product refusal. It must not stamp
+    ``needs_human`` (issue #10822). A real ``exit_1`` result stays a product GIVEUP.
+    """
+    text = (reason or "").strip().lower().replace("_", "-")
+    if not text:
+        return False
+    if text.startswith("reason="):
+        text = text.split("=", 1)[1].strip()
+    head = text.split()[0].split(",")[0]
+    return head in {"agent-exit", "agentexit"}
+
+
+def seat_shop_nick_absent(home: Path, nick: str) -> bool:
+    """True when this machine's digest worker_list is non-empty and omits ``nick``.
+
+    Empty worker_list means presence is unknown (cold digest / tests) and is not
+    an absence. Used so idle-push does not keep offering a ghost ``<machine>-<pid>``
+    that is not in the shop (issue #10822, nick marchhare-2).
+    """
+    me = (canonical_worker_nick(nick) or nick or "").strip()
+    if not me:
+        return False
+    cloud = bobreport.parse_cloud_seat_nick(me)
+    seat = None if cloud else bobreport.parse_seat_nick(me)
+    if cloud:
+        mid = cloud[0]
+    elif seat:
+        mid = seat[0]
+    else:
+        return False
+    try:
+        dig = bobreport.load_digest(_root(home))
+        ent = (dig.get("machines") or {}).get(mid) or {}
+        rows = bobreport._coerce_worker_list(ent.get("worker_list"))
+    except Exception:
+        return False
+    if not rows:
+        return False
+    nicks = {str((r or {}).get("nick") or "").strip().lower() for r in rows}
+    return me.lower() not in nicks
+
+
+def release_offers_for_absent_nick(home: Path, nick: str) -> int:
+    """Clear unaccepted ``offered_to`` pins for a nick that is not in the shop."""
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    if not me:
+        return 0
+    n = 0
+    try:
+        with _lock(home):
+            try:
+                doc = _load_queue_unlocked(home)
+            except (OSError, json.JSONDecodeError, ValueError):
+                return 0
+            for cand in doc.get("unaccepted") or []:
+                if not isinstance(cand, dict):
+                    continue
+                to = str(cand.get("offered_to") or "").strip()
+                if not to:
+                    continue
+                to_c = (canonical_worker_nick(to) or to).strip().lower()
+                if to_c != me:
+                    continue
+                for key in ("offered_to", "offered_ts", "offered_channel", "offered_via"):
+                    cand.pop(key, None)
+                n += 1
+            if n:
+                _write_queue(queue_path(home), doc)
+    except (TimeoutError, OSError):
+        return 0
+    return n
+
+
 def list_idle_after_empty(
     home: Path, *, now: float | None = None, live: set[str] | None = None
 ) -> list[dict]:
@@ -11630,6 +11731,12 @@ def list_idle_after_empty(
     live_l = {
         (canonical_worker_nick(x) or x).strip().lower() for x in live_set if str(x).strip()
     }
+    # Digest has no live seats: do not push to remembered nicks. An empty live
+    # set used to keep ghost entries (marchhare-2) and re-offer forever.
+    # Callers that pass ``live`` explicitly (including ``live=set()``) still run
+    # age pruning only - do not conflate that with a cold digest.
+    if live is None and not live_l:
+        return []
     try:
         with _lock(home):
             doc = _load_idle_after_empty(home)
@@ -11909,6 +12016,12 @@ def offer_to_idle_seats(
             continue
         # gate == wait: recent activity throttle - skip this tick, keep idle entry.
         if gate == "wait":
+            continue
+        # Issue #10822: never push to a nick the shop worker_list does not list.
+        if seat_shop_nick_absent(home, nick):
+            clear_idle_after_empty(home, nick)
+            with contextlib.suppress(Exception):
+                release_offers_for_absent_nick(home, nick)
             continue
         status, job = offer_focus_top(
             home,
@@ -13335,6 +13448,8 @@ def is_infra_soft_giveup_reason(reason: str) -> bool:
     process-exit:stop-closed (FR #8645).
     Product GIVEUPs stay on the FR #180 threshold.
     """
+    if is_agent_exit_giveup_reason(reason):
+        return True
     if is_stop_closed_giveup_reason(reason):
         return True
     if is_hard_ceiling_reason(reason):
@@ -15331,6 +15446,8 @@ def purge_stale_offered_pins(
                 continue
             to_c = (canonical_worker_nick(to) or to).strip().lower()
             dead_pin = bool(to_c) and bool(live_l) and to_c not in live_l
+            if not dead_pin and to_c and not seat_in_shop_snapshot(home, to):
+                dead_pin = True
             try:
                 age = now_f - datetime.fromisoformat(
                     str(cand.get("offered_ts") or "").replace("Z", "+00:00")
@@ -15351,8 +15468,20 @@ def purge_stale_offered_pins(
                             cand, to, now_f, offer_timeout_reason(home, to)
                         )
                 else:
+                    reason = (
+                        "seat-not-in-shop"
+                        if not seat_in_shop_snapshot(home, to)
+                        else "seat-not-live"
+                    )
                     with contextlib.suppress(Exception):
-                        note_offer_outcome(cand, to, "dead-pin", "seat-not-live")
+                        note_offer_outcome(cand, to, "dead-pin", reason)
+                    if reason == "seat-not-in-shop":
+                        with contextlib.suppress(Exception):
+                            drop_ghost_seat_after_names_miss(
+                                home,
+                                to,
+                                reason="not in the shop channel (purge_stale FR #10822)",
+                            )
                 # FR #9403 / #9565 / #9614: drop seat-holds with the pin (parity with
                 # offer_focus_top). Dead pins always clear holds. seat_open_job passes
                 # clear_aged_live_holds=True so aged-but-live holds do not leave idle
@@ -15551,6 +15680,10 @@ def offer_focus_top(
     import time as _time
 
     now_f = _time.time() if now is None else float(now)
+    # Issue #10822: agent_exit must not leave needs_human on the row the next
+    # !bored reads. Heal runs before the queue lock (the lock is not re-entrant).
+    with contextlib.suppress(Exception):
+        heal_false_needs_human_for_infra_soft(home)
     # FR #4181: never stamp an offer onto a seat still marked out-of-fuel.
     if seat_is_out_of_fuel(home, nick, now_f):
         note_offer_empty_skip(home, nick, "out-of-fuel")
@@ -15566,6 +15699,15 @@ def offer_focus_top(
         heal_mrb_reviewer_deadlock(home, idle=free, live=live, now=now_f)
     me_raw = (nick or "").strip()
     me = (canonical_worker_nick(me_raw) or me_raw).strip()
+    if not seat_in_shop_snapshot(home, me):
+        with contextlib.suppress(Exception):
+            drop_ghost_seat_after_names_miss(
+                home,
+                me,
+                reason="not in the shop channel (offer_focus_top FR #10822)",
+            )
+        note_offer_empty_skip(home, me, "shop-absent")
+        return "empty", None
     ledger = ledger_load(home)
     # FR #7926: computed before the queue lock so digest reads do not nest it.
     free_idle = idle_free_model_nicks(home, now=now_f, live=live)
@@ -15608,6 +15750,9 @@ def offer_focus_top(
             # FR #3867: promote unaccepted rows a digest seat is already working (lost ACK
             # across chair restart) before purging offered_to or picking a new offer.
             purged = bool(_reconcile_lost_ack_unlocked(home, doc))
+            # FR #10822: drop offered_to pins for nicks absent from the shop snapshot.
+            if purge_offered_to_shop_absent(home, now=now_f, locked_doc=doc):
+                purged = True
             # FR #9402 / #9406: drop hold-gated FR sticky offers before pick.
             if clear_held_fr_sticky_offers(doc):
                 purged = True
@@ -15667,6 +15812,8 @@ def offer_focus_top(
                     continue
                 to_c = (canonical_worker_nick(to) or to).strip().lower()
                 dead_pin = bool(to_c) and bool(live_l) and to_c not in live_l
+                if not dead_pin and to_c and not seat_in_shop_snapshot(home, to):
+                    dead_pin = True
                 try:
                     age = now_f - datetime.fromisoformat(
                         str(cand.get("offered_ts") or "").replace("Z", "+00:00")
@@ -15686,7 +15833,19 @@ def offer_focus_top(
                     if not dead_pin:
                         note_unanswered_offer(cand, to, now_f, offer_timeout_reason(home, to))
                     else:
-                        note_offer_outcome(cand, to, "dead-pin", "seat-not-live")
+                        reason = (
+                            "seat-not-in-shop"
+                            if not seat_in_shop_snapshot(home, to)
+                            else "seat-not-live"
+                        )
+                        note_offer_outcome(cand, to, "dead-pin", reason)
+                        if reason == "seat-not-in-shop":
+                            with contextlib.suppress(Exception):
+                                drop_ghost_seat_after_names_miss(
+                                    home,
+                                    to,
+                                    reason="not in the shop channel (dead-pin FR #10822)",
+                                )
                     with contextlib.suppress(Exception):
                         _clear_job_seat_holds_unlocked(
                             home,
@@ -19118,6 +19277,122 @@ def _release_accepted_for_nick_unlocked(doc: dict, nick: str) -> list[dict]:
     return released
 
 
+def seat_shop_member_snapshot(
+    home: Path, nick: str
+) -> tuple[set[str] | None, str]:
+    """Known shop member nicks for ``nick``'s machine (digest ``worker_list``).
+
+    Returns ``(None, members_at)`` when the list is empty (membership unknown).
+    FR #7186 / #10822: same snapshot ``assign_row`` uses after NAMES reconcile.
+    """
+    me = (canonical_worker_nick(nick) or nick or "").strip()
+    seat_mid = bobreport.parse_seat_nick(me)
+    if not seat_mid:
+        return None, ""
+    try:
+        dig = bobreport.load_digest(_root(home))
+        ent = (dig.get("machines") or {}).get(seat_mid[0]) or {}
+        shop_rows = bobreport._coerce_worker_list(ent.get("worker_list"))
+        members_at = str(ent.get("shop_members_ts") or "")
+        if not members_at:
+            for r in shop_rows:
+                ts = str((r or {}).get("updated") or "")
+                if ts:
+                    members_at = ts
+                    break
+        if not shop_rows:
+            return None, members_at
+        nicks = {
+            str(r.get("nick") or "").strip().lower()
+            for r in shop_rows
+            if str(r.get("nick") or "").strip()
+        }
+        return nicks, members_at
+    except Exception:
+        return None, ""
+
+
+def seat_in_shop_snapshot(home: Path, nick: str) -> bool:
+    """False when the machine has a non-empty worker_list and nick is absent."""
+    nicks, _ = seat_shop_member_snapshot(home, nick)
+    if nicks is None:
+        return True
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    return bool(me) and me in nicks
+
+
+def purge_offered_to_shop_absent(
+    home: Path,
+    *,
+    now: float | None = None,
+    locked_doc: dict | None = None,
+) -> int:
+    """FR #10822: clear ``offered_to`` when the target nick is absent from the shop snapshot.
+
+    Same class as ``drop_ghost_seat_after_names_miss`` but proactive (no ``!assign``).
+    """
+    import time as _time
+
+    now_f = _time.time() if now is None else float(now)
+
+    def _purge(doc: dict) -> int:
+        cleared = 0
+        ghosts: set[str] = set()
+        for cand in doc.get("unaccepted") or []:
+            if not isinstance(cand, dict):
+                continue
+            to = str(cand.get("offered_to") or "").strip()
+            if not to:
+                continue
+            if seat_in_shop_snapshot(home, to):
+                continue
+            to_c = (canonical_worker_nick(to) or to).strip()
+            with contextlib.suppress(Exception):
+                note_offer_outcome(cand, to, "dead-pin", "seat-not-in-shop")
+            with contextlib.suppress(Exception):
+                _clear_job_seat_holds_unlocked(
+                    home,
+                    str(cand.get("repo") or ""),
+                    str(cand.get("task") or ""),
+                    str(cand.get("id") or ""),
+                )
+            for k in (
+                "offered_to",
+                "offered_ts",
+                "offered_channel",
+                "offered_via",
+            ):
+                cand.pop(k, None)
+            cleared += 1
+            if to_c:
+                ghosts.add(to_c)
+        for g in ghosts:
+            with contextlib.suppress(Exception):
+                drop_ghost_seat_after_names_miss(
+                    home,
+                    g,
+                    reason="not in the shop channel (proactive FR #10822)",
+                )
+        return cleared
+
+    if locked_doc is not None:
+        n = _purge(locked_doc)
+        return n
+    try:
+        with _lock(home):
+            try:
+                doc = _load_queue_unlocked(home)
+            except (OSError, json.JSONDecodeError, ValueError):
+                return 0
+            n = _purge(doc)
+            if n:
+                with contextlib.suppress(OSError):
+                    _write_queue(queue_path(home), doc)
+            return n
+    except (TimeoutError, OSError):
+        return 0
+
+
 def drop_ghost_seat_after_names_miss(
     home: Path,
     nick: str,
@@ -20042,32 +20317,19 @@ def assign_row(
     # presence (tests / cold digest) - do not block. Refresh NAMES once first.
     seat_mid = bobreport.parse_seat_nick(me)
     if seat_mid:
-        def _shop_presence():
-            try:
-                dig = bobreport.load_digest(_root(home))
-                ent = (dig.get("machines") or {}).get(seat_mid[0]) or {}
-                shop_rows = bobreport._coerce_worker_list(ent.get("worker_list"))
-                members_at = str(ent.get("shop_members_ts") or "")
-                if not members_at:
-                    for r in shop_rows:
-                        ts = str((r or {}).get("updated") or "")
-                        if ts:
-                            members_at = ts
-                            break
-            except Exception:
-                shop_rows, members_at = [], ""
-            nicks = {str(r.get("nick") or "").lower() for r in shop_rows}
-            return shop_rows, nicks, members_at
-
-        shop_rows, nicks, members_at = _shop_presence()
-        if shop_rows and me.lower() not in nicks and callable(names_refresh):
+        nicks, members_at = seat_shop_member_snapshot(home, me)
+        shop_rows_known = nicks is not None
+        nicks = nicks or set()
+        if shop_rows_known and me.lower() not in nicks and callable(names_refresh):
             hint = None
             with contextlib.suppress(Exception):
                 hint = names_refresh(shop)
             if str(hint or "").strip().lower() == "wait":
                 return "waiting", shop
-            shop_rows, nicks, members_at = _shop_presence()
-        if shop_rows and me.lower() not in nicks:
+            nicks, members_at = seat_shop_member_snapshot(home, me)
+            shop_rows_known = nicks is not None
+            nicks = nicks or set()
+        if shop_rows_known and me.lower() not in nicks:
             snap = members_at or "unknown"
             return (
                 "refused",
@@ -20386,6 +20648,12 @@ def accept_offered(home: Path, nick: str, channel: str) -> tuple[str, dict | Non
                 return "error", None
             canon = (nick or "").strip()
             me = (canonical_worker_nick(canon) or canon).strip().lower()
+            def _offered_to_me(row: dict) -> bool:
+                raw = str(row.get("offered_to") or "").strip()
+                them = (canonical_worker_nick(raw) or raw).strip().lower()
+                if them and me and them == me:
+                    return True
+                return bool(raw) and raw == canon
             # FR #9254: one accepted row per nick - refuse a second ACK.
             holding: dict | None = None
             for row in doc.get("accepted") or []:
@@ -20400,7 +20668,7 @@ def accept_offered(home: Path, nick: str, channel: str) -> tuple[str, dict | Non
                     break
             idx = None
             for i, row in enumerate(doc["unaccepted"]):
-                if str(row.get("offered_to") or "").strip() == canon:
+                if _offered_to_me(row):
                     ch = str(row.get("offered_channel") or "").lower()
                     want = bobreport.normalize_channel(channel).lower() if channel else ""
                     if ch and want and ch != want:
@@ -22457,6 +22725,24 @@ def _offer_age_s(row: dict, now: float) -> float:
         return float(now) - parsed.timestamp()
     except (ValueError, OverflowError, OSError):
         return _unparseable_offer_age_s()
+
+
+# A !bored that lands while offer_after_done just pinned the row must not NAK.
+# The seat's ACK is in flight. NAK busy (offered) here leaves the row offered.
+FRESH_OFFER_QUIET_S = 15.0
+
+
+def fresh_pending_offer(home: Path, nick: str, now: float | None = None, within: float = FRESH_OFFER_QUIET_S) -> dict | None:
+    """Live offer younger than ``within`` seconds. None when the seat should be told busy."""
+    row = seat_pending_offer(home, nick, now)
+    if not row:
+        return None
+    import time as _time
+
+    now_f = _time.time() if now is None else float(now)
+    if _offer_age_s(row, now_f) < float(within):
+        return row
+    return None
 
 
 def seat_pending_offer(home: Path, nick: str, now: float | None = None) -> dict | None:

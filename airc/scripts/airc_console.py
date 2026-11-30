@@ -32,6 +32,7 @@ import json
 from account_map import AccountMap, parse_message_tags
 from airc_jobs import CAPS_OFF_ALLOWED_VERBS, JobProtocol, JobProtocolError, parse_job_verb
 import airc_priority as _priority
+import airc_priority_cli as _priority_cli  # FR #10027 static import (PyInstaller)
 import airc_extension as _extension
 import airc_network as _network
 import airc_legion as _legion
@@ -337,6 +338,64 @@ def _load_priority_worker():
                 spec.loader.exec_module(mod)
                 return mod
     return None
+
+
+def run_priority_mcp_wcf_cli(
+    *,
+    cli_args: list[str],
+    install_root: str | Path | None = None,
+    cred_fetcher=None,
+    node_runner=None,
+    worker_loader=None,
+    **_k,
+) -> dict:
+    """In-process vendored priority-mcp WCF CLI (FR #10026; console-only, not IRC verb)."""
+    root = Path(install_root or os.environ.get("AIRC_INSTALL_ROOT") or r"C:\ai\airc")
+    load = worker_loader or _load_priority_worker
+    pw_mod = load()
+    if pw_mod is None:
+        return {"ok": False, "reason": "worker_missing"}
+    worker_dir = _priority.resolve_priority_worker_dir(root)
+    if worker_dir is None:
+        return {"ok": False, "reason": "worker_missing"}
+    resolved = _priority.resolve_priority_mcp_cli(worker_dir)
+    if not resolved.get("ok"):
+        return {"ok": False, "reason": resolved.get("reason")}
+    launch = getattr(pw_mod, "launch_priority_mcp_wcf_cli", None)
+    if launch is None:
+        return {"ok": False, "reason": "worker_missing"}
+    node = os.environ.get("AIRC_PRIORITY_NODE") or os.environ.get("NODE_EXE") or "node"
+    node_path = str(node).strip()
+    if node_path and not os.path.isfile(node_path):
+        node_path = shutil.which(node_path) or ""
+    if not node_path:
+        return {"ok": False, "reason": "node_missing"}
+    child_env: dict[str, str] = {}
+    secrets: list[str] = []
+    fetch = cred_fetcher or _priority.fetch_credman_password
+    for key in ("credentialTarget", "wcfAppKeyTarget"):
+        target = ""
+        inst = _k.get("instance")
+        if isinstance(inst, dict):
+            target = str(inst.get(key) or "").strip()
+        if target:
+            try:
+                secret = fetch(target)
+            except Exception:  # noqa: BLE001
+                secret = ""
+            if secret:
+                secrets.append(secret)
+                if key == "credentialTarget":
+                    child_env["PRIORITY_SDK_PASSWORD"] = secret
+    return launch(
+        cli_args=list(cli_args),
+        from_airc=True,
+        entry=resolved["entry"],
+        node_exe=node_path,
+        child_env=child_env,
+        secrets=secrets,
+        node_runner=node_runner,
+    )
 
 
 def load_priority_instances(install_root: str | Path | None = None) -> list[dict]:
@@ -958,12 +1017,60 @@ def _priority_prepare_exec(
     form_via_sdk: bool = False,
     **kw,
 ) -> dict:
-    """Dispatch prepare runners. Default form = WINRUN (FR #6003).
+    """Dispatch prepare runners. Default = vendored CLI (FR #10027).
 
     FR #6108: no EFORM/EXEC SDK opt-in via AIRC_PRIORITY_FORM_VIA_EFORM env.
-    FR #7130: only ``PRIORITY prepare-form`` / ``form_via_sdk`` uses Web SDK + CredMan
-    (no WINACTIV). Session 0 WINRUN is refused with ``session0_gui``.
+    FR #7130: only ``PRIORITY prepare-form`` / ``form_via_sdk`` uses Web SDK + CredMan.
+    Legacy WINRUN/EXEC SDK: ``AIRC_PRIORITY_PREPARE_LEGACY=1``.
     """
+    if _env_flag_true("AIRC_PRIORITY_PREPARE_LEGACY"):
+        return _priority_prepare_exec_legacy(
+            ename=ename,
+            instance=instance,
+            path=path,
+            form_prep=form_prep,
+            cred_fetcher=cred_fetcher,
+            node_runner=node_runner,
+            process_runner=process_runner,
+            form_via_sdk=form_via_sdk,
+            **kw,
+        )
+    if form_via_sdk:
+        return _priority_sdk_formprep(
+            ename=ename,
+            instance=instance,
+            path="FORMPREPDRCT2",
+            cred_fetcher=cred_fetcher,
+            node_runner=node_runner,
+        )
+    import airc_priority_cli as _pcl
+
+    return _pcl.run_prepare_via_cli(
+        ename=ename,
+        instance=instance,
+        path=path,
+        form_prep=form_prep,
+        cred_fetcher=cred_fetcher,
+        node_runner=node_runner,
+        process_runner=process_runner,
+        exec_type=kw.get("exec_type"),
+        install_root=os.environ.get("AIRC_INSTALL_ROOT"),
+    )
+
+
+def _priority_prepare_exec_legacy(
+    *,
+    ename: str,
+    instance: dict,
+    path: str = "REPPREPDIRECT2",
+    form_prep: bool = False,
+    cred_fetcher=None,
+    node_runner=None,
+    process_runner=None,
+    form_via_sdk: bool = False,
+    **kw,
+) -> dict:
+    """Legacy WINRUN + Web SDK prepare path (FR #6003 / opt-in only)."""
     proc_name = str(path or "").strip().upper() or "REPPREPDIRECT2"
     want_form = bool(form_prep) or proc_name == "FORMPREPDRCT2"
     if want_form:
@@ -4565,6 +4672,61 @@ class AircConsoleCore:
         # fixture only when SelfTest/unit sets priority_fixture.
         import priority_wcf as _wcf
 
+        import airc_priority_cli as _pcl
+
+        cli_cmd = _pcl.parse_priority_cli_command(cmd)
+        if cli_cmd is not None:
+            denied = self._priority_optional_denied(
+                nick=nick,
+                target=target,
+                text=text,
+                action_name=str(cli_cmd.get("verb") or "cli"),
+                job_id=cli_cmd.get("job_id"),
+            )
+            if denied is not None:
+                return denied
+            inst_id = str((cli_cmd.get("kv") or {}).get("instance") or "").strip()
+            insts = load_priority_instances(self.install_root)
+            inst_row: dict | None = None
+            try:
+                live = _priority.resolve_live_allowlist_path(self.install_root)
+                if live is not None and inst_id:
+                    al = _priority.load_priority_allowlist(live)
+                    pi = _priority.get_instance(inst_id, al)
+                    inst_row = pi.public_dict()
+            except _priority.PriorityConfigError:
+                inst_row = None
+            if inst_row is None and inst_id:
+                for row in insts:
+                    if str(row.get("id") or "") == inst_id:
+                        inst_row = row
+                        break
+            body = _pcl.run_priority_cli(
+                verb=str(cli_cmd.get("verb") or ""),
+                op=str(cli_cmd.get("op") or ""),
+                instance_id=inst_id,
+                instance=inst_row,
+                install_root=self.install_root,
+                cred_fetcher=_priority.fetch_credman_password,
+                extra_kv=dict(cli_cmd.get("kv") or {}),
+            )
+            jid = (cli_cmd.get("job_id") or "").strip().lower() or uuid.uuid4().hex[:8]
+            if "action" not in body:
+                body["action"] = str(cli_cmd.get("verb") or "priority")
+            out_line, exit_code = _priority.format_bounded_priority_out(
+                jid, body, 0 if body.get("ok") else 1
+            )
+            self._clear_unused_dcclisten(jid, reason="priority")
+            meta = self._allow_meta(nick, account)
+            return HandleResult(
+                action="priority",
+                nick=nick,
+                target=target,
+                text=text,
+                reply=f"{out_line}\nDONE id={jid} exit={exit_code}",
+                **meta,
+            )
+
         wcf_cmd = _wcf.parse_priority_wcf_command(cmd)
         if wcf_cmd is not None:
             denied = self._priority_optional_denied(
@@ -5507,12 +5669,10 @@ class AircConsoleCore:
                     "ename": prep.get("name") or "",
                     "sql_faked": False,
                 }
-            # Never put passwords on the wire.
+            # Never put passwords on the wire (FR #10028: CredMan-only; scrub values too).
             # FR #5525: out + DONE on separate lines (connect/status framing).
             # FR #5616: never character-slice JSON — use shared byte-budget helper.
-            safe_body = {
-                k: v for k, v in body.items() if "pass" not in str(k).lower()
-            }
+            safe_body = _priority_cli.redact_priority_payload(body)
             if "action" not in safe_body:
                 safe_body["action"] = "prepare"
             jid = (prep.get("qid") or "").strip() or uuid.uuid4().hex[:8]

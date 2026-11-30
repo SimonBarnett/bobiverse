@@ -135,4 +135,4 @@ def test_fr5526_packaging_pins():
         encoding="utf-8"
     )
     assert r"scripts\airc_credman.py" in allow
-    assert "len(CLIENT_REMAINING_FILES) == 36" in allow  # FR #5948 formwalk mjs
+    assert "len(CLIENT_REMAINING_FILES) == 39" in allow  # FR #9129/#9130 scm helpers

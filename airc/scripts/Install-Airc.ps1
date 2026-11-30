@@ -1,13 +1,13 @@
 #Requires -Version 4.0
 <#
 .SYNOPSIS
-  Install Airc service (renamed from airc-console). Tree <ai root>\airc (the <drive>:\ai found on the fixed disks), service Airc.
+  Install Airc service (renamed from airc-console). MSI drop-folder: tree is the MSI directory (FR #10030). Script-only default: <discovered ai root>\airc, service Airc.
   Nick {machinename}_console - see airc_console_service shop-mode.
 #>
 [CmdletBinding()]
 param(
     [string]$Nssm = '',
-    [string]$InstallRoot = '',   # '' = <discovered ai root>\airc (t780u)
+    [string]$InstallRoot = '',   # '' = <discovered ai root>\airc; MSI passes [INSTALLDIR] (MSI folder, FR #10030)
     [string]$MachineId = '',
     [string]$ConsoleHome = '',
     # FR #3639: retired (no operators list; auth is live control-channel +o/+h). Accepted, ignored.
@@ -67,6 +67,13 @@ if ($g -and (Test-Path -LiteralPath (Join-Path $g 'common\VERSION'))) {
     $here = Join-Path $flat 'scripts'
 }
 . (Join-Path $here 'Bobiverse-Common.ps1')
+$hideSddlPs1 = Join-Path $here 'Set-BobiverseAircServicesMscHide.ps1'
+if (-not (Test-Path -LiteralPath $hideSddlPs1) -and $splitRepo) {
+    $hideSddlPs1 = Join-Path $splitRepo 'common\scripts\Set-BobiverseAircServicesMscHide.ps1'
+}
+if ((Test-Path -LiteralPath $hideSddlPs1) -and -not (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
+    . $hideSddlPs1
+}
 # t780u: no hard-coded C:\ai - the <drive>:\ai root is discovered on the fixed disks (BOB_AI_ROOT overrides).
 if (-not $InstallRoot) { $InstallRoot = Join-Path (Get-BobiverseAiRoot -Create) 'airc' }
 
@@ -808,8 +815,20 @@ if (-not $NoStart) {
             throw 'FR #7878 airc.exe missing or Airc did not start while a third-party antivirus is present'
         }
     }
+    # FR #9131: apply Services.msc hide SDDL after Running so Start-Service still works pre-sdset.
+    if ($hasAircExe -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
+        Set-BobiverseAircServicesMscHide -Name 'Airc'
+        $ctrlAfterHide = Join-Path $here 'Invoke-AircServiceControl.ps1'
+        if (Test-Path -LiteralPath $ctrlAfterHide) {
+            $null = & $ctrlAfterHide -Action status
+            if ($LASTEXITCODE -ne 0) { throw 'FR #9131 post-sdset: AIRC-HIDE-01 helper status failed (service must stay controllable)' }
+        }
+    }
 } else {
     Write-Host 'INFO Install-Airc -NoStart set; service not started'
+    if ($hasAircExe -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
+        Set-BobiverseAircServicesMscHide -Name 'Airc'
+    }
 }
 
 # ONE all-users Start Menu folder "Bobiverse" (shared with bob/jeeves); dedupes older scattered entries.

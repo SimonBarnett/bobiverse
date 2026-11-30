@@ -23,7 +23,10 @@ def test_fr10573_sources_gate_start_from_ear():
     assert "empty_online_disabled" in detail
     assert detail.index("empty_online_disabled") < detail.index("read_bridge_seat_target_detail")
     idx = ECW.index("def start_from_ear")
-    window = ECW[idx : idx + 1600]
+    # FR #10729 / #10819: pin whole start_from_ear (next top-level def or EOF).
+    end = ECW.find("\ndef ", idx + 1)
+    window = ECW[idx:end] if end != -1 else ECW[idx:]
     assert "cloud_seats_suppressed_detail" in window
     assert 'log_line("suppressed"' in window
     assert window.index("cloud_seats_suppressed_detail") < window.index("disable_cloud_scheduled_tasks")
+    assert "run_pair" in window, "whole start_from_ear body must include run_pair tail"

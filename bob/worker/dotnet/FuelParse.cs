@@ -7,8 +7,10 @@ internal static class FuelParse
     internal static FuelReading ParseHelperOutput(string text)
     {
         JsonDocument? doc = null;
-        foreach (var raw in (text ?? "").Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries).Reverse())
+        var lines = (text ?? "").Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+        for (var i = lines.Length - 1; i >= 0; i--)
         {
+            var raw = lines[i];
             var ln = raw.Trim().TrimStart('\uFEFF');
             if (!ln.StartsWith("{"))
             {
