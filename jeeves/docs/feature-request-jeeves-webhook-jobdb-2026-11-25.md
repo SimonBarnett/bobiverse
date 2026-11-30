@@ -99,3 +99,7 @@ Changing GitHub 5000/h product limit; new SQL/Redis store; moving intake `gh_fil
 | FR-E | #10012 | ticket-closure backup hourly |
 | FR-F | #10013 | Copilot / fleet / external gh courtesy |
 | FR-G | #10014 | Per-path GH counters on !status |
+
+## Supersession note (2026-11-30)
+
+Later theme eature-request-jeeves-sql-gitjobs-preplan-2026-11-30.md **supersedes** the stack line "On-disk queue.json + ledgers (no new DB product)". Job persistence moves to walrus MSSQL; Jeeves continues to consume JSON only. Keep FR-A..G goals (pause, offline assign, event-first MOG) under the new digest where still open.
