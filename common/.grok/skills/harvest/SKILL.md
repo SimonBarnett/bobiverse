@@ -711,6 +711,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Flamingo seats-off thrash: merge PR #10746; ops still need elev for NSSM BOB_SEAT_TARGET and Admin-ACL Restore-FlamingoCloudOnly.ps1
 <!-- harvest-tip:intake-in_ens_16d8ac8fb517 -->
 - After cloud_seats_suppressed_detail refactors to _env_seat_target_pin, update every source-order pin in test_fr10679 and test_fr10771 together.
+<!-- harvest-tip:intake-in_ens_54ad276d0c36 -->
+- When cloud_seats_suppressed_detail gains _env_seat_target_pin, pin-order tests must split on that call name not on BOB_SEAT_TARGET substring in docstrings.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
