@@ -737,6 +737,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Engine Get-BobTrayHover -LocalOnly: skip unified.jsonl weekly + never full Win32_Process scan for ircBob child check.
 <!-- harvest-tip:intake-in_bf37d1b3b9524c08 -->
 - Anchor Get-BobTrayHover with trailing brace; gate live fetch with -AllowLiveFetch regex on function body only
+<!-- harvest-tip:intake-in_61ae08219be3457d -->
+- Ghost offer loop: mirror !assign shop snapshot in offer_focus_top purge --- do not wait for NAMES refuse.
 <!-- harvest-tip:intake-in_dd874de2ae154cb1 -->
 - Exact-title issue_skip_fr_reason rules must match worker_start_model intake title byte-for-byte
 <!-- harvest-lessons-eof -->
