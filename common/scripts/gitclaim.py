@@ -6942,6 +6942,12 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                     _spool_pending(home, p)
                 _spool_pending(home, claim)
                 return "error:queue-write"
+            # FR #10997: priority JSON (labels/focus/tip fields) re-sorts plan without resync.
+            if str(claim.action or "").strip().lower() in ("labeled", "unlabeled", "edited"):
+                with contextlib.suppress(Exception):
+                    import offer_preplan as _op
+
+                    _op.ingest_json_queue(home, doc, source="webhook")
             # FR #2375 / #1323: ledger hold so MERGED PRs cannot re-offer if unaccepted leaks back.
             # FR #2650: also hold closed-unmerged (ACC moved to CLOSED) so harvest receipts
             # cannot bounce back onto the offer queue after FAIL-superseded close.
@@ -8656,6 +8662,11 @@ def rebuild_offer_precompute(home: Path, rows: list[dict] | None = None) -> list
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, indent=0) + "\n", encoding="utf-8")
     tmp.replace(path)
+    # FR #10997: keep in-memory plan aligned with JSON (no GH resync for reorder).
+    with contextlib.suppress(Exception):
+        import offer_preplan as _op
+
+        _op.ingest_json_queue(home, src, source="precompute")
     return ordered
 
 
@@ -9103,7 +9114,14 @@ def ordered_unaccepted(home: Path, rows: list[dict] | None = None) -> list[dict]
 
     if rows is None:
         rows = load_unaccepted(home)
-    return focus_ignore.sort_unaccepted_rows(home, list(rows))
+    src = list(rows)
+    with contextlib.suppress(Exception):
+        import offer_preplan as _op
+
+        planned = _op.ordered_rows(home, src)
+        if planned is not None:
+            return planned
+    return focus_ignore.sort_unaccepted_rows(home, src)
 
 
 def _canon_task(row: dict) -> str:
