@@ -118,4 +118,6 @@ Moved so SKILL.md stays under the 65536-byte skill-dag cap (MRB #8632).
 - Seat tool wedge: stuck git.exe / python.exe / extra powershell.exe / dotnet text hosts with no stdout — do not spawn another PowerShell to taskkill (nested hosts wedge too). Live supervisor must reap stuck children and file intake with scrubbed stdout tail after >3m silence on open ACK. Bound CIM deadlines. Seat git: GIT_PAGER=cat and ~3m command cap (MRB #10485 / intake in_dc96106b21ff4fce).
 <!-- harvest-tip:intake-in_3b7b08f5bb084010 -->
 - flamingo: never auto-start seats; tip tray restart can empty-online fill --- set bridge seat_target=0 and run/startworker/empty-online.disabled before any tray restart; kill bob-worker until remaining=0
+<!-- harvest-tip:intake-in_65111af18a92412a -->
+- Strip host bob-worker-net.exe from AgentArgvPassthrough; self-test must load listen.txt into ListenMatcher not empty CliHost.Matcher
 <!-- harvest-lessons-eof -->

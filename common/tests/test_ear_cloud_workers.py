@@ -327,6 +327,23 @@ def test_repeated_offer_or_nudge_asks_for_the_same_ack():
     )
 
 
+def test_exit_flush_reads_done_without_newline(tmp_path):
+    """Agent wrote DONE and exited before a newline. Do not invent agent_exit."""
+    repo = "SimonBarnett/bobiverse"
+    box = tmp_path / "outbox.txt"
+    line = f"DONE MRB {repo}#10752 PASS https://github.com/SimonBarnett/bobiverse/pull/10752"
+    box.write_bytes(line.encode("utf-8"))
+    waiting, held = ecw.read_new_outbox(box, 0)
+    assert waiting == []
+    assert held == 0
+    flushed, off = ecw.read_new_outbox(box, 0, flush=True)
+    assert off == len(line.encode("utf-8"))
+    payload = ecw.outbox_payload(flushed[0])
+    assert ecw.job_terminal(payload, "MRB", repo, "10752").startswith("DONE MRB")
+    src = Path(ecw.__file__).read_text(encoding="utf-8")
+    assert "read_new_outbox(outbox, out_off, flush=True)" in src
+
+
 def test_printed_done_counts_and_outbox_lines_stay_split(tmp_path):
     repo = "SimonBarnett/bobiverse"
     said = f"**IRC closeout:** DONE FR {repo}#10591 https://github.com/SimonBarnett/bobiverse/pull/10641"
@@ -478,7 +495,11 @@ def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypat
 
     logged: list[str] = []
     with mock.patch.object(irc_agent, "info", side_effect=lambda m: logged.append(m)):
-        with mock.patch.dict("os.environ", {"BOB_BRIDGE_HOME": str(bridge)}, clear=False):
+        with mock.patch.dict(
+            "os.environ",
+            {"BOB_BRIDGE_HOME": str(bridge), "BOB_CLOUD_DISABLED": ""},
+            clear=False,
+        ):
             ecw.start_from_ear(ear)
     assert called["pair"] == 0
     assert ear._cloud_workers_started is True

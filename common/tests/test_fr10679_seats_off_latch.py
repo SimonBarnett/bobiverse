@@ -87,7 +87,8 @@ def test_fr10726_bob_cloud_disabled_beats_nssm_env_pin(tmp_path: Path):
 def test_fr10679_kill_switch_precedence_in_source():
     fn = ECW.split("def cloud_seats_suppressed_detail", 1)[1]
     fn = fn.split("\ndef ", 1)[0]
-    assert fn.index("empty_online_disabled") < fn.index("read_bridge_seat_target_detail")
+    body = fn.split('"""', 2)[-1]
+    assert body.index("cloud_seats_disabled") < body.index('("BOB_SEAT_TARGET"')
 
 
 def test_fr10679_start_bob_applies_seats_off_latch():

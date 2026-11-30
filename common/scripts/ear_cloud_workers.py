@@ -764,12 +764,16 @@ def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> st
     return f"GIVEUP {kind} {repo}#{int(num)}"
 
 
-def read_new_outbox(path: Path | str, offset: int) -> tuple[list[str], int]:
+def read_new_outbox(path: Path | str, offset: int, flush: bool = False) -> tuple[list[str], int]:
     """Complete new lines and the byte offset after them.
 
     An offset that lands mid-line must rewind to that line's start. Sending the
     tail (``monBarnett/bobiverse#10699``) is not an ACK, so the chair never
     accepts the job.
+
+    flush=True is process exit. A cloud agent often writes DONE/NACK/GIVEUP and
+    exits without a final newline. Leaving that tail unread makes the ear invent
+    reason=agent_exit.
     """
     file = Path(path)
     if not file.is_file():
@@ -783,11 +787,14 @@ def read_new_outbox(path: Path | str, offset: int) -> tuple[list[str], int]:
     piece = raw[offset:]
     end = piece.rfind(b"\n")
     if end < 0:
-        return [], offset
-    complete = piece[: end + 1]
+        if not flush or not piece.strip():
+            return [], offset
+        complete = piece
+    else:
+        complete = piece if flush else piece[: end + 1]
     lines: list[str] = []
-    for raw in complete.decode("utf-8", "replace").splitlines():
-        lines.extend(explode_glued_shop(raw))
+    for raw_line in complete.decode("utf-8", "replace").splitlines():
+        lines.extend(explode_glued_shop(raw_line))
     return lines, offset + len(complete)
 
 
@@ -1205,7 +1212,7 @@ def cloud_seats_suppressed_detail(
     """(reason, source) when cloud seats must stay offline; empty strings when not.
 
     Install kill-switches and ``BOB_CLOUD_DISABLED`` beat stale NSSM ``BOB_*SEAT_TARGET``
-    pins (FR #10679 / #10726).  A positive env pin only keeps cloud seats on when no
+    pins (FR #10679 / #10726 / #10771).  A positive env pin only keeps cloud seats on when no
     operator seats-off signal is present — e.g. flamingo cloud-only with
     ``empty-online.disabled`` desktop block but no ``cloud-seats.disabled``.
     """
@@ -1246,12 +1253,10 @@ def cloud_seats_suppressed(
     install_root: Path | str,
     env: dict[str, str] | None = None,
 ) -> str:
-    """Non-empty when the ear must not open cloud shop clients or !bored.
-
-    Pinned seat target > 0 keeps flamingo cloud seats on.
-    """
+    """Non-empty when the ear must not open cloud shop clients or !bored."""
     reason, _src = cloud_seats_suppressed_detail(install_root, env)
     return reason
+
 
 def suppress_check_log_fields(
     install_root: Path | str,
@@ -1850,7 +1855,7 @@ def run_one_seat(
                             continue
                         job_stop.set()
                         reader.join(timeout=5)
-                        fresh, out_off = read_new_outbox(outbox, out_off)
+                        fresh, out_off = read_new_outbox(outbox, out_off, flush=True)
                         for line in fresh:
                             payload = outbox_payload(line)
                             if not payload:
@@ -1937,7 +1942,9 @@ def run_one_seat(
                         install_root=install_root, log=log,
                     )
                     has_work = False
-                _say_bored()
+                # Do not !bored here. The next offer is often already in the
+                # socket buffer (chair pending-offer). Reading it ACKs the job.
+                # An immediate !bored is NAK !BORED busy (pending-offer ...).
     finally:
         try:
             sock.close()
@@ -2053,6 +2060,12 @@ def start_from_ear(ear: Any) -> None:
             except Exception:
                 pass
         return
+    try:
+        # Flamingo LocalSystem cloud seats need bob-cloud-* /IT tasks (BOB_CLOUD_USER).
+        if not str(e.get("BOB_CLOUD_USER") or "").strip():
+            disable_cloud_scheduled_tasks(machine, _log)
+    except Exception:
+        pass
     fields = suppress_check_log_fields(install_root, e)
     try:
         _log(
