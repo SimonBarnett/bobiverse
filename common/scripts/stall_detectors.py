@@ -105,10 +105,14 @@ def detect_self_review_deadlock(snap: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     waiting = []
     for row in snap.get("unaccepted") or []:
-        if gitclaim._canon_task(row) != "MRB":
-            continue
-        # FR #9583: honor live open-pull checks (merged/closed must not file).
-        if not gitclaim.mrb_row_offerable(row, pr_exists=pr_exists):
+        if not gitclaim.mrb_row_still_waiting_review(
+            row,
+            doc=snap.get("queue_doc"),
+            home=Path(snap["home"]) if snap.get("home") else None,
+            pr_exists=snap.get("pr_exists"),
+            open_pulls=snap.get("open_pulls"),
+            fetched_repos=snap.get("fetched_repos"),
+        ):
             continue
         # FR #6106 / #6112 / #4917: harvest-lesson / docs-mrb wait for another
         # seat. Drop them so a mixed product+tip queue cannot file.

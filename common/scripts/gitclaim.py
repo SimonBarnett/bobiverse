@@ -9537,6 +9537,44 @@ def mrb_row_offerable(
         return False
 
 
+def mrb_row_still_waiting_review(
+    row: dict,
+    *,
+    doc: dict | None = None,
+    home: Path | None = None,
+    pr_exists=None,
+    open_pulls: dict | None = None,
+    fetched_repos: set | None = None,
+) -> bool:
+    """True when an unaccepted MRB row still blocks reviewer deadlock detection (FR #8662).
+
+    Mirrors ``_purge_dead_mrb_unaccepted`` keep/drop rules so merged/closed pulls
+    and finished reviews do not file false ``self-review-deadlock`` stalls.
+    """
+    if not isinstance(row, dict) or _canon_task(row) != "MRB":
+        return False
+    if row_needs_human(row, ""):
+        return False
+    row_pr = pr_exists
+    if doc is not None and mrb_already_done(doc, row, home=home, pr_exists=row_pr):
+        return False
+    why = mrb_row_purge_dead_reason(row, pr_exists=row_pr)
+    if why is not None or not mrb_row_offerable(row, pr_exists=row_pr):
+        return False
+    if open_pulls is not None and fetched_repos is not None:
+        repo = str(row.get("repo") or "").strip()
+        ident = _norm_row_id(str(row.get("id") or ""))
+        fetched = {str(x) for x in fetched_repos}
+        if (
+            repo
+            and repo in fetched
+            and ident
+            and ident not in (open_pulls.get(repo) or set())
+        ):
+            return False
+    return True
+
+
 # FR #846 / #838: conventional-commit Fixes PR titles are never FR issues
 # when the row type is otherwise unclear. FR #4257: skip this heuristic when
 # the row URL is /issues/N or the event is ``issues``.
@@ -17547,6 +17585,8 @@ def detect_mrb_reviewer_deadlock(
     idle: set[str] | None = None,
     live: set[str] | None = None,
     rows: list | None = None,
+    doc: dict | None = None,
+    pr_exists=None,
     ledger: dict | None = None,
     now: float | None = None,
 ) -> dict | None:
@@ -17566,19 +17606,21 @@ def detect_mrb_reviewer_deadlock(
     seats_live = {n for n in seats_live if n.lower() != "copilot"}
     if not seats_idle:
         return None
+    queue_doc = doc
     if rows is None:
         try:
             path = queue_path(home)
             raw = json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else {}
+            queue_doc = raw if isinstance(raw, dict) else queue_doc
             rows = [r for r in (raw.get("unaccepted") or []) if isinstance(r, dict)]
         except Exception:
             return None
     mrb_rows = [
         r
         for r in rows
-        if isinstance(r, dict)
-        and _canon_task(r) == "MRB"
-        and not row_needs_human(r, "")
+        if mrb_row_still_waiting_review(
+            r, doc=queue_doc, home=home, pr_exists=pr_exists
+        )
     ]
     if not mrb_rows:
         return None
@@ -18234,12 +18276,13 @@ def heal_mrb_reviewer_deadlock(
     seats_idle = set(idle) if idle is not None else free_seat_nicks(home, seats_live)
     ledger = ledger_load(home)
 
-    def _detect(doc_rows):
+    def _detect(doc_rows, qdoc: dict | None = None):
         return detect_mrb_reviewer_deadlock(
             home,
             idle=seats_idle,
             live=seats_live,
             rows=doc_rows,
+            doc=qdoc,
             ledger=ledger,
             now=now_f,
         )
@@ -18321,7 +18364,7 @@ def heal_mrb_reviewer_deadlock(
 
     try:
         if locked_doc is not None:
-            info = _detect(list(locked_doc.get("unaccepted") or []))
+            info = _detect(list(locked_doc.get("unaccepted") or []), qdoc=locked_doc)
             if not info:
                 return []
             st = _load_mrb_deadlock_state(home)
@@ -18355,7 +18398,7 @@ def heal_mrb_reviewer_deadlock(
 
         with _lock(home):
             doc = _load_queue_unlocked(home)
-            info = _detect(list(doc.get("unaccepted") or []))
+            info = _detect(list(doc.get("unaccepted") or []), qdoc=doc)
             if not info:
                 return []
             st = _load_mrb_deadlock_state(home)
