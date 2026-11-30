@@ -2417,6 +2417,12 @@ def selftest() -> int:
         text = log_path.read_text(encoding="utf-8", errors="replace")
         assert "fr5079-log-tee" in text, text
         configure_log_file(None)
+    try:
+        import airc_scm_host as _scm
+
+        _scm.selftest()
+    except Exception as exc:
+        raise AssertionError(f"airc_scm_host selftest: {exc}") from exc
     info("INFO selftest ok")
     return 0
 
@@ -2617,8 +2623,33 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as exc:
                 info(f"INFO connect-selftest allow-rule failed ({exc})")
         return 0 if result.get("kind") == _probe.CLASS_OK else 1
-    # FR #2401: airc.exe NSSM Application skips Start-AircConsole.ps1; restore S4 hooks.
+    # FR #2401: airc.exe service start skips Start-AircConsole.ps1; restore S4 hooks.
     kick_frozen_service_start_hooks()
+
+    def _run_console(scm_stop) -> int:
+        import threading
+
+        svc = AircConsoleService(args)
+
+        def _scm_bridge() -> None:
+            scm_stop.wait()
+            try:
+                svc.prepare_stop(reason="scm-stop")
+            except Exception:
+                svc._stop.set()
+
+        threading.Thread(target=_scm_bridge, name="airc-scm-stop", daemon=True).start()
+        return svc.run()
+
+    if sys.platform == "win32":
+        try:
+            import airc_scm_host as _scm
+
+            if _scm.try_run_as_windows_service(_run_console):
+                return 0
+        except Exception as exc:
+            info(f"WARN FR #9130 scm-host skipped: {exc}")
+
     try:
         return AircConsoleService(args).run()
     except KeyboardInterrupt:

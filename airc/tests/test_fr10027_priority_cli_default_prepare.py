@@ -1,6 +1,7 @@
-"""FR #10027: default PRIORITY prepare uses vendored CLI (no WINRUN/SOAP)."""
+"""FR #10027 / #10029: default PRIORITY prepare uses vendored CLI (no WINRUN/SOAP)."""
 from __future__ import annotations
 
+import inspect
 import json
 from pathlib import Path
 
@@ -8,6 +9,8 @@ import airc_console as ac
 import airc_priority_cli as pcl
 import pytest
 from repo_layout import ROOT
+
+DOC = ROOT / "airc" / "docs" / "airc-priority-client.md"
 
 
 INST = {
@@ -18,6 +21,20 @@ INST = {
     "credentialTarget": "PriorityWeb/ex-dev",
     "prepDir": "C:\\priority\\prep",
 }
+
+
+def test_fr10029_doc_records_retired_default_gate():
+    text = DOC.read_text(encoding="utf-8")
+    assert "### Prepare default (FR #10029)" in text
+    assert "Do not change airc prepare **defaults**" not in text
+    assert "AIRC_PRIORITY_PREPARE_LEGACY=1" in text
+    assert "AIRC_PRIORITY_WCF_PREPARE=1" in text
+
+
+def test_fr10029_legacy_prepare_gated_behind_env():
+    src = inspect.getsource(ac._priority_prepare_exec)
+    assert "AIRC_PRIORITY_PREPARE_LEGACY" in src
+    assert "_priority_prepare_exec_legacy" in inspect.getsource(ac)
 
 
 def test_fr10027_prepare_exec_uses_cli_not_winrun(monkeypatch, tmp_path):

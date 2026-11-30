@@ -67,6 +67,25 @@ def _redact_obj(obj: Any, secrets: list[str]) -> Any:
     return obj
 
 
+def _scrub_string_values(obj: Any) -> Any:
+    """Scrub password=/token= shaped substrings in string leaves (FR #10028)."""
+    import priority_wcf as wcf
+
+    if isinstance(obj, dict):
+        return {k: _scrub_string_values(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_scrub_string_values(x) for x in obj]
+    if isinstance(obj, str):
+        return wcf.redact(obj, "")
+    return obj
+
+
+def redact_priority_payload(obj: Any, secrets: list[str] | None = None) -> Any:
+    """Scrub a PRIORITY result dict before IRC reply framing (FR #10028)."""
+    sec = [s for s in (secrets or []) if s]
+    return _scrub_string_values(_redact_obj(obj, sec))
+
+
 def _last_json_line(stdout: str) -> dict[str, Any] | None:
     for line in reversed((stdout or "").strip().splitlines()):
         line = line.strip()

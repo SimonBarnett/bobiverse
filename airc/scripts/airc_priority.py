@@ -715,6 +715,12 @@ def format_bounded_priority_out(
     """
     jid = (job_id or "").strip().lower() or "00000000"
     body = dict(payload or {})
+    try:
+        import airc_priority_cli as _pcl
+
+        body = _pcl.redact_priority_payload(body)
+    except Exception:  # noqa: BLE001
+        body = dict(payload or {})
     if _is_walk_success_payload(body) and (
         "rows" in body or "subforms" in body or "title" in body
     ):

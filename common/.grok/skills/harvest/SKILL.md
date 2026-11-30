@@ -763,6 +763,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When reordering cloud_seats_suppressed_detail, run test_fr10547 and bored_due pins in the same pytest batch --- big single-file edits can delete unrelated helpers on the branch.
 <!-- harvest-tip:intake-in_438317873982489c -->
 - Dot-sourcing a param() library script in WinPS resets caller switches with the same name; stash switches before dot-source.
+<!-- harvest-tip:intake-in_48f48aee4a52407a -->
+- Airc pack: branch installDirFromBlock on product name; fresh install only NOT Installed for MSI-folder CA
 <!-- harvest-tip:intake-in_ens_f3a415262ab5 -->
 - After #10026 PIN lands, wire sdk_exec to launch_priority_mcp_wcf_cli; legacy suites need AIRC_PRIORITY_PREPARE_LEGACY=1 and WCF prepare tests need AIRC_PRIORITY_WCF_PREPARE=1.
 <!-- harvest-tip:intake-in_48f48aee4a52407a -->
@@ -771,6 +773,14 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Hostile: reject PIN entry with .. in resolve_priority_mcp_cli; wcf-cli requires --from-airc
 <!-- harvest-tip:intake-in_cf56acdfec454511 -->
 - Before FR vendor work on hot assigns, fetch origin/fr-N --- another seat may already have the PR open.
+<!-- harvest-tip:intake-in_ceca926c233441d1 -->
+- When OAuth token lacks workflow scope, fold new pytest into test_fr10027_* so pytest-airc-priority picks it up without editing .github/workflows
+<!-- harvest-tip:intake-in_e09830138adb49a0 -->
+- Default PRIORITY prepare wires airc_priority_cli; legacy WINRUN and WCF prepare stay behind AIRC_PRIORITY_PREPARE_LEGACY and AIRC_PRIORITY_WCF_PREPARE.
+<!-- harvest-tip:intake-in_062c62c65dde4107 -->
+- When MRB fold leaves twin harvest-tip anchors, FAIL needs restore PR plus count==1 hostile test before PASS.
+<!-- harvest-tip:intake-in_adc2481672734826 -->
+- format_bounded_priority_out must call redact_priority_payload so CLI/WCF console paths scrub before IRC framing when console skips pre-redact
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
@@ -782,6 +792,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
 - Unhold of an fr-digest does not offer the digest row (skip:label:fr-digest). A child that still Depends-on another OPEN issue stays depends_held. Offer order is MRB, then UAT, then FIX, then FR, lowest number first.
+- An unheld fr-digest does not block Depends-on children. A depend already in done counts as closed even when its queue state is still open, so the next unheld child is offerable. A sibling that is still unaccepted stays depends-open. (PR #10899, digest #9128)
+- Closing an unheld parent fr-digest releases children whose only Depends-on is that parent. Children that also Depends-on another OPEN digest stay depends-open. Resync after the GitHub close so the queue row leaves unaccepted. (priority-mcp #834 after bobiverse #9128; #835 still open blocks #839, #840, #842, bobiverse #10025)
 - The same issue number in two repos is not a twin. Close only the repo the operator named.
 - When a lesson tip is CONFLICTING, merge origin/main on the intake branch, keep both harvest bullets, take main for product tests the tip was only pinning, push, then gh pr merge --admin --squash. Retry once if GraphQL says the base moved.
 - MRB of skill resume tips: reopen not_planned Closes issues before merge; related broader reuse FR (#10241/#10266) is not an exact twin of empty-worktree FR

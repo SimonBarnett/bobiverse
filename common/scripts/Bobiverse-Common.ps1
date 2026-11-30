@@ -1,4 +1,4 @@
-﻿#Requires -Version 4.0
+#Requires -Version 4.0
 <#
 .SYNOPSIS
   Shared helpers for bobiverse Install-*.ps1 (clean reinstall, NSSM, skills, shortcuts).
@@ -607,7 +607,8 @@ function Get-BobiverseHeadlessPowerShellLaunch {
     }
 }
 function Get-BobiverseServiceAppParameters {
-    <# FR #1552: read NSSM AppParameters from the service registry (no secret values logged). #>
+    <# FR #1552: read NSSM AppParameters from the service registry (no secret values logged).
+       FR #9130: native own-process services store args on ImagePath (no Parameters\AppParameters). #>
     param([Parameter(Mandatory)][string]$ServiceName)
     try {
         $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName\Parameters"
@@ -615,6 +616,30 @@ function Get-BobiverseServiceAppParameters {
             return [string](Get-ItemProperty -LiteralPath $k -Name AppParameters -ErrorAction Stop).AppParameters
         }
     } catch { }
+    $nativeReg = Join-Path $PSScriptRoot 'Register-BobiverseNativeOwnProcessService.ps1'
+    if (Test-Path -LiteralPath $nativeReg) {
+        . $nativeReg
+        $img = Get-BobiverseNativeServiceImagePath -Name $ServiceName
+        if ($img -and $img -notmatch '(?i)nssm\.exe') {
+            if ($img -match '^"([^"]+)"\s*(.*)$') {
+                return [string]$Matches[2]
+            }
+            $parts = $img -split '\s+', 2
+            if ($parts.Count -gt 1) { return [string]$parts[1] }
+        }
+    } else {
+        try {
+            $sk = "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName"
+            if (Test-Path -LiteralPath $sk) {
+                $img = [string](Get-ItemProperty -LiteralPath $sk -Name ImagePath -ErrorAction Stop).ImagePath
+                if ($img -and $img -notmatch '(?i)nssm\.exe') {
+                    if ($img -match '^"([^"]+)"\s*(.*)$') { return [string]$Matches[2] }
+                    $parts = $img -split '\s+', 2
+                    if ($parts.Count -gt 1) { return [string]$parts[1] }
+                }
+            }
+        } catch { }
+    }
     return ''
 }
 
@@ -5103,6 +5128,10 @@ function Get-BobiverseAircClientAllowedScriptNames {
         'Resolve-AircConsolePython.ps1',
         # FR #3899: self-heal bundled nssm after MajorUpgrade FileRemove gap
         'Fetch-Nssm.ps1',
+        # FR #9129 / #9130: native SCM register + SYSTEM service control (no nssm runtime for airc.exe)
+        'Register-BobiverseNativeOwnProcessService.ps1',
+        'Invoke-BobiverseServiceScm.ps1',
+        'Invoke-AircServiceControl.ps1',
         'Start-AircConsole.ps1',
         'Start-AircConsole.cmd',
         'Start-AircConsole-Fleet.ps1',
