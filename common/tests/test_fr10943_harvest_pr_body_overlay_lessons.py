@@ -141,3 +141,24 @@ def test_fr10943_harvest_lessons_added_by_tip_anchors_unit():
     assert len(added) == 2
     assert "sibling lesson A" in added[0]
     assert "sibling lesson B" in added[1]
+
+
+def test_fr10943_legacy_body_uses_new_lessons_when_no_new_anchors(tmp_path: Path):
+    """Without overlay siblings, empty anchor delta must keep receipt bullets in the PR body."""
+    filer = intake.FakeGitHubFiler()
+    filer.repo_files[HARVEST_SKILL] = _main_harvest_base()
+    err, norm = intake.validate_payload(
+        {
+            "kind": "harvest",
+            "repo": REPO,
+            "title": "harvest: lone lesson",
+            "body": "Lessons:\n- Lone receipt lesson without overlay tips.\n",
+            "source": {"skill_book": "harvest", "agent": "Invoke-BobiverseHarvest"},
+        }
+    )
+    assert err is None, err
+    rec = intake.file_submission(tmp_path, norm, filer, intake_id="in_fr10943solo")
+    assert rec["state"] == "filed"
+    assert rec["lesson_count"] == 1
+    bullets = _lesson_bullets_in_pr_body(str(filer.prs[-1]["body"]))
+    assert bullets == ["Lone receipt lesson without overlay tips."]
