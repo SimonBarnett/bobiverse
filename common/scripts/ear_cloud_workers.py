@@ -278,6 +278,15 @@ def seat_outbox_path(install_root: Path | str, nick: str) -> Path:
     return root / "home" / "cloud-seats" / nick / "outbox.txt"
 
 
+def append_seat_outbox(path: Path, shop: str, payload: str) -> str:
+    """Program ACK/NACK on receipt. Same file the ear relays."""
+    text = (payload or "").strip()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", errors="replace") as handle:
+        handle.write(f"PRIVMSG {shop} :{text}\n")
+    return text
+
+
 def outbox_payload(line: str) -> str:
     match = re.match(r"(?is)^PRIVMSG\s+\S+\s+:(.*)$", (line or "").strip())
     return (match.group(1) if match else (line or "")).strip()
@@ -305,18 +314,17 @@ def read_new_outbox(path: Path | str, offset: int) -> tuple[list[str], int]:
 
 
 def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "#marchhare", outbox: str = "") -> str:
-    """Same shop wire as a bob worker: the seat appends ACK then DONE or NACK."""
+    """Program already ACK'd. The seat finishes with DONE, NACK, or GIVEUP."""
     kind = (task or "FR").upper()
     box = outbox or "$env:BOB_OUTBOX"
     return (
         f"{assign.strip()}\n"
-        f"You are the shop seat. Finish the turn only by appending to the seat outbox {box}. "
-        f"Never write the ear home outbox. Each line is PRIVMSG {shop} :<text>. "
-        f"First append: PRIVMSG {shop} :ACK {kind} {repo}#{num}\n"
-        f"Do the work. Then append one terminal line. "
+        f"The program already wrote ACK {kind} {repo}#{num} to the seat outbox. Do not ACK again. "
+        f"Finish only by appending to {box}. Never write the ear home outbox. "
+        f"Each line is PRIVMSG {shop} :<text>. "
         f"FR: PRIVMSG {shop} :DONE FR {repo}#{num} <pr-url>\n"
         f"MRB or UAT: PRIVMSG {shop} :DONE {kind} {repo}#{num} PASS|FAIL <url>\n"
-        f"If you cannot: PRIVMSG {shop} :NACK {kind} {repo}#{num}\n"
+        f"If you cannot finish: PRIVMSG {shop} :GIVEUP {kind} {repo}#{num}\n"
         "The program posts !bored. Do not post it yourself."
     )
 
@@ -773,24 +781,28 @@ def run_one_seat(
                     continue
                 job = f"{parsed['repo']}#{parsed['num']}"
                 log(log_line("assign", nick, task=parsed["task"], job=job))
+                outbox = seat_outbox_path(install_root, nick)
+
+                def _receipt(payload: str, step: str) -> None:
+                    append_seat_outbox(outbox, shop, payload)
+                    _irc_send(sock, f"PRIVMSG {shop} :{payload}")
+                    log(log_line(step, nick, task=parsed["task"], job=job, text=payload[:120]))
+
                 if decide_assign(parsed) != "ack":
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
-                    _irc_send(sock, f"PRIVMSG {shop} :{wire}")
-                    log(log_line("NACK", nick, task=parsed["task"], job=job))
+                    _receipt(wire, "outbox")
                     continue
                 exe, profile = resolve_agent_cmd(key_env if key_env is not None else None)
                 if not exe:
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
-                    _irc_send(sock, f"PRIVMSG {shop} :{wire}")
+                    _receipt(wire, "outbox")
                     log(log_line("cloud-agent-failure", nick, job=job, reason="no_agent_cmd"))
-                    log(log_line("NACK", nick, task=parsed["task"], job=job))
                     report_agent_error(
                         nick=nick, job=job, reason="no_agent_cmd", detail="agent.cmd missing",
                         install_root=install_root, log=log,
                     )
                     continue
                 workspace = workspace_for_repo(parsed["repo"])
-                outbox = seat_outbox_path(install_root, nick)
                 prompt = job_prompt(
                     trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox)
                 )
@@ -799,8 +811,7 @@ def run_one_seat(
                 child_env = agent_child_env(profile, key_env if key_env is not None else None)
                 child_env["BOB_OUTBOX"] = str(outbox)
                 outbox.parent.mkdir(parents=True, exist_ok=True)
-                if not outbox.is_file():
-                    outbox.write_text("", encoding="utf-8")
+                _receipt(ack_line(parsed["task"], parsed["repo"], parsed["num"]), "outbox")
                 out_off = outbox.stat().st_size
                 log(log_line(
                     "route", nick, task=parsed["task"], job=job, model=model,
@@ -837,8 +848,7 @@ def run_one_seat(
                                         if not text:
                                             continue
                                         collected.append(text)
-                                        for part in shop_chunks(text):
-                                            feed.put(part)
+                                        append_agent_log(outbox.parent / "agent.log", text)
                                 return
                             assert proc.stdout is not None
                             for line_out in proc.stdout:
@@ -847,24 +857,14 @@ def run_one_seat(
                                     continue
                                 collected.append(text)
                                 append_agent_log(outbox.parent / "agent.log", text)
-                                log(log_line("agent", nick, job=job, text=safe_irc_reason(text)))
-                                for part in shop_chunks(text):
-                                    feed.put(part)
                         except Exception as exc:  # noqa: BLE001 - poll still finishes the job
-                            log(log_line("progress", nick, job=job, reason=type(exc).__name__))
+                            log(log_line("agent", nick, job=job, reason=type(exc).__name__))
 
                     reader = threading.Thread(target=_relay, name=f"cloud-feed-{nick}", daemon=True)
                     reader.start()
-                    for launched_line in shop_chunks("launched agent.cmd"):
-                        _irc_send(sock, f"PRIVMSG {shop} :{launched_line}")
-                        log(log_line("progress", nick, job=job))
                     while not stop.is_set():
                         deadline = time.monotonic() + 5
                         while time.monotonic() < deadline and not stop.is_set():
-                            while not feed.empty():
-                                text = feed.get_nowait()
-                                _irc_send(sock, f"PRIVMSG {shop} :{text}")
-                                log(log_line("progress", nick, job=job))
                             try:
                                 chunk = sock.recv(4096)
                             except socket.timeout:

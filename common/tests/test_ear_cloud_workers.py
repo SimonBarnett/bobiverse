@@ -93,7 +93,7 @@ def test_agent_error_posts_intake(tmp_path, monkeypatch):
     assert "hunter2" not in (tmp_path / "agent.log").read_text(encoding="utf-8")
 
 
-def test_agent_cmd_argv_skips_cloud_api():
+def test_agent_cmd_argv_skips_cloud_api(tmp_path):
     argv = ecw.agent_cmd_argv(
         r"C:\Users\Administrator\AppData\Local\cursor-agent\agent.cmd",
         "composer-2.5",
@@ -104,8 +104,11 @@ def test_agent_cmd_argv_skips_cloud_api():
     assert "-p" in argv and "--force" in argv and "--worktree-base" in argv
     assert "https://api.cursor.com" not in " ".join(argv)
     prompt = ecw.job_prompt("assign", "MRB", "SimonBarnett/bobiverse", "9", "#marchhare", r"C:\ai\bob\home\cloud-seats\marchhare-cloud1\outbox.txt")
-    assert "PRIVMSG #marchhare :ACK MRB SimonBarnett/bobiverse#9" in prompt
+    assert "already wrote ACK MRB SimonBarnett/bobiverse#9" in prompt
     assert "DONE MRB SimonBarnett/bobiverse#9 PASS|FAIL" in prompt
+    box = tmp_path / "outbox.txt"
+    assert ecw.append_seat_outbox(box, "#marchhare", "ACK MRB SimonBarnett/bobiverse#9") == "ACK MRB SimonBarnett/bobiverse#9"
+    assert box.read_text(encoding="utf-8") == "PRIVMSG #marchhare :ACK MRB SimonBarnett/bobiverse#9\n"
     assert "home\\outbox.txt" not in prompt or "Never write the ear home outbox" in prompt
     assert ecw.is_terminal_payload("DONE MRB SimonBarnett/bobiverse#9 PASS https://github.com/o/r/pull/1")
     assert not ecw.is_terminal_payload("ACK MRB SimonBarnett/bobiverse#9")
