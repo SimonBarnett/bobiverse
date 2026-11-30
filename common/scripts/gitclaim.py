@@ -18687,6 +18687,63 @@ def heal_bored_latency(
     return lines
 
 
+def heal_sticky_auto_pin_mismatch(home: Path) -> list[str]:
+    """FR #9052: clear bobiverse sticky require_machine before stall scan (FR #4512).
+
+    Chair stall scan files ``stall:sticky-auto-pin`` when a stamped machine does not
+    match inference. Bobiverse rows (and harvest-lesson tips) must not keep text-cue
+    or stale stamps when inference is empty; ``_stamp_require_machine`` already
+    knows the FR #4512 / #4745 rules. Rewrites queue rows and returns heal lines;
+    operator ``!pin`` stamps are left unchanged.
+    """
+    healed: list[str] = []
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            changed = False
+            for row in doc.get("unaccepted") or []:
+                if not isinstance(row, dict):
+                    continue
+                stamped = str(row.get("require_machine") or "").strip().lower()
+                if not stamped or stamped in {"*", "any", "none", "-"}:
+                    continue
+                if _is_operator_require_machine(row):
+                    continue
+                repo = str(row.get("repo") or "")
+                repo_l = repo.strip().lower()
+                labels = row.get("labels") or ()
+                title = str(row.get("title") or "")
+                harvest = is_harvest_lesson_pr(title=title, labels=labels)
+                if repo_l != _BOBIVERSE_REPO_L and not harvest:
+                    continue
+                ident = str(row.get("id") or row.get("ident") or "").strip().lstrip("#")
+                inferred = infer_require_machine(
+                    title=title,
+                    body=str(row.get("body") or ""),
+                    labels=labels,
+                    repo=repo,
+                    ident=ident,
+                )
+                inferred = (inferred or "").strip().lower()
+                if inferred == stamped:
+                    continue
+                if inferred:
+                    continue
+                before = stamped
+                _stamp_require_machine(row)
+                after = str(row.get("require_machine") or "").strip().lower()
+                if after == before:
+                    continue
+                changed = True
+                hid = f"{repo}#{ident}" if repo and ident else stamped
+                healed.append(f"sticky-auto-pin {hid} {before}->{after or 'any'}")
+            if changed:
+                _write_queue(queue_path(home), doc)
+    except Exception:
+        return []
+    return healed
+
+
 def heal_require_machine_all_gave_up(
     home: Path, live: set[str] | None = None
 ) -> list[str]:
