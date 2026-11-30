@@ -92,3 +92,13 @@ def test_fr9052_needs_walrus_label_not_cleared(tmp_path, monkeypatch):
     )
     assert gitclaim.heal_sticky_auto_pin_mismatch(tmp_path) == []
     assert gitclaim.load_queue(tmp_path)["unaccepted"][0]["require_machine"] == "walrus"
+
+
+def test_fr9052_stall_scan_wires_heal_before_detect():
+    src = (
+        Path(__file__).resolve().parents[2] / "common" / "scripts" / "chair_health.py"
+    ).read_text(encoding="utf-8")
+    scan = src[src.find("def _stall_scan") :]
+    assert "heal_sticky_auto_pin_mismatch" in scan
+    assert "pin_healed" in scan
+    assert scan.index("heal_sticky_auto_pin_mismatch") < scan.index("detect_all")
