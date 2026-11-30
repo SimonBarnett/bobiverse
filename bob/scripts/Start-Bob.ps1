@@ -41,7 +41,7 @@ $env:BOB_MACHINE_ID = $MachineId
 # Self-update on start: see the v0.1.17 block below (Update-BobiverseService.ps1).
 
 # Flamingo CAST IRON: NSSM BOB_SEAT_TARGET / BOB_CLOUD_SEAT_TARGET > 0 keeps cloud
-# seats on. Ignore run\cloud-seats.disabled and clear BOB_CLOUD_DISABLED — live
+# seats on. Ignore run\cloud-seats.disabled and clear BOB_CLOUD_DISABLED - live
 # suppress-FR agents recreate the kill switch while testing on the box.
 $pinnedSeatTarget = 0
 foreach ($k in @('BOB_SEAT_TARGET', 'BOB_CLOUD_SEAT_TARGET')) {
