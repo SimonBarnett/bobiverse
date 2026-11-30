@@ -218,4 +218,6 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - A bob-ear hotpatch must copy provenance.txt into scripts with the exe. FR #7548 refuses to stay up when runtime_bobreport_py_sha256 does not match the new bobreport.py.
 <!-- harvest-tip:intake-in_8a58bb5bb3f84749 -->
 - When the Latest release tag is vX.Y.Z but the asset is product-N.N.N.msi with a different N, Update-BobiverseService logs asset-tag-mismatch and will not Apply. Verify the published .sha256 and install that MSI; do not wait on Check.
+<!-- harvest-tip:intake-in_547b6bb7e80c42d4 -->
+- ear-pin.marker restore_source uses bob-ear.exe.bak or scripts\bob-ear.exe.bak --- doubled scripts\ prefix creates wrong restore target if a stray scripts\scripts\ tree exists.
 <!-- harvest-lessons-eof -->
