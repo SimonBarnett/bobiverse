@@ -489,27 +489,31 @@ def _resolve_digest_path(args) -> tuple[Path, str, Path, Path | None]:
     return profile_path, "profile", profile_home, install_cand
 
 
-def _overlay_blocked(
+def _missing_digest_overlay_blocked(
     *,
     enospc: bool,
     svc: str,
     ear_child: bool | None,
     findings: list[str],
 ) -> str:
-    """Return blocker reason when non-chair overlay must not run (FR #10561)."""
+    """Narrow overlay blockers for absent local digest (FR #10676).
+
+    Missing profile/install digest on a walrus overlay host is not ear-down.
+    Do not require a successful child probe (None is ok); block only confirmed
+    Running-without-child, ENOSPC, heal failure, or duplicate ear.
+    """
     if enospc:
         return "enospc"
     svc_l = str(svc or "").strip().lower()
-    if sys.platform == "win32" and svc_l not in ("missing", "skipped"):
-        if svc_l != "running":
-            return f"service_status={svc}"
-        if ear_child is not True:
-            return f"ear_child_alive={ear_child!r}"
+    if sys.platform == "win32" and svc_l not in ("missing", "skipped") and svc_l != "running":
+        return f"service_status={svc}"
+    if ear_child is False:
+        return "ear_child_alive=False"
     for f in findings:
         low = f.lower()
         if "heal failed" in low or "running-duplicate" in low:
             return f
-        if "probe unknown" in low or "state unknown" in low:
+        if "running without bob-ear child" in low:
             return f
     return ""
 
@@ -587,7 +591,7 @@ def check(args):
         if explicit_or_env:
             findings.append(missing_digest_finding)
         else:
-            blocker = _overlay_blocked(
+            blocker = _missing_digest_overlay_blocked(
                 enospc=bool(enospc_hits),
                 svc=svc,
                 ear_child=ear_child,
@@ -597,8 +601,10 @@ def check(args):
                 notes.append(f"non-chair overlay blocked: {blocker}")
                 findings.append(missing_digest_finding)
             else:
+                # FR #10676: overlay host may carry stale local queue.json;
+                # fresh live /report is enough to skip the digest requirement.
                 overlay_meta = non_chair_overlay(
-                    chair, digest, require_missing_queue=True
+                    chair, digest, require_missing_queue=False
                 )
                 if overlay_meta:
                     notes.append(
