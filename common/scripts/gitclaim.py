@@ -1649,6 +1649,20 @@ DEPENDS_UNRESOLVED_REASON = "depends-unresolved"
 # _QUALIFIED_DEPENDS_ISSUE_RE defined with FR #8754 Depends-on regexes above.
 _RELATIVE_DEPENDS_ISSUE_RE = re.compile(r"^#(\d+)$")
 _NONE_DEPENDS_VALUE_RE = re.compile(r"^\(none\)$", re.I)
+
+
+def _depends_value_is_none(value: str) -> bool:
+    """True for empty, ``(none)``, or ``none`` / ``none.`` plus prose with no ``#N``.
+
+    ``Depends-on: none. Not needs-walrus.`` is an empty stamp (issue #10707).
+    A line that also names ``#N`` is not empty.
+    """
+    v = (value or "").strip()
+    if not v or _NONE_DEPENDS_VALUE_RE.match(v):
+        return True
+    if re.search(r"#\d+", v):
+        return False
+    return re.match(r"(?i)^none\b", v) is not None
 # FR #9434: strip human annotations like ``#9259 (Digest: BOB-TRAY-UI)`` before
 # whitespace tokenization so BOB-D5 does not treat ``(Digest:`` as a bad ref.
 _DEPENDS_VALUE_ANNOTATION_RE = re.compile(r"\([^)]*\)|\[[^\]]*\]")
@@ -1698,7 +1712,7 @@ def _row_depends_on_issue_refs(row: dict) -> list[tuple[str, int]]:
     seen: set[tuple[str, int]] = set()
     for m in _DEPENDS_ON_LINE_RE.finditer(blob):
         value = (m.group(1) or "").strip()
-        if not value or _NONE_DEPENDS_VALUE_RE.match(value):
+        if _depends_value_is_none(value):
             continue
         for tok in _depends_on_value_tokens(value):
             qm = _QUALIFIED_DEPENDS_ISSUE_RE.match(tok)
@@ -1743,7 +1757,7 @@ def _row_depends_on_has_bad_ref(row: dict) -> bool:
     blob = f"{str(row.get('title') or '')}\n{str(row.get('body') or '')}"
     for m in _DEPENDS_ON_LINE_RE.finditer(blob):
         value = (m.group(1) or "").strip()
-        if not value or _NONE_DEPENDS_VALUE_RE.match(value):
+        if _depends_value_is_none(value):
             continue
         line_good = False
         line_bad = False
@@ -1969,8 +1983,15 @@ def row_depends_open_reason(
         if _depend_fetched_closed(repo, num, fetch):
             continue
         if issue_open is None:
-            # FR #10059: no live checker and not a positive CLOSED is unknown.
-            # Keep scanning so a later ref that is positively OPEN still wins.
+            # Absent from unaccepted, accepted, and done, and not in open_keys,
+            # is not a positive OPEN (resync drops closed issues; #9133).
+            # A later ref that is in open_keys still returns depends-open.
+            # A checker that raises still fails closed below.
+            qstate = _depend_queue_state(
+                doc if isinstance(doc, dict) else {}, repo, num
+            )
+            if not qstate or qstate == "closed":
+                continue
             unknown = True
             continue
         try:
@@ -3421,6 +3442,10 @@ def row_needs_human(row: dict, nick: str = "") -> bool:
     # Seats already in giveup_seats stay out via row_gave_up_by. A fresh nick
     # can take the row without waiting for the monitor heal.
     if is_infra_soft_giveup_reason(str(row.get("giveup_reason") or "")):
+        return False
+    # exit_1 / NameError are seat crashes. The giver stays in giveup_seats.
+    # A different idle seat must still be offered the row (issues #10604, #10757).
+    if is_seat_crash_giveup_reason(str(row.get("giveup_reason") or "")):
         return False
     if cli_exit_fresh_seat_retry(row, nick):
         return False
@@ -11642,6 +11667,22 @@ def clear_idle_after_empty(home: Path, nick: str) -> None:
             _write_idle_after_empty(home, doc)
     except (TimeoutError, OSError):
         return
+
+
+def is_seat_crash_giveup_reason(reason: str) -> bool:
+    """True for ``exit_1`` and ``NameError`` seat crashes.
+
+    These stamp ``needs_human`` after repeated GIVEUPs. That stamp must not
+    block a different idle seat. A GitHub ``needs-human`` label with any other
+    reason still blocks every seat.
+    """
+    text = (reason or "").strip().lower().replace("_", "-")
+    if not text:
+        return False
+    if text.startswith("reason="):
+        text = text.split("=", 1)[1].strip()
+    head = text.split()[0].split(",")[0].strip(".")
+    return head in {"exit-1", "exit1", "nameerror", "name-error"}
 
 
 def is_agent_exit_giveup_reason(reason: str) -> bool:
