@@ -145,16 +145,30 @@ function Get-BobTrayAutoSeatStartBlockReason {
     <#
     FR #9240 / #10560 / FR #10639: refuse reason for auto tray paths when the shared
     auto-seat block helper is true (seats-off is handled separately in queue callers).
+    FR #10623: fuel-hold must not block restore-after-recycle for operator-clicked seats
+    (TipForm stability on marchhare-class shops; still no empty-online auto fill).
     Returns '' when the trigger is manual or no block applies.
     #>
     param(
         [Parameter(Mandatory)][string]$Root,
-        [string]$Trigger = ''
+        [string]$Trigger = '',
+        [string]$SeatNick = ''
     )
     if (-not (Test-BobTraySeatStartTriggerIsAuto -Trigger $Trigger)) { return '' }
     if (-not (Test-BobTrayBlocksAutoSeatStart -Root $Root)) { return '' }
     if (Test-BobTrayEmptyOnlineDisabled -Root $Root) { return 'empty-online-disabled' }
-    if (Test-BobTrayFuelHoldDisabled -Root $Root) { return 'fuel-hold-disabled' }
+    if (Test-BobTrayFuelHoldDisabled -Root $Root) {
+        $tr = ([string]$Trigger).Trim().ToLowerInvariant()
+        $sn = ([string]$SeatNick).Trim()
+        if ($tr -eq 'restore-after-recycle' -and $sn) {
+            if (Get-Command Get-BobTrayClickedSeat -ErrorAction SilentlyContinue) {
+                try {
+                    if (Get-BobTrayClickedSeat -Root $Root -Nick $sn) { return '' }
+                } catch { }
+            }
+        }
+        return 'fuel-hold-disabled'
+    }
     return 'auto-seats-blocked'
 }
 

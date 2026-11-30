@@ -140,57 +140,30 @@ if (Test-Path -LiteralPath $launchLog) { Get-Content -LiteralPath $launchLog } e
 
 
 @WIN
-def test_fr10639_recycle_restore_refused_under_fuel_hold(tmp_path: Path):
+def test_fr10639_restore_gate_refused_under_fuel_hold_no_clicked(tmp_path: Path):
+    """Unrecorded seat: shared gate still returns fuel-hold-disabled (FR #10639)."""
     sw = tmp_path / "run" / "startworker"
     sw.mkdir(parents=True)
-    rs = tmp_path / "run" / "recycleseat"
-    rs.mkdir(parents=True)
     (sw / "fuel-hold.disabled").write_text("hold\n", encoding="utf-8")
-    now = 2000000200
-    (rs / ("req-recycle-%d.json" % now)).write_text(
-        '{"id":"recycle-%d","nick":"redqueen-10639","by":"test","ts":%d,"expires":%d}'
-        % (now, now, now + 3600),
-        encoding="ascii",
-    )
-    launched = tmp_path / "launched.txt"
-    clicked_ps = CLICKED
-    assert clicked_ps.is_file(), "BobTrayClickedSeats.ps1 missing"
     out = _ps(
         tmp_path,
         r"""
 . "%s"
 . "%s"
-. "%s"
-Add-BobTrayClickedSeat -Root "%s" -Nick "redqueen-10639" -Kind "grok" -Machine "redqueen"
-$script:RepoRoot = "%s"
-$launchLog = "%s"
-function Test-BobTraySeatsOff { return $false }
-function Get-BobTrayWorkerCapRefusal { param($Mode) return '' }
-function Resolve-BobTrayRecyclePid { param($MarkerPid, $Nick) return 4242 }
-function Get-BobTraySeatMarkerPid { param($Nick) return 4242 }
-function Test-BobTrayPidAlive { param($ProcessId) return $false }
-function Stop-BobWorkerSeatTrees { param($RootPids) }
-$tick = [datetime]::SpecifyKind(([datetime]'2033-05-18T03:36:40Z'), 'Utc')
-$rows = @(Invoke-BobTrayRecycleSeatQueue -Root "%s" -Dir "%s" `
-  -Launch { param($seatNick,$kind,$model) Add-Content -LiteralPath $launchLog -Value ("R|{0}" -f $seatNick); return 9002 } `
-  -Log { param($m) } `
-  -Now $tick `
-  -VerifyWaitMs 100)
-$r = $rows | Select-Object -First 1
-Write-Output ("RRESULT|{0}|{1}" -f $(if ($r.ok) {'1'} else {'0'}), $r.reason)
-if (Test-Path -LiteralPath $launchLog) { Get-Content -LiteralPath $launchLog } else { Write-Output 'NO_LAUNCH' }
+$blk = Get-BobTrayAutoSeatStartBlockReason -Root "%s" -Trigger 'restore-after-recycle' -SeatNick 'redqueen-10639'
+Write-Output ("BLOCK|{0}" -f $blk)
 """
         % (
             START.as_posix(),
-            clicked_ps.as_posix(),
-            RECYCLE.as_posix(),
+            CLICKED.as_posix(),
             tmp_path.as_posix(),
-            tmp_path.as_posix(),
-            launched.as_posix(),
-            tmp_path.as_posix(),
-            rs.as_posix(),
         ),
     )
-    text = out.replace("\r", "")
-    assert "RRESULT|0|fuel-hold-disabled" in text, text
-    assert "R|redqueen-10639" not in text
+    assert "BLOCK|fuel-hold-disabled" in out.replace("\r", "")
+
+
+@WIN
+def test_fr10639_source_mentions_10623_clicked_restore_carveout():
+    start = START.read_text(encoding="utf-8")
+    assert "FR #10623" in start
+    assert "SeatNick" in start
