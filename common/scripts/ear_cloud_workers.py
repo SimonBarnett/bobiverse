@@ -132,6 +132,29 @@ def prime_cloud_seat_config(env: dict[str, str], install_root: Path | str | None
     env["BOB_CONFIG_DIR"] = str(root / "config")
 
 
+def bind_cursor_cloud_api_key(env: dict[str, str], install_root: Path | str | None) -> str:
+    """Load ``config/cursor.api.key`` into the cloud-seat child.
+
+    LocalSystem cannot see the desktop CLI login, so ``session=direct`` exits 1.
+    An inherited ``CURSOR_API_KEY`` is dropped first; the install file is the source
+    (FR #10538). Returns ``api-key`` when the child will carry the file key.
+    """
+    env.pop("CURSOR_API_KEY", None)
+    env.pop("CURSOR_API_ENDPOINT", None)
+    key = resolve_cursor_cloud_api_key(install_root or "", env)
+    if not key:
+        return ""
+    env["CURSOR_API_KEY"] = key
+    return "api-key"
+
+
+def cursor_session_label(env: dict[str, str]) -> str:
+    """Ear route log: ``api-key`` when the child has the cloud key, else the desktop session."""
+    if str(env.get("CURSOR_API_KEY") or "").strip():
+        return "api-key"
+    return interactive_user() or "direct"
+
+
 def apply_seat_gh(
     env: dict[str, str],
     paths: list[Path] | None = None,
@@ -1150,8 +1173,7 @@ def run_one_seat(
                     trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox), nick
                 )
                 child_env = agent_child_env(profile, key_env if key_env is not None else None)
-                child_env.pop("CURSOR_API_KEY", None)
-                child_env.pop("CURSOR_API_ENDPOINT", None)
+                bind_cursor_cloud_api_key(child_env, install_root)
                 prime_cloud_seat_config(child_env, install_root)
                 gh_source = apply_seat_gh(child_env, install_root=install_root)
                 if gh_source == "none":
@@ -1186,7 +1208,7 @@ def run_one_seat(
                 log(log_line(
                     "route", nick, task=parsed["task"], job=job, model=model,
                     launcher="agent.cmd", gh=gh_source,
-                    session="api-key" if (child_env.get("CURSOR_API_KEY") or "").strip() else (interactive_user() or "direct"),
+                    session=cursor_session_label(child_env),
                 ))
                 try:
                     append_agent_log(agent_log, f"launch {parsed['task']} {job}")
