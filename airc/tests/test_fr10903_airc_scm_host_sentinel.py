@@ -5,7 +5,16 @@ import sys
 
 import pytest
 
+from repo_layout import ROOT
+
+SCM_HOST = ROOT / "airc" / "scripts" / "airc_scm_host.py"
+
 needs_win = pytest.mark.skipif(sys.platform != "win32", reason="needs Windows ctypes SCM")
+
+
+def test_fr10903_dispatcher_uses_sentinel_helper():
+    text = SCM_HOST.read_text(encoding="utf-8")
+    assert "_service_table_sentinel(table[1])" in text
 
 
 def test_fr10903_sentinel_row_assigns_without_typeerror():
