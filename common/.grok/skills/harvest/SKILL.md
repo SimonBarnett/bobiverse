@@ -811,6 +811,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When MRB adds a second Lessons:-bullet ellipsis case, wire both empty-file (~3490) and multi-lesson (~3212) paths.
 <!-- harvest-tip:intake-in_0fc46db1b49a4669 -->
 - docs-only intake receipts: pin operator playbook in harvest + bob-ear.md with contiguous hostile window test; live Build-BobEar stays on fleet box.
+<!-- harvest-tip:intake-in_a0555f0094e14bab -->
+- LocalSystem ear must read install config/seat_target and run/seat_target.0 not only user-bridge when NSSM pin>0
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
