@@ -395,7 +395,18 @@ def _bored_latency_stable_key(nick: str) -> str:
     machine; later PIDs comment on it via FR #4963 / stall_filer). Falls back to the
     nick when the machine cannot be parsed. Trailing ``-<digits>`` is stripped so
     hyphenated machine ids (e.g. ``ce-priority-dev1-12345``) stay stable.
+
+    FR #10534: ``<machine>-cloud<N>`` nicks are already stable logical slots; key each
+    slot (``marchhare-cloud2``) instead of folding to the host machine id.
     """
+    try:
+        import bobreport as _br
+
+        if _br.parse_cloud_seat_nick(nick):
+            canon = gitclaim.canonical_worker_nick(nick) or nick
+            return (canon or nick or "").strip().lower()
+    except Exception:
+        pass
     mid = ""
     try:
         mid = gitclaim._seat_machine_id(nick) or ""
