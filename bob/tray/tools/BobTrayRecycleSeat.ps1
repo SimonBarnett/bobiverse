@@ -110,13 +110,11 @@ function Get-BobTrayRecycleLaunchRefusal {
     if ($Mode -eq 'agent' -and (Get-Command Test-BobTraySeatsOff -ErrorAction SilentlyContinue)) {
         if (Test-BobTraySeatsOff) { return 'seats-off' }
     }
-    # FR #9346 / #9240: shared empty-online.disabled gate (fail-closed for restore-after-recycle).
-    if (
-        $Mode -eq 'agent' -and
-        (Get-Command Test-BobTrayEmptyOnlineBlocksAutoStart -ErrorAction SilentlyContinue) -and
-        (Test-BobTrayEmptyOnlineBlocksAutoStart -Root $Root -Trigger $Trigger)
-    ) {
-        return 'empty-online-disabled'
+    # FR #9240 / FR #10639: fuel-hold + empty-online gate (fail-closed for restore-after-recycle).
+    if ($Mode -eq 'agent' -and (Get-Command Get-BobTrayAutoSeatStartBlockReason -ErrorAction SilentlyContinue)) {
+        $autoBlock = ''
+        try { $autoBlock = [string](Get-BobTrayAutoSeatStartBlockReason -Root $Root -Trigger $Trigger) } catch { $autoBlock = '' }
+        if ($autoBlock) { return $autoBlock }
     }
     if (Get-Command Get-BobTrayWorkerCapRefusal -ErrorAction SilentlyContinue) {
         $capRefusal = Get-BobTrayWorkerCapRefusal -Mode $Mode
@@ -260,16 +258,16 @@ function Invoke-BobTrayRecycleSeatQueue {
         $seatNick = [string]$row.seatNick
         $clickedKind = [string]$row.clickedKind
         $clickedModel = [string]$row.clickedModel
-        # FR #9346: refuse before Launch when empty-online.disabled blocks restore-after-recycle.
-        # Only the kill-switch gate runs here; seats-off / cap / worker-exe-missing stay post-Launch
+        # FR #9346 / FR #10639: refuse before Launch when fuel-hold or empty-online blocks restore-after-recycle.
+        # Only the auto-seat block gate runs here; seats-off / cap / worker-exe-missing stay post-Launch
         # (Get-BobTrayRecycleLaunchRefusal) so stub Launch tests and -Restore cap skip still work.
-        $blockEmpty = $false
-        if (Get-Command Test-BobTrayEmptyOnlineBlocksAutoStart -ErrorAction SilentlyContinue) {
-            try { $blockEmpty = [bool](Test-BobTrayEmptyOnlineBlocksAutoStart -Root $Root -Trigger 'restore-after-recycle') } catch { $blockEmpty = $false }
+        $autoBlock = ''
+        if (Get-Command Get-BobTrayAutoSeatStartBlockReason -ErrorAction SilentlyContinue) {
+            try { $autoBlock = [string](Get-BobTrayAutoSeatStartBlockReason -Root $Root -Trigger 'restore-after-recycle') } catch { $autoBlock = '' }
         }
-        if ($blockEmpty) {
+        if ($autoBlock) {
             $row.ok = $false
-            $row.reason = 'empty-online-disabled'
+            $row.reason = $autoBlock
             try {
                 if (Get-Command Write-BobTrayUnrequestedSeatStartIntake -ErrorAction SilentlyContinue) {
                     [void](Write-BobTrayUnrequestedSeatStartIntake -Root $Root -Trigger 'restore-after-recycle' -Site 'Invoke-BobTrayRecycleSeatQueue')
