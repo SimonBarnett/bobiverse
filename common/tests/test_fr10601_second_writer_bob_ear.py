@@ -24,7 +24,7 @@ win = pytest.mark.skipif(os.name != "nt" or not PS, reason="needs Windows PowerS
 
 def test_install_bob_ear_exe_refuses_no_update_guard():
     text = INSTALL_EXE.read_text(encoding="utf-8-sig")
-    assert "Get-BobiverseNoUpdateReason -InstallRoot $InstallRoot" in text
+    assert "Get-BobiverseBobEarInstallRefused -InstallRoot $InstallRoot" in text
     assert "FR #10601" in text
     assert "bob-ear.exe install refused" in text
 
