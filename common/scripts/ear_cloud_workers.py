@@ -181,7 +181,7 @@ def prime_cloud_seat_config(env: dict[str, str], install_root: Path | str | None
 
 
 def bind_cursor_cloud_api_key(env: dict[str, str], install_root: Path | str | None) -> str:
-    """Load ``config/cursor.api.key`` into the cloud-seat child.
+    """Load ``config/cursor.api.key`` into the cloud-seat child (FR #10604).
 
     LocalSystem cannot see the desktop CLI login, so ``session=direct`` exits 1.
     An inherited ``CURSOR_API_KEY`` is dropped first; the install file is the source
@@ -617,7 +617,10 @@ def start_agent_process(
     env: dict[str, str],
     seat_dir: Path,
 ) -> subprocess.Popen | SessionAgent:
-    """Run agent.cmd. Under LocalSystem with BOB_CLOUD_USER, launch via schtasks /IT."""
+    """Run agent.cmd. With ``CURSOR_API_KEY``, direct Popen only (FR #10604).
+
+    Otherwise under LocalSystem with ``BOB_CLOUD_USER``, launch via schtasks /IT.
+    """
     user = (env.get("BOB_CLOUD_USER") or interactive_user() or "").strip()
     me = (os.environ.get("USERNAME") or "").strip().lower()
     use_session = bool(user) and me != user.lower() and not str(env.get("CURSOR_API_KEY") or "").strip()
@@ -626,6 +629,7 @@ def start_agent_process(
             argv,
             cwd=cwd or None,
             env=env,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,

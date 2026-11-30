@@ -135,8 +135,9 @@ if ($noUpdateReason) {
 # installed exe older). Frozen ears still load install scripts via prefer_install_scripts_path
 # (FR #6237). Dev/hotpatch python path: BOB_EAR_PYTHON=1.
 . (Join-Path $scriptDir 'Select-BobEarLaunch.ps1')
-$earPick = Select-BobEarLaunch -ScriptDir $scriptDir -InstallRoot $InstallRoot
-$earExe = Join-Path $scriptDir 'bob-ear.exe'
+# FR #10604: BobHome\hotpatch\bob-ear.exe survives sync replacing scripts\bob-ear.exe.
+$earPick = Select-BobEarLaunch -ScriptDir $scriptDir -InstallRoot $InstallRoot -BobHome $BobHome
+$earExe = [string]$earPick.Path
 $useEarExe = [bool]$earPick.UseExe
 $agent = Join-Path $scriptDir 'irc_agent.py'
 $shop = "#$MachineId"
@@ -164,7 +165,7 @@ if ($useEarExe) {
     } catch { }
     Write-Host ("INFO ear host={0} nick={1} channels={2} via=bob-ear.exe sha256={3} launcher_sha256={4} source={5} version={6} (FR #1481/#7233/#7390)" -f `
         $IrcHost, $nick, $channel, $earPick.Sha256, $(if ([string]::IsNullOrWhiteSpace($launcherSha)) { 'unknown' } else { $launcherSha }), $(if ([string]::IsNullOrWhiteSpace([string]$earPick.SourceCommit)) { 'unknown' } else { $earPick.SourceCommit }), $earPick.ProductVersion)
-    & $earExe @earArgs
+    & $earPick.Path @earArgs
     exit $LASTEXITCODE
 }
 if (-not $Python) {
