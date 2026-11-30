@@ -31,8 +31,10 @@ def test_fr10573_sources_gate_start_from_ear():
     assert body is not None, "cloud_seats_suppressed_detail body"
     fn = body.group(0)
     detail = fn.split("def cloud_seats_suppressed_detail", 1)[1]
-    assert "empty_online_disabled" in detail
-    assert detail.index("empty_online_disabled") < detail.index("read_bridge_seat_target_detail")
+    # FR #10731 / #10757: empty-online must not gate cloud suppress inside this helper;
+    # hostile pin stays module-level (empty_online_disabled above) plus #10771 ordering.
+    assert "resolve_bob_cloud_disabled" in detail
+    assert detail.index("resolve_bob_cloud_disabled") < detail.index("read_bridge_seat_target_detail")
     idx = ECW.index("def start_from_ear")
     # FR #10729 / #10819: pin whole start_from_ear (next top-level def or EOF).
     end = ECW.find("\ndef ", idx + 1)
