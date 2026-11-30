@@ -3555,6 +3555,22 @@ function Test-BobiverseMsiOrQuiet {
 
 # --- FR #2564: MSI UI 1603 / rollback logging + service recover ---
 
+function Get-BobiverseAircMsiVerboseLogPath {
+    <#
+      FR #10030 / AIRC-HIDE-06: default verbose msiexec log beside the MSI (drop-folder install).
+      Pass the local MSI path (or URL already downloaded); optional leaf overrides airc-install.log.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$MsiPath,
+        [string]$Leaf = 'airc-install.log'
+    )
+    $msi = ([string]$MsiPath).Trim().Trim('"')
+    if (-not $msi) { throw 'Get-BobiverseAircMsiVerboseLogPath: empty MsiPath' }
+    $dir = Split-Path -Parent -Path $msi
+    if (-not $dir) { throw "Get-BobiverseAircMsiVerboseLogPath: no parent for $msi" }
+    return (Join-Path $dir $Leaf)
+}
+
 function Get-BobiverseMsiLogDir {
     <#
       Canonical verbose / CA log directory for UI and quiet msiexec (FR #2564).

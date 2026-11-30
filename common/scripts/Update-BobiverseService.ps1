@@ -1114,7 +1114,11 @@ function Invoke-Apply {
             [void](Invoke-BobiverseArpUninstall -ProductCode $arp.ProductCode -Why 'arp-desync-uninstall')
         }
 
-        $mlog = Join-Path $StateDir ('msiexec-{0}.log' -f $tag)
+        if ($Product -eq 'airc' -and (Get-Command Get-BobiverseAircMsiVerboseLogPath -ErrorAction SilentlyContinue)) {
+            $mlog = Get-BobiverseAircMsiVerboseLogPath -MsiPath $msi
+        } else {
+            $mlog = Join-Path $StateDir ('msiexec-{0}.log' -f $tag)
+        }
         # FR #2475: serialise msiexec + retry 1618 (ERROR_INSTALL_ALREADY_RUNNING)
         # FR #4012: serialized helper also clears pending InProgress and retries 1705.
         # FR #3639: no AIRC_OPERATORS forwarding - airc auth is live control-channel +o/+h.
