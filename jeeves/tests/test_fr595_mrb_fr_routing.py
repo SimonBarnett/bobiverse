@@ -9,11 +9,11 @@ import gitclaim
 
 def test_skip_fr_labels_include_verdict_boards():
     for lab in ("mrb", "mrb-pass", "mrb-fail"):
-        assert lab in gitclaim.SKIP_FR_LABELS
-        assert gitclaim.issue_skip_fr_reason(title="FR: x", labels=(lab,)).startswith("label:")
+        assert lab not in gitclaim.SKIP_FR_LABELS
+        assert gitclaim.issue_skip_fr_reason(title="FR: x", labels=(lab,)) is None
 
 
-def test_mrb_verdict_labels_do_not_enqueue_as_fr():
+def test_mrb_verdict_labels_enqueue_as_fr():
     for lab in ("mrb", "mrb-pass"):
         claim = gitclaim.claim_from_payload(
             "issues",
@@ -29,7 +29,7 @@ def test_mrb_verdict_labels_do_not_enqueue_as_fr():
                 },
             },
         )
-        assert claim is None, lab
+        assert claim is not None, lab
 
 
 def test_mrb_without_url_does_not_invent_pull_from_issue_id():
@@ -217,12 +217,12 @@ def test_offer_skips_mrb_pass_row_even_when_only_line_set(tmp_path, monkeypatch)
             "v": 1,
             "unaccepted": [
                 {
-                    "repo": "SimonBarnett/agentic_fomprep",
+                    "repo": "SimonBarnett/bobiverse",
                     "task": "FR",
-                    "id": "#9",
+                    "id": "#1",
                     "seq": 1,
                     "ts": "t",
-                    "line": "mrb-pass board for agentic_fomprep",
+                    "line": "mrb-pass board for bobiverse",
                     "labels": ["mrb-pass", "feature-request"],
                     # title intentionally missing
                 },
@@ -242,10 +242,10 @@ def test_offer_skips_mrb_pass_row_even_when_only_line_set(tmp_path, monkeypatch)
     )
     st, job = gitclaim.offer_focus_top(tmp_path, "marchhare-1", "#marchhare")
     assert st == "ok"
-    assert job["id"] == "#595"
+    assert job["id"] == "#1"
 
 
-def test_prune_drops_mrb_verdict_and_fake_mrb_rows(tmp_path, monkeypatch):
+def test_prune_keeps_mrb_pass_label_and_drops_fake_mrb_rows(tmp_path, monkeypatch):
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     rows = [
         {
@@ -291,24 +291,29 @@ def test_prune_drops_mrb_verdict_and_fake_mrb_rows(tmp_path, monkeypatch):
     res = gitclaim.prune_unassignable_queue(tmp_path)
     assert res["ok"]
     left = gitclaim.load_unaccepted(tmp_path)
-    assert [r["id"] for r in left] == ["#1", "#240"]
+    assert [r["id"] for r in left] == ["#1", "#9", "#240"]
 
 def test_skip_fr_underscore_verdict_aliases():
-    assert "mrb_pass" in gitclaim.SKIP_FR_LABELS
-    assert gitclaim.issue_skip_fr_reason(title="FR: x", labels=("mrb_pass",)).startswith("label:")
-    # FR #2562 / #2677: mrb_fail is a verdict board skip again.
-    assert "mrb_fail" in gitclaim.SKIP_FR_LABELS
-    assert gitclaim.issue_skip_fr_reason(title="FR: x", labels=("mrb_fail",)).startswith("label:")
+    assert "mrb_pass" not in gitclaim.SKIP_FR_LABELS
+    assert gitclaim.issue_skip_fr_reason(title="FR: x", labels=("mrb_pass",)) is None
+    assert "mrb_fail" not in gitclaim.SKIP_FR_LABELS
+    assert gitclaim.issue_skip_fr_reason(title="FR: x", labels=("mrb_fail",)) is None
 
 
-def test_line_only_mrb_pass_text_skips_without_labels(tmp_path, monkeypatch):
-    """MRB #603 / FR #2562: empty labels + line text 'mrb-pass' / 'mrb-fail' both skip."""
+def test_line_only_mrb_pass_text_is_offerable(tmp_path, monkeypatch):
+    """Empty labels plus line text mrb-pass / mrb-fail stay shop FRs."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
-    assert gitclaim.row_skip_fr_reason(
-        {"line": "mrb-pass board for agentic_fomprep#9", "labels": (), "title": ""}
+    assert (
+        gitclaim.row_skip_fr_reason(
+            {"line": "mrb-pass board for agentic_fomprep#9", "labels": (), "title": ""}
+        )
+        is None
     )
-    assert gitclaim.row_skip_fr_reason(
-        {"line": "mrb-fail remediation for agentic_fomprep#11", "labels": (), "title": ""}
+    assert (
+        gitclaim.row_skip_fr_reason(
+            {"line": "mrb-fail remediation for agentic_fomprep#11", "labels": (), "title": ""}
+        )
+        is None
     )
     gitclaim._write_queue(
         gitclaim.queue_path(tmp_path),
@@ -316,12 +321,12 @@ def test_line_only_mrb_pass_text_skips_without_labels(tmp_path, monkeypatch):
             "v": 1,
             "unaccepted": [
                 {
-                    "repo": "SimonBarnett/agentic_fomprep",
+                    "repo": "SimonBarnett/bobiverse",
                     "task": "FR",
-                    "id": "#9",
+                    "id": "#1",
                     "seq": 1,
                     "ts": "t",
-                    "line": "mrb-pass board for agentic_fomprep#9",
+                    "line": "mrb-pass board for bobiverse#1",
                     # no labels, no title — text skip for mrb-pass
                 },
                 {
@@ -340,7 +345,7 @@ def test_line_only_mrb_pass_text_skips_without_labels(tmp_path, monkeypatch):
     )
     st, job = gitclaim.offer_focus_top(tmp_path, "marchhare-1", "#marchhare")
     assert st == "ok"
-    assert job["id"] == "#595"
+    assert job["id"] == "#1"
 
 
 def test_real_fr_title_with_mrb_slash_not_skipped():

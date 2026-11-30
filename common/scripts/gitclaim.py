@@ -213,16 +213,8 @@ SKIP_FR_LABELS = frozenset(
         "mrb_home",
         "evergreen",
         "evergreen-mrb",
-        # FR #595: verdict / board labels are not implementable FRs.
-        # FR #2562 / #2677: reverse #2464 - mrb-fail / mrb_fail are verdict boards,
-        # never offerable FRs (remediation belongs on child product FRs).
-        "mrb",
-        "mrb-pass",
-        "mrb-fail",
-        "mrb_pass",
-        "mrb_fail",
-        # FR #628: held for a human / ionos / release gate.
-        "needs-human",
+        # Open issues labeled mrb / mrb-pass / mrb-fail / needs-human are shop
+        # jobs. The shop exists to process them. Do not drop them at resync.
         # needs-mrb1 must NOT be a SKIP_FR label (#1080/#1122/#1174 / PR #1236): that
         # emptied bobiverse offers under focus.strict and dropped rows on resync.
         # Operator 2026-10-04: needs-mrb1 is a hallucination - do not offer-block on it
@@ -3223,24 +3215,8 @@ def issue_skip_fr_reason(
     if hit:
         return f"label:{sorted(hit)[0]}"
     title_s = (title or "").strip()
-    # FR #8376: stall detector receipts (stall:all-gave-up:… and sibling stall:*)
-    # are not shop FR work. They must not be offered or stamped needs_human.
-    if re.match(r"(?i)^stall:", title_s):
-        return "stall_receipt"
-    # FR #10239: via-intake GIVEUP/NACK receipts (worker record of a give-up, e.g.
-    # "FR #10119 GIVEUP: ...", "FR #10227 (GIVEUP triage): ...") are not FR work
-    # even when the chair stamped feature-request. Offering them wastes a seat.
-    if "via-intake" in labs and _GIVEUP_RECEIPT_TITLE_RE.search(title_s):
-        return "giveup_receipt"
-    # FR #9038: bob-worker files these when the agent CLI exits non-zero
-    # (report_agent_cli_nonzero_exit). They are detector receipts of FR #7593,
-    # already handled by GIVEUP + seat restart. Do not offer them as FR work.
-    if title_s == "bug: agent CLI nonzero exit (FR #7593)":
-        return "cli_exit_receipt"
-    # FR #10830: bob-worker files these when Grok context argv is omitted (FR #9258).
-    # Healthy-seat ops receipts; do not offer as FR work (same pattern as #9038).
-    if title_s == "ops: bob-worker grok-context-unsupported-by-cli":
-        return "grok_context_ops_receipt"
+    # Open stall:, GIVEUP/NACK receipts, CLI-exit receipts, and grok-context
+    # ops issues are shop jobs. Resync must enqueue them.
     # FR #3658 / #3317: owner-missing hold titles (even with empty labels).
     if HARVEST_OWNER_MISSING_HOLD_TITLE_RE.search(title_s):
         return "owner_missing_hold_title"
@@ -3295,12 +3271,7 @@ def issue_skip_fr_reason(
     ops = ops_monitor_tracker_reason(title=title_s, body=body or "", labels=tuple(labs))
     if ops:
         return ops
-    # FR #9827: TipForm-restore / online_zero_workers escalate receipts (no feature-request).
-    tip = tipform_restore_escalate_reason(
-        title=title_s, body=body or "", labels=tuple(labs)
-    )
-    if tip:
-        return tip
+    # TipForm / online-zero-workers issues are shop jobs. Do not skip them.
     return None
 
 
