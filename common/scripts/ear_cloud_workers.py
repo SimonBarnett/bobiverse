@@ -417,13 +417,21 @@ def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> st
 
 
 def read_new_outbox(path: Path | str, offset: int) -> tuple[list[str], int]:
-    """Complete new lines and the byte offset after them."""
+    """Complete new lines and the byte offset after them.
+
+    An offset that lands mid-line must rewind to that line's start. Sending the
+    tail (``monBarnett/bobiverse#10699``) is not an ACK, so the chair never
+    accepts the job.
+    """
     file = Path(path)
     if not file.is_file():
         return [], offset
     raw = file.read_bytes()
     if offset < 0 or offset > len(raw):
         offset = 0
+    if offset > 0 and raw[offset - 1:offset] not in (b"\n", b"\r"):
+        prev = raw.rfind(b"\n", 0, offset)
+        offset = 0 if prev < 0 else prev + 1
     piece = raw[offset:]
     end = piece.rfind(b"\n")
     if end < 0:
@@ -551,6 +559,38 @@ def resolve_cursor_model(env: dict[str, str] | None = None) -> str:
     if model:
         return model
     return wsm.concrete_model_id(wsm.cursor_cli_selected_model(env))
+
+
+def irc_privmsg_body(line: str) -> str:
+    """Trailing body of one IRC line. Empty when it is not a PRIVMSG."""
+    text = (line or "").strip()
+    if "PRIVMSG" not in text.upper():
+        return ""
+    _prefix, _, rest = text.partition("PRIVMSG")
+    _target, sep, trailing = rest.partition(":")
+    if not sep:
+        return ""
+    return trailing.strip()
+
+
+def chair_wants_ack(line: str, nick: str, task: str, repo: str, num: str) -> bool:
+    """True when Jeeves still does not hold this nick's ACK for the open job.
+
+    A repeated assign, or ``nudge: <nick> … ask !bored``, means the chair missed
+    the ACK. The seat resends that ACK. It does not start a second agent.
+    """
+    body = irc_privmsg_body(line) or (line or "").strip()
+    if not body:
+        return False
+    assign = parse_assign(body, nick)
+    if assign:
+        return (
+            assign["task"] == (task or "").upper()
+            and assign["repo"].lower() == (repo or "").lower()
+            and assign["num"] == str(int(num))
+        )
+    nudge = re.search(r"(?i)\bnudge:\s*(\S+)", body)
+    return bool(nudge and nudge.group(1).lower() == (nick or "").lower())
 
 
 def parse_assign(line: str, nick: str) -> dict[str, str] | None:
@@ -1277,6 +1317,15 @@ def run_one_seat(
                                 if ping_line.startswith("PING ") or ping_line.startswith("PING:"):
                                     token = ping_line.split(" ", 1)[-1] if " " in ping_line else ping_line[5:]
                                     _irc_send(sock, "PONG " + token)
+                                    continue
+                                if chair_wants_ack(
+                                    ping_line, nick, parsed["task"], parsed["repo"], parsed["num"]
+                                ):
+                                    ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
+                                    _irc_send(sock, f"PRIVMSG {shop} :{ack_wire}")
+                                    log(log_line(
+                                        "resend-ack", nick, task=parsed["task"], job=job, text=ack_wire,
+                                    ))
                         code = proc.poll()
                         fresh, out_off = read_new_outbox(outbox, out_off)
                         for line in fresh:

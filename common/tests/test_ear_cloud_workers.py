@@ -299,6 +299,34 @@ def test_terminal_done_needs_pull_url():
     assert ecw.pr_url_from_agent(doc).endswith("/pull/9")
 
 
+def test_mid_line_outbox_offset_resends_whole_ack(tmp_path):
+    repo = "SimonBarnett/bobiverse"
+    box = tmp_path / "outbox.txt"
+    line = f"PRIVMSG #marchhare :ACK MRB {repo}#10699\n"
+    done = f"PRIVMSG #marchhare :DONE MRB {repo}#10699 PASS https://github.com/{repo}/pull/10699\n"
+    box.write_bytes(line.encode("utf-8") + done.encode("utf-8"))
+    cut = line.encode("utf-8").find(b"monBarnett")
+    fresh, _off = ecw.read_new_outbox(box, cut)
+    payloads = [ecw.outbox_payload(item) for item in fresh]
+    assert payloads[0] == f"ACK MRB {repo}#10699"
+    assert payloads[1].startswith("DONE MRB")
+    assert not any(item.startswith("monBarnett") for item in payloads)
+
+
+def test_repeated_offer_or_nudge_asks_for_the_same_ack():
+    nick = "marchhare-cloud1"
+    repo = "SimonBarnett/bobiverse"
+    offer = f":Jeeves!j@h PRIVMSG #marchhare :{nick}: MRB {repo}#10699 https://github.com/{repo}/pull/10699"
+    nudge = f":Jeeves!j@h PRIVMSG #marchhare :nudge: {nick} quiet 401s with 20 offerable - ask !bored"
+    assert ecw.chair_wants_ack(offer, nick, "MRB", repo, "10699")
+    assert ecw.chair_wants_ack(nudge, nick, "MRB", repo, "10699")
+    assert not ecw.chair_wants_ack(offer, nick, "MRB", repo, "10696")
+    assert not ecw.chair_wants_ack(
+        ":Jeeves!j@h PRIVMSG #marchhare :nudge: marchhare-cloud2 quiet 10s",
+        nick, "MRB", repo, "10699",
+    )
+
+
 def test_printed_done_counts_and_outbox_lines_stay_split(tmp_path):
     repo = "SimonBarnett/bobiverse"
     said = f"**IRC closeout:** DONE FR {repo}#10591 https://github.com/SimonBarnett/bobiverse/pull/10641"
