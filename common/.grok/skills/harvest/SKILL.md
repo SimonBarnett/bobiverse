@@ -665,6 +665,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - CONFLICTING cloud PR: merge latest main before PASS; resolve_cursor_api_key wraps resolve_cursor_cloud_api_key for source tags
 <!-- harvest-tip:intake-in_7cc709b39ec6462a -->
 - Ear cloud workers launch Cursor agent.cmd (Ultra weekly login). They do not POST api.cursor.com. NACK no_agent_cmd when agent.cmd is missing. CURSOR_API_KEY is stripped from the child. The seat finishes like a bob worker: append PRIVMSG ACK then DONE or NACK to $env:BOB_OUTBOX (home\cloud-seats\<nick>\outbox.txt). The ear only relays. Do not ACK from the ear and do not treat stdout as DONE. Log agent.cmd stdout to home\cloud-seats\<nick>\agent.log. CAST IRON: every agent error (NACK, GIVEUP, launch failure) is raised on SimonBarnett/bobiverse through POST /bob/v1/intake.
+<!-- harvest-tip:intake-in_8183415d58794c24 -->
+- Gate cloud seat outbox DONE/NACK/GIVEUP on task+repo#issue; redact shop relay like shop_chunks.
 <!-- harvest-tip:intake-in_2014ce37b7b74d56 -->
 - Flamingo seats-off: set Machine BOBIVERSE_NO_UPDATE=1 (User env ignored by ircBob SYSTEM); home\no-update.guard alone does not suppress Sync until Get-BobiverseNoUpdateReason honours the file
 <!-- harvest-lessons-eof -->
