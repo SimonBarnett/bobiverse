@@ -699,6 +699,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - External AgentIrc consumers: ProjectReference-only fixture + Category=ConsumerContract filter in build-agentirc
 <!-- harvest-tip:intake-in_9e6e88678bc646e3 -->
 - prefer extract_harvest_lessons and lesson: footer before collapsing intake body in skill-source tips
+<!-- harvest-tip:intake-in_5b02e23d3b004980 -->
+- On cloud seat process exit, call read_new_outbox(..., flush=True) so a terminal DONE/NACK/GIVEUP without trailing newline is relayed before synthesizing GIVEUP reason=agent_exit.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
