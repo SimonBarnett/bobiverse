@@ -102,20 +102,21 @@ def workspace_for_repo(repo: str) -> str:
         return ""
     candidates = [Path(r"C:\ai") / name]
     if name == "bobiverse":
-        candidates.insert(0, Path(r"C:\ai\bob-ear-cloud"))
+        candidates.append(Path(r"C:\ai\bob-ear-cloud"))
     for path in candidates:
         if (path / ".git").exists():
             return str(path)
     return ""
 
 
-def agent_cmd_argv(exe: str, model: str, workspace: str, prompt: str) -> list[str]:
+def agent_cmd_argv(exe: str, model: str, workspace: str, prompt: str, worktree: str = "") -> list[str]:
     """Headless ``agent.cmd``. No Cursor cloud-agents HTTP API."""
     argv = [exe, "-p", "--trust", "--force", "--approve-mcps", "--output-format", "text"]
     if (model or "").strip():
         argv.extend(["--model", model.strip()])
     if (workspace or "").strip():
-        argv.extend(["--workspace", workspace.strip(), "-w", "cloud-seat"])
+        argv.extend(["--workspace", workspace.strip(), "--worktree-base", "origin/main"])
+        argv.extend(["-w", (worktree or "cloud-seat").strip()])
     argv.extend(["--", prompt])
     return argv
 
@@ -123,6 +124,65 @@ def agent_cmd_argv(exe: str, model: str, workspace: str, prompt: str) -> list[st
 def pr_url_from_text(text: str) -> str:
     match = _PR_URL_RE.search(text or "")
     return match.group(0) if match else ""
+
+
+def seat_outbox_path(install_root: Path | str, nick: str) -> Path:
+    """Per-seat outbox. Never the ear home\\outbox.txt."""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    return root / "home" / "cloud-seats" / nick / "outbox.txt"
+
+
+def outbox_payload(line: str) -> str:
+    match = re.match(r"(?is)^PRIVMSG\s+\S+\s+:(.*)$", (line or "").strip())
+    return (match.group(1) if match else (line or "")).strip()
+
+
+def is_terminal_payload(text: str) -> bool:
+    return bool(re.match(r"(?i)^(DONE|NACK|GIVEUP)\b", (text or "").strip()))
+
+
+def read_new_outbox(path: Path | str, offset: int) -> tuple[list[str], int]:
+    """Complete new lines and the byte offset after them."""
+    file = Path(path)
+    if not file.is_file():
+        return [], offset
+    raw = file.read_bytes()
+    if offset < 0 or offset > len(raw):
+        offset = 0
+    piece = raw[offset:]
+    end = piece.rfind(b"\n")
+    if end < 0:
+        return [], offset
+    complete = piece[: end + 1]
+    lines = [ln.strip() for ln in complete.decode("utf-8", "replace").splitlines() if ln.strip()]
+    return lines, offset + len(complete)
+
+
+def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "#marchhare", outbox: str = "") -> str:
+    """Same shop wire as a bob worker: the seat appends ACK then DONE or NACK."""
+    kind = (task or "FR").upper()
+    box = outbox or "$env:BOB_OUTBOX"
+    return (
+        f"{assign.strip()}\n"
+        f"You are the shop seat. Finish the turn only by appending to the seat outbox {box}. "
+        f"Never write the ear home outbox. Each line is PRIVMSG {shop} :<text>. "
+        f"First append: PRIVMSG {shop} :ACK {kind} {repo}#{num}\n"
+        f"Do the work. Then append one terminal line. "
+        f"FR: PRIVMSG {shop} :DONE FR {repo}#{num} <pr-url>\n"
+        f"MRB or UAT: PRIVMSG {shop} :DONE {kind} {repo}#{num} PASS|FAIL <url>\n"
+        f"If you cannot: PRIVMSG {shop} :NACK {kind} {repo}#{num}\n"
+        "The program posts !bored. Do not post it yourself."
+    )
+
+
+def finish_url(output: str, code: int | None) -> str:
+    """Pull URL from the CLI output. Empty when the process failed or printed none."""
+    if code != 0:
+        return ""
+    marked = re.search(r"(?m)^PR:\s*(\S+)\s*$", output or "")
+    if marked and _PR_URL_RE.search(marked.group(1)):
+        return _PR_URL_RE.search(marked.group(1)).group(0)
+    return pr_url_from_text(output)
 
 
 def log_line(step: str, nick: str, **fields: object) -> str:
@@ -525,10 +585,18 @@ def run_one_seat(
                     log(log_line("NACK", nick, task=parsed["task"], job=job))
                     continue
                 workspace = workspace_for_repo(parsed["repo"])
-                prompt = trailing.strip()
-                argv = agent_cmd_argv(exe, model, workspace, prompt)
+                outbox = seat_outbox_path(install_root, nick)
+                prompt = job_prompt(
+                    trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox)
+                )
+                worktree = re.sub(r"[^a-z0-9-]", "-", f"{nick}-{parsed['num']}")
+                argv = agent_cmd_argv(exe, model, workspace, prompt, worktree)
                 child_env = agent_child_env(profile, key_env if key_env is not None else None)
-                wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
+                child_env["BOB_OUTBOX"] = str(outbox)
+                outbox.parent.mkdir(parents=True, exist_ok=True)
+                if not outbox.is_file():
+                    outbox.write_text("", encoding="utf-8")
+                out_off = outbox.stat().st_size
                 log(log_line("route", nick, task=parsed["task"], job=job, model=model, launcher="agent.cmd"))
                 try:
                     proc = subprocess.Popen(
@@ -539,9 +607,8 @@ def run_one_seat(
                         stderr=subprocess.STDOUT,
                         text=True,
                     )
-                    _irc_send(sock, f"PRIVMSG {shop} :{wire}")
-                    log(log_line("ACK", nick, task=parsed["task"], job=job))
                     has_work = True
+                    finished = False
                     feed: queue.Queue[str] = queue.Queue()
                     collected: list[str] = []
                     job_stop = threading.Event()
@@ -559,7 +626,8 @@ def run_one_seat(
                         except Exception as exc:  # noqa: BLE001 - poll still finishes the job
                             log(log_line("progress", nick, job=job, reason=type(exc).__name__))
 
-                    threading.Thread(target=_relay, name=f"cloud-feed-{nick}", daemon=True).start()
+                    reader = threading.Thread(target=_relay, name=f"cloud-feed-{nick}", daemon=True)
+                    reader.start()
                     for launched_line in shop_chunks("launched agent.cmd"):
                         _irc_send(sock, f"PRIVMSG {shop} :{launched_line}")
                         log(log_line("progress", nick, job=job))
@@ -585,20 +653,36 @@ def run_one_seat(
                                     token = ping_line.split(" ", 1)[-1] if " " in ping_line else ping_line[5:]
                                     _irc_send(sock, "PONG " + token)
                         code = proc.poll()
-                        if code is None:
+                        fresh, out_off = read_new_outbox(outbox, out_off)
+                        for line in fresh:
+                            payload = outbox_payload(line)
+                            if not payload:
+                                continue
+                            _irc_send(sock, f"PRIVMSG {shop} :{payload}")
+                            log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
+                            if is_terminal_payload(payload):
+                                finished = True
+                        if code is None and not finished:
                             sleep(0.2)
                             continue
                         job_stop.set()
-                        url = pr_url_from_text("\n".join(collected))
-                        if code == 0 and url:
-                            done = done_line(parsed["task"], parsed["repo"], parsed["num"], url)
-                            _irc_send(sock, f"PRIVMSG {shop} :{done}")
-                            log(log_line("DONE", nick, task=parsed["task"], job=job))
-                        else:
+                        reader.join(timeout=5)
+                        fresh, out_off = read_new_outbox(outbox, out_off)
+                        for line in fresh:
+                            payload = outbox_payload(line)
+                            if not payload:
+                                continue
+                            _irc_send(sock, f"PRIVMSG {shop} :{payload}")
+                            log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
+                            if is_terminal_payload(payload):
+                                finished = True
+                        if not finished:
                             nack = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                             _irc_send(sock, f"PRIVMSG {shop} :{nack}")
-                            why = "no_pr" if code == 0 else f"exit_{code}"
+                            why = "no_outbox_terminal" if code == 0 else f"exit_{code}"
                             log(log_line("NACK", nick, task=parsed["task"], job=job, reason=why))
+                        if proc.poll() is None:
+                            proc.terminate()
                         has_work = False
                         break
                 except Exception as exc:  # noqa: BLE001 - one job must not kill the seat

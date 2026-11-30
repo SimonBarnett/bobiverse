@@ -56,8 +56,15 @@ def test_agent_cmd_argv_skips_cloud_api():
         "marchhare-cloud1: FR SimonBarnett/bobiverse#1",
     )
     assert argv[0].endswith("agent.cmd")
-    assert "-p" in argv and "--force" in argv
+    assert "-p" in argv and "--force" in argv and "--worktree-base" in argv
     assert "https://api.cursor.com" not in " ".join(argv)
+    prompt = ecw.job_prompt("assign", "MRB", "SimonBarnett/bobiverse", "9", "#marchhare", r"C:\ai\bob\home\cloud-seats\marchhare-cloud1\outbox.txt")
+    assert "PRIVMSG #marchhare :ACK MRB SimonBarnett/bobiverse#9" in prompt
+    assert "DONE MRB SimonBarnett/bobiverse#9 PASS|FAIL" in prompt
+    assert "home\\outbox.txt" not in prompt or "Never write the ear home outbox" in prompt
+    assert ecw.is_terminal_payload("DONE MRB SimonBarnett/bobiverse#9 PASS https://github.com/o/r/pull/1")
+    assert not ecw.is_terminal_payload("ACK MRB SimonBarnett/bobiverse#9")
+    assert ecw.outbox_payload("PRIVMSG #marchhare :ACK MRB SimonBarnett/bobiverse#9") == "ACK MRB SimonBarnett/bobiverse#9"
     env = ecw.agent_child_env(r"C:\Users\Administrator", {"CURSOR_API_KEY": "sekret", "PATH": "x"})
     assert "CURSOR_API_KEY" not in env
     assert env["USERPROFILE"].endswith("Administrator")
