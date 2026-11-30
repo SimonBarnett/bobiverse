@@ -832,6 +832,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When stall waiting tips are already merged pulls, pass pr_exists into detect_self_review_deadlock or resync purges before filing.
 <!-- harvest-tip:intake-in_4ad3477347a94f88 -->
 - When a stall receipt evidence.row issue is closed, auto-close the bobiverse stall via ticket_closure reconcile, not only when seats still give up on live queue rows.
+<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
+- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
+<!-- harvest-tip:intake-in_09ca537860354f1d -->
+- Merged pulls without merged stamp: pass github pr_exists into detect_self_review_deadlock and purge_dead_mrb_rows in _stall_scan before detect.
+<!-- harvest-tip:intake-in_e3a54526da80445b -->
+- When assigned a stall:all-gave-up receipt, check evidence.row; if subject CLOSED run stall_receipt_resolved.reconcile or ticket_closure monitor before opening an implement PR.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
