@@ -11,7 +11,7 @@ function Test-BobiverseIsAdmin {
 }
 function Get-BobiverseBridgeSeatTarget {
     <# FR #10581: bridge config.json seat_target (0 = seats off); read each call.
-       FR #10732: [IO.File]::ReadAllText (BOM-aware) — Get-Content -Encoding utf8 mis-parses BOM config.json. #>
+       FR #10732: [IO.File]::ReadAllText (BOM-aware); Get-Content -Encoding utf8 mis-parses BOM config.json. #>
     $bridgeHome = [string]$env:BOB_BRIDGE_HOME
     if (-not $bridgeHome.Trim()) {
         $profile = [string]$env:USERPROFILE
