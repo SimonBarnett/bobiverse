@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  FR #10775: keep flamingo cloud seats off — never delete run\cloud-seats.disabled.
+  FR #10775: keep flamingo cloud seats off - never delete run\cloud-seats.disabled.
 .DESCRIPTION
   Creates/refreshes install kill-switches, pins bridge and install config seat_target=0,
   and ends bob-cloud-* scheduled tasks when elevated. Safe to run repeatedly (idempotent).

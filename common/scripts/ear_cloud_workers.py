@@ -1231,6 +1231,15 @@ def cloud_seats_suppressed_detail(
     if file_target is not None and int(file_target) == 0:
         return "seat_target=0", file_src or "bridge"
 
+    st_file = root / "config" / "seat_target"
+    if st_file.is_file():
+        try:
+            line = st_file.read_text(encoding="utf-8").strip().splitlines()[0].strip()
+            if int(line) == 0:
+                return "seat_target=0", "config/seat_target"
+        except (OSError, ValueError, IndexError):
+            pass
+
     env_pin = _env_seat_target_pin(e)
     if empty_online_disabled(root):
         if env_pin <= 0 and file_target is not None and int(file_target) > 0:

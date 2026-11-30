@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  FR #10775: monitor flamingo — recreate seats-off kill-switches when they drift (inverse of old cloud-only watch).
+  FR #10775: monitor flamingo - recreate seats-off kill-switches when they drift (inverse of old cloud-only watch).
 #>
 [CmdletBinding()]
 param(
@@ -17,7 +17,7 @@ function Invoke-FlamingoSeatsOffPass {
     param([string]$Root)
     $marker = Join-Path $Root 'run\cloud-seats.disabled'
     if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) {
-        Write-Host 'WARN cloud-seats.disabled missing — Ensure-FlamingoSeatsOff'
+        Write-Host 'WARN cloud-seats.disabled missing - Ensure-FlamingoSeatsOff'
     }
     & $ensure -InstallRoot $Root
 }
