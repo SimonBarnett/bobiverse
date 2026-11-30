@@ -828,8 +828,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After widening skip_fr, MRB FAIL: title skip still blocks claim_from_payload; label-only mrb-fail rows enqueue
 <!-- harvest-tip:intake-in_89b678dd7561426d -->
 - When product offer policy moves to code (10972), grep harvest SKILL for stale stay-unoffered tails on adjacent bullets.
-<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
-- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_ec69557125e04658 -->
 - When stall waiting tips are already merged pulls, pass pr_exists into detect_self_review_deadlock or resync purges before filing.
 <!-- harvest-tip:intake-in_4ad3477347a94f88 -->
