@@ -541,3 +541,87 @@ def test_api_key_from_env_or_file_never_logged(tmp_path):
     line = ecw.log_line("resolve", "marchhare-cloud1", credential=src)
     assert "filekey" not in line
     assert "credential=file:config/cursor.api.key" in line
+
+def test_recover_mrb_verdict_board_shapes():
+    repo = "SimonBarnett/bobiverse"
+    void_board = (
+        f"MRB {repo}#10827\n"
+        "# MRB #10827 — **VOID** (not merged)\n"
+        "Drift verdict: PASS\n"
+        "closed as duplicate\n"
+    )
+    line = ecw.seat_finish_line([void_board], "MRB", repo, "10827")
+    assert line.startswith("DONE MRB") and " FAIL " in line
+
+    list_verdict = (
+        f"## MRB: [PR #973](https://github.com/{repo}/pull/973) — **PASS**\n"
+        f"- **Verdict:** PASS\n"
+        f"hostile review **PASS**\n"
+        f"{repo}#973\n"
+    )
+    assert ecw.seat_finish_line([list_verdict], "MRB", repo, "973").startswith(
+        f"DONE MRB {repo}#973 PASS"
+    )
+
+    heading = f"### Drift: **PASS**\nFull hostile review **PASS**\n{repo}#979\n"
+    assert ecw.seat_finish_line([heading], "MRB", repo, "979").startswith(
+        f"DONE MRB {repo}#979 PASS"
+    )
+
+
+def test_recover_fr_closes_and_incomplete_no_pr():
+    repo = "SimonBarnett/bobiverse"
+    done_fr = (
+        f"Implemented FR #{9130}\n"
+        f"### PR\n"
+        f"Closes {repo}#9130\n"
+        f"https://github.com/{repo}/pull/10900\n"
+    )
+    assert ecw.seat_finish_line([done_fr], "FR", repo, "9130") == (
+        f"DONE FR {repo}#9130 https://github.com/{repo}/pull/10900"
+    )
+
+    incomplete = (
+        f"Work for {repo}#953 is ready locally.\n"
+        "I can open a PR if you want.\n"
+        "say if you want a PR\n"
+    )
+    assert ecw.seat_finish_line([incomplete], "FR", repo, "953") == (
+        f"GIVEUP FR {repo}#953 reason=no_pr"
+    )
+
+
+def test_recover_fenced_text_done_and_slice_chunk():
+    repo = "SimonBarnett/bobiverse"
+    fenced = (
+        "notes\n"
+        "```text\n"
+        f"DONE MRB {repo}#965 PASS https://github.com/{repo}/pull/965\n"
+        "```\n"
+    )
+    assert ecw.seat_finish_line([fenced], "MRB", repo, "965").startswith(
+        f"DONE MRB {repo}#965 PASS"
+    )
+
+    raw = (
+        f"launch MRB {repo}#100\nold junk Verdict: FAIL\n"
+        f"launch MRB {repo}#965\n"
+        f"Verdict: PASS\n{repo}#965\n"
+        f"launch FR {repo}#1\nlater\n"
+    )
+    chunk = ecw.slice_agent_launch_chunk(raw, "MRB", f"{repo}#965")
+    assert "launch MRB" in chunk and "#965" in chunk
+    assert "launch FR" not in chunk
+    assert "old junk" not in chunk
+
+
+def test_job_prompt_forbids_ask_to_open_pr():
+    prompt = ecw.job_prompt("a", "FR", "SimonBarnett/bobiverse", "9")
+    assert "Do not stop at" in prompt
+    assert "Chat Verdict: PASS is not enough" in prompt
+
+
+def test_bare_exit_reason_is_no_shop_done():
+    src = Path(ecw.__file__).read_text(encoding="utf-8")
+    assert "reason=no_shop_done" in src
+    assert 'finish = f"{finish} reason=agent_exit"' not in src
