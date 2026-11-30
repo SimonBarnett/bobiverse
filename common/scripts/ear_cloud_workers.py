@@ -109,6 +109,152 @@ def workspace_for_repo(repo: str) -> str:
     return ""
 
 
+def interactive_user() -> str:
+    """Console user who is Active, so schtasks /IT /RU can see their Cursor login."""
+    preset = (os.environ.get("BOB_CLOUD_USER") or "").strip()
+    if preset:
+        return preset.lstrip(">")
+    query = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "query.exe"
+    try:
+        raw = subprocess.check_output([str(query), "user"])
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    if b"\x00" in raw[:80]:
+        out = raw.decode("utf-16", errors="replace")
+    else:
+        out = raw.decode("utf-8", errors="replace")
+    for line in out.splitlines()[1:]:
+        if "Active" not in line:
+            continue
+        name = line.replace(">", " ").split()
+        if name:
+            return name[0]
+    return ""
+
+
+def service_account() -> bool:
+    return (os.environ.get("USERNAME") or "").strip().lower() in {"system", "localsystem"}
+
+
+def session_launch_script(exe: str, argv: list[str], log_path: Path, exit_path: Path) -> str:
+    """PowerShell that runs agent.cmd in the interactive logon and records the exit code."""
+    payload = {
+        "exe": exe,
+        "argv": argv,
+        "log": str(log_path),
+        "exit": str(exit_path),
+    }
+    blob = json.dumps(payload).replace("'", "''")
+    return (
+        "$ErrorActionPreference = 'Continue'\n"
+        "$env:GIT_TERMINAL_PROMPT = '0'\n"
+        "$env:GCM_INTERACTIVE = 'Never'\n"
+        "Remove-Item Env:CURSOR_API_KEY -ErrorAction SilentlyContinue\n"
+        f"$job = '{blob}' | ConvertFrom-Json\n"
+        "& $job.exe @($job.argv) *> $job.log\n"
+        "$code = $LASTEXITCODE\n"
+        "Set-Content -LiteralPath $job.exit -Value $code -Encoding ascii\n"
+        "exit $code\n"
+    )
+
+
+class SessionAgent:
+    """agent.cmd started in the logged-on user's session (DPAPI login is not visible to SYSTEM)."""
+
+    def __init__(self, task: str, log_path: Path, exit_path: Path) -> None:
+        self.task = task
+        self.log_path = log_path
+        self.exit_path = exit_path
+        self.stdout = open(log_path, "a+", encoding="utf-8", errors="replace")
+        self.stdout.seek(0, os.SEEK_END)
+        self._code: int | None = None
+
+    def poll(self) -> int | None:
+        if self._code is not None:
+            return self._code
+        if not self.exit_path.is_file():
+            return None
+        text = self.exit_path.read_text(encoding="ascii", errors="replace").strip()
+        if not text:
+            return None
+        try:
+            self._code = int(text.splitlines()[0])
+        except ValueError:
+            self._code = 1
+        return self._code
+
+    def kill(self) -> None:
+        subprocess.run(
+            ["schtasks", "/End", "/TN", self.task],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self._code = self._code if self._code is not None else 1
+
+    def terminate(self) -> None:
+        self.kill()
+
+    def wait(self, timeout: float | None = None) -> int:
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while self.poll() is None:
+            if deadline is not None and time.monotonic() > deadline:
+                raise subprocess.TimeoutExpired(self.task, timeout or 0)
+            time.sleep(0.2)
+        return int(self._code or 1)
+
+
+def start_agent_process(
+    argv: list[str],
+    *,
+    cwd: str,
+    env: dict[str, str],
+    seat_dir: Path,
+) -> subprocess.Popen | SessionAgent:
+    """Run agent.cmd. Under LocalSystem, run it as the interactive user."""
+    user = interactive_user()
+    me = (os.environ.get("USERNAME") or "").strip().lower()
+    if not user or me == user.lower():
+        return subprocess.Popen(
+            argv,
+            cwd=cwd or None,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+    seat_dir.mkdir(parents=True, exist_ok=True)
+    log_path = seat_dir / "agent.log"
+    exit_path = seat_dir / "exit.txt"
+    script_path = seat_dir / "run.ps1"
+    if exit_path.exists():
+        exit_path.unlink()
+    log_path.write_text("", encoding="utf-8")
+    script_path.write_text(
+        session_launch_script(argv[0], argv[1:], log_path, exit_path),
+        encoding="utf-8",
+    )
+    task = "bob-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", seat_dir.name)[:40]
+    tr = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{script_path}"'
+    created = subprocess.run(
+        ["schtasks", "/Create", "/F", "/TN", task, "/TR", tr, "/SC", "ONCE", "/ST", "23:59", "/RU", user, "/IT"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if created.returncode != 0:
+        raise RuntimeError("session-launch")
+    ran = subprocess.run(
+        ["schtasks", "/Run", "/TN", task],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if ran.returncode != 0:
+        raise RuntimeError("session-launch")
+    return SessionAgent(task, log_path, exit_path)
+
+
 def agent_cmd_argv(exe: str, model: str, workspace: str, prompt: str, worktree: str = "") -> list[str]:
     """Headless ``agent.cmd``. No Cursor cloud-agents HTTP API."""
     argv = [exe, "-p", "--trust", "--force", "--approve-mcps", "--output-format", "text"]
@@ -491,6 +637,61 @@ def safe_irc_reason(line: str) -> str:
     return text[:140]
 
 
+def append_agent_log(path: Path, text: str) -> None:
+    """Full agent.cmd line for debug. Secret-shaped lines are redacted."""
+    line = " ".join((text or "").split())
+    if not line:
+        return
+    if _SECRET_KEYS.search(line):
+        line = "redacted"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", errors="replace") as handle:
+        handle.write(line + "\n")
+
+
+def report_agent_error(
+    *,
+    nick: str,
+    job: str,
+    reason: str,
+    detail: str,
+    install_root: Path | str,
+    log: Callable[[str], None],
+    opener: Callable[..., Any] | None = None,
+) -> None:
+    """CAST IRON: every cloud-agent error is an intake issue on bobiverse."""
+    why = safe_irc_reason(reason) or "agent_error"
+    evidence = safe_irc_reason(detail)
+    payload = {
+        "kind": "issue",
+        "repo": "SimonBarnett/bobiverse",
+        "title": f"cloud seat {nick} {why}"[:100],
+        "body": (
+            f"what: cloud seat agent error\n"
+            f"where: {nick} job {job}\n"
+            f"evidence: {evidence}\n"
+            f"agent log: home/cloud-seats/{nick}/agent.log\n"
+            "fix: the ear raises this class with POST /bob/v1/intake"
+        ),
+        "idempotency_key": f"cloud-agent:{nick}:{job}:{why}"[:128],
+        "source": {"machine": nick.split("-")[0], "agent": "ear-cloud", "skill_book": "bobiverse-bob"},
+    }
+    url = "https://bob.ntsa.uk/bob/v1/intake"
+    data = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+    open_url = opener or urllib.request.urlopen
+    try:
+        with open_url(request, timeout=15) as resp:
+            log(log_line("intake", nick, job=job, status=getattr(resp, "status", "")))
+    except Exception as exc:  # noqa: BLE001 - queue locally, never drop the error
+        root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+        queued = root / "home" / "report-outbox"
+        queued.mkdir(parents=True, exist_ok=True)
+        name = "report-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", f"{nick}-{job}-{why}")[:80] + ".json"
+        (queued / name).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        log(log_line("intake", nick, job=job, reason=type(exc).__name__, queued=name))
+
+
 def run_one_seat(
     *,
     host: str,
@@ -583,6 +784,10 @@ def run_one_seat(
                     _irc_send(sock, f"PRIVMSG {shop} :{wire}")
                     log(log_line("cloud-agent-failure", nick, job=job, reason="no_agent_cmd"))
                     log(log_line("NACK", nick, task=parsed["task"], job=job))
+                    report_agent_error(
+                        nick=nick, job=job, reason="no_agent_cmd", detail="agent.cmd missing",
+                        install_root=install_root, log=log,
+                    )
                     continue
                 workspace = workspace_for_repo(parsed["repo"])
                 outbox = seat_outbox_path(install_root, nick)
@@ -597,15 +802,16 @@ def run_one_seat(
                 if not outbox.is_file():
                     outbox.write_text("", encoding="utf-8")
                 out_off = outbox.stat().st_size
-                log(log_line("route", nick, task=parsed["task"], job=job, model=model, launcher="agent.cmd"))
+                log(log_line(
+                    "route", nick, task=parsed["task"], job=job, model=model,
+                    launcher="agent.cmd", session=interactive_user() or "direct",
+                ))
                 try:
-                    proc = subprocess.Popen(
+                    proc = start_agent_process(
                         argv,
-                        cwd=workspace or None,
+                        cwd=workspace or "",
                         env=child_env,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        text=True,
+                        seat_dir=outbox.parent,
                     )
                     has_work = True
                     finished = False
@@ -615,12 +821,33 @@ def run_one_seat(
 
                     def _relay() -> None:
                         try:
+                            if isinstance(proc, SessionAgent):
+                                seen = 0
+                                while proc.poll() is None or seen < proc.log_path.stat().st_size:
+                                    data = proc.log_path.read_text(encoding="utf-8", errors="replace")
+                                    fresh = data[seen:]
+                                    if not fresh:
+                                        if proc.poll() is not None:
+                                            break
+                                        time.sleep(0.3)
+                                        continue
+                                    seen = len(data)
+                                    for line_out in fresh.splitlines():
+                                        text = line_out.strip()
+                                        if not text:
+                                            continue
+                                        collected.append(text)
+                                        for part in shop_chunks(text):
+                                            feed.put(part)
+                                return
                             assert proc.stdout is not None
                             for line_out in proc.stdout:
                                 text = line_out.strip()
                                 if not text:
                                     continue
                                 collected.append(text)
+                                append_agent_log(outbox.parent / "agent.log", text)
+                                log(log_line("agent", nick, job=job, text=safe_irc_reason(text)))
                                 for part in shop_chunks(text):
                                     feed.put(part)
                         except Exception as exc:  # noqa: BLE001 - poll still finishes the job
@@ -662,6 +889,11 @@ def run_one_seat(
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
                             if is_terminal_payload(payload):
                                 finished = True
+                                if payload.upper().startswith("GIVEUP") or payload.upper().startswith("NACK"):
+                                    report_agent_error(
+                                        nick=nick, job=job, reason=payload.split()[0],
+                                        detail=payload, install_root=install_root, log=log,
+                                    )
                         if code is None and not finished:
                             sleep(0.2)
                             continue
@@ -676,11 +908,20 @@ def run_one_seat(
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
                             if is_terminal_payload(payload):
                                 finished = True
+                                if payload.upper().startswith("GIVEUP") or payload.upper().startswith("NACK"):
+                                    report_agent_error(
+                                        nick=nick, job=job, reason=payload.split()[0],
+                                        detail=payload, install_root=install_root, log=log,
+                                    )
                         if not finished:
                             nack = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                             _irc_send(sock, f"PRIVMSG {shop} :{nack}")
                             why = "no_outbox_terminal" if code == 0 else f"exit_{code}"
                             log(log_line("NACK", nick, task=parsed["task"], job=job, reason=why))
+                            report_agent_error(
+                                nick=nick, job=job, reason=why, detail=why,
+                                install_root=install_root, log=log,
+                            )
                         if proc.poll() is None:
                             proc.terminate()
                         has_work = False
@@ -694,6 +935,10 @@ def run_one_seat(
                     _irc_send(sock, f"PRIVMSG {shop} :{nack}")
                     log(log_line("cloud-agent-failure", nick, job=job, reason=type(exc).__name__))
                     log(log_line("NACK", nick, task=parsed["task"], job=job))
+                    report_agent_error(
+                        nick=nick, job=job, reason=type(exc).__name__, detail=str(exc),
+                        install_root=install_root, log=log,
+                    )
                     has_work = False
                 _say_bored()
     finally:

@@ -48,6 +48,51 @@ def test_empty_model_does_not_start_and_never_launches_worker(monkeypatch):
     assert ecw.starts_bob_worker() is False
 
 
+def test_session_launch_script_drops_api_key(tmp_path):
+    script = ecw.session_launch_script(
+        r"C:\agent.cmd",
+        ["-p", "hello"],
+        tmp_path / "agent.log",
+        tmp_path / "exit.txt",
+    )
+    assert "GIT_TERMINAL_PROMPT" in script
+    assert "Remove-Item Env:CURSOR_API_KEY" in script
+    assert "sekret" not in script
+
+
+def test_agent_error_posts_intake(tmp_path, monkeypatch):
+    sent = {}
+
+    class _Resp:
+        status = 202
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    def _open(request, timeout=0):
+        sent["url"] = request.full_url
+        sent["body"] = request.data.decode()
+        return _Resp()
+
+    lines = []
+    ecw.report_agent_error(
+        nick="marchhare-cloud1",
+        job="SimonBarnett/bobiverse#1",
+        reason="GIVEUP",
+        detail="reason=gh_auth_missing",
+        install_root=tmp_path,
+        log=lines.append,
+        opener=_open,
+    )
+    assert sent["url"].endswith("/bob/v1/intake")
+    assert "SimonBarnett/bobiverse" in sent["body"]
+    assert "gh_auth_missing" in sent["body"]
+    assert any("step=intake" in line for line in lines)
+    ecw.append_agent_log(tmp_path / "agent.log", "password=hunter2")
+    assert "hunter2" not in (tmp_path / "agent.log").read_text(encoding="utf-8")
+
+
 def test_agent_cmd_argv_skips_cloud_api():
     argv = ecw.agent_cmd_argv(
         r"C:\Users\Administrator\AppData\Local\cursor-agent\agent.cmd",
