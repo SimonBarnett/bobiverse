@@ -401,12 +401,18 @@ def _env_seat_target_pin(env: dict[str, str] | None = None) -> int:
 
 
 def _bridge_file_seat_target_detail(env: dict[str, str] | None = None) -> tuple[int | None, str]:
-    """``seat_target`` from bridge config files only (no NSSM env)."""
-    if _env_seat_target_pin(env) > 0:
-        return None, ""
+    """``seat_target`` from bridge config files only (no NSSM env).
+
+    FR #10801: when NSSM env pin > 0, ignore ``user:`` bridge ``seat_target=0`` so a
+    cloud-only pin is not killed by a stale operator bridge file. Explicit/service
+    bridge paths still honour ``seat_target=0`` for seats-off (FR #10761 / #10775).
+    """
+    pin = _env_seat_target_pin(env)
     found: int | None = None
     found_src = ""
     for bridge_dir, tag in _bridge_candidates(env):
+        if pin > 0 and str(tag).startswith("user:"):
+            continue
         target = _read_seat_target_file(bridge_dir)
         if target is None:
             continue
@@ -1215,27 +1221,19 @@ def cloud_seats_suppressed_detail(
 ) -> tuple[str, str]:
     """(reason, source) when cloud seats must stay offline; empty strings when not.
 
-    Flamingo cloud-only: NSSM ``BOB_SEAT_TARGET`` / ``BOB_CLOUD_SEAT_TARGET`` > 0
-    wins over ``run/cloud-seats.disabled``, ``BOB_CLOUD_DISABLED``, and bridge
-    ``seat_target=0``. Desktop empty-online.disabled must not suppress cloud seats
-    when the env pin is positive. Kill marker counts only as a **file**.
-    Fuel-hold remains an emergency suppress even with a pin.
+    Install kill-switches and ``BOB_CLOUD_DISABLED`` beat stale NSSM ``BOB_*SEAT_TARGET``
+    pins (FR #10679 / #10726 / #10771 / #10761). Reverts pin-wins-first (#10799) on flamingo
+    seats-off. A positive env pin only keeps cloud seats on when no operator seats-off signal
+    is present — e.g. cloud-only with ``empty-online.disabled`` but no ``cloud-seats.disabled``.
     """
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
     e = env if env is not None else os.environ
 
-    if fuel_hold_disabled(root):
-        return "fuel-hold", "install"
-
-    env_pin = _env_seat_target_pin(e)
-    if env_pin > 0:
-        if starts_bob_worker():
-            return "bob-worker", "process"
-        return "", ""
-
     disabled, src = resolve_bob_cloud_disabled(env, registry=registry)
     if disabled:
         return "cloud_disabled", src
+    if fuel_hold_disabled(root):
+        return "fuel-hold", "install"
     if (root / "run" / "cloud-seats.disabled").is_file() or cloud_seats_disabled(root):
         return "cloud-seats.disabled", "install"
 
@@ -1252,9 +1250,15 @@ def cloud_seats_suppressed_detail(
         except (OSError, ValueError, IndexError):
             pass
 
+    env_pin = _env_seat_target_pin(e)
     if empty_online_disabled(root):
-        if file_target is not None and int(file_target) > 0:
+        if env_pin <= 0 and file_target is not None and int(file_target) > 0:
             return "empty-online.disabled", "install"
+
+    if env_pin > 0:
+        if starts_bob_worker():
+            return "bob-worker", "process"
+        return "", ""
 
     target, target_src = read_bridge_seat_target_detail(env)
     if target is not None and int(target) == 0:

@@ -29,13 +29,11 @@ def test_fr10801_cloud_pin_beats_user_bridge_seat_target_zero(tmp_path: Path, mo
     assert ecw.cloud_seats_suppressed(tmp_path, env) == ""
 
 
-def test_fr10801_env_pin_checked_before_bridge_file_in_source():
+def test_fr10801_env_pin_checked_before_user_bridge_file_in_source():
     ecw_src = Path(ecw.__file__).read_text(encoding="utf-8")
-    fn = ecw_src.split("def cloud_seats_suppressed_detail", 1)[1].split("\ndef ", 1)[0]
-    body = fn.split('"""', 2)[-1]
-    pin_idx = body.index("_env_seat_target_pin")
-    bridge_idx = body.index("_bridge_file_seat_target_detail")
-    assert pin_idx < bridge_idx
+    fn = ecw_src.split("def _bridge_file_seat_target_detail", 1)[1].split("\ndef ", 1)[0]
+    assert "_env_seat_target_pin" in fn
+    assert fn.index("_env_seat_target_pin") < fn.index("_bridge_candidates")
 
 
 def test_fr10801_bridge_file_never_kill_when_env_pin_positive(tmp_path: Path, monkeypatch):
