@@ -11619,6 +11619,82 @@ def clear_idle_after_empty(home: Path, nick: str) -> None:
         return
 
 
+def is_agent_exit_giveup_reason(reason: str) -> bool:
+    """True for ear ``GIVEUP reason=agent_exit`` (process exited with no terminal line).
+
+    That is a seat-process fault, not a product refusal. It must not stamp
+    ``needs_human`` (issue #10822). A real ``exit_1`` result stays a product GIVEUP.
+    """
+    text = (reason or "").strip().lower().replace("_", "-")
+    if not text:
+        return False
+    if text.startswith("reason="):
+        text = text.split("=", 1)[1].strip()
+    head = text.split()[0].split(",")[0]
+    return head in {"agent-exit", "agentexit"}
+
+
+def seat_shop_nick_absent(home: Path, nick: str) -> bool:
+    """True when this machine's digest worker_list is non-empty and omits ``nick``.
+
+    Empty worker_list means presence is unknown (cold digest / tests) and is not
+    an absence. Used so idle-push does not keep offering a ghost ``<machine>-<pid>``
+    that is not in the shop (issue #10822, nick marchhare-2).
+    """
+    me = (canonical_worker_nick(nick) or nick or "").strip()
+    if not me:
+        return False
+    cloud = bobreport.parse_cloud_seat_nick(me)
+    seat = None if cloud else bobreport.parse_seat_nick(me)
+    if cloud:
+        mid = cloud[0]
+    elif seat:
+        mid = seat[0]
+    else:
+        return False
+    try:
+        dig = bobreport.load_digest(_root(home))
+        ent = (dig.get("machines") or {}).get(mid) or {}
+        rows = bobreport._coerce_worker_list(ent.get("worker_list"))
+    except Exception:
+        return False
+    if not rows:
+        return False
+    nicks = {str((r or {}).get("nick") or "").strip().lower() for r in rows}
+    return me.lower() not in nicks
+
+
+def release_offers_for_absent_nick(home: Path, nick: str) -> int:
+    """Clear unaccepted ``offered_to`` pins for a nick that is not in the shop."""
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    if not me:
+        return 0
+    n = 0
+    try:
+        with _lock(home):
+            try:
+                doc = _load_queue_unlocked(home)
+            except (OSError, json.JSONDecodeError, ValueError):
+                return 0
+            for cand in doc.get("unaccepted") or []:
+                if not isinstance(cand, dict):
+                    continue
+                to = str(cand.get("offered_to") or "").strip()
+                if not to:
+                    continue
+                to_c = (canonical_worker_nick(to) or to).strip().lower()
+                if to_c != me:
+                    continue
+                for key in ("offered_to", "offered_ts", "offered_channel", "offered_via"):
+                    cand.pop(key, None)
+                n += 1
+            if n:
+                _write_queue(queue_path(home), doc)
+    except (TimeoutError, OSError):
+        return 0
+    return n
+
+
 def list_idle_after_empty(
     home: Path, *, now: float | None = None, live: set[str] | None = None
 ) -> list[dict]:
@@ -11630,6 +11706,10 @@ def list_idle_after_empty(
     live_l = {
         (canonical_worker_nick(x) or x).strip().lower() for x in live_set if str(x).strip()
     }
+    # Digest has no live seats: do not push to remembered nicks. An empty live
+    # set used to keep ghost entries (marchhare-2) and re-offer forever.
+    if not live_l:
+        return []
     try:
         with _lock(home):
             doc = _load_idle_after_empty(home)
@@ -11909,6 +11989,12 @@ def offer_to_idle_seats(
             continue
         # gate == wait: recent activity throttle - skip this tick, keep idle entry.
         if gate == "wait":
+            continue
+        # Issue #10822: never push to a nick the shop worker_list does not list.
+        if seat_shop_nick_absent(home, nick):
+            clear_idle_after_empty(home, nick)
+            with contextlib.suppress(Exception):
+                release_offers_for_absent_nick(home, nick)
             continue
         status, job = offer_focus_top(
             home,
@@ -13335,6 +13421,8 @@ def is_infra_soft_giveup_reason(reason: str) -> bool:
     process-exit:stop-closed (FR #8645).
     Product GIVEUPs stay on the FR #180 threshold.
     """
+    if is_agent_exit_giveup_reason(reason):
+        return True
     if is_stop_closed_giveup_reason(reason):
         return True
     if is_hard_ceiling_reason(reason):
@@ -15565,6 +15653,10 @@ def offer_focus_top(
     import time as _time
 
     now_f = _time.time() if now is None else float(now)
+    # Issue #10822: agent_exit must not leave needs_human on the row the next
+    # !bored reads. Heal runs before the queue lock (the lock is not re-entrant).
+    with contextlib.suppress(Exception):
+        heal_false_needs_human_for_infra_soft(home)
     # FR #4181: never stamp an offer onto a seat still marked out-of-fuel.
     if seat_is_out_of_fuel(home, nick, now_f):
         note_offer_empty_skip(home, nick, "out-of-fuel")
