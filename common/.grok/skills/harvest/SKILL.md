@@ -721,6 +721,20 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When default-branch SKILL lags open harvest-lesson tips, intake overlay_open_harvest_lesson_skill_md merges missing harvest-tip anchors from sibling open PR heads before apply_lessons_to_skill_md
 <!-- harvest-tip:intake-in_ens_9df84ca8b59e -->
 - When cloud_seats_suppressed already honours env pin, still guard _bridge_file_seat_target_detail so guard-order regressions cannot resurrect seat_target=0 kills.
+<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
+- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
+<!-- harvest-tip:intake-in_e749f009f8e840e9 -->
+- When mergeStateStatus is DIRTY, fold main before PASS; reconcile Bobiverse-Common function inserts keep-both; hostile string windows must span full def not fixed char count
+<!-- harvest-tip:intake-in_13c8da666d89474c -->
+- Parked run.ps1 seats-off stubs in cloud-seats/run are not suppress signals; strip them before cursor_worker_argv.
+<!-- harvest-tip:intake-in_ens_ef1ddacc23ec -->
+- status-vs-alive is report-only; KillOrphanTrayEngines must match ParentProcessId to TipForm pid
+<!-- harvest-tip:intake-in_6f386e21d054405d -->
+- AgentIrc MRB on cloud: probe dotnet_sdk.has_dotnet_sdk(8); if false run AGENTIRC_MRB_PYTEST_FALLBACK not seat dotnet test
+<!-- harvest-tip:intake-in_8c3dc9171c0d40d1 -->
+- Closed duplicate/twin intake → NACK before gh pr create
+<!-- harvest-tip:intake-in_ens_b7d5aec7adfb -->
+- Engine Get-BobTrayHover -LocalOnly: skip unified.jsonl weekly + never full Win32_Process scan for ircBob child check.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
