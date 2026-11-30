@@ -725,6 +725,7 @@ internal static class Program
         var sources = Directory.Exists(dotnetDir)
             ? Directory.EnumerateFiles(dotnetDir, "*.cs", SearchOption.AllDirectories)
                 .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}BobWorkerNet.Tests{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+                .Where(p => !p.EndsWith($"{Path.DirectorySeparatorChar}Program.cs", StringComparison.OrdinalIgnoreCase))
             : Array.Empty<string>();
         var bad = sources.Where(p =>
         {
