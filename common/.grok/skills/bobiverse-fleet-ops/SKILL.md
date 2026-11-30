@@ -65,6 +65,7 @@ Get-ScheduledTask BobCallback | Get-ScheduledTaskInfo               # webhook re
 - Digest/roster: `<digest home>\digest.json` age; `registered-machines.json` lists the machines; chair `!status`.
 - Webhook health: chair home `webhook-health.json` (probed every 30 min, announced in #bobiverse only on up<->down).
 - GitHub queue: chair `!status` shows `github_resync:` (every 15 min, Jeeves token); `!resync` forces it.
+- **C:\\passwords seat access (FR #10881):** priority-mcp live prepare proofs (FR #848) and other CredMan-backed jobs need the **running seat principal** to list `C:\\passwords` (often `NT AUTHORITY\\SYSTEM` for `ircBob` / cloud seats). Before a live proof on redqueen or any box, run `common\\scripts\\Assert-BobiversePasswordsSeatAccess.ps1` in the **same** account the job uses. When it fails: grant that principal Read (& List) on `C:\\passwords` **or** run the proof under an interactive profile that already has CredMan + passwords (see `SimonBarnett/priority-mcp` `v2/tests/live-prepare-proof-fr848/README.md`). OpenCode seats still **deny** `C:\\passwords` in `opencode.json`; that rule is for agent file tools, not this host ACL preflight.
 
 ## Install / upgrade / self-update / rollback
 
