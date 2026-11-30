@@ -99,7 +99,7 @@ Write-Output ("{0}|{1}" -f $a,$b)
 
 @WIN
 def test_fr9240_queue_refuses_kind_auto_when_disabled(tmp_path: Path):
-    """startworker queue must not Launch kind=auto while empty-online.disabled exists."""
+    """FR #10622: auto reqs are purged (or refused) — never Launch while kill switch on."""
     sw = tmp_path / "run" / "startworker"
     sw.mkdir(parents=True)
     (sw / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
@@ -126,7 +126,8 @@ $results = @(Invoke-BobTrayStartWorkerQueue -Dir "%s" `
   -Now $tick `
   -Root "%s")
 $r = @($results | Where-Object { $_.PSObject.Properties.Name -contains 'reason' }) | Select-Object -First 1
-if (-not $r) { Write-Output 'RESULT|none'; Write-Output 'NO_LAUNCH'; return }
+$reqLeft = Test-Path -LiteralPath (Join-Path "%s" "req-empty-%d-0.json")
+if (-not $r) { Write-Output 'RESULT|none'; Write-Output ("REQ_LEFT|{0}" -f $reqLeft); Write-Output 'NO_LAUNCH'; return }
 $ok = if ($r.ok) { '1' } else { '0' }
 Write-Output ("RESULT|{0}|{1}|{2}" -f $ok, $r.reason, $r.pid)
 if (Test-Path -LiteralPath $launchLog) { Get-Content -LiteralPath $launchLog } else { Write-Output 'NO_LAUNCH' }
@@ -137,11 +138,16 @@ if (Test-Path -LiteralPath $launchLog) { Get-Content -LiteralPath $launchLog } e
             launched.as_posix(),
             sw.as_posix(),
             tmp_path.as_posix(),
+            sw.as_posix(),
+            now,
         ),
     )
     text = out.replace("\r", "")
-    assert "RESULT|0|empty-online-disabled|0" in text, text
+    assert "NO_LAUNCH" in text
     assert "LAUNCH|" not in text
+    assert "RESULT|0|empty-online-disabled|0" in text or (
+        "RESULT|none" in text and "REQ_LEFT|False" in text
+    ), text
 
 
 @WIN
