@@ -64,11 +64,13 @@ Release build writes `bob/dotnet/AgentIrc/bin/Release/net8.0/AgentIrc.dll`.
 | bob-worker-net | `ProjectReference` → `bob/dotnet/AgentIrc/AgentIrc.csproj` (FR **#9977** wired) | #9977 / epic #9793 |
 | JeevesAgent / PriorityAgent | same bobiverse vendor path in agent repos | #9978 / jeeves-mcp#2 |
 
-**#9977** wires **bob-worker-net** (`WorkerAgentIrcComposition`, `--self-test-agentirc`). **#9978** (Jeeves/Priority) remains open. Scaffold proves the library builds on **Windows and Linux** CI agents.
+Consumer guide: `bob/docs/agentirc-consumer.md`. Fixture: `AgentIrc.ConsumerFixture/`.
+
+**#9977** wires **bob-worker-net** (`WorkerAgentIrcComposition`, `--self-test-agentirc`). **#9978** (Jeeves/Priority) remains open. Agents should follow the consumer doc for join callback + `SendAsync` where they are not yet on the worker composition path. Scaffold proves the library builds on **Windows and Linux** CI agents.
 
 ## CI
 
-`.github/workflows/build-agentirc.yml` runs on changes under `bob/dotnet/AgentIrc/**` (path-filtered). Pins: `bob/tests/test_fr9973_agentirc_scaffold_ci.py`, `bob/tests/test_fr9974_agentirc_session_ci.py`, `bob/tests/test_fr9975_agentirc_listen_ci.py`, `bob/tests/test_fr9976_agentirc_notbusy_ci.py`. CI filter: `Category=Listen|Category=Stdin|Fr=9974`.
+`.github/workflows/build-agentirc.yml` runs on changes under `bob/dotnet/AgentIrc/**` (path-filtered). Pins: `bob/tests/test_fr9973_agentirc_scaffold_ci.py` … `test_fr9978_agentirc_consumer_ci.py`. CI filters: `Category=Listen|Category=Stdin|Category=ConsumerContract`.
 
 ## Vision
 
