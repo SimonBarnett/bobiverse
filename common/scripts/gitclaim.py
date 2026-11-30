@@ -1833,13 +1833,14 @@ def open_fr_issue_keys(doc: dict) -> set[tuple[str, int]]:
 
 
 def depends_issue_open_checker(issue_open=None):
-    """Unbudgeted ``issue_open`` for the Depends-on gate (FR #8754 strengthen).
+    """Unbudgeted ``issue_open`` for heal/sweep paths (FR #8754).
 
-    ``!bored`` keeps ``BORED_GITHUB_CALL_BUDGET=0`` for ordinary lookups. Depends-on
-    prerequisites are often still OPEN on GitHub while absent from the local FR
-    queue, so this checker must live-check without consuming that budget. Test
-    fakes (no ``.budget`` attr) are returned as-is; budgeted wrappers are replaced
-    with ``github_issue_open_checker()`` (disk cache still applies).
+  ``offer_focus_top`` / ``assign_row`` are stamp-only by default (FR #10998); they
+  pass explicit test fakes when needed. Stuck sweep / stall detectors still call
+  this with no arg for a live cached checker.
+
+    Test fakes (no ``.budget`` attr) are returned as-is; budgeted wrappers are
+    replaced with ``github_issue_open_checker()`` (disk cache still applies).
     """
     if issue_open is not None and getattr(issue_open, "budget", None) is None:
         return issue_open
@@ -1847,6 +1848,36 @@ def depends_issue_open_checker(issue_open=None):
         return github_issue_open_checker()
     except Exception:
         return None
+
+
+def _offer_stamp_checkers(
+    *,
+    issue_open=None,
+    fetch_issue=None,
+    merged_twin=None,
+) -> tuple:
+    """FR #10998: bored/assign trust stamps; optional explicit fakes for tests."""
+    if issue_open is not None and getattr(issue_open, "budget", None) is None:
+        dep_open = issue_open
+        fr_closed = issue_open
+    elif issue_open is not None:
+        ch = depends_issue_open_checker(issue_open)
+        dep_open = fr_closed = ch
+    else:
+        dep_open = fr_closed = None
+
+    if fetch_issue is not None and getattr(fetch_issue, "budget", None) is None:
+        dep_fetch = fetch_issue
+    elif fetch_issue is not None:
+        dep_fetch = depends_issue_fetch_checker(fetch_issue)
+    else:
+        dep_fetch = None
+
+    if merged_twin is not None:
+        fr_twin = _fr_merged_twin_checker(merged_twin)
+    else:
+        fr_twin = None
+    return dep_open, dep_fetch, fr_closed, fr_twin
 
 
 def _depend_fetched_closed(repo: str, num, issue_fetch) -> bool:
@@ -15899,16 +15930,12 @@ def offer_focus_top(
     precompute_ok = offer_precompute_fresh(home, _rows_peek)
     bored_budget = 0 if precompute_ok else BORED_GITHUB_CALL_BUDGET
     budget = _GithubCallBudget(bored_budget)
-    # FR #8754: Depends-on live OPEN check is unbudgeted - prereqs are often OPEN on
-    # GitHub while absent from the local FR queue; zero !bored budget must not skip them.
-    depends_issue_open = depends_issue_open_checker(issue_open)
-    # FR #9418: unbudgeted issue dict fetch for G1 when digests are not queued.
-    depends_issue_fetch = depends_issue_fetch_checker(fetch_issue)
-    # FR #9411: CLOSED FR live check is also unbudgeted - BORED_GITHUB_CALL_BUDGET=0
-    # otherwise never fires and CLOSED ops trackers stay offerable (class of #9376).
-    fr_closed_issue_open = depends_issue_open_checker(issue_open)
-    # FR #10235: unbudgeted merged-PR twin check for FR offers (see fr_row_offerable).
-    fr_merged_twin = _fr_merged_twin_checker(merged_twin)
+    # FR #10998: stamp-only unless caller injects explicit checkers (tests / resync seams).
+    depends_issue_open, depends_issue_fetch, fr_closed_issue_open, fr_merged_twin = (
+        _offer_stamp_checkers(
+            issue_open=issue_open, fetch_issue=fetch_issue, merged_twin=merged_twin
+        )
+    )
     pr_exists = _budgeted_github(pr_exists, budget, "pr_exists")
     is_pull = _budgeted_github(is_pull, budget, "is_pull")
     issue_open = _budgeted_github(issue_open, budget, "issue_open")
@@ -16565,13 +16592,11 @@ def offer_top(
 
     now_f = _time.time() if now is None else float(now)
     budget = _GithubCallBudget(BORED_GITHUB_CALL_BUDGET)
-    depends_issue_open = depends_issue_open_checker(issue_open)
-    # FR #9418: unbudgeted issue dict fetch for G1 when digests are not queued.
-    depends_issue_fetch = depends_issue_fetch_checker(fetch_issue)
-    # FR #9411: unbudgeted CLOSED FR check (budget 0 would otherwise never fire).
-    fr_closed_issue_open = depends_issue_open_checker(issue_open)
-    # FR #10235: unbudgeted merged-PR twin check for FR offers.
-    fr_merged_twin = _fr_merged_twin_checker(merged_twin)
+    depends_issue_open, depends_issue_fetch, fr_closed_issue_open, fr_merged_twin = (
+        _offer_stamp_checkers(
+            issue_open=issue_open, fetch_issue=fetch_issue, merged_twin=merged_twin
+        )
+    )
     pr_exists = _budgeted_github(pr_exists, budget, "pr_exists")
     is_pull = _budgeted_github(is_pull, budget, "is_pull")
     issue_open = _budgeted_github(issue_open, budget, "issue_open")
@@ -20059,7 +20084,7 @@ def ensure_fr_queue_body(
 
     Stamps ``row["body"]`` via ``_body_for_queue`` so Depends-on parse sees the stamp.
     Non-FR rows and rows that already have a non-blank body are unchanged (no fetch).
-    ``fetch_issue(repo, num)`` is the test seam; default uses ``fetch_github_issue_dict``.
+    ``fetch_issue(repo, num)`` is the test seam; offline paths pass None (FR #10998).
     """
     if not isinstance(row, dict) or _canon_task(row) != "FR":
         return str((row or {}).get("body") or "") if isinstance(row, dict) else ""
@@ -20079,7 +20104,9 @@ def ensure_fr_queue_body(
             row["body"] = _body_for_queue(body_hit)
             return str(row.get("body") or "")
         return existing
-    getter = fetch_issue or (lambda r, n: fetch_github_issue_dict(r, n))
+    if fetch_issue is None:
+        return existing
+    getter = fetch_issue
     issue = None
     try:
         issue = getter(repo, num)
@@ -20805,12 +20832,15 @@ def assign_row(
             except Exception:
                 pass
             # FR #9455 bob_g1_shared_gate: !assign uses the same helper as offer/stuck.
+            _dep_open, _dep_fetch, _, _ = _offer_stamp_checkers(
+                issue_open=issue_open, fetch_issue=fetch_issue
+            )
             live_dep = depends_gate_reason(
                 cand,
                 doc,
                 open_keys=open_fr_issue_keys(doc),
-                issue_open=depends_issue_open_checker(issue_open),
-                issue_fetch=depends_issue_fetch_checker(fetch_issue),
+                issue_open=_dep_open,
+                issue_fetch=_dep_fetch,
             )
             if live_dep:
                 if live_dep == DEPENDS_OPEN_REASON or str(live_dep).startswith(
