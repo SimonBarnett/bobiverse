@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
+from unittest import mock
 
 import ear_cloud_workers as ecw
 
@@ -195,6 +197,54 @@ def test_stream_feedback_is_shop_text_without_secrets():
     lines = ecw.feedback_texts("assistant", '{"text":"password=hunter2"}')
     assert lines == ["cloud: redacted"]
     assert ecw.feedback_texts("heartbeat", "{}") == []
+
+
+def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path):
+    bridge = tmp_path / "bridge"
+    bridge.mkdir()
+    (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
+    env = {"BOB_BRIDGE_HOME": str(bridge)}
+    assert ecw.read_bridge_seat_target(env) == 0
+    assert ecw.cloud_seats_suppressed(tmp_path, env) == "seat_target=0"
+
+
+def test_fr10573_empty_online_disabled_suppresses_cloud(tmp_path):
+    flag = tmp_path / "run" / "startworker"
+    flag.mkdir(parents=True)
+    (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
+    assert ecw.empty_online_disabled(tmp_path) is True
+    assert ecw.cloud_seats_suppressed(tmp_path, {}) == "empty-online.disabled"
+
+
+def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypatch):
+    bridge = tmp_path / "bridge"
+    bridge.mkdir()
+    (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
+    lines: list[str] = []
+    called = {"pair": 0}
+
+    def _pair(**_kwargs):
+        called["pair"] += 1
+
+    monkeypatch.setattr(ecw, "run_pair", _pair)
+    ear = mock.MagicMock()
+    ear._cloud_workers_started = False
+    ear.args = SimpleNamespace(nick="bob-flamingo", host="127.0.0.1", port=6697, password="")
+    ear.original_nick = "bob-flamingo"
+    ear._shop_channel.return_value = "#flamingo"
+    ear._install_root.return_value = tmp_path
+
+    import irc_agent
+
+    logged: list[str] = []
+    with mock.patch.object(irc_agent, "info", side_effect=lambda m: logged.append(m)):
+        with mock.patch.dict("os.environ", {"BOB_BRIDGE_HOME": str(bridge)}, clear=False):
+            ecw.start_from_ear(ear)
+    assert called["pair"] == 0
+    assert ear._cloud_workers_started is True
+    assert any("suppressed" in line and "seat_target=0" in line for line in logged)
+    assert any("flamingo-cloud1" in line for line in logged)
+    assert any("flamingo-cloud2" in line for line in logged)
 
 
 def test_api_key_from_env_or_file_never_logged(tmp_path):
