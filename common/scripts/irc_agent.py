@@ -25,17 +25,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 # Only allowlisted hotpatches load from InstallRoot\\scripts (bobreport,
-# opencode_fuel FR #6263, startworker FR #8613). Putting that directory on
-# sys.path also shadowed gitclaim and every other ear import with whatever old
-# file was still on disk (reader AttributeError on shop_line_resets_bored_clock).
-# Other modules stay in the frozen embed. startworker is NOT in
-# EAR_RUNTIME_DISK_SCRIPTS so tip hotpatch works without an ear rebuild.
-FROZEN_SCRIPT_OVERLAY = ("bobreport", "opencode_fuel", "startworker")
+# opencode_fuel FR #6263, startworker FR #8613, ear_cloud_workers FR #10665).
+# Putting that directory on sys.path also shadowed gitclaim and every other
+# ear import with whatever old file was still on disk (reader AttributeError on
+# shop_line_resets_bored_clock). Other modules stay in the frozen embed.
+# startworker / ear_cloud_workers are NOT in EAR_RUNTIME_DISK_SCRIPTS so tip
+# hotpatch works without an ear rebuild or provenance match.
+FROZEN_SCRIPT_OVERLAY = ("bobreport", "opencode_fuel", "startworker", "ear_cloud_workers")
 # FR #7548: these files ship in the ear artifact and must match provenance.
 EAR_RUNTIME_DISK_SCRIPTS = ("bobreport.py", "opencode_fuel.py")
 BOBREPORT_OVERLAY_MARKER = "def opencode_install_root"
 OPENCODE_FUEL_OVERLAY_MARKER = "GO_ZEN_USAGE_USER_AGENT"  # FR #6263
 STARTWORKER_OVERLAY_MARKER = "OPENCODE_SLOTS"  # FR #8613 / #8610 tip grammar
+EAR_CLOUD_WORKERS_OVERLAY_MARKER = "cloud_seats_suppressed_detail"  # FR #10665
 
 # FR #6282: frozen/disk gitclaim must expose shop claim helpers. Fail at startup
 # when a build/hotpatch mismatch would otherwise AttributeError inside the reader.
@@ -103,6 +105,8 @@ class _InstallScriptOverlay:
         if fullname == "opencode_fuel" and OPENCODE_FUEL_OVERLAY_MARKER not in text:
             return None
         if fullname == "startworker" and STARTWORKER_OVERLAY_MARKER not in text:
+            return None
+        if fullname == "ear_cloud_workers" and EAR_CLOUD_WORKERS_OVERLAY_MARKER not in text:
             return None
         import importlib.util
 
