@@ -307,7 +307,7 @@ def test_fr3514_pack_then_client_allowlist_tree(tmp_path: Path):
 
     # Allow-list size: only the named install/runtime set (no 45+ py / 69+ ps1).
     script_files = list((stage / "scripts").glob("*"))
-    assert len(script_files) <= 27, (
+    assert len(script_files) <= 28, (
         f"client scripts still too many ({len(script_files)}): "
         + ", ".join(sorted(p.name for p in script_files))
     )

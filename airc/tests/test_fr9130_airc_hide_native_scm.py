@@ -43,11 +43,12 @@ def test_fr9130_native_register_script_pins():
 
 def test_fr9130_install_airc_exe_uses_native_not_nssm_install():
     t = _read(INSTALL)
-    start = t.index("if ($useAircExe)")
-    # Native branch ends at legacy powershell else.
+    marker = "if ($useAircExe) {\n    if (-not (Get-Command Register-BobiverseNativeOwnProcessService"
+    assert marker in t, "native SCM registration block missing from Install-AircConsole.ps1"
+    start = t.index(marker)
     end = t.index("} else {", start)
     window = t[start:end]
-    assert "Register-BobiverseNativeOwnProcessService" in window
+    assert "Register-BobiverseNativeOwnProcessService -Name" in window
     assert "nssm install" not in window
     assert "--log-file" in window
     assert "FR #9130" in window or "native SCM" in window
@@ -65,6 +66,15 @@ def test_fr9130_service_main_wires_scm_host():
     assert "airc_scm_host" in t
     assert "try_run_as_windows_service" in t
     assert "scm-stop" in t
+    scm_idx = t.index("try_run_as_windows_service(_run_console)")
+    # FR #9130 MRB pin: SCM path must run before interactive AircConsoleService.run fallback.
+    fallback = t.index("return AircConsoleService(args).run()", scm_idx)
+    assert fallback > scm_idx
+
+
+def test_fr9130_bobiverse_common_no_utf8_bom():
+    raw = COMMON.read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf"), "Bobiverse-Common.ps1 must be UTF-8 without BOM"
 
 
 def test_fr9130_build_hidden_import_scm_host():
