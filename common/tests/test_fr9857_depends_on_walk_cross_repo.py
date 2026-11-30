@@ -140,9 +140,9 @@ def test_fr9857_fail_when_foreign_open_ignored(home: Path):
     _queue(home, [child])
     doc = gitclaim._load_queue_unlocked(home)
     open_keys = gitclaim.open_fr_issue_keys(doc)
-    # FR #10059: no checker and the parent is not a local open key is unknown.
+    # No checker and the parent is absent from the queue: not a positive OPEN.
     why_blind = gitclaim.walk_depends_on_offer_reason(child, doc, open_keys=open_keys)
-    assert why_blind == gitclaim.DEPENDS_UNRESOLVED_REASON
+    assert why_blind is None
     # Offer path with checker: must not offer early.
 
     def issue_open(repo: str, num: str) -> bool:

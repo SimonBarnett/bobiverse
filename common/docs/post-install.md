@@ -1,14 +1,19 @@
 # Post-install notes (bobiverse MSI)
 
 ## After `msiexec /i *-*.msi`
-0. **Where is `<ai root>`?** It is the `<drive>:\ai` found on the fixed disks (env `BOB_AI_ROOT` / `msiexec ... AIROOT=D:\ai` override), `<SystemDrive>:\ai` only when no fixed disk has one. See README "The `<drive>:\ai` root". Never assume `C:\ai`.
+0. **Where is `<ai root>`?** For **bob/jeeves** MSIs it is the `<drive>:\ai` found on the fixed disks (env `BOB_AI_ROOT` / `msiexec ... AIROOT=D:\ai` override), `<SystemDrive>:\ai` only when no fixed disk has one. See README "The `<drive>:\ai` root". Never assume `C:\ai`. **airc MSI (FR #10030)** installs into the **MSI folder** by default instead.
 
 0b. **UI msiexec verbose log (FR #2564) — required for 1603 triage**  
    Always pass `/l*v` to a known path under ProgramData when running a UI or elevated double-click install:
 
    ```text
    msiexec /i bob-0.1.24.msi /l*v "%ProgramData%\Bobiverse\logs\msi-bob-0124.log"
-   msiexec /i airc-0.1.24.msi /l*v "%ProgramData%\Bobiverse\logs\msi-airc-0124.log"
+   ```
+
+   **airc drop-folder (FR #10030):** copy `airc-*.msi` into a folder; that folder becomes the install root (not `<ai root>\airc`). Default verbose log beside the MSI:
+
+   ```text
+   msiexec /i D:\drop\airc-0.1.24.msi /qn /l*v "D:\drop\airc-install.log"
    ```
 
    Custom-action / file-in-use detail for exit **1603** lives in that log. Independently, `Install-*.ps1` also appends to `%ProgramData%\Bobiverse\logs\install-<product>.log` (and `recover-<product>.log` on rollback).  

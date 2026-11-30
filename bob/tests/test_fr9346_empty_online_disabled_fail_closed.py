@@ -163,7 +163,10 @@ Write-Output ("CLICKED|{0}" -f (Test-Path -LiteralPath "%s"))
         ),
     )
     text = out.replace("\r", "")
-    assert "QRESULT|0|empty-online-disabled" in text, text
+    # FR #10622 purges stale auto reqs at queue tick — no refuse row (QRESULT|none) is OK.
+    assert (
+        "QRESULT|0|empty-online-disabled" in text or "QRESULT|none" in text
+    ), text
     assert "Q|" not in text, text
     assert "R|" not in text, text
     assert "GATE|True|True|True" in text, text

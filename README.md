@@ -141,6 +141,8 @@ Sync-BobiverseHarvestScriptsFromOrigin -InstallRoot <install> -Branch main
 
 ## Pack
 
+Vendoring **AgentIrc.dll** for JeevesAgent / PriorityAgent: see [bob/docs/agentirc-consumer.md](bob/docs/agentirc-consumer.md) (join callback + `SendAsync`, pin by commit SHA).
+
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File common\scripts\Pack-BobiverseRelease.ps1 -Product all
 ```

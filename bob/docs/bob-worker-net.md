@@ -1,4 +1,4 @@
-# bob-worker-net (.NET 8, FR #9800 / #9801 / #9802 / #9803 / #9804 / #9805 / #9806 / #9808 / #9809 / #10401)
+# bob-worker-net (.NET 8, FR #9800 / #9801 / #9802 / #9803 / #9804 / #9805 / #9806 / #9808 / #9809 / #9977 / #10401)
 
 Phase 0 scaffold (digest **#9794**) plus Phase 1 fuel (digest **#9795** / FR **#9803**), FR-E IrcSeat JOIN gate (digest **#9796**), and Phase 3 Grok/Cursor spawn (digest **#9797** / epic **#9793**): a console host compiled with the **.NET 8 SDK**, not the in-box Framework 4 `csc.exe` used by tray dialogs. Airc min-spec / no-SDK does **not** apply.
 
@@ -6,7 +6,13 @@ Phase 0 scaffold (digest **#9794**) plus Phase 1 fuel (digest **#9795** / FR **#
 
 | Path | Role |
 | --- | --- |
-| `bob/worker/dotnet/BobWorkerNet.csproj` | SDK-style `net8.0`, self-contained win-x64 publish |
+| `bob/worker/dotnet/BobWorkerNet.csproj` | SDK-style `net8.0`, self-contained win-x64 publish; **`ProjectReference`** to `bob/dotnet/AgentIrc` (FR **#9977**) |
+| `bob/worker/dotnet/WorkerAgentIrcComposition.cs` | FR **#9977**: `AgentIrcSession` + `AgentIrcCliHost`; host join callback; CLI argv passthrough |
+| `bob/worker/dotnet/WorkerJoinChannels.cs` | FR **#9977**: `JoinChannelProvider` returns shop `#<machine>` |
+| `bob/worker/dotnet/OutboxDrainAgentIrc.cs` | FR **#9977**: outbox drain via `AgentIrcSession.SendAsync` |
+| `bob/worker/dotnet/WorkerListenBusyRelay.cs` | FR **#9977**: queue listen matches while busy; flush on `NotBusy` (AgentIRC **#9976**) |
+| `bob/worker/dotnet/AgentArgvPassthrough.cs` | FR **#9977**: strip host flags; preserve agent CLI argv |
+| `bob/tests/test_fr9977_bob_worker_agentirc_ci.py` | FR **#9977** CI/source pins |
 | `bob/worker/dotnet/Program.cs` | `--version` / `--help` / self-tests; usage exit 64; crash hook |
 | `bob/worker/dotnet/IrcSeat.cs` | PASS/NICK/USER -> 001 -> JOIN `#machine`; `CanStartAgent` / `StartAgentGate` |
 | `bob/worker/dotnet/SslStreamIrcTransport.cs` | Production `TcpClient` + `SslStream` TLS transport |
@@ -66,6 +72,7 @@ Phase 0 scaffold (digest **#9794**) plus Phase 1 fuel (digest **#9795** / FR **#
 * `bob-worker-net.exe --self-test-fuel` - FR #9803: hermetic cache + parallel fake-runner smoke; exits **0** on pass.
 * `bob-worker-net.exe --selftest-cursor` - FR #9808: explicit cursor fuel gate + launcher argv smoke; exits **0** on pass.
 * `bob-worker-net.exe --selftest-opencode` - FR #9809: explicit opencode fuel + model pool + launcher argv smoke; exits **0** on pass.
+* `bob-worker-net.exe --self-test-agentirc` - FR **#9977**: hermetic AgentIrc.dll composition (join callback, `SendAsync` ACK, argv passthrough, stdin relay, no clipboard); exits **0** on pass.
 * `--mode` `agent|plan|monitor|maintenance|jeeves`, `--install-root`, `--machine-id`, `--agent` `grok|cursor|opencode`, `--echo` (FR #9801). Same names the tray passes to `bob-worker.exe`. The published file stays **`bob-worker-net.exe`** until cutover.
 * `--list-agents` prints one JSON object and exits **0**. It does not read fuel. Shape: `agents` (rows with `id`, `label`, `available`, `installed`, `fuel_state`, `reason`), `refresh` false, `stub` true.
 * `--dry-run` prints one JSON object and exits **0**: `mode`, `agent`, `install_root`, `machine_id`, `echo`, `started` false, `stub` true. It starts nothing.

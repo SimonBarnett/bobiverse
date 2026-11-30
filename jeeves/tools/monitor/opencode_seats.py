@@ -52,6 +52,21 @@ def expect_seats() -> int:
         return 2
 
 
+def expect_seats_for_machine(ent: dict[str, Any] | None, global_expect: int) -> int:
+    """FR #10672: cap under-count by digest seat_target when published."""
+    if under_count_suppressed(ent):
+        return 0
+    if not isinstance(ent, dict):
+        return global_expect
+    target = ent.get("seat_target")
+    if target is None:
+        return global_expect
+    try:
+        return max(0, min(global_expect, int(target)))
+    except (TypeError, ValueError):
+        return global_expect
+
+
 def stuck_age_sec() -> float:
     raw = (os.environ.get("BOB_OPENCODE_STUCK_AGE_SEC") or "").strip()
     if not raw:
@@ -310,18 +325,23 @@ def check(
             by_mid[mid] = by_mid.get(mid, 0) + 1
         for mid in machines:
             m = mid.lower()
-            skip = under_count_suppressed(machine_entry(doc, m))
+            ent = machine_entry(doc, m)
+            skip = under_count_suppressed(ent)
             if skip:
                 under_suppressed.append({"machine": m, "reason": skip})
                 continue
+            expect_mid = expect_seats_for_machine(ent, expect_n)
+            if expect_mid <= 0:
+                under_suppressed.append({"machine": m, "reason": "seat_target=0"})
+                continue
             have = int(by_mid.get(m, 0))
-            if have < expect_n:
+            if have < expect_mid:
                 msg = (
-                    f"opencode under-count machine={m} have={have} expect={expect_n} "
+                    f"opencode under-count machine={m} have={have} expect={expect_mid} "
                     "(operator TipForm starts seats; monitor never Start-BobWorker)"
                 )
                 findings.append(msg)
-                under.append({"machine": m, "have": have, "expect": expect_n})
+                under.append({"machine": m, "have": have, "expect": expect_mid})
 
     # Dedupe findings text while preserving order
     seen: set[str] = set()
@@ -336,7 +356,7 @@ def check(
         "report only --- never clear_seat_doing / !assign on live working seats (harvest #1967)",
         "intake when flamingo/redqueen OpenCode age exceeds threshold or week window is exhausted while busy",
         "FR #9208: under-count => operator TipForm Agents starts OpenCode seats; do not kill seats from monitor",
-        "FR #10562: skip under-count FAIL when machine seat_target=0, fuel-hold, or offline (report-only)",
+        "FR #10562 / #10672: skip under-count when seat_target=0, empty_online_disabled, fuel-hold, or offline (report-only)",
         "prefer live GET /bob/v1/report over local digest for remote OpenCode seats",
         "FR #9208: Watch-BobTray Observe seats synthesizes GIVEUP when process gone (park-Watch-only)",
     ]

@@ -32,6 +32,13 @@ def _ps(tmp_path: Path, body: str, timeout: int = 120) -> str:
     return (r.stdout or "") + (r.stderr or "")
 
 
+def test_fr10639_queue_refuse_no_intake_under_fuel_hold():
+    """FR #10622: queue refuse must not file intake (fuel-hold auto refuse)."""
+    start = START.read_text(encoding="utf-8")
+    q_tail = start.split("function Invoke-BobTrayStartWorkerQueue", 1)[1]
+    assert "Write-BobTrayUnrequestedSeatStartIntake" not in q_tail
+
+
 def test_fr10639_source_pins_shared_auto_block_on_queue_and_recycle():
     start = START.read_text(encoding="utf-8")
     recycle = RECYCLE.read_text(encoding="utf-8")
@@ -41,10 +48,10 @@ def test_fr10639_source_pins_shared_auto_block_on_queue_and_recycle():
     assert "Invoke-BobTrayStartWorkerQueue" in start
     assert "Get-BobTrayAutoSeatStartBlockReason" in recycle
     assert "Invoke-BobTrayRecycleSeatQueue" in recycle
-    q_idx = start.index("function Invoke-BobTrayStartWorkerQueue")
-    q_chunk = start[q_idx : q_idx + 4500]
-    assert "Get-BobTrayAutoSeatStartBlockReason" in q_chunk
-    assert "Test-BobTrayEmptyOnlineBlocksAutoStart -Root $gateRoot -Trigger $launchTrigger" not in q_chunk
+    q_tail = start.split("function Invoke-BobTrayStartWorkerQueue", 1)[1]
+    assert "Get-BobTrayAutoSeatStartBlockReason" in q_tail
+    assert "Test-BobTrayEmptyOnlineBlocksAutoStart -Root $gateRoot -Trigger $launchTrigger" not in q_tail
+    assert "Test-BobTrayQueueBlocksEmptyOnlineAuto" in q_tail
 
 
 @WIN

@@ -13,6 +13,7 @@ from typing import Any, Callable, Optional
 from .core import (
     SERVICE_NAME,
     HostResult,
+    airc_msi_verbose_log_path,
     classify_msiexec_exit,
     is_windows_smb_host,
     msiexec_install_args,
@@ -378,7 +379,7 @@ def install_local(
     log_dir.mkdir(parents=True, exist_ok=True)
     host_log_dir = log_dir / host
     host_log_dir.mkdir(parents=True, exist_ok=True)
-    local_log = Path(r"C:\Temp") / f"airc-{candidate_version}-install.log"
+    local_log = Path(airc_msi_verbose_log_path(str(msi_path)))
     result_log = host_log_dir / local_log.name
     if action == "skip" and not force:
         return HostResult(
@@ -458,7 +459,7 @@ def install_remote(
     host_log_dir.mkdir(parents=True, exist_ok=True)
     remote_msi_name = msi_path.name
     remote_msi = rf"C:\Temp\{remote_msi_name}"
-    remote_log = rf"C:\Temp\airc-{candidate_version}-install.log"
+    remote_log = airc_msi_verbose_log_path(remote_msi)
     result_log = host_log_dir / Path(remote_log).name
 
     # FR #5744: probe TCP/445 before UNC/WNet/sc timeouts (30-45s).

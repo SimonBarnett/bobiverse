@@ -7,10 +7,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_docs_mrb_6110_priority_client_winrun_only():
-    """FR #7726 / #7130: interactive prepare form is WINRUN; Session 0 fail-closes."""
+    """FR #7726 / #7130 / #10027: CLI default prepare; Session 0 uses prepare-form."""
     text = (ROOT / "docs" / "airc-priority-client.md").read_text(encoding="utf-8")
-    assert "Default `PRIORITY prepare form` still uses WINRUN on an interactive session" in text
-    assert "in Session 0 it fail-closes `reason=session0_gui`" in text
+    assert "AIRC_PRIORITY_PREPARE_LEGACY=1" in text
+    assert "AIRC_PRIORITY_WCF_PREPARE=1" in text
     assert "PRIORITY prepare-form" in text
 
 
@@ -21,5 +21,6 @@ def test_docs_mrb_6110_remote_control_no_via_optin():
 
 def test_docs_mrb_6110_priority_worker_readme():
     text = (ROOT / "priority-worker" / "README.md").read_text(encoding="utf-8")
-    assert "console form prepare is WINRUN only (FR #6108)" in text
+    assert "FR #10027" in text
+    assert "AIRC_PRIORITY_PREPARE_LEGACY=1" in text
     assert "exactly one EFORM row" in text

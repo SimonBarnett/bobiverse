@@ -695,13 +695,19 @@ function Get-BobTrayIrcBobServiceStatus {
         if (-not $svc) { return 'missing' }
         $st = [string]$svc.Status
         if ($st -ieq 'Running') {
-            $child = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-                    $_.CommandLine -and (
-                        ($_.CommandLine -match 'irc_agent\.py' -and $_.CommandLine -match 'bobiverse') -or
-                        ($_.CommandLine -match 'bob-ear\.exe') -or
-                        ($_.Name -match '(?i)^bob-ear')
-                    )
-                }).Count
+            # FR #10807 / #8891: bounded WMI — never scan every Win32_Process.
+            $child = 0
+            $wmiSec = 3
+            try {
+                $earRows = @(Get-BobWin32ProcessTimed -WqlWhere "Name='bob-ear.exe'" -TimeoutSec $wmiSec)
+                $child += @($earRows).Count
+            } catch { }
+            try {
+                foreach ($row in @(Get-BobWin32ProcessTimed -WqlWhere "Name='python.exe'" -TimeoutSec $wmiSec)) {
+                    $cmd = [string]$row.CommandLine
+                    if ($cmd -and $cmd -match 'irc_agent\.py' -and $cmd -match 'bobiverse') { $child++ }
+                }
+            } catch { }
             if ($child -lt 1) { return 'Running-no-child' }
             if ($child -gt 1) { return 'Running-duplicate' }
         }
@@ -4323,6 +4329,8 @@ function Get-BobTrayHover {
       FR #8884: -LocalOnly skips Win32_Process (live grok) and peer peeks.
       FR #10435: -LocalOnly also skips per-job git (rev-parse / remote) so many fleet
       rows cannot burn the 45s update-hover-engine step.
+      FR #10807: -LocalOnly also skips Get-BobWeeklyRemaining (unified.jsonl tail +
+      SERVICE WMI home resolve); engine paint is digest-only (FR #6285).
       Startup hover must finish inside the 45s engine step.
     #>
     param([switch]$LocalOnly)
@@ -4459,7 +4467,10 @@ function Get-BobTrayHover {
     # Local unified.jsonl still feeds worker fuel selection / seat period cache elsewhere.
     # FR #6285 CAST IRON: never seed TipForm/Status weeklyBy / remainPct / paint from it
     # (digest present or absent). Missing digest => clear 'no reading', never a local %.
-    $week = Get-BobWeeklyRemaining
+    $week = $null
+    if (-not $LocalOnly) {
+        $week = Get-BobWeeklyRemaining
+    }
     $remainPct = $null
     $weekFetched = $null
     $localWeeklyLocked = $false

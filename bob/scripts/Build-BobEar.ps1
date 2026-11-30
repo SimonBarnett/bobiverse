@@ -54,7 +54,7 @@ $argList = @('-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--cons
 $argList += $pathArgs
 $argList += $icoArgs
 # FR #6487: ear chair path loads .bobiverse/build.yml; freeze must embed PyYAML.
-$argList += @('--hidden-import', 'yaml', '--hidden-import', '_yaml', '--hidden-import', 'bobiverse_build', '--collect-all', 'yaml')
+$argList += @('--hidden-import', 'yaml', '--hidden-import', '_yaml', '--hidden-import', 'bobiverse_build', '--hidden-import', 'ear_nack_intake', '--collect-all', 'yaml')
 $argList += @('--exclude-module', 'tkinter', '--exclude-module', 'numpy', '--exclude-module', 'pandas', '--exclude-module', 'matplotlib', $src)
 # PyInstaller's isolated child can fail when PowerShell captures a live pipeline; use files for both streams.
 $argText = (($argList | ForEach-Object {

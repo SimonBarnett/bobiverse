@@ -1464,6 +1464,111 @@ def harvest_book_text_for_dedupe(
     return str(base or "")
 
 
+_HARVEST_TIP_LINE_RE = re.compile(r"<!--\s*harvest-tip:([^>]+)\s*-->")
+
+
+def harvest_tip_blocks_in_text(text: str) -> dict[str, str]:
+    """Map harvest-tip anchor id -> comment plus following bullet lines (FR #10791)."""
+    lines = str(text or "").splitlines(keepends=True)
+    blocks: dict[str, str] = {}
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
+        m = _HARVEST_TIP_LINE_RE.fullmatch(stripped)
+        if not m:
+            i += 1
+            continue
+        anchor = str(m.group(1) or "").strip()
+        chunk = [lines[i]]
+        i += 1
+        while i < len(lines):
+            s = lines[i].strip()
+            if _HARVEST_TIP_LINE_RE.fullmatch(s) or s == HARVEST_LESSONS_EOF_MARKER:
+                break
+            if s.startswith("## ") and len(chunk) > 1:
+                break
+            if s.startswith("- "):
+                chunk.append(lines[i])
+                i += 1
+                continue
+            if not s:
+                i += 1
+                if len(chunk) > 1:
+                    break
+                continue
+            break
+        blocks[anchor] = "".join(chunk).rstrip() + "\n"
+    return blocks
+
+
+def merge_missing_harvest_tip_blocks(base: str, overlay: str) -> str:
+    """Insert harvest-tip blocks present in overlay but missing from base (FR #10791)."""
+    if not str(overlay or "").strip():
+        return str(base or "")
+    have = {
+        m.group(1).strip()
+        for m in _HARVEST_TIP_LINE_RE.finditer(str(base or ""))
+    }
+    missing: list[str] = []
+    for anchor, block in harvest_tip_blocks_in_text(overlay).items():
+        if anchor and anchor not in have:
+            missing.append(block)
+    if not missing:
+        return str(base or "")
+    insert = "".join(missing).rstrip() + "\n"
+    text = str(base or "")
+    eof = HARVEST_LESSONS_EOF_MARKER
+    if eof in text:
+        idx = text.index(eof)
+        return text[:idx].rstrip() + "\n" + insert + text[idx:]
+    return text.rstrip() + "\n" + insert
+
+
+def _filer_pr_skill_md_content(
+    filer: Any, repo: str, skill_path: str, pr: dict[str, Any]
+) -> str:
+    """SKILL.md content from an open harvest-lesson PR head when available."""
+    want = _norm_repo_rel_path(skill_path)
+    if not want:
+        return ""
+    for item in pr.get("files") or []:
+        if not isinstance(item, dict):
+            continue
+        p = _norm_repo_rel_path(str(item.get("path") or ""))
+        if p == want:
+            content = str(item.get("content") or "")
+            if content.strip():
+                return content
+    ref = str(pr.get("branch") or "").strip()
+    if not ref:
+        return ""
+    getter = getattr(filer, "get_file_content_at_ref", None)
+    if not callable(getter):
+        return ""
+    try:
+        val = getter(repo, want, ref)
+    except Exception:
+        return ""
+    return str(val or "")
+
+
+def overlay_open_harvest_lesson_skill_md(
+    filer: Any, repo: str, skill_path: str, base_md: str
+) -> str:
+    """Fold open harvest-lesson tip anchors from sibling PR heads into base (FR #10791)."""
+    merged = str(base_md or "")
+    path = _norm_repo_rel_path(skill_path)
+    if not path:
+        return merged
+    for pr in _filer_list_open_pulls(filer, repo):
+        if not _is_harvest_lesson_pr(pr):
+            continue
+        overlay = _filer_pr_skill_md_content(filer, repo, path, pr)
+        if overlay:
+            merged = merge_missing_harvest_tip_blocks(merged, overlay)
+    return merged
+
+
 def apply_lessons_to_skill_md(
     existing: str,
     lessons: list[str],
@@ -2228,6 +2333,24 @@ class FakeGitHubFiler:
         _ = repo
         key = str(path or "").replace("\\", "/").lstrip("/")
         return str(self.repo_files.get(key) or "")
+
+    def get_file_content_at_ref(self, repo: str, path: str, ref: str) -> str:
+        """File at an open PR head branch (in-memory ``files[]``), else default branch."""
+        _ = repo
+        want = _norm_repo_rel_path(path)
+        branch = str(ref or "").strip()
+        for row in self.prs:
+            if row.get("closed"):
+                continue
+            if branch and str(row.get("branch") or "") != branch:
+                continue
+            for item in row.get("files") or []:
+                p = _norm_repo_rel_path(str(item.get("path") or ""))
+                if p == want:
+                    content = str(item.get("content") or "")
+                    if content.strip():
+                        return content
+        return self.get_file_content(repo, path)
 
     def create_draft_pr(
         self,
@@ -3205,6 +3328,10 @@ def file_submission(
                 skill_file_base = skill_file_base_for_path(skill_path, files)
                 if skill_file_base is not None:
                     existing_md = skill_file_base
+                # FR #10791: default-branch SKILL.md lags open harvest-lesson tips.
+                existing_md = overlay_open_harvest_lesson_skill_md(
+                    filer, repo, skill_path, existing_md
+                )
                 # FR #8310: include harvest/lessons.md so archived bullets still dedupe.
                 covered_md = harvest_book_text_for_dedupe(
                     filer, repo, skill_path, existing_md
@@ -3231,7 +3358,12 @@ def file_submission(
                 # Worker intake bullets append to lessons.md, not the operating manual.
                 append_path = lesson_append_path(skill_path)
                 if append_path != str(skill_path or "").replace("\\", "/"):
-                    append_base = _filer_get_file(filer, repo, append_path)
+                    append_base = overlay_open_harvest_lesson_skill_md(
+                        filer,
+                        repo,
+                        append_path,
+                        _filer_get_file(filer, repo, append_path),
+                    )
                 else:
                     append_base = existing_md
                 new_md = apply_lessons_to_skill_md(

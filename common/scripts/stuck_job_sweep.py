@@ -329,7 +329,7 @@ def ungated_unaccepted_count(
             continue
         if gitclaim.row_needs_human(row, ""):
             continue
-        if str(row.get("require_machine") or "").strip():
+        if gitclaim.row_require_machine(row):
             continue
         if gitclaim.row_on_cooldown(row, now_f, nick="", live=None):
             continue

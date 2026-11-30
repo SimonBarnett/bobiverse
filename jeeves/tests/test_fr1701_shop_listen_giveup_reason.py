@@ -32,6 +32,18 @@ def _seed_roster(home, machines=("win-mpre8vi4u6u", "marchhare", "flamingo", "io
     registered_machines.save_registered(home, set(machines))
 
 
+def test_parse_giveup_ignores_backtick_on_issue_id():
+    parsed = shop_listen.parse_shop_job_line(
+        "GIVEUP FR SimonBarnett/bobiverse#10605` (no PR - duplicate evidence only). reason=agent_exit"
+    )
+    assert parsed is not None
+    assert parsed.verb == "GIVEUP"
+    assert parsed.task == "FR"
+    assert parsed.repo == "SimonBarnett/bobiverse"
+    assert parsed.id == "#10605"
+    assert "reason=agent_exit" in parsed.rest
+
+
 def test_parse_giveup_captures_trailing_reason():
     parsed = shop_listen.parse_shop_job_line(
         "GIVEUP FR SimonBarnett/bobiverse#1701 require_machine=ionos"
@@ -70,6 +82,15 @@ def test_handle_giveup_returns_reason(tmp_path, monkeypatch):
     assert shop_listen.is_shop_worker_nick(nick, channel)
     assert shop_listen.is_shop_worker_nick("redqueen-cloud1", "#redqueen")
     assert not shop_listen.is_shop_worker_nick("redqueen-cloud1", "#marchhare")
+    cloud = shop_listen.handle_shop_worker_line(
+        tmp_path,
+        nick="redqueen-cloud1",
+        channel="#redqueen",
+        body="GIVEUP MRB SimonBarnett/bobiverse#10567 reason=exit_1",
+        post_fn=lambda _payload: 204,
+        briefer="Jeeves",
+    )
+    assert cloud.get("status") != "bad-nick"
     assert shop_listen.parse_shop_job_line(body) is not None
     result = shop_listen.handle_shop_worker_line(
         tmp_path,

@@ -23,6 +23,10 @@ internal sealed class CliArgs
     internal bool SelftestCursor { get; private set; }
     internal bool SelftestOpencode { get; private set; }
     internal bool SelfTestFuel { get; private set; }
+    internal bool SelfTestAgentIrc { get; private set; }
+
+    /// <summary>Argv not consumed by the host parser (forwarded to the agent CLI when the seat loop runs).</summary>
+    internal List<string> Passthrough { get; } = new();
 
     internal static bool TryParse(string[] args, out CliArgs cli, out string error)
     {
@@ -103,9 +107,9 @@ internal sealed class CliArgs
             if (Is(a, "--selftest-cursor")) { cli.SelftestCursor = true; continue; }
             if (Is(a, "--selftest-opencode")) { cli.SelftestOpencode = true; continue; }
             if (Is(a, "--self-test-fuel")) { cli.SelfTestFuel = true; continue; }
+            if (Is(a, "--self-test-agentirc")) { cli.SelfTestAgentIrc = true; continue; }
 
-            error = "unknown argument '" + a + "'";
-            return false;
+            cli.Passthrough.Add(a);
         }
 
         return true;

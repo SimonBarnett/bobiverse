@@ -4,6 +4,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 from repo_layout import ROOT
 
 _WP = ROOT / "airc" / "priority-worker"
@@ -11,6 +13,11 @@ if str(_WP) not in sys.path:
     sys.path.insert(0, str(_WP))
 
 import airc_console as ac  # noqa: E402
+
+@pytest.fixture(autouse=True)
+def _legacy_prepare(monkeypatch):
+    monkeypatch.setenv("AIRC_PRIORITY_PREPARE_LEGACY", "1")
+
 
 SECRET = "secret-placeholder-priority-pw"
 
