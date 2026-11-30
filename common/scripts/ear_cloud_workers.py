@@ -1818,7 +1818,9 @@ def run_one_seat(
                         install_root=install_root, log=log,
                     )
                     has_work = False
-                _say_bored()
+                # Do not !bored here. The next offer is often already in the
+                # socket buffer (chair pending-offer). Reading it ACKs the job.
+                # An immediate !bored is NAK !BORED busy (pending-offer ...).
     finally:
         try:
             sock.close()
