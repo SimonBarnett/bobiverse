@@ -142,6 +142,8 @@ def _strip_bom_and_nested_privmsg(body: str) -> str:
 
 def parse_shop_job_line(body: str) -> ShopJobLine | None:
     text = _strip_bom_and_nested_privmsg(body or "")
+    # Markdown fences from a seat (`#10605` ...) must not hide the issue id.
+    text = text.replace("`", "")
     if not text:
         return None
     m = _VERB_RE.match(text)
