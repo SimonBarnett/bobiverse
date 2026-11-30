@@ -59,6 +59,31 @@ def hash_matches(live: str, spec: dict[str, str]) -> bool:
     return False
 
 
+def _restore_path_candidates(root: Path, raw: str) -> list[Path]:
+    """Install-relative restore paths (FR #10663: never double scripts/)."""
+    rel = raw.replace("/", "\\").strip().lstrip("\\")
+    if not rel:
+        return []
+    candidates: list[Path] = [root / rel]
+    low = rel.lower()
+    prefix = "scripts\\"
+    if low.startswith(prefix):
+        tail = rel[len(prefix) :]
+        if tail:
+            candidates.append(root / "scripts" / tail)
+    else:
+        candidates.append(root / "scripts" / rel)
+    seen: set[str] = set()
+    out: list[Path] = []
+    for c in candidates:
+        key = str(c).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(c)
+    return out
+
+
 def resolve_restore_exe(install_root: Path | str, spec: dict[str, str]) -> Path | None:
     root = Path(install_root)
     raw = (spec.get("restore_source") or spec.get("restore_dir") or "").strip()
@@ -67,11 +92,14 @@ def resolve_restore_exe(install_root: Path | str, spec: dict[str, str]) -> Path 
         return bak if bak.is_file() else None
     p = Path(raw)
     if not p.is_absolute():
-        under_scripts = root / "scripts" / raw.replace("/", "\\")
-        if under_scripts.is_file():
-            p = under_scripts
-        else:
-            p = root / raw.replace("/", "\\")
+        for candidate in _restore_path_candidates(root, raw):
+            if candidate.is_file():
+                return candidate
+            if candidate.is_dir():
+                nested = candidate / "bob-ear.exe"
+                if nested.is_file():
+                    return nested
+        return None
     if p.is_dir():
         candidate = p / "bob-ear.exe"
         return candidate if candidate.is_file() else None

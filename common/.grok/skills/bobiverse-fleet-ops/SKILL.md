@@ -196,7 +196,7 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - SYSTEM git sync (FR #7301 / PR #7306): pass -c safe.directory=<that install path> (never a star glob); on ff-only diverge write logs/sync-diverged.json for that HEAD and skip fetch/ff until HEAD changes; never force-reset local work. (moved from harvest tip #7307)
 - Self-update Check must gate on BUILD.json commit vs release SHA (compare ahead/identical only); never replace a newer hotpatch; log skipped-hotpatch-newer with both SHAs
 - airc FORM-PREPARE menu = FORMPREP; Session-0 path FORMPREPDRCT2; ENAME is the form name; type resolve reads T$EXEC only so older hosts without EXECPREPLOCK.UPD still work
-- When a tip script change must reach frozen bob-ear.exe without rebuild, add the module to FROZEN_SCRIPT_OVERLAY with a tip marker; leave it out of EAR_RUNTIME_DISK_SCRIPTS so provenance does not block hotpatch (FR #8613).
+- When a tip script change must reach frozen bob-ear.exe without rebuild, add the module to FROZEN_SCRIPT_OVERLAY with a tip marker; leave it out of EAR_RUNTIME_DISK_SCRIPTS so provenance does not block hotpatch (FR #8613). `ear_cloud_workers` (FR #10665 / marker `cloud_seats_suppressed_detail`) is the allowlist path for flamingo cloud seats-off suppress without an ear rebuild.
 - One-account fleet = one 5k/hr OAuth bucket; under local webhook rate deny ack check_run/check_suite with 204 (rate deferred) not 429; monitor core.remaining vs BACKOFF_FLOOR with machine id; separate budgets are ops PATs/App tokens never committed.
 - FR #8861 reopen: when intake_allowlist reports repo_not_allowed, first prove default-UA is CF 1010 vs JSON; if main already has the probe UA (#8875) and live allows with UA, DONE the covering PR and refresh the local monitor copy --- do not Sync/compose chase a false drift
 - Tip tray hotpatch on a remote shop: Install-BobTrayHotpatch can fail when BobTrayLifecycle uses try/catch as a hashtable value (WinPS 5.1); fix parse before ForceNew; interactive TipForm start may still need the console (schtasks /IT 267011); living host FRs use Refs not Closes.
@@ -218,4 +218,6 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - A bob-ear hotpatch must copy provenance.txt into scripts with the exe. FR #7548 refuses to stay up when runtime_bobreport_py_sha256 does not match the new bobreport.py.
 <!-- harvest-tip:intake-in_8a58bb5bb3f84749 -->
 - When the Latest release tag is vX.Y.Z but the asset is product-N.N.N.msi with a different N, Update-BobiverseService logs asset-tag-mismatch and will not Apply. Verify the published .sha256 and install that MSI; do not wait on Check.
+<!-- harvest-tip:intake-in_547b6bb7e80c42d4 -->
+- ear-pin.marker restore_source uses bob-ear.exe.bak or scripts\bob-ear.exe.bak --- doubled scripts\ prefix creates wrong restore target if a stray scripts\scripts\ tree exists.
 <!-- harvest-lessons-eof -->
