@@ -699,6 +699,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - External AgentIrc consumers: ProjectReference-only fixture + Category=ConsumerContract filter in build-agentirc
 <!-- harvest-tip:intake-in_9e6e88678bc646e3 -->
 - prefer extract_harvest_lessons and lesson: footer before collapsing intake body in skill-source tips
+<!-- harvest-tip:intake-in_851f9698653d49bd -->
+- Verify job worktree latch against origin/fr-10769 after fr-10726 merges --- pin-aware latch can regress while ear_cloud_workers stays kill-first.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
