@@ -810,4 +810,5 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - MRB: when pytest tmp_path lives under job worktrees, assert against the synthetic job Path object (and fixture marker), never the literal substring 'worktrees'.
 - Public skill-dag MCP lists list_catalog+get_skill only; job briefs must not require resolve unless the MCP lists it. Link Closes to the open twin (#10268) not only the closed duplicate receipt.
 - A required build failure (build-jeeves) on an MRB PASS that is only in done awaiting merge must enqueue a FIX. Soft-only pytest-ascii-bom does not. A GIVEUP must be offered to a different idle seat, not back to the giver.
+- A seat NACK on its shop is filed by the bob ear through POST /bob/v1/intake. The body includes the NACK line and a redacted tail of that seat log. The ear does not call gh. The chair does not file it.
 - A Depends-on ref absent from unaccepted, accepted, and done is not a positive OPEN, so the child is offerable. Depends-on: none. is empty. reason=exit_1 and reason=NameError must not block a different seat. Held digests, prose Depends-on with no issue number, and a needs-human label stay gated.

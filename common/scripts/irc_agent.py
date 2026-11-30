@@ -5843,6 +5843,16 @@ class Client:
                 inbound_transcript.append_inbound(self.home, target, src, body)
             except Exception:
                 pass
+        # Seat NACK: the ear files an intake issue with the seat log. The chair does not.
+        if to_channel and not getattr(self.args, "chair", False):
+            try:
+                import ear_nack_intake
+
+                ear_nack_intake.maybe_file_nack(
+                    self.home, src, target, body, log=info
+                )
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN nack-intake {type(exc).__name__}")
         if not to_channel and not to_me:
             return
         if to_channel and self._maybe_channel_pong(src, target, body):
