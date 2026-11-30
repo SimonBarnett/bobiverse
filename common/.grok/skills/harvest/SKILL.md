@@ -682,6 +682,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - A cloud seat turn ends only when DONE or GIVEUP is on the seat outbox and relayed to the machine shop channel. Then !bored.
 <!-- harvest-tip:intake-in_409ede8999634ca8 -->
 - Intake dupes on gh 401: implement on canonical FR #10592; close dupes with Duplicate of #N / fixed by PR #M
+<!-- harvest-tip:intake-in_0bf1a122191d4b0e -->
+- Every cycle hash bob-ear; new tip hashes (7D4647A1/2F22089F) replace pin under live service --- restore suppress bak; seat_target=0 must also block !startworker not only cloud-worker
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
