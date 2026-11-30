@@ -218,3 +218,4 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 <!-- harvest-tip:intake-in_8a58bb5bb3f84749 -->
 - When the Latest release tag is vX.Y.Z but the asset is product-N.N.N.msi with a different N, Update-BobiverseService logs asset-tag-mismatch and will not Apply. Verify the published .sha256 and install that MSI; do not wait on Check.
 <!-- harvest-lessons-eof -->
+- BobWebhooks holds jeeves.exe --http-only; stop that service as well as ircJeeves before replacing the exe.
