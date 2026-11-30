@@ -79,16 +79,16 @@ def test_bob_ear_install_guard_refuses_empty_online(tmp_path: Path, monkeypatch)
 
 def test_bob_ear_install_guard_seat_target_zero(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("BOBIVERSE_NO_UPDATE", raising=False)
+    monkeypatch.delenv("BOB_SEAT_TARGET", raising=False)
+    monkeypatch.delenv("BOB_CLOUD_SEAT_TARGET", raising=False)
     install = tmp_path / "bob"
     (install / "home").mkdir(parents=True)
-    bridge = Path(os.environ["USERPROFILE"]) / ".grok" / "bob-bridge"
-    bridge.mkdir(parents=True, exist_ok=True)
+    bridge = tmp_path / "bridge"
+    bridge.mkdir()
     (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
-    try:
-        reason = guard.bob_ear_install_refused(install)
-        assert reason == "seat_target=0"
-    finally:
-        (bridge / "config.json").unlink(missing_ok=True)
+    monkeypatch.setenv("BOB_BRIDGE_HOME", str(bridge))
+    reason = guard.bob_ear_install_refused(install)
+    assert reason == "seat_target=0"
 
 
 @win

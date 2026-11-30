@@ -35,6 +35,17 @@ def test_common_exports_bob_ear_install_refused_helper():
     assert "FR #10671" in text
 
 
+def test_sync_full_skip_still_uses_no_update_reason_only():
+    """Pin-only machines still compose other scripts; full sync skip is not expanded to ear-pin."""
+    sync_text = SYNC.read_text(encoding="utf-8")
+    assert "$noUpdateReason = Get-BobiverseNoUpdateReason -InstallRoot $InstallRoot" in sync_text
+    common = COMMON.read_text(encoding="utf-8-sig")
+    idx = common.index("function Get-BobiverseNoUpdateReason")
+    nxt = common.find("\nfunction ", idx + 40)
+    no_update_body = common[idx : nxt if nxt > 0 else idx + 2500]
+    assert "ear-pin.marker" not in no_update_body
+
+
 def test_install_bob_ear_uses_bob_ear_install_refused():
     text = INSTALL_EXE.read_text(encoding="utf-8-sig")
     assert "Get-BobiverseBobEarInstallRefused -InstallRoot $InstallRoot" in text
