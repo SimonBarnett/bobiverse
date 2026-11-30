@@ -2361,6 +2361,15 @@ function Start-BobTrayWorkerExe {
         }
     }
     try {
+        # Shop seats are cloud clients inside bob-ear. The tray must not launch a desktop CLI
+        # (bob-worker agent / grok / cursor / opencode), including menu, !startworker, empty-online
+        # fill, and recycle restore. Plan and Jeeves clicks stay.
+        if ($Mode -eq 'agent') {
+            $cliMsg = 'Desktop CLI seats are not started by the tray. Cloud seats run inside bob-ear.'
+            Write-TrayLog ('{0}: refused: desktop-cli trigger={1}' -f $Mode, $Trigger)
+            if (-not $Quiet) { try { [void][System.Windows.Forms.MessageBox]::Show($cliMsg, 'Bobiverse', 'OK', 'Information') } catch { } }
+            return 0
+        }
         # FR #7669: seat target 0 refuses every start path. Running seats are not stopped here.
         if ($Mode -eq 'agent' -and (Test-BobTraySeatsOff)) {
             $offMsg = 'Seats are off on this machine (seat target 0).'
@@ -2373,7 +2382,11 @@ function Start-BobTrayWorkerExe {
         # jeeves-menu and explicit !startworker stay allowed.
         if ($Mode -eq 'agent' -and (Get-Command Test-BobTrayEmptyOnlineBlocksAutoStart -ErrorAction SilentlyContinue)) {
             $blockAuto = $false
-            try { $blockAuto = [bool](Test-BobTrayEmptyOnlineBlocksAutoStart -Root $RepoRoot -Trigger $Trigger) } catch { $blockAuto = $false }
+            try { $blockAuto = [bool](Test-BobTrayEmptyOnlineBlocksAutoStart -Root $RepoRoot -Trigger $Trigger) } catch {
+                try {
+                    $blockAuto = [bool]((Test-BobTrayEmptyOnlineDisabled -Root $RepoRoot) -and (Test-BobTraySeatStartTriggerIsAuto -Trigger $Trigger))
+                } catch { $blockAuto = $false }
+            }
             if ($blockAuto) {
                 Write-TrayLog ('{0}: refused: empty-online.disabled blocks auto trigger={1}' -f $Mode, $Trigger)
                 try {
@@ -5843,7 +5856,7 @@ $startWorkerTimer.Add_Tick({
                             # FR #9142 / #9195: honour empty-online.disabled.
                             $emptyDisabled = $false
                             if (Get-Command Test-BobTrayEmptyOnlineDisabled -ErrorAction SilentlyContinue) {
-                                try { $emptyDisabled = [bool](Test-BobTrayEmptyOnlineDisabled -Root $RepoRoot) } catch { $emptyDisabled = $false }
+                                try { $emptyDisabled = [bool](Test-BobTrayEmptyOnlineDisabled -Root $RepoRoot) } catch { $emptyDisabled = $true }
                             }
                             $fill = Get-BobTrayEmptyOnlineFillCount -LiveAgents $liveN -PendingReqs $pending -SeatsOff $seatsOff -Cooldown $cool -Cap ([int]$script:BobTrayHardMaxWorkers) -Disabled $emptyDisabled
 

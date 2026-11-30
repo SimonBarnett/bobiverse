@@ -8,6 +8,8 @@
   plus ear-component source_commit and VERSION when those files exist.
   FR #7300 / mrb-7311-fix: source= reads ear sidecars next to bob-ear.exe
   (provenance.txt / manifest.txt / MANIFEST.json). Never install-root MANIFEST.
+  FR #10604: home\hotpatch\bob-ear.exe wins over scripts\bob-ear.exe (sync replaces
+  the staged exe; operator hotpatch survives under BobHome).
 #>
 
 function Get-BobEarSourceCommitFromProvenance {
@@ -53,10 +55,17 @@ function Select-BobEarLaunch {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$ScriptDir,
-        [string]$InstallRoot = ''
+        [string]$InstallRoot = '',
+        [string]$BobHome = ''
     )
     if (-not $InstallRoot) { $InstallRoot = Split-Path -Parent $ScriptDir }
     $earExe = Join-Path $ScriptDir 'bob-ear.exe'
+    if ($BobHome) {
+        $hot = Join-Path $BobHome 'hotpatch\bob-ear.exe'
+        if (Test-Path -LiteralPath $hot -PathType Leaf) {
+            $earExe = $hot
+        }
+    }
     $agent = Join-Path $ScriptDir 'irc_agent.py'
     $envPy = ''
     try { $envPy = [string]$env:BOB_EAR_PYTHON } catch { $envPy = '' }
@@ -72,7 +81,11 @@ function Select-BobEarLaunch {
     if (-not $wantPy -and (Test-Path -LiteralPath $earExe -PathType Leaf)) {
         $row.UseExe = $true
         $row.Path = $earExe
-        $row.Reason = 'installed-exe'
+        if ($earExe -match '\\hotpatch\\bob-ear\.exe$') {
+            $row.Reason = 'home-hotpatch'
+        } else {
+            $row.Reason = 'installed-exe'
+        }
         try {
             $row.Sha256 = [string](Get-FileHash -LiteralPath $earExe -Algorithm SHA256).Hash
         } catch { }

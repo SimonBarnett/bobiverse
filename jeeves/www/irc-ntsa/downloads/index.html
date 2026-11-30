@@ -78,8 +78,9 @@
           <pre class="install-snippet" data-role="install-snippet"><code># Run from an elevated PowerShell prompt.
 $msiUrl = ''
 $msi = Join-Path $env:TEMP 'airc-install.msi'
+$log = Join-Path (Split-Path -Parent $msi) 'airc-install.log'
 Invoke-WebRequest -Uri $msiUrl -OutFile $msi
-msiexec /i $msi AIRC_PROFILE=client /qn
+msiexec /i $msi AIRC_PROFILE=client /qn /norestart /l*v "`"$log`""
 Get-Service Airc</code></pre>
         </div>
       </article>

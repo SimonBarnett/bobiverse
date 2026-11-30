@@ -1,13 +1,13 @@
 #Requires -Version 4.0
 <#
 .SYNOPSIS
-  Install Airc service (renamed from airc-console). Tree <ai root>\airc (the <drive>:\ai found on the fixed disks), service Airc.
+  Install Airc service (renamed from airc-console). MSI drop-folder: tree is the MSI directory (FR #10030). Script-only default: <discovered ai root>\airc, service Airc.
   Nick {machinename}_console - see airc_console_service shop-mode.
 #>
 [CmdletBinding()]
 param(
     [string]$Nssm = '',
-    [string]$InstallRoot = '',   # '' = <discovered ai root>\airc (t780u)
+    [string]$InstallRoot = '',   # '' = <discovered ai root>\airc; MSI passes [INSTALLDIR] (MSI folder, FR #10030)
     [string]$MachineId = '',
     [string]$ConsoleHome = '',
     # FR #3639: retired (no operators list; auth is live control-channel +o/+h). Accepted, ignored.
@@ -67,6 +67,13 @@ if ($g -and (Test-Path -LiteralPath (Join-Path $g 'common\VERSION'))) {
     $here = Join-Path $flat 'scripts'
 }
 . (Join-Path $here 'Bobiverse-Common.ps1')
+$hideSddlPs1 = Join-Path $here 'Set-BobiverseAircServicesMscHide.ps1'
+if (-not (Test-Path -LiteralPath $hideSddlPs1) -and $splitRepo) {
+    $hideSddlPs1 = Join-Path $splitRepo 'common\scripts\Set-BobiverseAircServicesMscHide.ps1'
+}
+if ((Test-Path -LiteralPath $hideSddlPs1) -and -not (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
+    . $hideSddlPs1
+}
 # t780u: no hard-coded C:\ai - the <drive>:\ai root is discovered on the fixed disks (BOB_AI_ROOT overrides).
 if (-not $InstallRoot) { $InstallRoot = Join-Path (Get-BobiverseAiRoot -Create) 'airc' }
 
@@ -441,7 +448,13 @@ $destBodyAfterPrefer = ''
 if (Test-Path -LiteralPath $destPw) {
     $destBodyAfterPrefer = ((Get-Content -LiteralPath $destPw -Raw -ErrorAction SilentlyContinue) + '').Trim()
 }
-$hadPriorInstallForMint = [bool](Get-Service -Name 'Airc' -ErrorAction SilentlyContinue) `
+$hadAircSvc = $false
+if (Get-Command Test-BobiverseAircFleetServicePresent -ErrorAction SilentlyContinue) {
+    $hadAircSvc = Test-BobiverseAircFleetServicePresent
+} else {
+    $hadAircSvc = [bool](Get-Service -Name 'Airc' -ErrorAction SilentlyContinue)
+}
+$hadPriorInstallForMint = $hadAircSvc `
     -or [bool](Get-Service -Name 'AircConsole' -ErrorAction SilentlyContinue) `
     -or [bool]$priorAppParams -or ($priorId -and ($priorId.ConsoleHome -or $priorId.PasswordFile)) `
     -or $priorFromLegacyAircConsole `
@@ -451,7 +464,7 @@ if ($hadPriorInstallForMint -and -not $destBodyAfterPrefer) {
 }
 
 # FR #3287 / #4030: resolve capabilities (MSI props > prior AppParameters/json > fleet operators).
-$hadPriorService = [bool](Get-Service -Name 'Airc' -ErrorAction SilentlyContinue) `
+$hadPriorService = $hadAircSvc `
     -or [bool](Get-Service -Name 'AircConsole' -ErrorAction SilentlyContinue) `
     -or [bool]$priorAppParams -or ($priorId -and $priorId.ConsoleHome) `
     -or $priorFromLegacyAircConsole
@@ -779,19 +792,22 @@ if (-not $NoStart) {
     $prevEa = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        Start-Service -Name 'Airc' -ErrorAction Stop
+        Invoke-BobiverseAircFleetServiceControl -Action 'start'
     } catch {
         $detail = Format-BobiverseServiceStartError -ServiceName 'Airc' -ErrorMessage $_.Exception.Message
         Write-BobiverseMsiInstallLog -Product airc -Message ("start-fail service=Airc $detail")
-        throw ("Start-Service Airc failed: {0}" -f $detail)
+        throw ("Airc fleet start failed: {0}" -f $detail)
     } finally {
         $ErrorActionPreference = $prevEa
     }
     # FR #7878: a missing exe or a service that did not start, with a third-party AV, names that AV.
     $aircExe = Join-Path $InstallRoot 'airc\airc.exe'
     $svcErr = ''
-    $svc = Get-Service -Name 'Airc' -ErrorAction SilentlyContinue
-    if ($svc -and $svc.Status -ne 'Running') { $svcErr = 'Cannot start service Airc' }
+    if (Get-Command Test-BobiverseAircFleetServiceRunning -ErrorAction SilentlyContinue) {
+        if (-not (Test-BobiverseAircFleetServiceRunning)) { $svcErr = 'Cannot start service Airc' }
+    } elseif ((Get-BobiverseAircFleetServiceState) -ne 'RUNNING') {
+        $svcErr = 'Cannot start service Airc'
+    }
     if (Test-Path -LiteralPath $avEx) {
         # powershell -File so the script's exit 2 does not end this installer (nested exit kills the caller).
         $avArgs = @(
@@ -808,8 +824,20 @@ if (-not $NoStart) {
             throw 'FR #7878 airc.exe missing or Airc did not start while a third-party antivirus is present'
         }
     }
+    # FR #9131: apply Services.msc hide SDDL after Running so Start-Service still works pre-sdset.
+    if ($hasAircExe -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
+        Set-BobiverseAircServicesMscHide -Name 'Airc'
+        $ctrlAfterHide = Join-Path $here 'Invoke-AircServiceControl.ps1'
+        if (Test-Path -LiteralPath $ctrlAfterHide) {
+            $null = & $ctrlAfterHide -Action status
+            if ($LASTEXITCODE -ne 0) { throw 'FR #9131 post-sdset: AIRC-HIDE-01 helper status failed (service must stay controllable)' }
+        }
+    }
 } else {
     Write-Host 'INFO Install-Airc -NoStart set; service not started'
+    if ($hasAircExe -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
+        Set-BobiverseAircServicesMscHide -Name 'Airc'
+    }
 }
 
 # ONE all-users Start Menu folder "Bobiverse" (shared with bob/jeeves); dedupes older scattered entries.

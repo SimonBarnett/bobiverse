@@ -32,7 +32,20 @@ _PRIORITY_ANY_RE = re.compile(
     r"(?is)^(?:id=([0-9a-f]{8})\s+)?PRIORITY(?:\s+(\S+).*)?$"
 )
 _PRIORITY_KNOWN_SUB = frozenset(
-    {"connect", "status", "prepare", "prepare-form", "formstart", "subform", "getrows", "wcf"}
+    {
+        "connect",
+        "status",
+        "prepare",
+        "prepare-form",
+        "formstart",
+        "subform",
+        "getrows",
+        "wcf",
+        "form",
+        "proc",
+        "report",
+        "interface",
+    }
 )
 
 _REQUIRED_INSTANCE_KEYS = ("id", "url", "company", "user", "credentialTarget")
@@ -428,7 +441,10 @@ def parse_priority_usage(text: str) -> str | None:
     return (m.group(1) or "").lower()
 
 
-PRIORITY_USAGE_SUBVERBS = "connect|status|prepare|prepare-form|formStart|subform|getRows|wcf"
+PRIORITY_USAGE_SUBVERBS = (
+    "connect|status|prepare|prepare-form|form|proc|report|interface|"
+    "formStart|subform|getRows|wcf"
+)
 
 # FR #5616: must match airc_console.IRC_SAFE_PAYLOAD (no reverse import; cycle risk).
 PRIORITY_REPLY_MAX_BYTES = 350
@@ -699,6 +715,12 @@ def format_bounded_priority_out(
     """
     jid = (job_id or "").strip().lower() or "00000000"
     body = dict(payload or {})
+    try:
+        import airc_priority_cli as _pcl
+
+        body = _pcl.redact_priority_payload(body)
+    except Exception:  # noqa: BLE001
+        body = dict(payload or {})
     if _is_walk_success_payload(body) and (
         "rows" in body or "subforms" in body or "title" in body
     ):
@@ -1125,6 +1147,43 @@ def resolve_priority_worker_dir(install_root: str | Path | None = None) -> Path 
             ).is_file():
                 return d
     return None
+
+
+_PRIORITY_MCP_VENDOR = Path("vendor") / "priority-mcp"
+_HEX40 = re.compile(r"^[0-9a-f]{40}$")
+
+
+def resolve_priority_mcp_cli(
+    worker_dir: str | Path,
+) -> dict[str, Any]:
+    """Resolve vendored priority-mcp WCF CLI entry (FR #10026)."""
+    base = Path(worker_dir)
+    pin_path = base / _PRIORITY_MCP_VENDOR / "PIN.json"
+    if not pin_path.is_file():
+        return {"ok": False, "reason": "priority_mcp_pin_missing"}
+    try:
+        pin = json.loads(pin_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"ok": False, "reason": "priority_mcp_pin_invalid"}
+    if not isinstance(pin, dict):
+        return {"ok": False, "reason": "priority_mcp_pin_invalid"}
+    commit = str(pin.get("commit") or "").strip().lower()
+    if not _HEX40.match(commit):
+        return {"ok": False, "reason": "priority_mcp_pin_invalid"}
+    if str(pin.get("runtime") or "").strip().lower() != "node":
+        return {"ok": False, "reason": "priority_mcp_pin_invalid"}
+    entry_rel = str(pin.get("entry") or "").strip().replace("\\", "/")
+    if not entry_rel or ".." in Path(entry_rel).parts:
+        return {"ok": False, "reason": "priority_mcp_pin_invalid"}
+    entry = (base / _PRIORITY_MCP_VENDOR / entry_rel).resolve()
+    vendor_root = (base / _PRIORITY_MCP_VENDOR).resolve()
+    try:
+        entry.relative_to(vendor_root)
+    except ValueError:
+        return {"ok": False, "reason": "priority_mcp_pin_invalid"}
+    if not entry.is_file():
+        return {"ok": False, "reason": "priority_mcp_cli_missing"}
+    return {"ok": True, "entry": entry, "commit": commit}
 
 
 def default_fixture_path() -> Path:
