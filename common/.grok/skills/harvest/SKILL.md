@@ -685,6 +685,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Flamingo seats-off: prefer `home\no-update.guard` + bridge `seat_target=0` + `empty-online.disabled`; `Get-BobiverseNoUpdateReason` suppresses Sync/Update for those files (FR #10581) as well as Machine `BOBIVERSE_NO_UPDATE=1`
 <!-- harvest-tip:fr-10650 -->
 - Flamingo local ear tip when gh download is rate-limited: checkout origin/main at the target short SHA, run `bob\scripts\Build-BobEar.ps1`, swap with `Install-BobEarExe.ps1` and `_hotpatch_<ts>-<machine>-ear-tip-<sha>` backup; keep bridge `seat_target=0`, `empty-online.disabled`, and `run\cloud-seats.disabled` through the cutover; refresh ear-pin hash; pause BobEarPinEnforce only while smoke-testing suppress (FR #10573 / #10668). After `ircBob` is Running, run `bob\scripts\flamingo\Ensure-FlamingoSeatsOff.ps1` so flamingo-cloud* stays off.
+<!-- harvest-tip:fr-10651 -->
+- After a #10650 local ear freeze: never swap exe-only. Stage `common\scripts\bobreport.py` and `opencode_fuel.py` at the build tip beside `bob-ear.exe`, write `provenance.txt` with `runtime_bobreport_py_sha256` and `runtime_opencode_fuel_py_sha256` (FR #7548), and install with `Install-BobEarExe.ps1 -ProvenancePath` so `assert_ear_runtime_scripts` passes at start. On flamingo suppress boxes disable **BobEarPinEnforce** until the live pin hash matches the new exe (monitor otherwise rolls back to the prior pin). Keep seats-off markers and file intake with `exe_sha256` plus provenance keys.
 <!-- harvest-tip:intake-in_35dca426746840ef -->
 - Comment-only duplicate-close FRs: close the receipt issue and DONE with merged PR covering canonical issue (#10613 for #10573).
 <!-- harvest-tip:intake-in_08aca622a69349d7 -->
