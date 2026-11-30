@@ -62,17 +62,28 @@ def _author_nicks(row: dict) -> list[str]:
     return found
 
 
+def _stall_queue_doc(snap: dict[str, Any]) -> dict[str, Any]:
+    """Queue doc for offer-time MRB enrich (FR #9611 / #5939)."""
+    home = snap.get("home")
+    if home:
+        try:
+            return gitclaim._load_queue_unlocked(
+                gitclaim.queue_path(Path(home))
+            )
+        except Exception:
+            pass
+    return {
+        "unaccepted": list(snap.get("unaccepted") or []),
+        "accepted": list(snap.get("accepted") or []),
+        "done": list(snap.get("done") or []),
+    }
+
+
 def _idle_blocked(row: dict, nick: str, live: set[str], idle: set[str], ledger: dict) -> bool:
-    me = (gitclaim.canonical_worker_nick(nick) or nick or "").strip()
-    if not me:
-        return True
-    if gitclaim.row_gave_up_by(row, me, live=live):
-        return True
-    authors = _author_nicks(row)
-    if me.lower() in {a.lower() for a in authors}:
-        return True
     return bool(
-        gitclaim.review_blocked_for_author(row, me, live, ledger=ledger, free=idle)
+        gitclaim._mrb_idle_block_reason(
+            row, nick, live, ledger, free=idle
+        )
     )
 
 
@@ -102,12 +113,17 @@ def detect_self_review_deadlock(snap: dict[str, Any]) -> list[dict[str, Any]]:
     live = {n for n in live if n} or set(idle)
     if not idle:
         return []
+    doc = snap.get("queue_doc")
+    if doc is None:
+        doc = _stall_queue_doc(snap)
+    home_p = Path(snap["home"]) if snap.get("home") else None
     waiting = []
-    for row in snap.get("unaccepted") or []:
+    for raw in snap.get("unaccepted") or []:
+        row = gitclaim.enrich_mrb_author_fields(doc, dict(raw))
         if not gitclaim.mrb_row_still_waiting_review(
             row,
-            doc=snap.get("queue_doc"),
-            home=Path(snap["home"]) if snap.get("home") else None,
+            doc=doc,
+            home=home_p,
             pr_exists=snap.get("pr_exists"),
             open_pulls=snap.get("open_pulls"),
             fetched_repos=snap.get("fetched_repos"),
