@@ -50,10 +50,10 @@ def test_fr9131_install_airc_applies_hide_after_start():
     assert "Set-BobiverseAircServicesMscHide" in t
     assert "FR #9131" in t or "AIRC-HIDE-03" in t
     assert "Set-BobiverseAircServicesMscHide.ps1" in t
-    # Hide SDDL must run after Start-Service so the installer can start Airc before DACL tightens.
+    # Hide SDDL must run after fleet start so the installer can start Airc before DACL tightens (FR #9132).
     anchor = "INFO FR #3394 starting Airc after Protect FailClosed"
     start_idx = t.index(anchor)
-    start_svc = t.index("Start-Service -Name 'Airc'", start_idx)
+    start_svc = t.index("Invoke-BobiverseAircFleetServiceControl -Action 'start'", start_idx)
     hide_idx = t.index("Set-BobiverseAircServicesMscHide", start_idx)
     assert hide_idx > start_svc
     block = t[hide_idx : hide_idx + 1200]
