@@ -425,13 +425,14 @@ def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path, monkeypatch):
     assert ecw.cloud_seats_suppressed(tmp_path, env) == "seat_target=0"
 
 
-def test_fr10670_empty_online_disabled_suppresses_ear_cloud(tmp_path, monkeypatch):
+def test_fr10670_empty_online_alone_does_not_suppress_cloud_without_bridge_pin(tmp_path, monkeypatch):
     monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
+    monkeypatch.setattr(ecw, "_bridge_candidates", lambda env=None: [])
     flag = tmp_path / "run" / "startworker"
     flag.mkdir(parents=True)
     (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
     assert ecw.empty_online_disabled(tmp_path) is True
-    assert ecw.cloud_seats_suppressed(tmp_path, {}) == "empty-online.disabled"
+    assert ecw.cloud_seats_suppressed(tmp_path, {}) == ""
 
 
 def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):

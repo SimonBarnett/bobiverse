@@ -375,13 +375,45 @@ def _read_seat_target_file(bridge_dir: Path) -> int | None:
         return None
 
 
+def _env_seat_target_pin(env: dict[str, str] | None = None) -> int:
+    """Max positive ``BOB_SEAT_TARGET`` / ``BOB_CLOUD_SEAT_TARGET`` from env (NSSM pin)."""
+    e = env if env is not None else os.environ
+    pin = 0
+    for key in ("BOB_SEAT_TARGET", "BOB_CLOUD_SEAT_TARGET"):
+        raw = str(e.get(key) or "").strip()
+        if not raw:
+            continue
+        try:
+            pin = max(pin, int(raw))
+        except (TypeError, ValueError):
+            continue
+    return pin
+
+
+def _bridge_file_seat_target_detail(env: dict[str, str] | None = None) -> tuple[int | None, str]:
+    """``seat_target`` from bridge config files only (no NSSM env)."""
+    found: int | None = None
+    found_src = ""
+    for bridge_dir, tag in _bridge_candidates(env):
+        target = _read_seat_target_file(bridge_dir)
+        if target is None:
+            continue
+        if int(target) == 0:
+            return 0, tag
+        if found is None:
+            found = int(target)
+            found_src = tag
+    return found, found_src
+
+
 def read_bridge_seat_target_detail(
     env: dict[str, str] | None = None,
 ) -> tuple[int | None, str]:
     """Seat target: NSSM env pin first, then bridge candidates.
 
     Prefer ``BOB_SEAT_TARGET`` / ``BOB_CLOUD_SEAT_TARGET`` so a racing tray or
-    suppress-FR agent cannot pin bridge config.json at 0 and kill flamingo-cloud.
+    suppress-FR agent cannot pin bridge config.json at 0 and kill flamingo-cloud
+    while cloud seats are intentionally pinned on.
     """
     e = env if env is not None else os.environ
     for key in ("BOB_SEAT_TARGET", "BOB_CLOUD_SEAT_TARGET"):
@@ -1123,24 +1155,37 @@ def cloud_seats_suppressed_detail(
 ) -> tuple[str, str]:
     """(reason, source) when cloud seats must stay offline; empty strings when not.
 
-    Desktop blockers (empty-online.disabled) do NOT suppress cloud seats — flamingo
-    runs cloud-only with those markers present. When NSSM pins BOB_SEAT_TARGET /
-    BOB_CLOUD_SEAT_TARGET > 0, that pin wins over BOB_CLOUD_DISABLED and kill-switch
-    files so live suppress-FR agents cannot kill flamingo-cloud seats mid-test.
+    Install kill-switches and ``BOB_CLOUD_DISABLED`` beat stale NSSM ``BOB_*SEAT_TARGET``
+    pins (FR #10679 / #10726).  A positive env pin only keeps cloud seats on when no
+    operator seats-off signal is present — e.g. flamingo cloud-only with
+    ``empty-online.disabled`` desktop block but no ``cloud-seats.disabled``.
     """
-    target, target_src = read_bridge_seat_target_detail(env)
-    if target is not None and int(target) > 0:
-        if starts_bob_worker():
-            return "bob-worker", "process"
-        return "", ""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    e = env if env is not None else os.environ
+
     disabled, src = resolve_bob_cloud_disabled(env, registry=registry)
     if disabled:
         return "cloud_disabled", src
-    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
     if fuel_hold_disabled(root):
         return "fuel-hold", "install"
     if (root / "run" / "cloud-seats.disabled").is_file() or cloud_seats_disabled(root):
         return "cloud-seats.disabled", "install"
+
+    file_target, file_src = _bridge_file_seat_target_detail(env)
+    if file_target is not None and int(file_target) == 0:
+        return "seat_target=0", file_src or "bridge"
+
+    env_pin = _env_seat_target_pin(e)
+    if empty_online_disabled(root):
+        if env_pin <= 0 and file_target is not None and int(file_target) > 0:
+            return "empty-online.disabled", "install"
+
+    if env_pin > 0:
+        if starts_bob_worker():
+            return "bob-worker", "process"
+        return "", ""
+
+    target, target_src = read_bridge_seat_target_detail(env)
     if target is not None and int(target) == 0:
         return "seat_target=0", target_src or "bridge"
     if starts_bob_worker():
@@ -1921,14 +1966,13 @@ def start_from_ear(ear: Any) -> None:
     if pw:
         e["BOB_IRC_PASSWORD"] = pw
     install_root = ear._install_root()
-    try:
-        # Flamingo LocalSystem cloud seats need bob-cloud-* /IT tasks (BOB_CLOUD_USER).
-        if not str(e.get("BOB_CLOUD_USER") or "").strip():
-            disable_cloud_scheduled_tasks(machine, _log)
-    except Exception:
-        pass
     reason, source = cloud_seats_suppressed_detail(install_root, e)
     if reason:
+        try:
+            if not str(e.get("BOB_CLOUD_USER") or "").strip():
+                disable_cloud_scheduled_tasks(machine, _log)
+        except Exception:
+            pass
         for nick in cloud_nicks(machine):
             try:
                 _log(log_line("suppressed", nick, reason=reason, source=source))
