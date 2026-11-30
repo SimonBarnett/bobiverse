@@ -117,8 +117,9 @@ def try_run_as_windows_service(
     table = (SERVICE_TABLE_ENTRY * 2)()
     table[0].lpServiceName = service_name
     table[0].lpServiceProc = main_fn
+    # SCM table ends with {NULL, NULL}; bare None is invalid for a WINFUNCTYPE field.
     table[1].lpServiceName = None
-    table[1].lpServiceProc = None
+    table[1].lpServiceProc = ctypes.cast(None, _ServiceMain)
 
     if not _advapi32.StartServiceCtrlDispatcherW(ctypes.byref(table[0])):
         err = ctypes.get_last_error()
