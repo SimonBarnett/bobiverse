@@ -689,6 +689,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Every cycle hash bob-ear; new tip hashes (7D4647A1/2F22089F) replace pin under live service --- restore suppress bak; seat_target=0 must also block !startworker not only cloud-worker
 <!-- harvest-tip:intake-in_7f6d6468736d434e -->
 - Already-merged FR: gh pr view closingIssuesReferences then DONE merged URL; 10 passed test_fr10601_second_writer_bob_ear.py on seat
+<!-- harvest-tip:intake-in_edf3592c8f6d4f30 -->
+- Jeeves opencode_seats: read per-machine seat_target/online from live /report before comparing BOB_OPENCODE_EXPECT_SEATS (default 2); seats-off hosts must not EXIT 1 on have=0
 <!-- harvest-tip:intake-in_7902058502984855 -->
 - External AgentIrc consumers: ProjectReference-only fixture + Category=ConsumerContract filter in build-agentirc
 <!-- harvest-tip:intake-in_9e6e88678bc646e3 -->
