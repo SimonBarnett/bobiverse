@@ -240,49 +240,16 @@ def start_agent_process(
     env: dict[str, str],
     seat_dir: Path,
 ) -> subprocess.Popen | SessionAgent:
-    """Run agent.cmd. Under LocalSystem, run it as the interactive user."""
-    user = interactive_user()
-    me = (os.environ.get("USERNAME") or "").strip().lower()
-    # The CLI accepts CURSOR_API_KEY. A logged-on session is only needed when there is no key.
-    if (env.get("CURSOR_API_KEY") or "").strip() or not user or me == user.lower():
-        return subprocess.Popen(
-            argv,
-            cwd=cwd or None,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-    seat_dir.mkdir(parents=True, exist_ok=True)
-    log_path = seat_dir / "agent.log"
-    exit_path = seat_dir / "exit.txt"
-    script_path = seat_dir / "run.ps1"
-    if exit_path.exists():
-        exit_path.unlink()
-    log_path.write_text("", encoding="utf-8")
-    script_path.write_text(
-        session_launch_script(argv[0], argv[1:], log_path, exit_path),
-        encoding="utf-8",
-    )
-    task = "bob-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", seat_dir.name)[:40]
-    tr = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{script_path}"'
-    created = subprocess.run(
-        ["schtasks", "/Create", "/F", "/TN", task, "/TR", tr, "/SC", "ONCE", "/ST", "23:59", "/RU", user, "/IT"],
-        check=False,
-        capture_output=True,
+    """Run agent.cmd from the ear process. Never a desktop scheduled task."""
+    return subprocess.Popen(
+        argv,
+        cwd=cwd or None,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    if created.returncode != 0:
-        raise RuntimeError("session-launch")
-    ran = subprocess.run(
-        ["schtasks", "/Run", "/TN", task],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if ran.returncode != 0:
-        raise RuntimeError("session-launch")
-    return SessionAgent(task, log_path, exit_path)
 
 
 def cursor_worker_argv(exe: str, cwd: str, prompt: str, run_dir: Path | str) -> list[str]:
@@ -636,14 +603,15 @@ def cloud_seats_suppressed(
     install_root: Path | str,
     env: dict[str, str] | None = None,
 ) -> str:
-    """Non-empty when the ear must not open cloud shop clients or !bored."""
+    """Non-empty when the ear must not open cloud shop clients or !bored.
+
+    empty-online.disabled stops tray and desktop auto-starts. The ear still starts cloud seats.
+    """
     if starts_bob_worker():
         return "bob-worker"
     target = read_bridge_seat_target(env)
     if target is not None and int(target) == 0:
         return "seat_target=0"
-    if empty_online_disabled(install_root):
-        return "empty-online.disabled"
     return ""
 
 
