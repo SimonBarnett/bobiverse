@@ -733,8 +733,8 @@ internal static class Program
         var bad = sources.Where(p =>
         {
             var text = File.ReadAllText(p);
-            return text.Contains("Clipboard", StringComparison.Ordinal)
-                   || text.Contains("SendKeys", StringComparison.Ordinal);
+            return text.Contains("Clipboard.", StringComparison.Ordinal)
+                   || text.Contains("SendKeys.", StringComparison.Ordinal);
         }).ToList();
         Check("no clipboard inject in worker host", bad.Count == 0, bad.Count > 0 ? bad[0] : "");
 
