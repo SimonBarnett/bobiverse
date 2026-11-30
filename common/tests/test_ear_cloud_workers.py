@@ -232,6 +232,18 @@ def test_terminal_done_needs_pull_url():
     assert ecw.pr_url_from_agent(doc).endswith("/pull/9")
 
 
+def test_printed_done_counts_and_outbox_lines_stay_split(tmp_path):
+    repo = "SimonBarnett/bobiverse"
+    said = f"**IRC closeout:** DONE FR {repo}#10591 https://github.com/SimonBarnett/bobiverse/pull/10641"
+    assert ecw.seat_finish_line([said], "FR", repo, "10591").startswith("DONE FR")
+    box = tmp_path / "outbox.txt"
+    box.write_text(f"PRIVMSG #marchhare :DONE MRB {repo}#10635 PASS", encoding="utf-8")
+    ecw.append_seat_outbox(box, "#marchhare", f"ACK FR {repo}#10591")
+    text = box.read_text(encoding="utf-8")
+    assert "PASS\nPRIVMSG" in text
+    assert not text.endswith("PASSPRIVMSG")
+
+
 def test_other_nicks_job_does_not_finish_this_seat():
     repo = "SimonBarnett/bobiverse"
     assert ecw.job_terminal(f"DONE FR {repo}#10581 https://github.com/SimonBarnett/bobiverse/pull/10635", "MRB", repo, "10633") == ""

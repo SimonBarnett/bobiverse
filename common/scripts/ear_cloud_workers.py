@@ -328,8 +328,16 @@ def append_seat_outbox(path: Path, shop: str, payload: str) -> str:
     """Program ACK/NACK on receipt. Same file the ear relays."""
     text = (payload or "").strip()
     path.parent.mkdir(parents=True, exist_ok=True)
+    prefix = ""
+    if path.is_file():
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            raw = b""
+        if raw and not raw.endswith((b"\n", b"\r")):
+            prefix = "\n"
     with path.open("a", encoding="utf-8", errors="replace") as handle:
-        handle.write(f"PRIVMSG {shop} :{text}\n")
+        handle.write(prefix + f"PRIVMSG {shop} :{text}\n")
     return text
 
 
@@ -359,12 +367,13 @@ def explode_glued_shop(line: str) -> list[str]:
 def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> str:
     """DONE or GIVEUP for this job. Stdout only counts when it is the shop line. Else GIVEUP."""
     kind = (task or "FR").upper()
-    wanted = re.compile(rf"(?i)^(DONE|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b")
+    wanted = re.compile(rf"(?i)(DONE|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b[^\r\n]*")
     for text in reversed(collected or []):
         for raw in (text or "").splitlines():
             payload = outbox_payload(raw)
-            if wanted.match(payload):
-                return payload
+            found = wanted.search(payload)
+            if found:
+                return found.group(0).strip()
     return f"GIVEUP {kind} {repo}#{int(num)}"
 
 
