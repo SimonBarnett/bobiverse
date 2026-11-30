@@ -1127,6 +1127,43 @@ def resolve_priority_worker_dir(install_root: str | Path | None = None) -> Path 
     return None
 
 
+_PRIORITY_MCP_VENDOR = Path("vendor") / "priority-mcp"
+_HEX40 = re.compile(r"^[0-9a-f]{40}$")
+
+
+def resolve_priority_mcp_cli(
+    worker_dir: str | Path,
+) -> dict[str, Any]:
+    """Resolve vendored priority-mcp WCF CLI entry (FR #10026)."""
+    base = Path(worker_dir)
+    pin_path = base / _PRIORITY_MCP_VENDOR / "PIN.json"
+    if not pin_path.is_file():
+        return {"ok": False, "reason": "priority_mcp_pin_missing"}
+    try:
+        pin = json.loads(pin_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"ok": False, "reason": "priority_mcp_pin_invalid"}
+    if not isinstance(pin, dict):
+        return {"ok": False, "reason": "priority_mcp_pin_invalid"}
+    commit = str(pin.get("commit") or "").strip().lower()
+    if not _HEX40.match(commit):
+        return {"ok": False, "reason": "priority_mcp_pin_invalid"}
+    if str(pin.get("runtime") or "").strip().lower() != "node":
+        return {"ok": False, "reason": "priority_mcp_pin_invalid"}
+    entry_rel = str(pin.get("entry") or "").strip().replace("\\", "/")
+    if not entry_rel or ".." in Path(entry_rel).parts:
+        return {"ok": False, "reason": "priority_mcp_pin_invalid"}
+    entry = (base / _PRIORITY_MCP_VENDOR / entry_rel).resolve()
+    vendor_root = (base / _PRIORITY_MCP_VENDOR).resolve()
+    try:
+        entry.relative_to(vendor_root)
+    except ValueError:
+        return {"ok": False, "reason": "priority_mcp_pin_invalid"}
+    if not entry.is_file():
+        return {"ok": False, "reason": "priority_mcp_cli_missing"}
+    return {"ok": True, "entry": entry, "commit": commit}
+
+
 def default_fixture_path() -> Path:
     """FR #5523: never rely on Path(__file__).parents[1] alone (frozen _MEIPASS)."""
     d = resolve_priority_worker_dir()
