@@ -3703,6 +3703,12 @@ def describe_agent_child_launch(
         session_id=session_id, install_root=install_root,
     )
     env = seat_env_extra(rd, machine, nick)
+    if kind_l == "cursor":
+        try:
+            ch = prepare_seat_cursor_home(rd, env=env)
+            env = apply_cursor_seat_profile_env(env, ch)
+        except Exception:
+            pass
     try:
         import worker_start_model as wsm
 
@@ -3989,6 +3995,49 @@ def maintenance_state_path() -> Path:
 
 
 AGENT_GROK_HOME_DIR = "grok-home"
+AGENT_CURSOR_HOME_DIR = "cursor-home"
+
+
+def prepare_seat_cursor_home(
+    run_dir: str | Path,
+    env: dict | None = None,
+) -> Path:
+    """FR #10323: per-seat USERPROFILE so parallel Cursor seats do not EPERM cli-config.json.
+
+    Seeds ``cli-config.json`` from the machine profile once when the seat home is new.
+    Never logs auth fields.
+    """
+    run = Path(run_dir)
+    home = run / AGENT_CURSOR_HOME_DIR
+    home.mkdir(parents=True, exist_ok=True)
+    cursor_dir = home / ".cursor"
+    cursor_dir.mkdir(parents=True, exist_ok=True)
+    dest_cfg = cursor_dir / "cli-config.json"
+    if not dest_cfg.is_file():
+        try:
+            import worker_start_model as wsm
+
+            for prof in wsm.cursor_cli_config_homes(env or os.environ):
+                src = Path(prof) / ".cursor" / "cli-config.json"
+                if src.is_file():
+                    shutil.copy2(src, dest_cfg)
+                    break
+        except Exception:
+            pass
+    for rel in ("AppData/Local", "AppData/Roaming"):
+        (home / rel).mkdir(parents=True, exist_ok=True)
+    return home
+
+
+def apply_cursor_seat_profile_env(env: dict, cursor_home: str | Path) -> dict:
+    """Point Windows profile env vars at the seat-local Cursor home (FR #10323)."""
+    out = dict(env or {})
+    home = Path(cursor_home)
+    out["USERPROFILE"] = str(home)
+    out["HOME"] = str(home)
+    out["LOCALAPPDATA"] = str(home / "AppData" / "Local")
+    out["APPDATA"] = str(home / "AppData" / "Roaming")
+    return out
 
 
 def agent_grok_home(*, run_dir: Path | str | None = None, env: Optional[dict] = None) -> Path:
