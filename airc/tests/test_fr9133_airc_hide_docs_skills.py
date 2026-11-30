@@ -94,3 +94,8 @@ def test_fr9133_agents_common_ops():
     t = _read(AGENTS)
     assert "Invoke-AircServiceControl" in t
     assert "Get-Service Airc`" not in t.split("Common ops")[1].split("## Do not")[0]
+
+
+def test_fr9133_vision_ascii_no_emdash():
+    raw = VISION.read_bytes()
+    assert "\u2014" not in raw.decode("utf-8")
