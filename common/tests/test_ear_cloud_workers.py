@@ -207,6 +207,25 @@ def test_agent_cmd_argv_skips_cloud_api_cursor_tail(tmp_path, monkeypatch):
     assert ecw.pr_url_from_text("opened https://github.com/SimonBarnett/bobiverse/pull/9") .endswith("/pull/9")
 
 
+def test_fr10600_cloud_seat_skill_catalog_mcp(tmp_path):
+    """FR #10600: write_skill_dag_mcp and job_prompt use bob.ntsa.uk; no skill-book git clone."""
+    mcp_file = ecw.write_skill_dag_mcp(str(tmp_path / "ws"), str(tmp_path / "home"))
+    assert mcp_file is not None
+    doc = json.loads(mcp_file.read_text(encoding="utf-8"))
+    assert doc["mcpServers"]["skill-dag"] == {"url": "https://bob.ntsa.uk/mcp"}
+    prompt = ecw.job_prompt(
+        "marchhare-cloud1: FR SimonBarnett/bobiverse#10600",
+        "FR",
+        "SimonBarnett/bobiverse",
+        "10600",
+        "#marchhare",
+        r"C:\ai\bob\home\cloud-seats\marchhare-cloud1\outbox.txt",
+        "marchhare-cloud1",
+    )
+    assert "skill-dag at https://bob.ntsa.uk/mcp" in prompt
+    assert "Do not git clone a skill book" in prompt
+
+
 def test_launch_payload_requires_dag_mcp(tmp_path):
     body = ecw.launch_payload("composer-2", "SimonBarnett/bobiverse", "marchhare-cloud1: FR SimonBarnett/bobiverse#1")
     servers = body["mcpServers"]
