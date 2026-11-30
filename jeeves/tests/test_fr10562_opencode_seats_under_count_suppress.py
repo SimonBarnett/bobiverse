@@ -70,6 +70,21 @@ def test_under_count_suppressed_fuel_hold_status(monkeypatch, tmp_path: Path):
     assert payload["under_count_suppressed"][0]["reason"] == "fuel_hold"
 
 
+def test_under_count_suppressed_empty_online_disabled(monkeypatch, tmp_path: Path):
+    doc = _under_count_fixture(
+        flamingo={"online": True, "empty_online_disabled": True, "workers": {}},
+    )
+    fix = tmp_path / "report.json"
+    fix.write_text(json.dumps(doc), encoding="utf-8")
+    monkeypatch.setenv("BOB_OPENCODE_SEATS_FIXTURE", str(fix))
+    monkeypatch.setenv("BOB_OPENCODE_MONITOR_MACHINES", "flamingo")
+    monkeypatch.setenv("BOB_OPENCODE_EXPECT_SEATS", "2")
+    args = SimpleNamespace(chair_home="", digest_home="", dry_run=False)
+    payload, code = oc.check(args)
+    assert code == 0, payload
+    assert payload["under_count_suppressed"][0]["reason"] == "fuel_hold"
+
+
 def test_under_count_still_fails_when_actionable(monkeypatch, tmp_path: Path):
     doc = _under_count_fixture(
         flamingo={"online": True, "seat_target": 2, "workers": {}},
