@@ -777,8 +777,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Default PRIORITY prepare wires airc_priority_cli; legacy WINRUN and WCF prepare stay behind AIRC_PRIORITY_PREPARE_LEGACY and AIRC_PRIORITY_WCF_PREPARE.
 <!-- harvest-tip:intake-in_062c62c65dde4107 -->
 - When MRB fold leaves twin harvest-tip anchors, FAIL needs restore PR plus count==1 hostile test before PASS.
-<!-- harvest-tip:intake-in_377d947b4dcb4637 -->
-- Before MRB DONE on a hot assign, gh pr view state=MERGED: skip merge gate, confirm sibling PASS board + issue closed, still ACK/DONE PASS @ head SHA.
 <!-- harvest-tip:intake-in_adc2481672734826 -->
 - format_bounded_priority_out must call redact_priority_payload so CLI/WCF console paths scrub before IRC framing when console skips pre-redact
 <!-- harvest-lessons-eof -->
