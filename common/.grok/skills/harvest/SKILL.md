@@ -668,6 +668,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_ffdd4d337d6149cd -->
 - After sc stop ircBob, terminate leftover bob-ear.exe before copying the new exe. A stopped service can leave the process holding the file.
 - Ear cloud workers: CURSOR_API_KEY then bob config/cursor.api.key; NACK no_cursor_credential when empty (not desktop CLI token).
+<!-- harvest-tip:intake-in_932455a414964db6 -->
+- On flamingo overlay, treat C:\AI\bob\home\digest.json as ear digest; do not fight seat_target=0 fuel-hold; de-dup !assign to #10557 and provenance notes to Digest #10549/#10550
 <!-- harvest-tip:intake-in_a2fb69a66003449e -->
 - Treat <machine>-cloud<N> as paid Cursor in seat_agent_kind or mrb_yields_to_older_fr will starve cloud seats behind depends-held FRs.
 - Ear cloud workers launch Cursor agent.cmd (Ultra weekly login). They do not POST api.cursor.com. NACK no_agent_cmd when agent.cmd is missing. CURSOR_API_KEY is stripped from the child. The seat finishes like a bob worker: append PRIVMSG ACK then DONE or NACK to $env:BOB_OUTBOX (home\cloud-seats\<nick>\outbox.txt). The ear only relays. Do not ACK from the ear and do not treat stdout as DONE. Log agent.cmd stdout to home\cloud-seats\<nick>\agent.log. CAST IRON: every agent error (NACK, GIVEUP, launch failure) is raised on SimonBarnett/bobiverse through POST /bob/v1/intake.
