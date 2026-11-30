@@ -779,6 +779,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When MRB fold leaves twin harvest-tip anchors, FAIL needs restore PR plus count==1 hostile test before PASS.
 <!-- harvest-tip:intake-in_adc2481672734826 -->
 - format_bounded_priority_out must call redact_priority_payload so CLI/WCF console paths scrub before IRC framing when console skips pre-redact
+<!-- harvest-tip:intake-in_a6cd58328d3f4846 -->
+- AIRC-HIDE-03: never sdset before Install-Airc Start-Service or install fails under tightened DACL
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
