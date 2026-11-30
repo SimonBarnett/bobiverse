@@ -24,7 +24,7 @@ win = pytest.mark.skipif(os.name != "nt" or not PS, reason="needs Windows PowerS
 
 def test_install_bob_ear_exe_refuses_no_update_guard():
     text = INSTALL_EXE.read_text(encoding="utf-8-sig")
-    assert "Get-BobiverseNoUpdateReason -InstallRoot $InstallRoot" in text
+    assert "Get-BobiverseBobEarInstallRefused -InstallRoot $InstallRoot" in text
     assert "FR #10601" in text
     assert "bob-ear.exe install refused" in text
 
@@ -41,7 +41,8 @@ def test_ear_cloud_workers_disable_legacy_tasks():
     assert "def disable_cloud_scheduled_tasks" in text
     assert "bob-cloud-" in text
     idx = text.index("def start_from_ear")
-    window = text[idx : idx + 1200]
+    nxt = text.find("\ndef ", idx + 20)
+    window = text[idx : nxt if nxt > 0 else idx + 2400]
     assert "disable_cloud_scheduled_tasks" in window
     assert window.index("disable_cloud_scheduled_tasks") < window.index("run_pair")
 
@@ -78,16 +79,16 @@ def test_bob_ear_install_guard_refuses_empty_online(tmp_path: Path, monkeypatch)
 
 def test_bob_ear_install_guard_seat_target_zero(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("BOBIVERSE_NO_UPDATE", raising=False)
+    monkeypatch.delenv("BOB_SEAT_TARGET", raising=False)
+    monkeypatch.delenv("BOB_CLOUD_SEAT_TARGET", raising=False)
     install = tmp_path / "bob"
     (install / "home").mkdir(parents=True)
-    bridge = Path(os.environ["USERPROFILE"]) / ".grok" / "bob-bridge"
-    bridge.mkdir(parents=True, exist_ok=True)
+    bridge = tmp_path / "bridge"
+    bridge.mkdir()
     (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
-    try:
-        reason = guard.bob_ear_install_refused(install)
-        assert reason == "seat_target=0"
-    finally:
-        (bridge / "config.json").unlink(missing_ok=True)
+    monkeypatch.setenv("BOB_BRIDGE_HOME", str(bridge))
+    reason = guard.bob_ear_install_refused(install)
+    assert reason == "seat_target=0"
 
 
 @win
