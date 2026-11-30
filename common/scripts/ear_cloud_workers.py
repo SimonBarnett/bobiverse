@@ -494,6 +494,32 @@ def parse_assign(line: str, nick: str) -> dict[str, str] | None:
     }
 
 
+_BUSY_ACCEPTED_RE = re.compile(
+    r"(?i)NAK\s+!BORED\s+busy\s+\(accepted\s+(?P<task>FR|MRB|UAT|FIX)\s+"
+    r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<num>\d+)\)"
+)
+
+
+def parse_busy_accepted(line: str, nick: str) -> dict[str, str] | None:
+    """Jeeves NAK !BORED busy (accepted TYPE owner/repo#N) for this seat."""
+    text = (line or "").strip()
+    if nick.lower() not in text.lower():
+        return None
+    match = _BUSY_ACCEPTED_RE.search(text)
+    if not match:
+        return None
+    task = match.group("task").upper()
+    repo = match.group("repo")
+    num = str(int(match.group("num")))
+    url_kind = "pull" if task in {"MRB", "FIX"} else "issues"
+    return {
+        "task": task,
+        "repo": repo,
+        "num": num,
+        "restart": f"{nick}: {task} {repo}#{num} https://github.com/{repo}/{url_kind}/{num}",
+    }
+
+
 def decide_assign(parsed: dict[str, str]) -> str:
     if parsed["task"] in ACCEPT_TYPES:
         return "ack"
@@ -915,10 +941,16 @@ def run_one_seat(
                 if not sep:
                     continue
                 parsed = parse_assign(trailing.strip(), nick)
-                if not parsed:
+                restart = None if parsed else parse_busy_accepted(trailing.strip(), nick)
+                if restart and not has_work:
+                    parsed = restart
+                    trailing = restart["restart"]
+                    log(log_line("restart", nick, task=parsed["task"], job=f"{parsed['repo']}#{parsed['num']}"))
+                if not parsed or (restart and has_work):
                     continue
                 job = f"{parsed['repo']}#{parsed['num']}"
-                log(log_line("assign", nick, task=parsed["task"], job=job))
+                if not restart:
+                    log(log_line("assign", nick, task=parsed["task"], job=job))
                 outbox = seat_outbox_path(install_root, nick)
 
                 def _receipt(payload: str, step: str) -> None:
