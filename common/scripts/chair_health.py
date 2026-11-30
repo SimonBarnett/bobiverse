@@ -1341,6 +1341,11 @@ class ChairJobs:
         import gitclaim
 
         doc = gitclaim.load_queue(self.digest_home)
+        with contextlib.suppress(Exception):
+            pin_healed = gitclaim.heal_sticky_auto_pin_mismatch(self.digest_home)
+            if pin_healed:
+                self.log("INFO stall-heal " + "; ".join(pin_healed))
+                doc = gitclaim.load_queue(self.digest_home)
         live = gitclaim.live_seat_nicks(self.digest_home)
         idle = gitclaim.free_seat_nicks(self.digest_home, live)
         res = self.last_resync if isinstance(self.last_resync, dict) else {}
@@ -1415,6 +1420,12 @@ class ChairJobs:
             )
         if bored_healed:
             self.log("INFO stall-heal " + "; ".join(bored_healed))
+        sticky_healed: list[str] = []
+        with contextlib.suppress(Exception):
+            sticky_healed = gitclaim.heal_sticky_auto_pin_stale_stamp(self.digest_home)
+        if sticky_healed:
+            self.log("INFO stall-heal " + "; ".join(sticky_healed))
+            doc = gitclaim.load_queue(self.digest_home)
         pr_exists = gitclaim.github_pr_exists_checker(home=self.digest_home)
         snap = {
             "home": self.digest_home,
