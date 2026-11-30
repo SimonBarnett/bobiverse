@@ -19,7 +19,7 @@ if (-not $InstallRoot) { $InstallRoot = Split-Path -Parent $bobScripts }
 $legacy = Join-Path $InstallRoot 'home\hotpatch\flamingo-cloud-only-pin'
 $legacyDisabled = "$legacy.DISABLED"
 if (Test-Path -LiteralPath $legacy -PathType Container) {
-    Write-Warning "legacy hotpatch still present: $legacy — rename to .DISABLED and use flamingo-seats-off bundle"
+    Write-Warning "legacy hotpatch still present: $legacy - rename to .DISABLED and use flamingo-seats-off bundle"
 }
 if (Test-Path -LiteralPath $legacyDisabled -PathType Container) {
     Write-Host "INFO legacy cloud-only-pin disabled at $legacyDisabled"
