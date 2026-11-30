@@ -95,15 +95,16 @@ def agent_child_env(profile: str, base: dict[str, str] | None = None) -> dict[st
     return env
 
 
-def apply_seat_gh(env: dict[str, str]) -> str:
+def apply_seat_gh(env: dict[str, str], paths: list[Path] | None = None) -> str:
     """Give the seat gh and git push. LocalSystem has no interactive gh login. Never log the token."""
     token = (env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") or "").strip()
     source = "env" if token else ""
     if not token:
-        homes = [env.get("USERPROFILE") or "", r"C:\Users\Administrator"]
-        paths = [Path(home) / ".grok" / "bob" / "github.token" for home in homes if home]
-        paths.append(Path(r"C:\ai\bob\config\github.token"))
-        paths.append(Path(r"C:\passwords\gitPAT.txt"))
+        if paths is None:
+            homes = [env.get("USERPROFILE") or "", r"C:\Users\Administrator"]
+            paths = [Path(home) / ".grok" / "bob" / "github.token" for home in homes if home]
+            paths.append(Path(r"C:\ai\bob\config\github.token"))
+            paths.append(Path(r"C:\passwords\gitPAT.txt"))
         for path in paths:
             try:
                 if path.is_file():
@@ -121,6 +122,15 @@ def apply_seat_gh(env: dict[str, str]) -> str:
     env["GIT_CONFIG_KEY_0"] = "credential.helper"
     env["GIT_CONFIG_VALUE_0"] = "!gh auth git-credential"
     return source or "env"
+
+
+def cursor_tokens_message(exe: str, install_root: Path | str) -> str:
+    """Empty when Cursor may start. Worker message when the si@ntsa.uk pool is remaining=0."""
+    import bob_worker
+    decision = bob_worker.explicit_cursor_si_decision(exe or "agent.cmd", install_root=install_root)
+    if decision.kind == "refuse":
+        return decision.reason or "no tokens remaining"
+    return ""
 
 
 def workspace_for_repo(repo: str) -> str:
@@ -879,12 +889,34 @@ def run_one_seat(
                 prompt = job_prompt(
                     trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox)
                 )
-                run_dir = outbox.parent / "run"
-                argv = cursor_worker_argv(exe, workspace, prompt, run_dir)
                 child_env = agent_child_env(profile, key_env if key_env is not None else None)
                 child_env.pop("CURSOR_API_KEY", None)
                 child_env.pop("CURSOR_API_ENDPOINT", None)
                 gh_source = apply_seat_gh(child_env)
+                if gh_source == "none":
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    _receipt("reason=no_git_token", "outbox")
+                    log(log_line("NACK", nick, task=parsed["task"], job=job, reason="no_git_token"))
+                    report_agent_error(
+                        nick=nick, job=job, reason="no_git_token",
+                        detail="no GH_TOKEN and no github.token file",
+                        install_root=install_root, log=log,
+                    )
+                    continue
+                token_msg = cursor_tokens_message(exe, install_root)
+                if token_msg:
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    _receipt(f"reason={token_msg}", "outbox")
+                    log(log_line("NACK", nick, task=parsed["task"], job=job, reason="no_tokens_remaining"))
+                    report_agent_error(
+                        nick=nick, job=job, reason="no_tokens_remaining",
+                        detail=token_msg, install_root=install_root, log=log,
+                    )
+                    continue
+                run_dir = outbox.parent / "run"
+                argv = cursor_worker_argv(exe, workspace, prompt, run_dir)
                 child_env["BOB_OUTBOX"] = str(outbox)
                 child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
                 write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")

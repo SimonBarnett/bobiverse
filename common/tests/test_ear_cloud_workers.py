@@ -96,7 +96,7 @@ def test_agent_error_posts_intake(tmp_path, monkeypatch):
     assert "hunter2" not in (tmp_path / "agent.log").read_text(encoding="utf-8")
 
 
-def test_agent_cmd_argv_skips_cloud_api(tmp_path):
+def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
     argv = ecw.cursor_worker_argv(
         r"C:\Users\Administrator\AppData\Local\cursor-agent\agent.cmd",
         str(tmp_path),
@@ -128,6 +128,22 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path):
     seated = ecw.agent_child_env(str(token_home), monkey_env)
     assert ecw.apply_seat_gh(seated) in ("file", "env")
     assert seated["GH_TOKEN"] == "ghp_test_token_value"
+    empty = ecw.agent_child_env(str(tmp_path / "empty-home"), {"PATH": "x", "GH_TOKEN": "", "GITHUB_TOKEN": ""})
+    assert ecw.apply_seat_gh(empty, paths=[tmp_path / "missing-token"]) == "none"
+
+    class _Refuse:
+        kind = "refuse"
+        reason = "explicit cursor: MarchHare tokens exhausted (si@ntsa.uk remaining=0)"
+
+    class _Ok:
+        kind = "cursor"
+        reason = "explicit cursor (account=si@ntsa.uk remaining=unknown)"
+
+    import bob_worker
+    monkeypatch.setattr(bob_worker, "explicit_cursor_si_decision", lambda *a, **k: _Refuse())
+    assert "remaining=0" in ecw.cursor_tokens_message("agent.cmd", tmp_path)
+    monkeypatch.setattr(bob_worker, "explicit_cursor_si_decision", lambda *a, **k: _Ok())
+    assert ecw.cursor_tokens_message("agent.cmd", tmp_path) == ""
     assert "gh auth git-credential" in seated["GIT_CONFIG_VALUE_0"]
     env = ecw.agent_child_env(r"C:\Users\Administrator", {"CURSOR_API_KEY": "sekret", "PATH": "x"})
     assert env["CURSOR_API_KEY"] == "sekret"
