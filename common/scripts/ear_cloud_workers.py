@@ -6,7 +6,6 @@ reconnects alone.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import queue
@@ -83,16 +82,19 @@ def resolve_agent_cmd(env: dict[str, str] | None = None) -> tuple[str, str]:
 
 
 def agent_child_env(profile: str, base: dict[str, str] | None = None) -> dict[str, str]:
-    """Run agent.cmd as the profile that is logged in. Drop the prepaid API key."""
+    """Profile paths for agent.cmd, plus a non-interactive git that cannot pop a UI."""
     env = dict(base or os.environ)
-    env.pop("CURSOR_API_KEY", None)
-    env.pop("CURSOR_API_ENDPOINT", None)
     home = profile or env.get("USERPROFILE") or ""
     if home:
         env["USERPROFILE"] = home
         env["HOME"] = home
         env["LOCALAPPDATA"] = str(Path(home) / "AppData" / "Local")
         env["APPDATA"] = str(Path(home) / "AppData" / "Roaming")
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GCM_INTERACTIVE"] = "Never"
+    env["GIT_CONFIG_COUNT"] = "1"
+    env["GIT_CONFIG_KEY_0"] = "credential.helper"
+    env["GIT_CONFIG_VALUE_0"] = ""
     return env
 
 
@@ -150,7 +152,6 @@ def session_launch_script(exe: str, argv: list[str], log_path: Path, exit_path: 
         "$ErrorActionPreference = 'Continue'\n"
         "$env:GIT_TERMINAL_PROMPT = '0'\n"
         "$env:GCM_INTERACTIVE = 'Never'\n"
-        "Remove-Item Env:CURSOR_API_KEY -ErrorAction SilentlyContinue\n"
         f"$job = '{blob}' | ConvertFrom-Json\n"
         "& $job.exe @($job.argv) *> $job.log\n"
         "$code = $LASTEXITCODE\n"
@@ -217,7 +218,8 @@ def start_agent_process(
     """Run agent.cmd. Under LocalSystem, run it as the interactive user."""
     user = interactive_user()
     me = (os.environ.get("USERNAME") or "").strip().lower()
-    if not user or me == user.lower():
+    # The CLI accepts CURSOR_API_KEY. A logged-on session is only needed when there is no key.
+    if (env.get("CURSOR_API_KEY") or "").strip() or not user or me == user.lower():
         return subprocess.Popen(
             argv,
             cwd=cwd or None,
@@ -265,7 +267,8 @@ def agent_cmd_argv(exe: str, model: str, workspace: str, prompt: str, worktree: 
         argv.extend(["--model", model.strip()])
     if (workspace or "").strip():
         argv.extend(["--workspace", workspace.strip(), "--worktree-base", "origin/main"])
-        argv.extend(["-w", (worktree or "cloud-seat").strip()])
+        if (worktree or "").strip():
+            argv.extend(["-w", worktree.strip()])
     argv.extend(["--", prompt])
     return argv
 
@@ -448,50 +451,36 @@ def dag_mcp_server() -> dict[str, str]:
     return {"name": DAG_MCP_NAME, "url": DAG_MCP_URL}
 
 
+def prepare_seat_workspace(source: str, nick: str, num: str) -> str:
+    """Git worktree the agent starts in. Not a skill-repo clone."""
+    src = Path(source or "")
+    if not source or not src.exists():
+        return source
+    name = re.sub(r"[^a-z0-9-]", "-", f"{nick}-{num}").strip("-") or "cloud-seat"
+    dest = src.parent / "cloud-worktrees" / name
+    git_marker = dest / ".git"
+    if not git_marker.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["git", "-C", str(src), "fetch", "origin", "main"],
+            check=False, capture_output=True, text=True, timeout=60,
+        )
+        subprocess.run(
+            ["git", "-C", str(src), "worktree", "add", "--detach", str(dest), "origin/main"],
+            check=False, capture_output=True, text=True, timeout=60,
+        )
+    if git_marker.exists():
+        return str(dest)
+    return source
+
+
 def write_skill_dag_mcp(workspace: str, home: str) -> Path | None:
-    """Point the Cursor project at https://bob.ntsa.uk/mcp. No skill-repo clone."""
+    """Same start step as bob-worker default_spawn: write and approve skill-dag, then the process starts."""
     root = (workspace or "").strip()
     if not root:
         return None
-    project = Path(root)
-    cfg = project / ".cursor" / "mcp.json"
-    cfg.parent.mkdir(parents=True, exist_ok=True)
-    data: dict[str, Any] = {"mcpServers": {}}
-    if cfg.is_file():
-        try:
-            loaded = json.loads(cfg.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                data.update(loaded)
-        except json.JSONDecodeError:
-            data = {"mcpServers": {}}
-    servers = data.get("mcpServers")
-    if not isinstance(servers, dict):
-        servers = {}
-    servers[DAG_MCP_NAME] = {"url": DAG_MCP_URL}
-    data["mcpServers"] = servers
-    cfg.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    if home:
-        payload = json.dumps(
-            {"path": os.path.normpath(str(project)), "server": {"url": DAG_MCP_URL}},
-            separators=(",", ":"),
-        )
-        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
-        ident = f"{DAG_MCP_NAME}-{digest}"
-        slug = os.path.normpath(str(project)).replace(":", "").replace("\\", "-").replace("/", "-")
-        approval = Path(home) / ".cursor" / "projects" / slug / "mcp-approvals.json"
-        approval.parent.mkdir(parents=True, exist_ok=True)
-        current: list[str] = []
-        if approval.is_file():
-            try:
-                loaded = json.loads(approval.read_text(encoding="utf-8"))
-                if isinstance(loaded, list):
-                    current = [str(item) for item in loaded]
-            except json.JSONDecodeError:
-                current = []
-        if ident not in current:
-            current.append(ident)
-            approval.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
-    return cfg
+    import bob_worker
+    return bob_worker.write_cursor_skill_dag_mcp_config(root, home=home or None)
 
 
 def launch_payload(model: str, repo: str, prompt: str) -> dict[str, Any]:
@@ -853,13 +842,18 @@ def run_one_seat(
                         install_root=install_root, log=log,
                     )
                     continue
-                workspace = workspace_for_repo(parsed["repo"])
+                workspace = prepare_seat_workspace(
+                    workspace_for_repo(parsed["repo"]), nick, parsed["num"]
+                )
                 prompt = job_prompt(
                     trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox)
                 )
-                worktree = re.sub(r"[^a-z0-9-]", "-", f"{nick}-{parsed['num']}")
-                argv = agent_cmd_argv(exe, model, workspace, prompt, worktree)
+                argv = agent_cmd_argv(exe, model, workspace, prompt, "")
                 child_env = agent_child_env(profile, key_env if key_env is not None else None)
+                if not (child_env.get("CURSOR_API_KEY") or "").strip():
+                    loaded = resolve_cursor_cloud_api_key(install_root, child_env)
+                    if loaded:
+                        child_env["CURSOR_API_KEY"] = loaded
                 child_env["BOB_OUTBOX"] = str(outbox)
                 child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
                 write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
@@ -868,7 +862,8 @@ def run_one_seat(
                 out_off = outbox.stat().st_size
                 log(log_line(
                     "route", nick, task=parsed["task"], job=job, model=model,
-                    launcher="agent.cmd", session=interactive_user() or "direct",
+                    launcher="agent.cmd",
+                    session="api-key" if (child_env.get("CURSOR_API_KEY") or "").strip() else (interactive_user() or "direct"),
                 ))
                 try:
                     proc = start_agent_process(

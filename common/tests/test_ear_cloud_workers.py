@@ -58,7 +58,7 @@ def test_session_launch_script_drops_api_key(tmp_path):
         tmp_path / "exit.txt",
     )
     assert "GIT_TERMINAL_PROMPT" in script
-    assert "Remove-Item Env:CURSOR_API_KEY" in script
+    assert "Remove-Item Env:CURSOR_API_KEY" not in script
     assert "if ($null -eq $code) { $code = 1 }" in script
     assert "sekret" not in script
 
@@ -105,6 +105,9 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path):
     )
     assert argv[0].endswith("agent.cmd")
     assert "-p" in argv and "--force" in argv and "--worktree-base" in argv
+    assert "-w" not in argv
+    with_tree = ecw.agent_cmd_argv(argv[0], "composer-2.5", r"C:\ai\bob", "job", "seat-1")
+    assert with_tree[with_tree.index("-w") + 1] == "seat-1"
     assert "https://api.cursor.com" not in " ".join(argv)
     prompt = ecw.job_prompt("assign", "MRB", "SimonBarnett/bobiverse", "9", "#marchhare", r"C:\ai\bob\home\cloud-seats\marchhare-cloud1\outbox.txt")
     assert "already wrote ACK MRB SimonBarnett/bobiverse#9" in prompt
@@ -117,7 +120,8 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path):
     assert not ecw.is_terminal_payload("ACK MRB SimonBarnett/bobiverse#9")
     assert ecw.outbox_payload("PRIVMSG #marchhare :ACK MRB SimonBarnett/bobiverse#9") == "ACK MRB SimonBarnett/bobiverse#9"
     env = ecw.agent_child_env(r"C:\Users\Administrator", {"CURSOR_API_KEY": "sekret", "PATH": "x"})
-    assert "CURSOR_API_KEY" not in env
+    assert env["CURSOR_API_KEY"] == "sekret"
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
     assert env["USERPROFILE"].endswith("Administrator")
     assert ecw.pr_url_from_text("opened https://github.com/SimonBarnett/bobiverse/pull/9") .endswith("/pull/9")
 
