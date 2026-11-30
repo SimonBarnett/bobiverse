@@ -67,7 +67,7 @@ function Get-BobiverseNoUpdateReason {
     return $null
 }
 
-﻿function Set-BobiverseSeatsOffEarLatch {
+function Set-BobiverseSeatsOffEarLatch {
     <#
       FR #10679 / flamingo cloud-only: force BOB_CLOUD_DISABLED only when unpinned.
       NSSM BOB_SEAT_TARGET / BOB_CLOUD_SEAT_TARGET > 0 wins. empty-online.disabled is desktop-only.
