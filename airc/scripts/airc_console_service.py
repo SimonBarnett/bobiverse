@@ -2417,6 +2417,12 @@ def selftest() -> int:
         text = log_path.read_text(encoding="utf-8", errors="replace")
         assert "fr5079-log-tee" in text, text
         configure_log_file(None)
+    try:
+        import airc_scm_host as _scm
+
+        _scm.selftest()
+    except Exception as exc:
+        raise AssertionError(f"airc_scm_host selftest: {exc}") from exc
     info("INFO selftest ok")
     return 0
 
