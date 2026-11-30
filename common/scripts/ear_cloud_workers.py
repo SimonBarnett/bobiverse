@@ -300,18 +300,6 @@ def is_terminal_payload(text: str) -> bool:
     return bool(re.match(r"(?i)^(DONE|NACK|GIVEUP)\b", (text or "").strip()))
 
 
-def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> str:
-    """DONE or GIVEUP for this job. Stdout only counts when it is the shop line. Else GIVEUP."""
-    kind = (task or "FR").upper()
-    wanted = re.compile(rf"(?i)^(DONE|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b")
-    for text in reversed(collected or []):
-        for raw in (text or "").splitlines():
-            payload = outbox_payload(raw)
-            if wanted.match(payload):
-                return payload
-    return f"GIVEUP {kind} {repo}#{int(num)}"
-
-
 def read_new_outbox(path: Path | str, offset: int) -> tuple[list[str], int]:
     """Complete new lines and the byte offset after them."""
     file = Path(path)
@@ -351,8 +339,6 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "#marchh
         f"FR: PRIVMSG {shop} :DONE FR {repo}#{num} <pr-url>\n"
         f"MRB or UAT: PRIVMSG {shop} :DONE {kind} {repo}#{num} PASS|FAIL <url>\n"
         f"If you cannot finish: PRIVMSG {shop} :GIVEUP {kind} {repo}#{num}\n"
-        "The turn is unfinished until that DONE or GIVEUP line is in the outbox. "
-        "Printing it in chat does not finish the turn.\n"
         "The program posts !bored. Do not post it yourself."
     )
 
@@ -456,32 +442,6 @@ def parse_assign(line: str, nick: str) -> dict[str, str] | None:
         "task": match.group("task").upper(),
         "repo": match.group("repo"),
         "num": str(int(match.group("num"))),
-    }
-
-
-_BUSY_ACCEPTED_RE = re.compile(
-    r"(?i)NAK\s+!BORED\s+busy\s+\(accepted\s+(?P<task>FR|MRB|UAT|FIX)\s+"
-    r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<num>\d+)\)"
-)
-
-
-def parse_busy_accepted(line: str, nick: str) -> dict[str, str] | None:
-    """Jeeves NAK !BORED busy (accepted TYPE owner/repo#N) for this seat."""
-    text = (line or "").strip()
-    if nick.lower() not in text.lower():
-        return None
-    match = _BUSY_ACCEPTED_RE.search(text)
-    if not match:
-        return None
-    task = match.group("task").upper()
-    repo = match.group("repo")
-    num = str(int(match.group("num")))
-    url_kind = "pull" if task in {"MRB", "FIX"} else "issues"
-    return {
-        "task": task,
-        "repo": repo,
-        "num": num,
-        "restart": f"{nick}: {task} {repo}#{num} https://github.com/{repo}/{url_kind}/{num}",
     }
 
 
@@ -906,16 +866,10 @@ def run_one_seat(
                 if not sep:
                     continue
                 parsed = parse_assign(trailing.strip(), nick)
-                restart = None if parsed else parse_busy_accepted(trailing.strip(), nick)
-                if restart and not has_work:
-                    parsed = restart
-                    trailing = restart["restart"]
-                    log(log_line("restart", nick, task=parsed["task"], job=f"{parsed['repo']}#{parsed['num']}"))
-                if not parsed or (restart and has_work):
+                if not parsed:
                     continue
                 job = f"{parsed['repo']}#{parsed['num']}"
-                if not restart:
-                    log(log_line("assign", nick, task=parsed["task"], job=job))
+                log(log_line("assign", nick, task=parsed["task"], job=job))
                 outbox = seat_outbox_path(install_root, nick)
 
                 def _receipt(payload: str, step: str) -> None:
@@ -1055,19 +1009,14 @@ def run_one_seat(
                                         detail=payload, install_root=install_root, log=log,
                                     )
                         if not finished:
-                            finish = seat_finish_line(collected, parsed["task"], parsed["repo"], parsed["num"])
-                            if finish.upper().startswith("GIVEUP") and code not in (0, None):
-                                finish = f"{finish} reason=exit_{code}"
-                            elif finish.upper().startswith("GIVEUP") and not re.search(r"(?i)\breason=", finish):
-                                finish = f"{finish} reason=no_outbox_terminal"
-                            append_seat_outbox(outbox, shop, finish)
-                            _irc_send(sock, f"PRIVMSG {shop} :{finish}")
-                            log(log_line("outbox", nick, task=parsed["task"], job=job, text=finish[:120]))
-                            if finish.upper().startswith("GIVEUP"):
-                                report_agent_error(
-                                    nick=nick, job=job, reason="GIVEUP", detail=finish,
-                                    install_root=install_root, log=log,
-                                )
+                            nack = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                            _irc_send(sock, f"PRIVMSG {shop} :{nack}")
+                            why = "no_outbox_terminal" if code == 0 else f"exit_{code}"
+                            log(log_line("NACK", nick, task=parsed["task"], job=job, reason=why))
+                            report_agent_error(
+                                nick=nick, job=job, reason=why, detail=why,
+                                install_root=install_root, log=log,
+                            )
                         if proc.poll() is None:
                             proc.terminate()
                         has_work = False
