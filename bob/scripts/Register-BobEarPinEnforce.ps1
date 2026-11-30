@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Register BobEarPinEnforce scheduled task (SYSTEM, every minute) — FR #10606.
+  Register BobEarPinEnforce scheduled task (SYSTEM, every minute) - FR #10606.
 .DESCRIPTION
   Replaces the flamingo ops bridge schtask. Runs Enforce-BobEarPin.ps1 only while
   config\ear-pin.marker is present. Pass -Unregister to remove the task.

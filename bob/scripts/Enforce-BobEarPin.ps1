@@ -101,7 +101,7 @@ if ($check.matched) {
 
 $restore = [string]$check.restore_source
 if (-not $restore.Trim()) {
-    Write-PinLog 'WARN drift restore_source=missing — not overwriting ear (FR #10606)'
+    Write-PinLog 'WARN drift restore_source=missing - not overwriting ear (FR #10606)'
     exit 2
 }
 try {
