@@ -95,15 +95,16 @@ def agent_child_env(profile: str, base: dict[str, str] | None = None) -> dict[st
     return env
 
 
-def apply_seat_gh(env: dict[str, str]) -> str:
+def apply_seat_gh(env: dict[str, str], paths: list[Path] | None = None) -> str:
     """Give the seat gh and git push. LocalSystem has no interactive gh login. Never log the token."""
     token = (env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") or "").strip()
     source = "env" if token else ""
     if not token:
-        homes = [env.get("USERPROFILE") or "", r"C:\Users\Administrator"]
-        paths = [Path(home) / ".grok" / "bob" / "github.token" for home in homes if home]
-        paths.append(Path(r"C:\ai\bob\config\github.token"))
-        paths.append(Path(r"C:\passwords\gitPAT.txt"))
+        if paths is None:
+            homes = [env.get("USERPROFILE") or "", r"C:\Users\Administrator"]
+            paths = [Path(home) / ".grok" / "bob" / "github.token" for home in homes if home]
+            paths.append(Path(r"C:\ai\bob\config\github.token"))
+            paths.append(Path(r"C:\passwords\gitPAT.txt"))
         for path in paths:
             try:
                 if path.is_file():
@@ -121,6 +122,15 @@ def apply_seat_gh(env: dict[str, str]) -> str:
     env["GIT_CONFIG_KEY_0"] = "credential.helper"
     env["GIT_CONFIG_VALUE_0"] = "!gh auth git-credential"
     return source or "env"
+
+
+def cursor_tokens_message(exe: str, install_root: Path | str) -> str:
+    """Empty when Cursor may start. Worker message when the si@ntsa.uk pool is remaining=0."""
+    import bob_worker
+    decision = bob_worker.explicit_cursor_si_decision(exe or "agent.cmd", install_root=install_root)
+    if decision.kind == "refuse":
+        return decision.reason or "no tokens remaining"
+    return ""
 
 
 def workspace_for_repo(repo: str) -> str:
@@ -240,49 +250,16 @@ def start_agent_process(
     env: dict[str, str],
     seat_dir: Path,
 ) -> subprocess.Popen | SessionAgent:
-    """Run agent.cmd. Under LocalSystem, run it as the interactive user."""
-    user = interactive_user()
-    me = (os.environ.get("USERNAME") or "").strip().lower()
-    # The CLI accepts CURSOR_API_KEY. A logged-on session is only needed when there is no key.
-    if (env.get("CURSOR_API_KEY") or "").strip() or not user or me == user.lower():
-        return subprocess.Popen(
-            argv,
-            cwd=cwd or None,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-    seat_dir.mkdir(parents=True, exist_ok=True)
-    log_path = seat_dir / "agent.log"
-    exit_path = seat_dir / "exit.txt"
-    script_path = seat_dir / "run.ps1"
-    if exit_path.exists():
-        exit_path.unlink()
-    log_path.write_text("", encoding="utf-8")
-    script_path.write_text(
-        session_launch_script(argv[0], argv[1:], log_path, exit_path),
-        encoding="utf-8",
-    )
-    task = "bob-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", seat_dir.name)[:40]
-    tr = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{script_path}"'
-    created = subprocess.run(
-        ["schtasks", "/Create", "/F", "/TN", task, "/TR", tr, "/SC", "ONCE", "/ST", "23:59", "/RU", user, "/IT"],
-        check=False,
-        capture_output=True,
+    """Run agent.cmd from the ear process. Never a desktop scheduled task."""
+    return subprocess.Popen(
+        argv,
+        cwd=cwd or None,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    if created.returncode != 0:
-        raise RuntimeError("session-launch")
-    ran = subprocess.run(
-        ["schtasks", "/Run", "/TN", task],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if ran.returncode != 0:
-        raise RuntimeError("session-launch")
-    return SessionAgent(task, log_path, exit_path)
 
 
 def cursor_worker_argv(exe: str, cwd: str, prompt: str, run_dir: Path | str) -> list[str]:
@@ -325,6 +302,18 @@ def is_terminal_payload(text: str) -> bool:
     return bool(re.match(r"(?i)^(DONE|NACK|GIVEUP)\b", (text or "").strip()))
 
 
+def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> str:
+    """DONE or GIVEUP for this job. Stdout only counts when it is the shop line. Else GIVEUP."""
+    kind = (task or "FR").upper()
+    wanted = re.compile(rf"(?i)^(DONE|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b")
+    for text in reversed(collected or []):
+        for raw in (text or "").splitlines():
+            payload = outbox_payload(raw)
+            if wanted.match(payload):
+                return payload
+    return f"GIVEUP {kind} {repo}#{int(num)}"
+
+
 def read_new_outbox(path: Path | str, offset: int) -> tuple[list[str], int]:
     """Complete new lines and the byte offset after them."""
     file = Path(path)
@@ -364,6 +353,8 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "#marchh
         f"FR: PRIVMSG {shop} :DONE FR {repo}#{num} <pr-url>\n"
         f"MRB or UAT: PRIVMSG {shop} :DONE {kind} {repo}#{num} PASS|FAIL <url>\n"
         f"If you cannot finish: PRIVMSG {shop} :GIVEUP {kind} {repo}#{num}\n"
+        "The turn is unfinished until that DONE or GIVEUP line is in the outbox. "
+        "Printing it in chat does not finish the turn.\n"
         "The program posts !bored. Do not post it yourself."
     )
 
@@ -602,6 +593,50 @@ def terminal_verb(status: str, pr_url: str) -> str | None:
     if st in _STATUS_DONE or st in _STATUS_FAIL:
         return "nack"
     return None
+
+
+def read_bridge_seat_target(env: dict[str, str] | None = None) -> int | None:
+    """Bridge config.json seat_target (0 = seats off on this machine)."""
+    from repo_clone_store import bridge_home
+
+    bh = bridge_home(env)
+    if not bh:
+        return None
+    cfg = Path(bh) / "config.json"
+    if not cfg.is_file():
+        return None
+    try:
+        doc = json.loads(cfg.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(doc, dict) or "seat_target" not in doc:
+        return None
+    try:
+        return int(doc["seat_target"])
+    except (TypeError, ValueError):
+        return None
+
+
+def empty_online_disabled(install_root: Path | str) -> bool:
+    """Ops kill switch: run/startworker/empty-online.disabled (FR #9142)."""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    return (root / "run" / "startworker" / "empty-online.disabled").is_file()
+
+
+def cloud_seats_suppressed(
+    install_root: Path | str,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Non-empty when the ear must not open cloud shop clients or !bored.
+
+    empty-online.disabled stops tray and desktop auto-starts. The ear still starts cloud seats.
+    """
+    if starts_bob_worker():
+        return "bob-worker"
+    target = read_bridge_seat_target(env)
+    if target is not None and int(target) == 0:
+        return "seat_target=0"
+    return ""
 
 
 def starts_bob_worker() -> bool:
@@ -879,12 +914,34 @@ def run_one_seat(
                 prompt = job_prompt(
                     trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox)
                 )
-                run_dir = outbox.parent / "run"
-                argv = cursor_worker_argv(exe, workspace, prompt, run_dir)
                 child_env = agent_child_env(profile, key_env if key_env is not None else None)
                 child_env.pop("CURSOR_API_KEY", None)
                 child_env.pop("CURSOR_API_ENDPOINT", None)
                 gh_source = apply_seat_gh(child_env)
+                if gh_source == "none":
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    _receipt("reason=no_git_token", "outbox")
+                    log(log_line("NACK", nick, task=parsed["task"], job=job, reason="no_git_token"))
+                    report_agent_error(
+                        nick=nick, job=job, reason="no_git_token",
+                        detail="no GH_TOKEN and no github.token file",
+                        install_root=install_root, log=log,
+                    )
+                    continue
+                token_msg = cursor_tokens_message(exe, install_root)
+                if token_msg:
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    _receipt(f"reason={token_msg}", "outbox")
+                    log(log_line("NACK", nick, task=parsed["task"], job=job, reason="no_tokens_remaining"))
+                    report_agent_error(
+                        nick=nick, job=job, reason="no_tokens_remaining",
+                        detail=token_msg, install_root=install_root, log=log,
+                    )
+                    continue
+                run_dir = outbox.parent / "run"
+                argv = cursor_worker_argv(exe, workspace, prompt, run_dir)
                 child_env["BOB_OUTBOX"] = str(outbox)
                 child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
                 write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
@@ -992,14 +1049,19 @@ def run_one_seat(
                                         detail=payload, install_root=install_root, log=log,
                                     )
                         if not finished:
-                            nack = nack_line(parsed["task"], parsed["repo"], parsed["num"])
-                            _irc_send(sock, f"PRIVMSG {shop} :{nack}")
-                            why = "no_outbox_terminal" if code == 0 else f"exit_{code}"
-                            log(log_line("NACK", nick, task=parsed["task"], job=job, reason=why))
-                            report_agent_error(
-                                nick=nick, job=job, reason=why, detail=why,
-                                install_root=install_root, log=log,
-                            )
+                            finish = seat_finish_line(collected, parsed["task"], parsed["repo"], parsed["num"])
+                            if finish.upper().startswith("GIVEUP") and code not in (0, None):
+                                finish = f"{finish} reason=exit_{code}"
+                            elif finish.upper().startswith("GIVEUP") and not re.search(r"(?i)\breason=", finish):
+                                finish = f"{finish} reason=no_outbox_terminal"
+                            append_seat_outbox(outbox, shop, finish)
+                            _irc_send(sock, f"PRIVMSG {shop} :{finish}")
+                            log(log_line("outbox", nick, task=parsed["task"], job=job, text=finish[:120]))
+                            if finish.upper().startswith("GIVEUP"):
+                                report_agent_error(
+                                    nick=nick, job=job, reason="GIVEUP", detail=finish,
+                                    install_root=install_root, log=log,
+                                )
                         if proc.poll() is None:
                             proc.terminate()
                         has_work = False
@@ -1090,8 +1152,6 @@ def start_from_ear(ear: Any) -> None:
     if getattr(ear, "_cloud_workers_started", False):
         return
     ear._cloud_workers_started = True
-    if starts_bob_worker():
-        return
     args = ear.args
     shop = ear._shop_channel()
     if not shop:
@@ -1114,12 +1174,18 @@ def start_from_ear(ear: Any) -> None:
     pw = (getattr(args, "password", "") or e.get("BOB_IRC_PASSWORD") or "").strip()
     if pw:
         e["BOB_IRC_PASSWORD"] = pw
+    install_root = ear._install_root()
+    suppressed = cloud_seats_suppressed(install_root, e)
+    if suppressed:
+        for nick in cloud_nicks(machine):
+            _log(log_line("suppressed", nick, reason=suppressed))
+        return
     run_pair(
         host=str(args.host),
         port=int(args.port),
         machine=machine,
         shop=shop,
-        install_root=ear._install_root(),
+        install_root=install_root,
         env=e,
         log=_log,
     )

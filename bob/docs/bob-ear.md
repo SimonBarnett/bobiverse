@@ -15,7 +15,7 @@ Build/pack: `scripts\Build-BobEar.ps1` (PyInstaller) -> staged by `Pack-Bobivers
 - Home: `<ai root>\bob\home` when ObjectName is LocalSystem; else often `~\.bobiverse`
 - **`--home` isolation (FR #2350):** an explicit scratch `--home` (UAT under `%TEMP%`, â€¦) does **not** merge `~\.agentic-irc-bobiverse`. Fleet basenames `home` / `.bobiverse` still one-time migrate. Opt-in: `BOB_MIGRATE_LEGACY=1`. Opt-out: `BOB_HOME_NO_MIGRATE=1`.
 - Agents: nick `{machine}-{pid}`, JOIN **shop only**
-- **FR #10522 Cursor cloud pair:** on ear JOIN (not `--once`), start two logical shop seats `{machine}-cloud1` and `{machine}-cloud2` with model from `/models`, HELO on connect, route Jeeves `FR`/`MRB`/`FIX` assigns to ACK (other kinds NACK). Opt-out: `BOB_EAR_CURSOR_CLOUD_PAIR=0`. Separate IRC sockets for cloud nicks remain follow-up (vision UNKNOWN).
+- **FR #10522 Cursor cloud pair:** on ear JOIN (not `--once`), start two logical shop seats `{machine}-cloud1` and `{machine}-cloud2` with model from `/models`, HELO on connect, route Jeeves `FR`/`MRB`/`FIX` assigns to ACK (other kinds NACK). Opt-out: `BOB_EAR_CURSOR_CLOUD_PAIR=0`. **FR #10573:** when bridge `seat_target` is `0`, the ear does **not** start cloud seats. **`empty-online.disabled`** blocks tray/desktop auto seat starts only (FR #9142); the ear still starts cloud seats and `agent.cmd` runs headless from the service (`CREATE_NO_WINDOW`, not schtasks). Separate IRC sockets for cloud nicks remain follow-up (vision UNKNOWN).
 
 ## Listen (inbound transcript) â€” FR #2174
 

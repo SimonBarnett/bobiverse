@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 import ear_cloud_workers as ecw
 
@@ -96,7 +100,7 @@ def test_agent_error_posts_intake(tmp_path, monkeypatch):
     assert "hunter2" not in (tmp_path / "agent.log").read_text(encoding="utf-8")
 
 
-def test_agent_cmd_argv_skips_cloud_api(tmp_path):
+def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
     argv = ecw.cursor_worker_argv(
         r"C:\Users\Administrator\AppData\Local\cursor-agent\agent.cmd",
         str(tmp_path),
@@ -128,6 +132,22 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path):
     seated = ecw.agent_child_env(str(token_home), monkey_env)
     assert ecw.apply_seat_gh(seated) in ("file", "env")
     assert seated["GH_TOKEN"] == "ghp_test_token_value"
+    empty = ecw.agent_child_env(str(tmp_path / "empty-home"), {"PATH": "x", "GH_TOKEN": "", "GITHUB_TOKEN": ""})
+    assert ecw.apply_seat_gh(empty, paths=[tmp_path / "missing-token"]) == "none"
+
+    class _Refuse:
+        kind = "refuse"
+        reason = "explicit cursor: MarchHare tokens exhausted (si@ntsa.uk remaining=0)"
+
+    class _Ok:
+        kind = "cursor"
+        reason = "explicit cursor (account=si@ntsa.uk remaining=unknown)"
+
+    import bob_worker
+    monkeypatch.setattr(bob_worker, "explicit_cursor_si_decision", lambda *a, **k: _Refuse())
+    assert "remaining=0" in ecw.cursor_tokens_message("agent.cmd", tmp_path)
+    monkeypatch.setattr(bob_worker, "explicit_cursor_si_decision", lambda *a, **k: _Ok())
+    assert ecw.cursor_tokens_message("agent.cmd", tmp_path) == ""
     assert "gh auth git-credential" in seated["GIT_CONFIG_VALUE_0"]
     env = ecw.agent_child_env(r"C:\Users\Administrator", {"CURSOR_API_KEY": "sekret", "PATH": "x"})
     assert env["CURSOR_API_KEY"] == "sekret"
@@ -146,6 +166,14 @@ def test_launch_payload_requires_dag_mcp(tmp_path):
     written = json.loads(cfg.read_text(encoding="utf-8"))
     assert written["mcpServers"]["skill-dag"]["url"] == "https://bob.ntsa.uk/mcp"
     assert body["model"] == {"id": "composer-2"}
+
+
+def test_seat_finish_is_done_or_giveup():
+    said = ["review done", "DONE MRB SimonBarnett/bobiverse#9 FAIL https://github.com/SimonBarnett/bobiverse/pull/9"]
+    assert ecw.seat_finish_line(said, "MRB", "SimonBarnett/bobiverse", "9").startswith("DONE MRB")
+    assert ecw.seat_finish_line(["no finish line"], "MRB", "SimonBarnett/bobiverse", "9") == "GIVEUP MRB SimonBarnett/bobiverse#9"
+    prompt = ecw.job_prompt("a", "MRB", "SimonBarnett/bobiverse", "9")
+    assert "unfinished until that DONE or GIVEUP" in prompt
 
 
 def test_terminal_done_needs_pull_url():
@@ -169,6 +197,9 @@ def test_cloud_nick_any_number_is_a_shop_seat():
 
     assert bobreport.parse_cloud_seat_nick("MarchHare-cloud12") == ("marchhare", "cloud12")
     assert bobreport.parse_cloud_seat_nick("marchhare-cloud") is None
+    assert bobreport.is_shop_starve_nick("marchhare-cloud1") is True
+    assert bobreport.is_shop_starve_nick("marchhare-41928") is True
+    assert bobreport.is_shop_starve_nick("w-mh-1") is False
     assert bobreport.parse_cloud_seat_nick("bob-marchhare") is None
     assert gitclaim.canonical_worker_nick("marchhare-cloud3") == "marchhare-cloud3"
     assert gitclaim.seat_agent_kind(__import__("pathlib").Path("."), "marchhare-cloud1") == "cursor"
@@ -204,6 +235,74 @@ def test_stream_feedback_is_shop_text_without_secrets():
     lines = ecw.feedback_texts("assistant", '{"text":"password=hunter2"}')
     assert lines == ["cloud: redacted"]
     assert ecw.feedback_texts("heartbeat", "{}") == []
+
+
+def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path):
+    bridge = tmp_path / "bridge"
+    bridge.mkdir()
+    (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
+    env = {"BOB_BRIDGE_HOME": str(bridge)}
+    assert ecw.read_bridge_seat_target(env) == 0
+    assert ecw.cloud_seats_suppressed(tmp_path, env) == "seat_target=0"
+
+
+def test_fr10573_empty_online_disabled_does_not_suppress_ear_cloud(tmp_path):
+    flag = tmp_path / "run" / "startworker"
+    flag.mkdir(parents=True)
+    (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
+    assert ecw.empty_online_disabled(tmp_path) is True
+    assert ecw.cloud_seats_suppressed(tmp_path, {}) == ""
+
+
+def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
+    seen: list[dict] = []
+
+    def _popen(*_args, **kwargs):
+        seen.append(dict(kwargs))
+        return mock.MagicMock(stdout=iter(()), poll=mock.Mock(return_value=0))
+
+    monkeypatch.setattr(ecw.subprocess, "Popen", _popen)
+    monkeypatch.setattr(ecw, "interactive_user", lambda: "Administrator")
+    proc = ecw.start_agent_process(
+        [r"C:\agent.cmd", "run"],
+        cwd=str(tmp_path),
+        env={"USERPROFILE": r"C:\Users\Administrator"},
+        seat_dir=tmp_path / "seat",
+    )
+    assert len(seen) == 1
+    assert seen[0]["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    assert not isinstance(proc, ecw.SessionAgent)
+
+
+def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypatch):
+    bridge = tmp_path / "bridge"
+    bridge.mkdir()
+    (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
+    lines: list[str] = []
+    called = {"pair": 0}
+
+    def _pair(**_kwargs):
+        called["pair"] += 1
+
+    monkeypatch.setattr(ecw, "run_pair", _pair)
+    ear = mock.MagicMock()
+    ear._cloud_workers_started = False
+    ear.args = SimpleNamespace(nick="bob-flamingo", host="127.0.0.1", port=6697, password="")
+    ear.original_nick = "bob-flamingo"
+    ear._shop_channel.return_value = "#flamingo"
+    ear._install_root.return_value = tmp_path
+
+    import irc_agent
+
+    logged: list[str] = []
+    with mock.patch.object(irc_agent, "info", side_effect=lambda m: logged.append(m)):
+        with mock.patch.dict("os.environ", {"BOB_BRIDGE_HOME": str(bridge)}, clear=False):
+            ecw.start_from_ear(ear)
+    assert called["pair"] == 0
+    assert ear._cloud_workers_started is True
+    assert any("suppressed" in line and "seat_target=0" in line for line in logged)
+    assert any("flamingo-cloud1" in line for line in logged)
+    assert any("flamingo-cloud2" in line for line in logged)
 
 
 def test_api_key_from_env_or_file_never_logged(tmp_path):
