@@ -59,10 +59,37 @@ def test_fr10679_cloud_seats_disabled_marker(tmp_path: Path, monkeypatch):
     assert source == "install"
 
 
-def test_fr10679_kill_switch_precedence_in_source():
+def test_fr10726_nssm_pin_wins_over_bridge_seat_target_zero(tmp_path: Path, monkeypatch):
+    bridge = tmp_path / "bridge"
+    bridge.mkdir()
+    (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
+    monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
+    env = {
+        "BOB_BRIDGE_HOME": str(bridge),
+        "BOB_SEAT_TARGET": "2",
+        "BOB_CLOUD_SEAT_TARGET": "2",
+    }
+    reason, source = ecw.cloud_seats_suppressed_detail(tmp_path, env)
+    assert reason == ""
+    assert source == ""
+
+
+def test_fr10726_nssm_pin_wins_over_bob_cloud_disabled(tmp_path: Path):
+    env = {
+        "BOB_SEAT_TARGET": "2",
+        "BOB_CLOUD_DISABLED": "1",
+    }
+    reason, source = ecw.cloud_seats_suppressed_detail(tmp_path, env)
+    assert reason == ""
+    assert source == ""
+
+
+def test_fr10679_nssm_pin_precedence_in_source():
     fn = ECW.split("def cloud_seats_suppressed_detail", 1)[1]
     fn = fn.split("\ndef ", 1)[0]
-    assert fn.index("empty_online_disabled") < fn.index("read_bridge_seat_target_detail")
+    body = fn.split('"""', 2)[-1]
+    assert "_env_seat_target_pin" in body
+    assert body.index("_env_seat_target_pin") < body.index("cloud_seats_disabled")
 
 
 def test_fr10679_start_bob_applies_seats_off_latch():

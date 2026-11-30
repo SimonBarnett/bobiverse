@@ -327,6 +327,23 @@ def test_repeated_offer_or_nudge_asks_for_the_same_ack():
     )
 
 
+def test_exit_flush_reads_done_without_newline(tmp_path):
+    """Agent wrote DONE and exited before a newline. Do not invent agent_exit."""
+    repo = "SimonBarnett/bobiverse"
+    box = tmp_path / "outbox.txt"
+    line = f"DONE MRB {repo}#10752 PASS https://github.com/SimonBarnett/bobiverse/pull/10752"
+    box.write_bytes(line.encode("utf-8"))
+    waiting, held = ecw.read_new_outbox(box, 0)
+    assert waiting == []
+    assert held == 0
+    flushed, off = ecw.read_new_outbox(box, 0, flush=True)
+    assert off == len(line.encode("utf-8"))
+    payload = ecw.outbox_payload(flushed[0])
+    assert ecw.job_terminal(payload, "MRB", repo, "10752").startswith("DONE MRB")
+    src = Path(ecw.__file__).read_text(encoding="utf-8")
+    assert "read_new_outbox(outbox, out_off, flush=True)" in src
+
+
 def test_printed_done_counts_and_outbox_lines_stay_split(tmp_path):
     repo = "SimonBarnett/bobiverse"
     said = f"**IRC closeout:** DONE FR {repo}#10591 https://github.com/SimonBarnett/bobiverse/pull/10641"
@@ -367,6 +384,9 @@ def test_bored_once_a_minute_and_never_while_working():
     assert ecw.bored_due(True, 0, 100) is False
     assert ecw.bored_due(False, 100, 159) is False
     assert ecw.bored_due(False, 100, 160) is True
+    # Chair pushes on DONE. !bored inside the quiet window is NAK busy (offered).
+    assert ecw.bored_due(False, 0, 100, released_at=90) is False
+    assert ecw.bored_due(False, 0, 100, released_at=70) is True
 
 
 def test_cloud_nick_any_number_is_a_shop_seat():
@@ -425,13 +445,14 @@ def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path, monkeypatch):
     assert ecw.cloud_seats_suppressed(tmp_path, env) == "seat_target=0"
 
 
-def test_fr10670_empty_online_disabled_suppresses_ear_cloud(tmp_path, monkeypatch):
+def test_fr10670_empty_online_alone_does_not_suppress_cloud_without_bridge_pin(tmp_path, monkeypatch):
     monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
+    monkeypatch.setattr(ecw, "_bridge_candidates", lambda env=None: [])
     flag = tmp_path / "run" / "startworker"
     flag.mkdir(parents=True)
     (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
     assert ecw.empty_online_disabled(tmp_path) is True
-    assert ecw.cloud_seats_suppressed(tmp_path, {}) == "empty-online.disabled"
+    assert ecw.cloud_seats_suppressed(tmp_path, {}) == ""
 
 
 def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
@@ -477,7 +498,11 @@ def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypat
 
     logged: list[str] = []
     with mock.patch.object(irc_agent, "info", side_effect=lambda m: logged.append(m)):
-        with mock.patch.dict("os.environ", {"BOB_BRIDGE_HOME": str(bridge)}, clear=False):
+        with mock.patch.dict(
+            "os.environ",
+            {"BOB_BRIDGE_HOME": str(bridge), "BOB_CLOUD_DISABLED": ""},
+            clear=False,
+        ):
             ecw.start_from_ear(ear)
     assert called["pair"] == 0
     assert ear._cloud_workers_started is True

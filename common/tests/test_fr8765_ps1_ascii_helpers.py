@@ -25,6 +25,7 @@ def test_fr8765_helpers_ship():
     assert "sanitize_ps1_text" in text
     assert "write_ps1_ascii_nobom" in text
     assert "scan_ps1_paths" in text
+    assert "find_bare_literalpath_hits" in text
     assert "\\u2014" in text or "\u2014" in text or "2014" in text
 
 

@@ -482,6 +482,12 @@ namespace BobDialogs
         public static int Launch(string root, string mode, string machine, string agent, IDictionary childEnv, out string error, string cwdOverride, string trigger)
         {
             error = "";
+            // Shop seats are cloud clients inside bob-ear. Never launch a desktop CLI worker.
+            if (string.Equals(mode, "agent", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "Desktop CLI seats are not started by the tray. Cloud seats run inside bob-ear.";
+                return 0;
+            }
             if (string.Equals(mode, "agent", StringComparison.OrdinalIgnoreCase) && SeatsOff())
             {
                 error = "Seats are off on this machine (seat target 0).";
