@@ -30,7 +30,14 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from _common import EXIT_FINDING, EXIT_OK, resolve_homes, run_check
+from _common import (
+    EXIT_FINDING,
+    EXIT_OK,
+    accepted_digest_home_override,
+    non_chair_overlay,
+    resolve_homes,
+    run_check,
+)
 from ear_down_gate import ear_down_gate
 
 DEFAULT_MAX_AGE_SEC = 900  # align with stale_digest
@@ -94,6 +101,7 @@ def _parse_iso_age_s(raw: object, now: float) -> float | None:
 
 
 def _service_state(name: str) -> str:
+    """Return service Status, ``missing`` only when explicitly absent (FR #10561)."""
     if sys.platform != "win32":
         return "skipped"
     try:
@@ -102,14 +110,25 @@ def _service_state(name: str) -> str:
                 "powershell",
                 "-NoProfile",
                 "-Command",
-                f"(Get-Service -Name '{name}' -ErrorAction SilentlyContinue).Status",
+                f"$s = Get-Service -Name '{name}' -ErrorAction SilentlyContinue; "
+                f"if (-not $s) {{ 'missing' }} else {{ $s.Status }}",
             ],
             capture_output=True,
             text=True,
             timeout=30,
         )
         s = (r.stdout or "").strip()
-        return s or "missing"
+        if s == "missing":
+            return "missing"
+        if s:
+            return s
+        err = (r.stderr or "").strip()
+        if r.returncode != 0:
+            detail = err or f"exit={r.returncode}"
+            return f"error:{detail[:200]}"
+        if err:
+            return f"error:{err[:200]}"
+        return "error:empty"
     except Exception as e:
         return f"error:{type(e).__name__}"
 
@@ -205,8 +224,11 @@ def _resume_service(name: str) -> tuple[bool, str]:
         return False, f"{type(e).__name__}: {e}"
 
 
-def _ear_child_count() -> int:
-    """Count bob-ear.exe / irc_agent.py (bobiverse) processes (FR #9743)."""
+def _ear_child_count() -> int | None:
+    """Count bob-ear.exe / irc_agent.py (bobiverse) processes (FR #9743).
+
+    Returns None when the probe fails (FR #10561 — do not heal on unknown).
+    """
     if sys.platform != "win32":
         return 1  # non-win: skip local child gate
     try:
@@ -217,14 +239,24 @@ def _ear_child_count() -> int:
             timeout=30,
         )
         raw = (r.stdout or "").strip()
-        return max(0, int(raw or "0"))
+        if r.returncode != 0:
+            return None
+        if not raw and (r.stderr or "").strip():
+            return None
+        try:
+            return max(0, int(raw))
+        except ValueError:
+            return None
     except Exception:
-        return 0
+        return None
 
 
-def _ear_child_alive() -> bool:
-    """True when a bob-ear.exe or irc_agent.py (bobiverse) process is present."""
-    return _ear_child_count() > 0
+def _ear_child_alive() -> bool | None:
+    """True/False when probe succeeds; None when unknown (FR #10561)."""
+    count = _ear_child_count()
+    if count is None:
+        return None
+    return count > 0
 
 
 def _install_root() -> Path:
@@ -305,6 +337,10 @@ def _heal_local_ear(
     if svc in ("skipped", "missing"):
         return svc, None, child_alive
 
+    if str(svc or "").startswith("error:"):
+        findings.append(f"ircBob service state unknown: {svc}")
+        return svc, None, child_alive
+
     st = (svc or "").strip().lower()
 
     # FR #9863 / #9902: Paused / PausePending — AppThrottle after twin kill or crash.
@@ -315,12 +351,24 @@ def _heal_local_ear(
             f"Stop-Process bob-ear under NSSM; Resume when child up else Restart)"
         )
         alive_before = (
-            _ear_child_alive() if child_alive is None else bool(child_alive)
+            _ear_child_alive() if child_alive is None else child_alive
         )
+        if alive_before is None:
+            findings.append(
+                f"local {SERVICE_NAME} Status={svc} ear child probe unknown "
+                f"(FR #10561; no Resume/Restart on unknown probe)"
+            )
+            return svc, None, None
         if alive_before:
             ok, detail = _resume_service(SERVICE_NAME)
             after = _service_state(SERVICE_NAME)
             alive_after = _ear_child_alive()
+            if alive_after is None:
+                findings.append(
+                    f"local {SERVICE_NAME} post-Resume ear child probe unknown "
+                    f"(FR #10561; no Restart after successful Resume)"
+                )
+                return after or svc, "resumed" if ok else "failed", None
             if ok and after.lower() == "running" and alive_after:
                 notes.append(
                     f"local {SERVICE_NAME} healed Resume-Service "
@@ -371,16 +419,23 @@ def _heal_local_ear(
     # Count>1 is report-only; alive still comes from _ear_child_alive so heal
     # tests that mock alive (not count) keep working.
     if child_alive is None:
-        count = _ear_child_count()
-        if count > 1:
-            findings.append(
-                f"local {SERVICE_NAME} Running-duplicate bob-ear children={count} "
-                f"(FR #9743; disconnected twin can drain outbox.pos)"
-            )
-            return svc, None, True
         alive = _ear_child_alive()
+        if alive:
+            count = _ear_child_count()
+            if count is not None and count > 1:
+                findings.append(
+                    f"local {SERVICE_NAME} Running-duplicate bob-ear children={count} "
+                    f"(FR #9743; disconnected twin can drain outbox.pos)"
+                )
+                return svc, None, True
     else:
-        alive = bool(child_alive)
+        alive = child_alive
+    if alive is None:
+        findings.append(
+            f"local {SERVICE_NAME} ear child probe unknown "
+            f"(FR #10561; no Restart on unknown probe)"
+        )
+        return svc, None, None
     if alive:
         return svc, None, True
 
@@ -410,10 +465,58 @@ def _heal_local_ear(
     return after or svc, "failed", alive_after
 
 
+def _resolve_digest_path(args) -> tuple[Path, str, Path, Path | None]:
+    """Pick digest.json path for this host (FR #10561 flamingo bob-home fallback).
+
+    Returns (path, digest_source, profile_home, install_root_candidate_or_none).
+    """
+    chair, profile_home = resolve_homes(args)
+    install_cand = _install_root() / "home" / "digest.json"
+    profile_path = profile_home / "digest.json"
+
+    if getattr(args, "digest_home", ""):
+        return profile_path, "explicit", profile_home, install_cand
+
+    if accepted_digest_home_override() is not None:
+        return profile_path, "env", profile_home, install_cand
+
+    if profile_path.is_file():
+        return profile_path, "profile", profile_home, install_cand
+
+    if install_cand.is_file():
+        return install_cand, "install_root_home", profile_home, install_cand
+
+    return profile_path, "profile", profile_home, install_cand
+
+
+def _overlay_blocked(
+    *,
+    enospc: bool,
+    svc: str,
+    ear_child: bool | None,
+    findings: list[str],
+) -> str:
+    """Return blocker reason when non-chair overlay must not run (FR #10561)."""
+    if enospc:
+        return "enospc"
+    svc_l = str(svc or "").strip().lower()
+    if sys.platform == "win32" and svc_l not in ("missing", "skipped"):
+        if svc_l != "running":
+            return f"service_status={svc}"
+        if ear_child is not True:
+            return f"ear_child_alive={ear_child!r}"
+    for f in findings:
+        low = f.lower()
+        if "heal failed" in low or "running-duplicate" in low:
+            return f
+        if "probe unknown" in low or "state unknown" in low:
+            return f
+    return ""
+
 
 def check(args):
     chair, digest = resolve_homes(args)
-    path = digest / "digest.json"
+    path, digest_source, profile_home, install_cand = _resolve_digest_path(args)
     findings: list[str] = []
     notes: list[str] = []
     now = time.time()
@@ -433,7 +536,12 @@ def check(args):
     for hit in enospc_hits:
         findings.append(f"ENOSPC in ear log: {hit} (FR #9496; heal disk/temp)")
 
+    if digest_source == "install_root_home":
+        notes.append(f"digest read from install root home: {path}")
+
     machines_checked = 0
+    missing_digest_finding: str | None = None
+    overlay_meta: dict | None = None
     if path.is_file():
         try:
             data = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -461,7 +569,54 @@ def check(args):
         else:
             notes.append("digest.json has no machines map")
     else:
-        findings.append(f"digest.json missing: {path}")
+        profile_path = profile_home / "digest.json"
+        missing_digest_finding = f"digest.json missing: {profile_path}"
+        if (
+            not getattr(args, "digest_home", "")
+            and accepted_digest_home_override() is None
+            and install_cand is not None
+            and not profile_path.is_file()
+            and not install_cand.is_file()
+        ):
+            notes.append(
+                f"digest candidates missing: {profile_path}; {install_cand}"
+            )
+        explicit_or_env = bool(getattr(args, "digest_home", "")) or (
+            accepted_digest_home_override() is not None
+        )
+        if explicit_or_env:
+            findings.append(missing_digest_finding)
+        else:
+            blocker = _overlay_blocked(
+                enospc=bool(enospc_hits),
+                svc=svc,
+                ear_child=ear_child,
+                findings=findings,
+            )
+            if blocker:
+                notes.append(f"non-chair overlay blocked: {blocker}")
+                findings.append(missing_digest_finding)
+            else:
+                overlay_meta = non_chair_overlay(
+                    chair, digest, require_missing_queue=True
+                )
+                if overlay_meta:
+                    notes.append(
+                        f"non-chair soft-ok (live /report fresh): "
+                        f"{missing_digest_finding}"
+                    )
+                    notes.append(
+                        f"FR #8579 non-chair overlay: live ts="
+                        f"{overlay_meta.get('live_report_ts')} "
+                        f"chairNick={overlay_meta.get('live_chair_nick')}"
+                    )
+                    missing_digest_finding = None
+                else:
+                    notes.append(
+                        "non-chair overlay skipped: live /report stale or "
+                        "local queue present"
+                    )
+                    findings.append(missing_digest_finding)
 
     # FR #9503: local heal alone is not EXIT_OK — digest must show this host
     # online with fresh lastSeen while bob-ear child is alive. Prevents closing
@@ -514,6 +669,7 @@ def check(args):
     payload = {
         "ok": ok,
         "path": str(path),
+        "digest_source": digest_source,
         "service": SERVICE_NAME,
         "service_status": svc,
         "heal": heal_result,
@@ -527,6 +683,8 @@ def check(args):
         "notes": notes,
         "chair_home": str(chair),
     }
+    if overlay_meta:
+        payload.update(overlay_meta)
     return (payload, EXIT_OK if ok else EXIT_FINDING)
 
 

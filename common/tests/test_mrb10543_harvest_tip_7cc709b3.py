@@ -4,8 +4,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / ".grok" / "skills" / "harvest" / "SKILL.md"
 NEEDLE = (
-    "Ear cloud workers: CURSOR_API_KEY then bob config/cursor.api.key; "
-    "NACK no_cursor_credential when empty (not desktop CLI token)."
+    "Ear cloud workers launch Cursor agent.cmd (Ultra weekly login). "
+    "They do not POST api.cursor.com. NACK no_agent_cmd when agent.cmd is missing. "
+    "CURSOR_API_KEY is stripped from the child."
 )
 TIP = "<!-- harvest-tip:intake-in_7cc709b39ec6462a -->"
 

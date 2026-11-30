@@ -119,13 +119,21 @@ def test_start_wrappers_suppress_sync_and_updater_invocation(rel, prod, svc):
     body = "\n".join(l for l in body.splitlines() if not l.lstrip().startswith("#"))
     assert "Get-BobiverseNoUpdateReason" in body
     i_guard = body.index("Get-BobiverseNoUpdateReason")
-    i_sync = body.index("& $sync")
-    i_upd = body.index("& $updater")
-    assert i_guard < i_sync < i_upd
+    if "Invoke-BobStartTimedScript" in body and rel.startswith("bob/"):
+        # FR #9508: Start-Bob runs Sync/Update out-of-process, not & $sync.
+        i_sync = body.index("Invoke-BobStartTimedScript")
+        assert "sync-from-repo" in body and "self-update" in body
+        assert i_guard < i_sync
+    else:
+        i_sync = body.index("& $sync")
+        i_upd = body.index("& $updater")
+        assert i_guard < i_sync < i_upd
     # Exact-eq gate without Trim must be gone from the start wrapper.
     assert "$env:BOBIVERSE_NO_UPDATE -ne '1'" not in t
     assert "$env:BOBIVERSE_NO_UPDATE -eq '1'" not in t
-    assert f"-Product {prod}" in t and f"-ServiceName {svc}" in t
+    assert "'-Product'" in t or f"-Product {prod}" in t
+    assert f"'{prod}'" in t or f"-Product {prod}" in t
+    assert f"-ServiceName {svc}" in t or f"'{svc}'" in t
 
 
 def test_start_airc_uses_shared_no_update_helper():

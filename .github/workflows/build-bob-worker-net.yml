@@ -20,6 +20,8 @@ on:
       - bob/tests/test_fr9803_worker_net_fuel.py
       - bob/tests/test_fr9803_worker_net_ci.py
       - bob/tests/test_fr9809_opencode_spawn_fuel.py
+      - bob/tests/test_fr9977_bob_worker_agentirc_ci.py
+      - bob/dotnet/AgentIrc/**
       - bob/docs/bob-worker-net.md
   push:
     branches: [main]
@@ -37,6 +39,8 @@ on:
       - bob/tests/test_fr9803_worker_net_fuel.py
       - bob/tests/test_fr9803_worker_net_ci.py
       - bob/tests/test_fr9809_opencode_spawn_fuel.py
+      - bob/tests/test_fr9977_bob_worker_agentirc_ci.py
+      - bob/dotnet/AgentIrc/**
       - bob/docs/bob-worker-net.md
 
 permissions:
@@ -157,6 +161,19 @@ jobs:
           Write-Host ($stOc | Out-String)
           if ($stOcCode -ne 0) { throw "bob-worker-net.exe --selftest-opencode failed exit $stOcCode" }
 
+          # FR #9977: AgentIrc.dll composition (join, Send, stdin relay; no clipboard).
+          $ErrorActionPreference = 'Continue'
+          $stAi = & $exe --self-test-agentirc 2>&1
+          $stAiCode = $LASTEXITCODE
+          $ErrorActionPreference = $prevEap
+          $stAiText = ($stAi | Out-String)
+          if ($stAiCode -ne 0) {
+            throw "bob-worker-net.exe --self-test-agentirc failed (exit $stAiCode): $stAiText"
+          }
+          if ($stAiText -notmatch 'all passed') {
+            throw "bob-worker-net.exe --self-test-agentirc missing 'all passed': $stAiText"
+          }
+
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
           $size = (Get-Item -LiteralPath $exe).Length
           $builtAt = [DateTime]::UtcNow.ToString("o")
@@ -174,7 +191,8 @@ jobs:
             "builder=Build-BobWorkerNet.ps1"
             "runtime=win-x64"
             "target=net8.0"
-            "fr=9800,9802,9803,9804,9805,9806,9808,9809"
+            "fr=9800,9802,9803,9804,9805,9806,9808,9809,9977"
+            "self_test_agentirc=pass"
             "dotnet_test_bob_worker_net=pass"
             "self_test_irc=pass"
             "self_test_outbox=pass"

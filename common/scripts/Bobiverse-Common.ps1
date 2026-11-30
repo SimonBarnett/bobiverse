@@ -1,4 +1,4 @@
-#Requires -Version 4.0
+﻿#Requires -Version 4.0
 <#
 .SYNOPSIS
   Shared helpers for bobiverse Install-*.ps1 (clean reinstall, NSSM, skills, shortcuts).
@@ -9,12 +9,33 @@ function Test-BobiverseIsAdmin {
     $p = New-Object Security.Principal.WindowsPrincipal($id)
     return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
+function Get-BobiverseBridgeSeatTarget {
+    <# FR #10581: bridge config.json seat_target (0 = seats off); read each call.
+       FR #10732: [IO.File]::ReadAllText (BOM-aware); Get-Content -Encoding utf8 mis-parses BOM config.json. #>
+    $bridgeHome = [string]$env:BOB_BRIDGE_HOME
+    if (-not $bridgeHome.Trim()) {
+        $profile = [string]$env:USERPROFILE
+        if ($profile.Trim()) { $bridgeHome = Join-Path $profile '.grok\bob-bridge' }
+    }
+    if (-not $bridgeHome.Trim()) { return $null }
+    $cfg = Join-Path $bridgeHome 'config.json'
+    if (-not (Test-Path -LiteralPath $cfg -PathType Leaf)) { return $null }
+    try {
+        $j = [IO.File]::ReadAllText($cfg) | ConvertFrom-Json
+        if ($j.PSObject.Properties.Name -notcontains 'seat_target') { return $null }
+        return [int]$j.seat_target
+    } catch { return $null }
+}
+
 function Get-BobiverseNoUpdateReason {
     <#
       FR #6259: documented no-update guard BOBIVERSE_NO_UPDATE=1 (skips Sync + Update on service start).
       Trim Process and Machine values: NSSM AppEnvironmentExtra / REG_MULTI_SZ often carry trailing CR/space,
       and Start-Bob previously compared $env: exactly to "1" so Sync still ran while Update (which Trimmed)
       skipped. Returns a non-secret reason string when the guard is effective; else $null.
+      FR #10581 / #10599: honour install home\no-update.guard (ircBob SYSTEM home), install-root guard,
+      profile .bobiverse\no-update.guard, bridge seat_target=0, and empty-online.disabled so tip sync does
+      not replace a pinned bob-ear.exe on seats-off machines.
       Does not cover BOB_AUTOUPDATE=0 or config\autoupdate.disabled (those opt out of release Update only).
     #>
     param([string]$InstallRoot = '')
@@ -22,7 +43,62 @@ function Get-BobiverseNoUpdateReason {
         $n = [Environment]::GetEnvironmentVariable('BOBIVERSE_NO_UPDATE', $scope)
         if ($n -and ($n.Trim() -eq '1')) { return 'BOBIVERSE_NO_UPDATE=1' }
     }
+    if ($InstallRoot) {
+        try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { }
+    }
+    if ($InstallRoot) {
+        foreach ($rel in @('home\no-update.guard', 'no-update.guard')) {
+            $guard = Join-Path $InstallRoot $rel
+            if (Test-Path -LiteralPath $guard -PathType Leaf) { return "$rel present" }
+        }
+        $emptyOnline = Join-Path $InstallRoot 'run\startworker\empty-online.disabled'
+        if (Test-Path -LiteralPath $emptyOnline -PathType Leaf) {
+            return 'empty-online.disabled present'
+        }
+    }
+    $profile = [string]$env:USERPROFILE
+    if ($profile.Trim()) {
+        $profileGuard = Join-Path $profile '.bobiverse\no-update.guard'
+        if (Test-Path -LiteralPath $profileGuard -PathType Leaf) {
+            return 'profile\no-update.guard present'
+        }
+    }
+    $seatTarget = Get-BobiverseBridgeSeatTarget
+    if ($null -ne $seatTarget -and [int]$seatTarget -eq 0) { return 'seat_target=0' }
     return $null
+}
+
+function Set-BobiverseSeatsOffEarLatch {
+    <#
+      FR #10679 / flamingo cloud-only: force BOB_CLOUD_DISABLED only when unpinned.
+      NSSM BOB_SEAT_TARGET / BOB_CLOUD_SEAT_TARGET > 0 wins. empty-online.disabled is desktop-only.
+    #>
+    param([string]$InstallRoot = '')
+    if (-not $InstallRoot) { return $false }
+    try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { return $false }
+    $pinned = 0
+    foreach ($k in @('BOB_SEAT_TARGET', 'BOB_CLOUD_SEAT_TARGET')) {
+        $raw = [string](Get-Item -Path "Env:$k" -ErrorAction SilentlyContinue).Value
+        if ($raw -match '^\d+$' -and [int]$raw -gt $pinned) { $pinned = [int]$raw }
+    }
+    if ($pinned -gt 0) {
+        Remove-Item Env:BOB_CLOUD_DISABLED -ErrorAction SilentlyContinue
+        return $false
+    }
+    $reason = $null
+    foreach ($marker in @(
+            (Join-Path $InstallRoot 'run\startworker\fuel-hold.disabled'),
+            (Join-Path $InstallRoot 'run\cloud-seats.disabled')
+        )) {
+        if (Test-Path -LiteralPath $marker -PathType Leaf) {
+            $reason = (Split-Path $marker -Leaf)
+            break
+        }
+    }
+    if (-not $reason) { return $false }
+    $env:BOB_CLOUD_DISABLED = '1'
+    Write-Host ("INFO seats-off-ear-latch reason={0} BOB_CLOUD_DISABLED=1 (FR #10679 pin-aware)" -f $reason)
+    return $true
 }
 
 
@@ -1369,6 +1445,9 @@ function Resolve-BobiversePython {
                 if ($line -and "$line".Trim()) { [void]$cands.Add(("$line").Trim().Trim('"')) }
             } catch { }
         }
+        # FR #10591: LocalSystem sync may only have install scripts\ on AppDirectory.
+        $pyShim = Join-Path $root 'scripts\python.cmd'
+        if (Test-Path -LiteralPath $pyShim -PathType Leaf) { [void]$cands.Add($pyShim) }
     }
     if ($env:OS -match 'Windows') {
         foreach ($base in @(

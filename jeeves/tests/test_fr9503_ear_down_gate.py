@@ -127,6 +127,8 @@ def test_fr9503_ircbob_heal_still_finding_when_digest_offline(
     monkeypatch.setenv("DIGEST_ID", "marchhare")
     monkeypatch.setattr(mod, "_service_state", lambda _n: "Running")
     child = iter([False, True])
+    counts = iter([0, 1])
+    monkeypatch.setattr(mod, "_ear_child_count", lambda: next(counts))
     monkeypatch.setattr(mod, "_ear_child_alive", lambda: next(child))
     monkeypatch.setattr(mod, "_restart_service", lambda _n: (True, "ok"))
     monkeypatch.setattr(mod, "_scan_enospc_logs", lambda: [])
@@ -161,6 +163,7 @@ def test_fr9503_ircbob_ok_when_child_and_digest_online(tmp_path: Path, monkeypat
     mod = _import_ircbob()
     monkeypatch.setenv("DIGEST_ID", "marchhare")
     monkeypatch.setattr(mod, "_service_state", lambda _n: "Running")
+    monkeypatch.setattr(mod, "_ear_child_count", lambda: 1)
     monkeypatch.setattr(mod, "_ear_child_alive", lambda: True)
     monkeypatch.setattr(mod, "_scan_enospc_logs", lambda: [])
 

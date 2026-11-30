@@ -2828,6 +2828,15 @@ function Write-BobIrcStatus {
                 } catch { $null }
             }
         )
+        # FR #10672: publish empty-online kill switch for remote opencode_seats monitor.
+        empty_online_disabled  = $(
+            $installRoot = ([string]$env:BOB_INSTALL_ROOT).Trim()
+            if (-not $installRoot) { $false }
+            else {
+                $flag = Join-Path $installRoot 'run\startworker\empty-online.disabled'
+                Test-Path -LiteralPath $flag
+            }
+        )
         xai_weekly_fetched_at  = $(if ($w -and $w.fetched_at) { [string]$w.fetched_at } else { $null })
         xai_weekly_source      = $(if ($w -and $w.source) { [string]$w.source } else { $null })
     }

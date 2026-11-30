@@ -278,6 +278,9 @@ _MERGE_PEER_FIELDS = (
     "free_reset_at",
     "free_status",
     "opencode_free_status",
+    # FR #7669 / #10672: seats-off markers on public digest for remote monitors.
+    "seat_target",
+    "empty_online_disabled",
 )
 # FR #5690: when a merge payload carries these as null (or lists them in cleared[]),
 # pop the sticky chair value. Omit-null used to leave stale overage/repo forever.
@@ -906,6 +909,23 @@ def parse_cloud_seat_nick(nick: str) -> tuple[str, str] | None:
     if num < 1:
         return None
     return mid, f"cloud{num}"
+
+
+_SHOP_STARVE_PID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*-\d+$", re.I)
+
+
+def is_shop_starve_nick(nick: str) -> bool:
+    """Real shop nicks for idle-starve / intervene math (FR #1625 / #10557).
+
+    Includes ``<machine>-<pid>`` and FR #10522 ``<machine>-cloud<N>``. Drops
+    bob-* ears, legacy ``w-*`` short ghosts, and bare names.
+    """
+    n = (nick or "").strip()
+    if not n or n.lower().startswith("w-") or n.lower().startswith("bob-"):
+        return False
+    if parse_cloud_seat_nick(n):
+        return True
+    return bool(_SHOP_STARVE_PID_RE.match(n))
 
 
 def parse_seat_nick(nick: str) -> tuple[str, str] | None:
@@ -3778,6 +3798,13 @@ def _apply_merge_payload(doc: dict, mid: str, payload: dict) -> list[str]:
             ent["queued"] = int(ent["queued"])
         except (TypeError, ValueError):
             ent["queued"] = 0
+    if "seat_target" in ent:
+        try:
+            ent["seat_target"] = int(ent["seat_target"])
+        except (TypeError, ValueError):
+            ent.pop("seat_target", None)
+    if "empty_online_disabled" in ent:
+        ent["empty_online_disabled"] = bool(ent["empty_online_disabled"])
     # FR #8513: apply after pid/model refresh so last-good clear cannot drop the flag.
     if "digest_post_failed" in payload:
         if payload.get("digest_post_failed"):

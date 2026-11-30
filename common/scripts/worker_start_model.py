@@ -585,7 +585,7 @@ def _warn_settings(msg: str) -> None:
 
 
 def _file_grok_context_unsupported_intake() -> bool:
-    """Deduped intake when Grok context is requested but CLI has no flag (1.0.92)."""
+    """Deduped ops intake when Grok context is requested but CLI has no flag (1.0.92)."""
     global _context_intake_last
     import time
 
@@ -594,16 +594,30 @@ def _file_grok_context_unsupported_intake() -> bool:
         return False
     _context_intake_last = now
     try:
-        import runtime_failure
+        import crash_report
 
-        runtime_failure.report_message(
-            "bob-worker",
-            (
-                "Grok context requested but grok CLI has no context flag "
-                f"(verified {GROK_CONTEXT_CLI_VERIFIED}; GROK_CONTEXT_CLI_FLAG=None). "
-                "Seat starts without context argv (FR #9258)."
-            ),
-            site="grok-context-unsupported-by-cli",
+        mid = crash_report.machine_id()
+        ver = crash_report.read_version()
+        detail = (
+            "Grok context requested but grok CLI has no context flag "
+            f"(verified {GROK_CONTEXT_CLI_VERIFIED}; GROK_CONTEXT_CLI_FLAG=None). "
+            "Seat starts without context argv (FR #9258)."
+        )
+        sig = f"grok-context-unsupported-by-cli|bob-worker|{mid}"[:128]
+        title = "ops: bob-worker grok-context-unsupported-by-cli"[:200]
+        body = (
+            "what: expected seat-start notice (not a crash); Grok context argv omitted\n"
+            f"where: machine=`{mid}` version=`{ver}` site=`grok-context-unsupported-by-cli`\n"
+            f"detail: {detail}\n"
+            "action: none required until grok CLI ships a context flag; seat is healthy\n"
+            "\n---\n_via-worker-start-model FR=#9258 FR=#10555_\n"
+        )
+        crash_report._post_intake(
+            title,
+            body,
+            repo=crash_report.DEFAULT_REPO,
+            sig=sig,
+            exe="bob-worker",
         )
         return True
     except Exception:
@@ -774,20 +788,11 @@ def append_launch_dryrun(
 
 
 
-def cursor_cli_selected_model(env: dict[str, str] | None = None) -> str:
-    """Model the Cursor CLI starts when the launcher passes no --model.
-
-    Reads selectedModel.modelId, then model.modelId, from ~/.cursor/cli-config.json.
-    Does not read auth fields.
-    """
-    e = os.environ if env is None else env
-    home = str(e.get("USERPROFILE") or e.get("HOME") or "").strip()
-    if not home:
-        return ""
-    path = Path(home) / ".cursor" / "cli-config.json"
+def _model_id_from_cursor_cli_config(path: Path) -> str:
+    """selectedModel.modelId, then model.modelId. Does not read auth fields."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, json.JSONDecodeError, UnicodeError):
         return ""
     if not isinstance(data, dict):
         return ""
@@ -797,6 +802,60 @@ def cursor_cli_selected_model(env: dict[str, str] | None = None) -> str:
             mid = str(block.get("modelId") or "").strip()
             if mid:
                 return mid
+    return ""
+
+
+def cursor_cli_config_homes(env: dict[str, str] | None = None) -> list[str]:
+    """Profiles whose Cursor CLI config can name the cloud-seat model.
+
+    The ear runs as LocalSystem, so process USERPROFILE often has no cli-config.
+    After that home, use the profile that owns agent.cmd (same search as the ear).
+    """
+    e = os.environ if env is None else env
+    homes: list[str] = []
+    seen: set[str] = set()
+
+    def add(home: str) -> None:
+        text = str(home or "").strip()
+        if not text:
+            return
+        key = text.rstrip("\\/").lower()
+        if key in seen:
+            return
+        seen.add(key)
+        homes.append(text)
+
+    add(str(e.get("USERPROFILE") or ""))
+    add(str(e.get("HOME") or ""))
+    local = str(e.get("LOCALAPPDATA") or "").strip()
+    if local:
+        # .../AppData/Local -> profile
+        add(str(Path(local).parent.parent))
+    user = str(e.get("USERNAME") or "").strip().lower()
+    home = str(e.get("USERPROFILE") or "").lower()
+    service = user in {"system", "localsystem"} or "systemprofile" in home
+    if service:
+        drive = str(e.get("SystemDrive") or os.environ.get("SystemDrive") or "C:").rstrip("\\")
+        users = Path(drive + "\\Users")
+        if users.is_dir():
+            for candidate in users.iterdir():
+                cmd = candidate / "AppData" / "Local" / "cursor-agent" / "agent.cmd"
+                if cmd.is_file():
+                    add(str(candidate))
+                    break
+    return homes
+
+
+def cursor_cli_selected_model(env: dict[str, str] | None = None) -> str:
+    """Model the Cursor CLI starts when the launcher passes no --model.
+
+    Reads selectedModel.modelId, then model.modelId, from cli-config.json.
+    Does not read auth fields. LocalSystem falls through to the agent.cmd profile.
+    """
+    for home in cursor_cli_config_homes(env):
+        mid = _model_id_from_cursor_cli_config(Path(home) / ".cursor" / "cli-config.json")
+        if mid:
+            return mid
     return ""
 
 

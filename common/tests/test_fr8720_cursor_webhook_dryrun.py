@@ -78,3 +78,21 @@ def test_cursor_dryrun_cites_webhook_model_not_tray(tmp_path, monkeypatch):
     assert line["settings_source"] == "webhook"
     assert "gpt-5" in line["cli_args"]
     assert "tray-cursor-model" not in line["cli_args"]
+
+
+def test_system_profile_reads_agent_cmd_user_cli_model(tmp_path, monkeypatch):
+    system_home = tmp_path / "systemprofile"
+    user_home = tmp_path / "Administrator"
+    cfg = user_home / ".cursor" / "cli-config.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(
+        json.dumps({"selectedModel": {"modelId": "composer-2.5"}, "authInfo": {"email": "hidden"}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        wsm,
+        "cursor_cli_config_homes",
+        lambda env=None: [str(system_home), str(user_home)],
+    )
+    assert wsm.cursor_cli_selected_model({"USERNAME": "SYSTEM", "USERPROFILE": str(system_home)}) == "composer-2.5"
+    assert "hidden" not in wsm.cursor_cli_selected_model({"USERNAME": "SYSTEM", "USERPROFILE": str(system_home)})
