@@ -811,8 +811,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When MRB adds a second Lessons:-bullet ellipsis case, wire both empty skill-source (~3515) and multi-lesson Lessons: (~3231) paths in intake.py.
 <!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
 - non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
-<!-- harvest-tip:intake-in_0737052bc8d04896 -->
-- When MRB adds a second Lessons:-bullet ellipsis case, wire both empty-file (~3490) and multi-lesson (~3212) paths.
 <!-- harvest-tip:intake-in_0fc46db1b49a4669 -->
 - docs-only intake receipts: pin operator playbook in harvest + bob-ear.md with contiguous hostile window test; live Build-BobEar stays on fleet box.
 <!-- harvest-tip:intake-in_172eeda92d0e45e5 -->
