@@ -40,6 +40,25 @@ def test_fr10775_assert_passes_on_repo_bundle():
         cwd=str(ROOT),
     )
     assert r.returncode == 0, r.stderr or r.stdout
+    assert "False" not in (r.stdout or "").split("Errors", 1)[0]
+
+
+def test_fr10775_assert_fails_on_inverted_script(tmp_path: Path):
+    bad_dir = tmp_path / "bad"
+    bad_dir.mkdir()
+    (bad_dir / "evil.ps1").write_text(
+        "Remove-Item -LiteralPath run\\cloud-seats.disabled\n",
+        encoding="utf-8",
+    )
+    script = FLAMINGO / "Assert-FlamingoSeatsOffHotpatch.ps1"
+    r = subprocess.run(
+        ["powershell", "-NoProfile", "-File", str(script), "-HotpatchDir", str(bad_dir)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=str(ROOT),
+    )
+    assert r.returncode == 1, r.stdout
 
 
 def test_fr10775_ensure_creates_markers_idempotent(tmp_path: Path):
@@ -82,3 +101,24 @@ def test_fr10775_restore_compat_forwards_without_invert():
     text = _ps1_text("Restore-FlamingoCloudOnly.ps1")
     assert "Restore-FlamingoSeatsOff.ps1" in text
     assert "Remove-Item" not in text
+
+
+def test_fr10775_install_stages_bundle_under_hotpatch(tmp_path: Path):
+    install = FLAMINGO / "Install-FlamingoSeatsOffHotpatch.ps1"
+    r = subprocess.run(
+        ["powershell", "-NoProfile", "-File", str(install), "-InstallRoot", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        cwd=str(ROOT),
+    )
+    assert r.returncode == 0, r.stderr or r.stdout
+    dest = tmp_path / "home" / "hotpatch" / "flamingo-seats-off"
+    for leaf in (
+        "Ensure-FlamingoSeatsOff.ps1",
+        "Restore-FlamingoSeatsOff.ps1",
+        "Restore-FlamingoCloudOnly.ps1",
+        "Watch-FlamingoCloudSeats.ps1",
+        "Assert-FlamingoSeatsOffHotpatch.ps1",
+    ):
+        assert (dest / leaf).is_file(), leaf

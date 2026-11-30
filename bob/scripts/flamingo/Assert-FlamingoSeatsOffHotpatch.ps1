@@ -48,12 +48,16 @@ foreach ($dir in $dirs) {
     if ($seen[$dir]) { continue }
     $seen[$dir] = $true
     Get-ChildItem -LiteralPath $dir -Filter '*.ps1' -File -ErrorAction SilentlyContinue | ForEach-Object {
+        if ($_.Name -eq 'Assert-FlamingoSeatsOffHotpatch.ps1') { return }
         $text = [IO.File]::ReadAllText($_.FullName)
         foreach ($e in (Test-FlamingoSeatsOffScriptText -Text $text -Label $_.Name)) { [void]$errors.Add("${dir}: $e") }
     }
 }
 
-[pscustomobject]@{
+$result = [pscustomobject]@{
     Ok     = ($errors.Count -eq 0)
     Errors = @($errors)
 }
+$result
+if (-not $result.Ok) { exit 1 }
+exit 0
