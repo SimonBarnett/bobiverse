@@ -170,6 +170,40 @@ def window_limited(win: object) -> bool:
     return False
 
 
+def machine_entry(doc: dict[str, Any], machine: str) -> dict[str, Any] | None:
+    machines_doc = doc.get("machines")
+    if not isinstance(machines_doc, dict):
+        return None
+    want = str(machine or "").strip().lower()
+    if not want:
+        return None
+    for key, ent in machines_doc.items():
+        if str(key).strip().lower() == want and isinstance(ent, dict):
+            return ent
+    return None
+
+
+def under_count_suppressed(ent: dict[str, Any] | None) -> str:
+    """FR #10562: operator hold / offline machines are not monitor under-count FAILs."""
+    if not isinstance(ent, dict):
+        return ""
+    target = ent.get("seat_target")
+    if target is not None:
+        try:
+            if int(target) == 0:
+                return "seat_target=0"
+        except (TypeError, ValueError):
+            pass
+    if ent.get("empty_online_disabled") is True:
+        return "fuel_hold"
+    status = str(ent.get("status") or "").strip().lower()
+    if "out_of_fuel" in status or ent.get("out_of_tokens") is True:
+        return "fuel_hold"
+    if ent.get("online") is False:
+        return "offline"
+    return ""
+
+
 def select_opencode_workers(
     doc: dict[str, Any],
     machines: tuple[str, ...],
@@ -262,6 +296,7 @@ def check(
     # FR #9208: under-count OpenCode seats per target machine (digest busy rows only).
     expect_n = expect_seats()
     under: list[dict[str, Any]] = []
+    under_suppressed: list[dict[str, Any]] = []
     if expect_n > 0:
         by_mid: dict[str, int] = {}
         for w in workers:
@@ -275,6 +310,10 @@ def check(
             by_mid[mid] = by_mid.get(mid, 0) + 1
         for mid in machines:
             m = mid.lower()
+            skip = under_count_suppressed(machine_entry(doc, m))
+            if skip:
+                under_suppressed.append({"machine": m, "reason": skip})
+                continue
             have = int(by_mid.get(m, 0))
             if have < expect_n:
                 msg = (
@@ -297,6 +336,7 @@ def check(
         "report only --- never clear_seat_doing / !assign on live working seats (harvest #1967)",
         "intake when flamingo/redqueen OpenCode age exceeds threshold or week window is exhausted while busy",
         "FR #9208: under-count => operator TipForm Agents starts OpenCode seats; do not kill seats from monitor",
+        "FR #10562: skip under-count FAIL when machine seat_target=0, fuel-hold, or offline (report-only)",
         "prefer live GET /bob/v1/report over local digest for remote OpenCode seats",
         "FR #9208: Watch-BobTray Observe seats synthesizes GIVEUP when process gone (park-Watch-only)",
     ]
@@ -308,6 +348,7 @@ def check(
         "expect_seats": int(expect_n),
         "opencode_worker_count": len(seats),
         "under_count": under,
+        "under_count_suppressed": under_suppressed,
         "seats": seats,
         "stuck": stuck,
         "windows": {
