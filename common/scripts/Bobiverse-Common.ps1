@@ -1,4 +1,4 @@
-#Requires -Version 4.0
+﻿#Requires -Version 4.0
 <#
 .SYNOPSIS
   Shared helpers for bobiverse Install-*.ps1 (clean reinstall, NSSM, skills, shortcuts).
@@ -10,7 +10,8 @@ function Test-BobiverseIsAdmin {
     return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 function Get-BobiverseBridgeSeatTarget {
-    <# FR #10581: bridge config.json seat_target (0 = seats off); read each call. #>
+    <# FR #10581: bridge config.json seat_target (0 = seats off); read each call.
+       FR #10732: [IO.File]::ReadAllText (BOM-aware); Get-Content -Encoding utf8 mis-parses BOM config.json. #>
     $bridgeHome = [string]$env:BOB_BRIDGE_HOME
     if (-not $bridgeHome.Trim()) {
         $profile = [string]$env:USERPROFILE
@@ -20,7 +21,7 @@ function Get-BobiverseBridgeSeatTarget {
     $cfg = Join-Path $bridgeHome 'config.json'
     if (-not (Test-Path -LiteralPath $cfg -PathType Leaf)) { return $null }
     try {
-        $j = Get-Content -LiteralPath $cfg -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json
+        $j = [IO.File]::ReadAllText($cfg) | ConvertFrom-Json
         if ($j.PSObject.Properties.Name -notcontains 'seat_target') { return $null }
         return [int]$j.seat_target
     } catch { return $null }
@@ -65,6 +66,32 @@ function Get-BobiverseNoUpdateReason {
     $seatTarget = Get-BobiverseBridgeSeatTarget
     if ($null -ne $seatTarget -and [int]$seatTarget -eq 0) { return 'seat_target=0' }
     return $null
+}
+
+function Set-BobiverseSeatsOffEarLatch {
+    <#
+      FR #10679 / #10771: install kill-switch markers beat stale NSSM seat-target pin.
+      Never delete run\cloud-seats.disabled. empty-online.disabled is desktop-only.
+    #>
+    param([string]$InstallRoot = '')
+    if (-not $InstallRoot) { return $false }
+    try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { return $false }
+    $reason = $null
+    foreach ($marker in @(
+            (Join-Path $InstallRoot 'run\startworker\fuel-hold.disabled'),
+            (Join-Path $InstallRoot 'run\cloud-seats.disabled')
+        )) {
+        if (Test-Path -LiteralPath $marker -PathType Leaf) {
+            $reason = (Split-Path $marker -Leaf)
+            break
+        }
+    }
+    if (-not $reason) { return $false }
+    $env:BOB_CLOUD_DISABLED = '1'
+    $env:BOB_SEAT_TARGET = '0'
+    $env:BOB_CLOUD_SEAT_TARGET = '0'
+    Write-Host ("INFO seats-off-ear-latch reason={0} BOB_CLOUD_DISABLED=1 (kill-switch-first FR #10771)" -f $reason)
+    return $true
 }
 
 

@@ -299,6 +299,51 @@ def test_terminal_done_needs_pull_url():
     assert ecw.pr_url_from_agent(doc).endswith("/pull/9")
 
 
+def test_mid_line_outbox_offset_resends_whole_ack(tmp_path):
+    repo = "SimonBarnett/bobiverse"
+    box = tmp_path / "outbox.txt"
+    line = f"PRIVMSG #marchhare :ACK MRB {repo}#10699\n"
+    done = f"PRIVMSG #marchhare :DONE MRB {repo}#10699 PASS https://github.com/{repo}/pull/10699\n"
+    box.write_bytes(line.encode("utf-8") + done.encode("utf-8"))
+    cut = line.encode("utf-8").find(b"monBarnett")
+    fresh, _off = ecw.read_new_outbox(box, cut)
+    payloads = [ecw.outbox_payload(item) for item in fresh]
+    assert payloads[0] == f"ACK MRB {repo}#10699"
+    assert payloads[1].startswith("DONE MRB")
+    assert not any(item.startswith("monBarnett") for item in payloads)
+
+
+def test_repeated_offer_or_nudge_asks_for_the_same_ack():
+    nick = "marchhare-cloud1"
+    repo = "SimonBarnett/bobiverse"
+    offer = f":Jeeves!j@h PRIVMSG #marchhare :{nick}: MRB {repo}#10699 https://github.com/{repo}/pull/10699"
+    nudge = f":Jeeves!j@h PRIVMSG #marchhare :nudge: {nick} quiet 401s with 20 offerable - ask !bored"
+    assert ecw.chair_wants_ack(offer, nick, "MRB", repo, "10699")
+    assert ecw.chair_wants_ack(nudge, nick, "MRB", repo, "10699")
+    assert not ecw.chair_wants_ack(offer, nick, "MRB", repo, "10696")
+    assert not ecw.chair_wants_ack(
+        ":Jeeves!j@h PRIVMSG #marchhare :nudge: marchhare-cloud2 quiet 10s",
+        nick, "MRB", repo, "10699",
+    )
+
+
+def test_exit_flush_reads_done_without_newline(tmp_path):
+    """Agent wrote DONE and exited before a newline. Do not invent agent_exit."""
+    repo = "SimonBarnett/bobiverse"
+    box = tmp_path / "outbox.txt"
+    line = f"DONE MRB {repo}#10752 PASS https://github.com/SimonBarnett/bobiverse/pull/10752"
+    box.write_bytes(line.encode("utf-8"))
+    waiting, held = ecw.read_new_outbox(box, 0)
+    assert waiting == []
+    assert held == 0
+    flushed, off = ecw.read_new_outbox(box, 0, flush=True)
+    assert off == len(line.encode("utf-8"))
+    payload = ecw.outbox_payload(flushed[0])
+    assert ecw.job_terminal(payload, "MRB", repo, "10752").startswith("DONE MRB")
+    src = Path(ecw.__file__).read_text(encoding="utf-8")
+    assert "read_new_outbox(outbox, out_off, flush=True)" in src
+
+
 def test_printed_done_counts_and_outbox_lines_stay_split(tmp_path):
     repo = "SimonBarnett/bobiverse"
     said = f"**IRC closeout:** DONE FR {repo}#10591 https://github.com/SimonBarnett/bobiverse/pull/10641"
@@ -387,7 +432,8 @@ def test_stream_feedback_is_shop_text_without_secrets():
     assert ecw.feedback_texts("heartbeat", "{}") == []
 
 
-def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path):
+def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path, monkeypatch):
+    monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
     bridge = tmp_path / "bridge"
     bridge.mkdir()
     (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
@@ -396,7 +442,8 @@ def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path):
     assert ecw.cloud_seats_suppressed(tmp_path, env) == "seat_target=0"
 
 
-def test_fr10668_empty_online_disabled_suppresses_ear_cloud(tmp_path):
+def test_fr10670_empty_online_disabled_suppresses_ear_cloud(tmp_path, monkeypatch):
+    monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
     flag = tmp_path / "run" / "startworker"
     flag.mkdir(parents=True)
     (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
@@ -425,6 +472,7 @@ def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
 
 
 def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypatch):
+    monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
     bridge = tmp_path / "bridge"
     bridge.mkdir()
     (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
@@ -455,6 +503,7 @@ def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypat
     assert called["pair"] == 0
     assert ear._cloud_workers_started is True
     assert any("suppressed" in line and "seat_target=0" in line for line in logged)
+    assert any("source=" in line for line in logged)
     assert any("flamingo-cloud1" in line for line in logged)
     assert any("flamingo-cloud2" in line for line in logged)
 
