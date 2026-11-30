@@ -51,6 +51,18 @@ def test_fr6997_hover_does_not_allow_live_cursor_fetch():
     assert _ALLOW_LIVE_FETCH_CALL.search(body) is None
 
 
+def test_fr6997_hover_slice_uses_brace_anchor_not_xai_helper():
+    """Regression for MRB #10810: bare substring anchor hits XaiPoolLabel first."""
+    h = _txt(HOVER)
+    naive = h.index("function Get-BobTrayHover")
+    braced = h.index("function Get-BobTrayHover {")
+    assert naive != braced
+    assert "Get-BobTrayHoverXaiPoolLabel" in h[naive : naive + 40]
+    body = _get_bob_tray_hover_body(h)
+    assert body.startswith("function Get-BobTrayHover {")
+    assert "AllowLiveFetch" in h
+
+
 def test_fr6997_hover_skips_peer_peek_when_digest_present():
     h = _txt(HOVER)
     body = _get_bob_tray_hover_body(h)
