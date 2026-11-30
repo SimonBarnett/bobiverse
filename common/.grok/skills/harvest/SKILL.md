@@ -735,6 +735,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Closed duplicate/twin intake → NACK before gh pr create
 <!-- harvest-tip:intake-in_ens_b7d5aec7adfb -->
 - Engine Get-BobTrayHover -LocalOnly: skip unified.jsonl weekly + never full Win32_Process scan for ircBob child check.
+<!-- harvest-tip:intake-in_bf37d1b3b9524c08 -->
+- Anchor Get-BobTrayHover with trailing brace; gate live fetch with -AllowLiveFetch regex on function body only
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
