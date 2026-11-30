@@ -5669,12 +5669,10 @@ class AircConsoleCore:
                     "ename": prep.get("name") or "",
                     "sql_faked": False,
                 }
-            # Never put passwords on the wire.
+            # Never put passwords on the wire (FR #10028: CredMan-only; scrub values too).
             # FR #5525: out + DONE on separate lines (connect/status framing).
             # FR #5616: never character-slice JSON — use shared byte-budget helper.
-            safe_body = {
-                k: v for k, v in body.items() if "pass" not in str(k).lower()
-            }
+            safe_body = _priority_cli.redact_priority_payload(body)
             if "action" not in safe_body:
                 safe_body["action"] = "prepare"
             jid = (prep.get("qid") or "").strip() or uuid.uuid4().hex[:8]
