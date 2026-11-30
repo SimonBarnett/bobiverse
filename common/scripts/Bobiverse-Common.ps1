@@ -1,4 +1,4 @@
-#Requires -Version 4.0
+﻿#Requires -Version 4.0
 <#
 .SYNOPSIS
   Shared helpers for bobiverse Install-*.ps1 (clean reinstall, NSSM, skills, shortcuts).
@@ -10,7 +10,8 @@ function Test-BobiverseIsAdmin {
     return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 function Get-BobiverseBridgeSeatTarget {
-    <# FR #10581: bridge config.json seat_target (0 = seats off); read each call. #>
+    <# FR #10581: bridge config.json seat_target (0 = seats off); read each call.
+       FR #10732: [IO.File]::ReadAllText (BOM-aware) — Get-Content -Encoding utf8 mis-parses BOM config.json. #>
     $bridgeHome = [string]$env:BOB_BRIDGE_HOME
     if (-not $bridgeHome.Trim()) {
         $profile = [string]$env:USERPROFILE
@@ -20,7 +21,7 @@ function Get-BobiverseBridgeSeatTarget {
     $cfg = Join-Path $bridgeHome 'config.json'
     if (-not (Test-Path -LiteralPath $cfg -PathType Leaf)) { return $null }
     try {
-        $j = Get-Content -LiteralPath $cfg -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json
+        $j = [IO.File]::ReadAllText($cfg) | ConvertFrom-Json
         if ($j.PSObject.Properties.Name -notcontains 'seat_target') { return $null }
         return [int]$j.seat_target
     } catch { return $null }
