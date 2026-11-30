@@ -826,6 +826,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Dynamic-import ear modules still need explicit build-bob-ear path pins when absent from frozen-graph CI sync
 <!-- harvest-tip:intake-in_ens_763b05af198d -->
 - After widening skip_fr, MRB FAIL: title skip still blocks claim_from_payload; label-only mrb-fail rows enqueue
+<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
+- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
+<!-- harvest-tip:intake-in_89b678dd7561426d -->
+- When product offer policy moves to code (10972), grep harvest SKILL for stale stay-unoffered tails on adjacent bullets.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
