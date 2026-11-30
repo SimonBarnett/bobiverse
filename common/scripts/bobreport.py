@@ -908,6 +908,23 @@ def parse_cloud_seat_nick(nick: str) -> tuple[str, str] | None:
     return mid, f"cloud{num}"
 
 
+_SHOP_STARVE_PID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*-\d+$", re.I)
+
+
+def is_shop_starve_nick(nick: str) -> bool:
+    """Real shop nicks for idle-starve / intervene math (FR #1625 / #10557).
+
+    Includes ``<machine>-<pid>`` and FR #10522 ``<machine>-cloud<N>``. Drops
+    bob-* ears, legacy ``w-*`` short ghosts, and bare names.
+    """
+    n = (nick or "").strip()
+    if not n or n.lower().startswith("w-") or n.lower().startswith("bob-"):
+        return False
+    if parse_cloud_seat_nick(n):
+        return True
+    return bool(_SHOP_STARVE_PID_RE.match(n))
+
+
 def parse_seat_nick(nick: str) -> tuple[str, str] | None:
     """(machine_id, pid) for a legacy ``w-<short>-<pid>`` worker or a real
     ``<machine>-<pid>`` seat nick. None for bob-*, Jeeves, anything else."""

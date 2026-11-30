@@ -37,10 +37,6 @@ from _common import (
 # FR #9644: stable stall/monitor fingerprint (chair heal required, not report-only).
 IDLE_WITH_OPEN_WORK_FP = "idle_with_open_work"
 
-# Full shop nick: {machine}-{pid}. Short w-mh-* / w-io-* digest ghosts are not starve seats (FR #1625).
-_SHOP_NICK_RX = re.compile(r"^[a-z0-9][a-z0-9_.-]*-\d+$", re.I)
-
-
 def _load_json(path: Path):
     if not path.is_file():
         return None
@@ -58,14 +54,10 @@ def _ensure_gitclaim():
 
 
 def is_starve_idle_nick(nick: str) -> bool:
-    """True when digest nick is a real shop seat for starve math (FR #1625).
+    """True when digest nick is a real shop seat for starve math (FR #1625 / #10557)."""
+    import bobreport
 
-    Drops ``w-mh-*`` / ``w-io-*`` short ghosts and anything that is not ``machine-pid``.
-    """
-    n = (nick or "").strip()
-    if not n or n.lower().startswith("w-") or n.lower().startswith("bob-"):
-        return False
-    return bool(_SHOP_NICK_RX.match(n))
+    return bobreport.is_shop_starve_nick(nick)
 
 
 def row_offer_pending(row: dict, *, now: float | None = None, timeout_s: float | None = None) -> bool:
