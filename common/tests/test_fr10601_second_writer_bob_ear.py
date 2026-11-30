@@ -41,10 +41,21 @@ def test_ear_cloud_workers_disable_legacy_tasks():
     assert "def disable_cloud_scheduled_tasks" in text
     assert "bob-cloud-" in text
     idx = text.index("def start_from_ear")
-    nxt = text.find("\ndef ", idx + 20)
-    window = text[idx : nxt if nxt > 0 else idx + 2400]
+    # FR #10729: post-#10670 start_from_ear grew past 1200 chars; pin whole def (EOF if tail).
+    end = text.find("\ndef ", idx + 1)
+    window = text[idx:end] if end != -1 else text[idx:]
     assert "disable_cloud_scheduled_tasks" in window
     assert window.index("disable_cloud_scheduled_tasks") < window.index("run_pair")
+
+
+def test_start_from_ear_body_longer_than_legacy_1200_slice():
+    """MRB #10735: the pre-#10729 1200-byte window no longer covered run_pair."""
+    text = ECW.read_text(encoding="utf-8")
+    idx = text.index("def start_from_ear")
+    end = text.find("\ndef ", idx + 1)
+    window = text[idx:end] if end != -1 else text[idx:]
+    assert len(window) > 1200
+    assert "run_pair" in window
 
 
 def test_cursor_cloud_pair_honours_seats_off():
