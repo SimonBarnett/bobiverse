@@ -122,4 +122,6 @@ Moved so SKILL.md stays under the 65536-byte skill-dag cap (MRB #8632).
 - Strip host bob-worker-net.exe from AgentArgvPassthrough; self-test must load listen.txt into ListenMatcher not empty CliHost.Matcher
 <!-- harvest-tip:intake-in_25206828ade94b9f -->
 - Published bob-worker-net self-test walks up to repo root: clipboard guard must scope bob/worker/dotnet, skip Program.cs guard literals, and match Clipboard./SendKeys. members only (pytest gate can stay stricter).
+<!-- harvest-tip:intake-in_4b0f3a9e52de4af4 -->
+- ops: bob-worker grok-context-unsupported-by-cli is a healthy-seat receipt --- skip_fr like cli_exit_receipt, not implement FR
 <!-- harvest-lessons-eof -->
