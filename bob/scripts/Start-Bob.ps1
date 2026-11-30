@@ -40,23 +40,6 @@ New-Item -ItemType Directory -Force -Path $BobHome | Out-Null
 $env:BOB_MACHINE_ID = $MachineId
 # Self-update on start: see the v0.1.17 block below (Update-BobiverseService.ps1).
 
-# Flamingo CAST IRON: NSSM BOB_SEAT_TARGET / BOB_CLOUD_SEAT_TARGET > 0 keeps cloud
-# seats on. Ignore run\cloud-seats.disabled and clear BOB_CLOUD_DISABLED — live
-# suppress-FR agents recreate the kill switch while testing on the box.
-$pinnedSeatTarget = 0
-foreach ($k in @('BOB_SEAT_TARGET', 'BOB_CLOUD_SEAT_TARGET')) {
-    $rawPin = [string](Get-Item -Path "Env:$k" -ErrorAction SilentlyContinue).Value
-    if ($rawPin -match '^\d+$' -and [int]$rawPin -gt $pinnedSeatTarget) { $pinnedSeatTarget = [int]$rawPin }
-}
-$cloudSeatsDisabled = Join-Path $InstallRoot 'run\cloud-seats.disabled'
-if ($pinnedSeatTarget -gt 0) {
-    Remove-Item Env:BOB_CLOUD_DISABLED -ErrorAction SilentlyContinue
-    Write-Host ("INFO cloud-only pin BOB_*SEAT_TARGET={0}; ignore cloud-seats.disabled / BOB_CLOUD_DISABLED" -f $pinnedSeatTarget)
-} elseif (Test-Path -LiteralPath $cloudSeatsDisabled -PathType Leaf) {
-    $env:BOB_CLOUD_DISABLED = '1'
-    Write-Host 'INFO seats-off latch: cloud-seats.disabled -> BOB_CLOUD_DISABLED=1'
-}
-
 # Ergo server PASS from config\ergo.password / home / env (public MSI no longer embeds - issue #4).
 [void](Import-BobiverseErgoPassword -InstallRoot $InstallRoot -HomeDir $BobHome)
 if (-not $env:BOB_IRC_PASSWORD) {
@@ -152,8 +135,9 @@ if ($noUpdateReason) {
 # installed exe older). Frozen ears still load install scripts via prefer_install_scripts_path
 # (FR #6237). Dev/hotpatch python path: BOB_EAR_PYTHON=1.
 . (Join-Path $scriptDir 'Select-BobEarLaunch.ps1')
-$earPick = Select-BobEarLaunch -ScriptDir $scriptDir -InstallRoot $InstallRoot
-$earExe = Join-Path $scriptDir 'bob-ear.exe'
+# FR #10604: BobHome\hotpatch\bob-ear.exe survives sync replacing scripts\bob-ear.exe.
+$earPick = Select-BobEarLaunch -ScriptDir $scriptDir -InstallRoot $InstallRoot -BobHome $BobHome
+$earExe = [string]$earPick.Path
 $useEarExe = [bool]$earPick.UseExe
 $agent = Join-Path $scriptDir 'irc_agent.py'
 $shop = "#$MachineId"
@@ -181,7 +165,7 @@ if ($useEarExe) {
     } catch { }
     Write-Host ("INFO ear host={0} nick={1} channels={2} via=bob-ear.exe sha256={3} launcher_sha256={4} source={5} version={6} (FR #1481/#7233/#7390)" -f `
         $IrcHost, $nick, $channel, $earPick.Sha256, $(if ([string]::IsNullOrWhiteSpace($launcherSha)) { 'unknown' } else { $launcherSha }), $(if ([string]::IsNullOrWhiteSpace([string]$earPick.SourceCommit)) { 'unknown' } else { $earPick.SourceCommit }), $earPick.ProductVersion)
-    & $earExe @earArgs
+    & $earPick.Path @earArgs
     exit $LASTEXITCODE
 }
 if (-not $Python) {

@@ -571,10 +571,40 @@ function Write-CheckFailIntake {
     } catch { }
 }
 
+function Get-ProductService {
+    # FR #9132 / AIRC-HIDE-04: airc start/stop/status via Invoke-AircServiceControl helper.
+    if ($Product -eq 'airc' -and $ServiceName -eq 'Airc' -and (Get-Command Get-BobiverseAircFleetServiceObject -ErrorAction SilentlyContinue)) {
+        return Get-BobiverseAircFleetServiceObject
+    }
+    return Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+}
+
+function Start-ProductService {
+    if ($Product -eq 'airc' -and $ServiceName -eq 'Airc' -and (Get-Command Invoke-BobiverseAircFleetServiceControl -ErrorAction SilentlyContinue)) {
+        Invoke-BobiverseAircFleetServiceControl -Action 'start'
+        return
+    }
+    Start-Service -Name $ServiceName -ErrorAction Stop
+}
+
+function Stop-ProductService {
+    if ($Product -eq 'airc' -and $ServiceName -eq 'Airc' -and (Get-Command Invoke-BobiverseAircFleetServiceControl -ErrorAction SilentlyContinue)) {
+        Invoke-BobiverseAircFleetServiceControl -Action 'stop'
+        return
+    }
+    Stop-Service -Name $ServiceName -ErrorAction Stop
+}
+
+function Test-ProductServiceRunning {
+    $svc = Get-ProductService
+    if (-not $svc) { return $false }
+    return [string]$svc.Status -eq 'Running'
+}
+
 function Ensure-ServiceRunning {
     # FR #2563 / FR #5277: after any Apply abort/skip/timeout/ok leave the service Running.
     param([string]$Why = 'apply-abort')
-    $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    $svc = Get-ProductService
     if (-not $svc) {
         Write-UpdLog "ensure-running-skip missing=$ServiceName why=$Why"
         # FR #7877: a missing service after a failed start is restored from the updater backup.
@@ -585,7 +615,7 @@ function Ensure-ServiceRunning {
     }
     if ($svc.Status -eq 'Running') { Write-UpdLog "ensure-running already=$ServiceName why=$Why"; return }
     try {
-        Start-Service -Name $ServiceName -ErrorAction Stop
+        Start-ProductService
         if (Wait-ServiceState -Name $ServiceName -Status 'Running' -Seconds 60) {
             Write-UpdLog "ensure-running ok=$ServiceName why=$Why"
         } else {
@@ -602,7 +632,21 @@ function Start-ApplyTimeoutWatchdog {
     $runDir = Join-Path $StateDir 'run'
     New-Item -ItemType Directory -Force -Path $runDir | Out-Null
     $heal = Join-Path $runDir 'Heal-StoppedService.ps1'
-    @"
+    if ($Product -eq 'airc') {
+        $common = Join-Path $PSScriptRoot 'Bobiverse-Common.ps1'
+        if (-not (Test-Path -LiteralPath $common)) { $common = Join-Path $InstallRoot 'scripts\Bobiverse-Common.ps1' }
+        @"
+param([string]`$CommonPs1)
+Start-Sleep -Seconds $DelaySeconds
+if (Get-CimInstance Win32_Process -Filter "Name='msiexec.exe'" -ErrorAction SilentlyContinue) { exit 0 }
+. "`$CommonPs1"
+try {
+    if (-not (Test-BobiverseAircFleetServiceRunning)) { Invoke-BobiverseAircFleetServiceControl -Action start }
+} catch { }
+"@ | Set-Content -LiteralPath $heal -Encoding UTF8
+        $healArg = '-CommonPs1 "{0}"' -f $common
+    } else {
+        @"
 param([string]`$ServiceName)
 Start-Sleep -Seconds $DelaySeconds
 if (Get-CimInstance Win32_Process -Filter "Name='msiexec.exe'" -ErrorAction SilentlyContinue) { exit 0 }
@@ -611,10 +655,12 @@ if (`$svc -and `$svc.Status -eq 'Stopped') {
     try { Start-Service -Name `$ServiceName -ErrorAction Stop } catch { }
 }
 "@ | Set-Content -LiteralPath $heal -Encoding UTF8
+        $healArg = "-ServiceName $ServiceName"
+    }
     $taskName = "bobiverse-heal-$Product"
     try {
         Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
-        $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -ServiceName {1}' -f $heal, $ServiceName)
+        $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" {1}' -f $heal, $healArg)
         $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
             -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew
@@ -656,6 +702,9 @@ function Start-DetachedApply {
 # ---------------------------------------------------------------- Apply-mode helpers
 function Wait-ServiceState {
     param([string]$Name, [string]$Status, [int]$Seconds)
+    if ($Product -eq 'airc' -and $Name -eq 'Airc' -and (Get-Command Wait-BobiverseAircFleetServiceState -ErrorAction SilentlyContinue)) {
+        return Wait-BobiverseAircFleetServiceState -Want $Status -Seconds $Seconds
+    }
     try {
         (Get-Service -Name $Name -ErrorAction Stop).WaitForStatus($Status, [TimeSpan]::FromSeconds($Seconds))
         return $true
@@ -869,9 +918,9 @@ function Restore-AircUpdateState {
     param([string]$BackupDir, [AllowEmptyString()][string]$AppParameters, [string]$What)
     if ($Product -ne 'airc') { return }
 
-    $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    $svc = Get-ProductService
     if ($svc -and $svc.Status -ne 'Stopped') {
-        try { Stop-Service -Name $ServiceName -ErrorAction Stop } catch {
+        try { Stop-ProductService } catch {
             Write-UpdLog "$What setting=service-AppParameters carry-over-failed reason=stop-failed"
             throw 'Airc service could not be stopped to restore its saved settings'
         }
@@ -905,24 +954,34 @@ function Restore-AircUpdateState {
     }
 
     if ($null -ne $AppParameters) {
-        $nssmExe = Join-Path $InstallRoot 'third_party\nssm\win64\nssm.exe'
-        if (-not (Test-Path -LiteralPath $nssmExe)) { $nssmExe = Join-Path $InstallRoot 'scripts\nssm.exe' }
-        if (-not (Test-Path -LiteralPath $nssmExe)) {
-            Write-UpdLog "$What setting=service-AppParameters carry-over-failed reason=nssm-missing"
-            throw 'Airc service arguments could not be restored because NSSM is missing'
+        $nssmHosted = $false
+        if (Get-Command Test-BobiverseServiceHostedByNssm -ErrorAction SilentlyContinue) {
+            $nssmHosted = [bool](Test-BobiverseServiceHostedByNssm -Name $ServiceName)
         }
-        $nssmSetArgs = @('set', $ServiceName, 'AppParameters', $AppParameters)
-        try {
-            $null = & $nssmExe @nssmSetArgs 2>&1
-            $setExitCode = [int]$LASTEXITCODE
-            if ($setExitCode -ne 0) { throw "nssm exit=$setExitCode" }
-            if ((Get-ServiceAppParameters) -cne $AppParameters) {
-                throw 'NSSM did not retain the saved service arguments'
+        if ($nssmHosted) {
+            $nssmExe = Join-Path $InstallRoot 'third_party\nssm\win64\nssm.exe'
+            if (-not (Test-Path -LiteralPath $nssmExe)) { $nssmExe = Join-Path $InstallRoot 'scripts\nssm.exe' }
+            if (-not (Test-Path -LiteralPath $nssmExe)) {
+                Write-UpdLog "$What setting=service-AppParameters carry-over-failed reason=nssm-missing"
+                throw 'Airc service arguments could not be restored because NSSM is missing'
             }
-            Write-UpdLog "$What setting=service-AppParameters carry-over=restored"
-        } catch {
-            Write-UpdLog "$What setting=service-AppParameters carry-over-failed reason=$($_.Exception.GetType().Name)"
-            throw 'Airc service arguments could not be restored'
+            $nssmSetArgs = @('set', $ServiceName, 'AppParameters', $AppParameters)
+            try {
+                $null = & $nssmExe @nssmSetArgs 2>&1
+                $setExitCode = [int]$LASTEXITCODE
+                if ($setExitCode -ne 0) { throw "nssm exit=$setExitCode" }
+                if ((Get-ServiceAppParameters) -cne $AppParameters) {
+                    throw 'NSSM did not retain the saved service arguments'
+                }
+                Write-UpdLog "$What setting=service-AppParameters carry-over=restored"
+            } catch {
+                Write-UpdLog "$What setting=service-AppParameters carry-over-failed reason=$($_.Exception.GetType().Name)"
+                throw 'Airc service arguments could not be restored'
+            }
+        } else {
+            # FR #9132: native SCM - re-register via install script instead of nssm set.
+            Write-UpdLog "$What setting=service-AppParameters carry-over=native-via-reregister"
+            Invoke-ServiceReregister -AppParameters $AppParameters -LogName 'native-arg-reconcile.log' -What $What
         }
     }
 }
@@ -965,9 +1024,9 @@ function Invoke-Rollback {
     param([string]$BackupDir, [string]$AppParameters, [string]$Why)
     Write-UpdLog "rollback-start reason=$Why"
     try {
-        $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+        $svc = Get-ProductService
         if ($svc -and $svc.Status -ne 'Stopped') {
-            try { Stop-Service -Name $ServiceName -ErrorAction Stop } catch { }
+            try { Stop-ProductService } catch { }
             [void](Wait-ServiceState -Name $ServiceName -Status 'Stopped' -Seconds 60)
         }
         $tree = Join-Path $BackupDir 'tree'
@@ -976,12 +1035,12 @@ function Invoke-Rollback {
             $global:LASTEXITCODE = 0
             Write-UpdLog 'rollback-files-restored'
         }
-        if (-not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) {
+        if (-not (Get-ProductService)) {
             Invoke-ServiceReregister -AppParameters $AppParameters -LogName 'rollback-install.log' -What 'rollback'
         }
         Restore-AircUpdateState -BackupDir $BackupDir -AppParameters $AppParameters -What 'rollback'
-        if (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) {
-            try { Start-Service -Name $ServiceName -ErrorAction Stop } catch {
+        if (Get-ProductService) {
+            try { Start-ProductService } catch {
                 $detail = $_.Exception.Message
                 if (Get-Command Format-BobiverseServiceStartError -ErrorAction SilentlyContinue) {
                     $detail = Format-BobiverseServiceStartError -ServiceName $ServiceName -ErrorMessage $detail
@@ -989,7 +1048,7 @@ function Invoke-Rollback {
                 Write-UpdLog "rollback-warn start failed $detail"
             }
         }
-        $ok = (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue).Status -eq 'Running'
+        $ok = Test-ProductServiceRunning
         if (-not $ok -and (Get-Command Restore-BobiverseServiceAfterFailedInstall -ErrorAction SilentlyContinue)) {
             $ok = [bool](Restore-BobiverseServiceAfterFailedInstall -ServiceName $ServiceName -Product $Product -Why $Why -InstallRoot $InstallRoot -BackupDir $BackupDir -StartError $detail)
         }
@@ -1080,18 +1139,18 @@ function Invoke-Apply {
             Set-Failure -Tag $tag -Result 'install-slot-timeout'
             return
         }
-        $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+        $svc = Get-ProductService
         $appParams = Get-ServiceAppParameters
         Write-AircPlannedRestartStamp -AppParameters $appParams
         if ($svc -and $svc.Status -ne 'Stopped') {
-            try { Stop-Service -Name $ServiceName -ErrorAction Stop } catch {
+            try { Stop-ProductService } catch {
                 Write-UpdLog "stop-failed $($_.Exception.GetType().Name) - aborted, nothing changed"
                 Set-Failure -Tag $tag -Result 'stop-failed'
                 return
             }
             if (-not (Wait-ServiceState -Name $ServiceName -Status 'Stopped' -Seconds 90)) {
                 Write-UpdLog 'stop-timeout - aborted; restarting'
-                try { Start-Service -Name $ServiceName } catch { }
+                try { Start-ProductService } catch { }
                 Set-Failure -Tag $tag -Result 'stop-timeout'
                 return
             }
@@ -1114,7 +1173,11 @@ function Invoke-Apply {
             [void](Invoke-BobiverseArpUninstall -ProductCode $arp.ProductCode -Why 'arp-desync-uninstall')
         }
 
-        $mlog = Join-Path $StateDir ('msiexec-{0}.log' -f $tag)
+        if ($Product -eq 'airc' -and (Get-Command Get-BobiverseAircMsiVerboseLogPath -ErrorAction SilentlyContinue)) {
+            $mlog = Get-BobiverseAircMsiVerboseLogPath -MsiPath $msi
+        } else {
+            $mlog = Join-Path $StateDir ('msiexec-{0}.log' -f $tag)
+        }
         # FR #2475: serialise msiexec + retry 1618 (ERROR_INSTALL_ALREADY_RUNNING)
         # FR #4012: serialized helper also clears pending InProgress and retries 1705.
         # FR #3639: no AIRC_OPERATORS forwarding - airc auth is live control-channel +o/+h.
@@ -1163,7 +1226,7 @@ function Invoke-Apply {
             }
         }
         if (-not $newVer -or $newVer -ne $target) { throw "installed VERSION is '$newVer', expected $($target.ToString())" }
-        if (-not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) { throw "service $ServiceName missing after install" }
+        if (-not (Get-ProductService)) { throw "service $ServiceName missing after install" }
         # The MSI custom action runs as SYSTEM without the old service's environment, so it can re-derive the
         # fleet identity (machine id / home) from COMPUTERNAME. Put the identity the service had back.
         if ($appParams) {
@@ -1185,9 +1248,9 @@ function Invoke-Apply {
         }
         Restore-AircUpdateState -BackupDir $backup -AppParameters $appParams -What 'post-install'
         Update-SkillsInProfiles
-        if ((Get-Service -Name $ServiceName).Status -ne 'Running') { Start-Service -Name $ServiceName -ErrorAction Stop }
+        if (-not (Test-ProductServiceRunning)) { Start-ProductService }
         Start-Sleep -Seconds 10
-        if ((Get-Service -Name $ServiceName).Status -ne 'Running') { throw "service $ServiceName not running after install" }
+        if (-not (Test-ProductServiceRunning)) { throw "service $ServiceName not running after install" }
 
         # FR #5765: release MSI identity supersedes a prior source hotpatch marker.
         if ($Product -eq 'airc') {

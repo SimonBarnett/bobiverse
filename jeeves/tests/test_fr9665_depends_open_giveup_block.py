@@ -83,9 +83,9 @@ def test_depends_open_clears_when_depend_closed():
         "labels": [],
         "depends_open": ["#9653"],
     }
-    # FR #10059: no checker and the depend is not positively closed => unresolved.
+    # Absent from the queue and not in open_keys: the stamp is not a positive OPEN.
     why = gitclaim.row_depends_open_reason(row, set(), doc={"unaccepted": [row]})
-    assert why == gitclaim.DEPENDS_UNRESOLVED_REASON
+    assert why is None
 
 
 def test_shop_giveup_depends_open_skips_reoffer(tmp_path: Path, monkeypatch):

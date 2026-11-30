@@ -288,7 +288,9 @@ def main_red_fix_obsolete(
     return False
 
 
-def fix_ci_skip_reason(detail: str = "", *, main_red: bool = False) -> str | None:
+def fix_ci_skip_reason(
+    detail: str = "", *, main_red: bool = False, pr_still_open: bool = False
+) -> str | None:
     """FR #4630 / #4833 / #4857: why tip FIX-CI must not be offered (or None).
 
     * ``cancelled-only`` — tip reds are only cancelled/canceled (bulk cancel wave).
@@ -311,8 +313,12 @@ def fix_ci_skip_reason(detail: str = "", *, main_red: bool = False) -> str | Non
     # FR #4833: human-gated assert-lock (before shared-suite — lock is never seat FIX).
     if _detail_names_human_gated_lock(state):
         return "human-gated-lock"
-    # FR #9881: soft-only ascii-bom must not uniquely enqueue tip FIX-CI.
+    # FR #9881: soft-only ascii-bom must not uniquely enqueue tip FIX-CI
+    # while the PR can still merge. A PASS MRB already in done with the PR
+    # still open is not merging (class of #10737 / #10738 / #10743). Offer FIX.
     if tip_may_proceed_soft_ascii_bom(state, build_jeeves_green=True):
+        if pr_still_open:
+            return None
         return "soft-allow-ascii-bom"
     # Secondary: named shared suite + main also red.
     if main_red and _detail_names_shared_suite(state):
@@ -1050,7 +1056,7 @@ def enqueue_fix_ci(
                 main_red = False
         else:
             main_red = main_branch_checks_red(repo_c, token=token)
-    skip = fix_ci_skip_reason(detail, main_red=bool(main_red))
+    skip = fix_ci_skip_reason(detail, main_red=bool(main_red), pr_still_open=True)
     if skip == "human-gated-lock":
         return park_human_gated_lock(
             home,
@@ -2148,6 +2154,45 @@ def pr_is_ci_fail_tracked(home: Path, repo: str, pr: str) -> bool:
     return isinstance(rec, dict)
 
 
+def mrb_pass_recorded(home: Path, repo: str, pr: str) -> bool:
+    """True when this PR already has an MRB PASS (queue or merge ledger).
+
+    A required-build failure must offer FIX even before the PR is parked in
+    ``ci_failed``. A done row with ``awaiting=waiting_merge`` counts.
+    """
+    repo_c = gitclaim.canonical_queue_repo(repo)
+    want = str(pr).lstrip("#")
+    try:
+        q = gitclaim.load_queue(home)
+    except Exception:
+        q = {}
+    for bucket in ("done", "accepted", "unaccepted"):
+        for row in q.get(bucket) or []:
+            if not isinstance(row, dict):
+                continue
+            if gitclaim.canonical_queue_repo(str(row.get("repo") or "")) != repo_c:
+                continue
+            if str(row.get("task") or "").strip().upper() != "MRB":
+                continue
+            if str(row.get("id") or "").lstrip("#") != want:
+                continue
+            result = str(row.get("result") or "").strip().upper()
+            awaiting = str(row.get("awaiting") or "").strip().lower()
+            if result == "PASS" or awaiting == "waiting_merge" or row.get("pass_sha"):
+                return True
+    led = load_ledger(home)
+    for row in led.get("pending") or []:
+        if not isinstance(row, dict):
+            continue
+        if gitclaim.canonical_queue_repo(str(row.get("repo") or "")) != repo_c:
+            continue
+        if str(row.get("pr") or "").lstrip("#") != want:
+            continue
+        if row.get("pass_sha"):
+            return True
+    return False
+
+
 def _checks_are_failed(checks: str) -> bool:
     state = (checks or "").strip().lower()
     head = state.split(":", 1)[0] if state else ""
@@ -2373,7 +2418,12 @@ def handle_check_run_event(
             continue
         pr = str(num)
         if not pr_is_ci_fail_tracked(home, repo, pr):
-            continue
+            # Required build red on a PASSed tip must still offer FIX. Soft-only
+            # ascii-bom and lock stay on the old skip (not tracked, not a build).
+            if not ci_failure_triggers_mrb_reset(detail):
+                continue
+            if not mrb_pass_recorded(home, repo, pr):
+                continue
         tracked = True
         result = enqueue_fix_ci(
             home,

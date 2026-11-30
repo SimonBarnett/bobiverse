@@ -25,17 +25,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 # Only allowlisted hotpatches load from InstallRoot\\scripts (bobreport,
-# opencode_fuel FR #6263, startworker FR #8613). Putting that directory on
-# sys.path also shadowed gitclaim and every other ear import with whatever old
-# file was still on disk (reader AttributeError on shop_line_resets_bored_clock).
-# Other modules stay in the frozen embed. startworker is NOT in
-# EAR_RUNTIME_DISK_SCRIPTS so tip hotpatch works without an ear rebuild.
-FROZEN_SCRIPT_OVERLAY = ("bobreport", "opencode_fuel", "startworker")
+# opencode_fuel FR #6263, startworker FR #8613, ear_cloud_workers FR #10665).
+# Putting that directory on sys.path also shadowed gitclaim and every other
+# ear import with whatever old file was still on disk (reader AttributeError on
+# shop_line_resets_bored_clock). Other modules stay in the frozen embed.
+# startworker / ear_cloud_workers are NOT in EAR_RUNTIME_DISK_SCRIPTS so tip
+# hotpatch works without an ear rebuild or provenance match.
+FROZEN_SCRIPT_OVERLAY = ("bobreport", "opencode_fuel", "startworker", "ear_cloud_workers")
 # FR #7548: these files ship in the ear artifact and must match provenance.
 EAR_RUNTIME_DISK_SCRIPTS = ("bobreport.py", "opencode_fuel.py")
 BOBREPORT_OVERLAY_MARKER = "def opencode_install_root"
 OPENCODE_FUEL_OVERLAY_MARKER = "GO_ZEN_USAGE_USER_AGENT"  # FR #6263
 STARTWORKER_OVERLAY_MARKER = "OPENCODE_SLOTS"  # FR #8613 / #8610 tip grammar
+EAR_CLOUD_WORKERS_OVERLAY_MARKER = "cloud_seats_suppressed_detail"  # FR #10665
 
 # FR #6282: frozen/disk gitclaim must expose shop claim helpers. Fail at startup
 # when a build/hotpatch mismatch would otherwise AttributeError inside the reader.
@@ -103,6 +105,8 @@ class _InstallScriptOverlay:
         if fullname == "opencode_fuel" and OPENCODE_FUEL_OVERLAY_MARKER not in text:
             return None
         if fullname == "startworker" and STARTWORKER_OVERLAY_MARKER not in text:
+            return None
+        if fullname == "ear_cloud_workers" and EAR_CLOUD_WORKERS_OVERLAY_MARKER not in text:
             return None
         import importlib.util
 
@@ -5422,6 +5426,16 @@ class Client:
             info(f"INFO git-claim bored nak wait nick={src}")
             return
         if gate == "busy":
+            # A just-pinned offer (DONE push or this same !bored) is waiting for ACK.
+            # NAK busy (offered) here does not clear it and the next minute repeats.
+            _fresh = ""
+            with contextlib.suppress(Exception):
+                _fresh_row = gitclaim.fresh_pending_offer(self.home, src, now)
+                if isinstance(_fresh_row, dict):
+                    _fresh = gitclaim.seat_open_job(self.home, src, now) or "offered"
+            if _fresh:
+                info(f"INFO git-claim bored quiet fresh-offer nick={src} job={_fresh}")
+                return
             # FR #7912: the holder's own !bored streak releases the job. A NAK loop
             # on that holder is not a steady state.
             _released = ""
@@ -5724,6 +5738,22 @@ class Client:
                     )
                 else:
                     try:
+                        _give = shop_listen.parse_shop_job_line(body)
+                        if verb == "GIVEUP" and _give is not None:
+                            with contextlib.suppress(Exception):
+                                n_other, job_other = gitclaim.offer_giveup_to_other_seat(
+                                    self._digest_home(),
+                                    _give.repo,
+                                    _give.task,
+                                    _give.id,
+                                    src,
+                                    say=lambda ch, t: self._git_say(ch, t),
+                                )
+                                if n_other and isinstance(job_other, dict):
+                                    info(
+                                        f"INFO git-claim giveup-other nick={job_other.get('offered_to') or ''} "
+                                        f"from={src} job={_give.task} {_give.repo}{_give.id}"
+                                    )
                         n, job2 = gitclaim.offer_after_giveup(
                             self._digest_home(),
                             src,
@@ -5817,6 +5847,16 @@ class Client:
                 inbound_transcript.append_inbound(self.home, target, src, body)
             except Exception:
                 pass
+        # Seat NACK: the ear files an intake issue with the seat log. The chair does not.
+        if to_channel and not getattr(self.args, "chair", False):
+            try:
+                import ear_nack_intake
+
+                ear_nack_intake.maybe_file_nack(
+                    self.home, src, target, body, log=info
+                )
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN nack-intake {type(exc).__name__}")
         if not to_channel and not to_me:
             return
         if to_channel and self._maybe_channel_pong(src, target, body):
@@ -6245,7 +6285,12 @@ class Client:
 
                             ear_cloud_workers.start_from_ear(self)
                         except Exception as exc:  # noqa: BLE001 - cloud seats must not kill the ear
-                            info(f"INFO cloud-worker step=resolve nick= reason={type(exc).__name__}")
+                            try:
+                                import ear_cloud_workers as ecw
+
+                                info(ecw.log_line("resolve", "", **ecw.exception_log_fields(exc)))
+                            except Exception:
+                                info(f"INFO cloud-worker step=resolve nick= reason={type(exc).__name__}")
 
                     if cmd == "005" or cmd == "RPL_ISUPPORT":
                         # ISUPPORT tokens in parts[1:] until :trailing

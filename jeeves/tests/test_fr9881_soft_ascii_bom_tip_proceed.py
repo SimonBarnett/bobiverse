@@ -108,8 +108,39 @@ def test_fr9881_fix_ci_skip_reason_soft_allow():
         mrb_merge_on_green.fix_ci_skip_reason("failure:pytest-ascii-bom")
         == "soft-allow-ascii-bom"
     )
+    assert (
+        mrb_merge_on_green.fix_ci_skip_reason(
+            "failure:pytest-ascii-bom", pr_still_open=True
+        )
+        is None
+    )
     assert mrb_merge_on_green.fix_ci_skip_reason("failure") is None
     assert mrb_merge_on_green.fix_ci_skip_reason("failure:build-jeeves") is None
+
+
+def test_enqueue_fix_ci_offers_soft_ascii_bom_open_pr(tmp_path: Path):
+    REPO = "SimonBarnett/bobiverse"
+    home = tmp_path / "home"
+    home.mkdir()
+    result = mrb_merge_on_green.enqueue_fix_ci(
+        home,
+        repo=REPO,
+        pr="10737",
+        pass_sha=SHA,
+        detail="failure:pytest-ascii-bom",
+        main_red=False,
+        now_epoch=1_000.0,
+    )
+    assert result == "added"
+    import gitclaim  # noqa: PLC0415
+
+    q = gitclaim.load_queue(home)
+    fixes = [
+        r
+        for r in (q.get("unaccepted") or [])
+        if isinstance(r, dict) and str(r.get("task") or "").upper() == "FIX"
+    ]
+    assert len(fixes) == 1
 
 
 def test_fr9881_ps1_ascii_check_hint_names_prefer_a_helpers(tmp_path: Path, capsys):

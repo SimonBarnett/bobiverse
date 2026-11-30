@@ -7,14 +7,17 @@ from pathlib import Path
 import gitclaim
 
 
-def test_mrb_fail_labels_are_skip_fr():
-    assert "mrb-fail" in gitclaim.SKIP_FR_LABELS
-    assert "mrb_fail" in gitclaim.SKIP_FR_LABELS
-    assert gitclaim.issue_skip_fr_reason(title="x", labels=("mrb-fail",)).startswith("label:")
-    assert gitclaim.issue_skip_fr_reason(
-        title="MRB FAIL board",
-        labels=("mrb", "mrb-fail"),
-    ).startswith("label:")
+def test_mrb_fail_labels_are_shop_fr():
+    assert "mrb-fail" not in gitclaim.SKIP_FR_LABELS
+    assert "mrb_fail" not in gitclaim.SKIP_FR_LABELS
+    assert gitclaim.issue_skip_fr_reason(title="x", labels=("mrb-fail",)) is None
+    assert (
+        gitclaim.issue_skip_fr_reason(
+            title="MRB FAIL board",
+            labels=("mrb", "mrb-fail"),
+        )
+        is None
+    )
 
 
 def test_mrb_verdict_title_skip_even_without_labels():
