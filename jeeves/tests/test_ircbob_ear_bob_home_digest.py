@@ -161,9 +161,11 @@ def test_gate_reads_install_root_offline_local(tmp_path: Path, monkeypatch):
 
     mod = _import_ircbob_ear()
     monkeypatch.setattr(mod, "_service_state", lambda _n: "Running")
+    monkeypatch.setattr(mod, "_ear_child_count", lambda: 1)
     monkeypatch.setattr(mod, "_ear_child_alive", lambda: True)
     monkeypatch.setattr(mod, "_install_root", lambda: install)
     monkeypatch.setenv("COMPUTERNAME", "flamingo")
+    monkeypatch.setattr(mod, "_local_machine_id", lambda: "flamingo")
 
     payload, code = mod.check(_args(tmp_path))
     assert code == 1, payload
@@ -209,27 +211,62 @@ def test_overlay_blocked_stale_report(tmp_path: Path, monkeypatch):
     assert "non_chair_overlay" not in payload
 
 
-def test_overlay_blocked_local_queue(tmp_path: Path, monkeypatch):
+def test_fr10676_missing_digest_soft_ok_with_local_queue(tmp_path: Path, monkeypatch):
+    """Walrus overlay may have queue.json without being chair (FR #10676)."""
     args = _args(tmp_path)
     (Path(args.chair_home) / "queue.json").write_text('{"unaccepted":[]}', encoding="utf-8")
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    profile = tmp_path / ".bobiverse"
+    profile.mkdir(parents=True, exist_ok=True)
+    install = tmp_path / "bob-install"
+    (install / "home").mkdir(parents=True)
+
     mod = _import_ircbob_ear()
     monkeypatch.setattr(mod, "_service_state", lambda _n: "Running")
+    monkeypatch.setattr(mod, "_ear_child_count", lambda: 1)
     monkeypatch.setattr(mod, "_ear_child_alive", lambda: True)
-    monkeypatch.setattr(mod, "_install_root", lambda: tmp_path / "bob-install")
+    monkeypatch.setattr(mod, "_install_root", lambda: install)
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: _fresh_report())
 
     payload, code = mod.check(args)
+    assert code == 0, payload
+    assert payload.get("non_chair_overlay") is True
+    assert payload["findings"] == []
+    assert any("non-chair soft-ok" in n for n in payload["notes"])
+
+
+def test_fr10676_missing_digest_unknown_child_probe(tmp_path: Path, monkeypatch):
+    """Unknown child probe is not ear-down for missing digest overlay."""
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    profile = tmp_path / ".bobiverse"
+    profile.mkdir(parents=True, exist_ok=True)
+    install = tmp_path / "bob-install"
+    (install / "home").mkdir(parents=True)
+
+    mod = _import_ircbob_ear()
+    monkeypatch.setattr(mod, "_service_state", lambda _n: "Running")
+    monkeypatch.setattr(mod, "_ear_child_alive", lambda: None)
+    monkeypatch.setattr(mod, "_ear_child_count", lambda: None)
+    monkeypatch.setattr(mod, "_install_root", lambda: install)
+    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: _fresh_report())
+
+    payload, code = mod.check(_args(tmp_path))
     assert code == 1, payload
-    assert any("digest.json missing" in f for f in payload["findings"])
+    assert payload.get("non_chair_overlay") is True
+    assert not any("digest.json missing" in f for f in payload["findings"])
+    assert any("probe unknown" in f for f in payload["findings"])
 
 
 def test_overlay_blocked_enospc(tmp_path: Path, monkeypatch):
-    profile = tmp_path / "profile-bobiverse"
-    profile.mkdir()
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    (tmp_path / ".bobiverse").mkdir(parents=True, exist_ok=True)
+    install = tmp_path / "bob-install"
+    (install / "home").mkdir(parents=True)
     mod = _import_ircbob_ear()
     monkeypatch.setattr(mod, "_service_state", lambda _n: "Running")
+    monkeypatch.setattr(mod, "_ear_child_count", lambda: 1)
     monkeypatch.setattr(mod, "_ear_child_alive", lambda: True)
-    monkeypatch.setattr(mod, "_install_root", lambda: tmp_path / "bob-install")
+    monkeypatch.setattr(mod, "_install_root", lambda: install)
     monkeypatch.setattr(mod, "_scan_enospc_logs", lambda: ["stderr.log: ENOSPC"])
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: _fresh_report())
 
@@ -237,3 +274,4 @@ def test_overlay_blocked_enospc(tmp_path: Path, monkeypatch):
     assert code == 1, payload
     assert any("ENOSPC" in f for f in payload["findings"])
     assert any("digest.json missing" in f for f in payload["findings"])
+    assert any("non-chair overlay blocked: enospc" in n for n in payload["notes"])
