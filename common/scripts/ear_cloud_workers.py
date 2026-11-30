@@ -604,6 +604,49 @@ def terminal_verb(status: str, pr_url: str) -> str | None:
     return None
 
 
+def read_bridge_seat_target(env: dict[str, str] | None = None) -> int | None:
+    """Bridge config.json seat_target (0 = seats off on this machine)."""
+    from repo_clone_store import bridge_home
+
+    bh = bridge_home(env)
+    if not bh:
+        return None
+    cfg = Path(bh) / "config.json"
+    if not cfg.is_file():
+        return None
+    try:
+        doc = json.loads(cfg.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(doc, dict) or "seat_target" not in doc:
+        return None
+    try:
+        return int(doc["seat_target"])
+    except (TypeError, ValueError):
+        return None
+
+
+def empty_online_disabled(install_root: Path | str) -> bool:
+    """Ops kill switch: run/startworker/empty-online.disabled (FR #9142)."""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    return (root / "run" / "startworker" / "empty-online.disabled").is_file()
+
+
+def cloud_seats_suppressed(
+    install_root: Path | str,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Non-empty when the ear must not open cloud shop clients or !bored."""
+    if starts_bob_worker():
+        return "bob-worker"
+    target = read_bridge_seat_target(env)
+    if target is not None and int(target) == 0:
+        return "seat_target=0"
+    if empty_online_disabled(install_root):
+        return "empty-online.disabled"
+    return ""
+
+
 def starts_bob_worker() -> bool:
     return False
 
@@ -1090,8 +1133,6 @@ def start_from_ear(ear: Any) -> None:
     if getattr(ear, "_cloud_workers_started", False):
         return
     ear._cloud_workers_started = True
-    if starts_bob_worker():
-        return
     args = ear.args
     shop = ear._shop_channel()
     if not shop:
@@ -1114,12 +1155,18 @@ def start_from_ear(ear: Any) -> None:
     pw = (getattr(args, "password", "") or e.get("BOB_IRC_PASSWORD") or "").strip()
     if pw:
         e["BOB_IRC_PASSWORD"] = pw
+    install_root = ear._install_root()
+    suppressed = cloud_seats_suppressed(install_root, e)
+    if suppressed:
+        for nick in cloud_nicks(machine):
+            _log(log_line("suppressed", nick, reason=suppressed))
+        return
     run_pair(
         host=str(args.host),
         port=int(args.port),
         machine=machine,
         shop=shop,
-        install_root=ear._install_root(),
+        install_root=install_root,
         env=e,
         log=_log,
     )
