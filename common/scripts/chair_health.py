@@ -1436,6 +1436,18 @@ class ChairJobs:
         }
         findings = stall_detectors.detect_all(snap)
         findings = drop_healed_bored_findings(findings, bored_healed)
+        # FR #9343: close stale stall:self-review-deadlock receipts when healed.
+        with contextlib.suppress(Exception):
+            import fr_digest_auto_close as fdac
+
+            closed_sr = stall_filer.maybe_close_healed_self_review_stalls(
+                findings,
+                home=self.home,
+                list_open_issues=fdac.default_list_open_issues,
+                close_issue=fdac.default_close_issue,
+            )
+            for act in closed_sr:
+                self.log(f"INFO stall-close {act}")
         # FR #6439: HTTPS stall callbacks + daily heartbeat (same wake URL as close).
         with contextlib.suppress(Exception):
             import stall_callbacks
