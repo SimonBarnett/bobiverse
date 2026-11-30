@@ -11725,7 +11725,9 @@ def list_idle_after_empty(
     }
     # Digest has no live seats: do not push to remembered nicks. An empty live
     # set used to keep ghost entries (marchhare-2) and re-offer forever.
-    if not live_l:
+    # Callers that pass ``live`` explicitly (including ``live=set()``) still run
+    # age pruning only - do not conflate that with a cold digest.
+    if live is None and not live_l:
         return []
     try:
         with _lock(home):
