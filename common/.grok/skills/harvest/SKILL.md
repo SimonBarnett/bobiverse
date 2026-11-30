@@ -685,6 +685,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - A cloud seat turn ends only when DONE or GIVEUP is on the seat outbox and relayed to the machine shop channel. Then !bored.
 <!-- harvest-tip:intake-in_409ede8999634ca8 -->
 - Intake dupes on gh 401: implement on canonical FR #10592; close dupes with Duplicate of #N / fixed by PR #M
+<!-- harvest-tip:intake-in_0bf1a122191d4b0e -->
+- Every cycle hash bob-ear; new tip hashes (7D4647A1/2F22089F) replace pin under live service --- restore suppress bak; seat_target=0 must also block !startworker not only cloud-worker
 <!-- harvest-tip:intake-in_7f6d6468736d434e -->
 - Already-merged FR: gh pr view closingIssuesReferences then DONE merged URL; 10 passed test_fr10601_second_writer_bob_ear.py on seat
 <!-- harvest-lessons-eof -->
