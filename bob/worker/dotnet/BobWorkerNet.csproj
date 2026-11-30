@@ -16,6 +16,7 @@
     <DebugType>embedded</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\dotnet\AgentIrc\AgentIrc.csproj" />
     <InternalsVisibleTo Include="BobWorkerNet.Tests" />
     <Compile Remove="BobWorkerNet.Tests/**" />
     <Content Remove="BobWorkerNet.Tests/**" />

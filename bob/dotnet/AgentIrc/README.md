@@ -61,10 +61,10 @@ Release build writes `bob/dotnet/AgentIrc/bin/Release/net8.0/AgentIrc.dll`.
 
 | Consumer | How it references AgentIrc | Owner FR |
 | --- | --- | --- |
-| bob-worker-net | `ProjectReference` or copied `AgentIrc.dll` beside publish output | #9977 / epic #9793 |
+| bob-worker-net | `ProjectReference` → `bob/dotnet/AgentIrc/AgentIrc.csproj` (FR **#9977** wired) | #9977 / epic #9793 |
 | JeevesAgent / PriorityAgent | same bobiverse vendor path in agent repos | #9978 / jeeves-mcp#2 |
 
-Until **#9977** / **#9978**, consumers do not wire the DLL in product hosts. Scaffold proves the library builds on **Windows and Linux** CI agents.
+**#9977** wires **bob-worker-net** (`WorkerAgentIrcComposition`, `--self-test-agentirc`). **#9978** (Jeeves/Priority) remains open. Scaffold proves the library builds on **Windows and Linux** CI agents.
 
 ## CI
 
