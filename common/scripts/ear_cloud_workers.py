@@ -1763,18 +1763,19 @@ def run_one_seat(
                     continue
                 parsed = parse_assign(trailing.strip(), nick)
                 restart = None if parsed else parse_busy_accepted(trailing.strip(), nick)
-                if restart and same_closed_job(closed, restart):
+                offer = parsed or restart
+                if offer and same_closed_job(closed, offer):
                     finish = (closed or {}).get("line") or ""
                     if finish:
                         _irc_send(sock, f"PRIVMSG {shop} :{finish}")
                         log(log_line(
-                            "resend", nick, task=restart["task"],
-                            job=f"{restart['repo']}#{restart['num']}", text=finish[:120],
+                            "resend", nick, task=offer["task"],
+                            job=f"{offer['repo']}#{offer['num']}", text=finish[:120],
                         ))
                     else:
                         log(log_line(
-                            "ignore", nick, task=restart["task"],
-                            job=f"{restart['repo']}#{restart['num']}", reason="closed",
+                            "ignore", nick, task=offer["task"],
+                            job=f"{offer['repo']}#{offer['num']}", reason="closed",
                         ))
                     continue
                 if restart and not has_work:
