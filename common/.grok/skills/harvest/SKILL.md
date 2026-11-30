@@ -807,12 +807,24 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Walrus overlay: non_chair_overlay(require_missing_queue=False) plus narrow _missing_digest_overlay_blocked so unknown child probe does not fake ear-down
 <!-- harvest-tip:intake-in_7eaed5fcaa9b446c -->
 - Parallel fr-10902 vs #9130: on airc_scm_host add/add keep main _service_table_sentinel(cast); net merge delta is test_fr10902 subprocess pin only
+<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
+- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_0737052bc8d04896 -->
 - When MRB adds a second Lessons:-bullet ellipsis case, wire both empty-file (~3490) and multi-lesson (~3212) paths.
 <!-- harvest-tip:intake-in_0fc46db1b49a4669 -->
 - docs-only intake receipts: pin operator playbook in harvest + bob-ear.md with contiguous hostile window test; live Build-BobEar stays on fleet box.
+<!-- harvest-tip:intake-in_172eeda92d0e45e5 -->
+- After #10650 local ear freeze: stage bobreport.py and opencode_fuel.py, write provenance runtime SHA keys, Install-BobEarExe -ProvenancePath; pause BobEarPinEnforce until pin matches.
+<!-- harvest-tip:intake-in_6aad001b8e55484c -->
+- When #10639 fuel-hold meets #10622 empty-online queue policy: refuse fuel-hold auto in queue via Get-BobTrayAutoSeatStartBlockReason without Write-BobTrayUnrequestedSeatStartIntake; keep Remove-BobTrayAutoStartWorkerReqsWhenDisabled + Test-BobTrayQueueBlocksEmptyOnlineAuto for empty-online.
+<!-- harvest-tip:intake-in_8a28486a457c4237 -->
+- When overlay_open_harvest_lesson_skill_md bundles sibling tips into SKILL.md, build lesson PR body from every new harvest-tip anchor vs main, not only the intake receipt line.
+<!-- harvest-tip:intake-in_8ad35656471e49db -->
+- After #10731 cloud-only, pin resolve_bob_cloud_disabled ordering in fr10573; keep empty_online_disabled module-level only
 <!-- harvest-tip:intake-in_a0555f0094e14bab -->
 - LocalSystem ear must read install config/seat_target and run/seat_target.0 not only user-bridge when NSSM pin>0
+<!-- harvest-tip:intake-in_bbfdf61e35254135 -->
+- Dynamic-import ear modules still need explicit build-bob-ear path pins when absent from frozen-graph CI sync
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
