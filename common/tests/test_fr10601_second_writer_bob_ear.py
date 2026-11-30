@@ -66,6 +66,16 @@ def test_bob_ear_install_guard_refuses_home_guard(tmp_path: Path, monkeypatch):
     assert reason == "home\\no-update.guard present"
 
 
+def test_bob_ear_install_guard_refuses_empty_online(tmp_path: Path, monkeypatch):
+    """MRB #10653 hostile pin: empty-online.disabled must refuse bob-ear.exe swap."""
+    monkeypatch.delenv("BOBIVERSE_NO_UPDATE", raising=False)
+    install = tmp_path / "bob"
+    flag = install / "run" / "startworker" / "empty-online.disabled"
+    flag.parent.mkdir(parents=True)
+    flag.write_text("", encoding="utf-8")
+    assert guard.bob_ear_install_refused(install) == "empty-online.disabled present"
+
+
 def test_bob_ear_install_guard_seat_target_zero(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("BOBIVERSE_NO_UPDATE", raising=False)
     install = tmp_path / "bob"
