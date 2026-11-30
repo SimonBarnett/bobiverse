@@ -105,15 +105,16 @@ function Get-BobTrayRecycleLaunchRefusal {
     param(
         [Parameter(Mandatory)][string]$Root,
         [string]$Mode = 'agent',
-        [string]$Trigger = 'restore-after-recycle'
+        [string]$Trigger = 'restore-after-recycle',
+        [string]$SeatNick = ''
     )
     if ($Mode -eq 'agent' -and (Get-Command Test-BobTraySeatsOff -ErrorAction SilentlyContinue)) {
         if (Test-BobTraySeatsOff) { return 'seats-off' }
     }
-    # FR #9240 / FR #10639: fuel-hold + empty-online gate (fail-closed for restore-after-recycle).
+    # FR #9240 / FR #10639 / FR #10623: fuel-hold + empty-online gate (fail-closed for restore-after-recycle).
     if ($Mode -eq 'agent' -and (Get-Command Get-BobTrayAutoSeatStartBlockReason -ErrorAction SilentlyContinue)) {
         $autoBlock = ''
-        try { $autoBlock = [string](Get-BobTrayAutoSeatStartBlockReason -Root $Root -Trigger $Trigger) } catch { $autoBlock = '' }
+        try { $autoBlock = [string](Get-BobTrayAutoSeatStartBlockReason -Root $Root -Trigger $Trigger -SeatNick $SeatNick) } catch { $autoBlock = '' }
         if ($autoBlock) { return $autoBlock }
     }
     if (Get-Command Get-BobTrayWorkerCapRefusal -ErrorAction SilentlyContinue) {
@@ -263,7 +264,7 @@ function Invoke-BobTrayRecycleSeatQueue {
         # (Get-BobTrayRecycleLaunchRefusal) so stub Launch tests and -Restore cap skip still work.
         $autoBlock = ''
         if (Get-Command Get-BobTrayAutoSeatStartBlockReason -ErrorAction SilentlyContinue) {
-            try { $autoBlock = [string](Get-BobTrayAutoSeatStartBlockReason -Root $Root -Trigger 'restore-after-recycle') } catch { $autoBlock = '' }
+            try { $autoBlock = [string](Get-BobTrayAutoSeatStartBlockReason -Root $Root -Trigger 'restore-after-recycle' -SeatNick $seatNick) } catch { $autoBlock = '' }
         }
         if ($autoBlock) {
             $row.ok = $false
@@ -297,7 +298,7 @@ function Invoke-BobTrayRecycleSeatQueue {
                 else {
                     # FR #8403: name the refusal (seats-off / cap / worker-exe-missing), never a bare launch-failed.
                     # FR #8864: one beat so a just-stopped seat drops out of the cap sample before the retry.
-                    $refusal = Get-BobTrayRecycleLaunchRefusal -Root $Root
+                    $refusal = Get-BobTrayRecycleLaunchRefusal -Root $Root -SeatNick $seatNick
                     $row.reason = if ($refusal) { $refusal } else { 'launch-failed' }
                     if ($row.reason -eq 'cap' -and $tries -lt 2) { Start-Sleep -Milliseconds 500 }
                 }
