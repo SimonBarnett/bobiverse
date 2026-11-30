@@ -220,6 +220,7 @@ def parent_digest_depends(
     parent_repo: str,
     parent_issue: dict,
     issues: Iterable[dict],
+    fetch_missing: Callable[[str, int], dict | None] | None = None,
 ) -> list[tuple[str, int]]:
     """Return digest parents that ``parent_issue`` Depends-on (label/Kind/title)."""
     pref = _canon_repo(parent_repo)
@@ -233,6 +234,13 @@ def parent_digest_depends(
         if key in seen:
             continue
         dep = _find_issue(issue_list, r, int(num))
+        if dep is None and fetch_missing is not None:
+            try:
+                dep = fetch_missing(r, int(num))
+            except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError, ValueError, OSError):
+                dep = None
+            if isinstance(dep, dict):
+                issue_list.append(dep)
         if not _issue_is_digest(dep):
             continue
         seen.add(key)
@@ -245,6 +253,7 @@ def soft_allow_digest_chain(
     parent_num: int | str,
     issues: Iterable[dict],
     children: list[dict],
+    fetch_missing: Callable[[str, int], dict | None] | None = None,
 ) -> tuple[bool, list[tuple[str, int]]]:
     """FR #9905: True when every open child shares an fr-digest Depends-on with #P.
 
@@ -260,7 +269,9 @@ def soft_allow_digest_chain(
         return False, []
     if _issue_is_digest(parent):
         return False, []
-    digests = parent_digest_depends(pref, parent, issue_list)
+    digests = parent_digest_depends(
+        pref, parent, issue_list, fetch_missing=fetch_missing
+    )
     if not digests:
         return False, []
     for ch in children:
@@ -291,10 +302,14 @@ def gate_open_children(
     """
     pref = _canon_repo(parent_repo)
     pnum = _canon_num(parent_num)
+    live_list = issues is None
     if issues is None:
         getter = fetch_issues or fetch_open_issues
         issues = getter(pref)
     issue_list = list(issues)
+    # Live open-issue lists omit a closed fr-digest. Soft-allow still needs
+    # that digest when the parent and the open child both Depend-on it.
+    fetch_missing = fetch_issue_dict if live_list else None
     children = find_open_children(pref, pnum, issue_list)
     if exclude_closing:
         kept: list[dict] = []
@@ -311,7 +326,9 @@ def gate_open_children(
         children = kept
     if not children:
         return 0, [f"open-children-gate: ok {pref}#{pnum} (no open Depends-on children)"]
-    allow, digests = soft_allow_digest_chain(pref, pnum, issue_list, children)
+    allow, digests = soft_allow_digest_chain(
+        pref, pnum, issue_list, children, fetch_missing=fetch_missing
+    )
     if allow:
         digest_bits = ", ".join(f"{r}#{n}" for r, n in digests) or "digest"
         return 0, [
@@ -390,6 +407,23 @@ def fetch_open_issues(repo: str, *, token: str = "") -> list[dict]:
         page += 1
     _OPEN_ISSUES_CACHE[pref.lower()] = (now, list(issues))
     return issues
+
+
+def fetch_issue_dict(repo: str, num: int, *, token: str = "") -> dict | None:
+    """GET one issue, including closed. Used when a Depends-on digest is not open."""
+    pref = _canon_repo(repo)
+    if not pref or int(num) < 1:
+        return None
+    api = f"https://api.github.com/repos/{pref}/issues/{int(num)}"
+    try:
+        data = _github_get_json(api, token=token)
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(data, dict) or "pull_request" in data:
+        return None
+    data = dict(data)
+    data.setdefault("repo", pref)
+    return data
 
 
 def fetch_pr_dict(repo: str, pr_num: int | str, *, token: str = "") -> dict | None:

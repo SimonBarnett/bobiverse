@@ -979,7 +979,7 @@ function Restore-AircUpdateState {
                 throw 'Airc service arguments could not be restored'
             }
         } else {
-            # FR #9132: native SCM — re-register via install script instead of nssm set.
+            # FR #9132: native SCM - re-register via install script instead of nssm set.
             Write-UpdLog "$What setting=service-AppParameters carry-over=native-via-reregister"
             Invoke-ServiceReregister -AppParameters $AppParameters -LogName 'native-arg-reconcile.log' -What $What
         }
