@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RESTORE = (ROOT / "bob" / "scripts" / "Restore-FlamingoCloudOnly.ps1").read_text(encoding="utf-8")
 ENSURE = (ROOT / "bob" / "scripts" / "Ensure-FlamingoSeatsOff.ps1").read_text(encoding="utf-8")
 COMMON = (ROOT / "common" / "scripts" / "Bobiverse-Common.ps1").read_text(encoding="utf-8")
+ECW = (ROOT / "common" / "scripts" / "ear_cloud_workers.py").read_text(encoding="utf-8")
 START_BOB = (ROOT / "bob" / "scripts" / "Start-Bob.ps1").read_text(encoding="utf-8")
 
 
@@ -56,6 +57,28 @@ def test_fr10775_bridge_seat_target_zero_beats_nssm_pin(tmp_path: Path, monkeypa
     reason, source = ecw.cloud_seats_suppressed_detail(tmp_path, env)
     assert reason == "seat_target=0"
     assert source in ("bridge", "explicit")
+
+
+def test_fr10775_install_seat_target_file_beats_nssm_pin(tmp_path: Path, monkeypatch):
+    """FR #10775: install config/seat_target=0 suppresses before stale NSSM pin."""
+    (tmp_path / "config").mkdir(parents=True)
+    (tmp_path / "config" / "seat_target").write_text("0\n", encoding="utf-8")
+    monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
+    monkeypatch.setattr(ecw, "_bridge_candidates", lambda *a, **k: [])
+    env = {
+        "BOB_INSTALL_ROOT": str(tmp_path),
+        "BOB_SEAT_TARGET": "2",
+        "BOB_CLOUD_SEAT_TARGET": "2",
+    }
+    reason, source = ecw.cloud_seats_suppressed_detail(tmp_path, env)
+    assert reason == "seat_target=0"
+    assert source == "config/seat_target"
+
+
+def test_fr10775_suppressed_detail_seat_target_before_nssm_pin_loop():
+    fn = ECW.split("def cloud_seats_suppressed_detail", 1)[1].split("\ndef ", 1)[0]
+    body = fn.split('"""', 2)[-1]
+    assert body.index('("BOB_SEAT_TARGET"') > body.index("config/seat_target")
 
 
 def test_fr10775_start_bob_never_deletes_marker_file():
