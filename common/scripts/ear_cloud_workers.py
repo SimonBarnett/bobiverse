@@ -552,6 +552,25 @@ _BUSY_ACCEPTED_RE = re.compile(
 )
 
 
+def same_closed_job(closed: dict[str, str] | None, restart: dict[str, str] | None) -> bool:
+    """True when NAK busy names the job this nick already finished.
+
+    A finished turn is DONE or GIVEUP. The next line must be a new dispatch.
+    Re-ACKing that same number is not a dispatch.
+    """
+    if not closed or not restart:
+        return False
+    try:
+        same_num = str(int(closed.get("num", ""))) == str(int(restart.get("num", "")))
+    except (TypeError, ValueError):
+        return False
+    return (
+        str(closed.get("task", "")).upper() == str(restart.get("task", "")).upper()
+        and str(closed.get("repo", "")).lower() == str(restart.get("repo", "")).lower()
+        and same_num
+    )
+
+
 def parse_busy_accepted(line: str, nick: str) -> dict[str, str] | None:
     """Jeeves NAK !BORED busy (accepted TYPE owner/repo#N) for this seat."""
     text = (line or "").strip()
@@ -999,6 +1018,7 @@ def run_one_seat(
             _irc_send(sock, wire)
         helo_sent = False
         has_work = False
+        closed: dict[str, str] | None = None
         last_bored = 0.0
         server_error = ""
         buf = ""
@@ -1048,6 +1068,20 @@ def run_one_seat(
                     continue
                 parsed = parse_assign(trailing.strip(), nick)
                 restart = None if parsed else parse_busy_accepted(trailing.strip(), nick)
+                if restart and same_closed_job(closed, restart):
+                    finish = (closed or {}).get("line") or ""
+                    if finish:
+                        _irc_send(sock, f"PRIVMSG {shop} :{finish}")
+                        log(log_line(
+                            "resend", nick, task=restart["task"],
+                            job=f"{restart['repo']}#{restart['num']}", text=finish[:120],
+                        ))
+                    else:
+                        log(log_line(
+                            "ignore", nick, task=restart["task"],
+                            job=f"{restart['repo']}#{restart['num']}", reason="closed",
+                        ))
+                    continue
                 if restart and not has_work:
                     parsed = restart
                     trailing = restart["restart"]
@@ -1231,6 +1265,12 @@ def run_one_seat(
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
                             if job_terminal(payload, parsed["task"], parsed["repo"], parsed["num"]):
                                 finished = True
+                                closed = {
+                                    "task": parsed["task"],
+                                    "repo": parsed["repo"],
+                                    "num": parsed["num"],
+                                    "line": payload.strip(),
+                                }
                                 if payload.upper().startswith("GIVEUP") or payload.upper().startswith("NACK"):
                                     report_agent_error(
                                         nick=nick, job=job, reason=payload.split()[0],
@@ -1275,6 +1315,12 @@ def run_one_seat(
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
                             if job_terminal(payload, parsed["task"], parsed["repo"], parsed["num"]):
                                 finished = True
+                                closed = {
+                                    "task": parsed["task"],
+                                    "repo": parsed["repo"],
+                                    "num": parsed["num"],
+                                    "line": payload.strip(),
+                                }
                                 if payload.upper().startswith("GIVEUP") or payload.upper().startswith("NACK"):
                                     report_agent_error(
                                         nick=nick, job=job, reason=payload.split()[0],
@@ -1291,6 +1337,12 @@ def run_one_seat(
                                     finish = f"{finish} reason=agent_exit"
                             append_seat_outbox(outbox, shop, finish)
                             _irc_send(sock, f"PRIVMSG {shop} :{finish}")
+                            closed = {
+                                "task": parsed["task"],
+                                "repo": parsed["repo"],
+                                "num": parsed["num"],
+                                "line": finish.strip(),
+                            }
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=finish[:120]))
                             if finish.upper().startswith("GIVEUP"):
                                 report_agent_error(
@@ -1307,6 +1359,12 @@ def run_one_seat(
                     except Exception:
                         pass
                     finish = f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} reason={type(exc).__name__}"
+                    closed = {
+                        "task": parsed["task"],
+                        "repo": parsed["repo"],
+                        "num": parsed["num"],
+                        "line": finish,
+                    }
                     try:
                         append_seat_outbox(outbox, shop, finish)
                         _irc_send(sock, f"PRIVMSG {shop} :{finish}")

@@ -219,6 +219,26 @@ def test_launch_payload_requires_dag_mcp(tmp_path):
     assert body["model"] == {"id": "composer-2"}
 
 
+def test_nak_busy_after_finish_is_the_same_job():
+    closed = {
+        "task": "FR",
+        "repo": "SimonBarnett/bobiverse",
+        "num": "10601",
+        "line": "DONE FR SimonBarnett/bobiverse#10601 https://github.com/SimonBarnett/bobiverse/pull/10653",
+    }
+    nak = ecw.parse_busy_accepted(
+        "marchhare-cloud1: NAK !BORED busy (accepted FR SimonBarnett/bobiverse#10601)",
+        "marchhare-cloud1",
+    )
+    assert ecw.same_closed_job(closed, nak)
+    other = ecw.parse_busy_accepted(
+        "marchhare-cloud1: NAK !BORED busy (accepted FR SimonBarnett/bobiverse#10699)",
+        "marchhare-cloud1",
+    )
+    assert not ecw.same_closed_job(closed, other)
+    assert not ecw.same_closed_job(None, nak)
+
+
 def test_busy_accepted_nak_is_a_restart():
     line = "marchhare-cloud1: NAK !BORED busy (accepted MRB SimonBarnett/bobiverse#10618)"
     parsed = ecw.parse_busy_accepted(line, "marchhare-cloud1")
