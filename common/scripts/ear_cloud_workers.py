@@ -719,6 +719,38 @@ def empty_online_disabled(install_root: Path | str) -> bool:
     return (root / "run" / "startworker" / "empty-online.disabled").is_file()
 
 
+def legacy_cloud_scheduled_task_names(machine: str) -> tuple[str, ...]:
+    """Ops schtasks from pre-#10595 cloud seats (FR #10601)."""
+    mid = (machine or "").strip().lower()
+    if not mid:
+        return ()
+    return tuple(f"bob-cloud-{mid}-cloud{n}" for n in (1, 2))
+
+
+def disable_cloud_scheduled_tasks(
+    machine: str,
+    log: Callable[[str], None] | None = None,
+) -> list[str]:
+    """Disable legacy bob-cloud-* tasks; the ear never registers new ones (FR #10601)."""
+    write = log or (lambda _: None)
+    disabled: list[str] = []
+    for task in legacy_cloud_scheduled_task_names(machine):
+        try:
+            proc = subprocess.run(
+                ["schtasks", "/Change", "/TN", task, "/Disable"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except OSError as exc:
+            write(log_line("cloud-task-disable", machine, task=task, reason=type(exc).__name__))
+            continue
+        if proc.returncode == 0:
+            disabled.append(task)
+            write(log_line("cloud-task-disabled", machine, task=task))
+    return disabled
+
+
 def cloud_seats_suppressed(
     install_root: Path | str,
     env: dict[str, str] | None = None,
@@ -1355,6 +1387,7 @@ def start_from_ear(ear: Any) -> None:
     install_root = ear._install_root()
     suppressed = cloud_seats_suppressed(install_root, e)
     if suppressed:
+        disable_cloud_scheduled_tasks(machine, _log)
         for nick in cloud_nicks(machine):
             _log(log_line("suppressed", nick, reason=suppressed))
         return
