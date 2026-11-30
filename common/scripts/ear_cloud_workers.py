@@ -1211,19 +1211,27 @@ def cloud_seats_suppressed_detail(
 ) -> tuple[str, str]:
     """(reason, source) when cloud seats must stay offline; empty strings when not.
 
-    Install kill-switches and ``BOB_CLOUD_DISABLED`` beat stale NSSM ``BOB_*SEAT_TARGET``
-    pins (FR #10679 / #10726 / #10771).  A positive env pin only keeps cloud seats on when no
-    operator seats-off signal is present — e.g. flamingo cloud-only with
-    ``empty-online.disabled`` desktop block but no ``cloud-seats.disabled``.
+    Flamingo cloud-only: NSSM ``BOB_SEAT_TARGET`` / ``BOB_CLOUD_SEAT_TARGET`` > 0
+    wins over ``run/cloud-seats.disabled``, ``BOB_CLOUD_DISABLED``, and bridge
+    ``seat_target=0``. Desktop empty-online.disabled must not suppress cloud seats
+    when the env pin is positive. Kill marker counts only as a **file**.
+    Fuel-hold remains an emergency suppress even with a pin.
     """
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
     e = env if env is not None else os.environ
 
+    if fuel_hold_disabled(root):
+        return "fuel-hold", "install"
+
+    env_pin = _env_seat_target_pin(e)
+    if env_pin > 0:
+        if starts_bob_worker():
+            return "bob-worker", "process"
+        return "", ""
+
     disabled, src = resolve_bob_cloud_disabled(env, registry=registry)
     if disabled:
         return "cloud_disabled", src
-    if fuel_hold_disabled(root):
-        return "fuel-hold", "install"
     if (root / "run" / "cloud-seats.disabled").is_file() or cloud_seats_disabled(root):
         return "cloud-seats.disabled", "install"
 
@@ -1240,15 +1248,9 @@ def cloud_seats_suppressed_detail(
         except (OSError, ValueError, IndexError):
             pass
 
-    env_pin = _env_seat_target_pin(e)
     if empty_online_disabled(root):
-        if env_pin <= 0 and file_target is not None and int(file_target) > 0:
+        if file_target is not None and int(file_target) > 0:
             return "empty-online.disabled", "install"
-
-    if env_pin > 0:
-        if starts_bob_worker():
-            return "bob-worker", "process"
-        return "", ""
 
     target, target_src = read_bridge_seat_target_detail(env)
     if target is not None and int(target) == 0:
