@@ -67,6 +67,18 @@ def test_session_launch_script_drops_api_key(tmp_path):
     assert "sekret" not in script
 
 
+def test_fr10595_outbox_ack_and_agent_log(tmp_path):
+    box = tmp_path / "outbox.txt"
+    repo = "SimonBarnett/bobiverse"
+    assert not ecw.outbox_has_ack(box, "MRB", repo, "10574")
+    ecw.append_seat_outbox(box, "#marchhare", "ACK MRB SimonBarnett/bobiverse#10574")
+    assert ecw.outbox_has_ack(box, "MRB", repo, "10574")
+    log_path = ecw.seat_agent_log(tmp_path / "marchhare-cloud2")
+    ecw.append_agent_log(log_path, "cloud: status RUNNING")
+    assert "RUNNING" in log_path.read_text(encoding="utf-8")
+    assert ecw.AGENT_STALL_S >= 600
+
+
 def test_agent_error_posts_intake(tmp_path, monkeypatch):
     sent = {}
 
