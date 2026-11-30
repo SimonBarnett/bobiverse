@@ -14,9 +14,9 @@ def test_mrb10618_run_one_seat_nacks_before_ack_and_start():
   text = inspect.getsource(ecw.run_one_seat)
   gh_none = text.index('if gh_source == "none":')
   token_gate = text.index("token_msg = cursor_tokens_message")
-  ack = text.index("_receipt(ack_line(")
+  ack = text.index("_receipt(ack_wire, ")
   start = text.index("start_agent_process(")
-  assert gh_none < token_gate < ack < start
+  assert ack < gh_none < token_gate < start
 
 
 def test_mrb10618_nack_wire_mentions_no_git_token():

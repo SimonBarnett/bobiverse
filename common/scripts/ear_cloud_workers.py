@@ -421,6 +421,7 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outb
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
+        f"Do not write ACK or NACK on receipt; the program already did. "
         f"Do not write DONE, NACK, or GIVEUP for any other number. "
         f"The program already wrote ACK {kind} {repo}#{num} to this nick's own outbox. "
         f"FIRST use the MCP server skill-dag at https://bob.ntsa.uk/mcp. "
@@ -1102,6 +1103,23 @@ def run_one_seat(
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _receipt(wire, "outbox")
                     continue
+                outbox.parent.mkdir(parents=True, exist_ok=True)
+                ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
+                _receipt(ack_wire, "outbox")
+                if not outbox_has_ack(outbox, parsed["task"], parsed["repo"], parsed["num"]):
+                    log(log_line("cloud-agent-failure", nick, job=job, reason="no_outbox_ack"))
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    _receipt("reason=no_outbox_ack", "outbox")
+                    report_agent_error(
+                        nick=nick,
+                        job=job,
+                        reason="no_outbox_ack",
+                        detail=f"ACK missing after receipt bytes={outbox.stat().st_size if outbox.is_file() else 0}",
+                        install_root=install_root,
+                        log=log,
+                    )
+                    continue
                 exe, profile = resolve_agent_cmd(key_env if key_env is not None else None)
                 if not exe:
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
@@ -1163,20 +1181,7 @@ def run_one_seat(
                 child_env["BOB_OUTBOX"] = str(outbox)
                 child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
                 write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
-                outbox.parent.mkdir(parents=True, exist_ok=True)
-                ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
-                _receipt(ack_wire, "outbox")
                 agent_log = seat_agent_log(outbox.parent)
-                if not outbox_has_ack(outbox, parsed["task"], parsed["repo"], parsed["num"]):
-                    log(log_line("cloud-agent-failure", nick, job=job, reason="no_outbox_ack"))
-                    report_agent_error(
-                        nick=nick,
-                        job=job,
-                        reason="no_outbox_ack",
-                        detail=f"ACK missing after receipt bytes={outbox.stat().st_size if outbox.is_file() else 0}",
-                        install_root=install_root,
-                        log=log,
-                    )
                 out_off = outbox.stat().st_size
                 log(log_line(
                     "route", nick, task=parsed["task"], job=job, model=model,
