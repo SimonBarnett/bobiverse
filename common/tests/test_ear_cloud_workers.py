@@ -141,6 +141,14 @@ def test_launch_payload_requires_dag_mcp(tmp_path):
     assert body["model"] == {"id": "composer-2"}
 
 
+def test_seat_finish_is_done_or_giveup():
+    said = ["review done", "DONE MRB SimonBarnett/bobiverse#9 FAIL https://github.com/SimonBarnett/bobiverse/pull/9"]
+    assert ecw.seat_finish_line(said, "MRB", "SimonBarnett/bobiverse", "9").startswith("DONE MRB")
+    assert ecw.seat_finish_line(["no finish line"], "MRB", "SimonBarnett/bobiverse", "9") == "GIVEUP MRB SimonBarnett/bobiverse#9"
+    prompt = ecw.job_prompt("a", "MRB", "SimonBarnett/bobiverse", "9")
+    assert "unfinished until that DONE or GIVEUP" in prompt
+
+
 def test_terminal_done_needs_pull_url():
     assert ecw.terminal_verb("FINISHED", "") == "nack"
     assert ecw.terminal_verb("FINISHED", "https://github.com/o/r/pull/3") == "done"
