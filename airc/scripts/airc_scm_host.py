@@ -50,6 +50,13 @@ class SERVICE_TABLE_ENTRY(ctypes.Structure):
     ]
 
 
+def _service_table_sentinel(row: SERVICE_TABLE_ENTRY) -> None:
+    """Terminate a SERVICE_TABLE_ENTRY array (NULL name and proc pointers)."""
+    row.lpServiceName = None
+    # ctypes rejects bare None on WINFUNCTYPE fields (FR #10903).
+    row.lpServiceProc = ctypes.cast(None, _ServiceMain)
+
+
 def _set_service_status(handle, state: int, controls: int = 0, exit_code: int = 0) -> None:
     if not _advapi32 or not handle:
         return
@@ -117,9 +124,7 @@ def try_run_as_windows_service(
     table = (SERVICE_TABLE_ENTRY * 2)()
     table[0].lpServiceName = service_name
     table[0].lpServiceProc = main_fn
-    # SCM table ends with {NULL, NULL}; bare None is invalid for a WINFUNCTYPE field.
-    table[1].lpServiceName = None
-    table[1].lpServiceProc = ctypes.cast(None, _ServiceMain)
+    _service_table_sentinel(table[1])
 
     if not _advapi32.StartServiceCtrlDispatcherW(ctypes.byref(table[0])):
         err = ctypes.get_last_error()
