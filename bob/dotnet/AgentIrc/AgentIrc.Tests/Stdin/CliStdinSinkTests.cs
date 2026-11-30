@@ -33,6 +33,20 @@ public sealed class CliStdinSinkTests
     }
 
     [Fact]
+    public void Relay_forwards_matching_notice_payload()
+    {
+        var sb = new StringBuilder();
+        using var writer = new StringWriter(sb);
+        using var sink = new CliStdinSink(writer);
+        var matcher = new ListenMatcher(new[] { new ListenRule(1, "^note$") });
+        var relay = new ListenStdinRelay(matcher, sink, "seat");
+
+        relay.HandleInbound(new AgentIrcInboundMessage(AgentIrcInboundKind.Notice, "server", "seat", "note"));
+
+        Assert.Equal("note" + Environment.NewLine, sb.ToString());
+    }
+
+    [Fact]
     public void Closed_sink_does_not_throw_on_write()
     {
         var writer = new StringWriter();
