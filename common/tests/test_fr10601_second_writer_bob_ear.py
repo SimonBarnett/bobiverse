@@ -52,6 +52,20 @@ def test_cursor_cloud_pair_honours_seats_off():
     assert "disable_cloud_scheduled_tasks" in text
 
 
+def test_bob_ear_install_guard_refuses_env_no_update(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("BOBIVERSE_NO_UPDATE", "1")
+    assert guard.bob_ear_install_refused(tmp_path / "bob") == "BOBIVERSE_NO_UPDATE=1"
+
+
+def test_bob_ear_install_guard_refuses_home_guard(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("BOBIVERSE_NO_UPDATE", raising=False)
+    install = tmp_path / "bob"
+    (install / "home").mkdir(parents=True)
+    (install / "home" / "no-update.guard").write_text("", encoding="utf-8")
+    reason = guard.bob_ear_install_refused(install)
+    assert reason == "home\\no-update.guard present"
+
+
 def test_bob_ear_install_guard_seat_target_zero(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("BOBIVERSE_NO_UPDATE", raising=False)
     install = tmp_path / "bob"
