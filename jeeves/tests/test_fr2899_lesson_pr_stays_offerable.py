@@ -19,16 +19,24 @@ OTHER = "marchhare-42892"
 def _digest_live(home, nicks):
     registered_machines.save_registered(home, {"marchhare"})
     digest = bobreport.empty_digest()
-    digest["machines"]["marchhare"] = bobreport._empty_machine("marchhare")
-    workers = {}
-    for n in nicks:
-        pid = str(n).rsplit("-", 1)[-1]
-        workers[pid] = {"state": "idle", "nick": n}
-    digest["machines"]["marchhare"]["workers"] = workers
-    # Prefer worker_list when present (live_seat_nicks).
-    digest["worker_list"] = [
-        {"nick": n, "machine": "marchhare", "state": "idle"} for n in nicks
+    wl = [
+        {
+            "nick": n,
+            "machine": "marchhare",
+            "state": "idle",
+            "work": "",
+            "updated": "2026-10-06T10:00:00Z",
+        }
+        for n in nicks
     ]
+    digest["machines"]["marchhare"] = {
+        "id": "marchhare",
+        "online": True,
+        "workers": {},
+        "worker_list": wl,
+    }
+    # Top-level mirror for shop/digest helpers that read the flat list.
+    digest["worker_list"] = list(wl)
     bobreport.save_digest(home, digest)
 
 
