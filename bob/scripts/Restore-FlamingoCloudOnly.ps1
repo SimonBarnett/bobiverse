@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  FR #10775: legacy flamingo restore name — always seats-OFF (never the old cloud-only reinvert).
+  FR #10775: legacy flamingo restore name - always seats-OFF (never the old cloud-only reinvert).
 .DESCRIPTION
   Hotpatch copies deleted run\cloud-seats.disabled and set seat_target=2. This script only delegates to
   Ensure-FlamingoSeatsOff.ps1 so operators and scheduled tasks cannot reopen cloud seats by mistake.

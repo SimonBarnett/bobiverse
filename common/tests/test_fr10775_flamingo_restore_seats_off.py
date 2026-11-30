@@ -78,7 +78,8 @@ def test_fr10775_install_seat_target_file_beats_nssm_pin(tmp_path: Path, monkeyp
 def test_fr10775_suppressed_detail_seat_target_before_nssm_pin_loop():
     fn = ECW.split("def cloud_seats_suppressed_detail", 1)[1].split("\ndef ", 1)[0]
     body = fn.split('"""', 2)[-1]
-    assert body.index('("BOB_SEAT_TARGET"') > body.index("config/seat_target")
+    before_pin = body.split("_env_seat_target_pin", 1)[0]
+    assert "config/seat_target" in before_pin
 
 
 def test_fr10775_start_bob_never_deletes_marker_file():

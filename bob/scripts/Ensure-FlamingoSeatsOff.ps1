@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  FR #10775: durable flamingo seats-off — install kill-switches + bridge seat_target=0; never delete cloud-seats.disabled.
+  FR #10775: durable flamingo seats-off - install kill-switches + bridge seat_target=0; never delete cloud-seats.disabled.
 .NOTES
   Replaces machine hotpatch Restore-FlamingoCloudOnly.ps1 that removed markers and copied inverted Start-Bob.
   NSSM BOB_SEAT_TARGET / schtasks bob-cloud-* still need elevation; Start-Bob latch clamps in-process env on restart.
@@ -57,9 +57,9 @@ ecw.disable_cloud_scheduled_tasks('$($MachineId.Replace("'", "''"))', _log)
 }
 
 if (Test-BobiverseIsAdmin) {
-    Write-Host 'INFO ensure-seats-off: admin token — optional NSSM BOB_SEAT_TARGET=0 still manual (Set-NssmBobSeatsOff.ps1 when added)'
+    Write-Host 'INFO ensure-seats-off: admin token - optional NSSM BOB_SEAT_TARGET=0 still manual (Set-NssmBobSeatsOff.ps1 when added)'
 } else {
-    Write-Host 'INFO ensure-seats-off: non-admin — NSSM seat pin unchanged; kill-switch + latch apply on ircBob restart'
+    Write-Host 'INFO ensure-seats-off: non-admin - NSSM seat pin unchanged; kill-switch + latch apply on ircBob restart'
 }
 
 Write-Host "INFO ensure-seats-off done install=$InstallRoot actions=$($actions.Count)"

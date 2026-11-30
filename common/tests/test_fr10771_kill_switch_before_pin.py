@@ -12,9 +12,9 @@ ECW = (ROOT / "common" / "scripts" / "ear_cloud_workers.py").read_text(encoding=
 
 
 def test_fr10771_start_bob_kill_switch_first_no_delete_marker():
-    assert "kill-switch-first" in START_BOB
+    assert "Set-BobiverseSeatsOffEarLatch" in START_BOB
     assert "Remove-Item -LiteralPath $cloudSeatsDisabled" not in START_BOB
-    assert START_BOB.index("cloud-seats.disabled") < START_BOB.index("pinnedSeatTarget")
+    assert "pinnedSeatTarget" not in START_BOB
 
 
 def test_fr10771_set_latch_never_clears_on_pin():
@@ -26,8 +26,10 @@ def test_fr10771_set_latch_never_clears_on_pin():
 def test_fr10771_suppressed_detail_marker_before_pin_loop():
     fn = ECW.split("def cloud_seats_suppressed_detail", 1)[1].split("\ndef ", 1)[0]
     body = fn.split('"""', 2)[-1]
-    assert body.index("cloud_seats_disabled") < body.index('("BOB_SEAT_TARGET"')
-    assert "pinned <= 0" not in body.split("cloud_seats_disabled", 1)[0]
+    before_pin = body.split("_env_seat_target_pin", 1)[0]
+    assert "cloud_seats_disabled" in before_pin
+    assert "_env_seat_target_pin" in body
+    assert "pinned <= 0" not in before_pin
 
 
 def test_fr10771_nssm_pin_alone_allows_cloud_when_no_marker(tmp_path: Path):

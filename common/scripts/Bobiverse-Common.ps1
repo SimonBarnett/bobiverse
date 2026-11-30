@@ -62,7 +62,7 @@ function Set-BobiverseJsonSeatTarget {
 
 function Ensure-BobiverseSeatsOffInstall {
     <#
-      FR #10775: durable seats-off — create install kill-switches, never delete run\cloud-seats.disabled.
+      FR #10775: durable seats-off - create install kill-switches, never delete run\cloud-seats.disabled.
       Does not copy hotpatch Start-Bob / ear scripts; sync from git for product bits.
     #>
     param(
