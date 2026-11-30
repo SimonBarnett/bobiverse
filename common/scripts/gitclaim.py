@@ -18722,6 +18722,53 @@ def heal_require_machine_all_gave_up(
     return healed
 
 
+def row_reinfer_clearable_sticky_pin(row: dict) -> bool:
+    """FR #9256: stamped require_machine ignored by row_require_machine (FR #4512)."""
+    if not isinstance(row, dict):
+        return False
+    stamped = str(row.get("require_machine") or "").strip().lower()
+    if not stamped or stamped in {"*", "any", "none", "-"}:
+        return False
+    if _is_operator_require_machine(row):
+        return False
+    repo_l = str(row.get("repo") or "").strip().lower()
+    labels = row.get("labels") or ()
+    title_s = str(row.get("title") or "")
+    if repo_l != _BOBIVERSE_REPO_L and not is_harvest_lesson_pr(
+        title=title_s, labels=labels
+    ):
+        return False
+    return not bool(row_require_machine(row))
+
+
+def heal_sticky_auto_pin_stale_stamp(home: Path) -> list[str]:
+    """Drop stale require_machine on bobiverse rows offer path already cleared (FR #9256)."""
+    healed: list[str] = []
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            changed = False
+            for row in list(doc.get("unaccepted") or []):
+                if not isinstance(row, dict):
+                    continue
+                if not row_reinfer_clearable_sticky_pin(row):
+                    continue
+                stamped = str(row.get("require_machine") or "").strip().lower()
+                repo = str(row.get("repo") or "")
+                ident = str(row.get("id") or "").lstrip("#")
+                row.pop("require_machine", None)
+                row.pop("require_machine_operator", None)
+                healed.append(
+                    f"sticky-auto-pin stale {repo}#{ident} cleared was={stamped}"
+                )
+                changed = True
+            if changed:
+                _write_queue(queue_path(home), doc)
+    except (TimeoutError, OSError, ValueError):
+        return healed
+    return healed
+
+
 def row_has_false_needs_human(row: dict) -> bool:
     """FR #8427: True when needs_human is set but the give-up was infra-soft.
 
