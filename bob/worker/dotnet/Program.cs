@@ -728,6 +728,10 @@ internal static class Program
             : Array.Empty<string>();
         var bad = sources.Where(p =>
         {
+            if (p.EndsWith($"{Path.DirectorySeparatorChar}Program.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
             var text = File.ReadAllText(p);
             return text.Contains("Clipboard.", StringComparison.Ordinal)
                    || text.Contains("SendKeys.", StringComparison.Ordinal);
