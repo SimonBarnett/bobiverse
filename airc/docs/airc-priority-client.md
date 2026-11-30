@@ -72,6 +72,10 @@ PRIORITY prepare-form <ENAME> and PRIORITY prepare form <ENAME> both return reas
 
 A worker seat does not write the live allowlist. The operator on the classic host does. Until that file exists, prepare-form stays priority_not_installed.
 
+### Thin CLI default switch gate (priority-mcp FR #849)
+
+Do not change airc prepare **defaults** to the vendored thin CLI until priority-mcp is **tagged** and bobiverse has **vendor-bumped** `airc/priority-worker` to that SHA (bobiverse #10026). Only then may #10029 retire SOAP/WINRUN as the default path. Operator checklist (tag → vendor → flip default): [airc-vendor-bump-before-prepare-default-checklist.md](https://github.com/SimonBarnett/priority-mcp/blob/main/docs/airc-vendor-bump-before-prepare-default-checklist.md).
+
 - Fixture walks return `form-not-found` with the requested form, or `subform-not-found` with the form and path (FR #5837). Unreadable or invalid fixtures return `fixture-miss`. These failures use the shared #5775 intake helper and end with `DONE id= exit=2`, without exposing Python exception types in the reply.
 
 Reply framing matches FR #75. Each reply is one `out` line within **350 UTF-8 bytes** (same budget as shell `IRC_SAFE_PAYLOAD`) followed by `DONE` (FR #5616). Echoed instance tokens in unknown-instance errors are shortened with ASCII `...` so the reason stays visible. Oversized replies drop optional detail first (`prep_dir_tried`, `prep_dir`, `sdk.errors`, mtimes, walk `rows`, …) so a real `ok:true` prepare keeps `ok` / `reason` / `exec_id` / `prep_file` / `prep_dir_source` and exit `0` (FR #5993), and a real `ok:true` form walk keeps `ok` / `form` / `table` / `columns` / `count` (FR #6018). Full walk rows are written to `<AIRC_HOME>/jobs/<id>/walk.json`. Only an unshrinkable `ok:false` falls back to compact `{"ok":false,"action":...,"error":"reply-too-large","bytes":n}` with exit `1` (never character-slices JSON mid-document). Form walk selects the company table from the Priority dictionary (`EXEC.TNAME` / `COLUMNS.TNAME`), not by assuming table==form name.
