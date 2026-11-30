@@ -441,7 +441,13 @@ $destBodyAfterPrefer = ''
 if (Test-Path -LiteralPath $destPw) {
     $destBodyAfterPrefer = ((Get-Content -LiteralPath $destPw -Raw -ErrorAction SilentlyContinue) + '').Trim()
 }
-$hadPriorInstallForMint = [bool](Get-Service -Name 'Airc' -ErrorAction SilentlyContinue) `
+$hadAircSvc = $false
+if (Get-Command Test-BobiverseAircFleetServicePresent -ErrorAction SilentlyContinue) {
+    $hadAircSvc = Test-BobiverseAircFleetServicePresent
+} else {
+    $hadAircSvc = [bool](Get-Service -Name 'Airc' -ErrorAction SilentlyContinue)
+}
+$hadPriorInstallForMint = $hadAircSvc `
     -or [bool](Get-Service -Name 'AircConsole' -ErrorAction SilentlyContinue) `
     -or [bool]$priorAppParams -or ($priorId -and ($priorId.ConsoleHome -or $priorId.PasswordFile)) `
     -or $priorFromLegacyAircConsole `
@@ -451,7 +457,7 @@ if ($hadPriorInstallForMint -and -not $destBodyAfterPrefer) {
 }
 
 # FR #3287 / #4030: resolve capabilities (MSI props > prior AppParameters/json > fleet operators).
-$hadPriorService = [bool](Get-Service -Name 'Airc' -ErrorAction SilentlyContinue) `
+$hadPriorService = $hadAircSvc `
     -or [bool](Get-Service -Name 'AircConsole' -ErrorAction SilentlyContinue) `
     -or [bool]$priorAppParams -or ($priorId -and $priorId.ConsoleHome) `
     -or $priorFromLegacyAircConsole
@@ -779,19 +785,22 @@ if (-not $NoStart) {
     $prevEa = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        Start-Service -Name 'Airc' -ErrorAction Stop
+        Invoke-BobiverseAircFleetServiceControl -Action 'start'
     } catch {
         $detail = Format-BobiverseServiceStartError -ServiceName 'Airc' -ErrorMessage $_.Exception.Message
         Write-BobiverseMsiInstallLog -Product airc -Message ("start-fail service=Airc $detail")
-        throw ("Start-Service Airc failed: {0}" -f $detail)
+        throw ("Airc fleet start failed: {0}" -f $detail)
     } finally {
         $ErrorActionPreference = $prevEa
     }
     # FR #7878: a missing exe or a service that did not start, with a third-party AV, names that AV.
     $aircExe = Join-Path $InstallRoot 'airc\airc.exe'
     $svcErr = ''
-    $svc = Get-Service -Name 'Airc' -ErrorAction SilentlyContinue
-    if ($svc -and $svc.Status -ne 'Running') { $svcErr = 'Cannot start service Airc' }
+    if (Get-Command Test-BobiverseAircFleetServiceRunning -ErrorAction SilentlyContinue) {
+        if (-not (Test-BobiverseAircFleetServiceRunning)) { $svcErr = 'Cannot start service Airc' }
+    } elseif ((Get-BobiverseAircFleetServiceState) -ne 'RUNNING') {
+        $svcErr = 'Cannot start service Airc'
+    }
     if (Test-Path -LiteralPath $avEx) {
         # powershell -File so the script's exit 2 does not end this installer (nested exit kills the caller).
         $avArgs = @(
