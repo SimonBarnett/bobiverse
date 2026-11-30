@@ -667,6 +667,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Ear cloud workers launch Cursor agent.cmd (Ultra weekly login). They do not POST api.cursor.com. NACK no_agent_cmd when agent.cmd is missing. CURSOR_API_KEY is stripped from the child. The seat finishes like a bob worker: append PRIVMSG ACK then DONE or NACK to $env:BOB_OUTBOX (home\cloud-seats\<nick>\outbox.txt). The ear only relays. Do not ACK from the ear and do not treat stdout as DONE. Log agent.cmd stdout to home\cloud-seats\<nick>\agent.log. CAST IRON: every agent error (NACK, GIVEUP, launch failure) is raised on SimonBarnett/bobiverse through POST /bob/v1/intake.
 <!-- harvest-tip:intake-in_72c03f72ba53483e -->
 - Behind-main harvest tips: fold main, keep main 7cc709 agent.cmd bullet, drop stale short credential bullet, hostile-pin 932455 flamingo digest path before merge.
+<!-- harvest-tip:intake-in_2014ce37b7b74d56 -->
+- Flamingo seats-off: set Machine BOBIVERSE_NO_UPDATE=1 (User env ignored by ircBob SYSTEM); home\no-update.guard alone does not suppress Sync until Get-BobiverseNoUpdateReason honours the file
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
