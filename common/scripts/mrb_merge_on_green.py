@@ -2148,6 +2148,45 @@ def pr_is_ci_fail_tracked(home: Path, repo: str, pr: str) -> bool:
     return isinstance(rec, dict)
 
 
+def mrb_pass_recorded(home: Path, repo: str, pr: str) -> bool:
+    """True when this PR already has an MRB PASS (queue or merge ledger).
+
+    A required-build failure must offer FIX even before the PR is parked in
+    ``ci_failed``. A done row with ``awaiting=waiting_merge`` counts.
+    """
+    repo_c = gitclaim.canonical_queue_repo(repo)
+    want = str(pr).lstrip("#")
+    try:
+        q = gitclaim.load_queue(home)
+    except Exception:
+        q = {}
+    for bucket in ("done", "accepted", "unaccepted"):
+        for row in q.get(bucket) or []:
+            if not isinstance(row, dict):
+                continue
+            if gitclaim.canonical_queue_repo(str(row.get("repo") or "")) != repo_c:
+                continue
+            if str(row.get("task") or "").strip().upper() != "MRB":
+                continue
+            if str(row.get("id") or "").lstrip("#") != want:
+                continue
+            result = str(row.get("result") or "").strip().upper()
+            awaiting = str(row.get("awaiting") or "").strip().lower()
+            if result == "PASS" or awaiting == "waiting_merge" or row.get("pass_sha"):
+                return True
+    led = load_ledger(home)
+    for row in led.get("pending") or []:
+        if not isinstance(row, dict):
+            continue
+        if gitclaim.canonical_queue_repo(str(row.get("repo") or "")) != repo_c:
+            continue
+        if str(row.get("pr") or "").lstrip("#") != want:
+            continue
+        if row.get("pass_sha"):
+            return True
+    return False
+
+
 def _checks_are_failed(checks: str) -> bool:
     state = (checks or "").strip().lower()
     head = state.split(":", 1)[0] if state else ""
@@ -2373,7 +2412,12 @@ def handle_check_run_event(
             continue
         pr = str(num)
         if not pr_is_ci_fail_tracked(home, repo, pr):
-            continue
+            # Required build red on a PASSed tip must still offer FIX. Soft-only
+            # ascii-bom and lock stay on the old skip (not tracked, not a build).
+            if not ci_failure_triggers_mrb_reset(detail):
+                continue
+            if not mrb_pass_recorded(home, repo, pr):
+                continue
         tracked = True
         result = enqueue_fix_ci(
             home,
