@@ -1,4 +1,4 @@
-"""FR #10654: install seat_target=0 markers + digest purge when cloud suppressed."""
+"""FR #10654 / #10655: install seat_target=0 markers + digest purge when cloud suppressed."""
 from __future__ import annotations
 
 import json
