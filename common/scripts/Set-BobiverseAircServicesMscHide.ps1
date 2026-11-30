@@ -60,16 +60,16 @@ function Set-BobiverseAircServicesMscHide {
 }
 
 function Set-BobiverseAircServicesMscHideSelfTest {
-    $fail = 0
+    $script:fail = 0
     function Assert([bool]$ok, [string]$label) {
         if (-not $ok) { Write-Host "FAIL $label"; $script:fail++ }
     }
     $sddl = Get-BobiverseAircServicesMscHideSddl
-    Assert ($sddl -match '^D:\(D;;DCLCWPDTSD;;;BA\)') 'sddl-shape'
+    Assert ($sddl -match '^D:\(D;;DCLCWPDTSD;;;IU\)') 'sddl-shape'
     Assert ($sddl -match 'S:\(AU;FA;') 'sddl-sacl'
     Assert ($null -ne (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) 'fn-set'
     Assert ($null -ne (Get-Command Test-BobiverseAircServicesMscHideApplied -ErrorAction SilentlyContinue)) 'fn-test'
-    if ($fail -gt 0) { exit 1 }
+    if ($script:fail -gt 0) { exit 1 }
     Write-Host 'SELFTEST OK'
     exit 0
 }

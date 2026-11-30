@@ -80,3 +80,10 @@ def test_fr9131_hide_sddl_selftest():
     )
     assert r.returncode == 0, r.stdout + r.stderr
     assert "SELFTEST OK" in r.stdout
+    assert "FAIL " not in r.stdout
+
+
+def test_fr9131_install_dotsources_hide_from_common_when_split():
+    t = _read(INSTALL)
+    assert "common\\scripts\\Set-BobiverseAircServicesMscHide.ps1" in t
+    assert "$splitRepo" in t
