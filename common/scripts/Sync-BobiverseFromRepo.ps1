@@ -415,6 +415,11 @@ if ($Product -eq 'bob' -and -not $AllowFrozenEarScriptsCompose -and -not $skipSt
     }
 }
 
+$bobEarComposeRefused = $null
+if ($Product -eq 'bob') {
+    $bobEarComposeRefused = Get-BobiverseBobEarInstallRefused -InstallRoot $InstallRoot
+}
+
 if (-not $skipStaleCompose) {
 foreach ($d in @('scripts', 'third_party')) {
     if ($d -eq 'scripts' -and $skipFrozenEarScripts) {
@@ -427,6 +432,11 @@ foreach ($d in @('scripts', 'third_party')) {
         # previous compose, so /XO left scripts\gitclaim.py stale after ff-only.
         if ($d -eq 'scripts') {
             $roboArgs = @($s, $t, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/nc', '/ns', '/np')
+            # FR #10671: seats-off / pin markers must not lose operator bob-ear.exe on compose (class of flamingo 65AEF).
+            if ($bobEarComposeRefused) {
+                $roboArgs += '/XF', 'bob-ear.exe', 'provenance.txt'
+                Write-Host ("INFO sync-skip-bob-ear-compose reason={0} (FR #10671)" -f $bobEarComposeRefused)
+            }
         } else {
             $roboArgs = @($s, $t, '/E', '/XO', '/NFL', '/NDL', '/NJH', '/NJS', '/nc', '/ns', '/np')
         }

@@ -661,6 +661,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Cloud shop seats: child Client + cloud_shop_client skips mutex and nested pair; ACK via register_cloud_client_send
 <!-- harvest-tip:intake-in_253f910cc5884084 -->
 - When #10530 lands ear_cloud_workers on 001, gate eccp.attach on _cloud_workers_started after folding #10525 pair into main.
+<!-- harvest-tip:intake-in_8167201298c0486e -->
+- Operator-decision FRs: stamp needs-human, comment decision forks, GIVEUP needs_human; never Closes without human
 <!-- harvest-tip:intake-in_5b0c5f067f4b4033 -->
 - CONFLICTING cloud PR: merge latest main before PASS; resolve_cursor_api_key wraps resolve_cursor_cloud_api_key for source tags
 <!-- harvest-tip:intake-in_7cc709b39ec6462a -->
@@ -668,6 +670,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_ffdd4d337d6149cd -->
 - After sc stop ircBob, terminate leftover bob-ear.exe before copying the new exe. A stopped service can leave the process holding the file.
 - Ear cloud workers: CURSOR_API_KEY then bob config/cursor.api.key; NACK no_cursor_credential when empty (not desktop CLI token).
+<!-- harvest-tip:intake-in_932455a414964db6 -->
+- On flamingo overlay, treat C:\AI\bob\home\digest.json as ear digest; do not fight seat_target=0 fuel-hold; de-dup !assign to #10557 and provenance notes to Digest #10549/#10550
 <!-- harvest-tip:intake-in_a2fb69a66003449e -->
 - Treat <machine>-cloud<N> as paid Cursor in seat_agent_kind or mrb_yields_to_older_fr will starve cloud seats behind depends-held FRs.
 - Ear cloud workers launch Cursor agent.cmd (Ultra weekly login). They do not POST api.cursor.com. NACK no_agent_cmd when agent.cmd is missing. CURSOR_API_KEY is stripped from the child. The seat finishes like a bob worker: append PRIVMSG ACK then DONE or NACK to $env:BOB_OUTBOX (home\cloud-seats\<nick>\outbox.txt). The ear only relays. Do not ACK from the ear and do not treat stdout as DONE. Log agent.cmd stdout to home\cloud-seats\<nick>\agent.log. CAST IRON: every agent error (NACK, GIVEUP, launch failure) is raised on SimonBarnett/bobiverse through POST /bob/v1/intake.
@@ -689,6 +693,102 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Every cycle hash bob-ear; new tip hashes (7D4647A1/2F22089F) replace pin under live service --- restore suppress bak; seat_target=0 must also block !startworker not only cloud-worker
 <!-- harvest-tip:intake-in_7f6d6468736d434e -->
 - Already-merged FR: gh pr view closingIssuesReferences then DONE merged URL; 10 passed test_fr10601_second_writer_bob_ear.py on seat
+<!-- harvest-tip:intake-in_5a3bc47b6e5847c1 -->
+- Bridge config.json with UTF-8 BOM: never Get-Content -Encoding utf8 + ConvertFrom-Json; use [IO.File]::ReadAllText
+<!-- harvest-tip:intake-in_3a3b4cd6371c4930 -->
+- autoupdate.disabled and ear-pin.marker must exclude bob-ear.exe from compose robocopy, not only full sync skip (FR #10671).
+<!-- harvest-tip:intake-in_cde9563fa4e24831 -->
+- Expected FR #9258 grok-context gap must not use runtime_failure.report_message --- titles look like crash FRs
+<!-- harvest-tip:intake-in_edf3592c8f6d4f30 -->
+- Jeeves opencode_seats: read per-machine seat_target/online from live /report before comparing BOB_OPENCODE_EXPECT_SEATS (default 2); seats-off hosts must not EXIT 1 on have=0
+<!-- harvest-tip:intake-in_7902058502984855 -->
+- External AgentIrc consumers: ProjectReference-only fixture + Category=ConsumerContract filter in build-agentirc
+<!-- harvest-tip:intake-in_9e6e88678bc646e3 -->
+- prefer extract_harvest_lessons and lesson: footer before collapsing intake body in skill-source tips
+<!-- harvest-tip:intake-in_5b02e23d3b004980 -->
+- On cloud seat process exit, call read_new_outbox(..., flush=True) so a terminal DONE/NACK/GIVEUP without trailing newline is relayed before synthesizing GIVEUP reason=agent_exit.
+<!-- harvest-tip:intake-in_851f9698653d49bd -->
+- Verify job worktree latch against origin/fr-10769 after fr-10726 merges --- pin-aware latch can regress while ear_cloud_workers stays kill-first.
+<!-- harvest-tip:intake-in_43f1fb469da24ca3 -->
+- Flamingo seats-off thrash: merge PR #10746; ops still need elev for NSSM BOB_SEAT_TARGET and Admin-ACL Restore-FlamingoCloudOnly.ps1
+<!-- harvest-tip:intake-in_ens_16d8ac8fb517 -->
+- After cloud_seats_suppressed_detail refactors to _env_seat_target_pin, update every source-order pin in test_fr10679 and test_fr10771 together.
+<!-- harvest-tip:intake-in_ens_54ad276d0c36 -->
+- When cloud_seats_suppressed_detail gains _env_seat_target_pin, pin-order tests must split on that call name not on BOB_SEAT_TARGET substring in docstrings.
+<!-- harvest-tip:intake-in_3a187f3813ce423e -->
+- When LLM edits strip -LiteralPath paths, pin Start-Bob with find_bare_literalpath_hits + WinPS Parser::ParseFile; main may already lack the bad pin block
+<!-- harvest-tip:intake-in_9340b3688e2e41b2 -->
+- When default-branch SKILL lags open harvest-lesson tips, intake overlay_open_harvest_lesson_skill_md merges missing harvest-tip anchors from sibling open PR heads before apply_lessons_to_skill_md
+<!-- harvest-tip:intake-in_ens_9df84ca8b59e -->
+- When cloud_seats_suppressed already honours env pin, still guard _bridge_file_seat_target_detail so guard-order regressions cannot resurrect seat_target=0 kills.
+<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
+- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
+<!-- harvest-tip:intake-in_e749f009f8e840e9 -->
+- When mergeStateStatus is DIRTY, fold main before PASS; reconcile Bobiverse-Common function inserts keep-both; hostile string windows must span full def not fixed char count
+<!-- harvest-tip:intake-in_13c8da666d89474c -->
+- Parked run.ps1 seats-off stubs in cloud-seats/run are not suppress signals; strip them before cursor_worker_argv.
+<!-- harvest-tip:intake-in_ens_ef1ddacc23ec -->
+- status-vs-alive is report-only; KillOrphanTrayEngines must match ParentProcessId to TipForm pid
+<!-- harvest-tip:intake-in_6f386e21d054405d -->
+- AgentIrc MRB on cloud: probe dotnet_sdk.has_dotnet_sdk(8); if false run AGENTIRC_MRB_PYTEST_FALLBACK not seat dotnet test
+<!-- harvest-tip:intake-in_8c3dc9171c0d40d1 -->
+- Closed duplicate/twin intake → NACK before gh pr create
+<!-- harvest-tip:intake-in_ens_b7d5aec7adfb -->
+- Engine Get-BobTrayHover -LocalOnly: skip unified.jsonl weekly + never full Win32_Process scan for ircBob child check.
+<!-- harvest-tip:intake-in_bf37d1b3b9524c08 -->
+- Anchor Get-BobTrayHover with trailing brace; gate live fetch with -AllowLiveFetch regex on function body only
+<!-- harvest-tip:intake-in_6d42968f65e34062 -->
+- Treat reason=agent_exit like FR8375 infra-soft; idle-push must not target worker_list ghosts
+<!-- harvest-tip:intake-in_61ae08219be3457d -->
+- Ghost offer loop: mirror !assign shop snapshot in offer_focus_top purge --- do not wait for NAMES refuse.
+<!-- harvest-tip:intake-in_dd874de2ae154cb1 -->
+- Exact-title issue_skip_fr_reason rules must match worker_start_model intake title byte-for-byte
+<!-- harvest-tip:intake-in_9510946d5b4449e5 -->
+- require_machine: _seat_machine_id must call parse_cloud_seat_nick before pid-only regex or cloud shops starve on !bored.
+<!-- harvest-tip:intake-in_ens_566684a7e482 -->
+- Invoke-BobTrayStartWorkerQueue: purge stale kind=auto/empty-/undercap- reqs at tick start; intake only on direct Start-BobTrayWorkerExe/recycle refuse.
+<!-- harvest-tip:intake-in_a3526afb7f984bc3 -->
+- Cloud worker logs use exception_log_fields(exc) not str(exc) for HTTPError
+<!-- harvest-tip:intake-in_0cb058627a80442f -->
+- exception_log_fields(exc) lesson belongs in harvest; fold main when intake bundles a bullet already merged
+<!-- harvest-tip:intake-in_ens_80e697314b3e -->
+- fold main when intake bundles bullets already on main; drop tips owned by open sibling harvest PRs
+<!-- harvest-tip:intake-in_c2c9ba5c4aaa48da -->
+- non-chair overlay must not EXIT2 on live report 502; heal stays walrus BobCallback
+<!-- harvest-tip:intake-in_dc75411f084541bd -->
+- When rebasing kill-switch flamingo diffs, diff ear_cloud_workers.py against main for accidental drops of FR #10547/#10785 helpers before PASS.
+<!-- harvest-tip:intake-in_ddc01c33a92f4775 -->
+- Before dropping a bundled harvest tip, grep main for the intake anchor; dedupe FAIL needs restore PR + count==1 hostile test
+<!-- harvest-tip:intake-in_a7b66d04b8554f75 -->
+- When reordering cloud_seats_suppressed_detail, run test_fr10547 and bored_due pins in the same pytest batch --- big single-file edits can delete unrelated helpers on the branch.
+<!-- harvest-tip:intake-in_438317873982489c -->
+- Dot-sourcing a param() library script in WinPS resets caller switches with the same name; stash switches before dot-source.
+<!-- harvest-tip:intake-in_48f48aee4a52407a -->
+- Airc pack: branch installDirFromBlock on product name; fresh install only NOT Installed for MSI-folder CA
+<!-- harvest-tip:intake-in_ens_f3a415262ab5 -->
+- After #10026 PIN lands, wire sdk_exec to launch_priority_mcp_wcf_cli; legacy suites need AIRC_PRIORITY_PREPARE_LEGACY=1 and WCF prepare tests need AIRC_PRIORITY_WCF_PREPARE=1.
+<!-- harvest-tip:intake-in_48f48aee4a52407a -->
+- Airc pack: branch installDirFromBlock on product name; fresh install only NOT Installed for MSI-folder CA
+<!-- harvest-tip:intake-in_a71e66b989104bc0 -->
+- Hostile: reject PIN entry with .. in resolve_priority_mcp_cli; wcf-cli requires --from-airc
+<!-- harvest-tip:intake-in_cf56acdfec454511 -->
+- Before FR vendor work on hot assigns, fetch origin/fr-N --- another seat may already have the PR open.
+<!-- harvest-tip:intake-in_ceca926c233441d1 -->
+- When OAuth token lacks workflow scope, fold new pytest into test_fr10027_* so pytest-airc-priority picks it up without editing .github/workflows
+<!-- harvest-tip:intake-in_e09830138adb49a0 -->
+- Default PRIORITY prepare wires airc_priority_cli; legacy WINRUN and WCF prepare stay behind AIRC_PRIORITY_PREPARE_LEGACY and AIRC_PRIORITY_WCF_PREPARE.
+<!-- harvest-tip:intake-in_062c62c65dde4107 -->
+- When MRB fold leaves twin harvest-tip anchors, FAIL needs restore PR plus count==1 hostile test before PASS.
+<!-- harvest-tip:intake-in_adc2481672734826 -->
+- format_bounded_priority_out must call redact_priority_payload so CLI/WCF console paths scrub before IRC framing when console skips pre-redact
+<!-- harvest-tip:intake-in_a6cd58328d3f4846 -->
+- AIRC-HIDE-03: never sdset before Install-Airc Start-Service or install fails under tightened DACL
+<!-- harvest-tip:intake-in_0feb06a4435e450b -->
+- When fr-9130 already has ctypes SCM sentinel inline, MRB fold keeps the helper and both FR10901/10903 test modules.
+<!-- harvest-tip:intake-in_143596011395457f -->
+- Empty-file harvest skill-source tips: test Lessons bullets and lesson: footer before legacy what/where collapse.
+<!-- harvest-tip:intake-in_3da791413a8f4ca7 -->
+- SCM SERVICE_TABLE_ENTRY sentinel row: never assign None to WINFUNCTYPE fields --- leave calloc row 1 alone.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
@@ -700,6 +800,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
 - Unhold of an fr-digest does not offer the digest row (skip:label:fr-digest). A child that still Depends-on another OPEN issue stays depends_held. Offer order is MRB, then UAT, then FIX, then FR, lowest number first.
+- An unheld fr-digest does not block Depends-on children. A depend already in done counts as closed even when its queue state is still open, so the next unheld child is offerable. A sibling that is still unaccepted stays depends-open. (PR #10899, digest #9128)
+- Closing an unheld parent fr-digest releases children whose only Depends-on is that parent. Children that also Depends-on another OPEN digest stay depends-open. Resync after the GitHub close so the queue row leaves unaccepted. (priority-mcp #834 after bobiverse #9128; #835 still open blocks #839, #840, #842, bobiverse #10025)
 - The same issue number in two repos is not a twin. Close only the repo the operator named.
 - When a lesson tip is CONFLICTING, merge origin/main on the intake branch, keep both harvest bullets, take main for product tests the tip was only pinning, push, then gh pr merge --admin --squash. Retry once if GraphQL says the base moved.
 - MRB of skill resume tips: reopen not_planned Closes issues before merge; related broader reuse FR (#10241/#10266) is not an exact twin of empty-worktree FR
@@ -709,3 +811,5 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - MRB: prior blocked board is not automatic FAIL when tip now meets FR acceptance and CI is green; cursor/aider turn_ended should also call drain_run_outbox_now (filed #10362)
 - MRB: when pytest tmp_path lives under job worktrees, assert against the synthetic job Path object (and fixture marker), never the literal substring 'worktrees'.
 - Public skill-dag MCP lists list_catalog+get_skill only; job briefs must not require resolve unless the MCP lists it. Link Closes to the open twin (#10268) not only the closed duplicate receipt.
+- A required build failure (build-jeeves) on an MRB PASS that is only in done awaiting merge must enqueue a FIX. Soft-only pytest-ascii-bom does not. A GIVEUP must be offered to a different idle seat, not back to the giver.
+- A Depends-on ref absent from unaccepted, accepted, and done is not a positive OPEN, so the child is offerable. Depends-on: none. is empty. reason=exit_1 and reason=NameError must not block a different seat. Held digests, prose Depends-on with no issue number, and a needs-human label stay gated.

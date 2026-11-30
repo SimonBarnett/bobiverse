@@ -127,7 +127,7 @@ def test_fr5905_pack_script_requires_mjs_and_npm_ci():
 
 
 def test_fr5946_resolver_finds_formprep_mjs(tmp_path, monkeypatch):
-    """FR #6003: default form prepare uses WINRUN; EXEC/EFORM only when opted in."""
+    """FR #6003 legacy: form WINRUN with AIRC_PRIORITY_PREPARE_LEGACY=1 (FR #10029 default is CLI)."""
     root = tmp_path / "priority"
     (root / "bin").mkdir(parents=True)
     (root / "bin" / "WINRUN.EXE").write_text("stub\n", encoding="utf-8")
@@ -135,6 +135,7 @@ def test_fr5946_resolver_finds_formprep_mjs(tmp_path, monkeypatch):
     prep.mkdir()
     monkeypatch.delenv("AIRC_PRIORITY_FORM_VIA_EFORM", raising=False)
     monkeypatch.delenv("AIRC_PRIORITY_FORM_VIA_EXEC", raising=False)
+    monkeypatch.setenv("AIRC_PRIORITY_PREPARE_LEGACY", "1")
     monkeypatch.setenv(ac._WINRUN_ARGV_OPTIN, "1")
     seen = {}
 

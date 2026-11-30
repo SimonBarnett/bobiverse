@@ -1,8 +1,9 @@
-"""FR #10601: refuse replacing installed bob-ear.exe under no-update / seats-off guards."""
+"""FR #10601 / #10671: refuse replacing installed bob-ear.exe under no-update / seats-off guards."""
 from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 from ear_cloud_workers import read_bridge_seat_target
@@ -20,6 +21,10 @@ def bob_ear_install_refused(install_root: Path | str) -> str:
             return rel.replace("/", "\\") + " present"
     if (root / "run/startworker/empty-online.disabled").is_file():
         return "empty-online.disabled present"
+    if (root / "config/autoupdate.disabled").is_file():
+        return "config\\autoupdate.disabled present"
+    if (root / "config/ear-pin.marker").is_file():
+        return "config\\ear-pin.marker present"
     target = read_bridge_seat_target()
     if target is not None and int(target) == 0:
         return "seat_target=0"
@@ -28,3 +33,14 @@ def bob_ear_install_refused(install_root: Path | str) -> str:
 
 def gate_json_line(reason: str) -> str:
     return json.dumps({"refused": bool(reason), "reason": reason or ""}, sort_keys=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = argv if argv is not None else sys.argv[1:]
+    install = args[0] if args else r"C:\ai\bob"
+    sys.stdout.write(gate_json_line(bob_ear_install_refused(install)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

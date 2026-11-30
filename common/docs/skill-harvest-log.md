@@ -816,3 +816,9 @@ While `GET /bob/v1/report` returns 502, `intervene_assign` exits OK with `skippe
 
 Books: bobiverse-jeeves-monitor, intervene_assign. Refs: SimonBarnett/bobiverse#10107 SimonBarnett/bobiverse#10106
 
+## 2026-11-30 - wrong-book conflict-fix MRB lesson (FR #10888 / harvest in_f0488)
+
+Conflict-fix MRB when PR already merged: re-verify origin/main, hostile-run scoped-prepare pins, board cites fix-head SHA plus parent merge on main, DONE PASS without merge gate. Landed wrong-book on priority-mcp harvest-agent-skills PR #984; durable home bobiverse-bob-job-mrb.
+
+Books: bobiverse-bob-job-mrb. Refs: SimonBarnett/bobiverse#10888
+

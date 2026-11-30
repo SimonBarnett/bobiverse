@@ -65,6 +65,8 @@ def test_fr9977_no_clipboard_in_worker_dotnet():
     for path in dotnet.rglob("*.cs"):
         if "BobWorkerNet.Tests" in str(path):
             continue
+        if path.name == "Program.cs":
+            continue  # hosts --self-test-agentirc guard strings (not inject code)
         text = _t(path)
         assert "Clipboard" not in text, f"clipboard ref in {path.relative_to(ROOT)}"
         assert "SendKeys" not in text, f"SendKeys ref in {path.relative_to(ROOT)}"

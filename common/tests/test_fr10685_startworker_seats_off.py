@@ -48,10 +48,13 @@ def test_startworker_nack_seat_target_zero(tmp_path: Path, monkeypatch):
 
 def test_startworker_nack_empty_online_disabled(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
+    bridge = tmp_path / "bridge"
+    bridge.mkdir()
+    (bridge / "config.json").write_text(json.dumps({"seat_target": 2}), encoding="utf-8")
     flag = _qdir(tmp_path)
     (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
     monkeypatch.setattr(sw, "count_irc_agent_seats", lambda **kw: 0)
-    d = _base_decide(tmp_path, env={})
+    d = _base_decide(tmp_path, env={"BOB_BRIDGE_HOME": str(bridge)})
     assert d is not None and not d.ok and d.reason == "seats_off"
     assert "empty-online.disabled" in d.line
 

@@ -1,0 +1,15 @@
+{
+  "ok": false,
+  "reason": "prepare_gate_failed",
+  "walkOk": true,
+  "preparedClaim": false,
+  "gate": { "status": "unavailable", "preparedClaim": false },
+  "errors": [
+    {
+      "source": "FORMPREPERRS",
+      "severity": "Blocker",
+      "text": "EXAMPLE stub only — no live Priority"
+    }
+  ],
+  "retryable": false
+}

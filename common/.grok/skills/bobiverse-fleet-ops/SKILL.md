@@ -65,6 +65,7 @@ Get-ScheduledTask BobCallback | Get-ScheduledTaskInfo               # webhook re
 - Digest/roster: `<digest home>\digest.json` age; `registered-machines.json` lists the machines; chair `!status`.
 - Webhook health: chair home `webhook-health.json` (probed every 30 min, announced in #bobiverse only on up<->down).
 - GitHub queue: chair `!status` shows `github_resync:` (every 15 min, Jeeves token); `!resync` forces it.
+- **C:\\passwords seat access (FR #10881):** priority-mcp live prepare proofs (FR #848) and other CredMan-backed jobs need the **running seat principal** to list `C:\\passwords` (often `NT AUTHORITY\\SYSTEM` for `ircBob` / cloud seats). Before a live proof on redqueen or any box, run `common\\scripts\\Assert-BobiversePasswordsSeatAccess.ps1` in the **same** account the job uses. When it fails: grant that principal Read (& List) on `C:\\passwords` **or** run the proof under an interactive profile that already has CredMan + passwords (see `SimonBarnett/priority-mcp` `v2/tests/live-prepare-proof-fr848/README.md`). OpenCode seats still **deny** `C:\\passwords` in `opencode.json`; that rule is for agent file tools, not this host ACL preflight.
 
 ## Install / upgrade / self-update / rollback
 
@@ -135,6 +136,7 @@ Get-ScheduledTask BobCallback | Get-ScheduledTaskInfo               # webhook re
 | Agent transcript shows Ergo/SASL password after `nssm get` | `AppEnvironmentExtra` dumped raw (FR #147) | Print env **key names only** (split on first `=`); never paste AppEnvironmentExtra values into logs, filings, or chat |
 | Self-update Apply hung / 0-byte MSI / mutex stuck | `Get-Asset` stalled on GitHub download without timeout | FR #1545: IWR TimeoutSec + curl `--max-time` fallback; throw → `download-failed` + mutex release (PR #1561). Check `...\update\<product>\update.log` |
 | `Update-BobiverseService -Mode Check` -> `no-matching-asset` | GitHub release tag lacks `<product>-<ver>.msi` (+ `.sha256`), or the list fallback used a 3-part-only MSI regex and skipped a 4-part tag | Pack `-Product all`, `gh release upload` both files, `Assert-BobiverseReleaseAssets.ps1 -Tag <tag>` (FR #2354). List picker and Check share the 3- or 4-part MSI regex (FR #5412 / #5429). |
+| `Update-BobiverseService -Mode Check` -> `asset-tag-mismatch` | Latest release `tag_name` version does not match the version parsed from the matched `<product>-<ver>.msi` on that tag | Verify the published `.sha256` and install that MSI directly; Check will not Apply until tag and asset versions align (FR #5412). Same home as FR #2948: **fleet-ops**, never `harvest`. |
 | Wrapper splat behaves oddly / wrong args | Script used automatic `$args` for splatting | Rename to an explicit array (e.g. `$launchArgs`) before `@splat` (PR #1588) |
 | InstallRoot `VERSION` jumps after sync / disagrees with ARP | Sync copied a newer clone `VERSION` over the MSI stamp | ARP `DisplayVersion` wins; Sync heals InstallRoot to ARP and skips clone clobber (FR #1565 / #1589 / PR #1577) |
 | Quiet MSI **1603** / `Assert-BobiverseInstallVersion` after RunInstall (FR #2948) | Install tree is a sparse work tree; `Copy-BobiverseVersion` resolved `src\VERSION` → stale `common\VERSION` when `RepoRoot==InstallRoot` and overwrote the MSI-laid `VERSION` | Forward `-MsiProductVersion` into `Copy-BobiverseVersion` (MSI wins); same-tree keep laid `VERSION` when it differs from git common. Product #2950. Do **not** park this playbook under `harvest` (MRB #2963 FAIL). |
@@ -214,4 +216,6 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - Pin drift to side suppress builds must be restored to CAST IRON 4DEFF025; cloud !BORED returns on tip --- suppress must land on pinned tip not replace it.
 <!-- harvest-tip:intake-in_5577ae9e69c14132 -->
 - A bob-ear hotpatch must copy provenance.txt into scripts with the exe. FR #7548 refuses to stay up when runtime_bobreport_py_sha256 does not match the new bobreport.py.
+<!-- harvest-tip:intake-in_8a58bb5bb3f84749 -->
+- When the Latest release tag is vX.Y.Z but the asset is product-N.N.N.msi with a different N, Update-BobiverseService logs asset-tag-mismatch and will not Apply. Verify the published .sha256 and install that MSI; do not wait on Check.
 <!-- harvest-lessons-eof -->
