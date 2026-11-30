@@ -97,20 +97,21 @@ def test_agent_error_posts_intake(tmp_path, monkeypatch):
 
 
 def test_agent_cmd_argv_skips_cloud_api(tmp_path):
-    argv = ecw.agent_cmd_argv(
+    argv = ecw.cursor_worker_argv(
         r"C:\Users\Administrator\AppData\Local\cursor-agent\agent.cmd",
-        "composer-2.5",
-        r"C:\ai\bob-ear-cloud",
+        str(tmp_path),
         "marchhare-cloud1: FR SimonBarnett/bobiverse#1",
+        tmp_path / "run",
     )
-    assert argv[0].endswith("agent.cmd")
-    assert "-p" in argv and "--force" in argv and "--worktree-base" in argv
-    assert "-w" not in argv
-    with_tree = ecw.agent_cmd_argv(argv[0], "composer-2.5", r"C:\ai\bob", "job", "seat-1")
-    assert with_tree[with_tree.index("-w") + 1] == "seat-1"
-    assert "https://api.cursor.com" not in " ".join(argv)
+    assert argv[0] == "powershell.exe"
+    script = (tmp_path / "run" / "launch-cursor.ps1").read_text(encoding="utf-8")
+    assert "--trust --force --approve-mcps --workspace" in script
+    assert " -p " not in script and "--output-format" not in script and "--worktree-base" not in script
+    mcp = json.loads((tmp_path / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+    assert mcp["mcpServers"]["skill-dag"]["url"] == "https://bob.ntsa.uk/mcp"
     prompt = ecw.job_prompt("assign", "MRB", "SimonBarnett/bobiverse", "9", "#marchhare", r"C:\ai\bob\home\cloud-seats\marchhare-cloud1\outbox.txt")
-    assert "already wrote ACK MRB SimonBarnett/bobiverse#9" in prompt
+    assert "list_catalog and get_skill" in prompt
+    assert "skill-dag-mcp-down" in prompt
     assert "DONE MRB SimonBarnett/bobiverse#9 PASS|FAIL" in prompt
     box = tmp_path / "outbox.txt"
     assert ecw.append_seat_outbox(box, "#marchhare", "ACK MRB SimonBarnett/bobiverse#9") == "ACK MRB SimonBarnett/bobiverse#9"

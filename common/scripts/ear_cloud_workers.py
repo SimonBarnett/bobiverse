@@ -260,17 +260,15 @@ def start_agent_process(
     return SessionAgent(task, log_path, exit_path)
 
 
-def agent_cmd_argv(exe: str, model: str, workspace: str, prompt: str, worktree: str = "") -> list[str]:
-    """Headless ``agent.cmd``. No Cursor cloud-agents HTTP API."""
-    argv = [exe, "-p", "--trust", "--force", "--approve-mcps", "--output-format", "text"]
-    if (model or "").strip():
-        argv.extend(["--model", model.strip()])
-    if (workspace or "").strip():
-        argv.extend(["--workspace", workspace.strip(), "--worktree-base", "origin/main"])
-        if (worktree or "").strip():
-            argv.extend(["-w", worktree.strip()])
-    argv.extend(["--", prompt])
-    return argv
+def cursor_worker_argv(exe: str, cwd: str, prompt: str, run_dir: Path | str) -> list[str]:
+    """Same Cursor start as bob-worker build_launch: powershell file, no -p, skill-dag mcp.json."""
+    import bob_worker
+    spec = bob_worker.build_launch("cursor", "agent", cwd, prompt, exe, Path(run_dir))
+    for path, text in spec.files.items():
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(text, encoding="utf-8")
+    bob_worker.write_cursor_skill_dag_mcp_config_if_agent(spec)
+    return list(spec.argv)
 
 
 def pr_url_from_text(text: str) -> str:
@@ -325,9 +323,17 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "#marchh
     box = outbox or "$env:BOB_OUTBOX"
     return (
         f"{assign.strip()}\n"
-        f"The program already wrote ACK {kind} {repo}#{num} to the seat outbox. Do not ACK again. "
-        f"Load Bob skills only from the MCP server skill-dag at {DAG_MCP_URL}. "
-        "Do not git clone a skill book and do not copy skills out of a git checkout. "
+        f"The program already wrote ACK {kind} {repo}#{num} to the seat outbox. "
+        f"FIRST use the MCP server skill-dag at https://bob.ntsa.uk/mcp. "
+        f"Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path. "
+        f"On Cursor, skill-dag joins the dynamic MCP catalog a few seconds after the session starts. "
+        f"If GetDynamicTools does not list the skill-dag namespace yet, wait and call GetDynamicTools again "
+        f"before treating the MCP as down. Do not POST or Invoke-RestMethod that URL. "
+        f"Do not read a process-local skill-dag-core stub. Do not WebFetch that URL. "
+        f"Do not run skill_dag_mcp.py, do not run a command from .cursor\\mcp.json, "
+        f"and do not read .grok\\skills. "
+        f"If that MCP is missing or dead, GIVEUP with reason skill-dag-mcp-down. "
+        f"Do not invent skill bodies. Do not git clone a skill book. "
         f"Finish only by appending to {box}. Never write the ear home outbox. "
         f"Each line is PRIVMSG {shop} :<text>. "
         f"FR: PRIVMSG {shop} :DONE FR {repo}#{num} <pr-url>\n"
@@ -848,12 +854,11 @@ def run_one_seat(
                 prompt = job_prompt(
                     trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox)
                 )
-                argv = agent_cmd_argv(exe, model, workspace, prompt, "")
+                run_dir = outbox.parent / "run"
+                argv = cursor_worker_argv(exe, workspace, prompt, run_dir)
                 child_env = agent_child_env(profile, key_env if key_env is not None else None)
-                if not (child_env.get("CURSOR_API_KEY") or "").strip():
-                    loaded = resolve_cursor_cloud_api_key(install_root, child_env)
-                    if loaded:
-                        child_env["CURSOR_API_KEY"] = loaded
+                child_env.pop("CURSOR_API_KEY", None)
+                child_env.pop("CURSOR_API_ENDPOINT", None)
                 child_env["BOB_OUTBOX"] = str(outbox)
                 child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
                 write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
