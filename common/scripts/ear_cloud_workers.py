@@ -1172,25 +1172,23 @@ def cloud_seats_suppressed_detail(
 ) -> tuple[str, str]:
     """(reason, source) when cloud seats must stay offline; empty strings when not.
 
-    Flamingo cloud-only: NSSM ``BOB_SEAT_TARGET`` / ``BOB_CLOUD_SEAT_TARGET`` > 0
-    wins over ``run/cloud-seats.disabled`` and ``BOB_CLOUD_DISABLED``. Desktop
-    ``empty-online.disabled`` must not suppress cloud seats.
+    Install kill-switches (FR #10771) beat stale NSSM ``BOB_SEAT_TARGET`` pin.
+    ``empty-online.disabled`` suppresses the ear but not cloud-seat lifecycle alone.
     """
     e = env if env is not None else os.environ
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    if cloud_seats_disabled(root):
+        return "cloud-seats.disabled", "install"
+    disabled, src = resolve_bob_cloud_disabled(e, registry=registry)
+    if disabled:
+        return "cloud_disabled", src
+    if fuel_hold_disabled(root):
+        return "fuel-hold", "install"
     pinned = 0
     for key in ("BOB_SEAT_TARGET", "BOB_CLOUD_SEAT_TARGET"):
         raw = str(e.get(key) or "").strip()
         if raw.isdigit() and int(raw) > pinned:
             pinned = int(raw)
-    if pinned <= 0:
-        if (root / "run" / "cloud-seats.disabled").is_file() or cloud_seats_disabled(root):
-            return "cloud-seats.disabled", "install"
-        disabled, src = resolve_bob_cloud_disabled(e, registry=registry)
-        if disabled:
-            return "cloud_disabled", src
-    if fuel_hold_disabled(root):
-        return "fuel-hold", "install"
     target, target_src = read_bridge_seat_target_detail(e)
     if pinned <= 0 and target is not None and int(target) == 0:
         return "seat_target=0", target_src or "bridge"
@@ -1203,10 +1201,7 @@ def cloud_seats_suppressed(
     install_root: Path | str,
     env: dict[str, str] | None = None,
 ) -> str:
-    """Non-empty when the ear must not open cloud shop clients or !bored.
-
-    Pinned seat target > 0 keeps flamingo cloud seats on.
-    """
+    """Non-empty when the ear must not open cloud shop clients or !bored."""
     reason, _src = cloud_seats_suppressed_detail(install_root, env)
     return reason
 

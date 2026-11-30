@@ -1,4 +1,4 @@
-"""Flamingo cloud-only: NSSM seat_target pin wins; empty-online does not suppress cloud."""
+"""Flamingo cloud-only: install kill-switches beat NSSM pin; empty-online does not suppress cloud alone."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import ear_cloud_workers as ecw
 
 
-def test_env_pin_wins_over_cloud_disabled_and_empty_online(tmp_path: Path):
+def test_cloud_disabled_marker_beats_nssm_pin_and_empty_online(tmp_path: Path):
     (tmp_path / "run" / "startworker").mkdir(parents=True)
     (tmp_path / "run" / "startworker" / "empty-online.disabled").write_text("CLOUD ONLY\n", encoding="utf-8")
     (tmp_path / "run" / "cloud-seats.disabled").write_text("kill\n", encoding="utf-8")
@@ -16,8 +16,9 @@ def test_env_pin_wins_over_cloud_disabled_and_empty_online(tmp_path: Path):
         "BOB_CLOUD_DISABLED": "1",
         "BOB_INSTALL_ROOT": str(tmp_path),
     }
-    assert ecw.cloud_seats_suppressed(tmp_path, env) == ""
-    assert ecw.read_bridge_seat_target(env) == 2
+    reason, source = ecw.cloud_seats_suppressed_detail(tmp_path, env)
+    assert reason == "cloud-seats.disabled"
+    assert source == "install"
 
 
 def test_empty_online_alone_does_not_suppress(tmp_path: Path, monkeypatch):

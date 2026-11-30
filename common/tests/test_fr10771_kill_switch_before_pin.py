@@ -1,0 +1,35 @@
+"""FR #10771: Start-Bob and latch never delete cloud-seats.disabled; kill-switch before NSSM pin."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import ear_cloud_workers as ecw
+
+ROOT = Path(__file__).resolve().parents[2]
+START_BOB = (ROOT / "bob" / "scripts" / "Start-Bob.ps1").read_text(encoding="utf-8")
+COMMON = (ROOT / "common" / "scripts" / "Bobiverse-Common.ps1").read_text(encoding="utf-8")
+ECW = (ROOT / "common" / "scripts" / "ear_cloud_workers.py").read_text(encoding="utf-8")
+
+
+def test_fr10771_start_bob_kill_switch_first_no_delete_marker():
+    assert "kill-switch-first" in START_BOB
+    assert "Remove-Item -LiteralPath $cloudSeatsDisabled" not in START_BOB
+    assert START_BOB.index("cloud-seats.disabled") < START_BOB.index("pinnedSeatTarget")
+
+
+def test_fr10771_set_latch_never_clears_on_pin():
+    latch = COMMON.split("function Set-BobiverseSeatsOffEarLatch", 1)[1].split("\nfunction ", 1)[0]
+    assert "pinned" not in latch
+    assert "BOB_SEAT_TARGET = '0'" in latch
+
+
+def test_fr10771_suppressed_detail_marker_before_pin_loop():
+    fn = ECW.split("def cloud_seats_suppressed_detail", 1)[1].split("\ndef ", 1)[0]
+    body = fn.split('"""', 2)[-1]
+    assert body.index("cloud_seats_disabled") < body.index('("BOB_SEAT_TARGET"')
+    assert "pinned <= 0" not in body.split("cloud_seats_disabled", 1)[0]
+
+
+def test_fr10771_nssm_pin_alone_allows_cloud_when_no_marker(tmp_path: Path):
+    env = {"BOB_SEAT_TARGET": "2", "BOB_CLOUD_SEAT_TARGET": "2"}
+    assert ecw.cloud_seats_suppressed(tmp_path, env) == ""
