@@ -668,6 +668,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_ffdd4d337d6149cd -->
 - After sc stop ircBob, terminate leftover bob-ear.exe before copying the new exe. A stopped service can leave the process holding the file.
 - Ear cloud workers: CURSOR_API_KEY then bob config/cursor.api.key; NACK no_cursor_credential when empty (not desktop CLI token).
+<!-- harvest-tip:intake-in_932455a414964db6 -->
+- On flamingo overlay, treat C:\AI\bob\home\digest.json as ear digest; do not fight seat_target=0 fuel-hold; de-dup !assign to #10557 and provenance notes to Digest #10549/#10550
 <!-- harvest-tip:intake-in_a2fb69a66003449e -->
 - Treat <machine>-cloud<N> as paid Cursor in seat_agent_kind or mrb_yields_to_older_fr will starve cloud seats behind depends-held FRs.
 - Ear cloud workers launch Cursor agent.cmd (Ultra weekly login). They do not POST api.cursor.com. NACK no_agent_cmd when agent.cmd is missing. CURSOR_API_KEY is stripped from the child. The seat finishes like a bob worker: append PRIVMSG ACK then DONE or NACK to $env:BOB_OUTBOX (home\cloud-seats\<nick>\outbox.txt). The ear only relays. Do not ACK from the ear and do not treat stdout as DONE. Log agent.cmd stdout to home\cloud-seats\<nick>\agent.log. CAST IRON: every agent error (NACK, GIVEUP, launch failure) is raised on SimonBarnett/bobiverse through POST /bob/v1/intake.
@@ -691,6 +693,14 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Already-merged FR: gh pr view closingIssuesReferences then DONE merged URL; 10 passed test_fr10601_second_writer_bob_ear.py on seat
 <!-- harvest-tip:intake-in_5a3bc47b6e5847c1 -->
 - Bridge config.json with UTF-8 BOM: never Get-Content -Encoding utf8 + ConvertFrom-Json; use [IO.File]::ReadAllText
+<!-- harvest-tip:intake-in_cde9563fa4e24831 -->
+- Expected FR #9258 grok-context gap must not use runtime_failure.report_message --- titles look like crash FRs
+<!-- harvest-tip:intake-in_edf3592c8f6d4f30 -->
+- Jeeves opencode_seats: read per-machine seat_target/online from live /report before comparing BOB_OPENCODE_EXPECT_SEATS (default 2); seats-off hosts must not EXIT 1 on have=0
+<!-- harvest-tip:intake-in_7902058502984855 -->
+- External AgentIrc consumers: ProjectReference-only fixture + Category=ConsumerContract filter in build-agentirc
+<!-- harvest-tip:intake-in_9e6e88678bc646e3 -->
+- prefer extract_harvest_lessons and lesson: footer before collapsing intake body in skill-source tips
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
