@@ -1435,6 +1435,15 @@ class ChairJobs:
             self.log("INFO stall-heal " + "; ".join(sticky_healed))
             doc = gitclaim.load_queue(self.digest_home)
         pr_exists = gitclaim.github_pr_exists_checker(home=self.digest_home)
+        # FR #9583: drop merged/closed MRB rows before stall detect (PR #9569 class).
+        if pr_exists is not None:
+            with contextlib.suppress(Exception):
+                purged = gitclaim.purge_dead_mrb_rows(
+                    self.digest_home, pr_exists=pr_exists
+                )
+                if purged:
+                    self.log(f"INFO stall-heal purge_dead_mrb x{purged}")
+                    doc = gitclaim.load_queue(self.digest_home)
         snap = {
             "home": self.digest_home,
             "now": self.clock(),
