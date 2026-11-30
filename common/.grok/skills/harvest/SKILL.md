@@ -775,8 +775,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Before FR vendor work on hot assigns, fetch origin/fr-N --- another seat may already have the PR open.
 <!-- harvest-tip:intake-in_ceca926c233441d1 -->
 - When OAuth token lacks workflow scope, fold new pytest into test_fr10027_* so pytest-airc-priority picks it up without editing .github/workflows
-<!-- harvest-tip:intake-in_be3d57d8d6434d87 -->
-- Live HR Smith prepare: CredMan on airc host only; scrub CLI errors before format_bounded_priority_out; marchhare pin #10028
 <!-- harvest-tip:intake-in_e09830138adb49a0 -->
 - Default PRIORITY prepare wires airc_priority_cli; legacy WINRUN and WCF prepare stay behind AIRC_PRIORITY_PREPARE_LEGACY and AIRC_PRIORITY_WCF_PREPARE.
 <!-- harvest-lessons-eof -->
