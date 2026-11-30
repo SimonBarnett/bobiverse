@@ -723,8 +723,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When default-branch SKILL lags open harvest-lesson tips, intake overlay_open_harvest_lesson_skill_md merges missing harvest-tip anchors from sibling open PR heads before apply_lessons_to_skill_md
 <!-- harvest-tip:intake-in_ens_9df84ca8b59e -->
 - When cloud_seats_suppressed already honours env pin, still guard _bridge_file_seat_target_detail so guard-order regressions cannot resurrect seat_target=0 kills.
-<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
-- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_e749f009f8e840e9 -->
 - When mergeStateStatus is DIRTY, fold main before PASS; reconcile Bobiverse-Common function inserts keep-both; hostile string windows must span full def not fixed char count
 <!-- harvest-tip:intake-in_13c8da666d89474c -->
@@ -791,10 +789,18 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Empty-file harvest skill-source tips: test Lessons bullets and lesson: footer before legacy what/where collapse.
 <!-- harvest-tip:intake-in_3da791413a8f4ca7 -->
 - SCM SERVICE_TABLE_ENTRY sentinel row: never assign None to WINFUNCTYPE fields --- leave calloc row 1 alone.
+<!-- harvest-tip:intake-in_ens_784efe02f6a6 -->
+- When ops registers BobEarPinEnforce on flamingo, productize Enforce-BobEarPin + Register task and retire the hand-rolled schtask after #10601 guards land.
 <!-- harvest-tip:intake-in_f7d3a371fa694f31 -->
 - After DONE|GIVEUP, apply same_closed_job to full assign lines, not only NAK busy restarts
 <!-- harvest-tip:intake-in_2dc9ed31bcb94967 -->
 - After merging main into an open startworker seats-off PR, re-run test_fr10685 and test_fr10670---empty-online suppress fixtures must set explicit bridge seat_target>0 when env pin is absent.
+<!-- harvest-tip:intake-in_f277c33863ef4dae -->
+- Flamingo local ear freeze: Build-BobEar at tip when gh rate-limited; Keep seats-off markers through swap; Ensure-FlamingoSeatsOff after ircBob restart.
+<!-- harvest-tip:intake-in_d44688999fa449d8 -->
+- When an MRB tip stacks ear-nack on already-merged offer-gate (#10921), FAIL-supersede to the clean branch PR; re-verify pytest on main before DONE PASS.
+<!-- harvest-tip:intake-in_1ccc94bfbd884efa -->
+- Walrus overlay: non_chair_overlay(require_missing_queue=False) plus narrow _missing_digest_overlay_blocked so unknown child probe does not fake ear-down
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
