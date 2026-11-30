@@ -170,6 +170,62 @@ def window_limited(win: object) -> bool:
     return False
 
 
+def machine_report_row(doc: dict[str, Any], machine: str) -> dict[str, Any] | None:
+    machines_doc = doc.get("machines")
+    if not isinstance(machines_doc, dict):
+        return None
+    key = str(machine or "").strip().lower()
+    if not key:
+        return None
+    for mid, ent in machines_doc.items():
+        if str(mid).strip().lower() == key and isinstance(ent, dict):
+            return ent
+    return None
+
+
+def _seat_target(ent: dict[str, Any] | None) -> int | None:
+    if not isinstance(ent, dict):
+        return None
+    raw = ent.get("seat_target")
+    if raw is None or (isinstance(raw, str) and not str(raw).strip()):
+        return None
+    try:
+        return int(float(raw))
+    except (TypeError, ValueError):
+        return None
+
+
+def under_count_suppressed(
+    ent: dict[str, Any] | None,
+) -> tuple[bool, str]:
+    """FR #10562: honour operator seat pause; never FAIL under-count for holds.
+
+    Report-only: TipForm still owns starts (#3180 / #9208).
+    """
+    if not isinstance(ent, dict):
+        return False, ""
+    if ent.get("online") is False:
+        return True, "offline"
+    target = _seat_target(ent)
+    if target is not None and target <= 0:
+        return True, "seat_target=0"
+    for flag in (
+        "fuel_hold",
+        "out_of_fuel_hold",
+        "seats_off",
+        "empty_online_disabled",
+    ):
+        if ent.get(flag) is True:
+            return True, flag.replace("_", "-")
+    reason = str(ent.get("availability_reason") or "").strip().lower()
+    if reason:
+        if "fuel-hold" in reason or "out-of-fuel" in reason:
+            return True, "fuel-hold"
+        if "empty-online" in reason and "disabled" in reason:
+            return True, "empty-online-disabled"
+    return False, ""
+
+
 def select_opencode_workers(
     doc: dict[str, Any],
     machines: tuple[str, ...],
@@ -260,8 +316,10 @@ def check(
             stuck.append({**row, "reason": "week_exhausted_while_busy"})
 
     # FR #9208: under-count OpenCode seats per target machine (digest busy rows only).
+    # FR #10562: suppress under-count FAIL when seat_target=0 / fuel-hold / offline.
     expect_n = expect_seats()
     under: list[dict[str, Any]] = []
+    under_skipped: list[dict[str, Any]] = []
     if expect_n > 0:
         by_mid: dict[str, int] = {}
         for w in workers:
@@ -276,13 +334,31 @@ def check(
         for mid in machines:
             m = mid.lower()
             have = int(by_mid.get(m, 0))
-            if have < expect_n:
+            ent = machine_report_row(doc, m)
+            suppressed, why = under_count_suppressed(ent)
+            target = _seat_target(ent)
+            effective = expect_n
+            if target is not None and target >= 0:
+                effective = min(expect_n, target)
+            if effective <= 0 or suppressed:
+                under_skipped.append(
+                    {
+                        "machine": m,
+                        "have": have,
+                        "expect": expect_n,
+                        "effective_expect": effective,
+                        "reason": why or ("seat_target=0" if effective <= 0 else ""),
+                        "seat_target": target,
+                    }
+                )
+                continue
+            if have < effective:
                 msg = (
-                    f"opencode under-count machine={m} have={have} expect={expect_n} "
+                    f"opencode under-count machine={m} have={have} expect={effective} "
                     "(operator TipForm starts seats; monitor never Start-BobWorker)"
                 )
                 findings.append(msg)
-                under.append({"machine": m, "have": have, "expect": expect_n})
+                under.append({"machine": m, "have": have, "expect": effective})
 
     # Dedupe findings text while preserving order
     seen: set[str] = set()
@@ -308,6 +384,7 @@ def check(
         "expect_seats": int(expect_n),
         "opencode_worker_count": len(seats),
         "under_count": under,
+        "under_count_skipped": under_skipped,
         "seats": seats,
         "stuck": stuck,
         "windows": {
