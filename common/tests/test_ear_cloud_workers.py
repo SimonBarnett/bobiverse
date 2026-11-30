@@ -193,6 +193,20 @@ def test_terminal_done_needs_pull_url():
     assert ecw.pr_url_from_agent(doc).endswith("/pull/9")
 
 
+def test_other_nicks_job_does_not_finish_this_seat():
+    repo = "SimonBarnett/bobiverse"
+    assert ecw.job_terminal(f"DONE FR {repo}#10581 https://github.com/SimonBarnett/bobiverse/pull/10635", "MRB", repo, "10633") == ""
+    match = ecw.job_terminal(f"DONE MRB {repo}#10633 PASS https://github.com/SimonBarnett/bobiverse/pull/10633", "MRB", repo, "10633")
+    assert match.startswith("DONE MRB")
+    glued = "ACK MRB SimonBarnett/bobiverse#10633PRIVMSG #marchhare :DONE MRB SimonBarnett/bobiverse#10633 PASS https://github.com/SimonBarnett/bobiverse/pull/10633"
+    parts = ecw.explode_glued_shop(glued)
+    assert len(parts) == 2
+    assert ecw.outbox_payload(parts[1]).startswith("DONE MRB")
+    prompt = ecw.job_prompt("assign", "MRB", repo, "10633", shop="#marchhare", nick="marchhare-cloud1")
+    assert "marchhare-cloud1" in prompt
+    assert "only job is MRB" in prompt
+
+
 def test_stdout_decode_is_not_a_fake_giveup_reason():
     src = Path(ecw.__file__).read_text(encoding="utf-8")
     assert 'encoding="utf-8"' in src
