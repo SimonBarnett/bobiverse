@@ -1,4 +1,4 @@
-"""FR #9038: agent-CLI nonzero-exit intake receipts are not offerable FR jobs."""
+"""Open agent-CLI nonzero-exit issues are shop FRs."""
 from __future__ import annotations
 
 import gitclaim
@@ -11,7 +11,7 @@ def test_cli_nonzero_exit_title_is_skip_fr():
             labels=("via-intake",),
             body="What: the agent CLI process exited non-zero.",
         )
-        == "cli_exit_receipt"
+        is None
     )
 
 
@@ -41,4 +41,4 @@ def test_cli_exit_receipt_is_not_enqueued():
             },
         },
     )
-    assert claim is None
+    assert claim is not None

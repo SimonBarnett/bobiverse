@@ -1,4 +1,4 @@
-"""FR #10830: grok-context ops intake receipts are not offerable FR jobs."""
+"""Open grok-context ops issues are shop FRs."""
 from __future__ import annotations
 
 import gitclaim
@@ -13,7 +13,7 @@ def test_grok_context_ops_title_is_skip_fr():
             labels=("via-intake",),
             body="what: expected seat-start notice (not a crash); Grok context argv omitted",
         )
-        == "grok_context_ops_receipt"
+        is None
     )
 
 
@@ -43,4 +43,4 @@ def test_grok_context_ops_receipt_is_not_enqueued():
             },
         },
     )
-    assert claim is None
+    assert claim is not None

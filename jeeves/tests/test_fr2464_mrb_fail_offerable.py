@@ -1,37 +1,36 @@
-"""FR #2562 / #2677: reverse #2464 — mrb-fail verdict boards are NEVER offerable FRs.
+"""Open issues labeled mrb / mrb-pass / mrb-fail are shop FRs.
 
-Kept under the old filename so historical MRB/hostile references still resolve;
-assertions now match the never-offer policy (remediation belongs on child FRs).
+mrb-home stays a board skip. Titles that start MRB FAIL: / MRB PASS: still
+match the verdict-title rule.
 """
 from __future__ import annotations
 
 import gitclaim
 
 
-def test_mrb_fail_alone_is_skipped():
-    assert "mrb-fail" in gitclaim.SKIP_FR_LABELS
-    assert "mrb_fail" in gitclaim.SKIP_FR_LABELS
-    assert gitclaim.issue_skip_fr_reason(title="MRB FAIL", labels=("mrb-fail",)).startswith(
-        "label:"
+def test_mrb_fail_alone_is_offerable():
+    assert "mrb-fail" not in gitclaim.SKIP_FR_LABELS
+    assert "mrb_fail" not in gitclaim.SKIP_FR_LABELS
+    assert gitclaim.issue_skip_fr_reason(title="MRB FAIL", labels=("mrb-fail",)) is None
+    assert (
+        gitclaim.issue_skip_fr_reason(
+            title="MRB FAIL", labels=("mrb_fail", "feature-request")
+        )
+        is None
     )
-    assert gitclaim.issue_skip_fr_reason(
-        title="MRB FAIL", labels=("mrb_fail", "feature-request")
-    ).startswith("label:")
 
 
-def test_mrb_plus_mrb_fail_is_skipped():
-    """agentic_fomprep #11/#42 shape: labels mrb + mrb-fail → skip (do not drop bare mrb)."""
+def test_mrb_plus_mrb_fail_is_offerable():
     reason = gitclaim.issue_skip_fr_reason(
         title="MRB FAIL board",
         labels=("mrb", "mrb-fail"),
     )
-    assert reason is not None
-    assert reason.startswith("label:")
+    assert reason is None
 
 
-def test_mrb_pass_still_skipped():
-    assert gitclaim.issue_skip_fr_reason(title="MRB PASS", labels=("mrb-pass",)) == "label:mrb-pass"
-    assert gitclaim.issue_skip_fr_reason(title="MRB PASS", labels=("mrb_pass",)) == "label:mrb_pass"
+def test_mrb_pass_is_offerable():
+    assert gitclaim.issue_skip_fr_reason(title="MRB PASS", labels=("mrb-pass",)) is None
+    assert gitclaim.issue_skip_fr_reason(title="MRB PASS", labels=("mrb_pass",)) is None
 
 
 def test_mrb_home_still_skipped():
@@ -45,8 +44,8 @@ def test_mrb_home_still_skipped():
     )
 
 
-def test_bare_mrb_without_fail_still_skipped():
-    assert gitclaim.issue_skip_fr_reason(title="MRB board", labels=("mrb",)) == "label:mrb"
+def test_bare_mrb_is_offerable():
+    assert gitclaim.issue_skip_fr_reason(title="MRB board", labels=("mrb",)) is None
 
 
 def test_mrb_fail_does_not_enqueue_from_payload():
@@ -68,10 +67,10 @@ def test_mrb_fail_does_not_enqueue_from_payload():
             },
         },
     )
-    assert claim is None
+    assert claim is not None
 
 
-def test_mrb_pass_still_does_not_enqueue():
+def test_mrb_pass_enqueues():
     claim = gitclaim.claim_from_payload(
         "issues",
         {
@@ -86,4 +85,4 @@ def test_mrb_pass_still_does_not_enqueue():
             },
         },
     )
-    assert claim is None
+    assert claim is not None
