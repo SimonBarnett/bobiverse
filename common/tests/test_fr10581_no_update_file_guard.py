@@ -84,6 +84,44 @@ Write-Output OK
     assert "OK" in p.stdout
 
 
+def test_install_root_no_update_guard(tmp_path):
+    install = tmp_path / "bob"
+    install.mkdir()
+    (install / "no-update.guard").write_text("", encoding="utf-8")
+    (install / "VERSION").write_text("0.0.1\n", encoding="utf-8")
+    script = rf"""
+. '{COMMON}'
+Remove-Item Env:BOBIVERSE_NO_UPDATE -ErrorAction SilentlyContinue
+$r = Get-BobiverseNoUpdateReason -InstallRoot '{install}'
+if ($r -ne 'no-update.guard present') {{ throw "expected install-root guard got $r" }}
+Write-Output OK
+"""
+    p = _ps(script)
+    assert p.returncode == 0, (p.stdout, p.stderr)
+    assert "OK" in p.stdout
+
+
+def test_profile_no_update_guard(tmp_path, monkeypatch):
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    guard = profile / ".bobiverse"
+    guard.mkdir()
+    (guard / "no-update.guard").write_text("", encoding="utf-8")
+    install = tmp_path / "bob"
+    install.mkdir()
+    (install / "VERSION").write_text("0.0.1\n", encoding="utf-8")
+    monkeypatch.setenv("USERPROFILE", str(profile))
+    script = rf"""
+. '{COMMON}'
+$r = Get-BobiverseNoUpdateReason -InstallRoot '{install}'
+if ($r -ne 'profile\no-update.guard present') {{ throw "expected profile guard got $r" }}
+Write-Output OK
+"""
+    p = _ps(script)
+    assert p.returncode == 0, (p.stdout, p.stderr)
+    assert "OK" in p.stdout
+
+
 def test_empty_online_disabled_suppresses_sync(tmp_path):
     install = tmp_path / "bob"
     flag = install / "run" / "startworker" / "empty-online.disabled"
