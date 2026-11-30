@@ -12,6 +12,16 @@ import gitclaim
 import registered_machines
 
 
+def test_cloud_seat_matches_require_machine():
+    assert gitclaim._seat_machine_id("marchhare-cloud1") == "marchhare"
+    assert gitclaim.seat_matches_require_machine("marchhare-cloud1", "marchhare") is True
+    assert gitclaim.seat_matches_require_machine("marchhare-cloud2", "flamingo") is False
+    assert gitclaim.row_blocked_for_machine(
+        {"repo": "SimonBarnett/bobiverse", "id": "#10622", "task": "FR", "require_machine": "marchhare", "require_machine_operator": True},
+        "marchhare-cloud1",
+    ) is False
+
+
 def test_agent_exit_is_infra_soft_exit_1_is_not():
     assert gitclaim.is_agent_exit_giveup_reason("reason=agent_exit")
     assert gitclaim.is_agent_exit_giveup_reason("agent_exit")
