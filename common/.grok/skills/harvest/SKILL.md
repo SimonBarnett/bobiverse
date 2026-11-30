@@ -809,12 +809,23 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Parallel fr-10902 vs #9130: on airc_scm_host add/add keep main _service_table_sentinel(cast); net merge delta is test_fr10902 subprocess pin only
 <!-- harvest-tip:intake-in_0737052bc8d04896 -->
 - When MRB adds a second Lessons:-bullet ellipsis case, wire both empty-file (~3490) and multi-lesson (~3212) paths.
+- When MRB adds a second Lessons:-bullet ellipsis case, wire both empty skill-source (~3515) and multi-lesson Lessons: (~3231) paths in intake.py.
+<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
+- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_0fc46db1b49a4669 -->
 - docs-only intake receipts: pin operator playbook in harvest + bob-ear.md with contiguous hostile window test; live Build-BobEar stays on fleet box.
 <!-- harvest-tip:intake-in_172eeda92d0e45e5 -->
 - After #10650 local ear freeze: stage bobreport.py and opencode_fuel.py, write provenance runtime SHA keys, Install-BobEarExe -ProvenancePath; pause BobEarPinEnforce until pin matches.
 <!-- harvest-tip:intake-in_6aad001b8e55484c -->
 - When #10639 fuel-hold meets #10622 empty-online queue policy: refuse fuel-hold auto in queue via Get-BobTrayAutoSeatStartBlockReason without Write-BobTrayUnrequestedSeatStartIntake; keep Remove-BobTrayAutoStartWorkerReqsWhenDisabled + Test-BobTrayQueueBlocksEmptyOnlineAuto for empty-online.
+<!-- harvest-tip:intake-in_8a28486a457c4237 -->
+- When overlay_open_harvest_lesson_skill_md bundles sibling tips into SKILL.md, build lesson PR body from every new harvest-tip anchor vs main, not only the intake receipt line.
+<!-- harvest-tip:intake-in_8ad35656471e49db -->
+- After #10731 cloud-only, pin resolve_bob_cloud_disabled ordering in fr10573; keep empty_online_disabled module-level only
+<!-- harvest-tip:intake-in_a0555f0094e14bab -->
+- LocalSystem ear must read install config/seat_target and run/seat_target.0 not only user-bridge when NSSM pin>0
+<!-- harvest-tip:intake-in_bbfdf61e35254135 -->
+- Dynamic-import ear modules still need explicit build-bob-ear path pins when absent from frozen-graph CI sync
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
@@ -838,5 +849,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - MRB: when pytest tmp_path lives under job worktrees, assert against the synthetic job Path object (and fixture marker), never the literal substring 'worktrees'.
 - Public skill-dag MCP lists list_catalog+get_skill only; job briefs must not require resolve unless the MCP lists it. Link Closes to the open twin (#10268) not only the closed duplicate receipt.
 - A required build failure (build-jeeves) on an MRB PASS that is only in done awaiting merge must enqueue a FIX. Soft-only pytest-ascii-bom does not. A GIVEUP must be offered to a different idle seat, not back to the giver.
+- An MRB PASS already in done whose pull is still open and red on pytest-ascii-bom must enqueue a FIX. The soft-allow skip applies only when that pull is not stuck open. Held digests, stall receipts, and needs-human stay unoffered.
 - A seat NACK on its shop is filed by the bob ear through POST /bob/v1/intake. The body includes the NACK line and a redacted tail of that seat log. The ear does not call gh. The chair does not file it.
-- A Depends-on ref absent from unaccepted, accepted, and done is not a positive OPEN, so the child is offerable. Depends-on: none. is empty. reason=exit_1 and reason=NameError must not block a different seat. Held digests, prose Depends-on with no issue number, and a needs-human label stay gated.
+- A Depends-on ref absent from unaccepted, accepted, and done is not a positive OPEN, so the child is offerable. Depends-on: none. is empty. reason=exit_1 and reason=NameError must not block a different seat. Held digests and prose Depends-on with no issue number stay gated.
+- Open stall:, CLI nonzero-exit, via-intake GIVEUP/NACK, grok-context ops, TipForm online-zero-workers, needs-human, and mrb/mrb-pass/mrb-fail issues are shop FRs. Resync enqueues them. mrb-home, fr-digest, hold, and umbrella stay gated.

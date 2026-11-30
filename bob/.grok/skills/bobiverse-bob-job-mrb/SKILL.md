@@ -121,6 +121,15 @@ once the implementer cannot be reached. Never close `needs-human` / `board` issu
 
 Same rule as `bobiverse-bob-job-fr`: seats run **targeted** pytest (select_tests / run_job_pytest / explicit paths). Never full `jeeves/tests` or `common/tests` in-job. **Exception:** FR #2655 still requires the full `airc/tests` suite before PASS on airc PRs. CI runs fleet full suites on the PR.
 
+## AgentIrc / .NET 8 SDK on cloud seats (FR #10716)
+
+Some cloud boxes ship only a legacy **.NET runtime** (e.g. 2.1) without an 8.x **SDK**, so seat `dotnet test` on `AgentIrc.Tests` fails while CI (`build-agentirc.yml`) stays green.
+
+1. **Probe:** `dotnet --list-sdks` must list `8.*`. `common/scripts/dotnet_sdk.py` `has_dotnet_sdk(8)` is the canonical check; cloud `job_prompt` already appends the right hint.
+2. **When SDK is present:** run `dotnet test bob/dotnet/AgentIrc/AgentIrc.Tests/AgentIrc.Tests.csproj -c Release --verbosity minimal`, plus the pytest pins below.
+3. **When SDK is absent (cloud MRB):** do **not** FAIL solely because seat `dotnet test` cannot run. Run the **pytest CI pins** from `dotnet_sdk.AGENTIRC_MRB_PYTEST_FALLBACK` (includes `bob/tests/test_fr9973_agentirc_scaffold_ci.py` through `test_mrb10515_agentirc_listen_hostile.py`) and say on the board that seat dotnet was skipped. CI still owns full `dotnet test`.
+4. **Fleet install:** `common/scripts/Install-BootstrapTools.ps1` optional `Microsoft.DotNet.SDK.8` (`Test-DotNetSdkPresent`), or `winget install Microsoft.DotNet.SDK.8` on the cloud worker host.
+
 ## Pytest / sparse worktrees (FR #963)
 
 Skill-intake consolidation: when a worker takes an FR from skill intake (label:skill / harvest), it must close all open issues for that skill book (every harvest/skill issue targeting the same book), open one consolidated PR for them, and cite every issue it closes (Closes #N for each); no per-issue PRs for the same skill book; the worker closes the issues itself as part of DONE.
@@ -261,6 +270,7 @@ Checks:
 - **Digest #10019 / harvest #10104 (`enablePullRequestAutoMerge` refused):** when `gh pr merge --auto` fails with GraphQL `enablePullRequestAutoMerge` (pull request unstable or not clean enough), post the PASS board with head SHA, comment `merge-on-green pending` on the PR, then DONE at once (FR #3948). Do not run plain `gh pr merge`, do not `gh run watch` / `gh pr checks --watch`, and do not retry auto-merge in a loop; Jeeves `mrb_merge_on_green` merges when checks are green on that SHA. Same hand-off when auto-merge arms on some child PRs but refuses on siblings in one MRB batch (#10070-#10075 class). Do not park this playbook only under `harvest/lessons.md` (promote here).
 - **pytest-ascii-bom on inherited `.ps1` (class of #8550/#8551/#8565 / FIX #8543):** when CI `pytest-ascii-bom` fails on a BOM-less `.ps1` with U+2014 (often inherited `Update-BobFleet.ps1`) and `origin/main` is also red on the same gate, push an ASCII-safe one-liner onto the **open tip** (em dash -> ASCII hyphen), then PASS and arm merge-on-green; do not fold for behind-only (FR #4649); do not poll CI (FR #3948). On FIX for an MRB-FAIL tip: same push onto the existing head; do not open a second PR. Do not park this playbook under `harvest/SKILL.md` (wrong-book tips #8550/#8565).
 - **FR #9881 soft tip proceed + Prefer (A):** when the only red required check is `pytest-ascii-bom` and `build-jeeves` is green, tip/MRB must not uniquely park FIX-CI (`failure:pytest-ascii-bom` soft rollup; `tip_may_proceed_soft_ascii_bom`). Prefer (A): rewrite via `Write-BobiversePs1AsciiNoBom.ps1` / `bobiverse_ps1_ascii.py write`, and body-files via `Write-BobiverseUtf8NoBom.ps1` / `UTF8Encoding($false)`. Policy: `bob/docs/fr-9881-pytest-ascii-bom-tip-policy.md`.
+- **FR #9881 `pr_still_open` FIX enqueue (MRB #10966 / harvest tip #10969 MOVED):** when FR #9881 soft-skips FIX-CI, `enqueue_fix_ci` must pass `pr_still_open=True` so done[] MRB PASS pulls stuck only on `pytest-ascii-bom` still get FIX offers. Hostile: `jeeves/tests/test_fr9881_soft_ascii_bom_tip_proceed.py` (`test_fr9881_fix_ci_skip_reason_soft_allow`); docs/mrb-10966 pin when merged. Do not park this playbook under `harvest/SKILL.md` (harvest CAST IRON).
 
 - **MRB airc / product transport defaults vs FR acceptance (class of MRB #8044 / FR #7999 / FR #8057):** judge default order against the FR literally. Current #7999/#8057 acceptance is WSS first (`wss,tls`); #8052 wrongly flipped to `tls,wss` on a stale line and #8057 restored it. If acceptance says TLS first then WSS, the tip default must be `tls,wss`. FAIL, land one stacked fix, then re-PASS the tip. Do not park this playbook under `harvest/SKILL.md` (moved from harvest tip #8054).
 
@@ -270,6 +280,8 @@ Checks:
 
 - **WinPS Get-FileHash missing (FR #7355 / class of MRB #7311):** before FAILING a product PR, check process env `PSModuleAutoLoadingPreference=None`; `Import-Module Microsoft.PowerShell.Utility` can still leave `Get-FileHash` missing. Hash with `Get-BobiverseFileSha256` (`System.Security.Cryptography.SHA256`) and the same fallback on the SeatDisk hardlink path (FR #7550). Do not park a second copy under `harvest/SKILL.md` or `bobiverse-fleet-ops` (moved from harvest tip #7357; harvest tip #7636).
 - **FIX with stacked fix PR already open (MRB #6336 / flamingo harvest):** when FIX is offered for an MRB-FAIL tip that already has a stacked fix PR targeting the tip branch, merge that fix PR into the tip and DONE FIX with the assigned PR URL so chair requeues MRB. Do not park this playbook under `harvest/SKILL.md` (move/fold here).
+
+- **cloud_seats_suppressed_detail hostile pin (MRB #10947 / harvest tip #10967 MOVED):** pin `resolve_bob_cloud_disabled` before `read_bridge_seat_target_detail` in `cloud_seats_suppressed_detail`; `empty_online_disabled` is module-level and must not be treated as an early gate that suppresses cloud alone (see `test_fr10573_cloud_seats_suppressed`, `test_flamingo_cloud_only_pin`). Do not park MRB hostile pins under `harvest/SKILL.md` (harvest CAST IRON).
 
 
 - **MRB tip stacks ear-nack on merged offer-gate (MRB #10923 / #10926 / FR #10921):** when the assigned tip would stack ear-nack onto acceptance already on main via another clean branch PR, FAIL-supersede the duplicate tip (close unmerged citing the merged PR) and re-verify pytest on origin/main before DONE MRB ... PASS. Do not park this playbook under harvest/SKILL.md (harvest CAST IRON; tip #10933 MOVED here).

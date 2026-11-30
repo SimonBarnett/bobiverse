@@ -1,4 +1,4 @@
-"""FR #10239: via-intake GIVEUP/NACK receipts are not offerable FR jobs."""
+"""Open via-intake GIVEUP/NACK issues are shop FRs."""
 from __future__ import annotations
 
 import gitclaim
@@ -17,7 +17,7 @@ def test_giveup_receipt_titles_are_skip_fr():
                 body="_via-intake id=`in_x` ts=`2026-11-28T05:00:59Z`_",
                 labels=("feature-request", "via-intake"),
             )
-            == "giveup_receipt"
+            is None
         ), title
 
 
