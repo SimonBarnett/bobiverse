@@ -271,6 +271,8 @@ Checks:
 - **WinPS Get-FileHash missing (FR #7355 / class of MRB #7311):** before FAILING a product PR, check process env `PSModuleAutoLoadingPreference=None`; `Import-Module Microsoft.PowerShell.Utility` can still leave `Get-FileHash` missing. Hash with `Get-BobiverseFileSha256` (`System.Security.Cryptography.SHA256`) and the same fallback on the SeatDisk hardlink path (FR #7550). Do not park a second copy under `harvest/SKILL.md` or `bobiverse-fleet-ops` (moved from harvest tip #7357; harvest tip #7636).
 - **FIX with stacked fix PR already open (MRB #6336 / flamingo harvest):** when FIX is offered for an MRB-FAIL tip that already has a stacked fix PR targeting the tip branch, merge that fix PR into the tip and DONE FIX with the assigned PR URL so chair requeues MRB. Do not park this playbook under `harvest/SKILL.md` (move/fold here).
 
+- **cloud_seats_suppressed_detail hostile pin (MRB #10947 / harvest tip #10967 MOVED):** pin `resolve_bob_cloud_disabled` before `read_bridge_seat_target_detail` in `cloud_seats_suppressed_detail`; `empty_online_disabled` is module-level and must not be treated as an early gate that suppresses cloud alone (see `test_fr10573_cloud_seats_suppressed`, `test_flamingo_cloud_only_pin`). Do not park MRB hostile pins under `harvest/SKILL.md` (harvest CAST IRON).
+
 
 - **MRB tip stacks ear-nack on merged offer-gate (MRB #10923 / #10926 / FR #10921):** when the assigned tip would stack ear-nack onto acceptance already on main via another clean branch PR, FAIL-supersede the duplicate tip (close unmerged citing the merged PR) and re-verify pytest on origin/main before DONE MRB ... PASS. Do not park this playbook under harvest/SKILL.md (harvest CAST IRON; tip #10933 MOVED here).
 
