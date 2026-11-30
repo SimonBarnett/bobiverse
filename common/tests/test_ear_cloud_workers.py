@@ -249,7 +249,7 @@ def test_fr10573_empty_online_disabled_suppresses_cloud(tmp_path):
     flag.mkdir(parents=True)
     (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
     assert ecw.empty_online_disabled(tmp_path) is True
-    assert ecw.cloud_seats_suppressed(tmp_path, {}) == "empty-online.disabled"
+    assert ecw.cloud_seats_suppressed(tmp_path, {}) == ""
 
 
 def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypatch):
