@@ -59,6 +59,31 @@ def test_fr10679_cloud_seats_disabled_marker(tmp_path: Path, monkeypatch):
     assert source == "install"
 
 
+def test_fr10726_bridge_seat_target_zero_beats_stale_nssm_env(tmp_path: Path, monkeypatch):
+    bridge = tmp_path / "bridge"
+    bridge.mkdir()
+    (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
+    monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
+    env = {
+        "BOB_BRIDGE_HOME": str(bridge),
+        "BOB_SEAT_TARGET": "2",
+        "BOB_CLOUD_SEAT_TARGET": "2",
+    }
+    reason, source = ecw.cloud_seats_suppressed_detail(tmp_path, env)
+    assert reason == "seat_target=0"
+    assert source == "explicit"
+
+
+def test_fr10726_bob_cloud_disabled_beats_nssm_env_pin(tmp_path: Path):
+    env = {
+        "BOB_SEAT_TARGET": "2",
+        "BOB_CLOUD_DISABLED": "1",
+    }
+    reason, source = ecw.cloud_seats_suppressed_detail(tmp_path, env)
+    assert reason == "cloud_disabled"
+    assert source == "process"
+
+
 def test_fr10679_kill_switch_precedence_in_source():
     fn = ECW.split("def cloud_seats_suppressed_detail", 1)[1]
     fn = fn.split("\ndef ", 1)[0]
@@ -68,3 +93,11 @@ def test_fr10679_kill_switch_precedence_in_source():
 def test_fr10679_start_bob_applies_seats_off_latch():
     assert "Set-BobiverseSeatsOffEarLatch" in START_BOB
     assert "Set-BobiverseSeatsOffEarLatch" in COMMON
+
+
+def test_fr10769_latch_kill_switch_beats_nssm_pin_in_common():
+    fn = COMMON.split("function Set-BobiverseSeatsOffEarLatch", 1)[1]
+    fn = fn.split("\nfunction ", 1)[0]
+    assert "FR #10769" in fn or "FR #10726" in fn
+    assert "Remove-Item Env:BOB_CLOUD_DISABLED" not in fn
+    assert fn.index("cloud-seats.disabled") < fn.index("Get-BobiverseBridgeSeatTarget")

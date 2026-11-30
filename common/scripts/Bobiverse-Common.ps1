@@ -70,21 +70,13 @@ function Get-BobiverseNoUpdateReason {
 
 function Set-BobiverseSeatsOffEarLatch {
     <#
-      FR #10679 / flamingo cloud-only: force BOB_CLOUD_DISABLED only when unpinned.
-      NSSM BOB_SEAT_TARGET / BOB_CLOUD_SEAT_TARGET > 0 wins. empty-online.disabled is desktop-only.
+      FR #10679 / #10726 / #10769: install kill-switches and bridge seat_target=0 beat
+      stale NSSM BOB_*SEAT_TARGET pins. Clamps env pins in-process so elevation is not
+      required for the ear child. empty-online.disabled is desktop-only (no latch here).
     #>
     param([string]$InstallRoot = '')
     if (-not $InstallRoot) { return $false }
     try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { return $false }
-    $pinned = 0
-    foreach ($k in @('BOB_SEAT_TARGET', 'BOB_CLOUD_SEAT_TARGET')) {
-        $raw = [string](Get-Item -Path "Env:$k" -ErrorAction SilentlyContinue).Value
-        if ($raw -match '^\d+$' -and [int]$raw -gt $pinned) { $pinned = [int]$raw }
-    }
-    if ($pinned -gt 0) {
-        Remove-Item Env:BOB_CLOUD_DISABLED -ErrorAction SilentlyContinue
-        return $false
-    }
     $reason = $null
     foreach ($marker in @(
             (Join-Path $InstallRoot 'run\startworker\fuel-hold.disabled'),
@@ -95,9 +87,17 @@ function Set-BobiverseSeatsOffEarLatch {
             break
         }
     }
+    $seatTarget = Get-BobiverseBridgeSeatTarget
+    if (-not $reason -and $null -ne $seatTarget -and [int]$seatTarget -eq 0) {
+        $reason = 'seat_target=0'
+    }
     if (-not $reason) { return $false }
     $env:BOB_CLOUD_DISABLED = '1'
-    Write-Host ("INFO seats-off-ear-latch reason={0} BOB_CLOUD_DISABLED=1 (FR #10679 pin-aware)" -f $reason)
+    if ($reason -eq 'seat_target=0') {
+        $env:BOB_SEAT_TARGET = '0'
+        $env:BOB_CLOUD_SEAT_TARGET = '0'
+    }
+    Write-Host ("INFO seats-off-ear-latch reason={0} BOB_CLOUD_DISABLED=1 (FR #10769 kill-first)" -f $reason)
     return $true
 }
 
