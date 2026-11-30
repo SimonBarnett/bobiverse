@@ -771,6 +771,14 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Airc pack: branch installDirFromBlock on product name; fresh install only NOT Installed for MSI-folder CA
 <!-- harvest-tip:intake-in_a71e66b989104bc0 -->
 - Hostile: reject PIN entry with .. in resolve_priority_mcp_cli; wcf-cli requires --from-airc
+<!-- harvest-tip:intake-in_cf56acdfec454511 -->
+- Before FR vendor work on hot assigns, fetch origin/fr-N --- another seat may already have the PR open.
+<!-- harvest-tip:intake-in_ceca926c233441d1 -->
+- When OAuth token lacks workflow scope, fold new pytest into test_fr10027_* so pytest-airc-priority picks it up without editing .github/workflows
+<!-- harvest-tip:intake-in_be3d57d8d6434d87 -->
+- Live HR Smith prepare: CredMan on airc host only; scrub CLI errors before format_bounded_priority_out; marchhare pin #10028
+<!-- harvest-tip:intake-in_e09830138adb49a0 -->
+- Default PRIORITY prepare wires airc_priority_cli; legacy WINRUN and WCF prepare stay behind AIRC_PRIORITY_PREPARE_LEGACY and AIRC_PRIORITY_WCF_PREPARE.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
