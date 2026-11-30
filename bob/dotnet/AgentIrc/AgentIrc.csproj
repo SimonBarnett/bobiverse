@@ -16,8 +16,12 @@
   <ItemGroup>
     <InternalsVisibleTo Include="AgentIrc.Tests" />
     <Compile Remove="AgentIrc.Tests/**" />
+    <Compile Remove="FakeCli/**" />
     <Content Remove="AgentIrc.Tests/**" />
+    <Content Remove="FakeCli/**" />
     <EmbeddedResource Remove="AgentIrc.Tests/**" />
+    <EmbeddedResource Remove="FakeCli/**" />
     <None Remove="AgentIrc.Tests/**" />
+    <None Remove="FakeCli/**" />
   </ItemGroup>
 </Project>
