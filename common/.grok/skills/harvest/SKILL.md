@@ -683,6 +683,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Gate cloud seat outbox DONE/NACK/GIVEUP on task+repo#issue; redact shop relay like shop_chunks.
 <!-- harvest-tip:intake-in_2014ce37b7b74d56 -->
 - Flamingo seats-off: prefer `home\no-update.guard` + bridge `seat_target=0` + `empty-online.disabled`; `Get-BobiverseNoUpdateReason` suppresses Sync/Update for those files (FR #10581) as well as Machine `BOBIVERSE_NO_UPDATE=1`
+<!-- harvest-tip:fr-10650 -->
+- Flamingo local ear tip when gh download is rate-limited: checkout origin/main at the target short SHA, run `bob\scripts\Build-BobEar.ps1`, swap with `Install-BobEarExe.ps1` and `_hotpatch_<ts>-<machine>-ear-tip-<sha>` backup; keep bridge `seat_target=0`, `empty-online.disabled`, and `run\cloud-seats.disabled` through the cutover; refresh ear-pin hash; pause BobEarPinEnforce only while smoke-testing suppress (FR #10573 / #10668). After `ircBob` is Running, run `bob\scripts\flamingo\Ensure-FlamingoSeatsOff.ps1` so flamingo-cloud* stays off.
+<!-- harvest-tip:fr-10651 -->
+- After a #10650 local ear freeze: never swap exe-only. Stage `common\scripts\bobreport.py` and `opencode_fuel.py` at the build tip beside `bob-ear.exe`, write `provenance.txt` with `runtime_bobreport_py_sha256` and `runtime_opencode_fuel_py_sha256` (FR #7548), and install with `Install-BobEarExe.ps1 -ProvenancePath` so `assert_ear_runtime_scripts` passes at start. On flamingo suppress boxes disable **BobEarPinEnforce** until the live pin hash matches the new exe (monitor otherwise rolls back to the prior pin). Keep seats-off markers and file intake with `exe_sha256` plus provenance keys.
+<!-- harvest-tip:fr-10658 -->
+- Flamingo ear still `!BORED` after a #10650 freeze: the sparse install tree under `BOBIVERSE_NO_UPDATE=1` can lag `origin/main` so `Build-BobEar.ps1` from `C:\AI\bob` may freeze an exe without merged #10573 cloud suppress. Rebuild from a **clean** full worktree at the intended tip (`git worktree add` / job tree, not the install checkout), swap with `Install-BobEarExe.ps1 -ProvenancePath`, refresh pin hash, keep `seat_target=0` + `empty-online.disabled` + `BOB_CLOUD_DISABLED=1`. Smoke: ear stdout must log `INFO cloud-worker step=suppressed reason=seat_target=0` (no `run_pair` / cloud `!bored`). A same-tip local bake that still reaches `run_pair` is a separate defect (#10665).
 <!-- harvest-tip:intake-in_35dca426746840ef -->
 - Comment-only duplicate-close FRs: close the receipt issue and DONE with merged PR covering canonical issue (#10613 for #10573).
 <!-- harvest-tip:intake-in_08aca622a69349d7 -->
@@ -721,8 +727,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When default-branch SKILL lags open harvest-lesson tips, intake overlay_open_harvest_lesson_skill_md merges missing harvest-tip anchors from sibling open PR heads before apply_lessons_to_skill_md
 <!-- harvest-tip:intake-in_ens_9df84ca8b59e -->
 - When cloud_seats_suppressed already honours env pin, still guard _bridge_file_seat_target_detail so guard-order regressions cannot resurrect seat_target=0 kills.
-<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
-- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_e749f009f8e840e9 -->
 - When mergeStateStatus is DIRTY, fold main before PASS; reconcile Bobiverse-Common function inserts keep-both; hostile string windows must span full def not fixed char count
 <!-- harvest-tip:intake-in_13c8da666d89474c -->
@@ -791,6 +795,24 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - SCM SERVICE_TABLE_ENTRY sentinel row: never assign None to WINFUNCTYPE fields --- leave calloc row 1 alone.
 <!-- harvest-tip:intake-in_ens_784efe02f6a6 -->
 - When ops registers BobEarPinEnforce on flamingo, productize Enforce-BobEarPin + Register task and retire the hand-rolled schtask after #10601 guards land.
+<!-- harvest-tip:intake-in_f7d3a371fa694f31 -->
+- After DONE|GIVEUP, apply same_closed_job to full assign lines, not only NAK busy restarts
+<!-- harvest-tip:intake-in_2dc9ed31bcb94967 -->
+- After merging main into an open startworker seats-off PR, re-run test_fr10685 and test_fr10670---empty-online suppress fixtures must set explicit bridge seat_target>0 when env pin is absent.
+<!-- harvest-tip:intake-in_f277c33863ef4dae -->
+- Flamingo local ear freeze: Build-BobEar at tip when gh rate-limited; Keep seats-off markers through swap; Ensure-FlamingoSeatsOff after ircBob restart.
+<!-- harvest-tip:intake-in_d44688999fa449d8 -->
+- When an MRB tip stacks ear-nack on already-merged offer-gate (#10921), FAIL-supersede to the clean branch PR; re-verify pytest on main before DONE PASS.
+<!-- harvest-tip:intake-in_1ccc94bfbd884efa -->
+- Walrus overlay: non_chair_overlay(require_missing_queue=False) plus narrow _missing_digest_overlay_blocked so unknown child probe does not fake ear-down
+<!-- harvest-tip:intake-in_7eaed5fcaa9b446c -->
+- Parallel fr-10902 vs #9130: on airc_scm_host add/add keep main _service_table_sentinel(cast); net merge delta is test_fr10902 subprocess pin only
+<!-- harvest-tip:intake-in_0737052bc8d04896 -->
+- When MRB adds a second Lessons:-bullet ellipsis case, wire both empty-file (~3490) and multi-lesson (~3212) paths.
+<!-- harvest-tip:intake-in_0fc46db1b49a4669 -->
+- docs-only intake receipts: pin operator playbook in harvest + bob-ear.md with contiguous hostile window test; live Build-BobEar stays on fleet box.
+<!-- harvest-tip:intake-in_a0555f0094e14bab -->
+- LocalSystem ear must read install config/seat_target and run/seat_target.0 not only user-bridge when NSSM pin>0
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).

@@ -13,7 +13,7 @@ LOCKED
 
 | id | metric | target | how measured | fail-when |
 |----|--------|--------|--------------|-----------|
-| S1 | Console present | `Airc` Running; nick `{mid}_console` on control channel | `Get-Service Airc`; console log `chanserv-info` / JOIN; `airc.exe --selftest` when staged | Service stopped or nick not joined |
+| S1 | Console present | `Airc` Running; nick `{mid}_console` on control channel | `scripts\Invoke-AircServiceControl.ps1 status` (AIRC-HIDE-01 / FR #9133 - not `Get-Service Airc` alone after SO Services.msc hide); console log `chanserv-info` / JOIN; `airc.exe --selftest` when staged; `services.msc` has no `Airc` row when hide SDDL applied (FR #9131) | Service stopped or nick not joined |
 | S2 | Shop vs wonderland | Registered `#{mid}` -> shop; else `#wonderland` (never `#{domain\|workgroup}`) | FR #3834; log `control-channel=... reason=registered-machine\|wonderland-fallback`; probe timeout still logs `chanserv-probe timeout -> wonderland` (FR #4014); `test_fr3834_wonderland_control_channel.py` | Joins domain/workgroup lobby; missing wonderland substring after timeout rewrite |
 | S3 | Remote shell wire | STATUS/Command get `out id= seq=` then `DONE id= exit=`; oversized output may use reverse DCC/TLS (`DONE ... via=dcc`) when caller sent `DCCLISTEN` with optional `tls=`/`relay=` (FR #5003 / #5008), else IRC CONT pages; ops/half-ops auth on control channel | FR #75 / #2570 / #3401 / #5003 / #5008; `Invoke-AircRemote`; `airc/tests` shell framing + dcc bulk | Bare STATUS with empty StdOut; `DONE exit=126 not-op` for live +o/+h wrongly denied; secrets on IRC; multi-KB dumps only on IRC flooding Ergo |
 | S4 | Identity on upgrade | MSI upgrade keeps ConsoleHome / MachineId from live AppParameters (then airc-install.json) | FR #1552; Install reads NSSM AppParameters first; no Default\.airc invent | SASL 904 / NickServ 433 after upgrade from fresh home invent |
@@ -25,13 +25,13 @@ LOCKED
 
 Primary (one): service
 
-Hybrid note: Windows service **Airc** (NSSM, optional frozen `airc.exe`) is the product core; `Invoke-AircRemote.ps1` is the driving-box helper (not a website). Fleet vs client/workstation MSI profiles change capabilities, not the product shape.
+Hybrid note: Windows service **Airc** is a **native SCM own-process host** for frozen `airc.exe` (AIRC-HIDE-02 / FR #9130; **no `nssm.exe` required at runtime**). SO DACL hide may drop `Airc` from **Services.msc** while the service stays Running (FR #9131; [Stack Overflow hide pattern](https://stackoverflow.com/questions/25736268/how-to-register-a-windows-service-but-avoid-it-being-listed-in-the-services-cons)). **`airc.exe` may appear in Task Manager**; full process hide is out of scope. Measure S1 with `Invoke-AircServiceControl` (FR #9133), not bare `Get-Service`. `Invoke-AircRemote.ps1` is the driving-box helper (not a website). Fleet vs client/workstation MSI profiles change capabilities, not the product shape.
 
 LOCKED
 
 ## Stack
 
-Default: Python `airc_console` / `airc_console_service.py` (PyInstaller `airc.exe`), PowerShell install/start (`Install-Airc`, `Start-AircConsole`), NSSM `Airc`, WiX airc MSI, private Ergo `irc.ntsa.uk`.
+Default: Python `airc_console` / `airc_console_service.py` (PyInstaller `airc.exe`) with in-process SCM control handler, PowerShell install/start (`Install-Airc`, `Start-AircConsole`, `Invoke-AircServiceControl`), native Windows service `Airc` (legacy NSSM registration removed at install - FR #9130+), WiX airc MSI, private Ergo `irc.ntsa.uk`.
 
 Why: Matches live fleet install trees under `<ai root>\airc` and session-0 MSI upgrades.
 
@@ -46,7 +46,7 @@ Invoke-AircRemote (driving box)
   └─ PRIVMSG / Query via bob ear outbox -> {mid}_console
        └─ DONE id= exit=  (ReplyFile: bob home airc-replies.jsonl)
 
-Airc service (NSSM)
+Airc service (native SCM → airc.exe host)
   ├─ nick {MachineId}_console; SASL (GUID in ConsoleHome\console.password)
   ├─ Ergo PASS in config\ergo.password (never invent)
   ├─ control channel: #{MachineId} if registered else #wonderland (FR #3834)
@@ -83,7 +83,8 @@ Airc has no TipForm UI. Operator surfaces are service logs, `Invoke-AircRemote`,
 - Control channel: registered `#{MachineId}` else `#wonderland` (FR #3834); timeout log keeps `chanserv-probe timeout -> wonderland` (FR #4014)
 - Never invent Ergo PASS; never invent ConsoleHome on upgrade when AppParameters exist (FR #1552)
 - CAST IRON harvest + intake every session; never print secrets
-- Hotpatch: never touch Ergo / `BobIrcd`; restart only `Airc`
+- Hotpatch: never touch Ergo / `BobIrcd`; restart only `Airc` (fleet: `Invoke-AircServiceControl restart` or `Restart-BobService.ps1` - not `Get-Service` / MMC after hide)
+- AIRC-HIDE (FR #9128–#9133): Services.msc hide + native host + helper status; no runtime `nssm.exe`; Task Manager may list `airc.exe` only
 - One console per box: Install removes leftover `AircConsole` from SCM
 - CAST IRON isolated workers: **in-service deployment only**  -  no separate product binaries for verb runtimes (EXTENSION / NETWORK / LEGION / Priority / similar); see `docs/airc-isolated-workers-in-service.md`
 

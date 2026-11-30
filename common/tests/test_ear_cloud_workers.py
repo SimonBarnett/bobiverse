@@ -275,6 +275,38 @@ def test_nak_busy_after_finish_is_the_same_job():
     assert not ecw.same_closed_job(None, nak)
 
 
+def test_fr10682_redispatch_after_done_is_same_job_not_new_ack():
+    """FR #10682: assign replay after DONE|GIVEUP must not start another ACK turn."""
+    closed = {
+        "task": "MRB",
+        "repo": "SimonBarnett/bobiverse",
+        "num": "10566",
+        "line": "GIVEUP MRB SimonBarnett/bobiverse#10566 reason=exit_1",
+    }
+    assign = ecw.parse_assign(
+        "redqueen-cloud1: MRB SimonBarnett/bobiverse#10566 "
+        "https://github.com/SimonBarnett/bobiverse/pull/10566",
+        "redqueen-cloud1",
+    )
+    assert assign is not None
+    assert ecw.same_closed_job(closed, assign)
+    done_closed = {
+        "task": "FR",
+        "repo": "SimonBarnett/bobiverse",
+        "num": "10601",
+        "line": "DONE FR SimonBarnett/bobiverse#10601 https://github.com/SimonBarnett/bobiverse/pull/10911",
+    }
+    fresh = ecw.parse_assign(
+        "marchhare-cloud1: FR SimonBarnett/bobiverse#10699 "
+        "https://github.com/SimonBarnett/bobiverse/issues/10699",
+        "marchhare-cloud1",
+    )
+    assert not ecw.same_closed_job(done_closed, fresh)
+    src = Path(ecw.__file__).read_text(encoding="utf-8")
+    assert "offer = parsed or restart" in src
+    assert "same_closed_job(closed, offer)" in src
+
+
 def test_busy_accepted_nak_is_a_restart():
     line = "marchhare-cloud1: NAK !BORED busy (accepted MRB SimonBarnett/bobiverse#10618)"
     parsed = ecw.parse_busy_accepted(line, "marchhare-cloud1")
@@ -484,10 +516,14 @@ def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
     proc = ecw.start_agent_process(
         [r"C:\agent.cmd", "run"],
         cwd=str(tmp_path),
-        env={"USERPROFILE": r"C:\Users\Administrator"},
+        env={
+            "USERPROFILE": r"C:\Users\Administrator",
+            "CURSOR_API_KEY": "seat-key",
+        },
         seat_dir=tmp_path / "seat",
     )
     assert len(seen) == 1
+    assert seen[0]["stdin"] is subprocess.DEVNULL
     assert seen[0]["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
     assert not isinstance(proc, ecw.SessionAgent)
 
