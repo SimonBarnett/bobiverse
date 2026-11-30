@@ -67,6 +67,35 @@ function Get-BobiverseNoUpdateReason {
     return $null
 }
 
+function Set-BobiverseSeatsOffEarLatch {
+    <#
+      FR #10679 / #10704: before Start-Bob launches bob-ear, force process BOB_CLOUD_DISABLED when
+      install kill-switches or bridge seat_target=0 are present so stale NSSM env cannot reopen cloud seats.
+    #>
+    param([string]$InstallRoot = '')
+    if (-not $InstallRoot) { return $false }
+    try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { return $false }
+    $reason = $null
+    foreach ($marker in @(
+            (Join-Path $InstallRoot 'run\startworker\empty-online.disabled'),
+            (Join-Path $InstallRoot 'run\startworker\fuel-hold.disabled'),
+            (Join-Path $InstallRoot 'run\cloud-seats.disabled')
+        )) {
+        if (Test-Path -LiteralPath $marker -PathType Leaf) {
+            $reason = (Split-Path $marker -Leaf)
+            break
+        }
+    }
+    if (-not $reason) {
+        $seatTarget = Get-BobiverseBridgeSeatTarget
+        if ($null -ne $seatTarget -and [int]$seatTarget -eq 0) { $reason = 'seat_target=0' }
+    }
+    if (-not $reason) { return $false }
+    $env:BOB_CLOUD_DISABLED = '1'
+    Write-Host ("INFO seats-off-ear-latch reason={0} BOB_CLOUD_DISABLED=1 (FR #10679)" -f $reason)
+    return $true
+}
+
 
 function Protect-BobiverseSecretPath {
     <#

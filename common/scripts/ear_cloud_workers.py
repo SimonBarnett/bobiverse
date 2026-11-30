@@ -364,7 +364,7 @@ def _read_seat_target_file(bridge_dir: Path) -> int | None:
     if not cfg.is_file():
         return None
     try:
-        doc = json.loads(cfg.read_text(encoding="utf-8"))
+        doc = json.loads(cfg.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(doc, dict) or "seat_target" not in doc:
@@ -945,6 +945,18 @@ def empty_online_disabled(install_root: Path | str) -> bool:
     return (root / "run" / "startworker" / "empty-online.disabled").is_file()
 
 
+def fuel_hold_disabled(install_root: Path | str) -> bool:
+    """Operator fuel-hold stamp (same paths as tray BobTrayStartWorker; FR #10560)."""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    return (root / "run" / "startworker" / "fuel-hold.disabled").is_file()
+
+
+def cloud_seats_disabled(install_root: Path | str) -> bool:
+    """Ops kill switch: run/cloud-seats.disabled (FR #10679)."""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    return (root / "run" / "cloud-seats.disabled").is_file()
+
+
 def legacy_cloud_scheduled_task_names(machine: str) -> tuple[str, ...]:
     """Ops schtasks from pre-#10595 cloud seats (FR #10601)."""
     mid = (machine or "").strip().lower()
@@ -990,12 +1002,16 @@ def cloud_seats_suppressed_detail(
     disabled, src = resolve_bob_cloud_disabled(env, registry=registry)
     if disabled:
         return "cloud_disabled", src
-    target, target_src = read_bridge_seat_target_detail(env)
-    if target is not None and int(target) == 0:
-        return "seat_target=0", target_src or "bridge"
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
     if empty_online_disabled(root):
         return "empty-online.disabled", "install"
+    if fuel_hold_disabled(root):
+        return "fuel-hold", "install"
+    if cloud_seats_disabled(root):
+        return "cloud-seats.disabled", "install"
+    target, target_src = read_bridge_seat_target_detail(env)
+    if target is not None and int(target) == 0:
+        return "seat_target=0", target_src or "bridge"
     if starts_bob_worker():
         return "bob-worker", "process"
     return "", ""
@@ -1022,6 +1038,8 @@ def suppress_check_log_fields(
         "cloud_disabled": d_src or "none",
         "seat_target": t_src or ("0" if target == 0 else "none"),
         "empty_online": "install" if empty_online_disabled(root) else "none",
+        "fuel_hold": "install" if fuel_hold_disabled(root) else "none",
+        "cloud_seats_off": "install" if cloud_seats_disabled(root) else "none",
     }
 
 

@@ -151,6 +151,7 @@ if ($IrcHost -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]*$') { throw "invalid -IrcHost 
 # even on an older bob-ear.exe that lacks --install-root / frozen-aware resolve. Do not pass
 # --install-root here until every live ear accepts that flag (unknown argv aborts start).
 $env:BOB_INSTALL_ROOT = $InstallRoot
+[void](Set-BobiverseSeatsOffEarLatch -InstallRoot $InstallRoot)
 $earArgs = @('--nick', $nick, '--home', $BobHome, '--channel', $channel, '--host', $IrcHost)
 if ($useEarExe) {
     # FR #7390: log Select-BobEarLaunch.ps1 hash next to exe sha256 / source=.

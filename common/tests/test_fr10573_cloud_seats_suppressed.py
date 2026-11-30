@@ -19,7 +19,9 @@ def test_fr10573_sources_gate_start_from_ear():
     )
     assert body is not None, "cloud_seats_suppressed_detail body"
     fn = body.group(0)
-    assert "empty_online_disabled" in fn.split("def cloud_seats_suppressed_detail", 1)[1]
+    detail = fn.split("def cloud_seats_suppressed_detail", 1)[1]
+    assert "empty_online_disabled" in detail
+    assert detail.index("empty_online_disabled") < detail.index("read_bridge_seat_target_detail")
     idx = ECW.index("def start_from_ear")
     window = ECW[idx : idx + 1600]
     assert "cloud_seats_suppressed_detail" in window
