@@ -719,6 +719,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When LLM edits strip -LiteralPath paths, pin Start-Bob with find_bare_literalpath_hits + WinPS Parser::ParseFile; main may already lack the bad pin block
 <!-- harvest-tip:intake-in_9340b3688e2e41b2 -->
 - When default-branch SKILL lags open harvest-lesson tips, intake overlay_open_harvest_lesson_skill_md merges missing harvest-tip anchors from sibling open PR heads before apply_lessons_to_skill_md
+<!-- harvest-tip:intake-in_ens_9df84ca8b59e -->
+- When cloud_seats_suppressed already honours env pin, still guard _bridge_file_seat_target_detail so guard-order regressions cannot resurrect seat_target=0 kills.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
