@@ -760,7 +760,7 @@ def read_bridge_seat_target(env: dict[str, str] | None = None) -> int | None:
     if not cfg.is_file():
         return None
     try:
-        doc = json.loads(cfg.read_text(encoding="utf-8"))
+        doc = json.loads(cfg.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(doc, dict) or "seat_target" not in doc:
@@ -809,19 +809,25 @@ def disable_cloud_scheduled_tasks(
     return disabled
 
 
+def _env_flag_true(env: dict[str, str] | None, name: str) -> bool:
+    merged = env if env is not None else os.environ
+    return str(merged.get(name) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def cloud_seats_suppressed(
     install_root: Path | str,
     env: dict[str, str] | None = None,
 ) -> str:
-    """Non-empty when the ear must not open cloud shop clients or !bored.
-
-    empty-online.disabled stops tray and desktop auto-starts. The ear still starts cloud seats.
-    """
+    """Non-empty when the ear must not open cloud shop clients or !bored."""
     if starts_bob_worker():
         return "bob-worker"
+    if _env_flag_true(env, "BOB_CLOUD_DISABLED"):
+        return "cloud_disabled"
     target = read_bridge_seat_target(env)
     if target is not None and int(target) == 0:
         return "seat_target=0"
+    if empty_online_disabled(install_root):
+        return "empty-online.disabled"
     return ""
 
 

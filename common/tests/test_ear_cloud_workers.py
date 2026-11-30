@@ -396,12 +396,12 @@ def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path):
     assert ecw.cloud_seats_suppressed(tmp_path, env) == "seat_target=0"
 
 
-def test_fr10573_empty_online_disabled_does_not_suppress_ear_cloud(tmp_path):
+def test_fr10668_empty_online_disabled_suppresses_ear_cloud(tmp_path):
     flag = tmp_path / "run" / "startworker"
     flag.mkdir(parents=True)
     (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
     assert ecw.empty_online_disabled(tmp_path) is True
-    assert ecw.cloud_seats_suppressed(tmp_path, {}) == ""
+    assert ecw.cloud_seats_suppressed(tmp_path, {}) == "empty-online.disabled"
 
 
 def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
@@ -446,7 +446,11 @@ def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypat
 
     logged: list[str] = []
     with mock.patch.object(irc_agent, "info", side_effect=lambda m: logged.append(m)):
-        with mock.patch.dict("os.environ", {"BOB_BRIDGE_HOME": str(bridge)}, clear=False):
+        with mock.patch.dict(
+            "os.environ",
+            {"BOB_BRIDGE_HOME": str(bridge), "BOB_CLOUD_DISABLED": ""},
+            clear=False,
+        ):
             ecw.start_from_ear(ear)
     assert called["pair"] == 0
     assert ear._cloud_workers_started is True
