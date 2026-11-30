@@ -1212,6 +1212,12 @@ def _depend_queue_state(doc: dict | None, repo: str, num: int) -> str:
             except ValueError:
                 continue
             if (rkey, n) == want:
+                # A seat already moved the depend to done (PR linked). The row's
+                # state field often stays "open" until GitHub closes the issue.
+                # That must not leave children depends-unresolved after an unheld
+                # digest (issue #9128).
+                if row in (doc.get("done") or []):
+                    return "closed"
                 return str(row.get("state") or "").strip().lower()
     return ""
 
