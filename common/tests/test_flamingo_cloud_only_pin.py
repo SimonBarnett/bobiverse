@@ -26,7 +26,11 @@ def test_empty_online_alone_does_not_suppress(tmp_path: Path, monkeypatch):
     (tmp_path / "run" / "startworker" / "empty-online.disabled").write_text("CLOUD ONLY\n", encoding="utf-8")
     monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda env=None, registry=None: (False, ""))
     monkeypatch.setattr(ecw, "_bridge_candidates", lambda env=None: [])
-    env = {"BOB_INSTALL_ROOT": str(tmp_path)}
+    env = {
+        "BOB_INSTALL_ROOT": str(tmp_path),
+        "BOB_SEAT_TARGET": "2",
+        "BOB_CLOUD_SEAT_TARGET": "2",
+    }
     assert ecw.cloud_seats_suppressed(tmp_path, env) == ""
 
 

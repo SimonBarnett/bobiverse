@@ -494,7 +494,11 @@ def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypat
 
     logged: list[str] = []
     with mock.patch.object(irc_agent, "info", side_effect=lambda m: logged.append(m)):
-        with mock.patch.dict("os.environ", {"BOB_BRIDGE_HOME": str(bridge)}, clear=False):
+        with mock.patch.dict(
+            "os.environ",
+            {"BOB_BRIDGE_HOME": str(bridge), "BOB_CLOUD_DISABLED": ""},
+            clear=False,
+        ):
             ecw.start_from_ear(ear)
     assert called["pair"] == 0
     assert ear._cloud_workers_started is True

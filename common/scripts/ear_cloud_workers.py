@@ -1180,7 +1180,7 @@ def cloud_seats_suppressed_detail(
     """(reason, source) when cloud seats must stay offline; empty strings when not.
 
     Install kill-switches (FR #10771) beat stale NSSM ``BOB_SEAT_TARGET`` pin.
-    ``empty-online.disabled`` suppresses the ear but not cloud-seat lifecycle alone.
+    ``empty-online.disabled`` suppresses ear cloud seats and !bored (FR #10668).
     """
     e = env if env is not None else os.environ
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
@@ -1191,6 +1191,7 @@ def cloud_seats_suppressed_detail(
         return "cloud_disabled", src
     if fuel_hold_disabled(root):
         return "fuel-hold", "install"
+    empty_online_off = empty_online_disabled(root)
     pinned = 0
     for key in ("BOB_SEAT_TARGET", "BOB_CLOUD_SEAT_TARGET"):
         raw = str(e.get(key) or "").strip()
@@ -1199,6 +1200,8 @@ def cloud_seats_suppressed_detail(
     target, target_src = read_bridge_seat_target_detail(e)
     if pinned <= 0 and target is not None and int(target) == 0:
         return "seat_target=0", target_src or "bridge"
+    if empty_online_off and pinned <= 0:
+        return "empty-online.disabled", "install"
     if starts_bob_worker():
         return "bob-worker", "process"
     return "", ""
@@ -1211,6 +1214,7 @@ def cloud_seats_suppressed(
     """Non-empty when the ear must not open cloud shop clients or !bored."""
     reason, _src = cloud_seats_suppressed_detail(install_root, env)
     return reason
+
 
 def suppress_check_log_fields(
     install_root: Path | str,
@@ -2001,12 +2005,6 @@ def start_from_ear(ear: Any) -> None:
     if pw:
         e["BOB_IRC_PASSWORD"] = pw
     install_root = ear._install_root()
-    try:
-        # Flamingo LocalSystem cloud seats need bob-cloud-* /IT tasks (BOB_CLOUD_USER).
-        if not str(e.get("BOB_CLOUD_USER") or "").strip():
-            disable_cloud_scheduled_tasks(machine, _log)
-    except Exception:
-        pass
     reason, source = cloud_seats_suppressed_detail(install_root, e)
     if reason:
         for nick in cloud_nicks(machine):
@@ -2015,6 +2013,12 @@ def start_from_ear(ear: Any) -> None:
             except Exception:
                 pass
         return
+    try:
+        # Flamingo LocalSystem cloud seats need bob-cloud-* /IT tasks (BOB_CLOUD_USER).
+        if not str(e.get("BOB_CLOUD_USER") or "").strip():
+            disable_cloud_scheduled_tasks(machine, _log)
+    except Exception:
+        pass
     fields = suppress_check_log_fields(install_root, e)
     try:
         _log(
