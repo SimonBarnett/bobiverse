@@ -83,4 +83,6 @@ Finish every session with the harvest step.
 
 <!-- harvest-tip:intake-in_ea6e333c0296431d -->
 - status-vs-alive is report-only: never KillEngineTree when writerReason is status-vs-alive and engine.alive is healthy.
+<!-- harvest-tip:intake-in_d6310de95819409d -->
+- status-vs-alive is report-only; orphan engine kill must match ParentProcessId to bob-tray.exe not machine-wide Watch-BobTray sweep
 <!-- harvest-lessons-eof -->
