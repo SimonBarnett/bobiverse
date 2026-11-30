@@ -11,6 +11,14 @@ ECW = (ROOT / "common" / "scripts" / "ear_cloud_workers.py").read_text(encoding=
 SW = (ROOT / "common" / "scripts" / "startworker.py").read_text(encoding="utf-8")
 
 
+def test_fr10757_empty_online_not_before_resolve_in_detail():
+    """FR #10757 / #10731: empty-online must not gate cloud suppress before kill-switches."""
+    fn = ECW.split("def cloud_seats_suppressed_detail", 1)[1].split("\ndef ", 1)[0]
+    body = fn.split('"""', 2)[-1]
+    before_resolve = body.split("resolve_bob_cloud_disabled", 1)[0]
+    assert "empty_online_disabled" not in before_resolve
+
+
 def test_fr10685_startworker_uses_cloud_seats_suppressed():
     assert "cloud_seats_suppressed_detail" in SW
     idx = SW.index("def decide")
