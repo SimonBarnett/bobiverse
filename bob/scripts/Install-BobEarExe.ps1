@@ -21,6 +21,17 @@ param(
     [switch]$SkipSmoke
 )
 $ErrorActionPreference = 'Stop'
+$common = Join-Path $PSScriptRoot '..\..\common\scripts\Bobiverse-Common.ps1'
+if (-not (Test-Path -LiteralPath $common -PathType Leaf)) {
+    $common = Join-Path $InstallRoot 'scripts\Bobiverse-Common.ps1'
+}
+if (Test-Path -LiteralPath $common -PathType Leaf) {
+    . $common
+    $nu = Get-BobiverseNoUpdateReason -InstallRoot $InstallRoot
+    if ($nu) {
+        throw ("bob-ear.exe install refused: {0} (FR #10601)" -f $nu)
+    }
+}
 if (-not (Test-Path -LiteralPath $SourceExe -PathType Leaf)) { throw "missing source exe: $SourceExe" }
 $scripts = Join-Path $InstallRoot 'scripts'
 New-Item -ItemType Directory -Force -Path $scripts | Out-Null

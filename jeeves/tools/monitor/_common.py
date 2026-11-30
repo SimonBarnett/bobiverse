@@ -83,16 +83,27 @@ def chair_home(env: Optional[dict] = None) -> Path:
     return Path(env.get("USERPROFILE") or Path.home()) / ".jeeves"
 
 
-def digest_home(env: Optional[dict] = None) -> Path:
+def accepted_digest_home_override(env: Optional[dict] = None) -> Path | None:
+    """Accepted ``JEEVES_MONITOR_DIGEST_HOME`` / ``BOB_DIGEST_HOME`` path or None.
+
+    FR #10561: lets ear-specific resolution know an env override was in force
+    without changing ``digest_home()`` output for other monitors.
+    """
     env = os.environ if env is None else env
-    # FR #9557: monitor hosts may point at the chair digest (UNC / shared home)
-    # via JEEVES_MONITOR_DIGEST_HOME before the seat-local BOB_DIGEST_HOME.
     for key in ("JEEVES_MONITOR_DIGEST_HOME", "BOB_DIGEST_HOME"):
         override = env.get(key)
         if override:
             cand = Path(override)
             if not _is_ephemeral_test_home(cand):
                 return cand
+    return None
+
+
+def digest_home(env: Optional[dict] = None) -> Path:
+    env = os.environ if env is None else env
+    accepted = accepted_digest_home_override(env)
+    if accepted is not None:
+        return accepted
     return Path(env.get("USERPROFILE") or Path.home()) / ".bobiverse"
 
 

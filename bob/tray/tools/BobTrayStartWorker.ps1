@@ -13,27 +13,80 @@ function Get-BobTrayStartWorkerDir {
     return (Join-Path (Join-Path $Root 'run') 'startworker')
 }
 
+function Get-BobTrayBridgeHome {
+    $bridgeHome = $env:BOB_BRIDGE_HOME
+    if (-not $bridgeHome -or -not $bridgeHome.Trim()) {
+        $bridgeHome = Join-Path $env:USERPROFILE '.grok\bob-bridge'
+    }
+    return [IO.Path]::GetFullPath($bridgeHome)
+}
+
+function Get-BobTrayBridgeConfig {
+    <#
+    FR #10560: single reader for bridge config.json (same path as BOB_BRIDGE_HOME / tray C# SeatsOff).
+    Returns $null when missing/unreadable.
+    #>
+    $cfg = Join-Path (Get-BobTrayBridgeHome) 'config.json'
+    if (-not (Test-Path -LiteralPath $cfg)) { return $null }
+    try {
+        return (Get-Content -LiteralPath $cfg -Raw -ErrorAction Stop | ConvertFrom-Json)
+    } catch { return $null }
+}
+
 function Get-BobTraySeatTarget {
     <#
     FR #7669: per-machine seat target in the bridge config.json (read every call).
     Missing key means the normal target. 0 means seats are off on this machine.
     #>
-    $bridgeHome = $env:BOB_BRIDGE_HOME
-    if (-not $bridgeHome -or -not $bridgeHome.Trim()) {
-        $bridgeHome = Join-Path $env:USERPROFILE '.grok\bob-bridge'
-    }
-    $cfg = Join-Path $bridgeHome 'config.json'
-    if (-not (Test-Path -LiteralPath $cfg)) { return $null }
-    try {
-        $j = Get-Content -LiteralPath $cfg -Raw -ErrorAction Stop | ConvertFrom-Json
-        if ($j.PSObject.Properties.Name -notcontains 'seat_target') { return $null }
-        return [int]$j.seat_target
-    } catch { return $null }
+    $j = Get-BobTrayBridgeConfig
+    if (-not $j) { return $null }
+    if ($j.PSObject.Properties.Name -notcontains 'seat_target') { return $null }
+    try { return [int]$j.seat_target } catch { return $null }
 }
 
 function Test-BobTraySeatsOff {
-    $t = Get-BobTraySeatTarget
-    return ($null -ne $t -and [int]$t -eq 0)
+    <#
+    FR #7669 / #10560: operator fuel-hold in bridge config.json.
+    seat_target 0 means seats off. When seat_target and max_workers_per_machine are
+    both explicitly 0, auto and manual agent starts refuse (fail-closed).
+    Missing seat_target alone never means off (max_workers 0 keeps legacy unlimited semantics).
+    #>
+    $j = Get-BobTrayBridgeConfig
+    if (-not $j) { return $false }
+    $names = @($j.PSObject.Properties.Name)
+    $hasSt = $names -contains 'seat_target'
+    $hasMw = $names -contains 'max_workers_per_machine'
+    if ($hasSt) {
+        try { if ([int]$j.seat_target -eq 0) { return $true } } catch { }
+    }
+    if ($hasSt -and $hasMw) {
+        try {
+            if ([int]$j.seat_target -eq 0 -and [int]$j.max_workers_per_machine -eq 0) { return $true }
+        } catch { }
+    }
+    return $false
+}
+
+function Test-BobTrayFuelHoldDisabled {
+    <#
+    FR #10560: operator fuel-hold stamp (same auto paths as empty-online.disabled).
+    #>
+    param([Parameter(Mandatory)][string]$Root)
+    $dir = Get-BobTrayStartWorkerDir -Root $Root
+    return (Test-Path -LiteralPath (Join-Path $dir 'fuel-hold.disabled') -PathType Leaf)
+}
+
+function Test-BobTrayBlocksAutoSeatStart {
+    <#
+    FR #10560 / #9240: empty-online fill, under-cap fill, kind=auto, restore-after-recycle.
+    Refuse when bridge seats-off or run/startworker/empty-online.disabled / fuel-hold.disabled.
+    TipForm / explicit !startworker stay manual (separate guard).
+    #>
+    param([Parameter(Mandatory)][string]$Root)
+    if (Test-BobTraySeatsOff) { return $true }
+    if (Test-BobTrayEmptyOnlineDisabled -Root $Root) { return $true }
+    if (Test-BobTrayFuelHoldDisabled -Root $Root) { return $true }
+    return $false
 }
 
 function Test-BobTrayEmptyOnlineDisabled {
