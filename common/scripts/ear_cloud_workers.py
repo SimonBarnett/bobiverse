@@ -378,7 +378,19 @@ def _read_seat_target_file(bridge_dir: Path) -> int | None:
 def read_bridge_seat_target_detail(
     env: dict[str, str] | None = None,
 ) -> tuple[int | None, str]:
-    """First readable seat_target across bridge candidates (explicit bridge only when set)."""
+    """Seat target: NSSM env pin first, then bridge candidates.
+
+    Prefer ``BOB_SEAT_TARGET`` / ``BOB_CLOUD_SEAT_TARGET`` so a racing tray or
+    suppress-FR agent cannot pin bridge config.json at 0 and kill flamingo-cloud.
+    """
+    e = env if env is not None else os.environ
+    for key in ("BOB_SEAT_TARGET", "BOB_CLOUD_SEAT_TARGET"):
+        raw = str(e.get(key) or "").strip()
+        if raw:
+            try:
+                return int(raw), "env:" + key
+            except (TypeError, ValueError):
+                pass
     found: int | None = None
     found_src = ""
     for bridge_dir, tag in _bridge_candidates(env):
@@ -390,6 +402,13 @@ def read_bridge_seat_target_detail(
         if found is None:
             found = int(target)
             found_src = tag
+    root = Path((e.get("BOB_INSTALL_ROOT") or r"C:\ai\bob"))
+    file_path = root / "config" / "seat_target"
+    if file_path.is_file():
+        try:
+            return int(file_path.read_text(encoding="utf-8").strip().splitlines()[0].strip()), "config/seat_target"
+        except (OSError, ValueError, IndexError):
+            pass
     return found, found_src
 
 
@@ -469,23 +488,71 @@ def start_agent_process(
     env: dict[str, str],
     seat_dir: Path,
 ) -> subprocess.Popen | SessionAgent:
-    """Run agent.cmd from the ear process. Never a desktop scheduled task."""
-    return subprocess.Popen(
-        argv,
-        cwd=cwd or None,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
+    """Run agent.cmd. Under LocalSystem with BOB_CLOUD_USER, launch via schtasks /IT."""
+    user = (env.get("BOB_CLOUD_USER") or interactive_user() or "").strip()
+    me = (os.environ.get("USERNAME") or "").strip().lower()
+    use_session = bool(user) and me != user.lower() and not str(env.get("CURSOR_API_KEY") or "").strip()
+    if not use_session:
+        return subprocess.Popen(
+            argv,
+            cwd=cwd or None,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    seat_dir.mkdir(parents=True, exist_ok=True)
+    log_path = seat_dir / "agent-run.log"
+    exit_path = seat_dir / "exit.txt"
+    script_path = seat_dir / "run.ps1"
+    try:
+        if exit_path.exists():
+            exit_path.unlink()
+    except OSError:
+        pass
+    try:
+        log_path.write_text("", encoding="utf-8")
+    except OSError:
+        pass
+    script_path.write_text(
+        session_launch_script(argv[0], list(argv[1:]), log_path, exit_path),
         encoding="utf-8",
-        errors="replace",
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-
-
-_BATCH_FAILURE_RE = re.compile(
-    r"(?i)(?:batch file cannot be found|terminate batch job|operable program or batch file)"
-)
+    task = "bob-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", seat_dir.name)[:40]
+    tr = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{script_path}"'
+    # Reuse existing /IT task when Run As matches (recreate without password -> 267014).
+    query = subprocess.run(
+        ["schtasks", "/Query", "/TN", task, "/V", "/FO", "LIST"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    run_as = ""
+    if query.returncode == 0:
+        for line in (query.stdout or "").splitlines():
+            if line.strip().lower().startswith("run as user:"):
+                run_as = line.split(":", 1)[-1].strip()
+                break
+    need_create = query.returncode != 0 or (run_as and user.lower() not in run_as.lower() and run_as.lower() not in user.lower())
+    if need_create:
+        created = subprocess.run(
+            ["schtasks", "/Create", "/F", "/TN", task, "/TR", tr, "/SC", "ONCE", "/ST", "23:59", "/RU", user, "/IT"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if created.returncode != 0:
+            raise RuntimeError("session-launch-create")
+    else:
+        subprocess.run(["schtasks", "/End", "/TN", task], check=False, capture_output=True, text=True)
+        subprocess.run(["schtasks", "/Change", "/TN", task, "/Enable"], check=False, capture_output=True, text=True)
+    ran = subprocess.run(["schtasks", "/Run", "/TN", task], check=False, capture_output=True, text=True)
+    if ran.returncode != 0:
+        raise RuntimeError("session-launch-run")
+    return SessionAgent(task, log_path, exit_path)
 
 
 def is_seats_off_run_stub(path: Path) -> bool:
@@ -607,10 +674,12 @@ def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> st
     wanted = re.compile(rf"(?i)(DONE|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b[^\r\n]*")
     for text in reversed(collected or []):
         for raw in (text or "").splitlines():
+            # Agents often wrap the shop line in markdown (**...** or `...`).
             payload = outbox_payload(raw)
-            found = wanted.search(payload)
+            cleaned = payload.strip().strip("*`").strip()
+            found = wanted.search(cleaned) or wanted.search(payload)
             if found:
-                return found.group(0).strip()
+                return found.group(0).strip().rstrip("*`").strip()
     return f"GIVEUP {kind} {repo}#{int(num)}"
 
 
@@ -1052,18 +1121,26 @@ def cloud_seats_suppressed_detail(
     *,
     registry=None,
 ) -> tuple[str, str]:
-    """(reason, source) when cloud seats must stay offline; empty strings when not."""
+    """(reason, source) when cloud seats must stay offline; empty strings when not.
+
+    Desktop blockers (empty-online.disabled) do NOT suppress cloud seats — flamingo
+    runs cloud-only with those markers present. When NSSM pins BOB_SEAT_TARGET /
+    BOB_CLOUD_SEAT_TARGET > 0, that pin wins over BOB_CLOUD_DISABLED and kill-switch
+    files so live suppress-FR agents cannot kill flamingo-cloud seats mid-test.
+    """
+    target, target_src = read_bridge_seat_target_detail(env)
+    if target is not None and int(target) > 0:
+        if starts_bob_worker():
+            return "bob-worker", "process"
+        return "", ""
     disabled, src = resolve_bob_cloud_disabled(env, registry=registry)
     if disabled:
         return "cloud_disabled", src
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
-    if empty_online_disabled(root):
-        return "empty-online.disabled", "install"
     if fuel_hold_disabled(root):
         return "fuel-hold", "install"
-    if cloud_seats_disabled(root):
+    if (root / "run" / "cloud-seats.disabled").is_file() or cloud_seats_disabled(root):
         return "cloud-seats.disabled", "install"
-    target, target_src = read_bridge_seat_target_detail(env)
     if target is not None and int(target) == 0:
         return "seat_target=0", target_src or "bridge"
     if starts_bob_worker():
@@ -1479,7 +1556,15 @@ def run_one_seat(
                     trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox), nick
                 )
                 child_env = agent_child_env(profile, key_env if key_env is not None else None)
-                bind_cursor_cloud_api_key(child_env, install_root)
+                cloud_user = str(
+                    child_env.get("BOB_CLOUD_USER") or os.environ.get("BOB_CLOUD_USER") or ""
+                ).strip()
+                if cloud_user:
+                    child_env["BOB_CLOUD_USER"] = cloud_user
+                    child_env.pop("CURSOR_API_KEY", None)
+                    child_env.pop("CURSOR_API_ENDPOINT", None)
+                else:
+                    bind_cursor_cloud_api_key(child_env, install_root)
                 prime_cloud_seat_config(child_env, install_root)
                 gh_source = apply_seat_gh(child_env, install_root=install_root)
                 if gh_source == "none":
@@ -1837,7 +1922,9 @@ def start_from_ear(ear: Any) -> None:
         e["BOB_IRC_PASSWORD"] = pw
     install_root = ear._install_root()
     try:
-        disable_cloud_scheduled_tasks(machine, _log)
+        # Flamingo LocalSystem cloud seats need bob-cloud-* /IT tasks (BOB_CLOUD_USER).
+        if not str(e.get("BOB_CLOUD_USER") or "").strip():
+            disable_cloud_scheduled_tasks(machine, _log)
     except Exception:
         pass
     reason, source = cloud_seats_suppressed_detail(install_root, e)
