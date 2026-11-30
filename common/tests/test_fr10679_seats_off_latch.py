@@ -88,7 +88,9 @@ def test_fr10679_kill_switch_precedence_in_source():
     fn = ECW.split("def cloud_seats_suppressed_detail", 1)[1]
     fn = fn.split("\ndef ", 1)[0]
     body = fn.split('"""', 2)[-1]
-    assert body.index("cloud_seats_disabled") < body.index('("BOB_SEAT_TARGET"')
+    before_pin = body.split("_env_seat_target_pin", 1)[0]
+    assert "cloud_seats_disabled" in before_pin
+    assert "_env_seat_target_pin" in body
 
 
 def test_fr10679_start_bob_applies_seats_off_latch():
