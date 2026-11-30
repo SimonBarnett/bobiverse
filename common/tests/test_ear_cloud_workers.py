@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -244,12 +246,32 @@ def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path):
     assert ecw.cloud_seats_suppressed(tmp_path, env) == "seat_target=0"
 
 
-def test_fr10573_empty_online_disabled_suppresses_cloud(tmp_path):
+def test_fr10573_empty_online_disabled_does_not_suppress_ear_cloud(tmp_path):
     flag = tmp_path / "run" / "startworker"
     flag.mkdir(parents=True)
     (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
     assert ecw.empty_online_disabled(tmp_path) is True
     assert ecw.cloud_seats_suppressed(tmp_path, {}) == ""
+
+
+def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
+    seen: list[dict] = []
+
+    def _popen(*_args, **kwargs):
+        seen.append(dict(kwargs))
+        return mock.MagicMock(stdout=iter(()), poll=mock.Mock(return_value=0))
+
+    monkeypatch.setattr(ecw.subprocess, "Popen", _popen)
+    monkeypatch.setattr(ecw, "interactive_user", lambda: "Administrator")
+    proc = ecw.start_agent_process(
+        [r"C:\agent.cmd", "run"],
+        cwd=str(tmp_path),
+        env={"USERPROFILE": r"C:\Users\Administrator"},
+        seat_dir=tmp_path / "seat",
+    )
+    assert len(seen) == 1
+    assert seen[0]["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    assert not isinstance(proc, ecw.SessionAgent)
 
 
 def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypatch):
