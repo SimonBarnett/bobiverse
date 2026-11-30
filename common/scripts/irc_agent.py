@@ -5734,6 +5734,22 @@ class Client:
                     )
                 else:
                     try:
+                        _give = shop_listen.parse_shop_job_line(body)
+                        if verb == "GIVEUP" and _give is not None:
+                            with contextlib.suppress(Exception):
+                                n_other, job_other = gitclaim.offer_giveup_to_other_seat(
+                                    self._digest_home(),
+                                    _give.repo,
+                                    _give.task,
+                                    _give.id,
+                                    src,
+                                    say=lambda ch, t: self._git_say(ch, t),
+                                )
+                                if n_other and isinstance(job_other, dict):
+                                    info(
+                                        f"INFO git-claim giveup-other nick={job_other.get('offered_to') or ''} "
+                                        f"from={src} job={_give.task} {_give.repo}{_give.id}"
+                                    )
                         n, job2 = gitclaim.offer_after_giveup(
                             self._digest_home(),
                             src,
@@ -5827,6 +5843,16 @@ class Client:
                 inbound_transcript.append_inbound(self.home, target, src, body)
             except Exception:
                 pass
+        # Seat NACK: the ear files an intake issue with the seat log. The chair does not.
+        if to_channel and not getattr(self.args, "chair", False):
+            try:
+                import ear_nack_intake
+
+                ear_nack_intake.maybe_file_nack(
+                    self.home, src, target, body, log=info
+                )
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN nack-intake {type(exc).__name__}")
         if not to_channel and not to_me:
             return
         if to_channel and self._maybe_channel_pong(src, target, body):

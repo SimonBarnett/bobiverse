@@ -1649,6 +1649,20 @@ DEPENDS_UNRESOLVED_REASON = "depends-unresolved"
 # _QUALIFIED_DEPENDS_ISSUE_RE defined with FR #8754 Depends-on regexes above.
 _RELATIVE_DEPENDS_ISSUE_RE = re.compile(r"^#(\d+)$")
 _NONE_DEPENDS_VALUE_RE = re.compile(r"^\(none\)$", re.I)
+
+
+def _depends_value_is_none(value: str) -> bool:
+    """True for empty, ``(none)``, or ``none`` / ``none.`` plus prose with no ``#N``.
+
+    ``Depends-on: none. Not needs-walrus.`` is an empty stamp (issue #10707).
+    A line that also names ``#N`` is not empty.
+    """
+    v = (value or "").strip()
+    if not v or _NONE_DEPENDS_VALUE_RE.match(v):
+        return True
+    if re.search(r"#\d+", v):
+        return False
+    return re.match(r"(?i)^none\b", v) is not None
 # FR #9434: strip human annotations like ``#9259 (Digest: BOB-TRAY-UI)`` before
 # whitespace tokenization so BOB-D5 does not treat ``(Digest:`` as a bad ref.
 _DEPENDS_VALUE_ANNOTATION_RE = re.compile(r"\([^)]*\)|\[[^\]]*\]")
@@ -1698,7 +1712,7 @@ def _row_depends_on_issue_refs(row: dict) -> list[tuple[str, int]]:
     seen: set[tuple[str, int]] = set()
     for m in _DEPENDS_ON_LINE_RE.finditer(blob):
         value = (m.group(1) or "").strip()
-        if not value or _NONE_DEPENDS_VALUE_RE.match(value):
+        if _depends_value_is_none(value):
             continue
         for tok in _depends_on_value_tokens(value):
             qm = _QUALIFIED_DEPENDS_ISSUE_RE.match(tok)
@@ -1743,7 +1757,7 @@ def _row_depends_on_has_bad_ref(row: dict) -> bool:
     blob = f"{str(row.get('title') or '')}\n{str(row.get('body') or '')}"
     for m in _DEPENDS_ON_LINE_RE.finditer(blob):
         value = (m.group(1) or "").strip()
-        if not value or _NONE_DEPENDS_VALUE_RE.match(value):
+        if _depends_value_is_none(value):
             continue
         line_good = False
         line_bad = False
@@ -1969,8 +1983,15 @@ def row_depends_open_reason(
         if _depend_fetched_closed(repo, num, fetch):
             continue
         if issue_open is None:
-            # FR #10059: no live checker and not a positive CLOSED is unknown.
-            # Keep scanning so a later ref that is positively OPEN still wins.
+            # Absent from unaccepted, accepted, and done, and not in open_keys,
+            # is not a positive OPEN (resync drops closed issues; #9133).
+            # A later ref that is in open_keys still returns depends-open.
+            # A checker that raises still fails closed below.
+            qstate = _depend_queue_state(
+                doc if isinstance(doc, dict) else {}, repo, num
+            )
+            if not qstate or qstate == "closed":
+                continue
             unknown = True
             continue
         try:
@@ -3421,6 +3442,10 @@ def row_needs_human(row: dict, nick: str = "") -> bool:
     # Seats already in giveup_seats stay out via row_gave_up_by. A fresh nick
     # can take the row without waiting for the monitor heal.
     if is_infra_soft_giveup_reason(str(row.get("giveup_reason") or "")):
+        return False
+    # exit_1 / NameError are seat crashes. The giver stays in giveup_seats.
+    # A different idle seat must still be offered the row (issues #10604, #10757).
+    if is_seat_crash_giveup_reason(str(row.get("giveup_reason") or "")):
         return False
     if cli_exit_fresh_seat_retry(row, nick):
         return False
@@ -11644,6 +11669,22 @@ def clear_idle_after_empty(home: Path, nick: str) -> None:
         return
 
 
+def is_seat_crash_giveup_reason(reason: str) -> bool:
+    """True for ``exit_1`` and ``NameError`` seat crashes.
+
+    These stamp ``needs_human`` after repeated GIVEUPs. That stamp must not
+    block a different idle seat. A GitHub ``needs-human`` label with any other
+    reason still blocks every seat.
+    """
+    text = (reason or "").strip().lower().replace("_", "-")
+    if not text:
+        return False
+    if text.startswith("reason="):
+        text = text.split("=", 1)[1].strip()
+    head = text.split()[0].split(",")[0].strip(".")
+    return head in {"exit-1", "exit1", "nameerror", "name-error"}
+
+
 def is_agent_exit_giveup_reason(reason: str) -> bool:
     """True for ear ``GIVEUP reason=agent_exit`` (process exited with no terminal line).
 
@@ -12215,6 +12256,82 @@ def offer_after_release(
     with contextlib.suppress(Exception):
         clear_idle_after_empty(home, nick)
     return 1, job
+
+
+def offer_giveup_to_other_seat(
+    home: Path,
+    repo: str,
+    task: str,
+    ident: str,
+    exclude_nick: str,
+    *,
+    say,
+    now: float | None = None,
+) -> tuple[int, dict | None]:
+    """Offer the job a seat just GIVEUP'd to a different idle seat.
+
+    The giver stays in giveup_seats and must not receive this row. Returns
+    ``(1, job)`` when another seat was assigned.
+    """
+    import time as _time
+
+    now_f = _time.time() if now is None else float(now)
+    exclude = (canonical_worker_nick(exclude_nick) or exclude_nick or "").strip().lower()
+    idle_rows = list_idle_after_empty(home, now=now_f)
+    seen = {
+        str(ent.get("nick") or "").strip().lower()
+        for ent in idle_rows
+        if str(ent.get("nick") or "").strip()
+    }
+    for extra in digest_idle_ready_seats(home, now=now_f):
+        nick_l = str(extra.get("nick") or "").strip().lower()
+        if nick_l and nick_l not in seen:
+            idle_rows.append(extra)
+            seen.add(nick_l)
+    key = (
+        canonical_queue_repo(repo),
+        str(task or "").strip().upper(),
+        str(ident or "").lstrip("#"),
+    )
+    for ent in idle_rows:
+        nick = str(ent.get("nick") or "").strip()
+        channel = str(ent.get("channel") or "").strip()
+        nick_l = (canonical_worker_nick(nick) or nick).strip().lower()
+        if not nick or not channel or not nick_l or nick_l == exclude:
+            continue
+        if seat_open_job(home, nick, now_f):
+            continue
+        status, job = offer_focus_top(
+            home,
+            nick,
+            channel,
+            now=now_f,
+            offered_via="giveup-other",
+            only_key=key,
+        )
+        if status != "ok" or not isinstance(job, dict):
+            continue
+        line = format_assign_line(nick, job)
+        try:
+            delivered = say(channel, line) is not False
+        except Exception:
+            delivered = False
+        if not delivered:
+            with contextlib.suppress(Exception):
+                clear_seat_offer(home, nick, job)
+            with contextlib.suppress(Exception):
+                clear_seat_hold(
+                    home,
+                    nick,
+                    repo=str(job.get("repo") or ""),
+                    task=str(job.get("task") or ""),
+                    ident=str(job.get("id") or ""),
+                )
+            continue
+        with contextlib.suppress(Exception):
+            clear_idle_after_empty(home, nick)
+        return 1, job
+    return 0, None
 
 
 def offer_after_giveup(
@@ -15660,6 +15777,7 @@ def offer_focus_top(
     offered_via: str | None = None,
     pr_merged=None,
     merged_twin=None,
+    only_key: tuple[str, str, str] | None = None,
 ) -> tuple[str, dict | None]:
     """Focus-ordered offer for !bored (#39 gap 2). Stamps offered_to (ACK accepts it, FR #207).
 
@@ -16187,7 +16305,23 @@ def offer_focus_top(
             # etc.). When strict is off, fall back to unaccepted minus ignored (FR #6208).
             order = ordered_unaccepted(home, doc["unaccepted"])
             pick = None
+
+            def _key_ok(cand: dict) -> bool:
+                if not only_key:
+                    return True
+                want_repo, want_task, want_id = only_key
+                got_repo = canonical_queue_repo(str(cand.get("repo") or ""))
+                got_task = str(cand.get("task") or "").strip().upper()
+                got_id = str(cand.get("id") or "").lstrip("#")
+                return (
+                    got_repo == canonical_queue_repo(want_repo)
+                    and got_task == want_task.strip().upper()
+                    and got_id == str(want_id).lstrip("#")
+                )
+
             for cand in order:
+                if not _key_ok(cand):
+                    continue
                 pick = _eligible(cand)
                 if pick is not None:
                     break
@@ -16231,6 +16365,8 @@ def offer_focus_top(
                 # FR #3205: fallback uses the same kind+number order as focus walk.
                 fallback.sort(key=lambda r: focus_ignore.offer_sort_key(home, r))
                 for cand in fallback:
+                    if not _key_ok(cand):
+                        continue
                     pick = _eligible(cand)
                     if pick is not None:
                         break

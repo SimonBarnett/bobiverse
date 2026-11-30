@@ -8,6 +8,17 @@ ROOT = Path(__file__).resolve().parents[2]
 ECW = (ROOT / "common" / "scripts" / "ear_cloud_workers.py").read_text(encoding="utf-8")
 
 
+SW = (ROOT / "common" / "scripts" / "startworker.py").read_text(encoding="utf-8")
+
+
+def test_fr10685_startworker_uses_cloud_seats_suppressed():
+    assert "cloud_seats_suppressed_detail" in SW
+    idx = SW.index("def decide")
+    window = SW[idx : idx + 3200]
+    assert "install_root_from_qdir" in window
+    assert "seats_off" in window
+
+
 def test_fr10573_sources_gate_start_from_ear():
     assert "def cloud_seats_suppressed" in ECW
     assert "read_bridge_seat_target" in ECW
