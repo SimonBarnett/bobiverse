@@ -115,16 +115,17 @@ CHECKS = (
 
 
 def healed_bored_nicks(lines: list[str] | None) -> set[str]:
-    """Nicks that got ``!recycleseat`` this scan (``bored-latency recycleseat=nick``)."""
+    """Nicks bored-latency heal touched (``recycleseat=`` or cloud ``nudge=``)."""
     out: set[str] = set()
     for line in lines or []:
         text = str(line or "")
-        marker = "recycleseat="
-        if marker not in text:
-            continue
-        nick = text.split(marker, 1)[1].split()[0].strip().lower()
-        if nick:
-            out.add(nick)
+        for marker in ("recycleseat=", "nudge="):
+            if marker not in text:
+                continue
+            nick = text.split(marker, 1)[1].split()[0].strip().lower()
+            if nick:
+                out.add(nick)
+                break
     return out
 
 

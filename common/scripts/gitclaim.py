@@ -17361,6 +17361,32 @@ def _stamp_recycleseat_irc_cooldown(home: Path, nick: str, now: float) -> None:
     _save_bored_latency_heal_state(home, {"nicks": nick_ts})
 
 
+def enqueue_cloud_bored_nudge(
+    home: Path,
+    seat_nick: str,
+    *,
+    lag_s: int | None = None,
+) -> str | None:
+    """FR #10534: nudge an ear cloud shop client to reconnect / say !bored.
+
+    Tray ``!recycleseat`` does not restart IRC cloud seats; fleet privmsg nudge is
+    the bored-latency heal path for ``<machine>-cloud<N>``.
+    """
+    cloud = bobreport.parse_cloud_seat_nick(seat_nick)
+    if not cloud:
+        return "nudge_skipped:not_cloud"
+    canon = (canonical_worker_nick(seat_nick) or seat_nick or "").strip()
+    shop = worker_shop_channel(canon)
+    if not shop:
+        return "nudge_skipped:no_shop"
+    extra = ""
+    if lag_s is not None:
+        extra = f" bored-latency lag_s={int(lag_s)}"
+    cmd = f"nudge: {canon}{extra} ask !bored"
+    bobreport.enqueue_chair_fleet_privmsg(home, cmd, channel=shop)
+    return None
+
+
 def enqueue_recycleseat_shop_only(
     home: Path,
     seat_nick: str,
@@ -17371,7 +17397,9 @@ def enqueue_recycleseat_shop_only(
 
     Returns None on success, or a skip reason token (``recycle_skipped:no_machine``).
     """
-    parsed = bobreport.parse_seat_nick(seat_nick)
+    parsed = bobreport.parse_seat_nick(seat_nick) or bobreport.parse_cloud_seat_nick(
+        seat_nick
+    )
     mid = (machine or (parsed[0] if parsed else "") or "").strip().lstrip("#").lower()
     if not mid:
         return "recycle_skipped:no_machine"
@@ -18717,6 +18745,15 @@ def heal_bored_latency(
         )
         if blocked:
             lines.append(f"bored-latency {blocked} seat={canon}")
+            continue
+        lag = (item.get("evidence") or {}).get("lag_s")
+        if bobreport.parse_cloud_seat_nick(canon):
+            skip = enqueue_cloud_bored_nudge(home, canon, lag_s=lag)
+            if skip:
+                lines.append(f"bored-latency {skip} seat={canon}")
+                continue
+            nick_ts[canon] = now_f
+            lines.append(f"bored-latency nudge={canon} lag_s={lag}")
             continue
         try:
             import recycleseat as _rs
