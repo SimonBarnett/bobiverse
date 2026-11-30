@@ -528,16 +528,41 @@ def is_session_summary_harvest_receipt(body: str) -> bool:
     return bool(_SESSION_SUMMARY_RE.search(str(body or "")))
 
 
+def extract_harvest_lesson_footer(body: str) -> str:
+    """Text after the last ``lesson:`` footer (Invoke-BobiverseHarvest / intake what-fix rows)."""
+    text = str(body or "")
+    matches = list(
+        re.finditer(r"(?is)(?<![\w-])lesson:\s*(?P<text>.+?)(?:\n|$)", text)
+    )
+    if not matches:
+        return ""
+    raw = matches[-1].group("text").strip()
+    raw = re.sub(r"\s*---.*", "", raw).strip()
+    return raw
+
+
+def _finalize_plain_harvest_lesson_line(line: str) -> str:
+    line = neutralize_harvest_closes(unescape_harvest_lesson_text(str(line or "").strip()))
+    if len(line) > 240:
+        line = line[:237].rstrip() + "..."
+    return line or "harvest lesson"
+
+
 def plain_harvest_lesson_line(title: str, body: str) -> str:
     """One lesson sentence from a harvest/skill body that has no Lessons: list."""
+    lessons = extract_harvest_lessons(body)
+    if lessons:
+        return _finalize_plain_harvest_lesson_line(lessons[0])
+    footer = extract_harvest_lesson_footer(body)
+    if footer:
+        return _finalize_plain_harvest_lesson_line(footer)
     text = str(body or "")
     text = re.sub(r"(?is)\n---\s*\n_via-intake[\s\S]*\Z", "", text)
     text = re.sub(r"(?im)^(?:what|where|evidence|fix):\s*", "", text)
     line = " ".join(text.split())
     if not line:
         line = " ".join(str(title or "harvest lesson").split())
-    line = neutralize_harvest_closes(unescape_harvest_lesson_text(line))
-    return line or "harvest lesson"
+    return _finalize_plain_harvest_lesson_line(line)
 
 
 def harvest_lesson_line_ends_with_ellipsis(line: str) -> bool:
