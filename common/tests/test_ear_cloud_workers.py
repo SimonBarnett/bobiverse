@@ -132,9 +132,49 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
     seated = ecw.agent_child_env(str(token_home), monkey_env)
     assert ecw.apply_seat_gh(seated) in ("file", "env")
     assert seated["GH_TOKEN"] == "ghp_test_token_value"
+    assert "gh auth git-credential" in seated["GIT_CONFIG_VALUE_0"]
     empty = ecw.agent_child_env(str(tmp_path / "empty-home"), {"PATH": "x", "GH_TOKEN": "", "GITHUB_TOKEN": ""})
     assert ecw.apply_seat_gh(empty, paths=[tmp_path / "missing-token"]) == "none"
 
+
+def test_apply_seat_gh_install_config_and_bob_config_dir(tmp_path):
+    install = tmp_path / "bob"
+    tok = install / "config" / "github.token"
+    tok.parent.mkdir(parents=True)
+    tok.write_text("ghp_install_root_only\n", encoding="utf-8")
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    env = ecw.agent_child_env(
+        str(profile),
+        {"PATH": "x", "USERPROFILE": str(profile), "GH_TOKEN": "", "GITHUB_TOKEN": ""},
+    )
+    ecw.prime_cloud_seat_config(env, install)
+    assert env["BOB_CONFIG_DIR"] == str(install / "config")
+    assert ecw.apply_seat_gh(env, install_root=install) == "file"
+    assert env["GH_TOKEN"] == "ghp_install_root_only"
+
+
+def test_seat_github_token_paths_dedupes(tmp_path, monkeypatch):
+    import gh_filer
+
+    install = tmp_path / "install"
+    inst_tok = install / "config" / "github.token"
+    inst_tok.parent.mkdir(parents=True)
+    inst_tok.write_text("x", encoding="utf-8")
+    extra = tmp_path / "jeeves" / "config" / "github.token"
+    extra.parent.mkdir(parents=True)
+    extra.write_text("y", encoding="utf-8")
+
+    def _paths():
+        return [inst_tok, extra]
+
+    monkeypatch.setattr(gh_filer, "_token_candidate_paths", _paths)
+    paths = ecw.seat_github_token_paths({}, install)
+    assert paths[0] == inst_tok
+    assert paths.count(inst_tok) == 1
+
+
+def test_agent_cmd_argv_skips_cloud_api_cursor_tail(tmp_path, monkeypatch):
     class _Refuse:
         kind = "refuse"
         reason = "explicit cursor: MarchHare tokens exhausted (si@ntsa.uk remaining=0)"
@@ -148,7 +188,6 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
     assert "remaining=0" in ecw.cursor_tokens_message("agent.cmd", tmp_path)
     monkeypatch.setattr(bob_worker, "explicit_cursor_si_decision", lambda *a, **k: _Ok())
     assert ecw.cursor_tokens_message("agent.cmd", tmp_path) == ""
-    assert "gh auth git-credential" in seated["GIT_CONFIG_VALUE_0"]
     env = ecw.agent_child_env(r"C:\Users\Administrator", {"CURSOR_API_KEY": "sekret", "PATH": "x"})
     assert env["CURSOR_API_KEY"] == "sekret"
     assert env["GIT_TERMINAL_PROMPT"] == "0"

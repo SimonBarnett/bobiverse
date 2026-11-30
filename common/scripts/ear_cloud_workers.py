@@ -95,16 +95,54 @@ def agent_child_env(profile: str, base: dict[str, str] | None = None) -> dict[st
     return env
 
 
-def apply_seat_gh(env: dict[str, str], paths: list[Path] | None = None) -> str:
+def seat_github_token_paths(
+    env: dict[str, str],
+    install_root: Path | str | None = None,
+) -> list[Path]:
+    """Fleet github.token locations (same order as gh_filer) plus bob install config."""
+    import gh_filer
+
+    seen: set[str] = set()
+    out: list[Path] = []
+
+    def add(path: Path) -> None:
+        key = str(path)
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+
+    root = Path(install_root) if str(install_root or "").strip() else None
+    if root is not None:
+        add(root / "config" / "github.token")
+    for home in (env.get("USERPROFILE") or "", r"C:\Users\Administrator"):
+        if home:
+            add(Path(home) / ".grok" / "bob" / "github.token")
+    for path in gh_filer._token_candidate_paths():
+        add(path)
+    add(Path(r"C:\passwords\gitPAT.txt"))
+    return out
+
+
+def prime_cloud_seat_config(env: dict[str, str], install_root: Path | str | None) -> None:
+    """Let gh_filer inside the cloud agent resolve install config\\github.token."""
+    if (env.get("BOB_CONFIG_DIR") or "").strip():
+        return
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    env["BOB_CONFIG_DIR"] = str(root / "config")
+
+
+def apply_seat_gh(
+    env: dict[str, str],
+    paths: list[Path] | None = None,
+    *,
+    install_root: Path | str | None = None,
+) -> str:
     """Give the seat gh and git push. LocalSystem has no interactive gh login. Never log the token."""
     token = (env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") or "").strip()
     source = "env" if token else ""
     if not token:
         if paths is None:
-            homes = [env.get("USERPROFILE") or "", r"C:\Users\Administrator"]
-            paths = [Path(home) / ".grok" / "bob" / "github.token" for home in homes if home]
-            paths.append(Path(r"C:\ai\bob\config\github.token"))
-            paths.append(Path(r"C:\passwords\gitPAT.txt"))
+            paths = seat_github_token_paths(env, install_root)
         for path in paths:
             try:
                 if path.is_file():
@@ -971,7 +1009,8 @@ def run_one_seat(
                 child_env = agent_child_env(profile, key_env if key_env is not None else None)
                 child_env.pop("CURSOR_API_KEY", None)
                 child_env.pop("CURSOR_API_ENDPOINT", None)
-                gh_source = apply_seat_gh(child_env)
+                prime_cloud_seat_config(child_env, install_root)
+                gh_source = apply_seat_gh(child_env, install_root=install_root)
                 if gh_source == "none":
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _receipt(wire, "outbox")
