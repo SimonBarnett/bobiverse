@@ -41,7 +41,9 @@ def test_ear_cloud_workers_disable_legacy_tasks():
     assert "def disable_cloud_scheduled_tasks" in text
     assert "bob-cloud-" in text
     idx = text.index("def start_from_ear")
-    window = text[idx : idx + 1200]
+    # FR #10729: post-#10670 start_from_ear grew past 1200 chars; pin whole def (EOF if tail).
+    end = text.find("\ndef ", idx + 1)
+    window = text[idx:end] if end != -1 else text[idx:]
     assert "disable_cloud_scheduled_tasks" in window
     assert window.index("disable_cloud_scheduled_tasks") < window.index("run_pair")
 
