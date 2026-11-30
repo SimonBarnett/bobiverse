@@ -759,6 +759,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When rebasing kill-switch flamingo diffs, diff ear_cloud_workers.py against main for accidental drops of FR #10547/#10785 helpers before PASS.
 <!-- harvest-tip:intake-in_ddc01c33a92f4775 -->
 - Before dropping a bundled harvest tip, grep main for the intake anchor; dedupe FAIL needs restore PR + count==1 hostile test
+<!-- harvest-tip:intake-in_a7b66d04b8554f75 -->
+- When reordering cloud_seats_suppressed_detail, run test_fr10547 and bored_due pins in the same pytest batch --- big single-file edits can delete unrelated helpers on the branch.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
