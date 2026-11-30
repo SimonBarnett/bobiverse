@@ -2361,6 +2361,15 @@ function Start-BobTrayWorkerExe {
         }
     }
     try {
+        # Shop seats are cloud clients inside bob-ear. The tray must not launch a desktop CLI
+        # (bob-worker agent / grok / cursor / opencode), including menu, !startworker, empty-online
+        # fill, and recycle restore. Plan and Jeeves clicks stay.
+        if ($Mode -eq 'agent') {
+            $cliMsg = 'Desktop CLI seats are not started by the tray. Cloud seats run inside bob-ear.'
+            Write-TrayLog ('{0}: refused: desktop-cli trigger={1}' -f $Mode, $Trigger)
+            if (-not $Quiet) { try { [void][System.Windows.Forms.MessageBox]::Show($cliMsg, 'Bobiverse', 'OK', 'Information') } catch { } }
+            return 0
+        }
         # FR #7669: seat target 0 refuses every start path. Running seats are not stopped here.
         if ($Mode -eq 'agent' -and (Test-BobTraySeatsOff)) {
             $offMsg = 'Seats are off on this machine (seat target 0).'

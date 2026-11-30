@@ -51,6 +51,9 @@ foreach ($k in @('BOB_SEAT_TARGET', 'BOB_CLOUD_SEAT_TARGET')) {
 $cloudSeatsDisabled = Join-Path $InstallRoot 'run\cloud-seats.disabled'
 if ($pinnedSeatTarget -gt 0) {
     Remove-Item Env:BOB_CLOUD_DISABLED -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath  -PathType Leaf) {
+        Remove-Item -LiteralPath  -Force -ErrorAction SilentlyContinue
+    }
     Write-Host ("INFO cloud-only pin BOB_*SEAT_TARGET={0}; ignore cloud-seats.disabled / BOB_CLOUD_DISABLED" -f $pinnedSeatTarget)
 } elseif (Test-Path -LiteralPath $cloudSeatsDisabled -PathType Leaf) {
     $env:BOB_CLOUD_DISABLED = '1'
