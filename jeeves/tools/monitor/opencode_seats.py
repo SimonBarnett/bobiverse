@@ -52,6 +52,33 @@ def expect_seats() -> int:
         return 2
 
 
+def _machine_ent(doc: dict[str, Any], machine: str) -> dict[str, Any] | None:
+    machines_doc = doc.get("machines")
+    if not isinstance(machines_doc, dict):
+        return None
+    mid = str(machine or "").strip().lower()
+    for key, ent in machines_doc.items():
+        if str(key).strip().lower() == mid and isinstance(ent, dict):
+            return ent
+    return None
+
+
+def under_count_suppressed(ent: dict[str, Any] | None) -> str | None:
+    """FR #10562: do not FAIL under-count on intentional fuel-hold or offline shops."""
+    if not isinstance(ent, dict):
+        return None
+    if ent.get("online") is False:
+        return "offline"
+    st = ent.get("seat_target")
+    if st is not None:
+        try:
+            if int(st) == 0:
+                return "seat_target=0"
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
 def stuck_age_sec() -> float:
     raw = (os.environ.get("BOB_OPENCODE_STUCK_AGE_SEC") or "").strip()
     if not raw:
@@ -260,8 +287,10 @@ def check(
             stuck.append({**row, "reason": "week_exhausted_while_busy"})
 
     # FR #9208: under-count OpenCode seats per target machine (digest busy rows only).
+    # FR #10562: skip under-count when shop is offline or operator fuel-hold (seat_target=0).
     expect_n = expect_seats()
     under: list[dict[str, Any]] = []
+    under_skipped: list[dict[str, Any]] = []
     if expect_n > 0:
         by_mid: dict[str, int] = {}
         for w in workers:
@@ -276,13 +305,20 @@ def check(
         for mid in machines:
             m = mid.lower()
             have = int(by_mid.get(m, 0))
-            if have < expect_n:
-                msg = (
-                    f"opencode under-count machine={m} have={have} expect={expect_n} "
-                    "(operator TipForm starts seats; monitor never Start-BobWorker)"
+            if have >= expect_n:
+                continue
+            skip = under_count_suppressed(_machine_ent(doc, m))
+            if skip:
+                under_skipped.append(
+                    {"machine": m, "have": have, "expect": expect_n, "suppressed": skip}
                 )
-                findings.append(msg)
-                under.append({"machine": m, "have": have, "expect": expect_n})
+                continue
+            msg = (
+                f"opencode under-count machine={m} have={have} expect={expect_n} "
+                "(operator TipForm starts seats; monitor never Start-BobWorker)"
+            )
+            findings.append(msg)
+            under.append({"machine": m, "have": have, "expect": expect_n})
 
     # Dedupe findings text while preserving order
     seen: set[str] = set()
@@ -299,6 +335,7 @@ def check(
         "FR #9208: under-count => operator TipForm Agents starts OpenCode seats; do not kill seats from monitor",
         "prefer live GET /bob/v1/report over local digest for remote OpenCode seats",
         "FR #9208: Watch-BobTray Observe seats synthesizes GIVEUP when process gone (park-Watch-only)",
+        "FR #10562: under-count suppressed when digest online=false or seat_target=0 (fuel-hold); report-only otherwise",
     ]
     payload = {
         "ok": not uniq,
@@ -308,6 +345,7 @@ def check(
         "expect_seats": int(expect_n),
         "opencode_worker_count": len(seats),
         "under_count": under,
+        "under_count_skipped": under_skipped,
         "seats": seats,
         "stuck": stuck,
         "windows": {
