@@ -774,20 +774,11 @@ def append_launch_dryrun(
 
 
 
-def cursor_cli_selected_model(env: dict[str, str] | None = None) -> str:
-    """Model the Cursor CLI starts when the launcher passes no --model.
-
-    Reads selectedModel.modelId, then model.modelId, from ~/.cursor/cli-config.json.
-    Does not read auth fields.
-    """
-    e = os.environ if env is None else env
-    home = str(e.get("USERPROFILE") or e.get("HOME") or "").strip()
-    if not home:
-        return ""
-    path = Path(home) / ".cursor" / "cli-config.json"
+def _model_id_from_cursor_cli_config(path: Path) -> str:
+    """selectedModel.modelId, then model.modelId. Does not read auth fields."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, json.JSONDecodeError, UnicodeError):
         return ""
     if not isinstance(data, dict):
         return ""
@@ -797,6 +788,60 @@ def cursor_cli_selected_model(env: dict[str, str] | None = None) -> str:
             mid = str(block.get("modelId") or "").strip()
             if mid:
                 return mid
+    return ""
+
+
+def cursor_cli_config_homes(env: dict[str, str] | None = None) -> list[str]:
+    """Profiles whose Cursor CLI config can name the cloud-seat model.
+
+    The ear runs as LocalSystem, so process USERPROFILE often has no cli-config.
+    After that home, use the profile that owns agent.cmd (same search as the ear).
+    """
+    e = os.environ if env is None else env
+    homes: list[str] = []
+    seen: set[str] = set()
+
+    def add(home: str) -> None:
+        text = str(home or "").strip()
+        if not text:
+            return
+        key = text.rstrip("\\/").lower()
+        if key in seen:
+            return
+        seen.add(key)
+        homes.append(text)
+
+    add(str(e.get("USERPROFILE") or ""))
+    add(str(e.get("HOME") or ""))
+    local = str(e.get("LOCALAPPDATA") or "").strip()
+    if local:
+        # .../AppData/Local -> profile
+        add(str(Path(local).parent.parent))
+    user = str(e.get("USERNAME") or "").strip().lower()
+    home = str(e.get("USERPROFILE") or "").lower()
+    service = user in {"system", "localsystem"} or "systemprofile" in home
+    if service:
+        drive = str(e.get("SystemDrive") or os.environ.get("SystemDrive") or "C:").rstrip("\\")
+        users = Path(drive + "\\Users")
+        if users.is_dir():
+            for candidate in users.iterdir():
+                cmd = candidate / "AppData" / "Local" / "cursor-agent" / "agent.cmd"
+                if cmd.is_file():
+                    add(str(candidate))
+                    break
+    return homes
+
+
+def cursor_cli_selected_model(env: dict[str, str] | None = None) -> str:
+    """Model the Cursor CLI starts when the launcher passes no --model.
+
+    Reads selectedModel.modelId, then model.modelId, from cli-config.json.
+    Does not read auth fields. LocalSystem falls through to the agent.cmd profile.
+    """
+    for home in cursor_cli_config_homes(env):
+        mid = _model_id_from_cursor_cli_config(Path(home) / ".cursor" / "cli-config.json")
+        if mid:
+            return mid
     return ""
 
 
