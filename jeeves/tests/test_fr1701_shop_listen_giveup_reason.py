@@ -32,6 +32,18 @@ def _seed_roster(home, machines=("win-mpre8vi4u6u", "marchhare", "flamingo", "io
     registered_machines.save_registered(home, set(machines))
 
 
+def test_parse_giveup_ignores_backtick_on_issue_id():
+    parsed = shop_listen.parse_shop_job_line(
+        "GIVEUP FR SimonBarnett/bobiverse#10605` (no PR - duplicate evidence only). reason=agent_exit"
+    )
+    assert parsed is not None
+    assert parsed.verb == "GIVEUP"
+    assert parsed.task == "FR"
+    assert parsed.repo == "SimonBarnett/bobiverse"
+    assert parsed.id == "#10605"
+    assert "reason=agent_exit" in parsed.rest
+
+
 def test_parse_giveup_captures_trailing_reason():
     parsed = shop_listen.parse_shop_job_line(
         "GIVEUP FR SimonBarnett/bobiverse#1701 require_machine=ionos"
