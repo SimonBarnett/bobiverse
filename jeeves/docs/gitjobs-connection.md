@@ -26,6 +26,11 @@ material stays in operator DPAPI / secret stores on walrus, never in git.
 | `BOB_GITJOBS_SERVER` | SQL Server host or `host\instance` (walrus) |
 | `BOB_GITJOBS_DATABASE` | Database name (default `gitjobs`) |
 | `BOB_GITJOBS_CONNECTION_STRING` | Optional full ADO/sqlcmd string when server+db is not enough |
+| `BOB_GITJOBS_SQLITE_PATH` | CI/local sqlite file (same `Job` shape as MSSQL) |
+| `BOB_GITJOBS_QUEUE_SOT` | `sql` (default when gitjobs configured) projects JSON from SQL; `file` keeps legacy `queue.json` reads |
+
+**Publisher:** `common/scripts/gitjobs_project.py` (FR #10995) builds the
+queue-shaped JSON document from SQL and writes `queue.projected.json`.
 
 **Readers:** BobCallback / hourly resync writers (FR-2+) use the connection string
 with permissions to `INSERT`/`UPDATE`/`DELETE` on `gitjobs.Job`.
