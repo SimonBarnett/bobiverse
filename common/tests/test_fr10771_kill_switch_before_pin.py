@@ -33,3 +33,13 @@ def test_fr10771_suppressed_detail_marker_before_pin_loop():
 def test_fr10771_nssm_pin_alone_allows_cloud_when_no_marker(tmp_path: Path):
     env = {"BOB_SEAT_TARGET": "2", "BOB_CLOUD_SEAT_TARGET": "2"}
     assert ecw.cloud_seats_suppressed(tmp_path, env) == ""
+
+
+def test_fr10771_runtime_install_marker_beats_nssm_pin(tmp_path: Path):
+    """FR #10771 acceptance: file kill-switch must win over stale NSSM env pin."""
+    (tmp_path / "run").mkdir(parents=True)
+    (tmp_path / "run" / "cloud-seats.disabled").write_text("off", encoding="utf-8")
+    env = {"BOB_SEAT_TARGET": "2", "BOB_CLOUD_SEAT_TARGET": "2"}
+    reason, source = ecw.cloud_seats_suppressed_detail(tmp_path, env)
+    assert reason == "cloud-seats.disabled"
+    assert source == "install"
