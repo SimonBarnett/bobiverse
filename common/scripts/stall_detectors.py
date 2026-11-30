@@ -272,6 +272,10 @@ def stamp_needs_human_for_all_gave_up(
 def detect_sticky_auto_pin(snap: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for row in snap.get("unaccepted") or []:
+        # FR #8799: stamped-closed rows are purged/healed before filing; never
+        # file sticky-auto-pin for a closed GitHub row (class of #8750:redqueen).
+        if str(row.get("state") or "").strip().lower() == "closed":
+            continue
         stamped = str(row.get("require_machine") or "").strip().lower()
         if not stamped:
             continue

@@ -1368,6 +1368,14 @@ class ChairJobs:
             )
         if healed:
             self.log("INFO stall-heal " + "; ".join(healed))
+        # FR #8799: drop stamped-closed FR sticky pins before sticky-auto-pin detect.
+        with contextlib.suppress(Exception):
+            sticky_healed = gitclaim.heal_sticky_auto_pin_closed_fr(
+                self.digest_home, log=self.log
+            )
+            if sticky_healed:
+                self.log("INFO stall-heal sticky-closed " + "; ".join(sticky_healed))
+                doc = gitclaim.load_queue(self.digest_home)
         # FR #7334 / #7574 / #7616 / #7631: live eligible idle seat after 5 minutes stuck.
         with contextlib.suppress(Exception):
             recycled = gitclaim.maybe_recycle_stuck_no_eligible_reviewer(
