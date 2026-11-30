@@ -325,13 +325,22 @@ def worker_pid_from_nick(nick: str) -> int | None:
 
 
 def is_shop_worker_nick(nick: str, channel: str) -> bool:
-    """Only {machine}-pid or w-* in their own #{machine}."""
+    """{machine}-pid, {machine}-cloudN, or w-* in their own #{machine}.
+
+    Cloud seats ACK through git-claim. DONE and GIVEUP only clear the accepted
+    row here. Leaving cloud nicks out of this gate made Jeeves NAK !bored busy
+    forever after a real finish.
+    """
     n = (nick or "").strip()
     if not n or n.lower().startswith("bob-") or n.lower() in ("jeeves", "simon"):
         return False
-    mid = bobreport.parse_talk_seat_nick(n) or (
-        bobreport.parse_worker_nick(n)[0] if bobreport.parse_worker_nick(n) else None
-    )
+    cloud = bobreport.parse_cloud_seat_nick(n)
+    if cloud:
+        mid = cloud[0]
+    else:
+        mid = bobreport.parse_talk_seat_nick(n) or (
+            bobreport.parse_worker_nick(n)[0] if bobreport.parse_worker_nick(n) else None
+        )
     if not mid:
         return False
     return bobreport.normalize_channel(channel).lower() == bobreport.shop_channel(mid).lower()
