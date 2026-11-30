@@ -745,8 +745,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Exact-title issue_skip_fr_reason rules must match worker_start_model intake title byte-for-byte
 <!-- harvest-tip:intake-in_9510946d5b4449e5 -->
 - require_machine: _seat_machine_id must call parse_cloud_seat_nick before pid-only regex or cloud shops starve on !bored.
+<!-- harvest-tip:intake-in_ens_566684a7e482 -->
+- Invoke-BobTrayStartWorkerQueue: purge stale kind=auto/empty-/undercap- reqs at tick start; intake only on direct Start-BobTrayWorkerExe/recycle refuse.
 <!-- harvest-tip:intake-in_a3526afb7f984bc3 -->
 - Cloud worker logs use exception_log_fields(exc) not str(exc) for HTTPError
+<!-- harvest-tip:intake-in_0cb058627a80442f -->
+- exception_log_fields(exc) lesson belongs in harvest; fold main when intake bundles a bullet already merged
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
