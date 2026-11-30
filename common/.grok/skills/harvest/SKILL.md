@@ -703,6 +703,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - External AgentIrc consumers: ProjectReference-only fixture + Category=ConsumerContract filter in build-agentirc
 <!-- harvest-tip:intake-in_9e6e88678bc646e3 -->
 - prefer extract_harvest_lessons and lesson: footer before collapsing intake body in skill-source tips
+<!-- harvest-tip:intake-in_5b02e23d3b004980 -->
+- On cloud seat process exit, call read_new_outbox(..., flush=True) so a terminal DONE/NACK/GIVEUP without trailing newline is relayed before synthesizing GIVEUP reason=agent_exit.
 <!-- harvest-tip:intake-in_851f9698653d49bd -->
 - Verify job worktree latch against origin/fr-10769 after fr-10726 merges --- pin-aware latch can regress while ear_cloud_workers stays kill-first.
 <!-- harvest-tip:intake-in_43f1fb469da24ca3 -->
