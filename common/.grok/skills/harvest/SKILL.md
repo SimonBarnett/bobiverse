@@ -763,6 +763,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When reordering cloud_seats_suppressed_detail, run test_fr10547 and bored_due pins in the same pytest batch --- big single-file edits can delete unrelated helpers on the branch.
 <!-- harvest-tip:intake-in_438317873982489c -->
 - Dot-sourcing a param() library script in WinPS resets caller switches with the same name; stash switches before dot-source.
+<!-- harvest-tip:intake-in_48f48aee4a52407a -->
+- Airc pack: branch installDirFromBlock on product name; fresh install only NOT Installed for MSI-folder CA
 <!-- harvest-tip:intake-in_ens_f3a415262ab5 -->
 - After #10026 PIN lands, wire sdk_exec to launch_priority_mcp_wcf_cli; legacy suites need AIRC_PRIORITY_PREPARE_LEGACY=1 and WCF prepare tests need AIRC_PRIORITY_WCF_PREPARE=1.
 <!-- harvest-lessons-eof -->
