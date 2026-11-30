@@ -665,6 +665,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - CONFLICTING cloud PR: merge latest main before PASS; resolve_cursor_api_key wraps resolve_cursor_cloud_api_key for source tags
 <!-- harvest-tip:intake-in_7cc709b39ec6462a -->
 - Ear cloud workers: CURSOR_API_KEY then bob config/cursor.api.key; NACK no_cursor_credential when empty (not desktop CLI token).
+<!-- harvest-tip:intake-in_8a58bb5bb3f84749 -->
+- When the Latest release tag is vX.Y.Z but the asset is product-N.N.N.msi with a different N, Update-BobiverseService logs asset-tag-mismatch and will not Apply. Verify the published .sha256 and install that MSI; do not wait on Check.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
