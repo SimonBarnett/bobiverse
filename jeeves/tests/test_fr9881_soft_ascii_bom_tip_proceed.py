@@ -108,6 +108,12 @@ def test_fr9881_fix_ci_skip_reason_soft_allow():
         mrb_merge_on_green.fix_ci_skip_reason("failure:pytest-ascii-bom")
         == "soft-allow-ascii-bom"
     )
+    assert (
+        mrb_merge_on_green.fix_ci_skip_reason(
+            "failure:pytest-ascii-bom", pr_still_open=True
+        )
+        is None
+    )
     assert mrb_merge_on_green.fix_ci_skip_reason("failure") is None
     assert mrb_merge_on_green.fix_ci_skip_reason("failure:build-jeeves") is None
 
