@@ -964,10 +964,13 @@ def read_new_outbox(path: Path | str, offset: int, flush: bool = False) -> tuple
 
 def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outbox: str = "", nick: str = "") -> str:
     """Program already ACK'd. This nick finishes only its own job."""
+    import dotnet_sdk
+
     kind = (task or "FR").upper()
     box = outbox or "$env:BOB_OUTBOX"
     who = nick or "this seat"
     channel = shop or "the machine shop"
+    agentirc = dotnet_sdk.mrb_agentirc_dotnet_lines(kind, repo)
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
@@ -996,6 +999,7 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outb
         "For FR/FIX: create the PR yourself, put Closes {repo}#{num} on it, then append DONE. "
         "Do not stop at 'say if you want a PR'.\n"
         "The program posts !bored. Do not post it yourself."
+        + (f"\n{agentirc}" if agentirc else "")
     )
 
 
