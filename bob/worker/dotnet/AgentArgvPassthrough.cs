@@ -19,7 +19,13 @@ internal static class AgentArgvPassthrough
     internal static List<string> StripHostReserved(IReadOnlyList<string> args)
     {
         var passthrough = new List<string>();
-        for (var i = 0; i < args.Count; i++)
+        var start = 0;
+        if (args.Count > 0 && IsHostExecutableName(args[0]))
+        {
+            start = 1;
+        }
+
+        for (var i = start; i < args.Count; i++)
         {
             var a = args[i] ?? "";
             if (HostFlags.Contains(a))
@@ -36,5 +42,18 @@ internal static class AgentArgvPassthrough
         }
 
         return passthrough;
+    }
+
+    private static bool IsHostExecutableName(string? arg)
+    {
+        if (string.IsNullOrWhiteSpace(arg))
+        {
+            return false;
+        }
+
+        var name = Path.GetFileName(arg.Trim());
+        return name.Equals("bob-worker-net.exe", StringComparison.OrdinalIgnoreCase)
+               || name.Equals("bob-worker-net.dll", StringComparison.OrdinalIgnoreCase)
+               || name.Equals("bob-worker-net", StringComparison.OrdinalIgnoreCase);
     }
 }

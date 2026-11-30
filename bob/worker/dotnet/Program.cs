@@ -698,14 +698,13 @@ internal static class Program
         // stdin relay + busy queue (hermetic StringWriter sink)
         var listenDir = Path.Combine(runDir, "listen");
         Directory.CreateDirectory(listenDir);
-        File.WriteAllText(
-            Path.Combine(listenDir, "listen.txt"),
-            "^ping$",
-            new System.Text.UTF8Encoding(false));
+        var listenPath = Path.Combine(listenDir, "listen.txt");
+        File.WriteAllText(listenPath, "^ping$", new System.Text.UTF8Encoding(false));
         comp.CliHost.Session = comp.Session;
         using var sw = new StringWriter();
         var sink = new Bobiverse.AgentIrc.Stdin.CliStdinSink(sw);
-        var matcher = comp.CliHost.Matcher;
+        var listenLoad = Bobiverse.AgentIrc.Listen.ListenRuleLoader.LoadFromFile(listenPath);
+        var matcher = new Bobiverse.AgentIrc.Listen.ListenMatcher(listenLoad.Rules);
         var relay = new Bobiverse.AgentIrc.Listen.ListenStdinRelay(matcher, sink, comp.Session.LiveNick);
         var tracker = new Bobiverse.AgentIrc.AgentIrcCliBusyTracker();
         using var busyRelay = new WorkerListenBusyRelay(relay, tracker);

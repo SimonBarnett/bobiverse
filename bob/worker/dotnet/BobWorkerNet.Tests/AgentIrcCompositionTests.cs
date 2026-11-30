@@ -64,23 +64,19 @@ public sealed class AgentIrcCompositionTests
     }
 
     [Fact]
-    public void Composition_builds_redirected_stdin_startinfo()
+    public async Task Composition_builds_redirected_stdin_startinfo()
     {
-        var comp = WorkerAgentIrcComposition.Create("m", "n");
-        comp.Session.JoinChannelProvider = () => WorkerJoinChannels.ChannelsForWorkerSeat("m");
         var fake = new FakeIrcWebSocket();
         fake.EnqueueServerFrame(":ergo 001 n :Welcome");
         fake.EnqueueServerFrame(":n!u@h JOIN #m");
-        var session = new AgentIrcSession(new AgentIrcSessionOptions { Nick = "n" }, fake, ownsSocket: false);
-        session.JoinChannelProvider = () => WorkerJoinChannels.ChannelsForWorkerSeat("m");
-        session.ConnectWithRetriesAsync().GetAwaiter().GetResult();
-        comp.CliHost.Session = session;
+        var comp = WorkerAgentIrcComposition.Create("m", "n", socket: fake, ownsSocket: false);
+        await comp.Session.ConnectWithRetriesAsync();
         var psi = comp.BuildCliProcessStartInfo(
             "cmd.exe",
             new[] { "bob-worker-net.exe", "--mode", "agent", "/c", "exit", "0" });
         Assert.True(psi.RedirectStandardInput);
         Assert.Contains("/c", psi.Arguments);
         Assert.DoesNotContain("--mode", psi.Arguments);
-        session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        await comp.Session.DisposeAsync();
     }
 }

@@ -45,6 +45,12 @@ def test_fr9977_send_and_stdin_paths():
     assert "AgentArgvPassthrough" in _t(ARGV)
 
 
+def test_fr9977_argv_strip_host_executable():
+    argv = _t(ARGV)
+    assert "IsHostExecutableName" in argv, "host argv must drop bob-worker-net.exe before CLI ProcessStart"
+    assert "bob-worker-net.exe" in argv
+
+
 def test_fr9977_self_test_and_tests():
     prog = _t(PROGRAM)
     assert "--self-test-agentirc" in prog
