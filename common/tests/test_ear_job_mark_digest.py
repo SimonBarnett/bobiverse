@@ -55,3 +55,6 @@ def test_publish_writes_local_digest(tmp_path, monkeypatch):
     row = doc["machines"]["flamingo"]["worker_list"][0]
     assert row["state"] == "idle"
     assert row["work"] == ""
+    assert row["work_since"]
+    assert "progress" not in row["work_since"]
+    assert "T" in row["work_since"]
