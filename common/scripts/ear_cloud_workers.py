@@ -483,12 +483,66 @@ def start_agent_process(
     )
 
 
+_BATCH_FAILURE_RE = re.compile(
+    r"(?i)(?:batch file cannot be found|terminate batch job|operable program or batch file)"
+)
+
+
+def is_seats_off_run_stub(path: Path) -> bool:
+    """Legacy ops left ``run.ps1`` as ``# seats-off`` when cloud schtasks were parked."""
+    if path.name.lower() != "run.ps1" or not path.is_file():
+        return False
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    low = text.lower()
+    if "seats-off" not in low:
+        return False
+    return "exit 0" in low or "exit" in low
+
+
+def prepare_cloud_seat_run_dir(run_dir: Path) -> None:
+    """Drop a parked ``run.ps1`` stub so launch uses ``launch-cursor.ps1`` (FR #10678)."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    stub = run_dir / "run.ps1"
+    if is_seats_off_run_stub(stub):
+        try:
+            stub.unlink()
+        except OSError:
+            pass
+
+
+def agent_exit_detail(
+    code: int | None,
+    collected: list[str],
+    agent_log: Path,
+    launcher: Path,
+) -> str:
+    """Map a fast agent exit to a reason. A missing launcher is never a finished job."""
+    if code in (None, 0):
+        return ""
+    blob = "\n".join(collected or [])
+    try:
+        if agent_log.is_file():
+            blob += "\n" + agent_log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        pass
+    if _BATCH_FAILURE_RE.search(blob):
+        return "launch_failed"
+    if launcher and not launcher.is_file():
+        return "launch_failed"
+    return f"exit_{code}"
+
+
 def cursor_worker_argv(exe: str, cwd: str, prompt: str, run_dir: Path | str) -> list[str]:
     """Same Cursor start as bob-worker build_launch: powershell file, no -p, skill-dag mcp.json."""
     if not (cwd or "").strip():
         raise ValueError("cloud seat workspace is empty")
+    rd = Path(run_dir)
+    prepare_cloud_seat_run_dir(rd)
     import bob_worker
-    spec = bob_worker.build_launch("cursor", "agent", cwd, prompt, exe, Path(run_dir))
+    spec = bob_worker.build_launch("cursor", "agent", cwd, prompt, exe, rd)
     for path, text in spec.files.items():
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(text, encoding="utf-8")
@@ -1433,7 +1487,21 @@ def run_one_seat(
                     )
                     continue
                 run_dir = outbox.parent / "run"
+                launcher = run_dir / "launch-cursor.ps1"
                 argv = cursor_worker_argv(exe, workspace, prompt, run_dir)
+                if not launcher.is_file():
+                    wire = (
+                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
+                        "reason=launch_failed"
+                    )
+                    _receipt(wire, "outbox")
+                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason="launch_failed"))
+                    report_agent_error(
+                        nick=nick, job=job, reason="launch_failed",
+                        detail="launch-cursor.ps1 missing after build_launch",
+                        install_root=install_root, log=log,
+                    )
+                    continue
                 child_env["BOB_OUTBOX"] = str(outbox)
                 child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
                 write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
@@ -1602,7 +1670,8 @@ def run_one_seat(
                                 if reader_error["name"]:
                                     finish = f"{finish} reason={reader_error['name']}"
                                 elif code not in (0, None):
-                                    finish = f"{finish} reason=exit_{code}"
+                                    detail = agent_exit_detail(code, collected, agent_log, launcher)
+                                    finish = f"{finish} reason={detail or f'exit_{code}'}"
                                 else:
                                     finish = f"{finish} reason=agent_exit"
                             append_seat_outbox(outbox, shop, finish)
@@ -1749,6 +1818,10 @@ def start_from_ear(ear: Any) -> None:
     if pw:
         e["BOB_IRC_PASSWORD"] = pw
     install_root = ear._install_root()
+    try:
+        disable_cloud_scheduled_tasks(machine, _log)
+    except Exception:
+        pass
     reason, source = cloud_seats_suppressed_detail(install_root, e)
     if reason:
         for nick in cloud_nicks(machine):
@@ -1756,10 +1829,6 @@ def start_from_ear(ear: Any) -> None:
                 _log(log_line("suppressed", nick, reason=reason, source=source))
             except Exception:
                 pass
-        try:
-            disable_cloud_scheduled_tasks(machine, _log)
-        except Exception:
-            pass
         return
     fields = suppress_check_log_fields(install_root, e)
     try:
