@@ -121,6 +121,15 @@ once the implementer cannot be reached. Never close `needs-human` / `board` issu
 
 Same rule as `bobiverse-bob-job-fr`: seats run **targeted** pytest (select_tests / run_job_pytest / explicit paths). Never full `jeeves/tests` or `common/tests` in-job. **Exception:** FR #2655 still requires the full `airc/tests` suite before PASS on airc PRs. CI runs fleet full suites on the PR.
 
+## AgentIrc / .NET 8 SDK on cloud seats (FR #10716)
+
+Some cloud boxes ship only a legacy **.NET runtime** (e.g. 2.1) without an 8.x **SDK**, so seat `dotnet test` on `AgentIrc.Tests` fails while CI (`build-agentirc.yml`) stays green.
+
+1. **Probe:** `dotnet --list-sdks` must list `8.*`. `common/scripts/dotnet_sdk.py` `has_dotnet_sdk(8)` is the canonical check; cloud `job_prompt` already appends the right hint.
+2. **When SDK is present:** run `dotnet test bob/dotnet/AgentIrc/AgentIrc.Tests/AgentIrc.Tests.csproj -c Release --verbosity minimal`, plus the pytest pins below.
+3. **When SDK is absent (cloud MRB):** do **not** FAIL solely because seat `dotnet test` cannot run. Run the **pytest CI pins** from `dotnet_sdk.AGENTIRC_MRB_PYTEST_FALLBACK` (includes `bob/tests/test_fr9973_agentirc_scaffold_ci.py` through `test_mrb10515_agentirc_listen_hostile.py`) and say on the board that seat dotnet was skipped. CI still owns full `dotnet test`.
+4. **Fleet install:** `common/scripts/Install-BootstrapTools.ps1` optional `Microsoft.DotNet.SDK.8` (`Test-DotNetSdkPresent`), or `winget install Microsoft.DotNet.SDK.8` on the cloud worker host.
+
 ## Pytest / sparse worktrees (FR #963)
 
 Skill-intake consolidation: when a worker takes an FR from skill intake (label:skill / harvest), it must close all open issues for that skill book (every harvest/skill issue targeting the same book), open one consolidated PR for them, and cite every issue it closes (Closes #N for each); no per-issue PRs for the same skill book; the worker closes the issues itself as part of DONE.
