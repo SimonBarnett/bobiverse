@@ -516,10 +516,14 @@ def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
     proc = ecw.start_agent_process(
         [r"C:\agent.cmd", "run"],
         cwd=str(tmp_path),
-        env={"USERPROFILE": r"C:\Users\Administrator"},
+        env={
+            "USERPROFILE": r"C:\Users\Administrator",
+            "CURSOR_API_KEY": "seat-key",
+        },
         seat_dir=tmp_path / "seat",
     )
     assert len(seen) == 1
+    assert seen[0]["stdin"] is subprocess.DEVNULL
     assert seen[0]["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
     assert not isinstance(proc, ecw.SessionAgent)
 
