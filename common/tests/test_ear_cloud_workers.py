@@ -1,6 +1,8 @@
 """Ear-owned Cursor cloud shop clients (issue #10522)."""
 from __future__ import annotations
 
+import json
+
 import ear_cloud_workers as ecw
 
 
@@ -57,6 +59,7 @@ def test_session_launch_script_drops_api_key(tmp_path):
     )
     assert "GIT_TERMINAL_PROMPT" in script
     assert "Remove-Item Env:CURSOR_API_KEY" in script
+    assert "if ($null -eq $code) { $code = 1 }" in script
     assert "sekret" not in script
 
 
@@ -119,11 +122,15 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path):
     assert ecw.pr_url_from_text("opened https://github.com/SimonBarnett/bobiverse/pull/9") .endswith("/pull/9")
 
 
-def test_launch_payload_requires_dag_mcp():
+def test_launch_payload_requires_dag_mcp(tmp_path):
     body = ecw.launch_payload("composer-2", "SimonBarnett/bobiverse", "marchhare-cloud1: FR SimonBarnett/bobiverse#1")
     servers = body["mcpServers"]
-    assert servers == [{"name": "priority-catalog", "type": "http", "url": "https://mcp.ntsa.uk/mcp"}]
-    assert "https://mcp.ntsa.uk/mcp" in body["prompt"]["text"]
+    assert servers == [{"name": "skill-dag", "url": "https://bob.ntsa.uk/mcp"}]
+    assert "https://bob.ntsa.uk/mcp" in body["prompt"]["text"]
+    assert "git clone" not in body["prompt"]["text"] or "Do not git clone" in ecw.job_prompt("a", "FR", "o/r", "1")
+    cfg = ecw.write_skill_dag_mcp(str(tmp_path), str(tmp_path / "home"))
+    written = json.loads(cfg.read_text(encoding="utf-8"))
+    assert written["mcpServers"]["skill-dag"]["url"] == "https://bob.ntsa.uk/mcp"
     assert body["model"] == {"id": "composer-2"}
 
 
