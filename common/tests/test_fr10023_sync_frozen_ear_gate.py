@@ -17,6 +17,7 @@ def test_sync_script_wires_frozen_ear_gate():
     assert "sync_frozen_ear_compose_gate.py" in text
     assert "sync-skip-frozen-ear-scripts" in text
     assert "AllowFrozenEarScriptsCompose" in text
+    assert "Resolve-BobiversePython" in text
 
 
 def test_gate_blocks_when_provenance_lags_tip(tmp_path: Path):
