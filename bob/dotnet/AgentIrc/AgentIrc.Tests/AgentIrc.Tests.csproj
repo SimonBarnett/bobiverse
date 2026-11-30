@@ -13,6 +13,7 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="8.10.0" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\AgentIrc.ConsumerFixture\AgentIrc.ConsumerFixture.csproj" />
     <ProjectReference Include="..\AgentIrc.csproj" />
   </ItemGroup>
 </Project>

@@ -64,11 +64,11 @@ Release build writes `bob/dotnet/AgentIrc/bin/Release/net8.0/AgentIrc.dll`.
 | bob-worker-net | `ProjectReference` or copied `AgentIrc.dll` beside publish output | #9977 / epic #9793 |
 | JeevesAgent / PriorityAgent | same bobiverse vendor path in agent repos | #9978 / jeeves-mcp#2 |
 
-Until **#9977** / **#9978**, consumers do not wire the DLL in product hosts. Scaffold proves the library builds on **Windows and Linux** CI agents.
+Consumer guide: `bob/docs/agentirc-consumer.md`. Fixture: `AgentIrc.ConsumerFixture/`. Until **#9977**, bob-worker-net may still use scaffold; agents should follow the consumer doc for join callback + `SendAsync`.
 
 ## CI
 
-`.github/workflows/build-agentirc.yml` runs on changes under `bob/dotnet/AgentIrc/**` (path-filtered). Pins: `bob/tests/test_fr9973_agentirc_scaffold_ci.py`, `bob/tests/test_fr9974_agentirc_session_ci.py`, `bob/tests/test_fr9975_agentirc_listen_ci.py`, `bob/tests/test_fr9976_agentirc_notbusy_ci.py`. CI filter: `Category=Listen|Category=Stdin|Fr=9974`.
+`.github/workflows/build-agentirc.yml` runs on changes under `bob/dotnet/AgentIrc/**` (path-filtered). Pins: `bob/tests/test_fr9973_agentirc_scaffold_ci.py` … `test_fr9978_agentirc_consumer_ci.py`. CI filters: `Category=Listen|Category=Stdin|Category=ConsumerContract`.
 
 ## Vision
 
