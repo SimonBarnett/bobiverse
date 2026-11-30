@@ -753,8 +753,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - exception_log_fields(exc) lesson belongs in harvest; fold main when intake bundles a bullet already merged
 <!-- harvest-tip:intake-in_ens_80e697314b3e -->
 - fold main when intake bundles bullets already on main; drop tips owned by open sibling harvest PRs
-<!-- harvest-tip:intake-in_c2c9ba5c4aaa48da -->
-- non-chair overlay must not EXIT2 on live report 502; heal stays walrus BobCallback
 <!-- harvest-tip:intake-in_dc75411f084541bd -->
 - When rebasing kill-switch flamingo diffs, diff ear_cloud_workers.py against main for accidental drops of FR #10547/#10785 helpers before PASS.
 <!-- harvest-lessons-eof -->
