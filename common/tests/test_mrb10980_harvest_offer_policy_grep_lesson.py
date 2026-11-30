@@ -31,3 +31,9 @@ def test_mrb10980_no_duplicate_non_chair_overlay_tip_bullet():
     text = HARVEST.read_text(encoding="utf-8")
     assert text.count(WALRUS) == 1
     assert "intake-in_e97550ec5ab54cb2" not in text
+
+
+def test_mrb10980_stay_unoffered_grep_playbook_once():
+    text = HARVEST.read_text(encoding="utf-8")
+    assert text.count("stay-unoffered") == 1
+    assert "10972" in text[text.index(TIP) : text.index(TIP) + 200]
