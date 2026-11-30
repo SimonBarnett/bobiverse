@@ -1,13 +1,13 @@
 #Requires -Version 4.0
 <#
 .SYNOPSIS
-  Install Airc service (renamed from airc-console). Tree <ai root>\airc (the <drive>:\ai found on the fixed disks), service Airc.
+  Install Airc service (renamed from airc-console). MSI drop-folder: tree is the MSI directory (FR #10030). Script-only default: <discovered ai root>\airc, service Airc.
   Nick {machinename}_console - see airc_console_service shop-mode.
 #>
 [CmdletBinding()]
 param(
     [string]$Nssm = '',
-    [string]$InstallRoot = '',   # '' = <discovered ai root>\airc (t780u)
+    [string]$InstallRoot = '',   # '' = <discovered ai root>\airc; MSI passes [INSTALLDIR] (MSI folder, FR #10030)
     [string]$MachineId = '',
     [string]$ConsoleHome = '',
     # FR #3639: retired (no operators list; auth is live control-channel +o/+h). Accepted, ignored.
