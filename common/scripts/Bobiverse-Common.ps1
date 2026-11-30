@@ -1411,6 +1411,9 @@ function Resolve-BobiversePython {
                 if ($line -and "$line".Trim()) { [void]$cands.Add(("$line").Trim().Trim('"')) }
             } catch { }
         }
+        # FR #10591: LocalSystem sync may only have install scripts\ on AppDirectory.
+        $pyShim = Join-Path $root 'scripts\python.cmd'
+        if (Test-Path -LiteralPath $pyShim -PathType Leaf) { [void]$cands.Add($pyShim) }
     }
     if ($env:OS -match 'Windows') {
         foreach ($base in @(
