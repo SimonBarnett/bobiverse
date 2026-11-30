@@ -1415,6 +1415,12 @@ class ChairJobs:
             )
         if bored_healed:
             self.log("INFO stall-heal " + "; ".join(bored_healed))
+        sticky_healed: list[str] = []
+        with contextlib.suppress(Exception):
+            sticky_healed = gitclaim.heal_sticky_auto_pin_stale_stamp(self.digest_home)
+        if sticky_healed:
+            self.log("INFO stall-heal " + "; ".join(sticky_healed))
+            doc = gitclaim.load_queue(self.digest_home)
         snap = {
             "home": self.digest_home,
             "now": self.clock(),

@@ -290,6 +290,10 @@ def detect_sticky_auto_pin(snap: dict[str, Any]) -> list[dict[str, Any]]:
         inferred = (inferred or "").strip().lower()
         if inferred == stamped:
             continue
+        # FR #4512 / #9256: bobiverse/harvest rows re-infer away bare stamps;
+        # row_require_machine is already empty — do not file stall receipts.
+        if gitclaim.row_reinfer_clearable_sticky_pin(row):
+            continue
         rid = _row_id(row)
         out.append(
             {
