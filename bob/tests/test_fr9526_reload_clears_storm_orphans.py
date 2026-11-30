@@ -30,4 +30,5 @@ def test_fr9526_kill_engine_tree_sweeps_orphans_and_stale_alive():
     k = t.index("void KillOrphanTrayEngines()")
     orphan = t[k:j]
     assert "Watch-BobTray" in orphan
+    assert "ParentProcessId" in orphan
     assert "taskkill" in orphan.lower() or "/PID" in orphan

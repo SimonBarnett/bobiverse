@@ -1480,10 +1480,26 @@ namespace BobDialogs
             // Never starts/stops/retargets worker seats — only the PS status-writer engine.
             string writerReason = TrayStatusWriterWatch.EvaluateReason(
                 snapFile, aliveFile, engineStartedUtc, DateTime.UtcNow, TrayEngineFailure.StatusStaleSeconds);
-            bool statusStale = writerReason.Length > 0
-                || TrayStatusAge.IsStale(snapFile, engineStartedUtc, TrayEngineFailure.StatusStaleSeconds);
+            bool snapStale = TrayStatusAge.IsStale(snapFile, engineStartedUtc, TrayEngineFailure.StatusStaleSeconds);
+            // FR #10720: status-vs-alive means tray.alive is fresh — report only, do not KillEngineTree
+            // (digest/hover lag behind alive; relaunch made redqueen engine-orphan-kill loops).
+            bool killForStatus;
+            if (writerReason == "status-vs-alive")
+                killForStatus = false;
+            else if (writerReason == "starting-stuck" || writerReason == "status-stale")
+                killForStatus = true;
+            else
+                killForStatus = snapStale;
+            bool statusStale = killForStatus;
             if (!exited && !stale && !statusStale)
             {
+                if (writerReason == "status-vs-alive")
+                {
+                    TrayEngineFailure.Report(root, "status-vs-alive", machine, snapFile, lastEngineExitCode, "tray-status.json stale while tray.alive fresh");
+                    engineFailureArmed = true;
+                    TrayLifecycle.Write("engine-status-vs-alive", "via", "bob-tray-watchdog-fr10720");
+                    return;
+                }
                 if (engineFailureArmed)
                 {
                     TrayEngineFailure.Report(root, "recovery", machine, snapFile, "", "");
@@ -1697,10 +1713,11 @@ namespace BobDialogs
         // FR #9526: taskkill orphan engine powershells whose command line cites Watch-BobTray.
         void KillOrphanTrayEngines()
         {
+            int myPid = Process.GetCurrentProcess().Id;
             try
             {
                 using (ManagementObjectSearcher q = new ManagementObjectSearcher(
-                    "SELECT ProcessId,CommandLine FROM Win32_Process WHERE Name='powershell.exe' OR Name='pwsh.exe'"))
+                    "SELECT ProcessId,ParentProcessId,CommandLine FROM Win32_Process WHERE Name='powershell.exe' OR Name='pwsh.exe'"))
                 {
                     foreach (ManagementObject mo in q.Get())
                     {
@@ -1713,6 +1730,10 @@ namespace BobDialogs
                         int opid = 0;
                         try { opid = Convert.ToInt32(mo["ProcessId"]); } catch { opid = 0; }
                         if (opid <= 0) continue;
+                        // FR #10720: never kill another tray instance's engine (ircbob-duplicate-ear).
+                        int ppid = 0;
+                        try { ppid = Convert.ToInt32(mo["ParentProcessId"]); } catch { ppid = 0; }
+                        if (ppid != myPid) continue;
                         try
                         {
                             ProcessStartInfo tk = new ProcessStartInfo(
