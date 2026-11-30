@@ -1,0 +1,49 @@
+# FR #10027: path-filtered airc Priority pytest (CLI default prepare, WCF opt-in gates).
+name: pytest-airc-priority
+
+on:
+  pull_request:
+    paths:
+      - "airc/scripts/airc_console.py"
+      - "airc/scripts/airc_priority.py"
+      - "airc/scripts/airc_priority_cli.py"
+      - "airc/scripts/priority_wcf.py"
+      - "airc/priority-worker/**"
+      - "airc/tests/test_*priority*"
+      - "airc/tests/test_fr10027_*.py"
+      - "common/scripts/Bobiverse-Common.ps1"
+      - ".github/workflows/pytest-airc-priority.yml"
+  push:
+    branches: [main]
+    paths:
+      - "airc/scripts/airc_console.py"
+      - "airc/scripts/airc_priority.py"
+      - "airc/scripts/airc_priority_cli.py"
+      - "airc/scripts/priority_wcf.py"
+      - "airc/priority-worker/**"
+      - "airc/tests/test_*priority*"
+      - "airc/tests/test_fr10027_*.py"
+      - "common/scripts/Bobiverse-Common.ps1"
+
+jobs:
+  pytest-airc-priority:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest
+        run: python -m pip install --upgrade pip pytest
+      - name: FR #10027 Priority CLI tests
+        run: |
+          $env:PYTHONPATH = "$((Get-Location).Path)\common\scripts;$((Get-Location).Path)\airc\scripts;$((Get-Location).Path)"
+          python -m pytest -p no:cacheprovider `
+            airc/tests/test_fr10027_priority_cli_default_prepare.py `
+            airc/tests/test_fr10027_priority_cli_adapter.py `
+            airc/tests/test_fr5286_priority_prepare.py `
+            airc/tests/test_fr6003_form_prepare_direct_proc.py `
+            airc/tests/test_fr6060_wcf_prepare_form.py

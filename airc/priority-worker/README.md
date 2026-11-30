@@ -10,13 +10,14 @@ FR #5283 / FR #5905 / FR #5948 / FR #5960. This folder is the **service-owned** 
 
 Pack stages:
 
-- `sdk/run-repprep-via-exec.mjs` --- EXEC procStart walk for report/procedure prepare (REPPREPDIRECT2); form defaults to WINRUN (FR #6003)
-- `sdk/run-formprep-via-eform.mjs` --- manual EFORM/formStart FORMPREPDRCT2 walk (exactly-one equal-ENAME); console form prepare is WINRUN only (FR #6108)
+- `sdk/run-repprep-via-exec.mjs` --- EXEC procStart walk for report/procedure prepare (REPPREPDIRECT2); used on legacy path with ``AIRC_PRIORITY_PREPARE_LEGACY=1`` (FR #6003 / #10029)
+- `sdk/run-formprep-via-eform.mjs` --- manual EFORM/formStart FORMPREPDRCT2 walk (exactly-one equal-ENAME); console uses vendored CLI by default; `PRIORITY prepare-form` uses this mjs (FR #6108 / #10027)
 - `sdk/run-formwalk-readonly.mjs` --- opt-in SDK walk (`AIRC_PRIORITY_FORM_VIA_SDK=1`); default live walk is sqlcmd (FR #5991)
 - `node_modules/priority-web-sdk` (+ transitive deps) via **always** `npm ci --omit=dev`
   at pack time (FR #5913: never skip when a stale `node_modules` is already present)
 
-Resolver order (see `airc_console._priority_prepare_exec`): default **form** uses WINRUN
+Resolver order (see `airc_console._priority_prepare_exec`): default prepare uses the vendored
+**priority-mcp** CLI (FR #10027 / #10029). Legacy **form** WINRUN + EXEC SDK: ``AIRC_PRIORITY_PREPARE_LEGACY=1``. Retired default **form** WINRUN
 (`WINACTIV -P FORMPREP <ENAME>`, FR #6017)
 (`priorityRoot/bin/WINRUN.EXE`, override `AIRC_PRIORITY_WINRUN` / `winrunPath`). Default
 report/procedure use `sdk/run-repprep-via-exec.mjs`. Manual `run-formprep-via-eform.mjs` requires exactly one EFORM row whose ENAME equals the requested form (FR #6108); console never selects that path via env.
@@ -50,6 +51,18 @@ npm ci --omit=dev
 ```
 
 `package-lock.json` is committed; `node_modules/` is produced at pack (or locally for live tests).
+
+## Vendored priority-mcp WCF CLI (FR #10026)
+
+Pin: `vendor/priority-mcp/PIN.json` (`SimonBarnett/priority-mcp`, commit + per-file SHA-256).
+Entry: `bin/priority-wcf.mjs` (Node). Upstream `scripts/Read-CredmanTarget.ps1` is vendored as
+`credman/Read-CredmanTarget.ps1` so the MSI classifier does not remap a `scripts/` path segment.
+
+Refresh: check out the pinned upstream SHA, copy `v2/apps/priority-saas-wcf` (relocate CredMan PS1 as
+above), regenerate `PIN.json` hashes, run `airc/tests/test_fr10026_priority_mcp_vendor_pin.py`.
+
+Launch: console-only via `airc_console.run_priority_mcp_wcf_cli` or worker `wcf-cli --from-airc`
+(not wired to PRIORITY IRC verbs; see #10025).
 
 ## Hotpatch overlay (FR #6109)
 

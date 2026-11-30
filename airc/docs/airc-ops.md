@@ -3,6 +3,16 @@
 Service **Airc**, tree `<ai root>\airc`, nick **`{MachineId}_console`**.
 Canonical **MachineId** is the lowercase sanitized fleet id (`BOB_MACHINE_ID` / `-MachineId`), not a raw Windows `COMPUTERNAME` unless they match.
 
+## SCM visibility — Services.msc hide, native host (AIRC-HIDE / FR #9133)
+
+Shipped Airc (FR #9128–#9132) registers **`Airc`** as a **native Windows SCM own-process** host for **`airc.exe`** — runtime does **not** require **`nssm.exe`**. Install may apply the Stack Overflow **Services.msc hide SDDL** ([reference](https://stackoverflow.com/questions/25736268/how-to-register-a-windows-service-but-avoid-it-being-listed-in-the-services-cons)) so **`Airc` does not appear in `services.msc`** for elevated Administrators while the service stays Running and controllable.
+
+| Check | Use | Avoid as sole S1 |
+|-------|-----|------------------|
+| Running / Stopped | `powershell -NoProfile -File <ai root>\airc\scripts\Invoke-AircServiceControl.ps1 status` (AIRC-HIDE-01) or fleet `Get-BobiverseAircFleetServiceState` | `Get-Service Airc` after hide (Access Denied) |
+| Restart | `Invoke-AircServiceControl.ps1 restart` or `Restart-BobService.ps1 -Service Airc` | `services.msc` (hidden row) |
+| Task Manager | **`airc.exe`** listed is **expected** | Expecting no process row (true TM hide is **out of scope**) |
+
 ## ConsoleHome (identity)
 
 | Account | Preferred ConsoleHome |
@@ -158,7 +168,7 @@ Do **not** run `formprep.exe`, `WINACTIV -P FORMPREP`, or other interactive Prio
 
 ## Operator smoke (short)
 
-1. `Get-Service Airc` -> Running; log shows `chanserv-info status=registered` and join as `{machine}_console`.
+1. `Invoke-AircServiceControl.ps1 status` -> Running (or fleet helper equivalent); log shows `chanserv-info status=registered` and join as `{machine}_console`. Optional: confirm `services.msc` has no `Airc` row when hide SDDL is applied.
 2. `Invoke-AircRemote.ps1 -MachineId <id> -Action Status -Outbox <ear-outbox>` (or harmless `Command` `Write-Output ping`) -> expect Query `DONE id=... exit=0` once FR #75 is deployed.
 3. Sandboxed PUT/RUN (when FR #78 is live): put a tiny file under `<ai root>\airc\drop\...` only.
 4. After UPDATE / MSI: wait for `{machine}_console` to answer again within ~120s (detached updater + reconnect); do not inline-msiexec over the live airc transport.
@@ -166,9 +176,10 @@ Do **not** run `formprep.exe`, `WINACTIV -P FORMPREP`, or other interactive Prio
 ## Verify
 
 ```powershell
-Get-Service Airc,AircConsole
+powershell -NoProfile -ExecutionPolicy Bypass -File <ai root>\airc\scripts\Invoke-AircServiceControl.ps1 status
+Get-Service AircConsole -ErrorAction SilentlyContinue   # leftover agentic_irc only; Airc may be hidden from MMC
 Get-Content $env:USERPROFILE\.airc\*.log -Tail 40 -ErrorAction SilentlyContinue
-# Expect: chanserv-info status=registered; joined #<machine> as <machine>_console
+# Expect: helper reports Running; chanserv-info status=registered; joined #<machine> as <machine>_console
 ```
 
 ## Related

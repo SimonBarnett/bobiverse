@@ -77,6 +77,12 @@ function Resolve-KnownTool([string]$Name) {
                 (Join-Path $env:LOCALAPPDATA 'Programs\node\node.exe')
             )
         }
+        'dotnet' {
+            $candidates = @(
+                (Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'),
+                (Join-Path ${env:ProgramFiles(x86)} 'dotnet\dotnet.exe')
+            )
+        }
         'winget' {
             $candidates = @(
                 (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'),
@@ -95,6 +101,18 @@ function Resolve-KnownTool([string]$Name) {
 
 function Test-CmdVersion([string]$Name) {
     return [bool](Resolve-KnownTool $Name)
+}
+
+function Test-DotNetSdkPresent([int]$MinMajor = 8) {
+    $dotnet = Resolve-KnownTool 'dotnet'
+    if (-not $dotnet) { return $false }
+    $lines = & $dotnet --list-sdks 2>$null
+    foreach ($line in @($lines)) {
+        if ($line -match '^(\d+)\.') {
+            if ([int]$Matches[1] -ge $MinMajor) { return $true }
+        }
+    }
+    return $false
 }
 
 function Install-WingetPackage([string]$Id) {
@@ -205,6 +223,8 @@ Ensure-Tool 'python' 'python' 'Python.Python.3.12' {
     return ([version]$v -ge [version]'3.12')
 } -Optional
 Ensure-Tool 'node' 'node' 'OpenJS.NodeJS.LTS' { Test-CmdVersion 'node' } -Optional -DirectInstall { Install-NodeOfficialMsi }
+# FR #10716: AgentIrc MRB needs SDK 8+, not legacy 2.x runtime only.
+Ensure-Tool 'dotnet-sdk' 'dotnet' 'Microsoft.DotNet.SDK.8' { Test-DotNetSdkPresent 8 } -Optional
 
 # Runtime deps for irc_agent / seal (issue #3)
 $pyPath = Resolve-KnownTool 'python'

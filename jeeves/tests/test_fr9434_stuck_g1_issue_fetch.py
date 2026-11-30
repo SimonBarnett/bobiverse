@@ -83,7 +83,7 @@ def test_fr9434_depends_annotation_not_unresolved():
 def test_fr9434_classify_unheld_digest_absent_not_depends_on_open(
     tmp_path: Path, monkeypatch
 ):
-    """FR #10059: unheld OPEN digest is depends_on_open for stuck classify."""
+    """Unheld OPEN fr-digest must not classify as depends_on_open (BOB-G1; FR #10285)."""
     now = 1_700_000_000.0
     home = tmp_path
     child = _fr(
@@ -173,7 +173,7 @@ def test_fr9434_classify_without_fetch_still_depends_on_open_regression(
 
 
 def test_fr9434_stall_idle_with_work_sees_g1_ok_child():
-    """FR #10059: unheld OPEN digest blocks, so idle_with_work does not fire."""
+    """Unheld OPEN fr-digest is offerable, so idle_with_work may fire (BOB-G1; FR #10285)."""
     now = 1_700_000_000.0
     child = _fr(
         num=9261,

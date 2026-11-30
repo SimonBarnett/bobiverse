@@ -1972,6 +1972,17 @@ def run_priority_wcf(
         allowlist_present=allowlist_present,
     )
     if parsed.get("kind") == "prepare_form":
+        flag = str(os.environ.get("AIRC_PRIORITY_WCF_PREPARE") or "").strip().lower()
+        if flag not in ("1", "true", "yes", "on"):
+            jid = str(parsed.get("job_id") or "").strip().lower() or "00000000"
+            return {
+                "ok": False,
+                "reason": "wcf_prepare_disabled",
+                "hint": "set AIRC_PRIORITY_WCF_PREPARE=1 or use PRIORITY prepare",
+                "action": "wcf",
+                "op": "prepare",
+                "job_id": jid,
+            }
         return run_wcf_form_prepare(
             client,
             ename=str(parsed.get("ename") or ""),

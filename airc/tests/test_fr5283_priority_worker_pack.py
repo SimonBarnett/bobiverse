@@ -1,6 +1,7 @@
 """FR #5283: service-owned Priority Web SDK worker packaging."""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,8 @@ def test_fr5283_layout_no_peer_exe():
 
 def test_fr5283_worker_refuses_unless_airc_owned():
     py = sys.executable
+    env = os.environ.copy()
+    env.pop("AIRC_PRIORITY_OWNED", None)
     bare = subprocess.run(
         [py, str(WORKER)],
         capture_output=True,
@@ -33,6 +36,7 @@ def test_fr5283_worker_refuses_unless_airc_owned():
         errors="replace",
         timeout=20,
         cwd=str(ROOT),
+        env=env,
     )
     assert bare.returncode == 2
     assert "refuse" in (bare.stderr or "").lower()
