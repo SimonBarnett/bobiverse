@@ -36,6 +36,7 @@ def test_fr5288_allowlist_names_priority_module():
     end = t.index("function Get-BobiverseAircMsiAgentLayerScriptNames")
     allow = t[start:end]
     assert "airc_priority.py" in allow
+    assert "airc_priority_cli.py" in allow
     assert "FR #5288" in allow
     rem = ALLOW.read_text(encoding="utf-8")
     assert r"scripts\airc_priority.py" in rem
