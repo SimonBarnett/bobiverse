@@ -1027,8 +1027,10 @@ function Invoke-Apply {
         New-Item -ItemType Directory -Force -Path $work | Out-Null
         $msi = Join-Path $work ([string]$plan.msiName)
         $shaFile = $msi + '.sha256'
-        $msiUrl = Repair-PlanAssetUrl -Url ([string]$plan.msiUrl) -Name ([string]$plan.msiName) -Tag $tag
-        $shaUrl = Repair-PlanAssetUrl -Url ([string]$plan.shaUrl) -Name (([string]$plan.msiName) + '.sha256') -Tag $tag
+        $repairTag = ([string]$plan.releaseTag).Trim()
+        if (-not $repairTag) { $repairTag = $tag }
+        $msiUrl = Repair-PlanAssetUrl -Url ([string]$plan.msiUrl) -Name ([string]$plan.msiName) -Tag $repairTag
+        $shaUrl = Repair-PlanAssetUrl -Url ([string]$plan.shaUrl) -Name (([string]$plan.msiName) + '.sha256') -Tag $repairTag
         try {
             Get-Asset -Url $msiUrl -Dest $msi
             Get-Asset -Url $shaUrl -Dest $shaFile
@@ -1420,10 +1422,14 @@ function Invoke-Check {
         return
     }
     $remote = ConvertTo-Ver ([string]$msi.name)
-    if (-not $remote -or $remote -ne $tagVer) { Write-UpdLog "check result=asset-tag-mismatch tag=$($rel.tag_name) asset=$($msi.name)"; return }
+    if (-not $remote) { Write-UpdLog "check result=no-matching-asset tag=$($rel.tag_name) asset=$($msi.name)"; return }
+    # FR #10554: release tag and MSI ProductVersion may differ (e.g. v2.0.1 ships bob-2.0.365.msi).
+    if ($tagVer -and $remote -ne $tagVer) {
+        Write-UpdLog "release-tag-differs tag=$($rel.tag_name) asset=$($msi.name) msi=$($remote.ToString())"
+    }
     $want = ConvertTo-Ver $TargetVersion
-    if ($want -and $remote -ne $want) {
-        Write-UpdLog "check result=target-version-mismatch want=$($want.ToString()) asset=$($remote.ToString())"
+    if ($want -and $remote -ne $want -and $tagVer -ne $want) {
+        Write-UpdLog "check result=target-version-mismatch want=$($want.ToString()) asset=$($remote.ToString()) tag=$($tagVer.ToString())"
         return
     }
     $sha = @($rel.assets | Where-Object { $_.name -eq ($msi.name + '.sha256') }) | Select-Object -First 1
@@ -1485,6 +1491,7 @@ function Invoke-Check {
     @{
         product = $Product; tag = $tag; version = $remote.ToString(); msiName = [string]$msi.name
         msiUrl = $msiUrl; shaUrl = $shaUrl
+        releaseTag = [string]$rel.tag_name
         installRoot = $InstallRoot; serviceName = $ServiceName; fromVersion = $local.ToString()
         createdUtc = (Get-Date).ToUniversalTime().ToString('o')
     } | ConvertTo-Json | Set-Content -LiteralPath $plan -Encoding UTF8

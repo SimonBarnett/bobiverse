@@ -1,4 +1,4 @@
-"""FR #10573: honour seat_target=0 before ear cloud !BORED (not empty-online.disabled)."""
+"""FR #10573 / #10670: ear cloud suppression honours all seats-off signals."""
 from __future__ import annotations
 
 import re
@@ -12,15 +12,18 @@ def test_fr10573_sources_gate_start_from_ear():
     assert "def cloud_seats_suppressed" in ECW
     assert "read_bridge_seat_target" in ECW
     assert "empty_online_disabled" in ECW
+    assert "resolve_bob_cloud_disabled" in ECW
     body = re.search(
-        r"def cloud_seats_suppressed\((?:.|\n)*?\n\ndef ",
+        r"def cloud_seats_suppressed_detail\((?:.|\n)*?\n\ndef ",
         ECW,
     )
-    assert body is not None, "cloud_seats_suppressed body"
+    assert body is not None, "cloud_seats_suppressed_detail body"
     fn = body.group(0)
-    assert "empty_online_disabled" not in fn.split("def cloud_seats_suppressed", 1)[1]
+    detail = fn.split("def cloud_seats_suppressed_detail", 1)[1]
+    assert "empty_online_disabled" in detail
+    assert detail.index("empty_online_disabled") < detail.index("read_bridge_seat_target_detail")
     idx = ECW.index("def start_from_ear")
-    window = ECW[idx : idx + 1200]
-    assert "cloud_seats_suppressed" in window
+    window = ECW[idx : idx + 1600]
+    assert "cloud_seats_suppressed_detail" in window
     assert 'log_line("suppressed"' in window
-    assert window.index("cloud_seats_suppressed") < window.index("run_pair")
+    assert window.index("cloud_seats_suppressed_detail") < window.index("disable_cloud_scheduled_tasks")
