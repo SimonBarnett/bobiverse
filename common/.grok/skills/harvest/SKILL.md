@@ -691,6 +691,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Every cycle hash bob-ear; new tip hashes (7D4647A1/2F22089F) replace pin under live service --- restore suppress bak; seat_target=0 must also block !startworker not only cloud-worker
 <!-- harvest-tip:intake-in_7f6d6468736d434e -->
 - Already-merged FR: gh pr view closingIssuesReferences then DONE merged URL; 10 passed test_fr10601_second_writer_bob_ear.py on seat
+<!-- harvest-tip:intake-in_3a3b4cd6371c4930 -->
+- autoupdate.disabled and ear-pin.marker must exclude bob-ear.exe from compose robocopy, not only full sync skip (FR #10671).
 <!-- harvest-tip:intake-in_cde9563fa4e24831 -->
 - Expected FR #9258 grok-context gap must not use runtime_failure.report_message --- titles look like crash FRs
 <!-- harvest-tip:intake-in_edf3592c8f6d4f30 -->
