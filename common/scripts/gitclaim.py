@@ -3210,6 +3210,10 @@ def issue_skip_fr_reason(
     # already handled by GIVEUP + seat restart. Do not offer them as FR work.
     if title_s == "bug: agent CLI nonzero exit (FR #7593)":
         return "cli_exit_receipt"
+    # FR #10830: bob-worker files these when Grok context argv is omitted (FR #9258).
+    # Healthy-seat ops receipts; do not offer as FR work (same pattern as #9038).
+    if title_s == "ops: bob-worker grok-context-unsupported-by-cli":
+        return "grok_context_ops_receipt"
     # FR #3658 / #3317: owner-missing hold titles (even with empty labels).
     if HARVEST_OWNER_MISSING_HOLD_TITLE_RE.search(title_s):
         return "owner_missing_hold_title"
