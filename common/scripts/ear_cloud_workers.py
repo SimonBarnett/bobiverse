@@ -92,10 +92,35 @@ def agent_child_env(profile: str, base: dict[str, str] | None = None) -> dict[st
         env["APPDATA"] = str(Path(home) / "AppData" / "Roaming")
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GCM_INTERACTIVE"] = "Never"
+    return env
+
+
+def apply_seat_gh(env: dict[str, str]) -> str:
+    """Give the seat gh and git push. LocalSystem has no interactive gh login. Never log the token."""
+    token = (env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") or "").strip()
+    source = "env" if token else ""
+    if not token:
+        homes = [env.get("USERPROFILE") or "", r"C:\Users\Administrator"]
+        paths = [Path(home) / ".grok" / "bob" / "github.token" for home in homes if home]
+        paths.append(Path(r"C:\ai\bob\config\github.token"))
+        paths.append(Path(r"C:\passwords\gitPAT.txt"))
+        for path in paths:
+            try:
+                if path.is_file():
+                    token = path.read_text(encoding="utf-8").strip()
+                    if token:
+                        source = "file"
+                        break
+            except OSError:
+                continue
+    if not token:
+        return "none"
+    env["GH_TOKEN"] = token
+    env["GITHUB_TOKEN"] = token
     env["GIT_CONFIG_COUNT"] = "1"
     env["GIT_CONFIG_KEY_0"] = "credential.helper"
-    env["GIT_CONFIG_VALUE_0"] = ""
-    return env
+    env["GIT_CONFIG_VALUE_0"] = "!gh auth git-credential"
+    return source or "env"
 
 
 def workspace_for_repo(repo: str) -> str:
@@ -859,6 +884,7 @@ def run_one_seat(
                 child_env = agent_child_env(profile, key_env if key_env is not None else None)
                 child_env.pop("CURSOR_API_KEY", None)
                 child_env.pop("CURSOR_API_ENDPOINT", None)
+                gh_source = apply_seat_gh(child_env)
                 child_env["BOB_OUTBOX"] = str(outbox)
                 child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
                 write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
@@ -867,7 +893,7 @@ def run_one_seat(
                 out_off = outbox.stat().st_size
                 log(log_line(
                     "route", nick, task=parsed["task"], job=job, model=model,
-                    launcher="agent.cmd",
+                    launcher="agent.cmd", gh=gh_source,
                     session="api-key" if (child_env.get("CURSOR_API_KEY") or "").strip() else (interactive_user() or "direct"),
                 ))
                 try:
