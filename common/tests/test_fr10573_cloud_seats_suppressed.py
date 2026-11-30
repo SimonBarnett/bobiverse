@@ -11,6 +11,14 @@ ECW = (ROOT / "common" / "scripts" / "ear_cloud_workers.py").read_text(encoding=
 SW = (ROOT / "common" / "scripts" / "startworker.py").read_text(encoding="utf-8")
 
 
+def test_fr10757_empty_online_not_before_resolve_in_detail():
+    """FR #10757 / #10731: empty-online must not gate cloud suppress before kill-switches."""
+    fn = ECW.split("def cloud_seats_suppressed_detail", 1)[1].split("\ndef ", 1)[0]
+    body = fn.split('"""', 2)[-1]
+    before_resolve = body.split("resolve_bob_cloud_disabled", 1)[0]
+    assert "empty_online_disabled" not in before_resolve
+
+
 def test_fr10685_startworker_uses_cloud_seats_suppressed():
     assert "cloud_seats_suppressed_detail" in SW
     idx = SW.index("def decide")
@@ -31,8 +39,10 @@ def test_fr10573_sources_gate_start_from_ear():
     assert body is not None, "cloud_seats_suppressed_detail body"
     fn = body.group(0)
     detail = fn.split("def cloud_seats_suppressed_detail", 1)[1]
-    assert "empty_online_disabled" in detail
-    assert detail.index("empty_online_disabled") < detail.index("read_bridge_seat_target_detail")
+    # FR #10731 / #10757: empty-online must not gate cloud suppress inside this helper;
+    # hostile pin stays module-level (empty_online_disabled above) plus #10771 ordering.
+    assert "resolve_bob_cloud_disabled" in detail
+    assert detail.index("resolve_bob_cloud_disabled") < detail.index("read_bridge_seat_target_detail")
     idx = ECW.index("def start_from_ear")
     # FR #10729 / #10819: pin whole start_from_ear (next top-level def or EOF).
     end = ECW.find("\ndef ", idx + 1)
