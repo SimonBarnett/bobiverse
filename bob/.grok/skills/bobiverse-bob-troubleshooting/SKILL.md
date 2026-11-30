@@ -68,6 +68,10 @@ Start with `bobiverse-fleet-ops` (health checks, hotpatch rules, known-failure t
 
 | Ear joins then leaves every ~60s; log shows AttributeError on gitclaim.shop_line_resets_bored_clock or unlogged TypeError in git-claim | **FR #6282:** handler exception escaped Client.reader and set dead. PRIVMSG dispatch uses _call_handler (full traceback, session stays up); assert_ear_gitclaim_contract fails loud at ear startup on build/hotpatch mismatch; keep gitclaim out of FROZEN_SCRIPT_OVERLAY. Rebuild/hotpatch bob-ear.exe with matching gitclaim. Offline pin: bob/tests/test_fr6282_gitclaim_handler_isolation.py. |
 
+| Cloud seat `session=direct` then `exit_1` in seconds | LocalSystem cannot see the desktop Cursor login. `agent login` stores a DPAPI session, not `config/cursor.api.key`. The ear used to pop `CURSOR_API_KEY` and never load that file. After PR #10700 the route log says `session=api-key` when the file is present. Rebuild `bob-ear.exe` (path filter omits `ear_cloud_workers.py`, so dispatch `build-bob-ear` — FR #10707) and install the exe with `provenance.txt` and the companion scripts. |
+| Cloud seats log `models_empty` and never ACK | The service profile has no `cli-config.json`, fleet `/bob/v1/models` is down, and `workerStartModels.cursor` is empty. Write the interactive CLI model id into the LocalSystem `tray-models.json` and restart `ircBob`. Durable read of the `agent.cmd` user's cli-config is PR #10703. |
+| `agent.log` stays on `launch` while the seat looks idle | Cursor stdout lines that match the secret filter are stored as `redacted`. Confirm work from the cloud worktree mtime and the `node.exe` CPU, not from the agent log. |
+
 Finish every session with the harvest step.
 
 - tray: FR #7508 EngineAliveStamp leftover must become stale after ColdStartGraceSeconds (60); StartEngine must log engine-launch miss/fail; Reload must ignore snap mtime before engineStartedUtc and tip Bob: engine down. Do not park under harvest/SKILL.md (moved from harvest tip #7516).
