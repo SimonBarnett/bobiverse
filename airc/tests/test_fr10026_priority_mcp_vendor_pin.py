@@ -68,6 +68,15 @@ def test_fr10026_pin_integrity_and_classifier_safe_layout():
     assert (VENDOR / "credman" / "Read-CredmanTarget.ps1").is_file()
 
 
+def test_fr10026_pin_entry_path_traversal_rejected(tmp_path):
+    pw = _stage_worker(tmp_path)
+    pin_path = pw / "vendor" / "priority-mcp" / "PIN.json"
+    pin = json.loads(pin_path.read_text(encoding="utf-8"))
+    pin["entry"] = "../priority_worker.py"
+    pin_path.write_text(json.dumps(pin), encoding="utf-8")
+    assert ap.resolve_priority_mcp_cli(pw)["reason"] == "priority_mcp_pin_invalid"
+
+
 def test_fr10026_resolve_priority_mcp_cli_layouts(tmp_path, monkeypatch):
     pw = _stage_worker(tmp_path)
     monkeypatch.setenv("AIRC_INSTALL_ROOT", str(tmp_path))
