@@ -304,6 +304,20 @@ def is_terminal_payload(text: str) -> bool:
     return bool(re.match(r"(?i)^(DONE|NACK|GIVEUP)\b", (text or "").strip()))
 
 
+def job_terminal(payload: str, task: str, repo: str, num: str) -> str:
+    """Shop finish for this nick's accepted job. Another number belongs to another seat."""
+    kind = (task or "FR").upper()
+    text = (payload or "").strip()
+    wanted = re.compile(rf"(?i)^(DONE|NACK|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b")
+    return text if wanted.match(text) else ""
+
+
+def explode_glued_shop(line: str) -> list[str]:
+    """A missing newline glues the next PRIVMSG onto the previous line. Split those."""
+    bits = re.split(r"(?=PRIVMSG\s+\S+\s+:)", line or "")
+    return [bit.strip() for bit in bits if bit.strip()]
+
+
 def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> str:
     """DONE or GIVEUP for this job. Stdout only counts when it is the shop line. Else GIVEUP."""
     kind = (task or "FR").upper()
@@ -329,17 +343,23 @@ def read_new_outbox(path: Path | str, offset: int) -> tuple[list[str], int]:
     if end < 0:
         return [], offset
     complete = piece[: end + 1]
-    lines = [ln.strip() for ln in complete.decode("utf-8", "replace").splitlines() if ln.strip()]
+    lines: list[str] = []
+    for raw in complete.decode("utf-8", "replace").splitlines():
+        lines.extend(explode_glued_shop(raw))
     return lines, offset + len(complete)
 
 
-def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "#marchhare", outbox: str = "") -> str:
-    """Program already ACK'd. The seat finishes with DONE, NACK, or GIVEUP."""
+def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outbox: str = "", nick: str = "") -> str:
+    """Program already ACK'd. This nick finishes only its own job."""
     kind = (task or "FR").upper()
     box = outbox or "$env:BOB_OUTBOX"
+    who = nick or "this seat"
+    channel = shop or "the machine shop"
     return (
         f"{assign.strip()}\n"
-        f"The program already wrote ACK {kind} {repo}#{num} to the seat outbox. "
+        f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
+        f"Do not write DONE, NACK, or GIVEUP for any other number. "
+        f"The program already wrote ACK {kind} {repo}#{num} to this nick's own outbox. "
         f"FIRST use the MCP server skill-dag at https://bob.ntsa.uk/mcp. "
         f"Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path. "
         f"On Cursor, skill-dag joins the dynamic MCP catalog a few seconds after the session starts. "
@@ -351,10 +371,10 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "#marchh
         f"If that MCP is missing or dead, GIVEUP with reason skill-dag-mcp-down. "
         f"Do not invent skill bodies. Do not git clone a skill book. "
         f"Finish only by appending to {box}. Never write the ear home outbox. "
-        f"Each line is PRIVMSG {shop} :<text>. "
-        f"FR: PRIVMSG {shop} :DONE FR {repo}#{num} <pr-url>\n"
-        f"MRB or UAT: PRIVMSG {shop} :DONE {kind} {repo}#{num} PASS|FAIL <url>\n"
-        f"If you cannot finish: PRIVMSG {shop} :GIVEUP {kind} {repo}#{num}\n"
+        f"Each line is PRIVMSG {channel} :<text>. "
+        f"FR: PRIVMSG {channel} :DONE FR {repo}#{num} <pr-url>\n"
+        f"MRB or UAT: PRIVMSG {channel} :DONE {kind} {repo}#{num} PASS|FAIL <url>\n"
+        f"If you cannot finish: PRIVMSG {channel} :GIVEUP {kind} {repo}#{num}\n"
         "The turn is unfinished until that DONE or GIVEUP line is in the outbox. "
         "Printing it in chat does not finish the turn.\n"
         "The program posts !bored. Do not post it yourself."
@@ -946,7 +966,7 @@ def run_one_seat(
                     workspace_for_repo(parsed["repo"]), nick, parsed["num"]
                 )
                 prompt = job_prompt(
-                    trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox)
+                    trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox), nick
                 )
                 child_env = agent_child_env(profile, key_env if key_env is not None else None)
                 child_env.pop("CURSOR_API_KEY", None)
@@ -1056,9 +1076,14 @@ def run_one_seat(
                             payload = outbox_payload(line)
                             if not payload:
                                 continue
+                            if is_terminal_payload(payload) and not job_terminal(
+                                payload, parsed["task"], parsed["repo"], parsed["num"]
+                            ):
+                                log(log_line("ignore", nick, task=parsed["task"], job=job, text=payload[:120]))
+                                continue
                             _irc_send(sock, f"PRIVMSG {shop} :{payload}")
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
-                            if is_terminal_payload(payload):
+                            if job_terminal(payload, parsed["task"], parsed["repo"], parsed["num"]):
                                 finished = True
                                 if payload.upper().startswith("GIVEUP") or payload.upper().startswith("NACK"):
                                     report_agent_error(
@@ -1075,9 +1100,14 @@ def run_one_seat(
                             payload = outbox_payload(line)
                             if not payload:
                                 continue
+                            if is_terminal_payload(payload) and not job_terminal(
+                                payload, parsed["task"], parsed["repo"], parsed["num"]
+                            ):
+                                log(log_line("ignore", nick, task=parsed["task"], job=job, text=payload[:120]))
+                                continue
                             _irc_send(sock, f"PRIVMSG {shop} :{payload}")
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
-                            if is_terminal_payload(payload):
+                            if job_terminal(payload, parsed["task"], parsed["repo"], parsed["num"]):
                                 finished = True
                                 if payload.upper().startswith("GIVEUP") or payload.upper().startswith("NACK"):
                                     report_agent_error(
