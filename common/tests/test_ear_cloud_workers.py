@@ -149,6 +149,22 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
     assert ecw.apply_seat_gh(empty, paths=[tmp_path / "missing-token"]) == "none"
 
 
+def test_bind_cursor_cloud_api_key_replaces_direct_session(tmp_path):
+    install = tmp_path / "bob"
+    key_file = install / "config" / "cursor.api.key"
+    key_file.parent.mkdir(parents=True)
+    key_file.write_text("file-key-value\n", encoding="utf-8")
+    env = {"CURSOR_API_KEY": "inherited-key", "CURSOR_API_ENDPOINT": "https://example.invalid", "PATH": "x"}
+    assert ecw.bind_cursor_cloud_api_key(env, install) == "api-key"
+    assert env["CURSOR_API_KEY"] == "file-key-value"
+    assert "CURSOR_API_ENDPOINT" not in env
+    assert ecw.cursor_session_label(env) == "api-key"
+    missing = {"CURSOR_API_KEY": "inherited-key", "PATH": "x"}
+    assert ecw.bind_cursor_cloud_api_key(missing, tmp_path / "no-install") == ""
+    assert "CURSOR_API_KEY" not in missing
+    assert ecw.cursor_session_label(missing) == (ecw.interactive_user() or "direct")
+
+
 def test_apply_seat_gh_install_config_and_bob_config_dir(tmp_path):
     install = tmp_path / "bob"
     tok = install / "config" / "github.token"
