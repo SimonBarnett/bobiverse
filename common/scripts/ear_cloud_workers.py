@@ -683,12 +683,16 @@ def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> st
     return f"GIVEUP {kind} {repo}#{int(num)}"
 
 
-def read_new_outbox(path: Path | str, offset: int) -> tuple[list[str], int]:
+def read_new_outbox(path: Path | str, offset: int, flush: bool = False) -> tuple[list[str], int]:
     """Complete new lines and the byte offset after them.
 
     An offset that lands mid-line must rewind to that line's start. Sending the
     tail (``monBarnett/bobiverse#10699``) is not an ACK, so the chair never
     accepts the job.
+
+    flush=True is process exit. A cloud agent often writes DONE/NACK/GIVEUP and
+    exits without a final newline. Leaving that tail unread makes the ear invent
+    reason=agent_exit.
     """
     file = Path(path)
     if not file.is_file():
@@ -702,11 +706,14 @@ def read_new_outbox(path: Path | str, offset: int) -> tuple[list[str], int]:
     piece = raw[offset:]
     end = piece.rfind(b"\n")
     if end < 0:
-        return [], offset
-    complete = piece[: end + 1]
+        if not flush or not piece.strip():
+            return [], offset
+        complete = piece
+    else:
+        complete = piece if flush else piece[: end + 1]
     lines: list[str] = []
-    for raw in complete.decode("utf-8", "replace").splitlines():
-        lines.extend(explode_glued_shop(raw))
+    for raw_line in complete.decode("utf-8", "replace").splitlines():
+        lines.extend(explode_glued_shop(raw_line))
     return lines, offset + len(complete)
 
 
@@ -1742,7 +1749,7 @@ def run_one_seat(
                             continue
                         job_stop.set()
                         reader.join(timeout=5)
-                        fresh, out_off = read_new_outbox(outbox, out_off)
+                        fresh, out_off = read_new_outbox(outbox, out_off, flush=True)
                         for line in fresh:
                             payload = outbox_payload(line)
                             if not payload:
