@@ -141,6 +141,23 @@ function Test-BobTrayEmptyOnlineBlocksAutoStart {
     return [bool](Test-BobTraySeatStartTriggerIsAuto -Trigger $Trigger)
 }
 
+function Get-BobTrayAutoSeatStartBlockReason {
+    <#
+    FR #9240 / #10560 / FR #10639: refuse reason for auto tray paths when the shared
+    auto-seat block helper is true (seats-off is handled separately in queue callers).
+    Returns '' when the trigger is manual or no block applies.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [string]$Trigger = ''
+    )
+    if (-not (Test-BobTraySeatStartTriggerIsAuto -Trigger $Trigger)) { return '' }
+    if (-not (Test-BobTrayBlocksAutoSeatStart -Root $Root)) { return '' }
+    if (Test-BobTrayEmptyOnlineDisabled -Root $Root) { return 'empty-online-disabled' }
+    if (Test-BobTrayFuelHoldDisabled -Root $Root) { return 'fuel-hold-disabled' }
+    return 'auto-seats-blocked'
+}
+
 function Test-BobTrayQueueBlocksEmptyOnlineAuto {
     <#
     FR #10622: fail-closed empty-online guard for startworker queue (missing cmdlet,
@@ -765,9 +782,9 @@ function Invoke-BobTrayStartWorkerQueue {
     .SYNOPSIS
       One tick: heartbeat, then consume every req-*.json. -Launch is
       { param($mode, $agent, $model, $trigger) ... return pid } (Start-BobTrayWorkerExe in the tray).
-      FR #9240 / #10622: kind=auto / empty-* / undercap-* use trigger auto-start and are
-      refused when empty-online.disabled is present (reason empty-online-disabled).
-      Stale auto reqs are purged at tick start (no intake). Explicit !startworker still launches.
+      FR #9240 / #10622 / #10639: kind=auto / empty-* / undercap-* use trigger auto-start and are
+      refused when empty-online.disabled or fuel-hold.disabled blocks auto paths (no queue intake).
+      Stale auto reqs are purged at tick start while empty-online.disabled. Explicit !startworker still launches.
     .OUTPUTS
       One object per request: id, ok, reason, mode, pid.
     #>
@@ -837,6 +854,33 @@ function Invoke-BobTrayStartWorkerQueue {
                 # FR #9240 / #10622: refuse without intake — purge handles stale auto reqs.
                 $reason = 'empty-online-disabled'
                 try { & $Log ('startworker {0}: refused empty-online.disabled trigger={1}' -f $id, $launchTrigger) } catch { }
+            }
+            elseif (
+                $mode -eq 'agent' -and $gateRoot -and
+                (Get-Command Get-BobTrayAutoSeatStartBlockReason -ErrorAction SilentlyContinue)
+            ) {
+                $autoBlock = ''
+                try { $autoBlock = [string](Get-BobTrayAutoSeatStartBlockReason -Root $gateRoot -Trigger $launchTrigger) } catch { $autoBlock = '' }
+                if ($autoBlock -and $autoBlock -ne 'empty-online-disabled') {
+                    # FR #10639: fuel-hold / seats-off stamp paths — queue refuses without intake (#10622).
+                    $reason = $autoBlock
+                    try { & $Log ('startworker {0}: refused auto-seat-block reason={1} trigger={2}' -f $id, $autoBlock, $launchTrigger) } catch { }
+                }
+                else {
+                    if ((Get-BobTrayWorkerCapRefusal -Mode $mode)) { $reason = 'cap' }
+                    else {
+                        try {
+                            if ($agent -and $agent -ne 'auto') {
+                                $pidOut = [int](Get-BobTrayLaunchPidFromOutput -Output @(& $Launch $mode $agent $model $launchTrigger))
+                            }
+                            else {
+                                $pidOut = [int](Get-BobTrayLaunchPidFromOutput -Output @(& $Launch $mode '' '' $launchTrigger))
+                            }
+                            if ($pidOut -gt 0) { $ok = $true } else { $reason = 'launch-failed' }
+                        }
+                        catch { $reason = 'launch-error: ' + $_.Exception.Message }
+                    }
+                }
             }
             elseif ((Get-BobTrayWorkerCapRefusal -Mode $mode)) { $reason = 'cap' }
             else {

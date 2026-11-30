@@ -24,8 +24,10 @@ Foundation: `bobiverse-fleet-ops` (shared ops/hotpatch/health) and `harvest` -> 
 
 ## Architecture
 
-Service **`Airc`** (NSSM, tree `<ai root>\airc`) runs the Airc console: IRC nick **`<MachineId>_console`**.
+Service **`Airc`** (native SCM own-process host for **`airc.exe`**, tree `<ai root>\airc` — **no `nssm.exe` required at runtime**, FR #9130 / AIRC-HIDE-02) runs the Airc console: IRC nick **`<MachineId>_console`**.
 **MachineId** is the canonical lowercase fleet id (`-MachineId` / `BOB_MACHINE_ID`).
+
+**SCM visibility (AIRC-HIDE / FR #9133):** after install, SO **Services.msc hide SDDL** (FR #9131) can remove the `Airc` row from `services.msc` even for elevated Administrators — [Stack Overflow reference](https://stackoverflow.com/questions/25736268/how-to-register-a-windows-service-but-avoid-it-being-listed-in-the-services-cons). **Do not use `Get-Service Airc` alone** as the health check; use `scripts\Invoke-AircServiceControl.ps1 status` (AIRC-HIDE-01) or fleet wrappers (`Get-BobiverseAircFleetServiceState`, FR #9132). **Task Manager** may show **`airc.exe`**; hiding the process entirely is **out of scope**. Upgrade/uninstall still preserve legacy **NSSM `AppParameters`** text when migrating identity (FR #1552) — that is not a runtime NSSM host.
 
 | Piece | Where |
 |---|---|
@@ -83,7 +85,7 @@ See `bobiverse-fleet-ops`. Airc specifics: after MSI ensure `config\ergo.passwor
 **Priority Client (FR #5287):** built-in `PRIORITY` verbs, CredMan, and instance allowlist. Agents follow `bobiverse-airc-commands` (connect / prepare gates). Do not copy NAS one-off Priority clients or drop packs. No Priority password on IRC.
 
 **Remote UPDATE / VERSION (FR #5282):** agents use `bobiverse-airc-commands` (`UPDATE airc` latest vs pin, 120s reconnect, failure intake FR #5279, `VERSION`). Do not hand-run msiexec against a live console.
-Self-update on start uses **`Update-BobiverseService.ps1`** (detached Apply - never inline msiexec in the live service) when `self_update` is on. Hotpatch = back up `<ai root>\airc`, copy changed scripts, `Restart-Service Airc` ONLY.
+Self-update on start uses **`Update-BobiverseService.ps1`** (detached Apply - never inline msiexec in the live service) when `self_update` is on. Hotpatch = back up `<ai root>\airc`, copy changed scripts, restart **Airc only** via `Invoke-AircServiceControl.ps1 restart` or `Restart-BobService.ps1 -Service Airc` (not bare `Get-Service` / MMC after hide).
 **Fleet wrapper (FR #1545 / PR #1561):** legacy NSSM entry `Start-AircConsole-Fleet.ps1` must delegate to `Start-AircConsole.ps1 -ServiceMode` so gated sync + self-update run (same opt-outs). Always pass `-ServiceMode` under NSSM. Use `$launchArgs` for the splat - never automatic `$args` (PR #1588).
 **Upgrade AppParameters (FR #1552 / harvest #1583):** MSI upgrade/reinstall must read the **live** NSSM/service `AppParameters` first, then `airc-install.json` fallback, **before** any profile default. Never invent a new `ConsoleHome` when an identity already exists (keeps NickServ GUID / shop nick). Merged PR #1570 + docs #1575.
 **Uninstall (FR #1566):** MSI `/x` runs `Uninstall-Airc.cmd` before RemoveFiles (`REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE`) to stop/remove service `Airc`; ConsoleHome secrets stay. Manual: `scripts\Uninstall-Airc.cmd`.
