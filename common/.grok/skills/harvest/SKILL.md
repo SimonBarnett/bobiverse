@@ -667,6 +667,21 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Ear cloud workers: CURSOR_API_KEY then bob config/cursor.api.key; NACK no_cursor_credential when empty (not desktop CLI token).
 <!-- harvest-tip:intake-in_a2fb69a66003449e -->
 - Treat <machine>-cloud<N> as paid Cursor in seat_agent_kind or mrb_yields_to_older_fr will starve cloud seats behind depends-held FRs.
+- Ear cloud workers launch Cursor agent.cmd (Ultra weekly login). They do not POST api.cursor.com. NACK no_agent_cmd when agent.cmd is missing. CURSOR_API_KEY is stripped from the child. The seat finishes like a bob worker: append PRIVMSG ACK then DONE or NACK to $env:BOB_OUTBOX (home\cloud-seats\<nick>\outbox.txt). The ear only relays. Do not ACK from the ear and do not treat stdout as DONE. Log agent.cmd stdout to home\cloud-seats\<nick>\agent.log. CAST IRON: every agent error (NACK, GIVEUP, launch failure) is raised on SimonBarnett/bobiverse through POST /bob/v1/intake.
+<!-- harvest-tip:intake-in_72c03f72ba53483e -->
+- Behind-main harvest tips: fold main, keep main 7cc709 agent.cmd bullet, drop stale short credential bullet, hostile-pin 932455 flamingo digest path before merge.
+<!-- harvest-tip:intake-in_b7f7264cca5942f9 -->
+- Empty GIT_CONFIG_VALUE_0 in agent_child_env breaks git; set credential helper only inside apply_seat_gh when a token exists.
+<!-- harvest-tip:intake-in_8183415d58794c24 -->
+- Gate cloud seat outbox DONE/NACK/GIVEUP on task+repo#issue; redact shop relay like shop_chunks.
+<!-- harvest-tip:intake-in_2014ce37b7b74d56 -->
+- Flamingo seats-off: prefer `home\no-update.guard` + bridge `seat_target=0` + `empty-online.disabled`; `Get-BobiverseNoUpdateReason` suppresses Sync/Update for those files (FR #10581) as well as Machine `BOBIVERSE_NO_UPDATE=1`
+<!-- harvest-tip:intake-in_35dca426746840ef -->
+- Comment-only duplicate-close FRs: close the receipt issue and DONE with merged PR covering canonical issue (#10613 for #10573).
+<!-- harvest-tip:intake-in_08aca622a69349d7 -->
+- A cloud seat turn ends only when DONE or GIVEUP is on the seat outbox and relayed to the machine shop channel. Then !bored.
+<!-- harvest-tip:intake-in_409ede8999634ca8 -->
+- Intake dupes on gh 401: implement on canonical FR #10592; close dupes with Duplicate of #N / fixed by PR #M
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).

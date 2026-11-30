@@ -404,7 +404,7 @@ namespace BobDialogs
             catch { return false; }
         }
 
-        // FR #7669: bridge config.json seat_target 0. Read on each call (no tray restart).
+        // FR #7669 / #10560: bridge config.json seat_target 0 (same contract as Test-BobTraySeatsOff). Read each call.
         public static bool SeatsOff()
         {
             try
