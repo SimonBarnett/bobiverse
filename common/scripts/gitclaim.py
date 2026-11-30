@@ -761,6 +761,33 @@ def clear_closed_fr_sticky_offers(
     doc["unaccepted"] = keep
     return dropped
 
+
+def heal_sticky_auto_pin_closed_fr(
+    home: Path, *, log=None, issue_open=None
+) -> list[str]:
+    """FR #8799: drop stamped-closed FR rows before sticky-auto-pin stall filing.
+
+    Phantom CLOSED FR rows with stale ``require_machine`` stamps (operator pin with
+    empty ``infer_require_machine``) must not file ``stall:sticky-auto-pin:…``. Chair
+    stall scan calls this before ``detect_sticky_auto_pin`` (same class as #8750).
+    """
+    lines: list[str] = []
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            dropped = clear_closed_fr_sticky_offers(doc, home, log=log)
+            purged = _purge_closed_fr_unaccepted(doc, issue_open=issue_open, home=home, log=log)
+            changed = bool(dropped or purged)
+            if changed:
+                _write_queue(queue_path(home), doc)
+            lines.extend(dropped)
+            if purged:
+                lines.append(f"purge-closed-fr n={purged}")
+    except Exception:
+        return []
+    return lines
+
+
 def clear_offers_for_held_digest_children(
     home: Path | None,
     doc: dict,
