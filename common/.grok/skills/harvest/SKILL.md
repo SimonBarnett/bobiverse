@@ -721,8 +721,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When default-branch SKILL lags open harvest-lesson tips, intake overlay_open_harvest_lesson_skill_md merges missing harvest-tip anchors from sibling open PR heads before apply_lessons_to_skill_md
 <!-- harvest-tip:intake-in_ens_9df84ca8b59e -->
 - When cloud_seats_suppressed already honours env pin, still guard _bridge_file_seat_target_detail so guard-order regressions cannot resurrect seat_target=0 kills.
-<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
-- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_e749f009f8e840e9 -->
 - When mergeStateStatus is DIRTY, fold main before PASS; reconcile Bobiverse-Common function inserts keep-both; hostile string windows must span full def not fixed char count
 <!-- harvest-tip:intake-in_13c8da666d89474c -->
