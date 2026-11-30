@@ -258,6 +258,8 @@ def start_agent_process(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
 
@@ -996,6 +998,7 @@ def run_one_seat(
                     finished = False
                     feed: queue.Queue[str] = queue.Queue()
                     collected: list[str] = []
+                    reader_error = {"name": ""}
                     job_stop = threading.Event()
 
                     def _relay() -> None:
@@ -1025,6 +1028,7 @@ def run_one_seat(
                                 collected.append(text)
                                 append_agent_log(outbox.parent / "agent.log", text)
                         except Exception as exc:  # noqa: BLE001 - poll still finishes the job
+                            reader_error["name"] = type(exc).__name__
                             log(log_line("agent", nick, job=job, reason=type(exc).__name__))
 
                     reader = threading.Thread(target=_relay, name=f"cloud-feed-{nick}", daemon=True)
@@ -1082,10 +1086,13 @@ def run_one_seat(
                                     )
                         if not finished:
                             finish = seat_finish_line(collected, parsed["task"], parsed["repo"], parsed["num"])
-                            if finish.upper().startswith("GIVEUP") and code not in (0, None):
-                                finish = f"{finish} reason=exit_{code}"
-                            elif finish.upper().startswith("GIVEUP") and not re.search(r"(?i)\breason=", finish):
-                                finish = f"{finish} reason=no_outbox_terminal"
+                            if finish.upper().startswith("GIVEUP") and not re.search(r"(?i)\breason=", finish):
+                                if reader_error["name"]:
+                                    finish = f"{finish} reason={reader_error['name']}"
+                                elif code not in (0, None):
+                                    finish = f"{finish} reason=exit_{code}"
+                                else:
+                                    finish = f"{finish} reason=agent_exit"
                             append_seat_outbox(outbox, shop, finish)
                             _irc_send(sock, f"PRIVMSG {shop} :{finish}")
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=finish[:120]))
@@ -1103,12 +1110,15 @@ def run_one_seat(
                         job_stop.set()
                     except Exception:
                         pass
-                    nack = nack_line(parsed["task"], parsed["repo"], parsed["num"])
-                    _irc_send(sock, f"PRIVMSG {shop} :{nack}")
-                    log(log_line("cloud-agent-failure", nick, job=job, reason=type(exc).__name__))
-                    log(log_line("NACK", nick, task=parsed["task"], job=job))
+                    finish = f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} reason={type(exc).__name__}"
+                    try:
+                        append_seat_outbox(outbox, shop, finish)
+                        _irc_send(sock, f"PRIVMSG {shop} :{finish}")
+                    except Exception:
+                        pass
+                    log(log_line("outbox", nick, job=job, text=finish[:120]))
                     report_agent_error(
-                        nick=nick, job=job, reason=type(exc).__name__, detail=str(exc),
+                        nick=nick, job=job, reason="GIVEUP", detail=finish,
                         install_root=install_root, log=log,
                     )
                     has_work = False
