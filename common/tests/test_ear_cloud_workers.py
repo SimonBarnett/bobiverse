@@ -1,6 +1,8 @@
 """Ear-owned Cursor cloud shop clients (issue #10522)."""
 from __future__ import annotations
 
+import json
+
 import ear_cloud_workers as ecw
 
 
@@ -48,7 +50,53 @@ def test_empty_model_does_not_start_and_never_launches_worker(monkeypatch):
     assert ecw.starts_bob_worker() is False
 
 
-def test_agent_cmd_argv_skips_cloud_api():
+def test_session_launch_script_drops_api_key(tmp_path):
+    script = ecw.session_launch_script(
+        r"C:\agent.cmd",
+        ["-p", "hello"],
+        tmp_path / "agent.log",
+        tmp_path / "exit.txt",
+    )
+    assert "GIT_TERMINAL_PROMPT" in script
+    assert "Remove-Item Env:CURSOR_API_KEY" not in script
+    assert "if ($null -eq $code) { $code = 1 }" in script
+    assert "sekret" not in script
+
+
+def test_agent_error_posts_intake(tmp_path, monkeypatch):
+    sent = {}
+
+    class _Resp:
+        status = 202
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    def _open(request, timeout=0):
+        sent["url"] = request.full_url
+        sent["body"] = request.data.decode()
+        return _Resp()
+
+    lines = []
+    ecw.report_agent_error(
+        nick="marchhare-cloud1",
+        job="SimonBarnett/bobiverse#1",
+        reason="GIVEUP",
+        detail="reason=gh_auth_missing",
+        install_root=tmp_path,
+        log=lines.append,
+        opener=_open,
+    )
+    assert sent["url"].endswith("/bob/v1/intake")
+    assert "SimonBarnett/bobiverse" in sent["body"]
+    assert "gh_auth_missing" in sent["body"]
+    assert any("step=intake" in line for line in lines)
+    ecw.append_agent_log(tmp_path / "agent.log", "password=hunter2")
+    assert "hunter2" not in (tmp_path / "agent.log").read_text(encoding="utf-8")
+
+
+def test_agent_cmd_argv_skips_cloud_api(tmp_path):
     argv = ecw.agent_cmd_argv(
         r"C:\Users\Administrator\AppData\Local\cursor-agent\agent.cmd",
         "composer-2.5",
@@ -56,19 +104,37 @@ def test_agent_cmd_argv_skips_cloud_api():
         "marchhare-cloud1: FR SimonBarnett/bobiverse#1",
     )
     assert argv[0].endswith("agent.cmd")
-    assert "-p" in argv and "--force" in argv
+    assert "-p" in argv and "--force" in argv and "--worktree-base" in argv
+    assert "-w" not in argv
+    with_tree = ecw.agent_cmd_argv(argv[0], "composer-2.5", r"C:\ai\bob", "job", "seat-1")
+    assert with_tree[with_tree.index("-w") + 1] == "seat-1"
     assert "https://api.cursor.com" not in " ".join(argv)
+    prompt = ecw.job_prompt("assign", "MRB", "SimonBarnett/bobiverse", "9", "#marchhare", r"C:\ai\bob\home\cloud-seats\marchhare-cloud1\outbox.txt")
+    assert "already wrote ACK MRB SimonBarnett/bobiverse#9" in prompt
+    assert "DONE MRB SimonBarnett/bobiverse#9 PASS|FAIL" in prompt
+    box = tmp_path / "outbox.txt"
+    assert ecw.append_seat_outbox(box, "#marchhare", "ACK MRB SimonBarnett/bobiverse#9") == "ACK MRB SimonBarnett/bobiverse#9"
+    assert box.read_text(encoding="utf-8") == "PRIVMSG #marchhare :ACK MRB SimonBarnett/bobiverse#9\n"
+    assert "home\\outbox.txt" not in prompt or "Never write the ear home outbox" in prompt
+    assert ecw.is_terminal_payload("DONE MRB SimonBarnett/bobiverse#9 PASS https://github.com/o/r/pull/1")
+    assert not ecw.is_terminal_payload("ACK MRB SimonBarnett/bobiverse#9")
+    assert ecw.outbox_payload("PRIVMSG #marchhare :ACK MRB SimonBarnett/bobiverse#9") == "ACK MRB SimonBarnett/bobiverse#9"
     env = ecw.agent_child_env(r"C:\Users\Administrator", {"CURSOR_API_KEY": "sekret", "PATH": "x"})
-    assert "CURSOR_API_KEY" not in env
+    assert env["CURSOR_API_KEY"] == "sekret"
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
     assert env["USERPROFILE"].endswith("Administrator")
     assert ecw.pr_url_from_text("opened https://github.com/SimonBarnett/bobiverse/pull/9") .endswith("/pull/9")
 
 
-def test_launch_payload_requires_dag_mcp():
+def test_launch_payload_requires_dag_mcp(tmp_path):
     body = ecw.launch_payload("composer-2", "SimonBarnett/bobiverse", "marchhare-cloud1: FR SimonBarnett/bobiverse#1")
     servers = body["mcpServers"]
-    assert servers == [{"name": "priority-catalog", "type": "http", "url": "https://mcp.ntsa.uk/mcp"}]
-    assert "https://mcp.ntsa.uk/mcp" in body["prompt"]["text"]
+    assert servers == [{"name": "skill-dag", "url": "https://bob.ntsa.uk/mcp"}]
+    assert "https://bob.ntsa.uk/mcp" in body["prompt"]["text"]
+    assert "git clone" not in body["prompt"]["text"] or "Do not git clone" in ecw.job_prompt("a", "FR", "o/r", "1")
+    cfg = ecw.write_skill_dag_mcp(str(tmp_path), str(tmp_path / "home"))
+    written = json.loads(cfg.read_text(encoding="utf-8"))
+    assert written["mcpServers"]["skill-dag"]["url"] == "https://bob.ntsa.uk/mcp"
     assert body["model"] == {"id": "composer-2"}
 
 

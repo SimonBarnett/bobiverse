@@ -24,9 +24,9 @@ from typing import Any, Callable
 ACCEPT_TYPES = frozenset({"FR", "MRB", "FIX"})
 BORED_EVERY_S = 60.0
 API_AGENTS = "https://api.cursor.com/v1/agents"
-# Fleet DAG MCP. Host is mcp.ntsa.uk (not nsta). Name matches the tray registration.
-DAG_MCP_NAME = "priority-catalog"
-DAG_MCP_URL = "https://mcp.ntsa.uk/mcp"
+# Bob skills. The seat loads them from this MCP. It does not clone a skill git repo.
+DAG_MCP_NAME = "skill-dag"
+DAG_MCP_URL = "https://bob.ntsa.uk/mcp"
 _SECRET_KEYS = re.compile(r"(?i)(token|password|passwd|secret|api_key|authorization)")
 _ASSIGN_RE = re.compile(
     r"^(?P<nick>[^\s:]+):\s+(?P<task>[A-Za-z]+)\s+(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<num>\d+)\b"
@@ -82,16 +82,19 @@ def resolve_agent_cmd(env: dict[str, str] | None = None) -> tuple[str, str]:
 
 
 def agent_child_env(profile: str, base: dict[str, str] | None = None) -> dict[str, str]:
-    """Run agent.cmd as the profile that is logged in. Drop the prepaid API key."""
+    """Profile paths for agent.cmd, plus a non-interactive git that cannot pop a UI."""
     env = dict(base or os.environ)
-    env.pop("CURSOR_API_KEY", None)
-    env.pop("CURSOR_API_ENDPOINT", None)
     home = profile or env.get("USERPROFILE") or ""
     if home:
         env["USERPROFILE"] = home
         env["HOME"] = home
         env["LOCALAPPDATA"] = str(Path(home) / "AppData" / "Local")
         env["APPDATA"] = str(Path(home) / "AppData" / "Roaming")
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GCM_INTERACTIVE"] = "Never"
+    env["GIT_CONFIG_COUNT"] = "1"
+    env["GIT_CONFIG_KEY_0"] = "credential.helper"
+    env["GIT_CONFIG_VALUE_0"] = ""
     return env
 
 
@@ -102,20 +105,170 @@ def workspace_for_repo(repo: str) -> str:
         return ""
     candidates = [Path(r"C:\ai") / name]
     if name == "bobiverse":
-        candidates.insert(0, Path(r"C:\ai\bob-ear-cloud"))
+        candidates.append(Path(r"C:\ai\bob-ear-cloud"))
     for path in candidates:
         if (path / ".git").exists():
             return str(path)
     return ""
 
 
-def agent_cmd_argv(exe: str, model: str, workspace: str, prompt: str) -> list[str]:
+def interactive_user() -> str:
+    """Console user who is Active, so schtasks /IT /RU can see their Cursor login."""
+    preset = (os.environ.get("BOB_CLOUD_USER") or "").strip()
+    if preset:
+        return preset.lstrip(">")
+    query = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "query.exe"
+    try:
+        raw = subprocess.check_output([str(query), "user"])
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    if b"\x00" in raw[:80]:
+        out = raw.decode("utf-16", errors="replace")
+    else:
+        out = raw.decode("utf-8", errors="replace")
+    for line in out.splitlines()[1:]:
+        if "Active" not in line:
+            continue
+        name = line.replace(">", " ").split()
+        if name:
+            return name[0]
+    return ""
+
+
+def service_account() -> bool:
+    return (os.environ.get("USERNAME") or "").strip().lower() in {"system", "localsystem"}
+
+
+def session_launch_script(exe: str, argv: list[str], log_path: Path, exit_path: Path) -> str:
+    """PowerShell that runs agent.cmd in the interactive logon and records the exit code."""
+    payload = {
+        "exe": exe,
+        "argv": argv,
+        "log": str(log_path),
+        "exit": str(exit_path),
+    }
+    blob = json.dumps(payload).replace("'", "''")
+    return (
+        "$ErrorActionPreference = 'Continue'\n"
+        "$env:GIT_TERMINAL_PROMPT = '0'\n"
+        "$env:GCM_INTERACTIVE = 'Never'\n"
+        f"$job = '{blob}' | ConvertFrom-Json\n"
+        "& $job.exe @($job.argv) *> $job.log\n"
+        "$code = $LASTEXITCODE\n"
+        "if ($null -eq $code) { $code = 1 }\n"
+        "Set-Content -LiteralPath $job.exit -Value $code -Encoding ascii\n"
+        "exit $code\n"
+    )
+
+
+class SessionAgent:
+    """agent.cmd started in the logged-on user's session (DPAPI login is not visible to SYSTEM)."""
+
+    def __init__(self, task: str, log_path: Path, exit_path: Path) -> None:
+        self.task = task
+        self.log_path = log_path
+        self.exit_path = exit_path
+        # The interactive script owns agent.log. An open handle here is exclusive
+        # and the scheduled task then exits before agent.cmd runs.
+        self.stdout = None
+        self._code: int | None = None
+
+    def poll(self) -> int | None:
+        if self._code is not None:
+            return self._code
+        if not self.exit_path.is_file():
+            return None
+        text = self.exit_path.read_text(encoding="ascii", errors="replace").strip()
+        if not text:
+            return None
+        try:
+            self._code = int(text.splitlines()[0])
+        except ValueError:
+            self._code = 1
+        return self._code
+
+    def kill(self) -> None:
+        subprocess.run(
+            ["schtasks", "/End", "/TN", self.task],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self._code = self._code if self._code is not None else 1
+
+    def terminate(self) -> None:
+        self.kill()
+
+    def wait(self, timeout: float | None = None) -> int:
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while self.poll() is None:
+            if deadline is not None and time.monotonic() > deadline:
+                raise subprocess.TimeoutExpired(self.task, timeout or 0)
+            time.sleep(0.2)
+        return int(self._code or 1)
+
+
+def start_agent_process(
+    argv: list[str],
+    *,
+    cwd: str,
+    env: dict[str, str],
+    seat_dir: Path,
+) -> subprocess.Popen | SessionAgent:
+    """Run agent.cmd. Under LocalSystem, run it as the interactive user."""
+    user = interactive_user()
+    me = (os.environ.get("USERNAME") or "").strip().lower()
+    # The CLI accepts CURSOR_API_KEY. A logged-on session is only needed when there is no key.
+    if (env.get("CURSOR_API_KEY") or "").strip() or not user or me == user.lower():
+        return subprocess.Popen(
+            argv,
+            cwd=cwd or None,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+    seat_dir.mkdir(parents=True, exist_ok=True)
+    log_path = seat_dir / "agent.log"
+    exit_path = seat_dir / "exit.txt"
+    script_path = seat_dir / "run.ps1"
+    if exit_path.exists():
+        exit_path.unlink()
+    log_path.write_text("", encoding="utf-8")
+    script_path.write_text(
+        session_launch_script(argv[0], argv[1:], log_path, exit_path),
+        encoding="utf-8",
+    )
+    task = "bob-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", seat_dir.name)[:40]
+    tr = f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{script_path}"'
+    created = subprocess.run(
+        ["schtasks", "/Create", "/F", "/TN", task, "/TR", tr, "/SC", "ONCE", "/ST", "23:59", "/RU", user, "/IT"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if created.returncode != 0:
+        raise RuntimeError("session-launch")
+    ran = subprocess.run(
+        ["schtasks", "/Run", "/TN", task],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if ran.returncode != 0:
+        raise RuntimeError("session-launch")
+    return SessionAgent(task, log_path, exit_path)
+
+
+def agent_cmd_argv(exe: str, model: str, workspace: str, prompt: str, worktree: str = "") -> list[str]:
     """Headless ``agent.cmd``. No Cursor cloud-agents HTTP API."""
     argv = [exe, "-p", "--trust", "--force", "--approve-mcps", "--output-format", "text"]
     if (model or "").strip():
         argv.extend(["--model", model.strip()])
     if (workspace or "").strip():
-        argv.extend(["--workspace", workspace.strip(), "-w", "cloud-seat"])
+        argv.extend(["--workspace", workspace.strip(), "--worktree-base", "origin/main"])
+        if (worktree or "").strip():
+            argv.extend(["-w", worktree.strip()])
     argv.extend(["--", prompt])
     return argv
 
@@ -123,6 +276,75 @@ def agent_cmd_argv(exe: str, model: str, workspace: str, prompt: str) -> list[st
 def pr_url_from_text(text: str) -> str:
     match = _PR_URL_RE.search(text or "")
     return match.group(0) if match else ""
+
+
+def seat_outbox_path(install_root: Path | str, nick: str) -> Path:
+    """Per-seat outbox. Never the ear home\\outbox.txt."""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    return root / "home" / "cloud-seats" / nick / "outbox.txt"
+
+
+def append_seat_outbox(path: Path, shop: str, payload: str) -> str:
+    """Program ACK/NACK on receipt. Same file the ear relays."""
+    text = (payload or "").strip()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", errors="replace") as handle:
+        handle.write(f"PRIVMSG {shop} :{text}\n")
+    return text
+
+
+def outbox_payload(line: str) -> str:
+    match = re.match(r"(?is)^PRIVMSG\s+\S+\s+:(.*)$", (line or "").strip())
+    return (match.group(1) if match else (line or "")).strip()
+
+
+def is_terminal_payload(text: str) -> bool:
+    return bool(re.match(r"(?i)^(DONE|NACK|GIVEUP)\b", (text or "").strip()))
+
+
+def read_new_outbox(path: Path | str, offset: int) -> tuple[list[str], int]:
+    """Complete new lines and the byte offset after them."""
+    file = Path(path)
+    if not file.is_file():
+        return [], offset
+    raw = file.read_bytes()
+    if offset < 0 or offset > len(raw):
+        offset = 0
+    piece = raw[offset:]
+    end = piece.rfind(b"\n")
+    if end < 0:
+        return [], offset
+    complete = piece[: end + 1]
+    lines = [ln.strip() for ln in complete.decode("utf-8", "replace").splitlines() if ln.strip()]
+    return lines, offset + len(complete)
+
+
+def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "#marchhare", outbox: str = "") -> str:
+    """Program already ACK'd. The seat finishes with DONE, NACK, or GIVEUP."""
+    kind = (task or "FR").upper()
+    box = outbox or "$env:BOB_OUTBOX"
+    return (
+        f"{assign.strip()}\n"
+        f"The program already wrote ACK {kind} {repo}#{num} to the seat outbox. Do not ACK again. "
+        f"Load Bob skills only from the MCP server skill-dag at {DAG_MCP_URL}. "
+        "Do not git clone a skill book and do not copy skills out of a git checkout. "
+        f"Finish only by appending to {box}. Never write the ear home outbox. "
+        f"Each line is PRIVMSG {shop} :<text>. "
+        f"FR: PRIVMSG {shop} :DONE FR {repo}#{num} <pr-url>\n"
+        f"MRB or UAT: PRIVMSG {shop} :DONE {kind} {repo}#{num} PASS|FAIL <url>\n"
+        f"If you cannot finish: PRIVMSG {shop} :GIVEUP {kind} {repo}#{num}\n"
+        "The program posts !bored. Do not post it yourself."
+    )
+
+
+def finish_url(output: str, code: int | None) -> str:
+    """Pull URL from the CLI output. Empty when the process failed or printed none."""
+    if code != 0:
+        return ""
+    marked = re.search(r"(?m)^PR:\s*(\S+)\s*$", output or "")
+    if marked and _PR_URL_RE.search(marked.group(1)):
+        return _PR_URL_RE.search(marked.group(1)).group(0)
+    return pr_url_from_text(output)
 
 
 def log_line(step: str, nick: str, **fields: object) -> str:
@@ -224,16 +446,48 @@ def decide_assign(parsed: dict[str, str]) -> str:
 
 
 def dag_mcp_server() -> dict[str, str]:
-    if urllib.parse.urlparse(DAG_MCP_URL).hostname != "mcp.ntsa.uk":
-        raise ValueError("DAG MCP host must be mcp.ntsa.uk")
-    return {"name": DAG_MCP_NAME, "type": "http", "url": DAG_MCP_URL}
+    if urllib.parse.urlparse(DAG_MCP_URL).hostname != "bob.ntsa.uk":
+        raise ValueError("skill MCP host must be bob.ntsa.uk")
+    return {"name": DAG_MCP_NAME, "url": DAG_MCP_URL}
+
+
+def prepare_seat_workspace(source: str, nick: str, num: str) -> str:
+    """Git worktree the agent starts in. Not a skill-repo clone."""
+    src = Path(source or "")
+    if not source or not src.exists():
+        return source
+    name = re.sub(r"[^a-z0-9-]", "-", f"{nick}-{num}").strip("-") or "cloud-seat"
+    dest = src.parent / "cloud-worktrees" / name
+    git_marker = dest / ".git"
+    if not git_marker.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["git", "-C", str(src), "fetch", "origin", "main"],
+            check=False, capture_output=True, text=True, timeout=60,
+        )
+        subprocess.run(
+            ["git", "-C", str(src), "worktree", "add", "--detach", str(dest), "origin/main"],
+            check=False, capture_output=True, text=True, timeout=60,
+        )
+    if git_marker.exists():
+        return str(dest)
+    return source
+
+
+def write_skill_dag_mcp(workspace: str, home: str) -> Path | None:
+    """Same start step as bob-worker default_spawn: write and approve skill-dag, then the process starts."""
+    root = (workspace or "").strip()
+    if not root:
+        return None
+    import bob_worker
+    return bob_worker.write_cursor_skill_dag_mcp_config(root, home=home or None)
 
 
 def launch_payload(model: str, repo: str, prompt: str) -> dict[str, Any]:
     text = (
-        "You MUST load the priority-catalog DAG MCP at "
+        "You MUST load Bob skills from the skill-dag MCP at "
         + DAG_MCP_URL
-        + " and use it for skills before other tools.\n"
+        + ". Do not git clone a skill book.\n"
         + prompt
     )
     return {
@@ -431,6 +685,61 @@ def safe_irc_reason(line: str) -> str:
     return text[:140]
 
 
+def append_agent_log(path: Path, text: str) -> None:
+    """Full agent.cmd line for debug. Secret-shaped lines are redacted."""
+    line = " ".join((text or "").split())
+    if not line:
+        return
+    if _SECRET_KEYS.search(line):
+        line = "redacted"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", errors="replace") as handle:
+        handle.write(line + "\n")
+
+
+def report_agent_error(
+    *,
+    nick: str,
+    job: str,
+    reason: str,
+    detail: str,
+    install_root: Path | str,
+    log: Callable[[str], None],
+    opener: Callable[..., Any] | None = None,
+) -> None:
+    """CAST IRON: every cloud-agent error is an intake issue on bobiverse."""
+    why = safe_irc_reason(reason) or "agent_error"
+    evidence = safe_irc_reason(detail)
+    payload = {
+        "kind": "issue",
+        "repo": "SimonBarnett/bobiverse",
+        "title": f"cloud seat {nick} {why}"[:100],
+        "body": (
+            f"what: cloud seat agent error\n"
+            f"where: {nick} job {job}\n"
+            f"evidence: {evidence}\n"
+            f"agent log: home/cloud-seats/{nick}/agent.log\n"
+            "fix: the ear raises this class with POST /bob/v1/intake"
+        ),
+        "idempotency_key": f"cloud-agent:{nick}:{job}:{why}"[:128],
+        "source": {"machine": nick.split("-")[0], "agent": "ear-cloud", "skill_book": "bobiverse-bob"},
+    }
+    url = "https://bob.ntsa.uk/bob/v1/intake"
+    data = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+    open_url = opener or urllib.request.urlopen
+    try:
+        with open_url(request, timeout=15) as resp:
+            log(log_line("intake", nick, job=job, status=getattr(resp, "status", "")))
+    except Exception as exc:  # noqa: BLE001 - queue locally, never drop the error
+        root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+        queued = root / "home" / "report-outbox"
+        queued.mkdir(parents=True, exist_ok=True)
+        name = "report-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", f"{nick}-{job}-{why}")[:80] + ".json"
+        (queued / name).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        log(log_line("intake", nick, job=job, reason=type(exc).__name__, queued=name))
+
+
 def run_one_seat(
     *,
     host: str,
@@ -512,64 +821,97 @@ def run_one_seat(
                     continue
                 job = f"{parsed['repo']}#{parsed['num']}"
                 log(log_line("assign", nick, task=parsed["task"], job=job))
+                outbox = seat_outbox_path(install_root, nick)
+
+                def _receipt(payload: str, step: str) -> None:
+                    append_seat_outbox(outbox, shop, payload)
+                    _irc_send(sock, f"PRIVMSG {shop} :{payload}")
+                    log(log_line(step, nick, task=parsed["task"], job=job, text=payload[:120]))
+
                 if decide_assign(parsed) != "ack":
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
-                    _irc_send(sock, f"PRIVMSG {shop} :{wire}")
-                    log(log_line("NACK", nick, task=parsed["task"], job=job))
+                    _receipt(wire, "outbox")
                     continue
                 exe, profile = resolve_agent_cmd(key_env if key_env is not None else None)
                 if not exe:
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
-                    _irc_send(sock, f"PRIVMSG {shop} :{wire}")
+                    _receipt(wire, "outbox")
                     log(log_line("cloud-agent-failure", nick, job=job, reason="no_agent_cmd"))
-                    log(log_line("NACK", nick, task=parsed["task"], job=job))
-                    continue
-                workspace = workspace_for_repo(parsed["repo"])
-                prompt = trailing.strip()
-                argv = agent_cmd_argv(exe, model, workspace, prompt)
-                child_env = agent_child_env(profile, key_env if key_env is not None else None)
-                wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
-                log(log_line("route", nick, task=parsed["task"], job=job, model=model, launcher="agent.cmd"))
-                try:
-                    proc = subprocess.Popen(
-                        argv,
-                        cwd=workspace or None,
-                        env=child_env,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        text=True,
+                    report_agent_error(
+                        nick=nick, job=job, reason="no_agent_cmd", detail="agent.cmd missing",
+                        install_root=install_root, log=log,
                     )
-                    _irc_send(sock, f"PRIVMSG {shop} :{wire}")
-                    log(log_line("ACK", nick, task=parsed["task"], job=job))
+                    continue
+                workspace = prepare_seat_workspace(
+                    workspace_for_repo(parsed["repo"]), nick, parsed["num"]
+                )
+                prompt = job_prompt(
+                    trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox)
+                )
+                argv = agent_cmd_argv(exe, model, workspace, prompt, "")
+                child_env = agent_child_env(profile, key_env if key_env is not None else None)
+                if not (child_env.get("CURSOR_API_KEY") or "").strip():
+                    loaded = resolve_cursor_cloud_api_key(install_root, child_env)
+                    if loaded:
+                        child_env["CURSOR_API_KEY"] = loaded
+                child_env["BOB_OUTBOX"] = str(outbox)
+                child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
+                write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
+                outbox.parent.mkdir(parents=True, exist_ok=True)
+                _receipt(ack_line(parsed["task"], parsed["repo"], parsed["num"]), "outbox")
+                out_off = outbox.stat().st_size
+                log(log_line(
+                    "route", nick, task=parsed["task"], job=job, model=model,
+                    launcher="agent.cmd",
+                    session="api-key" if (child_env.get("CURSOR_API_KEY") or "").strip() else (interactive_user() or "direct"),
+                ))
+                try:
+                    proc = start_agent_process(
+                        argv,
+                        cwd=workspace or "",
+                        env=child_env,
+                        seat_dir=outbox.parent,
+                    )
                     has_work = True
+                    finished = False
                     feed: queue.Queue[str] = queue.Queue()
                     collected: list[str] = []
                     job_stop = threading.Event()
 
                     def _relay() -> None:
                         try:
+                            if isinstance(proc, SessionAgent):
+                                seen = 0
+                                while proc.poll() is None or seen < proc.log_path.stat().st_size:
+                                    data = proc.log_path.read_text(encoding="utf-8", errors="replace")
+                                    fresh = data[seen:]
+                                    if not fresh:
+                                        if proc.poll() is not None:
+                                            break
+                                        time.sleep(0.3)
+                                        continue
+                                    seen = len(data)
+                                    for line_out in fresh.splitlines():
+                                        text = line_out.strip()
+                                        if not text:
+                                            continue
+                                        collected.append(text)
+                                return
                             assert proc.stdout is not None
                             for line_out in proc.stdout:
                                 text = line_out.strip()
                                 if not text:
                                     continue
                                 collected.append(text)
-                                for part in shop_chunks(text):
-                                    feed.put(part)
+                                append_agent_log(outbox.parent / "agent.log", text)
                         except Exception as exc:  # noqa: BLE001 - poll still finishes the job
-                            log(log_line("progress", nick, job=job, reason=type(exc).__name__))
+                            log(log_line("agent", nick, job=job, reason=type(exc).__name__))
 
-                    threading.Thread(target=_relay, name=f"cloud-feed-{nick}", daemon=True).start()
-                    for launched_line in shop_chunks("launched agent.cmd"):
-                        _irc_send(sock, f"PRIVMSG {shop} :{launched_line}")
-                        log(log_line("progress", nick, job=job))
+                    reader = threading.Thread(target=_relay, name=f"cloud-feed-{nick}", daemon=True)
+                    reader.start()
                     while not stop.is_set():
                         deadline = time.monotonic() + 5
                         while time.monotonic() < deadline and not stop.is_set():
-                            while not feed.empty():
-                                text = feed.get_nowait()
-                                _irc_send(sock, f"PRIVMSG {shop} :{text}")
-                                log(log_line("progress", nick, job=job))
                             try:
                                 chunk = sock.recv(4096)
                             except socket.timeout:
@@ -585,20 +927,50 @@ def run_one_seat(
                                     token = ping_line.split(" ", 1)[-1] if " " in ping_line else ping_line[5:]
                                     _irc_send(sock, "PONG " + token)
                         code = proc.poll()
-                        if code is None:
+                        fresh, out_off = read_new_outbox(outbox, out_off)
+                        for line in fresh:
+                            payload = outbox_payload(line)
+                            if not payload:
+                                continue
+                            _irc_send(sock, f"PRIVMSG {shop} :{payload}")
+                            log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
+                            if is_terminal_payload(payload):
+                                finished = True
+                                if payload.upper().startswith("GIVEUP") or payload.upper().startswith("NACK"):
+                                    report_agent_error(
+                                        nick=nick, job=job, reason=payload.split()[0],
+                                        detail=payload, install_root=install_root, log=log,
+                                    )
+                        if code is None and not finished:
                             sleep(0.2)
                             continue
                         job_stop.set()
-                        url = pr_url_from_text("\n".join(collected))
-                        if code == 0 and url:
-                            done = done_line(parsed["task"], parsed["repo"], parsed["num"], url)
-                            _irc_send(sock, f"PRIVMSG {shop} :{done}")
-                            log(log_line("DONE", nick, task=parsed["task"], job=job))
-                        else:
+                        reader.join(timeout=5)
+                        fresh, out_off = read_new_outbox(outbox, out_off)
+                        for line in fresh:
+                            payload = outbox_payload(line)
+                            if not payload:
+                                continue
+                            _irc_send(sock, f"PRIVMSG {shop} :{payload}")
+                            log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
+                            if is_terminal_payload(payload):
+                                finished = True
+                                if payload.upper().startswith("GIVEUP") or payload.upper().startswith("NACK"):
+                                    report_agent_error(
+                                        nick=nick, job=job, reason=payload.split()[0],
+                                        detail=payload, install_root=install_root, log=log,
+                                    )
+                        if not finished:
                             nack = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                             _irc_send(sock, f"PRIVMSG {shop} :{nack}")
-                            why = "no_pr" if code == 0 else f"exit_{code}"
+                            why = "no_outbox_terminal" if code == 0 else f"exit_{code}"
                             log(log_line("NACK", nick, task=parsed["task"], job=job, reason=why))
+                            report_agent_error(
+                                nick=nick, job=job, reason=why, detail=why,
+                                install_root=install_root, log=log,
+                            )
+                        if proc.poll() is None:
+                            proc.terminate()
                         has_work = False
                         break
                 except Exception as exc:  # noqa: BLE001 - one job must not kill the seat
@@ -610,6 +982,10 @@ def run_one_seat(
                     _irc_send(sock, f"PRIVMSG {shop} :{nack}")
                     log(log_line("cloud-agent-failure", nick, job=job, reason=type(exc).__name__))
                     log(log_line("NACK", nick, task=parsed["task"], job=job))
+                    report_agent_error(
+                        nick=nick, job=job, reason=type(exc).__name__, detail=str(exc),
+                        install_root=install_root, log=log,
+                    )
                     has_work = False
                 _say_bored()
     finally:
