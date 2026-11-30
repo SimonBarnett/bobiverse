@@ -23,6 +23,8 @@ from typing import Any, Callable
 
 ACCEPT_TYPES = frozenset({"FR", "MRB", "FIX"})
 BORED_EVERY_S = 60.0
+# Chair pushes the next job on DONE. !bored in that window is NAK busy (offered).
+PUSH_QUIET_S = 20.0
 AGENT_STALL_S = 20 * 60.0
 API_AGENTS = "https://api.cursor.com/v1/agents"
 # Bob skills. The seat loads them from this MCP. It does not clone a skill git repo.
@@ -1234,9 +1236,22 @@ class CloudClient:
                     data = []
 
 
-def bored_due(has_work: bool, last_bored: float, now: float, every: float = BORED_EVERY_S) -> bool:
-    """Idle cloud seats say !bored once a minute. A seat with work stays quiet."""
+def bored_due(
+    has_work: bool,
+    last_bored: float,
+    now: float,
+    every: float = BORED_EVERY_S,
+    released_at: float = 0.0,
+    quiet: float = PUSH_QUIET_S,
+) -> bool:
+    """Idle cloud seats say !bored once a minute. A seat with work stays quiet.
+
+    After DONE/GIVEUP the chair pushes the next offer. !bored inside ``quiet``
+    hits that pin and the chair answers NAK busy (offered).
+    """
     if has_work:
+        return False
+    if released_at > 0 and (float(now) - float(released_at)) < float(quiet):
         return False
     if last_bored <= 0:
         return True
@@ -1414,6 +1429,7 @@ def run_one_seat(
         has_work = False
         closed: dict[str, str] | None = None
         last_bored = 0.0
+        released_at = 0.0
         server_error = ""
         buf = ""
 
@@ -1424,7 +1440,7 @@ def run_one_seat(
                 log(log_line("suppressed", nick, reason=sup_reason, source=sup_src))
                 stop.set()
                 raise ConnectionError("suppressed")
-            if not bored_due(has_work, last_bored, time.monotonic()):
+            if not bored_due(has_work, last_bored, time.monotonic(), released_at=released_at):
                 return
             _irc_send(sock, f"PRIVMSG {shop} :!bored")
             log(log_line("!BORED", nick))
@@ -1801,6 +1817,7 @@ def run_one_seat(
                         if proc.poll() is None:
                             proc.terminate()
                         has_work = False
+                        released_at = time.monotonic()
                         break
                 except Exception as exc:  # noqa: BLE001 - one job must not kill the seat
                     try:
@@ -1825,6 +1842,7 @@ def run_one_seat(
                         install_root=install_root, log=log,
                     )
                     has_work = False
+                    released_at = time.monotonic()
                 _say_bored()
     finally:
         try:

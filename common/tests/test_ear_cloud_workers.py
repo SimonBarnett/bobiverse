@@ -384,6 +384,9 @@ def test_bored_once_a_minute_and_never_while_working():
     assert ecw.bored_due(True, 0, 100) is False
     assert ecw.bored_due(False, 100, 159) is False
     assert ecw.bored_due(False, 100, 160) is True
+    # Chair pushes on DONE. !bored inside the quiet window is NAK busy (offered).
+    assert ecw.bored_due(False, 0, 100, released_at=90) is False
+    assert ecw.bored_due(False, 0, 100, released_at=70) is True
 
 
 def test_cloud_nick_any_number_is_a_shop_seat():
