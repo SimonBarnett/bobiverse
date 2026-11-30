@@ -791,6 +791,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Empty-file harvest skill-source tips: test Lessons bullets and lesson: footer before legacy what/where collapse.
 <!-- harvest-tip:intake-in_3da791413a8f4ca7 -->
 - SCM SERVICE_TABLE_ENTRY sentinel row: never assign None to WINFUNCTYPE fields --- leave calloc row 1 alone.
+<!-- harvest-tip:intake-in_f7d3a371fa694f31 -->
+- After DONE|GIVEUP, apply same_closed_job to full assign lines, not only NAK busy restarts
+<!-- harvest-tip:intake-in_2dc9ed31bcb94967 -->
+- After merging main into an open startworker seats-off PR, re-run test_fr10685 and test_fr10670---empty-online suppress fixtures must set explicit bridge seat_target>0 when env pin is absent.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
