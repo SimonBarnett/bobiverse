@@ -683,6 +683,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Gate cloud seat outbox DONE/NACK/GIVEUP on task+repo#issue; redact shop relay like shop_chunks.
 <!-- harvest-tip:intake-in_2014ce37b7b74d56 -->
 - Flamingo seats-off: prefer `home\no-update.guard` + bridge `seat_target=0` + `empty-online.disabled`; `Get-BobiverseNoUpdateReason` suppresses Sync/Update for those files (FR #10581) as well as Machine `BOBIVERSE_NO_UPDATE=1`
+<!-- harvest-tip:fr-10650 -->
+- Flamingo local ear tip when gh download is rate-limited: checkout origin/main at the target short SHA, run `bob\scripts\Build-BobEar.ps1`, swap with `Install-BobEarExe.ps1` and `_hotpatch_<ts>-<machine>-ear-tip-<sha>` backup; keep bridge `seat_target=0`, `empty-online.disabled`, and `run\cloud-seats.disabled` through the cutover; refresh ear-pin hash; pause BobEarPinEnforce only while smoke-testing suppress (FR #10573 / #10668). After `ircBob` is Running, run `bob\scripts\flamingo\Ensure-FlamingoSeatsOff.ps1` so flamingo-cloud* stays off.
 <!-- harvest-tip:intake-in_35dca426746840ef -->
 - Comment-only duplicate-close FRs: close the receipt issue and DONE with merged PR covering canonical issue (#10613 for #10573).
 <!-- harvest-tip:intake-in_08aca622a69349d7 -->
@@ -721,8 +723,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When default-branch SKILL lags open harvest-lesson tips, intake overlay_open_harvest_lesson_skill_md merges missing harvest-tip anchors from sibling open PR heads before apply_lessons_to_skill_md
 <!-- harvest-tip:intake-in_ens_9df84ca8b59e -->
 - When cloud_seats_suppressed already honours env pin, still guard _bridge_file_seat_target_detail so guard-order regressions cannot resurrect seat_target=0 kills.
-<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
-- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_e749f009f8e840e9 -->
 - When mergeStateStatus is DIRTY, fold main before PASS; reconcile Bobiverse-Common function inserts keep-both; hostile string windows must span full def not fixed char count
 <!-- harvest-tip:intake-in_13c8da666d89474c -->
