@@ -91,3 +91,41 @@ def test_skips_stall_already_closed():
     )
     assert not closed
     assert results[0]["action"] == "skipped_already_closed"
+
+
+def test_reconcile_closes_stall_when_subject_already_closed(monkeypatch):
+    """Reconcile path closes #9060-class receipts without a fresh close webhook."""
+    closed: list[tuple[str, int, str]] = []
+
+    stall = {
+        "number": 9060,
+        "title": "stall:all-gave-up:SimonBarnett/skills-visionary#176",
+        "state": "open",
+        "body": (
+            '## Evidence\n```json\n{"row": "SimonBarnett/skills-visionary#176"}\n```\n'
+        ),
+    }
+
+    def fake_list(_repo: str):
+        return [stall]
+
+    class FakeApi:
+        def get_issue_state(self, repo: str, num: int) -> str:
+            assert repo == "SimonBarnett/skills-visionary" and num == 176
+            return "closed"
+
+    monkeypatch.setattr(sr, "default_list_open_stall_issues", fake_list)
+
+    import gh_filer
+
+    monkeypatch.setattr(gh_filer, "default_filer", lambda: FakeApi())
+    monkeypatch.setattr(
+        sr,
+        "default_close_issue",
+        lambda repo, num, comment: closed.append((repo, num, comment)),
+    )
+
+    out = sr.reconcile_open_stalls()
+    assert len(closed) == 1
+    assert closed[0][1] == 9060
+    assert any(r.get("action") == "closed" for r in out)
