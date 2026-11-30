@@ -834,6 +834,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When a stall receipt evidence.row issue is closed, auto-close the bobiverse stall via ticket_closure reconcile, not only when seats still give up on live queue rows.
 <!-- harvest-tip:intake-in_ens_918f8c32f4c2 -->
 - When detect_self_review_deadlock fires false stalls on stale author_seats, enrich MRB rows and use _mrb_idle_block_reason like offer before idle-block checks.
+<!-- harvest-tip:intake-in_0b79506d920a4733 -->
+- In embedded WinPS launchers, reuse coerced capture blobs (outStr) for -match gates instead of raw stderr+stdout + joins
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
