@@ -387,7 +387,8 @@ def test_stream_feedback_is_shop_text_without_secrets():
     assert ecw.feedback_texts("heartbeat", "{}") == []
 
 
-def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path):
+def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path, monkeypatch):
+    monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
     bridge = tmp_path / "bridge"
     bridge.mkdir()
     (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
@@ -396,12 +397,13 @@ def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path):
     assert ecw.cloud_seats_suppressed(tmp_path, env) == "seat_target=0"
 
 
-def test_fr10573_empty_online_disabled_does_not_suppress_ear_cloud(tmp_path):
+def test_fr10670_empty_online_disabled_suppresses_ear_cloud(tmp_path, monkeypatch):
+    monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
     flag = tmp_path / "run" / "startworker"
     flag.mkdir(parents=True)
     (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
     assert ecw.empty_online_disabled(tmp_path) is True
-    assert ecw.cloud_seats_suppressed(tmp_path, {}) == ""
+    assert ecw.cloud_seats_suppressed(tmp_path, {}) == "empty-online.disabled"
 
 
 def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
@@ -425,6 +427,7 @@ def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
 
 
 def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypatch):
+    monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
     bridge = tmp_path / "bridge"
     bridge.mkdir()
     (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
@@ -451,6 +454,7 @@ def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypat
     assert called["pair"] == 0
     assert ear._cloud_workers_started is True
     assert any("suppressed" in line and "seat_target=0" in line for line in logged)
+    assert any("source=" in line for line in logged)
     assert any("flamingo-cloud1" in line for line in logged)
     assert any("flamingo-cloud2" in line for line in logged)
 
