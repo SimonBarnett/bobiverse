@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import bobreport
 import gitclaim
 
 SELF_REVIEW_ID = "self-review-deadlock"
@@ -395,7 +396,18 @@ def _bored_latency_stable_key(nick: str) -> str:
     machine; later PIDs comment on it via FR #4963 / stall_filer). Falls back to the
     nick when the machine cannot be parsed. Trailing ``-<digits>`` is stripped so
     hyphenated machine ids (e.g. ``ce-priority-dev1-12345``) stay stable.
+
+    FR #10533: Cursor cloud shop nicks ``<machine>-cloud<N>`` are two stable slots
+    on one host; key each slot separately (not the folded machine id).
     """
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    if cloud:
+        try:
+            mid = bobreport.fold_machine_id(cloud[0])
+        except Exception:
+            mid = str(cloud[0] or "").strip().lower()
+        if mid:
+            return f"{mid}-{cloud[1]}"
     mid = ""
     try:
         mid = gitclaim._seat_machine_id(nick) or ""
