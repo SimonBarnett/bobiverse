@@ -120,4 +120,6 @@ Moved so SKILL.md stays under the 65536-byte skill-dag cap (MRB #8632).
 - flamingo: never auto-start seats; tip tray restart can empty-online fill --- set bridge seat_target=0 and run/startworker/empty-online.disabled before any tray restart; kill bob-worker until remaining=0
 <!-- harvest-tip:intake-in_65111af18a92412a -->
 - Strip host bob-worker-net.exe from AgentArgvPassthrough; self-test must load listen.txt into ListenMatcher not empty CliHost.Matcher
+<!-- harvest-tip:intake-in_25206828ade94b9f -->
+- Published bob-worker-net self-test walks up to repo root: clipboard guard must scope bob/worker/dotnet, skip Program.cs guard literals, and match Clipboard./SendKeys. members only (pytest gate can stay stricter).
 <!-- harvest-lessons-eof -->
