@@ -73,9 +73,9 @@ PRIORITY prepare-form <ENAME> and PRIORITY prepare form <ENAME> both return reas
 
 A worker seat does not write the live allowlist. The operator on the classic host does. Until that file exists, prepare-form stays priority_not_installed.
 
-### Thin CLI default switch gate (priority-mcp FR #849)
+### Prepare default (FR #10029)
 
-Do not change airc prepare **defaults** to the vendored thin CLI until priority-mcp is **tagged** and bobiverse has **vendor-bumped** `airc/priority-worker` to that SHA (bobiverse #10026). Only then may #10029 retire SOAP/WINRUN as the default path. Operator checklist (tag → vendor → flip default): [airc-vendor-bump-before-prepare-default-checklist.md](https://github.com/SimonBarnett/priority-mcp/blob/main/docs/airc-vendor-bump-before-prepare-default-checklist.md).
+FR #10026 vendor pin and FR #10027 wired default ``PRIORITY prepare`` to the vendored **priority-mcp** CLI. FR #10029 retires SOAP/WINRUN as the default path: legacy form WINRUN + EXEC SDK prepare requires ``AIRC_PRIORITY_PREPARE_LEGACY=1``; SOAP ``PRIORITY wcf prepare form`` requires ``AIRC_PRIORITY_WCF_PREPARE=1`` (both default off). Future vendor bumps (tag, then re-pin ``airc/priority-worker``): [airc-vendor-bump-before-prepare-default-checklist.md](https://github.com/SimonBarnett/priority-mcp/blob/main/docs/airc-vendor-bump-before-prepare-default-checklist.md) (priority-mcp FR #849).
 
 - Fixture walks return `form-not-found` with the requested form, or `subform-not-found` with the form and path (FR #5837). Unreadable or invalid fixtures return `fixture-miss`. These failures use the shared #5775 intake helper and end with `DONE id= exit=2`, without exposing Python exception types in the reply.
 
