@@ -60,6 +60,15 @@ jobs:
             jeeves/tests/test_fr9881_soft_ascii_bom_tip_proceed.py `
             -q --tb=short
 
+      - name: Priority worker vendor pin + owned gate (FR #10026)
+        run: |
+          $env:PYTHONPATH = "$((Get-Location).Path)\airc\scripts;$((Get-Location).Path)\common\scripts;$((Get-Location).Path)\common\tests;$((Get-Location).Path)"
+          python -m pytest `
+            airc/tests/test_fr10026_priority_mcp_vendor_pin.py `
+            airc/tests/test_fr5283_priority_worker_pack.py `
+            airc/tests/test_mrb5333_hostile_priority_worker.py `
+            -q --tb=short
+
       - name: Webhook docs route coverage (FR #8835)
         run: |
           $env:PYTHONPATH = "$((Get-Location).Path)\common\scripts;$((Get-Location).Path)\jeeves;$((Get-Location).Path)\common\tests;$((Get-Location).Path)"

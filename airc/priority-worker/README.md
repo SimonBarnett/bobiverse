@@ -51,6 +51,18 @@ npm ci --omit=dev
 
 `package-lock.json` is committed; `node_modules/` is produced at pack (or locally for live tests).
 
+## Vendored priority-mcp WCF CLI (FR #10026)
+
+Pin: `vendor/priority-mcp/PIN.json` (`SimonBarnett/priority-mcp`, commit + per-file SHA-256).
+Entry: `bin/priority-wcf.mjs` (Node). Upstream `scripts/Read-CredmanTarget.ps1` is vendored as
+`credman/Read-CredmanTarget.ps1` so the MSI classifier does not remap a `scripts/` path segment.
+
+Refresh: check out the pinned upstream SHA, copy `v2/apps/priority-saas-wcf` (relocate CredMan PS1 as
+above), regenerate `PIN.json` hashes, run `airc/tests/test_fr10026_priority_mcp_vendor_pin.py`.
+
+Launch: console-only via `airc_console.run_priority_mcp_wcf_cli` or worker `wcf-cli --from-airc`
+(not wired to PRIORITY IRC verbs; see #10025).
+
 ## Hotpatch overlay (FR #6109)
 
 Pack-box verify: `airc/scripts/Invoke-AircHotpatchVerify.ps1` (never `$t`/`$T` --- they are one variable).

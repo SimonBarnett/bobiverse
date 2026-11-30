@@ -1,0 +1,30 @@
+{
+  "instances": [
+    {
+      "id": "example-saas-dev",
+      "title": "Example SaaS DEV (edit me; never invent host/tenant)",
+      "host": "p.priority-connect.online",
+      "tenant": "exampletenant",
+      "company": "exampledname",
+      "user": "user@example.com",
+      "tokenFile": "C:\\passwords\\example-saas-oauth-tokens.json",
+      "language": 3,
+      "allowLive": false,
+      "odataBase": ""
+    },
+    {
+      "id": "example-tabula-onprem",
+      "title": "Example on-prem tabula (passwordFile path only; never commit secrets)",
+      "host": "prioritydev.example.invalid",
+      "tenant": "tabula",
+      "company": "base",
+      "user": "tabuser",
+      "tabulaini": "tabula.ini",
+      "auth": "password",
+      "passwordFile": "C:\\passwords\\example-tabula-wcf.json",
+      "wcfUrl": "https://prioritydev.example.invalid/wcf/service.svc",
+      "language": 3,
+      "allowLive": false
+    }
+  ]
+}

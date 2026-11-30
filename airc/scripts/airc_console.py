@@ -339,6 +339,64 @@ def _load_priority_worker():
     return None
 
 
+def run_priority_mcp_wcf_cli(
+    *,
+    cli_args: list[str],
+    install_root: str | Path | None = None,
+    cred_fetcher=None,
+    node_runner=None,
+    worker_loader=None,
+    **_k,
+) -> dict:
+    """In-process vendored priority-mcp WCF CLI (FR #10026; console-only, not IRC verb)."""
+    root = Path(install_root or os.environ.get("AIRC_INSTALL_ROOT") or r"C:\ai\airc")
+    load = worker_loader or _load_priority_worker
+    pw_mod = load()
+    if pw_mod is None:
+        return {"ok": False, "reason": "worker_missing"}
+    worker_dir = _priority.resolve_priority_worker_dir(root)
+    if worker_dir is None:
+        return {"ok": False, "reason": "worker_missing"}
+    resolved = _priority.resolve_priority_mcp_cli(worker_dir)
+    if not resolved.get("ok"):
+        return {"ok": False, "reason": resolved.get("reason")}
+    launch = getattr(pw_mod, "launch_priority_mcp_wcf_cli", None)
+    if launch is None:
+        return {"ok": False, "reason": "worker_missing"}
+    node = os.environ.get("AIRC_PRIORITY_NODE") or os.environ.get("NODE_EXE") or "node"
+    node_path = str(node).strip()
+    if node_path and not os.path.isfile(node_path):
+        node_path = shutil.which(node_path) or ""
+    if not node_path:
+        return {"ok": False, "reason": "node_missing"}
+    child_env: dict[str, str] = {}
+    secrets: list[str] = []
+    fetch = cred_fetcher or _priority.fetch_credman_password
+    for key in ("credentialTarget", "wcfAppKeyTarget"):
+        target = ""
+        inst = _k.get("instance")
+        if isinstance(inst, dict):
+            target = str(inst.get(key) or "").strip()
+        if target:
+            try:
+                secret = fetch(target)
+            except Exception:  # noqa: BLE001
+                secret = ""
+            if secret:
+                secrets.append(secret)
+                if key == "credentialTarget":
+                    child_env["PRIORITY_SDK_PASSWORD"] = secret
+    return launch(
+        cli_args=list(cli_args),
+        from_airc=True,
+        entry=resolved["entry"],
+        node_exe=node_path,
+        child_env=child_env,
+        secrets=secrets,
+        node_runner=node_runner,
+    )
+
+
 def load_priority_instances(install_root: str | Path | None = None) -> list[dict]:
     """Live allowlist only (FR #5960: never treat example.json as installed Priority)."""
     live = _priority.resolve_live_allowlist_path(install_root)

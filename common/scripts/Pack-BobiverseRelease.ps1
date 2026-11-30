@@ -901,6 +901,24 @@ function Stage-Product([string]$Name) {
             if (-not (Test-Path -LiteralPath $formMjsSrc)) {
                 throw 'airc pack requires airc/priority-worker/sdk/run-formprep-via-eform.mjs (FR #5946)'
             }
+            # FR #10026: vendored priority-mcp WCF CLI pin + entry (hash gate stays in pytest).
+            $mcpPinSrc = Join-Path $pwSrc 'vendor\priority-mcp\PIN.json'
+            if (-not (Test-Path -LiteralPath $mcpPinSrc)) {
+                throw 'airc pack requires airc/priority-worker/vendor/priority-mcp/PIN.json (FR #10026)'
+            }
+            try {
+                $mcpPin = Get-Content -LiteralPath $mcpPinSrc -Raw -Encoding UTF8 | ConvertFrom-Json
+            } catch {
+                throw "airc pack: invalid vendor/priority-mcp/PIN.json (FR #10026): $($_.Exception.Message)"
+            }
+            $mcpEntryRel = [string]$mcpPin.entry
+            if ([string]::IsNullOrWhiteSpace($mcpEntryRel)) {
+                throw 'airc pack: vendor/priority-mcp/PIN.json missing entry (FR #10026)'
+            }
+            $mcpEntrySrc = Join-Path (Join-Path $pwSrc 'vendor\priority-mcp') ($mcpEntryRel -replace '/', '\')
+            if (-not (Test-Path -LiteralPath $mcpEntrySrc)) {
+                throw "airc pack requires vendored priority-mcp entry at $mcpEntryRel (FR #10026)"
+            }
             # FR #5913: always npm ci so a stale/partial node_modules cannot ship
             # a priority-web-sdk that drifts from package-lock.json.
             $nm = Join-Path $pwSrc 'node_modules\priority-web-sdk'

@@ -6,7 +6,9 @@ or --from-airc).
 """
 from __future__ import annotations
 
+import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Callable
@@ -19,7 +21,126 @@ def owned_by_airc(argv: list[str] | None = None) -> bool:
     return "--from-airc" in args
 
 
+def _redact_secrets(text: str, secrets: list[str]) -> str:
+    out = str(text or "")
+    for secret in secrets:
+        s = str(secret or "")
+        if s:
+            out = out.replace(s, "***")
+    return out
+
+
+def _last_json_line(stdout: str) -> dict[str, Any] | None:
+    for line in reversed(str(stdout or "").splitlines()):
+        line = line.strip()
+        if line.startswith("{") and line.endswith("}"):
+            try:
+                parsed = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, dict):
+                return parsed
+    return None
+
+
+def launch_priority_mcp_wcf_cli(
+    *,
+    cli_args: list[str],
+    from_airc: bool,
+    entry: str | Path,
+    node_exe: str,
+    child_env: dict[str, str] | None = None,
+    secrets: list[str] | None = None,
+    timeout: float = 120.0,
+    node_runner: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """Run vendored priority-mcp WCF CLI under AIRC_PRIORITY_OWNED (FR #10026)."""
+    if not from_airc:
+        return {"ok": False, "reason": "not_owned"}
+    entry_path = Path(entry)
+    if not entry_path.is_file():
+        return {"ok": False, "reason": "priority_mcp_cli_missing"}
+    secret_list = [str(s) for s in (secrets or []) if str(s or "").strip()]
+    args = [str(a) for a in cli_args]
+    for tok in args:
+        for secret in secret_list:
+            if secret and tok == secret:
+                return {"ok": False, "reason": "password_on_argv"}
+    env = dict(os.environ)
+    if child_env:
+        env.update({str(k): str(v) for k, v in child_env.items()})
+    env["AIRC_PRIORITY_OWNED"] = "1"
+    env.pop("AIRC_LEGION_PASSWORD", None)
+    node = str(node_exe or "").strip() or "node"
+    run = node_runner or subprocess.run
+    argv = [node, str(entry_path), *args]
+    proc = None
+    try:
+        proc = run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=env,
+        )
+    except FileNotFoundError:
+        return {"ok": False, "reason": "node_missing"}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "reason": "timeout"}
+    finally:
+        env.pop("AIRC_PRIORITY_OWNED", None)
+        env.pop("PRIORITY_SDK_PASSWORD", None)
+    if proc is None:
+        return {"ok": False, "reason": "node_missing"}
+    payload = _last_json_line(proc.stdout or "")
+    base: dict[str, Any] = {
+        "ok": bool(payload.get("ok")) if isinstance(payload, dict) else False,
+        "node_exit": getattr(proc, "returncode", None),
+    }
+    if isinstance(payload, dict):
+        base.update(payload)
+    else:
+        base["reason"] = "cli_bad_json"
+    if base.get("errors") and isinstance(base["errors"], list):
+        base["errors"] = [
+            _redact_secrets(str(e), secret_list) for e in base["errors"]
+        ]
+    tail = _redact_secrets((proc.stderr or "")[-500:], secret_list)
+    if tail.strip():
+        base["stderr"] = tail
+    return base
+
+
 def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] == "wcf-cli":
+        from_airc = "--from-airc" in args
+        rest = [a for a in args[1:] if a != "--from-airc"]
+        worker = Path(__file__).resolve().parent
+        pin_path = worker / "vendor" / "priority-mcp" / "PIN.json"
+        if not pin_path.is_file():
+            sys.stderr.write("priority_mcp_pin_missing\n")
+            return 2
+        try:
+            pin = json.loads(pin_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            sys.stderr.write("priority_mcp_pin_invalid\n")
+            return 2
+        entry_rel = str(pin.get("entry") or "").strip()
+        entry = worker / "vendor" / "priority-mcp" / entry_rel.replace("/", os.sep)
+        node = os.environ.get("AIRC_PRIORITY_NODE") or os.environ.get("NODE_EXE") or "node"
+        result = launch_priority_mcp_wcf_cli(
+            cli_args=rest,
+            from_airc=from_airc,
+            entry=entry,
+            node_exe=node,
+            timeout=120.0,
+        )
+        if result.get("reason") == "not_owned":
+            sys.stderr.write("refuse: wcf-cli only via Airc (--from-airc)\n")
+            return 2
+        sys.stdout.write(json.dumps(result, ensure_ascii=True) + "\n")
+        return 0 if result.get("ok") else 1
     if not owned_by_airc(argv):
         sys.stderr.write("refuse: invoke only via Airc Priority module (FR #5283)\n")
         return 2
