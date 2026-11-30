@@ -48,6 +48,16 @@ def test_ear_cloud_workers_disable_legacy_tasks():
     assert window.index("disable_cloud_scheduled_tasks") < window.index("run_pair")
 
 
+def test_start_from_ear_body_longer_than_legacy_1200_slice():
+    """MRB #10735: the pre-#10729 1200-byte window no longer covered run_pair."""
+    text = ECW.read_text(encoding="utf-8")
+    idx = text.index("def start_from_ear")
+    end = text.find("\ndef ", idx + 1)
+    window = text[idx:end] if end != -1 else text[idx:]
+    assert len(window) > 1200
+    assert "run_pair" in window
+
+
 def test_cursor_cloud_pair_honours_seats_off():
     text = PAIR.read_text(encoding="utf-8")
     assert "cloud_seats_suppressed" in text
