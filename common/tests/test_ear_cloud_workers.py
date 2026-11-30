@@ -120,6 +120,15 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path):
     assert ecw.is_terminal_payload("DONE MRB SimonBarnett/bobiverse#9 PASS https://github.com/o/r/pull/1")
     assert not ecw.is_terminal_payload("ACK MRB SimonBarnett/bobiverse#9")
     assert ecw.outbox_payload("PRIVMSG #marchhare :ACK MRB SimonBarnett/bobiverse#9") == "ACK MRB SimonBarnett/bobiverse#9"
+    token_home = tmp_path / "ghhome"
+    token_file = token_home / ".grok" / "bob" / "github.token"
+    token_file.parent.mkdir(parents=True)
+    token_file.write_text("ghp_test_token_value\n", encoding="utf-8")
+    monkey_env = {"PATH": "x", "USERPROFILE": str(token_home), "GH_TOKEN": "", "GITHUB_TOKEN": ""}
+    seated = ecw.agent_child_env(str(token_home), monkey_env)
+    assert ecw.apply_seat_gh(seated) in ("file", "env")
+    assert seated["GH_TOKEN"] == "ghp_test_token_value"
+    assert "gh auth git-credential" in seated["GIT_CONFIG_VALUE_0"]
     env = ecw.agent_child_env(r"C:\Users\Administrator", {"CURSOR_API_KEY": "sekret", "PATH": "x"})
     assert env["CURSOR_API_KEY"] == "sekret"
     assert env["GIT_TERMINAL_PROMPT"] == "0"
