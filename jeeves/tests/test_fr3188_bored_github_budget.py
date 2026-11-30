@@ -74,11 +74,7 @@ def test_offer_focus_top_http_403_purges_zero_of_130(tmp_path: Path):
 
 
 def test_offer_focus_top_at_most_one_github_call_per_bored(tmp_path: Path):
-    """FR #3212 budget is 0; FR #9411 allows unbudgeted CLOSED ``issue_open`` only.
-
-    Budgeted ``pr_exists`` / ``is_pull`` stay at zero. Injected ``issue_open`` is
-    reused for the unbudgeted closed gate (same pattern as Depends-on FR #8754).
-    """
+    """FR #3212 / #10998: production !bored uses zero GitHub calls (stamps only)."""
     home = _home(tmp_path)
     rows = [_fr(i) for i in range(1, 131)]
     gitclaim._write_queue(
@@ -91,17 +87,20 @@ def test_offer_focus_top_at_most_one_github_call_per_bored(tmp_path: Path):
         calls.append((repo, str(num)))
         return True
 
-    st, job = gitclaim.offer_focus_top(
-        home, "marchhare-40596", "#marchhare", issue_open=counting
-    )
+    st, job = gitclaim.offer_focus_top(home, "marchhare-40596", "#marchhare")
     assert st == "ok" and job is not None
-    # One unbudgeted closed check per FR walked until the pick (at least the winner).
-    assert len(calls) >= 1, f"expected unbudgeted closed checks, got {calls[:5]}"
+    assert calls == [], f"stamp-only bored must not call issue_open, got {calls[:5]}"
     assert gitclaim.BORED_GITHUB_CALL_BUDGET == 0
+
+    st2, job2 = gitclaim.offer_focus_top(
+        home, "marchhare-40597", "#marchhare", issue_open=counting
+    )
+    assert st2 == "ok" and job2 is not None
+    assert len(calls) >= 1, "injected checker seam still works for tests"
 
 
 def test_offer_focus_top_closed_first_row_purges_only_that_row(tmp_path: Path):
-    """Stamped closed purges at bulk; remaining FRs get unbudgeted live closed checks."""
+    """Stamped closed purges at bulk; optional injected issue_open can live-check the rest."""
     home = _home(tmp_path)
     rows = [_fr(1, state="closed"), _fr(2), _fr(3)]
     gitclaim._write_queue(
