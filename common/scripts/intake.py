@@ -537,9 +537,26 @@ def plain_harvest_lesson_line(title: str, body: str) -> str:
     if not line:
         line = " ".join(str(title or "harvest lesson").split())
     line = neutralize_harvest_closes(unescape_harvest_lesson_text(line))
-    if len(line) > 240:
-        line = line[:237].rstrip() + "..."
     return line or "harvest lesson"
+
+
+def harvest_lesson_line_ends_with_ellipsis(line: str) -> bool:
+    """True when a lesson ends with literal ASCII ellipsis (FR #10763)."""
+    s = str(line or "").rstrip()
+    return len(s) >= 4 and s.endswith("...")
+
+
+def harvest_lessons_have_truncation_ellipsis(lessons: list[str]) -> bool:
+    """True when any Lessons: bullet ends with literal ASCII ellipsis."""
+    return any(harvest_lesson_line_ends_with_ellipsis(x) for x in (lessons or []))
+
+
+def skill_source_lesson_line(title: str, body: str) -> str:
+    """Full lesson text for docs/skill-sources/ (never truncated)."""
+    lessons = extract_harvest_lessons(body)
+    if lessons:
+        return lessons[0]
+    return plain_harvest_lesson_line(title, body)
 
 
 def skill_source_lesson_file(book: str, intake_id: str, line: str) -> dict[str, str]:
@@ -3192,6 +3209,11 @@ def file_submission(
             files = list(norm.get("files") or [])
             lessons = extract_harvest_lessons(raw_body)
             if kind in ("harvest", "skill") and lessons:
+                if harvest_lessons_have_truncation_ellipsis(lessons):
+                    rec["state"] = "lesson_truncated_ellipsis"
+                    rec["queued"] = False
+                    _save_record(home, rec)
+                    return rec
                 # FR #4288 / #1812: ExistingPrUrl in title/body wins over tip filing.
                 existing_early = extract_existing_pr_ref(repo, title, body)
                 if existing_early is not None:
@@ -3465,7 +3487,12 @@ def file_submission(
                             body=raw_body,
                             repo=str(repo or ""),
                         )
-                        line = plain_harvest_lesson_line(title, raw_body)
+                        line = skill_source_lesson_line(title, raw_body)
+                        if harvest_lesson_line_ends_with_ellipsis(line):
+                            rec["state"] = "lesson_truncated_ellipsis"
+                            rec["queued"] = False
+                            _save_record(home, rec)
+                            return rec
                         lesson_files = [skill_source_lesson_file(book, iid, line)]
                         harvest_lesson_tip.assert_lesson_files_allowlist(lesson_files)
                         lesson_title = build_lesson_pr_title(book, [line])
