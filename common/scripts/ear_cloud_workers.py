@@ -67,14 +67,22 @@ def resolve_agent_cmd(env: dict[str, str] | None = None) -> tuple[str, str]:
 
     Never ``agent.exe`` (that is Grok). The Ultra weekly login lives in the
     user's profile, not in ``CURSOR_API_KEY``.
+    Prefer ``BOB_CLOUD_USER`` (flamingo: simon / social@) before alphabetical
+    Users scan — Administrator sorts first and steals the seat.
     """
     e = env if env is not None else os.environ
     found: list[Path] = []
+    drive = (e.get("SystemDrive") or os.environ.get("SystemDrive") or "C:").rstrip("\\")
+    users = Path(drive + "\\Users")
+    cloud_user = (e.get("BOB_CLOUD_USER") or os.environ.get("BOB_CLOUD_USER") or "").strip().lstrip(">")
+    if cloud_user:
+        found.append(users / cloud_user / "AppData" / "Local" / "cursor-agent" / "agent.cmd")
     local = (e.get("LOCALAPPDATA") or "").strip()
     if local:
         found.append(Path(local) / "cursor-agent" / "agent.cmd")
-    drive = (e.get("SystemDrive") or os.environ.get("SystemDrive") or "C:").rstrip("\\")
-    users = Path(drive + "\\Users")
+    up = (e.get("USERPROFILE") or "").strip()
+    if up:
+        found.append(Path(up) / "AppData" / "Local" / "cursor-agent" / "agent.cmd")
     if users.is_dir():
         for home in users.iterdir():
             found.append(home / "AppData" / "Local" / "cursor-agent" / "agent.cmd")
@@ -377,13 +385,45 @@ def _read_seat_target_file(bridge_dir: Path) -> int | None:
         return None
 
 
+def _env_seat_target_pin(env: dict[str, str] | None = None) -> int:
+    """Max positive ``BOB_SEAT_TARGET`` / ``BOB_CLOUD_SEAT_TARGET`` from env (NSSM pin)."""
+    e = env if env is not None else os.environ
+    pin = 0
+    for key in ("BOB_SEAT_TARGET", "BOB_CLOUD_SEAT_TARGET"):
+        raw = str(e.get(key) or "").strip()
+        if not raw:
+            continue
+        try:
+            pin = max(pin, int(raw))
+        except (TypeError, ValueError):
+            continue
+    return pin
+
+
+def _bridge_file_seat_target_detail(env: dict[str, str] | None = None) -> tuple[int | None, str]:
+    """``seat_target`` from bridge config files only (no NSSM env)."""
+    found: int | None = None
+    found_src = ""
+    for bridge_dir, tag in _bridge_candidates(env):
+        target = _read_seat_target_file(bridge_dir)
+        if target is None:
+            continue
+        if int(target) == 0:
+            return 0, tag
+        if found is None:
+            found = int(target)
+            found_src = tag
+    return found, found_src
+
+
 def read_bridge_seat_target_detail(
     env: dict[str, str] | None = None,
 ) -> tuple[int | None, str]:
     """Seat target: NSSM env pin first, then bridge candidates.
 
     Prefer ``BOB_SEAT_TARGET`` / ``BOB_CLOUD_SEAT_TARGET`` so a racing tray or
-    suppress-FR agent cannot pin bridge config.json at 0 and kill flamingo-cloud.
+    suppress-FR agent cannot pin bridge config.json at 0 and kill flamingo-cloud
+    while cloud seats are intentionally pinned on.
     """
     e = env if env is not None else os.environ
     for key in ("BOB_SEAT_TARGET", "BOB_CLOUD_SEAT_TARGET"):
@@ -415,7 +455,42 @@ def read_bridge_seat_target_detail(
 
 
 def session_launch_script(exe: str, argv: list[str], log_path: Path, exit_path: Path) -> str:
-    """PowerShell that runs agent.cmd in the interactive logon and records the exit code."""
+    """PowerShell that runs the seat in the interactive logon and records the exit code.
+
+    When argv is ``powershell -File launch-cursor.ps1``, run that script body in THIS
+    process (no nested powershell). Do not append ``*>`` to agent.cmd — that aborts
+    the Cursor CLI. SessionAgent still gets exit.txt; DONE is recovered from outbox
+    and agent.log when the redirected log is empty.
+    """
+    launch_file = ""
+    if exe and Path(exe).name.lower().startswith("powershell") and "-File" in argv:
+        try:
+            idx = next(i for i, a in enumerate(argv) if str(a) == "-File")
+            launch_file = str(argv[idx + 1])
+        except (StopIteration, IndexError):
+            launch_file = ""
+    if launch_file and Path(launch_file).is_file():
+        body = Path(launch_file).read_text(encoding="utf-8")
+        body_lines = [
+            ln for ln in body.splitlines()
+            if not ln.strip().lower().startswith("#requires")
+        ]
+        while body_lines and body_lines[-1].strip().lower().startswith("exit "):
+            body_lines.pop()
+        body = "\n".join(body_lines)
+        exit_s = str(exit_path).replace("'", "''")
+        return (
+            "$ErrorActionPreference = 'Continue'\n"
+            "$env:GIT_TERMINAL_PROMPT = '0'\n"
+            "$env:GCM_INTERACTIVE = 'Never'\n"
+            "Remove-Item Env:CURSOR_API_KEY -ErrorAction SilentlyContinue\n"
+            "Remove-Item Env:CURSOR_API_ENDPOINT -ErrorAction SilentlyContinue\n"
+            f"{body}\n"
+            "$code = $LASTEXITCODE\n"
+            "if ($null -eq $code) { $code = 1 }\n"
+            f"Set-Content -LiteralPath '{exit_s}' -Value $code -Encoding ascii\n"
+            "exit $code\n"
+        )
     payload = {
         "exe": exe,
         "argv": argv,
@@ -427,13 +502,19 @@ def session_launch_script(exe: str, argv: list[str], log_path: Path, exit_path: 
         "$ErrorActionPreference = 'Continue'\n"
         "$env:GIT_TERMINAL_PROMPT = '0'\n"
         "$env:GCM_INTERACTIVE = 'Never'\n"
+        "Remove-Item Env:CURSOR_API_KEY -ErrorAction SilentlyContinue\n"
+        "Remove-Item Env:CURSOR_API_ENDPOINT -ErrorAction SilentlyContinue\n"
         f"$job = '{blob}' | ConvertFrom-Json\n"
-        "& $job.exe @($job.argv) *> $job.log\n"
+        "& $job.exe @($job.argv)\n"
         "$code = $LASTEXITCODE\n"
         "if ($null -eq $code) { $code = 1 }\n"
         "Set-Content -LiteralPath $job.exit -Value $code -Encoding ascii\n"
         "exit $code\n"
     )
+
+
+
+
 
 
 class SessionAgent:
@@ -1132,24 +1213,46 @@ def cloud_seats_suppressed_detail(
 ) -> tuple[str, str]:
     """(reason, source) when cloud seats must stay offline; empty strings when not.
 
-    Desktop blockers (empty-online.disabled) do NOT suppress cloud seats — flamingo
-    runs cloud-only with those markers present. When NSSM pins BOB_SEAT_TARGET /
-    BOB_CLOUD_SEAT_TARGET > 0, that pin wins over BOB_CLOUD_DISABLED and kill-switch
-    files so live suppress-FR agents cannot kill flamingo-cloud seats mid-test.
+    Install kill-switches and ``BOB_CLOUD_DISABLED`` beat stale NSSM ``BOB_*SEAT_TARGET``
+    pins (FR #10679 / #10726 / #10771).  A positive env pin only keeps cloud seats on when no
+    operator seats-off signal is present — e.g. flamingo cloud-only with
+    ``empty-online.disabled`` desktop block but no ``cloud-seats.disabled``.
     """
-    target, target_src = read_bridge_seat_target_detail(env)
-    if target is not None and int(target) > 0:
-        if starts_bob_worker():
-            return "bob-worker", "process"
-        return "", ""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    e = env if env is not None else os.environ
+
     disabled, src = resolve_bob_cloud_disabled(env, registry=registry)
     if disabled:
         return "cloud_disabled", src
-    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
     if fuel_hold_disabled(root):
         return "fuel-hold", "install"
     if (root / "run" / "cloud-seats.disabled").is_file() or cloud_seats_disabled(root):
         return "cloud-seats.disabled", "install"
+
+    file_target, file_src = _bridge_file_seat_target_detail(env)
+    if file_target is not None and int(file_target) == 0:
+        return "seat_target=0", file_src or "bridge"
+
+    st_file = root / "config" / "seat_target"
+    if st_file.is_file():
+        try:
+            line = st_file.read_text(encoding="utf-8").strip().splitlines()[0].strip()
+            if int(line) == 0:
+                return "seat_target=0", "config/seat_target"
+        except (OSError, ValueError, IndexError):
+            pass
+
+    env_pin = _env_seat_target_pin(e)
+    if empty_online_disabled(root):
+        if env_pin <= 0 and file_target is not None and int(file_target) > 0:
+            return "empty-online.disabled", "install"
+
+    if env_pin > 0:
+        if starts_bob_worker():
+            return "bob-worker", "process"
+        return "", ""
+
+    target, target_src = read_bridge_seat_target_detail(env)
     if target is not None and int(target) == 0:
         return "seat_target=0", target_src or "bridge"
     if starts_bob_worker():
@@ -1550,6 +1653,18 @@ def run_one_seat(
                     )
                     continue
                 exe, profile = resolve_agent_cmd(key_env if key_env is not None else None)
+                _cu = str(
+                    (key_env or os.environ).get("BOB_CLOUD_USER")
+                    or os.environ.get("BOB_CLOUD_USER")
+                    or ""
+                ).strip().lstrip(">")
+                if _cu:
+                    _drive = (os.environ.get("SystemDrive") or "C:").rstrip("\\")
+                    _chome = Path(_drive + "\\Users") / _cu
+                    _acmd = _chome / "AppData" / "Local" / "cursor-agent" / "agent.cmd"
+                    if _acmd.is_file():
+                        exe, profile = str(_acmd), str(_chome)
+
                 if not exe:
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _receipt(wire, "outbox")
@@ -1791,7 +1906,18 @@ def run_one_seat(
                                         detail=payload, install_root=install_root, log=log,
                                     )
                         if not finished:
-                            finish = seat_finish_line(collected, parsed["task"], parsed["repo"], parsed["num"])
+                            finish_blob = list(collected)
+                            try:
+                                if agent_log.is_file():
+                                    finish_blob.append(agent_log.read_text(encoding="utf-8", errors="replace"))
+                            except OSError:
+                                pass
+                            try:
+                                if isinstance(proc, SessionAgent) and proc.log_path.is_file():
+                                    finish_blob.append(proc.log_path.read_text(encoding="utf-8", errors="replace"))
+                            except OSError:
+                                pass
+                            finish = seat_finish_line(finish_blob, parsed["task"], parsed["repo"], parsed["num"])
                             if finish.upper().startswith("GIVEUP") and not re.search(r"(?i)\breason=", finish):
                                 if reader_error["name"]:
                                     finish = f"{finish} reason={reader_error['name']}"
@@ -1817,7 +1943,9 @@ def run_one_seat(
                         if proc.poll() is None:
                             proc.terminate()
                         has_work = False
-                        released_at = time.monotonic()
+                        # The 1s recv timeout would otherwise !bored at once.
+                        # The chair often already has the next offer pending.
+                        last_bored = time.monotonic()
                         break
                 except Exception as exc:  # noqa: BLE001 - one job must not kill the seat
                     try:
@@ -1842,8 +1970,12 @@ def run_one_seat(
                         install_root=install_root, log=log,
                     )
                     has_work = False
-                    released_at = time.monotonic()
-                _say_bored()
+                    last_bored = time.monotonic()
+                # Do not !bored here. The next offer is often already in the
+                # socket buffer (chair pending-offer). Reading it ACKs the job.
+                # An immediate !bored is NAK !BORED busy (pending-offer ...).
+                # last_bored is stamped so the 1s recv timeout also waits
+                # BORED_EVERY_S before the next idle !bored.
     finally:
         try:
             sock.close()
@@ -1946,20 +2078,25 @@ def start_from_ear(ear: Any) -> None:
     if pw:
         e["BOB_IRC_PASSWORD"] = pw
     install_root = ear._install_root()
-    try:
-        # Flamingo LocalSystem cloud seats need bob-cloud-* /IT tasks (BOB_CLOUD_USER).
-        if not str(e.get("BOB_CLOUD_USER") or "").strip():
-            disable_cloud_scheduled_tasks(machine, _log)
-    except Exception:
-        pass
     reason, source = cloud_seats_suppressed_detail(install_root, e)
     if reason:
+        try:
+            if not str(e.get("BOB_CLOUD_USER") or "").strip():
+                disable_cloud_scheduled_tasks(machine, _log)
+        except Exception:
+            pass
         for nick in cloud_nicks(machine):
             try:
                 _log(log_line("suppressed", nick, reason=reason, source=source))
             except Exception:
                 pass
         return
+    try:
+        # Flamingo LocalSystem cloud seats need bob-cloud-* /IT tasks (BOB_CLOUD_USER).
+        if not str(e.get("BOB_CLOUD_USER") or "").strip():
+            disable_cloud_scheduled_tasks(machine, _log)
+    except Exception:
+        pass
     fields = suppress_check_log_fields(install_root, e)
     try:
         _log(

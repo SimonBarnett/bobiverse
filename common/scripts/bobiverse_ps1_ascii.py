@@ -12,6 +12,7 @@ this check is red and build-jeeves is green; Prefer (A) still clears the check.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -82,6 +83,37 @@ def scan_ps1_paths(paths: list[Path | str]) -> list[str]:
         if hit:
             out.append(hit)
     return out
+
+
+# FR #10783: LLM edits erased the path after -LiteralPath (ircBob start MissingArgument).
+_BARE_LITERALPATH_RE = re.compile(
+    r"-LiteralPath\s+(?:-(?!LiteralPath)|\)|$)",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def find_bare_literalpath_hits(text: str) -> list[int]:
+    """Return 1-based line numbers where -LiteralPath has no bound path argument."""
+    lines: list[int] = []
+    for n, line in enumerate((text or "").splitlines(), start=1):
+        if _BARE_LITERALPATH_RE.search(line):
+            lines.append(n)
+    return lines
+
+
+def scan_ps1_bare_literalpath(path: Path | str) -> str | None:
+    """Return a problem string when bare -LiteralPath appears, else None."""
+    p = Path(path)
+    try:
+        text = p.read_text(encoding="utf-8")
+    except OSError as exc:
+        return f"{p}: read {exc}"
+    hits = find_bare_literalpath_hits(text)
+    if not hits:
+        return None
+    shown = ",".join(str(n) for n in hits[:12])
+    extra = f" (+{len(hits) - 12} more)" if len(hits) > 12 else ""
+    return f"{p}: bare -LiteralPath line(s) {shown}{extra}"
 
 
 def iter_ps1_under(roots: list[Path | str]) -> list[Path]:
