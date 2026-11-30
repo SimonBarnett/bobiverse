@@ -23,6 +23,8 @@ from typing import Any, Callable
 
 ACCEPT_TYPES = frozenset({"FR", "MRB", "FIX"})
 BORED_EVERY_S = 60.0
+# Chair pushes the next job on DONE. !bored in that window is NAK busy (offered).
+PUSH_QUIET_S = 20.0
 AGENT_STALL_S = 20 * 60.0
 API_AGENTS = "https://api.cursor.com/v1/agents"
 # Bob skills. The seat loads them from this MCP. It does not clone a skill git repo.
@@ -1345,9 +1347,22 @@ class CloudClient:
                     data = []
 
 
-def bored_due(has_work: bool, last_bored: float, now: float, every: float = BORED_EVERY_S) -> bool:
-    """Idle cloud seats say !bored once a minute. A seat with work stays quiet."""
+def bored_due(
+    has_work: bool,
+    last_bored: float,
+    now: float,
+    every: float = BORED_EVERY_S,
+    released_at: float = 0.0,
+    quiet: float = PUSH_QUIET_S,
+) -> bool:
+    """Idle cloud seats say !bored once a minute. A seat with work stays quiet.
+
+    After DONE/GIVEUP the chair pushes the next offer. !bored inside ``quiet``
+    hits that pin and the chair answers NAK busy (offered).
+    """
     if has_work:
+        return False
+    if released_at > 0 and (float(now) - float(released_at)) < float(quiet):
         return False
     if last_bored <= 0:
         return True
@@ -1402,6 +1417,21 @@ def safe_irc_reason(line: str) -> str:
     if _SECRET_KEYS.search(text):
         return "redacted"
     return text[:140]
+
+
+def exception_log_fields(exc: BaseException) -> dict[str, object]:
+    """Map an exception to cloud-worker log fields (FR #10547).
+
+    For HTTP failures, log only the status code -- never the response body or
+    credentials.
+    """
+    if isinstance(exc, urllib.error.HTTPError):
+        code = getattr(exc, "code", None)
+        fields: dict[str, object] = {"reason": "HTTPError"}
+        if code is not None:
+            fields["http_status"] = int(code)
+        return fields
+    return {"reason": type(exc).__name__}
 
 
 def append_agent_log(path: Path, text: str) -> None:
@@ -1525,6 +1555,7 @@ def run_one_seat(
         has_work = False
         closed: dict[str, str] | None = None
         last_bored = 0.0
+        released_at = 0.0
         server_error = ""
         buf = ""
 
@@ -1535,7 +1566,7 @@ def run_one_seat(
                 log(log_line("suppressed", nick, reason=sup_reason, source=sup_src))
                 stop.set()
                 raise ConnectionError("suppressed")
-            if not bored_due(has_work, last_bored, time.monotonic()):
+            if not bored_due(has_work, last_bored, time.monotonic(), released_at=released_at):
                 return
             _irc_send(sock, f"PRIVMSG {shop} :!bored")
             log(log_line("!BORED", nick))
@@ -1790,8 +1821,9 @@ def run_one_seat(
                                 collected.append(text)
                                 append_agent_log(agent_log, text)
                         except Exception as exc:  # noqa: BLE001 - poll still finishes the job
-                            reader_error["name"] = type(exc).__name__
-                            log(log_line("agent", nick, job=job, reason=type(exc).__name__))
+                            err_fields = exception_log_fields(exc)
+                            reader_error["name"] = str(err_fields.get("reason") or type(exc).__name__)
+                            log(log_line("agent", nick, job=job, **err_fields))
 
                     reader = threading.Thread(target=_relay, name=f"cloud-feed-{nick}", daemon=True)
                     reader.start()
@@ -2033,9 +2065,9 @@ def run_pair(
                     suppress_check=suppress_check,
                 )
             except Exception as exc:  # noqa: BLE001 - recycle this nick only
-                reason = safe_irc_reason(str(exc) or type(exc).__name__)
-                delay = note_connect_failure(reason)
-                write(log_line("cloud-agent-failure", nick, reason=reason, retry_s=int(delay)))
+                err_fields = exception_log_fields(exc)
+                delay = note_connect_failure(str(err_fields.get("reason") or "error"))
+                write(log_line("cloud-agent-failure", nick, retry_s=int(delay), **err_fields))
             if stop.is_set():
                 return
 
