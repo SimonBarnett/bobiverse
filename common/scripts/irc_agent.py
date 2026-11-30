@@ -5422,6 +5422,16 @@ class Client:
             info(f"INFO git-claim bored nak wait nick={src}")
             return
         if gate == "busy":
+            # A just-pinned offer (DONE push or this same !bored) is waiting for ACK.
+            # NAK busy (offered) here does not clear it and the next minute repeats.
+            _fresh = ""
+            with contextlib.suppress(Exception):
+                _fresh_row = gitclaim.fresh_pending_offer(self.home, src, now)
+                if isinstance(_fresh_row, dict):
+                    _fresh = gitclaim.seat_open_job(self.home, src, now) or "offered"
+            if _fresh:
+                info(f"INFO git-claim bored quiet fresh-offer nick={src} job={_fresh}")
+                return
             # FR #7912: the holder's own !bored streak releases the job. A NAK loop
             # on that holder is not a steady state.
             _released = ""
