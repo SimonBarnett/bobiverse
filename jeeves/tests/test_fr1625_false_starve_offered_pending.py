@@ -53,6 +53,8 @@ def test_is_starve_idle_nick_drops_ghosts_and_ears():
     assert idle_seats.is_starve_idle_nick("bob-marchhare") is False
     assert idle_seats.is_starve_idle_nick("") is False
     assert idle_seats.is_starve_idle_nick("marchhare") is False
+    assert idle_seats.is_starve_idle_nick("marchhare-cloud1") is True
+    assert idle_seats.is_starve_idle_nick("marchhare-cloud2") is True
 
 
 def test_row_offer_pending_within_and_past_grace():

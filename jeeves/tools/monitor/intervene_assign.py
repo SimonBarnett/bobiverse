@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 import time
 from pathlib import Path
@@ -29,7 +28,6 @@ from _common import (
     resolve_homes,
 )
 
-_SHOP_NICK_RX = re.compile(r"^[a-z0-9][a-z0-9_.-]*-\d+$", re.I)
 _TASKS = frozenset({"FR", "MRB", "UAT", "FIX", "PR", "BUILD"})
 
 
@@ -149,11 +147,13 @@ def plan_assigns(
     offerable_fn: Callable[[dict, str], bool] | None = None,
 ) -> list[dict[str, Any]]:
     """Pair idle nicks with rows. One assign per nick and per row id."""
+    import bobreport
+
     idle = [
         s
         for s in idle_seats
         if isinstance(s, dict)
-        and _SHOP_NICK_RX.match(str(s.get("nick") or "").strip())
+        and bobreport.is_shop_starve_nick(str(s.get("nick") or "").strip())
         and str(s.get("state") or "idle").lower() in {"", "idle"}
     ]
     candidates: list[dict] = []
