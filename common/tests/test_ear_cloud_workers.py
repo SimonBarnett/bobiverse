@@ -193,6 +193,15 @@ def test_terminal_done_needs_pull_url():
     assert ecw.pr_url_from_agent(doc).endswith("/pull/9")
 
 
+def test_stdout_decode_is_not_a_fake_giveup_reason():
+    src = Path(ecw.__file__).read_text(encoding="utf-8")
+    assert 'encoding="utf-8"' in src
+    assert "no_outbox_terminal" not in src
+    assert ecw.seat_finish_line(["still working"], "MRB", "SimonBarnett/bobiverse", "9") == (
+        "GIVEUP MRB SimonBarnett/bobiverse#9"
+    )
+
+
 def test_bored_once_a_minute_and_never_while_working():
     assert ecw.bored_due(False, 0, 100) is True
     assert ecw.bored_due(True, 0, 100) is False
