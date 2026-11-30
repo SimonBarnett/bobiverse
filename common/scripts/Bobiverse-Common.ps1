@@ -5118,6 +5118,8 @@ function Get-BobiverseAircClientAllowedScriptNames {
         'airc_jobs.py',
         # FR #5288: Priority Client connect/allowlist module (in-service; client+fleet)
         'airc_priority.py',
+        # FR #10027: vendored priority-mcp CLI adapter (IRC prepare + verb dispatch)
+        'airc_priority_cli.py',
         # FR #5526: native CredReadW helper (PRIORITY/LEGION/EXTENSION; no PS timeout)
         'airc_credman.py',
         # FR #7999: IRC-over-WebSocket transport (stdlib RFC 6455 adapter)
