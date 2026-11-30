@@ -44,6 +44,7 @@ def test_fr10560_source_pins_bridge_gate_and_auto_block_helper():
     assert "fuel-hold.disabled" in start
     assert "FR #10560" in start
     assert "Test-BobTrayBlocksAutoSeatStart" in watch
+    assert "auto-seat-blocked" in start
     assert "empty-online skip: auto seats blocked bridge=" in watch
     assert "suppressAutoIntervene" in watch
     assert "SeatsOff()" in tray

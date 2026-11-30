@@ -756,6 +756,20 @@ function Invoke-BobTrayStartWorkerQueue {
             elseif ($Now -gt $expires) { $reason = 'expired' }
             elseif ($mode -eq 'agent' -and (Test-BobTraySeatsOff)) { $reason = 'seats-off' }
             elseif (
+                $mode -eq 'agent' -and $gateRoot -and $launchTrigger -eq 'auto-start' -and
+                (Get-Command Test-BobTrayBlocksAutoSeatStart -ErrorAction SilentlyContinue) -and
+                (Test-BobTrayBlocksAutoSeatStart -Root $gateRoot)
+            ) {
+                # FR #10560 / #9240: fuel-hold, seats-off stamp, empty-online.disabled block kind=auto / empty-* / undercap-*.
+                $reason = 'auto-seat-blocked'
+                try {
+                    if (Get-Command Write-BobTrayUnrequestedSeatStartIntake -ErrorAction SilentlyContinue) {
+                        [void](Write-BobTrayUnrequestedSeatStartIntake -Root $gateRoot -Trigger $launchTrigger -Site 'Invoke-BobTrayStartWorkerQueue')
+                    }
+                } catch { }
+                try { & $Log ('startworker {0}: refused auto-seat-blocked trigger={1}' -f $id, $launchTrigger) } catch { }
+            }
+            elseif (
                 $mode -eq 'agent' -and $gateRoot -and
                 (Get-Command Test-BobTrayEmptyOnlineBlocksAutoStart -ErrorAction SilentlyContinue) -and
                 (Test-BobTrayEmptyOnlineBlocksAutoStart -Root $gateRoot -Trigger $launchTrigger)
