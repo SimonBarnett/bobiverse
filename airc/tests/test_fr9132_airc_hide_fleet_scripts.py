@@ -48,7 +48,6 @@ def test_fr9132_restart_airc_uses_fleet_helper():
     t = _read(RESTART)
     assert "Invoke-BobiverseAircFleetServiceControl" in t
     assert "Get-BobiverseAircFleetServiceState" in t
-    assert "Restart-Service -Name $Service" not in t.split("if ($Service -eq 'Airc'")[0] or True
     idx = t.find("$Service -eq 'Airc'")
     assert idx >= 0
     end = t.find("return", idx)
