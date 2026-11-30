@@ -825,8 +825,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - LocalSystem ear must read install config/seat_target and run/seat_target.0 not only user-bridge when NSSM pin>0
 <!-- harvest-tip:intake-in_bbfdf61e35254135 -->
 - Dynamic-import ear modules still need explicit build-bob-ear path pins when absent from frozen-graph CI sync
-<!-- harvest-tip:intake-in_a0555f0094e14bab -->
-- LocalSystem ear must read install config/seat_target and run/seat_target.0 not only user-bridge when NSSM pin>0
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
