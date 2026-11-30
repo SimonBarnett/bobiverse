@@ -402,6 +402,8 @@ def _env_seat_target_pin(env: dict[str, str] | None = None) -> int:
 
 def _bridge_file_seat_target_detail(env: dict[str, str] | None = None) -> tuple[int | None, str]:
     """``seat_target`` from bridge config files only (no NSSM env)."""
+    if _env_seat_target_pin(env) > 0:
+        return None, ""
     found: int | None = None
     found_src = ""
     for bridge_dir, tag in _bridge_candidates(env):
