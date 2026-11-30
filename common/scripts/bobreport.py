@@ -1283,6 +1283,16 @@ def coerce_last_exit(raw: object) -> dict | None:
     return out
 
 
+def _work_since_iso(raw: object) -> str:
+    """UTC timestamp of the last Job Start or Job End. ASCII only."""
+    text = str(raw or "").strip()
+    if len(text) < 16 or len(text) > 40:
+        return ""
+    if any(ord(ch) > 127 or not ch.isprintable() for ch in text):
+        return ""
+    return text
+
+
 def _coerce_worker(mid: str, pid: str, raw: object) -> dict:
     ent = raw if isinstance(raw, dict) else {}
     try:
@@ -1343,6 +1353,9 @@ def _coerce_worker(mid: str, pid: str, raw: object) -> dict:
     progress_phase = sanitize_progress_phase(ent.get("progress_phase"))
     if progress_phase:
         out["progress_phase"] = progress_phase
+    work_since = _work_since_iso(ent.get("work_since"))
+    if work_since:
+        out["work_since"] = work_since
     return out
 
 
@@ -1468,6 +1481,7 @@ def job_mark_worker_payload(body: str, speaker: str = "") -> dict | None:
             "work": work,
             "working_on": work,
             "clear_progress": True,
+            "stamp_work_since": True,
         }
     end = _JOB_END_RE.match(text)
     if end:
@@ -1483,6 +1497,7 @@ def job_mark_worker_payload(body: str, speaker: str = "") -> dict | None:
             "work": "",
             "working_on": "",
             "clear_progress": True,
+            "stamp_work_since": True,
         }
     who = (speaker or "").strip()
     if not who:
@@ -1510,6 +1525,7 @@ def job_mark_worker_payload(body: str, speaker: str = "") -> dict | None:
             "work": work,
             "working_on": work,
             "clear_progress": True,
+            "stamp_work_since": True,
         }
     if verb in ("DONE", "NACK", "GIVEUP"):
         return {
@@ -1520,6 +1536,7 @@ def job_mark_worker_payload(body: str, speaker: str = "") -> dict | None:
             "work": "",
             "working_on": "",
             "clear_progress": True,
+            "stamp_work_since": True,
         }
     return None
 
@@ -1623,6 +1640,9 @@ def _coerce_worker_list(raw: object, *, now: float | None = None) -> list[dict]:
         progress_phase = sanitize_progress_phase(ent.get("progress_phase"))
         if progress_phase:
             row["progress_phase"] = progress_phase
+        work_since = _work_since_iso(ent.get("work_since"))
+        if work_since:
+            row["work_since"] = work_since
         if isinstance(ent.get("last_exit"), dict):
             row["last_exit"] = coerce_last_exit(ent["last_exit"])
         out.append(row)
@@ -4509,6 +4529,8 @@ def _apply_worker_op(home: Path, op: str, mid: str, payload: dict, briefer_nick:
         if payload.get("clear_progress"):
             row.pop("last_progress", None)
             row.pop("progress_phase", None)
+        if payload.get("stamp_work_since"):
+            row["work_since"] = now_iso
         # FR #7147: chair worker-upsert/work may carry digest model fields.
         for _k, _v in _model_fields_from_payload(payload, row).items():
             row[_k] = _v
@@ -4571,6 +4593,8 @@ def _apply_worker_op(home: Path, op: str, mid: str, payload: dict, briefer_nick:
         if payload.get("clear_progress"):
             r.pop("last_progress", None)
             r.pop("progress_phase", None)
+        if payload.get("stamp_work_since"):
+            r["work_since"] = now_iso
         if str(r.get("state") or "") == "out_of_fuel" and not r.get("last_progress"):
             r["last_progress"] = now_iso
     ent["worker_list"] = after_rows
