@@ -172,15 +172,28 @@ def cursor_tokens_message(exe: str, install_root: Path | str) -> str:
     return ""
 
 
-def workspace_for_repo(repo: str) -> str:
-    """Local git checkout for ``owner/name``, when one is already on disk."""
+def workspace_for_repo(repo: str, install_root: Path | str | None = None) -> str:
+    """Local git checkout for ``owner/name``, when one is already on disk.
+
+    Fleet bob installs are ``<ai root>\\bob``, not ``<ai root>\\bobiverse``.
+    An empty result must not be passed to Cursor (``Set-Location ''`` exits 1).
+    """
     name = (repo or "").split("/")[-1].strip()
     if not name:
         return ""
-    candidates = [Path(r"C:\ai") / name]
+    candidates: list[Path] = []
+    root = Path(install_root) if str(install_root or "").strip() else None
+    if root is not None:
+        candidates.append(root)
+    candidates.append(Path(r"C:\ai") / name)
     if name == "bobiverse":
-        candidates.append(Path(r"C:\ai\bob-ear-cloud"))
+        candidates.extend([Path(r"C:\ai\bob"), Path(r"C:\ai\bob-ear-cloud")])
+    seen: set[str] = set()
     for path in candidates:
+        key = str(path)
+        if key in seen:
+            continue
+        seen.add(key)
         if (path / ".git").exists():
             return str(path)
     return ""
@@ -305,6 +318,8 @@ def start_agent_process(
 
 def cursor_worker_argv(exe: str, cwd: str, prompt: str, run_dir: Path | str) -> list[str]:
     """Same Cursor start as bob-worker build_launch: powershell file, no -p, skill-dag mcp.json."""
+    if not (cwd or "").strip():
+        raise ValueError("cloud seat workspace is empty")
     import bob_worker
     spec = bob_worker.build_launch("cursor", "agent", cwd, prompt, exe, Path(run_dir))
     for path, text in spec.files.items():
@@ -406,6 +421,7 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outb
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
+        f"Do not write ACK or NACK on receipt; the program already did. "
         f"Do not write DONE, NACK, or GIVEUP for any other number. "
         f"The program already wrote ACK {kind} {repo}#{num} to this nick's own outbox. "
         f"FIRST use the MCP server skill-dag at https://bob.ntsa.uk/mcp. "
@@ -535,6 +551,25 @@ _BUSY_ACCEPTED_RE = re.compile(
     r"(?i)NAK\s+!BORED\s+busy\s+\(accepted\s+(?P<task>FR|MRB|UAT|FIX)\s+"
     r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<num>\d+)\)"
 )
+
+
+def same_closed_job(closed: dict[str, str] | None, restart: dict[str, str] | None) -> bool:
+    """True when NAK busy names the job this nick already finished.
+
+    A finished turn is DONE or GIVEUP. The next line must be a new dispatch.
+    Re-ACKing that same number is not a dispatch.
+    """
+    if not closed or not restart:
+        return False
+    try:
+        same_num = str(int(closed.get("num", ""))) == str(int(restart.get("num", "")))
+    except (TypeError, ValueError):
+        return False
+    return (
+        str(closed.get("task", "")).upper() == str(restart.get("task", "")).upper()
+        and str(closed.get("repo", "")).lower() == str(restart.get("repo", "")).lower()
+        and same_num
+    )
 
 
 def parse_busy_accepted(line: str, nick: str) -> dict[str, str] | None:
@@ -984,6 +1019,7 @@ def run_one_seat(
             _irc_send(sock, wire)
         helo_sent = False
         has_work = False
+        closed: dict[str, str] | None = None
         last_bored = 0.0
         server_error = ""
         buf = ""
@@ -1033,6 +1069,20 @@ def run_one_seat(
                     continue
                 parsed = parse_assign(trailing.strip(), nick)
                 restart = None if parsed else parse_busy_accepted(trailing.strip(), nick)
+                if restart and same_closed_job(closed, restart):
+                    finish = (closed or {}).get("line") or ""
+                    if finish:
+                        _irc_send(sock, f"PRIVMSG {shop} :{finish}")
+                        log(log_line(
+                            "resend", nick, task=restart["task"],
+                            job=f"{restart['repo']}#{restart['num']}", text=finish[:120],
+                        ))
+                    else:
+                        log(log_line(
+                            "ignore", nick, task=restart["task"],
+                            job=f"{restart['repo']}#{restart['num']}", reason="closed",
+                        ))
+                    continue
                 if restart and not has_work:
                     parsed = restart
                     trailing = restart["restart"]
@@ -1053,6 +1103,23 @@ def run_one_seat(
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _receipt(wire, "outbox")
                     continue
+                outbox.parent.mkdir(parents=True, exist_ok=True)
+                ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
+                _receipt(ack_wire, "outbox")
+                if not outbox_has_ack(outbox, parsed["task"], parsed["repo"], parsed["num"]):
+                    log(log_line("cloud-agent-failure", nick, job=job, reason="no_outbox_ack"))
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    _receipt("reason=no_outbox_ack", "outbox")
+                    report_agent_error(
+                        nick=nick,
+                        job=job,
+                        reason="no_outbox_ack",
+                        detail=f"ACK missing after receipt bytes={outbox.stat().st_size if outbox.is_file() else 0}",
+                        install_root=install_root,
+                        log=log,
+                    )
+                    continue
                 exe, profile = resolve_agent_cmd(key_env if key_env is not None else None)
                 if not exe:
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
@@ -1064,8 +1131,21 @@ def run_one_seat(
                     )
                     continue
                 workspace = prepare_seat_workspace(
-                    workspace_for_repo(parsed["repo"]), nick, parsed["num"]
+                    workspace_for_repo(parsed["repo"], install_root), nick, parsed["num"]
                 )
+                if not (workspace or "").strip():
+                    wire = (
+                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
+                        "reason=no_workspace"
+                    )
+                    _receipt(wire, "outbox")
+                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason="no_workspace"))
+                    report_agent_error(
+                        nick=nick, job=job, reason="no_workspace",
+                        detail="no local git checkout for the repo; refused empty Cursor workspace",
+                        install_root=install_root, log=log,
+                    )
+                    continue
                 prompt = job_prompt(
                     trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox), nick
                 )
@@ -1101,20 +1181,7 @@ def run_one_seat(
                 child_env["BOB_OUTBOX"] = str(outbox)
                 child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
                 write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
-                outbox.parent.mkdir(parents=True, exist_ok=True)
-                ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
-                _receipt(ack_wire, "outbox")
                 agent_log = seat_agent_log(outbox.parent)
-                if not outbox_has_ack(outbox, parsed["task"], parsed["repo"], parsed["num"]):
-                    log(log_line("cloud-agent-failure", nick, job=job, reason="no_outbox_ack"))
-                    report_agent_error(
-                        nick=nick,
-                        job=job,
-                        reason="no_outbox_ack",
-                        detail=f"ACK missing after receipt bytes={outbox.stat().st_size if outbox.is_file() else 0}",
-                        install_root=install_root,
-                        log=log,
-                    )
                 out_off = outbox.stat().st_size
                 log(log_line(
                     "route", nick, task=parsed["task"], job=job, model=model,
@@ -1203,6 +1270,12 @@ def run_one_seat(
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
                             if job_terminal(payload, parsed["task"], parsed["repo"], parsed["num"]):
                                 finished = True
+                                closed = {
+                                    "task": parsed["task"],
+                                    "repo": parsed["repo"],
+                                    "num": parsed["num"],
+                                    "line": payload.strip(),
+                                }
                                 if payload.upper().startswith("GIVEUP") or payload.upper().startswith("NACK"):
                                     report_agent_error(
                                         nick=nick, job=job, reason=payload.split()[0],
@@ -1247,6 +1320,12 @@ def run_one_seat(
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
                             if job_terminal(payload, parsed["task"], parsed["repo"], parsed["num"]):
                                 finished = True
+                                closed = {
+                                    "task": parsed["task"],
+                                    "repo": parsed["repo"],
+                                    "num": parsed["num"],
+                                    "line": payload.strip(),
+                                }
                                 if payload.upper().startswith("GIVEUP") or payload.upper().startswith("NACK"):
                                     report_agent_error(
                                         nick=nick, job=job, reason=payload.split()[0],
@@ -1263,6 +1342,12 @@ def run_one_seat(
                                     finish = f"{finish} reason=agent_exit"
                             append_seat_outbox(outbox, shop, finish)
                             _irc_send(sock, f"PRIVMSG {shop} :{finish}")
+                            closed = {
+                                "task": parsed["task"],
+                                "repo": parsed["repo"],
+                                "num": parsed["num"],
+                                "line": finish.strip(),
+                            }
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=finish[:120]))
                             if finish.upper().startswith("GIVEUP"):
                                 report_agent_error(
@@ -1279,6 +1364,12 @@ def run_one_seat(
                     except Exception:
                         pass
                     finish = f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} reason={type(exc).__name__}"
+                    closed = {
+                        "task": parsed["task"],
+                        "repo": parsed["repo"],
+                        "num": parsed["num"],
+                        "line": finish,
+                    }
                     try:
                         append_seat_outbox(outbox, shop, finish)
                         _irc_send(sock, f"PRIVMSG {shop} :{finish}")

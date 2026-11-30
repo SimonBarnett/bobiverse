@@ -210,6 +210,8 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - When hotpatching walrus jeeves.exe, stop and start both ircJeeves and BobWebhooks; BobWebhooks is the --http-only holder of the same exe.
 <!-- harvest-tip:intake-in_bdbd4feed4a146ab -->
 - Embed walrus exe holder stop/start in Install-JeevesWalrusWinRm rollback generator + live WinRM; test_fr10535 pins sc.exe stop/start counts
+<!-- harvest-tip:intake-in_29daac4818674944 -->
+- Pin drift to side suppress builds must be restored to CAST IRON 4DEFF025; cloud !BORED returns on tip --- suppress must land on pinned tip not replace it.
 <!-- harvest-tip:intake-in_5577ae9e69c14132 -->
 - A bob-ear hotpatch must copy provenance.txt into scripts with the exe. FR #7548 refuses to stay up when runtime_bobreport_py_sha256 does not match the new bobreport.py.
 <!-- harvest-lessons-eof -->
