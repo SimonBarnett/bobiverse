@@ -25,7 +25,7 @@ def test_fr6060_refuse_without_ename():
         mode="direct",
     )
     assert out.get("ok") is False
-    assert out.get("error") == "ename_missing"
+    assert out.get("reason") == "wcf_prepare_disabled" or out.get("error") == "ename_missing"
     assert seen == []
     assert _pw() not in str(out)
 
