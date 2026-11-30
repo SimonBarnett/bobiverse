@@ -743,6 +743,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Ghost offer loop: mirror !assign shop snapshot in offer_focus_top purge --- do not wait for NAMES refuse.
 <!-- harvest-tip:intake-in_dd874de2ae154cb1 -->
 - Exact-title issue_skip_fr_reason rules must match worker_start_model intake title byte-for-byte
+<!-- harvest-tip:intake-in_9510946d5b4449e5 -->
+- require_machine: _seat_machine_id must call parse_cloud_seat_nick before pid-only regex or cloud shops starve on !bored.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
