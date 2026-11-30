@@ -78,3 +78,9 @@ Finish every session with the harvest step.
 - tray: FR #7508 EngineAliveStamp leftover must become stale after ColdStartGraceSeconds (60); StartEngine must log engine-launch miss/fail; Reload must ignore snap mtime before engineStartedUtc and tip Bob: engine down. Do not park under harvest/SKILL.md (moved from harvest tip #7516).
 - tray: FR #4142 headless engine UI-thread spin --- skip TipForm/Update-Hover UI and NotifyIcon flash/pulse when BOB_TRAY_ENGINE=1; poll re-entrancy Stop/Start + tick-slow logs (>2s); Write-BobIrcStatus on ThreadPool digest timer; engine.alive watchdog (#4136) remains the band-aid for hung ticks
 - tray: FR #9178 TipForm tip/menu off-screen after explorer recycle --- drop stale iconRect outside WorkingArea; TipOnScreenCheck + TipRelocateCursor; MenuForceShowAtCursor; Write-BobTrayUiDiag on MouseDown/MenuOpened/after-tip-show
+
+## Harvested lessons (intake)
+
+<!-- harvest-tip:intake-in_ea6e333c0296431d -->
+- status-vs-alive is report-only: never KillEngineTree when writerReason is status-vs-alive and engine.alive is healthy.
+<!-- harvest-lessons-eof -->
