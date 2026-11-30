@@ -7014,9 +7014,22 @@ def drop_nick_from_giveup_seats(row: dict, nick: str) -> None:
 
 def _seat_machine_id(nick: str) -> str:
     """Folded machine id from a seat nick, or empty."""
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    if cloud:
+        try:
+            return bobreport.fold_machine_id(cloud[0])
+        except Exception:
+            return str(cloud[0] or "").strip().lower()
     p = bobreport.parse_seat_nick(nick) or bobreport.parse_worker_nick(nick)
     if not p:
         c = canonical_worker_nick(nick)
+        if c:
+            cloud = bobreport.parse_cloud_seat_nick(c)
+            if cloud:
+                try:
+                    return bobreport.fold_machine_id(cloud[0])
+                except Exception:
+                    return str(cloud[0] or "").strip().lower()
         p = bobreport.parse_seat_nick(c) if c else None
     if not p:
         # FR #8768: cold digest roster - peel ``<machine>-<pid>`` without parse_seat_nick.
