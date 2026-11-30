@@ -324,3 +324,4 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - MRB on already-merged PR: hostile pin run local-only; cite on board without tip push.
 - When many open PRs fail build-jeeves because test_fr8645 wants the ocStopClosed early-return line and origin/main already has that line with green CI, fold origin/main. Do not file a new product FR and do not FAIL every tip.
 - DIRTY/CONFLICTING with auto-merge armed: `gh pr view mergedAt` before fold or force-push; GitHub may merge the fold commit while the seat rebases to one commit on main (MRB #10465). Prefer a merge commit onto current main before arming auto-merge when `mergeStateStatus` is DIRTY.
+- When mergeStateStatus is DIRTY, fold main before PASS; reconcile Bobiverse-Common function inserts keep-both; hostile string windows must span full def not fixed char count (MRB #10712 widen test_fr10601).
