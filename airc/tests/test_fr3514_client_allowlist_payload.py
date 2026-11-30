@@ -21,6 +21,9 @@ KEEP_SCRIPTS = (
     "Recover-BobiverseService.ps1",
     "Resolve-AircConsoleNssm.ps1",
     "Fetch-Nssm.ps1",  # FR #3899 / #3988 self-heal
+    "Register-BobiverseNativeOwnProcessService.ps1",  # FR #9130
+    "Invoke-BobiverseServiceScm.ps1",  # FR #9129
+    "Invoke-AircServiceControl.ps1",  # FR #9129
     "Start-AircConsole.ps1",
     "Report-BobiverseIntakeIssue.ps1",
     "Report-AircInstallCmdFailure.ps1",
@@ -78,6 +81,9 @@ CLIENT_REMAINING_FILES = frozenset(
         r"scripts\Report-BobiverseIntakeIssue.ps1",
         r"scripts\Resolve-AircConsoleNssm.ps1",
         r"scripts\Fetch-Nssm.ps1",  # FR #3899 / #3988
+        r"scripts\Register-BobiverseNativeOwnProcessService.ps1",  # FR #9130
+        r"scripts\Invoke-BobiverseServiceScm.ps1",  # FR #9129
+        r"scripts\Invoke-AircServiceControl.ps1",  # FR #9129
         r"scripts\Resolve-AircConsolePython.ps1",
         r"scripts\Start-AircConsole.cmd",
         r"scripts\Start-AircConsole.ps1",
@@ -96,7 +102,7 @@ CLIENT_REMAINING_FILES = frozenset(
         r"airc\priority-worker\sdk\run-formprep-via-eform.mjs",
     }
 )
-assert len(CLIENT_REMAINING_FILES) == 36
+assert len(CLIENT_REMAINING_FILES) == 39
 
 
 def _ps(script: str, timeout: int = 300) -> subprocess.CompletedProcess[str]:
