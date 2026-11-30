@@ -819,6 +819,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When #10639 fuel-hold meets #10622 empty-online queue policy: refuse fuel-hold auto in queue via Get-BobTrayAutoSeatStartBlockReason without Write-BobTrayUnrequestedSeatStartIntake; keep Remove-BobTrayAutoStartWorkerReqsWhenDisabled + Test-BobTrayQueueBlocksEmptyOnlineAuto for empty-online.
 <!-- harvest-tip:intake-in_8a28486a457c4237 -->
 - When overlay_open_harvest_lesson_skill_md bundles sibling tips into SKILL.md, build lesson PR body from every new harvest-tip anchor vs main, not only the intake receipt line.
+<!-- harvest-tip:intake-in_8ad35656471e49db -->
+- After #10731 cloud-only, pin resolve_bob_cloud_disabled ordering in fr10573; keep empty_online_disabled module-level only
+<!-- harvest-tip:intake-in_a0555f0094e14bab -->
+- LocalSystem ear must read install config/seat_target and run/seat_target.0 not only user-bridge when NSSM pin>0
+<!-- harvest-tip:intake-in_bbfdf61e35254135 -->
+- Dynamic-import ear modules still need explicit build-bob-ear path pins when absent from frozen-graph CI sync
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
