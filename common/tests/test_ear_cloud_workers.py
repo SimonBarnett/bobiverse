@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -387,6 +388,22 @@ def test_bored_once_a_minute_and_never_while_working():
     # Chair pushes on DONE. !bored inside the quiet window is NAK busy (offered).
     assert ecw.bored_due(False, 0, 100, released_at=90) is False
     assert ecw.bored_due(False, 0, 100, released_at=70) is True
+
+
+def test_fr10547_http_error_logs_status_not_body():
+    err = urllib.error.HTTPError(
+        "https://api.cursor.com/v1/agents",
+        403,
+        "Forbidden",
+        hdrs=None,
+        fp=None,
+    )
+    assert ecw.exception_log_fields(err) == {"reason": "HTTPError", "http_status": 403}
+    line = ecw.log_line("cloud-agent-failure", "marchhare-cloud1", **ecw.exception_log_fields(err))
+    assert "http_status=403" in line
+    assert "Forbidden" not in line
+    assert "Bearer" not in line
+    assert ecw.exception_log_fields(RuntimeError("boom")) == {"reason": "RuntimeError"}
 
 
 def test_cloud_nick_any_number_is_a_shop_seat():
