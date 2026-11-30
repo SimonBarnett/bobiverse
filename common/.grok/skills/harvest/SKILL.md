@@ -664,7 +664,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_5b0c5f067f4b4033 -->
 - CONFLICTING cloud PR: merge latest main before PASS; resolve_cursor_api_key wraps resolve_cursor_cloud_api_key for source tags
 <!-- harvest-tip:intake-in_7cc709b39ec6462a -->
-- Ear cloud workers: CURSOR_API_KEY then bob config/cursor.api.key; NACK no_cursor_credential when empty (not desktop CLI token).
+- Ear cloud workers launch Cursor agent.cmd (Ultra weekly login). They do not POST api.cursor.com. NACK no_agent_cmd when agent.cmd is missing. CURSOR_API_KEY is stripped from the child.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
