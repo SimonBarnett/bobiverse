@@ -278,6 +278,9 @@ _MERGE_PEER_FIELDS = (
     "free_reset_at",
     "free_status",
     "opencode_free_status",
+    # FR #7669 / #10672: seats-off markers on public digest for remote monitors.
+    "seat_target",
+    "empty_online_disabled",
 )
 # FR #5690: when a merge payload carries these as null (or lists them in cleared[]),
 # pop the sticky chair value. Omit-null used to leave stale overage/repo forever.
@@ -3795,6 +3798,13 @@ def _apply_merge_payload(doc: dict, mid: str, payload: dict) -> list[str]:
             ent["queued"] = int(ent["queued"])
         except (TypeError, ValueError):
             ent["queued"] = 0
+    if "seat_target" in ent:
+        try:
+            ent["seat_target"] = int(ent["seat_target"])
+        except (TypeError, ValueError):
+            ent.pop("seat_target", None)
+    if "empty_online_disabled" in ent:
+        ent["empty_online_disabled"] = bool(ent["empty_online_disabled"])
     # FR #8513: apply after pid/model refresh so last-good clear cannot drop the flag.
     if "digest_post_failed" in payload:
         if payload.get("digest_post_failed"):
