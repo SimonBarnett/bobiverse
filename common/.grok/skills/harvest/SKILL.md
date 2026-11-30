@@ -689,6 +689,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Every cycle hash bob-ear; new tip hashes (7D4647A1/2F22089F) replace pin under live service --- restore suppress bak; seat_target=0 must also block !startworker not only cloud-worker
 <!-- harvest-tip:intake-in_7f6d6468736d434e -->
 - Already-merged FR: gh pr view closingIssuesReferences then DONE merged URL; 10 passed test_fr10601_second_writer_bob_ear.py on seat
+<!-- harvest-tip:intake-in_13c8da666d89474c -->
+- Parked run.ps1 seats-off stubs in cloud-seats/run are not suppress signals; strip them before cursor_worker_argv.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
