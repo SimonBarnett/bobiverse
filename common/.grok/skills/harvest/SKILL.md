@@ -671,6 +671,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Gate cloud seat outbox DONE/NACK/GIVEUP on task+repo#issue; redact shop relay like shop_chunks.
 <!-- harvest-tip:intake-in_2014ce37b7b74d56 -->
 - Flamingo seats-off: set Machine BOBIVERSE_NO_UPDATE=1 (User env ignored by ircBob SYSTEM); home\no-update.guard alone does not suppress Sync until Get-BobiverseNoUpdateReason honours the file
+<!-- harvest-tip:intake-in_6de7736cc8b04d32 -->
+- Gate gh + explicit_cursor_si_decision before ACK; hostile pin run_one_seat order
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
