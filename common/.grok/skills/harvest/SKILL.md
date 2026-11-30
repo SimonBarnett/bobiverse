@@ -775,6 +775,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When OAuth token lacks workflow scope, fold new pytest into test_fr10027_* so pytest-airc-priority picks it up without editing .github/workflows
 <!-- harvest-tip:intake-in_e09830138adb49a0 -->
 - Default PRIORITY prepare wires airc_priority_cli; legacy WINRUN and WCF prepare stay behind AIRC_PRIORITY_PREPARE_LEGACY and AIRC_PRIORITY_WCF_PREPARE.
+<!-- harvest-tip:intake-in_062c62c65dde4107 -->
+- When MRB fold leaves twin harvest-tip anchors, FAIL needs restore PR plus count==1 hostile test before PASS.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
