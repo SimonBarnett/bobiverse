@@ -7,6 +7,7 @@ limit. Si rule: tray only reads what the bob service publishes.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from repo_layout import ROOT
@@ -18,6 +19,16 @@ WATCH = ROOT / "third_party" / "bob-tray" / "tools" / "Watch-BobTray.ps1"
 
 def _txt(p: Path) -> str:
     return p.read_text(encoding="utf-8-sig")
+
+
+def _get_bob_tray_hover_body(h: str) -> str:
+    """Slice the main hover function only (not Get-BobTrayHoverXaiPoolLabel, etc.)."""
+    fn = h.index("function Get-BobTrayHover {")
+    nxt = h.find("\nfunction ", fn + 10)
+    return h[fn:nxt if nxt != -1 else None]
+
+
+_ALLOW_LIVE_FETCH_CALL = re.compile(r"-AllowLiveFetch\b")
 
 
 def test_fr6997_cursor_fetch_default_is_cache_only():
@@ -33,20 +44,16 @@ def test_fr6997_cursor_fetch_default_is_cache_only():
 
 def test_fr6997_hover_does_not_allow_live_cursor_fetch():
     h = _txt(HOVER)
-    # The hover body must call the weekly helper without -AllowLiveFetch.
-    i = h.index("function Get-BobTrayHover")
-    body = h[i : i + 45000]
+    # Hover must call the weekly helper without -AllowLiveFetch (call sites only; nested
+    # helpers may mention AllowLiveFetch in param/comment text).
+    body = _get_bob_tray_hover_body(h)
     assert "Get-BobCursorAgentWeeklyRemaining" in body
-    assert "AllowLiveFetch" not in body.split("function Get-BobTrayHover", 1)[1][:45000] or (
-        "-AllowLiveFetch" not in body
-    )
-    assert "-AllowLiveFetch" not in body[i : i + 45000]
+    assert _ALLOW_LIVE_FETCH_CALL.search(body) is None
 
 
 def test_fr6997_hover_skips_peer_peek_when_digest_present():
     h = _txt(HOVER)
-    i = h.index("function Get-BobTrayHover")
-    body = h[i:]
+    body = _get_bob_tray_hover_body(h)
     assert "digestPresent" in body
     assert "Skip UNC/DNS peer peeks" in body or "skip UNC/DNS peer peeks" in body.lower() or (
         "if ($digestPresent)" in body and "Read-BobPeerPeek" in body
