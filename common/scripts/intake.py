@@ -1518,6 +1518,25 @@ def harvest_tip_blocks_in_text(text: str) -> dict[str, str]:
     return blocks
 
 
+def harvest_lessons_added_by_tip_anchors(before_md: str, after_md: str) -> list[str]:
+    """Lesson bullets for harvest-tip anchors new in after vs before (FR #10943).
+
+    Overlay promote folds open sibling tips into the SKILL.md patch; the intake
+    PR body must list every new anchor bullet, not only the current receipt line.
+    """
+    before_keys = set(harvest_tip_blocks_in_text(before_md).keys())
+    out: list[str] = []
+    for anchor, block in harvest_tip_blocks_in_text(after_md).items():
+        if anchor in before_keys:
+            continue
+        for line in block.splitlines():
+            s = line.strip()
+            if s.startswith("- "):
+                out.append(unescape_harvest_lesson_text(s[2:].strip()))
+                break
+    return out
+
+
 def merge_missing_harvest_tip_blocks(base: str, overlay: str) -> str:
     """Insert harvest-tip blocks present in overlay but missing from base (FR #10791)."""
     if not str(overlay or "").strip():
@@ -3379,12 +3398,13 @@ def file_submission(
                 # FR #9915: unique tip_anchor so parallel tips differ before union merge.
                 # Worker intake bullets append to lessons.md, not the operating manual.
                 append_path = lesson_append_path(skill_path)
+                main_md_for_body = _filer_get_file(filer, repo, append_path)
                 if append_path != str(skill_path or "").replace("\\", "/"):
                     append_base = overlay_open_harvest_lesson_skill_md(
                         filer,
                         repo,
                         append_path,
-                        _filer_get_file(filer, repo, append_path),
+                        main_md_for_body,
                     )
                 else:
                     append_base = existing_md
@@ -3404,11 +3424,15 @@ def file_submission(
                     repo, skill_path, lesson_files, filer=filer
                 )
                 harvest_lesson_tip.assert_lesson_files_allowlist(lesson_files)
-                lesson_title = build_lesson_pr_title(book, new_lessons)
+                pr_lessons = harvest_lessons_added_by_tip_anchors(
+                    main_md_for_body, new_md
+                )
+                body_lessons = pr_lessons if pr_lessons else new_lessons
+                lesson_title = build_lesson_pr_title(book, body_lessons)
                 lesson_body = build_lesson_pr_body(
                     book=book,
                     path=append_path,
-                    lessons=new_lessons,
+                    lessons=body_lessons,
                     original_body=body,
                 )
                 lesson_labels = ["via-intake", "harvest-lesson"]
@@ -3428,7 +3452,7 @@ def file_submission(
                     rec["branch"] = out.get("branch")
                     rec["state"] = "filed"
                     rec["skill_book"] = book
-                    rec["lesson_count"] = len(new_lessons)
+                    rec["lesson_count"] = len(body_lessons)
                 except Exception as exc:
                     rec["draft_pr_error"] = f"{type(exc).__name__}: {exc}"[:500]
                     rec["state"] = "queued"
