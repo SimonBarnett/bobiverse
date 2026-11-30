@@ -68,6 +68,17 @@ def test_handle_giveup_returns_reason(tmp_path, monkeypatch):
     )
     body = "GIVEUP FR SimonBarnett/bobiverse#1701 require_machine=ionos"
     assert shop_listen.is_shop_worker_nick(nick, channel)
+    assert shop_listen.is_shop_worker_nick("redqueen-cloud1", "#redqueen")
+    assert not shop_listen.is_shop_worker_nick("redqueen-cloud1", "#marchhare")
+    cloud = shop_listen.handle_shop_worker_line(
+        tmp_path,
+        nick="redqueen-cloud1",
+        channel="#redqueen",
+        body="GIVEUP MRB SimonBarnett/bobiverse#10567 reason=exit_1",
+        post_fn=lambda _payload: 204,
+        briefer="Jeeves",
+    )
+    assert cloud.get("status") != "bad-nick"
     assert shop_listen.parse_shop_job_line(body) is not None
     result = shop_listen.handle_shop_worker_line(
         tmp_path,

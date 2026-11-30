@@ -1,8 +1,6 @@
 // FR #9808: explicit --agent cursor uses si@ntsa.uk fleet pool; no Grok/OpenCode fallthrough.
 namespace Bobiverse.WorkerNet;
 
-internal sealed record AgentDecision(string Kind, string Reason, string? Account = null);
-
 /// <summary>Fleet/private cursor meter row (test-injectable; full digest wiring is FR-D).</summary>
 internal sealed class FleetCursorPoolSnapshot
 {

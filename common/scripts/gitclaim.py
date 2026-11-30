@@ -6955,6 +6955,9 @@ def canonical_worker_nick(nick: str) -> str | None:
     ``w-io-*`` / ``w-mh-*`` !bored seats bypass GIVEUP / needs_human / ledger
     blocks and re-offer needs-mrb1 FRs forever while full-form seats got empty.
     """
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    if cloud:
+        return f"{cloud[0]}-{cloud[1]}"
     seat = bobreport.parse_seat_nick(nick)
     if seat:
         return f"{seat[0]}-{seat[1]}"
@@ -7107,7 +7110,7 @@ def _channel(target: str) -> str:
 
 
 def worker_shop_channel(nick: str) -> str | None:
-    parsed = bobreport.parse_seat_nick(nick)
+    parsed = bobreport.parse_seat_nick(nick) or bobreport.parse_cloud_seat_nick(nick)
     if not parsed:
         return None
     try:
@@ -13959,8 +13962,14 @@ def seat_agent_kind(home: Path, nick: str) -> str:
     Empty string when unknown. FR #6134: OpenCode seats skip hostile MRB/UAT offers.
     Prefer pid-keyed ``workers`` (merge reports carry ``kind``); fall back to
     ``worker_list`` kind/agent when present.
+
+    ``<machine>-cloud<N>`` is a Cursor cloud shop seat. ``parse_seat_nick`` only
+    accepts ``<machine>-<pid>``, so an unknown kind made ``mrb_yields_to_older_fr``
+    park every MRB behind held FRs and !bored logged ``no-eligible``.
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
+    if bobreport.parse_cloud_seat_nick(me):
+        return "cursor"
     parsed = bobreport.parse_seat_nick(me)
     if not parsed:
         return ""

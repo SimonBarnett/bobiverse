@@ -116,3 +116,9 @@ The wire contract is unchanged: `ACK UAT owner/repo#0`, then `DONE UAT owner/rep
 ## Seat marker and job worktree env (FR #6341)
 
 At agent start the exe rewrites worker\.bobiverse-seat with the live nick/pid and exports BOB_JOB_WORKTREE_BASE (and BOB_JOB_WORKTREE when a job tree is prepared). Seats use those env vars; shell is Windows PowerShell 5.1 (Get-ChildItem -Depth).
+
+## Worker `gh` push and workflow files (FR #10514)
+
+Fleet worker seats use `gh` with the machine `config/github.token` OAuth app. GitHub **rejects** `git push` that creates or updates `.github/workflows/**` when that token lacks the **`workflow`** scope (`refusing to allow an OAuth App to create or update workflow … without workflow scope`).
+
+**FR implementer playbook:** land product code under `bob/` / `common/` only; omit workflow YAML from the FR tip. File intake when CI path filters need updating. **MRB** (or an operator with workflow scope) adds the workflow diff in the same PR or a follow-on `docs/mrb-*` patch before merge. Class: FR #9975 / #9976 AgentIRC (`build-agentirc.yml` listen/NotBusy path filters). Longer fix: grant `workflow` on the fleet token used by worker `gh` (ops; never commit token values).

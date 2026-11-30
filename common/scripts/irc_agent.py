@@ -232,6 +232,7 @@ import seal  # noqa: E402
 import shop_ops  # noqa: E402
 import shop_chanserv  # noqa: E402
 import shop_listen  # noqa: E402
+import ear_cursor_cloud_pair  # noqa: E402 FR #10522 frozen ear
 import agent_control  # noqa: E402
 import registered_machines  # noqa: E402
 import unregister_cmd  # noqa: E402
@@ -5826,6 +5827,14 @@ class Client:
             return
         if self._maybe_git_help(src, target, body, to_channel=to_channel):
             return
+        if to_channel:
+            try:
+                import ear_cursor_cloud_pair as eccp
+
+                if eccp.maybe_handle_shop_privmsg(self, src, body):
+                    return
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN cursor-cloud-pair assign {type(exc).__name__}")
         if self._maybe_assign(src, target, body, to_channel=to_channel):
             return
         if self._maybe_cleargiveup(src, target, body, to_channel=to_channel):
@@ -6230,8 +6239,13 @@ class Client:
                         )
                     if cmd == "001":
                         self.ready.set()
-
                         self._throttle_n = 0
+                        try:
+                            import ear_cloud_workers
+
+                            ear_cloud_workers.start_from_ear(self)
+                        except Exception as exc:  # noqa: BLE001 - cloud seats must not kill the ear
+                            info(f"INFO cloud-worker step=resolve nick= reason={type(exc).__name__}")
 
                     if cmd == "005" or cmd == "RPL_ISUPPORT":
                         # ISUPPORT tokens in parts[1:] until :trailing
@@ -6706,6 +6720,15 @@ class Client:
                 self.say("AGPK v1 " + self.ident["pk"])
         info(f"INFO joined {','.join(self.channels)} as {self.live_nick}")
         debug_log(self.debug, f"joined {','.join(self.channels)} as {self.live_nick}")
+        if not getattr(self.args, "once", False) and not getattr(
+            self, "_cloud_workers_started", False
+        ):
+            try:
+                import ear_cursor_cloud_pair as eccp
+
+                eccp.attach_to_client(self)
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN cursor-cloud-pair start {type(exc).__name__}")
         self._last_server_rx = time.time()
         # FR #2351: --once means one connect/JOIN then exit (smoke/UAT), not an idle loop.
         if getattr(self.args, "once", False):
@@ -6959,12 +6982,18 @@ def clean_crashed_priors(nick: str, home: str, *, once: bool) -> None:
 
     # Talk-seat / worker listens are started by the launcher after this process.
     # Only a bob-* builder sweeps irc_listen here (no listen is spawned after it).
-    result = prior_irc.clean_priors(
-        nick,
-        home,
-        self_pid=os.getpid(),
-        include_listens=prior_irc.is_bob_builder_nick(nick),
-    )
+    try:
+        result = prior_irc.clean_priors(
+            nick,
+            home,
+            self_pid=os.getpid(),
+            include_listens=prior_irc.is_bob_builder_nick(nick),
+        )
+    except KeyboardInterrupt:
+        # FR #10563: NSSM stop during prior-clean pause/wait must not surface as an
+        # unhandled PYI "bob-ear.exe" crash (AppThrottle Pause thrash on flamingo).
+        info("INFO prior-clean interrupted (shutdown); skipping (FR #10563)")
+        return
     if not result.scanned:
         # FR #9236 logs attempt count. FR #9496: do not abort connect — a permanent
         # CIM/WMI scan failure (marchhare class) previously SystemExit'd into an nssm
@@ -7135,9 +7164,17 @@ def main() -> None:
         return
     try:
         c.run_forever()
+    except KeyboardInterrupt:
+        # FR #10563: orderly nssm/AppStop must not file as a product crash.
+        info("INFO ear shutdown KeyboardInterrupt (FR #10563)")
+        c.request_shutdown(":KeyboardInterrupt")
     finally:
         release_ear_instance_lock()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        # BaseException path if main returns before signal wiring (prior-clean class).
+        info("INFO ear exit KeyboardInterrupt (FR #10563)")

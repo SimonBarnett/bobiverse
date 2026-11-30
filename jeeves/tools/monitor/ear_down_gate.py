@@ -124,9 +124,12 @@ def ear_down_gate(
     reasons: list[str] = []
     child_ok = ear_child_alive is True
     if not child_ok:
-        reasons.append(
-            f"bob-ear child not alive (ear_child_alive={ear_child_alive!r})"
-        )
+        if ear_child_alive is None:
+            reasons.append("ear child state unknown")
+        else:
+            reasons.append(
+                f"bob-ear child not alive (ear_child_alive={ear_child_alive!r})"
+            )
 
     dig_ok, dig_reason = digest_machine_online(
         machine_ent, now=now, max_age_sec=max_age_sec

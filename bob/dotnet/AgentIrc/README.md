@@ -1,6 +1,6 @@
 # AgentIrc.dll (FR #9973 scaffold)
 
-.NET 8 **class library** at `bob/dotnet/AgentIrc`. Shared IRC host for bob-worker and Jeeves/Priority agents (digest **#9972**). **FR #9974** adds `AgentIrcSession` (WSS `wss://wsirc.ntsa.uk/`, host join callback, `Send`, outbox append, CLI start gate). **FR #9975** adds `listen.txt` regex match with `{nick}` substitution and line-oriented CLI stdin forwarding (no clipboard / SendKeys). NotBusy lands in **#9976**.
+.NET 8 **class library** at `bob/dotnet/AgentIrc`. Shared IRC host for bob-worker and Jeeves/Priority agents (digest **#9972**). **FR #9974** adds `AgentIrcSession` (WSS `wss://wsirc.ntsa.uk/`, host join callback, `SendAsync`, outbox append, CLI start gate). **FR #9975** adds `listen.txt` regex match with `{nick}` substitution and line-oriented CLI stdin forwarding (no clipboard / SendKeys). **FR #9976** adds `AgentIrcCliBusyTracker` (marker busy/idle, NotBusy edge + 1/min).
 
 ## Identity
 
@@ -17,7 +17,7 @@ Airc Framework 4 / no-SDK floor does **not** apply.
 
 | API | Role |
 | --- | --- |
-| `AgentIrcSession.ConnectWithRetriesAsync` | WSS connect + register + JOIN channels from `JoinChannelProvider` |
+| `AgentIrcSession.ConnectWithRetriesAsync` | WSS connect + JOIN channels from `JoinChannelProvider` |
 | `JoinChannelProvider` | Host callback; DLL never hard-codes shop channels |
 | `SendAsync(target, text)` | `PRIVMSG` on the live session |
 | `AppendOutbox(path, line)` | Append one wire line (UTF-8, no BOM) |
@@ -32,11 +32,21 @@ Default URI: `wss://wsirc.ntsa.uk/` (port **443**). Tests use `FakeIrcWebSocket`
 | `ListenRuleLoader` | UTF-8 `listen.txt` (default in host base dir); `#` comments; 1-based line numbers |
 | `{nick}` token | Replaced with `Regex.Escape(liveNick)` before compile |
 | `ListenMatcher` | `RegexOptions.CultureInvariant`; 2s match timeout; invalid lines skipped with diagnostics |
-| `ListenStdinRelay` | PRIVMSG/NOTICE **trailing payload** only; drops own-nick echoes and CTCP (`\\x01…`) |
+| `ListenStdinRelay` | PRIVMSG/NOTICE **trailing payload** only; drops own-nick echoes and CTCP (`\x01…`) |
 | `CliStdinSink` | Sanitized single lines to redirected child stdin (UTF-8 no BOM) |
 | `AgentIrcCliHost` | `UseShellExecute=false`, `RedirectStandardInput=true`; JOIN gate via `AgentIrcSession` |
 
 Hosts pump inbound WS frames through `AgentIrcSession.TryHandleInboundFrame` and forward matches via `ListenStdinRelay` after the CLI child is started. This amends the stdin inject story from bobiverse **#9807** (no clipboard).
+
+## FR #9976 NotBusy (summary)
+
+| API | Role |
+| --- | --- |
+| `AgentIrcBusyMarkers` | Configurable busy / not-busy substrings on CLI stdout/stderr |
+| `AgentIrcCliBusyTracker.ProcessStreamLine` | Marker-driven state; raises `NotBusy` on busy→not-busy edge |
+| `NotBusy` event | Immediate edge fire; then once per 60s while still not busy; timer cancels on busy |
+
+Primary busy detection is **marker-driven state change**; the 60s cadence repeats `NotBusy` only while idle.
 
 ## Build (local)
 
@@ -58,7 +68,7 @@ Until **#9977** / **#9978**, consumers do not wire the DLL in product hosts. Sca
 
 ## CI
 
-`.github/workflows/build-agentirc.yml` runs on changes under `bob/dotnet/AgentIrc/**` (path-filtered). Pins: `bob/tests/test_fr9973_agentirc_scaffold_ci.py`, `bob/tests/test_fr9974_agentirc_session_ci.py`, `bob/tests/test_fr9975_agentirc_listen_ci.py`. CI filter: `Category=Listen|Category=Stdin|Fr=9974`.
+`.github/workflows/build-agentirc.yml` runs on changes under `bob/dotnet/AgentIrc/**` (path-filtered). Pins: `bob/tests/test_fr9973_agentirc_scaffold_ci.py`, `bob/tests/test_fr9974_agentirc_session_ci.py`, `bob/tests/test_fr9975_agentirc_listen_ci.py`, `bob/tests/test_fr9976_agentirc_notbusy_ci.py`. CI filter: `Category=Listen|Category=Stdin|Fr=9974`.
 
 ## Vision
 

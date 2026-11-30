@@ -19,6 +19,7 @@ on:
       - bob/tests/test_fr9808_cursor_spawn_fuel.py
       - bob/tests/test_fr9803_worker_net_fuel.py
       - bob/tests/test_fr9803_worker_net_ci.py
+      - bob/tests/test_fr9809_opencode_spawn_fuel.py
       - bob/docs/bob-worker-net.md
   push:
     branches: [main]
@@ -35,6 +36,7 @@ on:
       - bob/tests/test_fr9808_cursor_spawn_fuel.py
       - bob/tests/test_fr9803_worker_net_fuel.py
       - bob/tests/test_fr9803_worker_net_ci.py
+      - bob/tests/test_fr9809_opencode_spawn_fuel.py
       - bob/docs/bob-worker-net.md
 
 permissions:
@@ -56,7 +58,7 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
-      - name: dotnet test BobWorkerNet.Tests (FR #9802 / #9803 / #9808)
+      - name: dotnet test BobWorkerNet.Tests (FR #9802 / #9803 / #9808 / #9809)
         run: |
           $root = (Get-Location).Path
           $testProj = Join-Path $root 'bob/worker/dotnet/BobWorkerNet.Tests/BobWorkerNet.Tests.csproj'
@@ -146,6 +148,15 @@ jobs:
           $ErrorActionPreference = $prevEap
           Write-Host ($stCursor | Out-String)
           if ($stCursorCode -ne 0) { throw "bob-worker-net.exe --selftest-cursor failed exit $stCursorCode" }
+
+          # FR #9809: opencode fuel gate + launcher argv smoke.
+          $ErrorActionPreference = 'Continue'
+          $stOc = & $exe --selftest-opencode 2>&1
+          $stOcCode = $LASTEXITCODE
+          $ErrorActionPreference = $prevEap
+          Write-Host ($stOc | Out-String)
+          if ($stOcCode -ne 0) { throw "bob-worker-net.exe --selftest-opencode failed exit $stOcCode" }
+
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
           $size = (Get-Item -LiteralPath $exe).Length
           $builtAt = [DateTime]::UtcNow.ToString("o")
@@ -163,13 +174,14 @@ jobs:
             "builder=Build-BobWorkerNet.ps1"
             "runtime=win-x64"
             "target=net8.0"
-            "fr=9800,9802,9803,9804,9805,9806,9808"
+            "fr=9800,9802,9803,9804,9805,9806,9808,9809"
             "dotnet_test_bob_worker_net=pass"
             "self_test_irc=pass"
             "self_test_outbox=pass"
             "self_test_fuel=pass"
             "selftest_spawn=ok"
             "selftest_cursor=ok"
+            "selftest_opencode=ok"
           ) | Set-Content -Encoding ascii (Join-Path $stage "provenance.txt")
 
       - uses: actions/upload-artifact@v4

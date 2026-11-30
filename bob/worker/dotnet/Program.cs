@@ -3,6 +3,7 @@
 // FR #9806: Grok spawn always-new one console (--selftest-spawn).
 // FR #9803: fuel cache + bounded provider reads (--self-test-fuel).
 // FR #9808: Cursor explicit spawn + si pool fuel gate (--selftest-cursor).
+// FR #9809: OpenCode spawn + model resolve + fuel gate (--selftest-opencode).
 namespace Bobiverse.WorkerNet;
 
 internal static class Program
@@ -31,7 +32,7 @@ internal static class Program
 
         if (cli.Help)
         {
-            Console.Out.WriteLine("bob-worker-net (.NET 8, FR #9800 / #9801 / #9803 / #9804 / #9805 / #9806 / #9808)");
+            Console.Out.WriteLine("bob-worker-net (.NET 8, FR #9800 / #9801 / #9803 / #9804 / #9805 / #9806 / #9808 / #9809)");
             Console.Out.WriteLine("Dual-build name bob-worker-net.exe until cutover (FR #9801).");
             Console.Out.WriteLine("  --version         print embedded source commit and exit 0");
             Console.Out.WriteLine("  --help            this text");
@@ -47,6 +48,7 @@ internal static class Program
             Console.Out.WriteLine("  --self-test-outbox FR #9805 outbox drain + program !bored (hermetic)");
             Console.Out.WriteLine("  --self-test-fuel FR #9803 hermetic fuel cache/parallel reader smoke");
             Console.Out.WriteLine("  --selftest-cursor FR #9808 cursor fuel gate + launcher argv smoke");
+            Console.Out.WriteLine("  --selftest-opencode FR #9809 opencode fuel gate + launcher argv smoke");
             return 0;
         }
 
@@ -73,6 +75,11 @@ internal static class Program
         if (cli.SelftestCursor)
         {
             return RunSelftestCursor();
+        }
+
+        if (cli.SelftestOpencode)
+        {
+            return RunSelftestOpencode();
         }
 
         if (cli.ListAgents)
@@ -297,6 +304,72 @@ internal static class Program
         {
             try { Directory.Delete(runDir, true); } catch { /* ignore */ }
             try { File.Delete(fakeCmd); } catch { /* ignore */ }
+        }
+
+        return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>FR #9809: opencode fuel gate + launcher argv smoke (no live opencode.exe required).</summary>
+    private static int RunSelftestOpencode()
+    {
+        var failures = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) { Console.Out.WriteLine("ok " + name); }
+            else
+            {
+                failures++;
+                Console.Error.WriteLine("FAIL " + name + (detail.Length > 0 ? ": " + detail : ""));
+            }
+        }
+
+        var fakeExe = Path.Combine(Path.GetTempPath(), "opencode-9809-fake.exe");
+        File.WriteAllText(fakeExe, "");
+
+        var model = OpenCodeModelResolve.ResolveStartModel(
+            new Dictionary<string, string> { ["BOB_OPENCODE_MODEL"] = "opencode/gpt-5" });
+        Check("model_resolve_env", model == "opencode/gpt-5");
+        Check("pool_free_model", OpenCodeModelResolve.SeatFuelPool("opencode/gpt-5") == "opencode_free");
+        Check("pool_go_prefix", OpenCodeModelResolve.SeatFuelPool("opencode-go/foo") == "opencode_go");
+
+        var missing = OpenCodeFuel.ExplicitOpenCodeDecision(null, new OpenCodeFuelSnapshot(), "", false);
+        Check("fuel_refuse_missing_exe", missing.Kind == "refuse");
+
+        var zero = OpenCodeFuel.ExplicitOpenCodeDecision(
+            fakeExe,
+            new OpenCodeFuelSnapshot { FreePercent = 0, GoPercent = 0 },
+            "opencode/minimax",
+            authPresent: true);
+        Check("fuel_refuse_both_zero", zero.Kind == "refuse");
+
+        var unknown = OpenCodeFuel.ExplicitOpenCodeDecision(fakeExe, new OpenCodeFuelSnapshot(), "opencode/x", false);
+        Check("fuel_allow_unknown", unknown.Kind == "opencode");
+
+        var grokAttempt = OpenCodeFuel.ResolveExplicitAgent(
+            "grok", fakeExe, new OpenCodeFuelSnapshot(), "opencode/x", true);
+        Check("explicit_no_fallthrough", grokAttempt.Kind == "refuse");
+
+        var runDir = Path.Combine(Path.GetTempPath(), "bw-opencode-selftest-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var spec = new OpenCodeLaunchSpec
+            {
+                OpenCodeExe = fakeExe,
+                Cwd = Environment.CurrentDirectory,
+                Prompt = "FROM jeeves test",
+                RunDir = runDir,
+                StartModel = "opencode/gpt-5",
+            };
+            var (_, _, body) = OpenCodeSpawn.WriteLauncherFiles(spec);
+            Check("launcher_run_model", body.Contains("--model") && body.Contains("opencode/gpt-5"));
+            Check("launcher_no_resume", !body.Contains("--resume"));
+            var argv = OpenCodeSpawn.BuildArgv(spec);
+            Check("argv_powershell_file", argv[0] == "powershell.exe" && argv.Contains("-File"));
+        }
+        finally
+        {
+            try { Directory.Delete(runDir, true); } catch { /* ignore */ }
+            try { File.Delete(fakeExe); } catch { /* ignore */ }
         }
 
         return failures == 0 ? 0 : 1;

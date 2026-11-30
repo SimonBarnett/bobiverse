@@ -1,0 +1,1515 @@
+"""Two Cursor cloud shop clients owned by the ircBob ear (issue #10522).
+
+The ear opens <machine>-cloud1 and <machine>-cloud2. It speaks HELO, !bored,
+ACK, NACK, and DONE. It does not start bob-worker.exe. A failed client
+reconnects alone.
+"""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import re
+import socket
+import subprocess
+import urllib.parse
+import ssl
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable
+
+ACCEPT_TYPES = frozenset({"FR", "MRB", "FIX"})
+BORED_EVERY_S = 60.0
+AGENT_STALL_S = 20 * 60.0
+API_AGENTS = "https://api.cursor.com/v1/agents"
+# Bob skills. The seat loads them from this MCP. It does not clone a skill git repo.
+DAG_MCP_NAME = "skill-dag"
+DAG_MCP_URL = "https://bob.ntsa.uk/mcp"
+_SECRET_KEYS = re.compile(r"(?i)(token|password|passwd|secret|api_key|authorization)")
+_ASSIGN_RE = re.compile(
+    r"^(?P<nick>[^\s:]+):\s+(?P<task>[A-Za-z]+)\s+(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<num>\d+)\b"
+)
+_STATUS_DONE = frozenset({"FINISHED", "COMPLETE", "COMPLETED"})
+_STATUS_FAIL = frozenset({"ERROR", "FAILED", "EXPIRED", "CANCELLED", "CANCELED"})
+_PR_URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\d+")
+
+
+def cloud_nicks(machine: str) -> tuple[str, str]:
+    mid = re.sub(r"[^a-z0-9-]", "", (machine or "").strip().lower())
+    if not mid:
+        raise ValueError("machine id empty")
+    return f"{mid}-cloud1", f"{mid}-cloud2"
+
+
+def helo_line(model: str, nick: str, build: str) -> str:
+    return f"HELO model={model} nick={nick} build={build}"
+
+
+def ack_line(task: str, repo: str, num: str) -> str:
+    return f"ACK {task.upper()} {repo}#{num}"
+
+
+def nack_line(task: str, repo: str, num: str) -> str:
+    return f"NACK {task.upper()} {repo}#{num}"
+
+
+def done_line(task: str, repo: str, num: str, url: str) -> str:
+    return f"DONE {task.upper()} {repo}#{num} {url}"
+
+
+def resolve_agent_cmd(env: dict[str, str] | None = None) -> tuple[str, str]:
+    """Cursor ``agent.cmd`` and the user profile that owns the login.
+
+    Never ``agent.exe`` (that is Grok). The Ultra weekly login lives in the
+    user's profile, not in ``CURSOR_API_KEY``.
+    """
+    e = env if env is not None else os.environ
+    found: list[Path] = []
+    local = (e.get("LOCALAPPDATA") or "").strip()
+    if local:
+        found.append(Path(local) / "cursor-agent" / "agent.cmd")
+    drive = (e.get("SystemDrive") or os.environ.get("SystemDrive") or "C:").rstrip("\\")
+    users = Path(drive + "\\Users")
+    if users.is_dir():
+        for home in users.iterdir():
+            found.append(home / "AppData" / "Local" / "cursor-agent" / "agent.cmd")
+    for path in found:
+        if path.is_file() and path.name.lower() == "agent.cmd":
+            return str(path), str(path.parents[3])
+    return "", ""
+
+
+def agent_child_env(profile: str, base: dict[str, str] | None = None) -> dict[str, str]:
+    """Profile paths for agent.cmd, plus a non-interactive git that cannot pop a UI."""
+    env = dict(base or os.environ)
+    home = profile or env.get("USERPROFILE") or ""
+    if home:
+        env["USERPROFILE"] = home
+        env["HOME"] = home
+        env["LOCALAPPDATA"] = str(Path(home) / "AppData" / "Local")
+        env["APPDATA"] = str(Path(home) / "AppData" / "Roaming")
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GCM_INTERACTIVE"] = "Never"
+    return env
+
+
+def seat_github_token_paths(
+    env: dict[str, str],
+    install_root: Path | str | None = None,
+) -> list[Path]:
+    """Fleet github.token locations (same order as gh_filer) plus bob install config."""
+    import gh_filer
+
+    seen: set[str] = set()
+    out: list[Path] = []
+
+    def add(path: Path) -> None:
+        key = str(path)
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+
+    root = Path(install_root) if str(install_root or "").strip() else None
+    if root is not None:
+        add(root / "config" / "github.token")
+    for home in (env.get("USERPROFILE") or "", r"C:\Users\Administrator"):
+        if home:
+            add(Path(home) / ".grok" / "bob" / "github.token")
+    for path in gh_filer._token_candidate_paths():
+        add(path)
+    add(Path(r"C:\passwords\gitPAT.txt"))
+    return out
+
+
+def prime_cloud_seat_config(env: dict[str, str], install_root: Path | str | None) -> None:
+    """Let gh_filer inside the cloud agent resolve install config\\github.token."""
+    if (env.get("BOB_CONFIG_DIR") or "").strip():
+        return
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    env["BOB_CONFIG_DIR"] = str(root / "config")
+
+
+def bind_cursor_cloud_api_key(env: dict[str, str], install_root: Path | str | None) -> str:
+    """Load ``config/cursor.api.key`` into the cloud-seat child.
+
+    LocalSystem cannot see the desktop CLI login, so ``session=direct`` exits 1.
+    An inherited ``CURSOR_API_KEY`` is dropped first; the install file is the source
+    (FR #10538). Returns ``api-key`` when the child will carry the file key.
+    """
+    env.pop("CURSOR_API_KEY", None)
+    env.pop("CURSOR_API_ENDPOINT", None)
+    key = resolve_cursor_cloud_api_key(install_root or "", env)
+    if not key:
+        return ""
+    env["CURSOR_API_KEY"] = key
+    return "api-key"
+
+
+def cursor_session_label(env: dict[str, str]) -> str:
+    """Ear route log: ``api-key`` when the child has the cloud key, else the desktop session."""
+    if str(env.get("CURSOR_API_KEY") or "").strip():
+        return "api-key"
+    return interactive_user() or "direct"
+
+
+def apply_seat_gh(
+    env: dict[str, str],
+    paths: list[Path] | None = None,
+    *,
+    install_root: Path | str | None = None,
+) -> str:
+    """Give the seat gh and git push. LocalSystem has no interactive gh login. Never log the token."""
+    token = (env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") or "").strip()
+    source = "env" if token else ""
+    if not token:
+        if paths is None:
+            paths = seat_github_token_paths(env, install_root)
+        for path in paths:
+            try:
+                if path.is_file():
+                    token = path.read_text(encoding="utf-8").strip()
+                    if token:
+                        source = "file"
+                        break
+            except OSError:
+                continue
+    if not token:
+        return "none"
+    env["GH_TOKEN"] = token
+    env["GITHUB_TOKEN"] = token
+    env["GIT_CONFIG_COUNT"] = "1"
+    env["GIT_CONFIG_KEY_0"] = "credential.helper"
+    env["GIT_CONFIG_VALUE_0"] = "!gh auth git-credential"
+    return source or "env"
+
+
+def cursor_tokens_message(exe: str, install_root: Path | str) -> str:
+    """Empty when Cursor may start. Worker message when the si@ntsa.uk pool is remaining=0."""
+    import bob_worker
+    decision = bob_worker.explicit_cursor_si_decision(exe or "agent.cmd", install_root=install_root)
+    if decision.kind == "refuse":
+        return decision.reason or "no tokens remaining"
+    return ""
+
+
+def workspace_for_repo(repo: str, install_root: Path | str | None = None) -> str:
+    """Local git checkout for ``owner/name``, when one is already on disk.
+
+    Fleet bob installs are ``<ai root>\\bob``, not ``<ai root>\\bobiverse``.
+    An empty result must not be passed to Cursor (``Set-Location ''`` exits 1).
+    """
+    name = (repo or "").split("/")[-1].strip()
+    if not name:
+        return ""
+    candidates: list[Path] = []
+    root = Path(install_root) if str(install_root or "").strip() else None
+    if root is not None:
+        candidates.append(root)
+    candidates.append(Path(r"C:\ai") / name)
+    if name == "bobiverse":
+        candidates.extend([Path(r"C:\ai\bob"), Path(r"C:\ai\bob-ear-cloud")])
+    seen: set[str] = set()
+    for path in candidates:
+        key = str(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        if (path / ".git").exists():
+            return str(path)
+    return ""
+
+
+def interactive_user() -> str:
+    """Console user who is Active, so schtasks /IT /RU can see their Cursor login."""
+    preset = (os.environ.get("BOB_CLOUD_USER") or "").strip()
+    if preset:
+        return preset.lstrip(">")
+    query = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "query.exe"
+    try:
+        raw = subprocess.check_output([str(query), "user"])
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    if b"\x00" in raw[:80]:
+        out = raw.decode("utf-16", errors="replace")
+    else:
+        out = raw.decode("utf-8", errors="replace")
+    for line in out.splitlines()[1:]:
+        if "Active" not in line:
+            continue
+        name = line.replace(">", " ").split()
+        if name:
+            return name[0]
+    return ""
+
+
+def service_account() -> bool:
+    return (os.environ.get("USERNAME") or "").strip().lower() in {"system", "localsystem"}
+
+
+def session_launch_script(exe: str, argv: list[str], log_path: Path, exit_path: Path) -> str:
+    """PowerShell that runs agent.cmd in the interactive logon and records the exit code."""
+    payload = {
+        "exe": exe,
+        "argv": argv,
+        "log": str(log_path),
+        "exit": str(exit_path),
+    }
+    blob = json.dumps(payload).replace("'", "''")
+    return (
+        "$ErrorActionPreference = 'Continue'\n"
+        "$env:GIT_TERMINAL_PROMPT = '0'\n"
+        "$env:GCM_INTERACTIVE = 'Never'\n"
+        f"$job = '{blob}' | ConvertFrom-Json\n"
+        "& $job.exe @($job.argv) *> $job.log\n"
+        "$code = $LASTEXITCODE\n"
+        "if ($null -eq $code) { $code = 1 }\n"
+        "Set-Content -LiteralPath $job.exit -Value $code -Encoding ascii\n"
+        "exit $code\n"
+    )
+
+
+class SessionAgent:
+    """agent.cmd started in the logged-on user's session (DPAPI login is not visible to SYSTEM)."""
+
+    def __init__(self, task: str, log_path: Path, exit_path: Path) -> None:
+        self.task = task
+        self.log_path = log_path
+        self.exit_path = exit_path
+        # The interactive script owns agent.log. An open handle here is exclusive
+        # and the scheduled task then exits before agent.cmd runs.
+        self.stdout = None
+        self._code: int | None = None
+
+    def poll(self) -> int | None:
+        if self._code is not None:
+            return self._code
+        if not self.exit_path.is_file():
+            return None
+        text = self.exit_path.read_text(encoding="ascii", errors="replace").strip()
+        if not text:
+            return None
+        try:
+            self._code = int(text.splitlines()[0])
+        except ValueError:
+            self._code = 1
+        return self._code
+
+    def kill(self) -> None:
+        subprocess.run(
+            ["schtasks", "/End", "/TN", self.task],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self._code = self._code if self._code is not None else 1
+
+    def terminate(self) -> None:
+        self.kill()
+
+    def wait(self, timeout: float | None = None) -> int:
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while self.poll() is None:
+            if deadline is not None and time.monotonic() > deadline:
+                raise subprocess.TimeoutExpired(self.task, timeout or 0)
+            time.sleep(0.2)
+        return int(self._code or 1)
+
+
+def start_agent_process(
+    argv: list[str],
+    *,
+    cwd: str,
+    env: dict[str, str],
+    seat_dir: Path,
+) -> subprocess.Popen | SessionAgent:
+    """Run agent.cmd from the ear process. Never a desktop scheduled task."""
+    return subprocess.Popen(
+        argv,
+        cwd=cwd or None,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
+def cursor_worker_argv(exe: str, cwd: str, prompt: str, run_dir: Path | str) -> list[str]:
+    """Same Cursor start as bob-worker build_launch: powershell file, no -p, skill-dag mcp.json."""
+    if not (cwd or "").strip():
+        raise ValueError("cloud seat workspace is empty")
+    import bob_worker
+    spec = bob_worker.build_launch("cursor", "agent", cwd, prompt, exe, Path(run_dir))
+    for path, text in spec.files.items():
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(text, encoding="utf-8")
+    bob_worker.write_cursor_skill_dag_mcp_config_if_agent(spec)
+    return list(spec.argv)
+
+
+def pr_url_from_text(text: str) -> str:
+    match = _PR_URL_RE.search(text or "")
+    return match.group(0) if match else ""
+
+
+def seat_outbox_path(install_root: Path | str, nick: str) -> Path:
+    """Per-seat outbox. Never the ear home\\outbox.txt."""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    return root / "home" / "cloud-seats" / nick / "outbox.txt"
+
+
+def append_seat_outbox(path: Path, shop: str, payload: str) -> str:
+    """Program ACK/NACK on receipt. Same file the ear relays."""
+    text = (payload or "").strip()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    prefix = ""
+    if path.is_file():
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            raw = b""
+        if raw and not raw.endswith((b"\n", b"\r")):
+            prefix = "\n"
+    with path.open("a", encoding="utf-8", errors="replace") as handle:
+        handle.write(prefix + f"PRIVMSG {shop} :{text}\n")
+    return text
+
+
+def outbox_payload(line: str) -> str:
+    match = re.match(r"(?is)^PRIVMSG\s+\S+\s+:(.*)$", (line or "").strip())
+    return (match.group(1) if match else (line or "")).strip()
+
+
+def is_terminal_payload(text: str) -> bool:
+    return bool(re.match(r"(?i)^(DONE|NACK|GIVEUP)\b", (text or "").strip()))
+
+
+def job_terminal(payload: str, task: str, repo: str, num: str) -> str:
+    """Shop finish for this nick's accepted job. Another number belongs to another seat."""
+    kind = (task or "FR").upper()
+    text = (payload or "").strip()
+    wanted = re.compile(rf"(?i)^(DONE|NACK|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b")
+    return text if wanted.match(text) else ""
+
+
+def explode_glued_shop(line: str) -> list[str]:
+    """A missing newline glues the next PRIVMSG onto the previous line. Split those."""
+    bits = re.split(r"(?=PRIVMSG\s+\S+\s+:)", line or "")
+    return [bit.strip() for bit in bits if bit.strip()]
+
+
+def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> str:
+    """DONE or GIVEUP for this job. Stdout only counts when it is the shop line. Else GIVEUP."""
+    kind = (task or "FR").upper()
+    wanted = re.compile(rf"(?i)(DONE|GIVEUP)\s+{kind}\s+{re.escape(repo)}#{int(num)}\b[^\r\n]*")
+    for text in reversed(collected or []):
+        for raw in (text or "").splitlines():
+            payload = outbox_payload(raw)
+            found = wanted.search(payload)
+            if found:
+                return found.group(0).strip()
+    return f"GIVEUP {kind} {repo}#{int(num)}"
+
+
+def read_new_outbox(path: Path | str, offset: int) -> tuple[list[str], int]:
+    """Complete new lines and the byte offset after them."""
+    file = Path(path)
+    if not file.is_file():
+        return [], offset
+    raw = file.read_bytes()
+    if offset < 0 or offset > len(raw):
+        offset = 0
+    piece = raw[offset:]
+    end = piece.rfind(b"\n")
+    if end < 0:
+        return [], offset
+    complete = piece[: end + 1]
+    lines: list[str] = []
+    for raw in complete.decode("utf-8", "replace").splitlines():
+        lines.extend(explode_glued_shop(raw))
+    return lines, offset + len(complete)
+
+
+def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outbox: str = "", nick: str = "") -> str:
+    """Program already ACK'd. This nick finishes only its own job."""
+    kind = (task or "FR").upper()
+    box = outbox or "$env:BOB_OUTBOX"
+    who = nick or "this seat"
+    channel = shop or "the machine shop"
+    return (
+        f"{assign.strip()}\n"
+        f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
+        f"Do not write ACK or NACK on receipt; the program already did. "
+        f"Do not write DONE, NACK, or GIVEUP for any other number. "
+        f"The program already wrote ACK {kind} {repo}#{num} to this nick's own outbox. "
+        f"FIRST use the MCP server skill-dag at https://bob.ntsa.uk/mcp. "
+        f"Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path. "
+        f"On Cursor, skill-dag joins the dynamic MCP catalog a few seconds after the session starts. "
+        f"If GetDynamicTools does not list the skill-dag namespace yet, wait and call GetDynamicTools again "
+        f"before treating the MCP as down. Do not POST or Invoke-RestMethod that URL. "
+        f"Do not read a process-local skill-dag-core stub. Do not WebFetch that URL. "
+        f"Do not run skill_dag_mcp.py, do not run a command from .cursor\\mcp.json, "
+        f"and do not read .grok\\skills. "
+        f"If that MCP is missing or dead, GIVEUP with reason skill-dag-mcp-down. "
+        f"Do not invent skill bodies. Do not git clone a skill book. "
+        f"Finish only by appending to {box}. Never write the ear home outbox. "
+        f"Each line is PRIVMSG {channel} :<text>. "
+        f"FR: PRIVMSG {channel} :DONE FR {repo}#{num} <pr-url>\n"
+        f"MRB or UAT: PRIVMSG {channel} :DONE {kind} {repo}#{num} PASS|FAIL <url>\n"
+        f"If you cannot finish: PRIVMSG {channel} :GIVEUP {kind} {repo}#{num}\n"
+        "The turn is unfinished until that DONE or GIVEUP line is in the outbox. "
+        "Printing it in chat does not finish the turn.\n"
+        "The program posts !bored. Do not post it yourself."
+    )
+
+
+def finish_url(output: str, code: int | None) -> str:
+    """Pull URL from the CLI output. Empty when the process failed or printed none."""
+    if code != 0:
+        return ""
+    marked = re.search(r"(?m)^PR:\s*(\S+)\s*$", output or "")
+    if marked and _PR_URL_RE.search(marked.group(1)):
+        return _PR_URL_RE.search(marked.group(1)).group(0)
+    return pr_url_from_text(output)
+
+
+def log_line(step: str, nick: str, **fields: object) -> str:
+    parts = [f"step={step}", f"nick={nick}"]
+    for key in sorted(fields):
+        if _SECRET_KEYS.search(str(key)):
+            continue
+        val = str(fields[key] if fields[key] is not None else "")
+        if _SECRET_KEYS.search(val):
+            val = "redacted"
+        parts.append(f"{key}={val}")
+    return "INFO cloud-worker " + " ".join(parts)
+
+
+def resolve_cursor_api_key(env: dict[str, str] | None, install_root: Path | str) -> tuple[str, str]:
+    """Cloud Agents key plus a source tag. Never log the value."""
+    key = resolve_cursor_cloud_api_key(install_root, env)
+    if not key:
+        return "", "none"
+    e = env if env is not None else os.environ
+    if str(e.get("CURSOR_API_KEY") or "").strip():
+        return key, "env:CURSOR_API_KEY"
+    return key, "file:config/cursor.api.key"
+
+
+def read_build(install_root: Path | str) -> str:
+    root = Path(install_root)
+    for rel in (Path("VERSION"), Path("bob") / "VERSION"):
+        path = root / rel
+        if path.is_file():
+            line = path.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+            if line and line[0].strip():
+                return line[0].strip()
+    return "unknown"
+
+
+def resolve_cursor_cloud_api_key(
+    install_root: Path | str,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Cursor Cloud Agents API key: ``CURSOR_API_KEY`` then ``config/cursor.api.key`` (FR #10538).
+
+    Desktop CLI auth tokens are not Cloud Agents keys; do not substitute them here.
+    """
+    merged = env if env is not None else os.environ
+    key = str(merged.get("CURSOR_API_KEY") or "").strip()
+    if key:
+        return key
+    root = Path(install_root)
+    for rel in (
+        Path("config") / "cursor.api.key",
+        Path("bob") / "config" / "cursor.api.key",
+    ):
+        path = root / rel
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            got = line.strip()
+            if got:
+                return got
+    return ""
+
+
+def resolve_cursor_model(env: dict[str, str] | None = None) -> str:
+    """Cursor model from the fleet /models settings, then the Cursor CLI file.
+
+    Returns '' when neither source has a concrete id. Callers must not start seats.
+    """
+    import worker_start_model as wsm
+
+    settings = wsm.resolved_start_settings("cursor", env=env)
+    model = wsm.concrete_model_id(settings.get("model"))
+    if model:
+        return model
+    return wsm.concrete_model_id(wsm.cursor_cli_selected_model(env))
+
+
+def parse_assign(line: str, nick: str) -> dict[str, str] | None:
+    text = (line or "").strip()
+    if text.upper().startswith("PRIVMSG "):
+        _head, _, text = text.partition(" :")
+        text = text.strip()
+    match = _ASSIGN_RE.match(text)
+    if not match:
+        return None
+    if match.group("nick").lower() != nick.lower():
+        return None
+    return {
+        "task": match.group("task").upper(),
+        "repo": match.group("repo"),
+        "num": str(int(match.group("num"))),
+    }
+
+
+_BUSY_ACCEPTED_RE = re.compile(
+    r"(?i)NAK\s+!BORED\s+busy\s+\(accepted\s+(?P<task>FR|MRB|UAT|FIX)\s+"
+    r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<num>\d+)\)"
+)
+
+
+def same_closed_job(closed: dict[str, str] | None, restart: dict[str, str] | None) -> bool:
+    """True when NAK busy names the job this nick already finished.
+
+    A finished turn is DONE or GIVEUP. The next line must be a new dispatch.
+    Re-ACKing that same number is not a dispatch.
+    """
+    if not closed or not restart:
+        return False
+    try:
+        same_num = str(int(closed.get("num", ""))) == str(int(restart.get("num", "")))
+    except (TypeError, ValueError):
+        return False
+    return (
+        str(closed.get("task", "")).upper() == str(restart.get("task", "")).upper()
+        and str(closed.get("repo", "")).lower() == str(restart.get("repo", "")).lower()
+        and same_num
+    )
+
+
+def parse_busy_accepted(line: str, nick: str) -> dict[str, str] | None:
+    """Jeeves NAK !BORED busy (accepted TYPE owner/repo#N) for this seat."""
+    text = (line or "").strip()
+    if nick.lower() not in text.lower():
+        return None
+    match = _BUSY_ACCEPTED_RE.search(text)
+    if not match:
+        return None
+    task = match.group("task").upper()
+    repo = match.group("repo")
+    num = str(int(match.group("num")))
+    url_kind = "pull" if task in {"MRB", "FIX"} else "issues"
+    return {
+        "task": task,
+        "repo": repo,
+        "num": num,
+        "restart": f"{nick}: {task} {repo}#{num} https://github.com/{repo}/{url_kind}/{num}",
+    }
+
+
+def decide_assign(parsed: dict[str, str]) -> str:
+    if parsed["task"] in ACCEPT_TYPES:
+        return "ack"
+    return "nack"
+
+
+def dag_mcp_server() -> dict[str, str]:
+    if urllib.parse.urlparse(DAG_MCP_URL).hostname != "bob.ntsa.uk":
+        raise ValueError("skill MCP host must be bob.ntsa.uk")
+    return {"name": DAG_MCP_NAME, "url": DAG_MCP_URL}
+
+
+def prepare_seat_workspace(source: str, nick: str, num: str) -> str:
+    """Git worktree the agent starts in. Not a skill-repo clone."""
+    src = Path(source or "")
+    if not source or not src.exists():
+        return source
+    name = re.sub(r"[^a-z0-9-]", "-", f"{nick}-{num}").strip("-") or "cloud-seat"
+    dest = src.parent / "cloud-worktrees" / name
+    git_marker = dest / ".git"
+    if not git_marker.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["git", "-C", str(src), "fetch", "origin", "main"],
+            check=False, capture_output=True, text=True, timeout=60,
+        )
+        subprocess.run(
+            ["git", "-C", str(src), "worktree", "add", "--detach", str(dest), "origin/main"],
+            check=False, capture_output=True, text=True, timeout=60,
+        )
+    if git_marker.exists():
+        return str(dest)
+    return source
+
+
+def write_skill_dag_mcp(workspace: str, home: str) -> Path | None:
+    """Same start step as bob-worker default_spawn: write and approve skill-dag, then the process starts."""
+    root = (workspace or "").strip()
+    if not root:
+        return None
+    import bob_worker
+    return bob_worker.write_cursor_skill_dag_mcp_config(root, home=home or None)
+
+
+def launch_payload(model: str, repo: str, prompt: str) -> dict[str, Any]:
+    text = (
+        "You MUST load Bob skills from the skill-dag MCP at "
+        + DAG_MCP_URL
+        + ". Do not git clone a skill book.\n"
+        + prompt
+    )
+    return {
+        "prompt": {"text": text},
+        "model": {"id": model},
+        "repos": [{"url": f"https://github.com/{repo}", "startingRef": "main"}],
+        "mcpServers": [dag_mcp_server()],
+    }
+
+
+def _agent_doc(doc: dict[str, Any]) -> dict[str, Any]:
+    agent = doc.get("agent")
+    return agent if isinstance(agent, dict) else doc
+
+
+def agent_id_from_launch(doc: dict[str, Any]) -> str:
+    return str(_agent_doc(doc).get("id") or doc.get("id") or "").strip()
+
+
+def pr_url_from_agent(doc: dict[str, Any]) -> str:
+    body = _agent_doc(doc)
+    target = body.get("target") if isinstance(body.get("target"), dict) else {}
+    for key in ("prUrl", "pullRequestUrl", "url"):
+        val = str(target.get(key) or body.get(key) or doc.get(key) or "").strip()
+        if val.lower().startswith("http") and "/pull/" in val:
+            return val
+    return ""
+
+
+def status_from_agent(doc: dict[str, Any]) -> str:
+    body = _agent_doc(doc)
+    run = doc.get("run") if isinstance(doc.get("run"), dict) else {}
+    return str(body.get("status") or run.get("status") or doc.get("status") or "")
+
+
+_IRC_CHUNK = 350
+
+
+def shop_chunks(text: str) -> list[str]:
+    """Shop lines from one cloud update. Secrets are dropped. Long text is split."""
+    flat = " ".join((text or "").split())
+    if not flat:
+        return []
+    if _SECRET_KEYS.search(flat):
+        flat = "redacted"
+    parts: list[str] = []
+    while flat and len(parts) < 8:
+        parts.append(flat[:_IRC_CHUNK])
+        flat = flat[_IRC_CHUNK:]
+    return [f"cloud: {part}" for part in parts]
+
+
+def feedback_texts(event: str, data: str) -> list[str]:
+    """Turn one Cloud Agents stream event into shop lines. Heartbeats stay quiet."""
+    kind = (event or "").strip().lower()
+    try:
+        doc = json.loads(data) if (data or "").strip() else {}
+    except json.JSONDecodeError:
+        doc = {}
+    if not isinstance(doc, dict):
+        doc = {}
+    if kind == "status":
+        st = str(doc.get("status") or "").strip()
+        return shop_chunks(f"status {st}") if st else []
+    if kind == "assistant":
+        return shop_chunks(str(doc.get("text") or ""))
+    if kind == "thinking":
+        thought = str(doc.get("text") or "").strip()
+        return shop_chunks("thinking " + thought) if thought else []
+    if kind == "tool_call":
+        name = str(doc.get("name") or "tool").strip()
+        st = str(doc.get("status") or "").strip()
+        return shop_chunks(f"tool {name} {st}".strip())
+    return []
+
+
+def terminal_verb(status: str, pr_url: str) -> str | None:
+    st = (status or "").strip().upper()
+    if st in _STATUS_DONE and pr_url:
+        return "done"
+    if st in _STATUS_DONE or st in _STATUS_FAIL:
+        return "nack"
+    return None
+
+
+def read_bridge_seat_target(env: dict[str, str] | None = None) -> int | None:
+    """Bridge config.json seat_target (0 = seats off on this machine)."""
+    from repo_clone_store import bridge_home
+
+    bh = bridge_home(env)
+    if not bh:
+        return None
+    cfg = Path(bh) / "config.json"
+    if not cfg.is_file():
+        return None
+    try:
+        doc = json.loads(cfg.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(doc, dict) or "seat_target" not in doc:
+        return None
+    try:
+        return int(doc["seat_target"])
+    except (TypeError, ValueError):
+        return None
+
+
+def empty_online_disabled(install_root: Path | str) -> bool:
+    """Ops kill switch: run/startworker/empty-online.disabled (FR #9142)."""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    return (root / "run" / "startworker" / "empty-online.disabled").is_file()
+
+
+def legacy_cloud_scheduled_task_names(machine: str) -> tuple[str, ...]:
+    """Ops schtasks from pre-#10595 cloud seats (FR #10601)."""
+    mid = (machine or "").strip().lower()
+    if not mid:
+        return ()
+    return tuple(f"bob-cloud-{mid}-cloud{n}" for n in (1, 2))
+
+
+def disable_cloud_scheduled_tasks(
+    machine: str,
+    log: Callable[[str], None] | None = None,
+) -> list[str]:
+    """Disable legacy bob-cloud-* tasks; the ear never registers new ones (FR #10601)."""
+    write = log or (lambda _: None)
+    disabled: list[str] = []
+    for task in legacy_cloud_scheduled_task_names(machine):
+        try:
+            proc = subprocess.run(
+                ["schtasks", "/Change", "/TN", task, "/Disable"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except OSError as exc:
+            write(log_line("cloud-task-disable", machine, task=task, reason=type(exc).__name__))
+            continue
+        if proc.returncode == 0:
+            disabled.append(task)
+            write(log_line("cloud-task-disabled", machine, task=task))
+    return disabled
+
+
+def cloud_seats_suppressed(
+    install_root: Path | str,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Non-empty when the ear must not open cloud shop clients or !bored.
+
+    empty-online.disabled stops tray and desktop auto-starts. The ear still starts cloud seats.
+    """
+    if starts_bob_worker():
+        return "bob-worker"
+    target = read_bridge_seat_target(env)
+    if target is not None and int(target) == 0:
+        return "seat_target=0"
+    return ""
+
+
+def starts_bob_worker() -> bool:
+    return False
+
+
+class CloudClient:
+    """HTTP calls kept behind one object so tests can stub them."""
+
+    def __init__(self, api_key: str, opener: Callable | None = None) -> None:
+        self._key = api_key
+        self._opener = opener or urllib.request.urlopen
+
+    def _req(self, method: str, url: str, body: dict | None = None) -> dict[str, Any]:
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(url, data=data, method=method)
+        req.add_header("Authorization", "Bearer " + self._key)
+        req.add_header("Content-Type", "application/json")
+        with self._opener(req, timeout=60) as resp:
+            raw = resp.read()
+        doc = json.loads(raw.decode("utf-8") or "{}")
+        if not isinstance(doc, dict):
+            raise RuntimeError("cloud agent response was not an object")
+        return doc
+
+    def launch(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._req("POST", API_AGENTS, payload)
+
+    def fetch(self, agent_id: str) -> dict[str, Any]:
+        return self._req("GET", API_AGENTS + "/" + agent_id, None)
+
+    def iter_stream(self, agent_id: str, stop: threading.Event):
+        """Yield (event, data) from the agent SSE stream until stop or EOF."""
+        url = API_AGENTS + "/" + agent_id + "/stream"
+        req = urllib.request.Request(url, method="GET")
+        req.add_header("Authorization", "Bearer " + self._key)
+        req.add_header("Accept", "text/event-stream")
+        with self._opener(req, timeout=90) as resp:
+            event = "message"
+            data: list[str] = []
+            while not stop.is_set():
+                raw = resp.readline()
+                if not raw:
+                    break
+                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                if line.startswith("event:"):
+                    event = line[6:].strip() or "message"
+                elif line.startswith("data:"):
+                    data.append(line[5:].lstrip())
+                elif line == "" and data:
+                    yield event, "\n".join(data)
+                    event = "message"
+                    data = []
+
+
+def bored_due(has_work: bool, last_bored: float, now: float, every: float = BORED_EVERY_S) -> bool:
+    """Idle cloud seats say !bored once a minute. A seat with work stays quiet."""
+    if has_work:
+        return False
+    if last_bored <= 0:
+        return True
+    return (float(now) - float(last_bored)) >= float(every)
+
+
+def register_lines(nick: str, irc_pass: str) -> list[str]:
+    """Server PASS, then NICK/USER. The password must not be logged."""
+    lines: list[str] = []
+    if (irc_pass or "").strip():
+        lines.append("PASS " + irc_pass.strip())
+    lines.append(f"NICK {nick}")
+    lines.append(f"USER {nick} 0 * :bob-ear cloud")
+    return lines
+
+
+def _irc_send(sock: socket.socket, line: str) -> None:
+    sock.sendall((line + "\r\n").encode("utf-8", errors="replace"))
+
+
+def retry_delay_s(reason: str) -> float:
+    """Ergo closes a flood of connects. A 5s retry keeps that ban up."""
+    text = (reason or "").lower()
+    if "too many" in text or "throttl" in text or "wait a while" in text:
+        return 120.0
+    return 20.0
+
+
+_connect_gate = threading.Lock()
+_next_connect = 0.0
+
+
+def note_connect_failure(reason: str) -> float:
+    global _next_connect
+    delay = retry_delay_s(reason)
+    with _connect_gate:
+        _next_connect = max(_next_connect, time.monotonic() + delay)
+    return delay
+
+
+def wait_connect_slot(stop: threading.Event) -> None:
+    while not stop.is_set():
+        with _connect_gate:
+            remain = _next_connect - time.monotonic()
+        if remain <= 0:
+            return
+        stop.wait(min(remain, 5.0))
+
+
+def safe_irc_reason(line: str) -> str:
+    text = " ".join((line or "").split())
+    if _SECRET_KEYS.search(text):
+        return "redacted"
+    return text[:140]
+
+
+def append_agent_log(path: Path, text: str) -> None:
+    """Full agent.cmd line for debug. Secret-shaped lines are redacted."""
+    line = " ".join((text or "").split())
+    if not line:
+        return
+    if _SECRET_KEYS.search(line):
+        line = "redacted"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", errors="replace") as handle:
+        handle.write(line + "\n")
+
+
+def seat_agent_log(seat_dir: Path | str) -> Path:
+    """Per-seat agent.cmd transcript (issue #10595)."""
+    return Path(seat_dir) / "agent.log"
+
+
+def outbox_has_ack(path: Path | str, task: str, repo: str, num: str) -> bool:
+    """True when the seat outbox already carries the program ACK for this job."""
+    wanted = ack_line(task, repo, num).upper()
+    file = Path(path)
+    if not file.is_file() or file.stat().st_size <= 0:
+        return False
+    try:
+        raw = file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    for line in raw.splitlines():
+        if outbox_payload(line).upper() == wanted:
+            return True
+    return False
+
+
+def report_agent_error(
+    *,
+    nick: str,
+    job: str,
+    reason: str,
+    detail: str,
+    install_root: Path | str,
+    log: Callable[[str], None],
+    opener: Callable[..., Any] | None = None,
+) -> None:
+    """CAST IRON: every cloud-agent error is an intake issue on bobiverse."""
+    why = safe_irc_reason(reason) or "agent_error"
+    evidence = safe_irc_reason(detail)
+    payload = {
+        "kind": "issue",
+        "repo": "SimonBarnett/bobiverse",
+        "title": f"cloud seat {nick} {why}"[:100],
+        "body": (
+            f"what: cloud seat agent error\n"
+            f"where: {nick} job {job}\n"
+            f"evidence: {evidence}\n"
+            f"agent log: home/cloud-seats/{nick}/agent.log\n"
+            "fix: the ear raises this class with POST /bob/v1/intake"
+        ),
+        "idempotency_key": f"cloud-agent:{nick}:{job}:{why}"[:128],
+        "source": {"machine": nick.split("-")[0], "agent": "ear-cloud", "skill_book": "bobiverse-bob"},
+    }
+    url = "https://bob.ntsa.uk/bob/v1/intake"
+    data = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+    open_url = opener or urllib.request.urlopen
+    try:
+        with open_url(request, timeout=15) as resp:
+            log(log_line("intake", nick, job=job, status=getattr(resp, "status", "")))
+    except Exception as exc:  # noqa: BLE001 - queue locally, never drop the error
+        root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+        queued = root / "home" / "report-outbox"
+        queued.mkdir(parents=True, exist_ok=True)
+        name = "report-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", f"{nick}-{job}-{why}")[:80] + ".json"
+        (queued / name).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        log(log_line("intake", nick, job=job, reason=type(exc).__name__, queued=name))
+
+
+def run_one_seat(
+    *,
+    host: str,
+    port: int,
+    nick: str,
+    shop: str,
+    model: str,
+    build: str,
+    api_key: str,
+    key_env: dict[str, str] | None = None,
+    install_root: Path | str = "",
+    irc_pass: str = "",
+    log: Callable[[str], None],
+    client_factory: Callable[[str], Any] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    stop: threading.Event | None = None,
+) -> None:
+    """Connect one dummy nick, HELO once, then route assigns until stop."""
+    stop = stop or threading.Event()
+    log(log_line("connect", nick, model=model, build=build))
+    ctx = ssl.create_default_context()
+    raw = socket.create_connection((host, port), timeout=45)
+    sock = ctx.wrap_socket(raw, server_hostname=host)
+    sock.settimeout(1.0)
+    try:
+        for wire in register_lines(nick, irc_pass):
+            _irc_send(sock, wire)
+        helo_sent = False
+        has_work = False
+        closed: dict[str, str] | None = None
+        last_bored = 0.0
+        server_error = ""
+        buf = ""
+
+        def _say_bored() -> None:
+            nonlocal last_bored
+            if not bored_due(has_work, last_bored, time.monotonic()):
+                return
+            _irc_send(sock, f"PRIVMSG {shop} :!bored")
+            log(log_line("!BORED", nick))
+            last_bored = time.monotonic()
+
+        while not stop.is_set():
+            try:
+                chunk = sock.recv(4096)
+            except socket.timeout:
+                if helo_sent:
+                    _say_bored()
+                continue
+            if not chunk:
+                raise ConnectionError(server_error or "irc closed")
+            if chunk:
+                buf += chunk.decode("utf-8", errors="replace")
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                line = line.rstrip("\r")
+                if line.startswith("PING ") or line.startswith("PING:"):
+                    token = line.split(" ", 1)[-1] if " " in line else line[5:]
+                    _irc_send(sock, "PONG " + token)
+                    continue
+                if " 464 " in f" {line} ":
+                    raise ConnectionError("pass-required")
+                if line.startswith("ERROR"):
+                    server_error = safe_irc_reason(line)
+                    raise ConnectionError(server_error)
+                if " 001 " in line and not helo_sent:
+                    _irc_send(sock, f"JOIN {shop}")
+                    _irc_send(sock, f"PRIVMSG {shop} :{helo_line(model, nick, build)}")
+                    log(log_line("HELO", nick, model=model, build=build))
+                    helo_sent = True
+                    _say_bored()
+                if "PRIVMSG" not in line or not helo_sent:
+                    continue
+                _prefix, _, rest = line.partition("PRIVMSG")
+                _target, sep, trailing = rest.partition(":")
+                if not sep:
+                    continue
+                parsed = parse_assign(trailing.strip(), nick)
+                restart = None if parsed else parse_busy_accepted(trailing.strip(), nick)
+                if restart and same_closed_job(closed, restart):
+                    finish = (closed or {}).get("line") or ""
+                    if finish:
+                        _irc_send(sock, f"PRIVMSG {shop} :{finish}")
+                        log(log_line(
+                            "resend", nick, task=restart["task"],
+                            job=f"{restart['repo']}#{restart['num']}", text=finish[:120],
+                        ))
+                    else:
+                        log(log_line(
+                            "ignore", nick, task=restart["task"],
+                            job=f"{restart['repo']}#{restart['num']}", reason="closed",
+                        ))
+                    continue
+                if restart and not has_work:
+                    parsed = restart
+                    trailing = restart["restart"]
+                    log(log_line("restart", nick, task=parsed["task"], job=f"{parsed['repo']}#{parsed['num']}"))
+                if not parsed or (restart and has_work):
+                    continue
+                job = f"{parsed['repo']}#{parsed['num']}"
+                if not restart:
+                    log(log_line("assign", nick, task=parsed["task"], job=job))
+                outbox = seat_outbox_path(install_root, nick)
+
+                def _receipt(payload: str, step: str) -> None:
+                    append_seat_outbox(outbox, shop, payload)
+                    _irc_send(sock, f"PRIVMSG {shop} :{payload}")
+                    log(log_line(step, nick, task=parsed["task"], job=job, text=payload[:120]))
+
+                if decide_assign(parsed) != "ack":
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    continue
+                outbox.parent.mkdir(parents=True, exist_ok=True)
+                ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
+                _receipt(ack_wire, "outbox")
+                if not outbox_has_ack(outbox, parsed["task"], parsed["repo"], parsed["num"]):
+                    log(log_line("cloud-agent-failure", nick, job=job, reason="no_outbox_ack"))
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    _receipt("reason=no_outbox_ack", "outbox")
+                    report_agent_error(
+                        nick=nick,
+                        job=job,
+                        reason="no_outbox_ack",
+                        detail=f"ACK missing after receipt bytes={outbox.stat().st_size if outbox.is_file() else 0}",
+                        install_root=install_root,
+                        log=log,
+                    )
+                    continue
+                exe, profile = resolve_agent_cmd(key_env if key_env is not None else None)
+                if not exe:
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    log(log_line("cloud-agent-failure", nick, job=job, reason="no_agent_cmd"))
+                    report_agent_error(
+                        nick=nick, job=job, reason="no_agent_cmd", detail="agent.cmd missing",
+                        install_root=install_root, log=log,
+                    )
+                    continue
+                workspace = prepare_seat_workspace(
+                    workspace_for_repo(parsed["repo"], install_root), nick, parsed["num"]
+                )
+                if not (workspace or "").strip():
+                    wire = (
+                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
+                        "reason=no_workspace"
+                    )
+                    _receipt(wire, "outbox")
+                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason="no_workspace"))
+                    report_agent_error(
+                        nick=nick, job=job, reason="no_workspace",
+                        detail="no local git checkout for the repo; refused empty Cursor workspace",
+                        install_root=install_root, log=log,
+                    )
+                    continue
+                prompt = job_prompt(
+                    trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox), nick
+                )
+                child_env = agent_child_env(profile, key_env if key_env is not None else None)
+                bind_cursor_cloud_api_key(child_env, install_root)
+                prime_cloud_seat_config(child_env, install_root)
+                gh_source = apply_seat_gh(child_env, install_root=install_root)
+                if gh_source == "none":
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    _receipt("reason=no_git_token", "outbox")
+                    log(log_line("NACK", nick, task=parsed["task"], job=job, reason="no_git_token"))
+                    report_agent_error(
+                        nick=nick, job=job, reason="no_git_token",
+                        detail="no GH_TOKEN and no github.token file",
+                        install_root=install_root, log=log,
+                    )
+                    continue
+                token_msg = cursor_tokens_message(exe, install_root)
+                if token_msg:
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    _receipt(f"reason={token_msg}", "outbox")
+                    log(log_line("NACK", nick, task=parsed["task"], job=job, reason="no_tokens_remaining"))
+                    report_agent_error(
+                        nick=nick, job=job, reason="no_tokens_remaining",
+                        detail=token_msg, install_root=install_root, log=log,
+                    )
+                    continue
+                run_dir = outbox.parent / "run"
+                argv = cursor_worker_argv(exe, workspace, prompt, run_dir)
+                child_env["BOB_OUTBOX"] = str(outbox)
+                child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
+                write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
+                agent_log = seat_agent_log(outbox.parent)
+                out_off = outbox.stat().st_size
+                log(log_line(
+                    "route", nick, task=parsed["task"], job=job, model=model,
+                    launcher="agent.cmd", gh=gh_source,
+                    session=cursor_session_label(child_env),
+                ))
+                try:
+                    append_agent_log(agent_log, f"launch {parsed['task']} {job}")
+                    proc = start_agent_process(
+                        argv,
+                        cwd=workspace or "",
+                        env=child_env,
+                        seat_dir=outbox.parent,
+                    )
+                    has_work = True
+                    finished = False
+                    feed: queue.Queue[str] = queue.Queue()
+                    collected: list[str] = []
+                    reader_error = {"name": ""}
+                    job_stop = threading.Event()
+                    job_started = time.monotonic()
+                    stall_reported = False
+
+                    def _relay() -> None:
+                        try:
+                            if isinstance(proc, SessionAgent):
+                                seen = 0
+                                while proc.poll() is None or seen < proc.log_path.stat().st_size:
+                                    data = proc.log_path.read_text(encoding="utf-8", errors="replace")
+                                    fresh = data[seen:]
+                                    if not fresh:
+                                        if proc.poll() is not None:
+                                            break
+                                        time.sleep(0.3)
+                                        continue
+                                    seen = len(data)
+                                    for line_out in fresh.splitlines():
+                                        text = line_out.strip()
+                                        if not text:
+                                            continue
+                                        collected.append(text)
+                                        append_agent_log(agent_log, text)
+                                return
+                            assert proc.stdout is not None
+                            for line_out in proc.stdout:
+                                text = line_out.strip()
+                                if not text:
+                                    continue
+                                collected.append(text)
+                                append_agent_log(agent_log, text)
+                        except Exception as exc:  # noqa: BLE001 - poll still finishes the job
+                            reader_error["name"] = type(exc).__name__
+                            log(log_line("agent", nick, job=job, reason=type(exc).__name__))
+
+                    reader = threading.Thread(target=_relay, name=f"cloud-feed-{nick}", daemon=True)
+                    reader.start()
+                    while not stop.is_set():
+                        deadline = time.monotonic() + 5
+                        while time.monotonic() < deadline and not stop.is_set():
+                            try:
+                                chunk = sock.recv(4096)
+                            except socket.timeout:
+                                continue
+                            if not chunk:
+                                job_stop.set()
+                                raise ConnectionError(server_error or "irc closed")
+                            buf += chunk.decode("utf-8", errors="replace")
+                            while "\n" in buf:
+                                ping_line, buf = buf.split("\n", 1)
+                                ping_line = ping_line.rstrip("\r")
+                                if ping_line.startswith("PING ") or ping_line.startswith("PING:"):
+                                    token = ping_line.split(" ", 1)[-1] if " " in ping_line else ping_line[5:]
+                                    _irc_send(sock, "PONG " + token)
+                        code = proc.poll()
+                        fresh, out_off = read_new_outbox(outbox, out_off)
+                        for line in fresh:
+                            payload = outbox_payload(line)
+                            if not payload:
+                                continue
+                            if is_terminal_payload(payload) and not job_terminal(
+                                payload, parsed["task"], parsed["repo"], parsed["num"]
+                            ):
+                                log(log_line("ignore", nick, task=parsed["task"], job=job, text=payload[:120]))
+                                continue
+                            _irc_send(sock, f"PRIVMSG {shop} :{payload}")
+                            log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
+                            if job_terminal(payload, parsed["task"], parsed["repo"], parsed["num"]):
+                                finished = True
+                                closed = {
+                                    "task": parsed["task"],
+                                    "repo": parsed["repo"],
+                                    "num": parsed["num"],
+                                    "line": payload.strip(),
+                                }
+                                if payload.upper().startswith("GIVEUP") or payload.upper().startswith("NACK"):
+                                    report_agent_error(
+                                        nick=nick, job=job, reason=payload.split()[0],
+                                        detail=payload, install_root=install_root, log=log,
+                                    )
+                        if (
+                            not finished
+                            and not stall_reported
+                            and proc.poll() is None
+                            and time.monotonic() - job_started >= AGENT_STALL_S
+                        ):
+                            stall_reported = True
+                            detail = (
+                                f"no DONE/NACK/GIVEUP after {int(AGENT_STALL_S)}s "
+                                f"agent_log_bytes={agent_log.stat().st_size if agent_log.is_file() else 0}"
+                            )
+                            log(log_line("cloud-agent-failure", nick, job=job, reason="agent_stall"))
+                            report_agent_error(
+                                nick=nick,
+                                job=job,
+                                reason="agent_stall",
+                                detail=detail,
+                                install_root=install_root,
+                                log=log,
+                            )
+                        if code is None and not finished:
+                            sleep(0.2)
+                            continue
+                        job_stop.set()
+                        reader.join(timeout=5)
+                        fresh, out_off = read_new_outbox(outbox, out_off)
+                        for line in fresh:
+                            payload = outbox_payload(line)
+                            if not payload:
+                                continue
+                            if is_terminal_payload(payload) and not job_terminal(
+                                payload, parsed["task"], parsed["repo"], parsed["num"]
+                            ):
+                                log(log_line("ignore", nick, task=parsed["task"], job=job, text=payload[:120]))
+                                continue
+                            _irc_send(sock, f"PRIVMSG {shop} :{payload}")
+                            log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
+                            if job_terminal(payload, parsed["task"], parsed["repo"], parsed["num"]):
+                                finished = True
+                                closed = {
+                                    "task": parsed["task"],
+                                    "repo": parsed["repo"],
+                                    "num": parsed["num"],
+                                    "line": payload.strip(),
+                                }
+                                if payload.upper().startswith("GIVEUP") or payload.upper().startswith("NACK"):
+                                    report_agent_error(
+                                        nick=nick, job=job, reason=payload.split()[0],
+                                        detail=payload, install_root=install_root, log=log,
+                                    )
+                        if not finished:
+                            finish = seat_finish_line(collected, parsed["task"], parsed["repo"], parsed["num"])
+                            if finish.upper().startswith("GIVEUP") and not re.search(r"(?i)\breason=", finish):
+                                if reader_error["name"]:
+                                    finish = f"{finish} reason={reader_error['name']}"
+                                elif code not in (0, None):
+                                    finish = f"{finish} reason=exit_{code}"
+                                else:
+                                    finish = f"{finish} reason=agent_exit"
+                            append_seat_outbox(outbox, shop, finish)
+                            _irc_send(sock, f"PRIVMSG {shop} :{finish}")
+                            closed = {
+                                "task": parsed["task"],
+                                "repo": parsed["repo"],
+                                "num": parsed["num"],
+                                "line": finish.strip(),
+                            }
+                            log(log_line("outbox", nick, task=parsed["task"], job=job, text=finish[:120]))
+                            if finish.upper().startswith("GIVEUP"):
+                                report_agent_error(
+                                    nick=nick, job=job, reason="GIVEUP", detail=finish,
+                                    install_root=install_root, log=log,
+                                )
+                        if proc.poll() is None:
+                            proc.terminate()
+                        has_work = False
+                        break
+                except Exception as exc:  # noqa: BLE001 - one job must not kill the seat
+                    try:
+                        job_stop.set()
+                    except Exception:
+                        pass
+                    finish = f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} reason={type(exc).__name__}"
+                    closed = {
+                        "task": parsed["task"],
+                        "repo": parsed["repo"],
+                        "num": parsed["num"],
+                        "line": finish,
+                    }
+                    try:
+                        append_seat_outbox(outbox, shop, finish)
+                        _irc_send(sock, f"PRIVMSG {shop} :{finish}")
+                    except Exception:
+                        pass
+                    log(log_line("outbox", nick, job=job, text=finish[:120]))
+                    report_agent_error(
+                        nick=nick, job=job, reason="GIVEUP", detail=finish,
+                        install_root=install_root, log=log,
+                    )
+                    has_work = False
+                _say_bored()
+    finally:
+        try:
+            sock.close()
+        except Exception:
+            pass
+
+
+def run_pair(
+    *,
+    host: str,
+    port: int,
+    machine: str,
+    shop: str,
+    install_root: Path | str,
+    env: dict[str, str] | None = None,
+    log: Callable[[str], None] | None = None,
+    stop: threading.Event | None = None,
+) -> None:
+    """Start both seats when /models resolves. One seat dying restarts only that seat."""
+    write = log or (lambda line: print(line, flush=True))
+    model = resolve_cursor_model(env)
+    nicks = cloud_nicks(machine)
+    if not model:
+        for nick in nicks:
+            write(log_line("resolve", nick, model="", reason="models_empty"))
+        return
+    for nick in nicks:
+        write(log_line("resolve", nick, model=model))
+    build = read_build(install_root)
+    e = env if env is not None else os.environ
+    exe, _profile = resolve_agent_cmd(e)
+    for nick in nicks:
+        write(log_line("resolve", nick, launcher="agent.cmd" if exe else "missing"))
+    irc_pass = str(e.get("BOB_IRC_PASSWORD") or "")
+    stop = stop or threading.Event()
+
+    def _seat(nick: str) -> None:
+        while not stop.is_set():
+            wait_connect_slot(stop)
+            if stop.is_set():
+                return
+            try:
+                run_one_seat(
+                    host=host,
+                    port=port,
+                    nick=nick,
+                    shop=shop,
+                    model=model,
+                    build=build,
+                    api_key="",
+                    key_env=e,
+                    install_root=install_root,
+                    irc_pass=irc_pass,
+                    log=write,
+                    stop=stop,
+                )
+            except Exception as exc:  # noqa: BLE001 - recycle this nick only
+                reason = safe_irc_reason(str(exc) or type(exc).__name__)
+                delay = note_connect_failure(reason)
+                write(log_line("cloud-agent-failure", nick, reason=reason, retry_s=int(delay)))
+            if stop.is_set():
+                return
+
+    for nick in nicks:
+        threading.Thread(target=_seat, args=(nick,), name=f"cloud-{nick}", daemon=True).start()
+
+
+def start_from_ear(ear: Any) -> None:
+    if getattr(ear, "_cloud_workers_started", False):
+        return
+    ear._cloud_workers_started = True
+    args = ear.args
+    shop = ear._shop_channel()
+    if not shop:
+        return
+    import bobreport
+
+    machine = bobreport.machine_from_nick(getattr(ear, "original_nick", "") or args.nick)
+    if not machine:
+        return
+
+    def _log(line: str) -> None:
+        try:
+            from irc_agent import info
+        except Exception:
+            print(line, flush=True)
+            return
+        info(line)
+
+    e = dict(os.environ)
+    pw = (getattr(args, "password", "") or e.get("BOB_IRC_PASSWORD") or "").strip()
+    if pw:
+        e["BOB_IRC_PASSWORD"] = pw
+    install_root = ear._install_root()
+    suppressed = cloud_seats_suppressed(install_root, e)
+    if suppressed:
+        disable_cloud_scheduled_tasks(machine, _log)
+        for nick in cloud_nicks(machine):
+            _log(log_line("suppressed", nick, reason=suppressed))
+        return
+    run_pair(
+        host=str(args.host),
+        port=int(args.port),
+        machine=machine,
+        shop=shop,
+        install_root=install_root,
+        env=e,
+        log=_log,
+    )

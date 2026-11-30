@@ -21,6 +21,7 @@ internal sealed class CliArgs
     internal bool SelftestSpawn { get; private set; }
     internal bool SelfTestOutbox { get; private set; }
     internal bool SelftestCursor { get; private set; }
+    internal bool SelftestOpencode { get; private set; }
     internal bool SelfTestFuel { get; private set; }
 
     internal static bool TryParse(string[] args, out CliArgs cli, out string error)
@@ -100,6 +101,7 @@ internal sealed class CliArgs
             if (Is(a, "--selftest-spawn")) { cli.SelftestSpawn = true; continue; }
             if (Is(a, "--self-test-outbox")) { cli.SelfTestOutbox = true; continue; }
             if (Is(a, "--selftest-cursor")) { cli.SelftestCursor = true; continue; }
+            if (Is(a, "--selftest-opencode")) { cli.SelftestOpencode = true; continue; }
             if (Is(a, "--self-test-fuel")) { cli.SelfTestFuel = true; continue; }
 
             error = "unknown argument '" + a + "'";
