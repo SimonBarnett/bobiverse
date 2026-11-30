@@ -1488,6 +1488,8 @@ namespace BobDialogs
                 snapFile, aliveFile, engineStartedUtc, DateTime.UtcNow, TrayEngineFailure.StatusStaleSeconds);
             bool statusStale = writerReason.Length > 0
                 || TrayStatusAge.IsStale(snapFile, engineStartedUtc, TrayEngineFailure.StatusStaleSeconds);
+            // FR #10823: status-vs-alive is report-only (harvest); never KillEngineTree for that alone.
+            bool statusKillStale = statusStale && writerReason != "status-vs-alive";
             if (!exited && !stale && !statusStale)
             {
                 if (engineFailureArmed)
@@ -1567,11 +1569,16 @@ namespace BobDialogs
                 }
                 return;       // no restart storm
             }
-            if (stale || statusStale)
+            if (stale || statusKillStale)
             {
                 if (stale)
                     TrayLifecycle.Write("engine-stale", "age", ageS.ToString("0.0"), "max", EngineAliveStamp.MaxAgeSeconds.ToString("0"), "pid", SafeEnginePid());
                 KillEngineTree();
+            }
+            if (!exited && !stale && writerReason == "status-vs-alive")
+            {
+                TrayLifecycle.Write("engine-status-vs-alive", "result", "report-only", "via", "bob-tray-watchdog");
+                return;
             }
             TrayLifecycle.Write("engine-relaunch", "result", "attempt", "exited", exited ? "1" : "0", "statusStale", statusStale ? "1" : "0", "via", "bob-tray-watchdog");
             StartEngine();
