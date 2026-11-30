@@ -787,6 +787,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When fr-9130 already has ctypes SCM sentinel inline, MRB fold keeps the helper and both FR10901/10903 test modules.
 <!-- harvest-tip:intake-in_143596011395457f -->
 - Empty-file harvest skill-source tips: test Lessons bullets and lesson: footer before legacy what/where collapse.
+<!-- harvest-tip:intake-in_3da791413a8f4ca7 -->
+- SCM SERVICE_TABLE_ENTRY sentinel row: never assign None to WINFUNCTYPE fields --- leave calloc row 1 alone.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
