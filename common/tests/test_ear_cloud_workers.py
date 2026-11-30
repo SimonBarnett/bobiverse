@@ -149,6 +149,22 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
     assert ecw.apply_seat_gh(empty, paths=[tmp_path / "missing-token"]) == "none"
 
 
+def test_bind_cursor_cloud_api_key_replaces_direct_session(tmp_path):
+    install = tmp_path / "bob"
+    key_file = install / "config" / "cursor.api.key"
+    key_file.parent.mkdir(parents=True)
+    key_file.write_text("file-key-value\n", encoding="utf-8")
+    env = {"CURSOR_API_KEY": "inherited-key", "CURSOR_API_ENDPOINT": "https://example.invalid", "PATH": "x"}
+    assert ecw.bind_cursor_cloud_api_key(env, install) == "api-key"
+    assert env["CURSOR_API_KEY"] == "file-key-value"
+    assert "CURSOR_API_ENDPOINT" not in env
+    assert ecw.cursor_session_label(env) == "api-key"
+    missing = {"CURSOR_API_KEY": "inherited-key", "PATH": "x"}
+    assert ecw.bind_cursor_cloud_api_key(missing, tmp_path / "no-install") == ""
+    assert "CURSOR_API_KEY" not in missing
+    assert ecw.cursor_session_label(missing) == (ecw.interactive_user() or "direct")
+
+
 def test_apply_seat_gh_install_config_and_bob_config_dir(tmp_path):
     install = tmp_path / "bob"
     tok = install / "config" / "github.token"
@@ -283,6 +299,34 @@ def test_terminal_done_needs_pull_url():
     assert ecw.pr_url_from_agent(doc).endswith("/pull/9")
 
 
+def test_mid_line_outbox_offset_resends_whole_ack(tmp_path):
+    repo = "SimonBarnett/bobiverse"
+    box = tmp_path / "outbox.txt"
+    line = f"PRIVMSG #marchhare :ACK MRB {repo}#10699\n"
+    done = f"PRIVMSG #marchhare :DONE MRB {repo}#10699 PASS https://github.com/{repo}/pull/10699\n"
+    box.write_bytes(line.encode("utf-8") + done.encode("utf-8"))
+    cut = line.encode("utf-8").find(b"monBarnett")
+    fresh, _off = ecw.read_new_outbox(box, cut)
+    payloads = [ecw.outbox_payload(item) for item in fresh]
+    assert payloads[0] == f"ACK MRB {repo}#10699"
+    assert payloads[1].startswith("DONE MRB")
+    assert not any(item.startswith("monBarnett") for item in payloads)
+
+
+def test_repeated_offer_or_nudge_asks_for_the_same_ack():
+    nick = "marchhare-cloud1"
+    repo = "SimonBarnett/bobiverse"
+    offer = f":Jeeves!j@h PRIVMSG #marchhare :{nick}: MRB {repo}#10699 https://github.com/{repo}/pull/10699"
+    nudge = f":Jeeves!j@h PRIVMSG #marchhare :nudge: {nick} quiet 401s with 20 offerable - ask !bored"
+    assert ecw.chair_wants_ack(offer, nick, "MRB", repo, "10699")
+    assert ecw.chair_wants_ack(nudge, nick, "MRB", repo, "10699")
+    assert not ecw.chair_wants_ack(offer, nick, "MRB", repo, "10696")
+    assert not ecw.chair_wants_ack(
+        ":Jeeves!j@h PRIVMSG #marchhare :nudge: marchhare-cloud2 quiet 10s",
+        nick, "MRB", repo, "10699",
+    )
+
+
 def test_printed_done_counts_and_outbox_lines_stay_split(tmp_path):
     repo = "SimonBarnett/bobiverse"
     said = f"**IRC closeout:** DONE FR {repo}#10591 https://github.com/SimonBarnett/bobiverse/pull/10641"
@@ -371,7 +415,8 @@ def test_stream_feedback_is_shop_text_without_secrets():
     assert ecw.feedback_texts("heartbeat", "{}") == []
 
 
-def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path):
+def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path, monkeypatch):
+    monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
     bridge = tmp_path / "bridge"
     bridge.mkdir()
     (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
@@ -380,12 +425,13 @@ def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path):
     assert ecw.cloud_seats_suppressed(tmp_path, env) == "seat_target=0"
 
 
-def test_fr10573_empty_online_disabled_does_not_suppress_ear_cloud(tmp_path):
+def test_fr10670_empty_online_disabled_suppresses_ear_cloud(tmp_path, monkeypatch):
+    monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
     flag = tmp_path / "run" / "startworker"
     flag.mkdir(parents=True)
     (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
     assert ecw.empty_online_disabled(tmp_path) is True
-    assert ecw.cloud_seats_suppressed(tmp_path, {}) == ""
+    assert ecw.cloud_seats_suppressed(tmp_path, {}) == "empty-online.disabled"
 
 
 def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
@@ -409,6 +455,7 @@ def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
 
 
 def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypatch):
+    monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
     bridge = tmp_path / "bridge"
     bridge.mkdir()
     (bridge / "config.json").write_text(json.dumps({"seat_target": 0}), encoding="utf-8")
@@ -435,6 +482,7 @@ def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypat
     assert called["pair"] == 0
     assert ear._cloud_workers_started is True
     assert any("suppressed" in line and "seat_target=0" in line for line in logged)
+    assert any("source=" in line for line in logged)
     assert any("flamingo-cloud1" in line for line in logged)
     assert any("flamingo-cloud2" in line for line in logged)
 

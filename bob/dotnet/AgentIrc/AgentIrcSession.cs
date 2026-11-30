@@ -1,4 +1,5 @@
 ﻿using System.Text;
+using Bobiverse.AgentIrc.Inbound;
 
 namespace Bobiverse.AgentIrc;
 
@@ -33,6 +34,11 @@ public sealed class AgentIrcSession : IAsyncDisposable
 
     public bool CanStartCli => IsJoined;
 
+    /// <summary>Live IRC nick (updated from 001 / own NICK).</summary>
+    public string LiveNick { get; private set; } = string.Empty;
+
+    public event EventHandler<AgentIrcInboundMessage>? InboundMessage;
+
     public async Task ConnectWithRetriesAsync(CancellationToken cancellationToken = default)
     {
         Exception? last = null;
@@ -59,7 +65,7 @@ public sealed class AgentIrcSession : IAsyncDisposable
             last);
     }
 
-    public void Send(string target, string text)
+    public async Task SendAsync(string target, string text, CancellationToken cancellationToken = default)
     {
         if (!IsJoined)
         {
@@ -67,7 +73,7 @@ public sealed class AgentIrcSession : IAsyncDisposable
         }
 
         var line = AgentIrcWire.Privmsg(target, text);
-        SendLineAsync(line, CancellationToken.None).GetAwaiter().GetResult();
+        await SendLineAsync(line, cancellationToken).ConfigureAwait(false);
     }
 
     public void AppendOutbox(string path, string wireLine)
@@ -152,6 +158,34 @@ public sealed class AgentIrcSession : IAsyncDisposable
         }
 
         IsJoined = true;
+        LiveNick = _options.Nick;
+    }
+
+    /// <summary>Host pump: track nick + raise PRIVMSG/NOTICE for listen relay.</summary>
+    public bool TryHandleInboundFrame(string? frame)
+    {
+        if (string.IsNullOrWhiteSpace(frame))
+        {
+            return false;
+        }
+
+        if (IrcInboundParser.TryExtractLiveNickFrom001(frame, out var regNick) && regNick is not null)
+        {
+            LiveNick = regNick;
+        }
+
+        if (IrcInboundParser.TryExtractNickChange(frame, _options.Nick, out var newNick) && newNick is not null)
+        {
+            LiveNick = newNick;
+        }
+
+        if (!IrcInboundParser.TryParse(frame, out var msg) || msg is null)
+        {
+            return false;
+        }
+
+        InboundMessage?.Invoke(this, msg);
+        return true;
     }
 
     private async Task SendLineAsync(string line, CancellationToken cancellationToken)

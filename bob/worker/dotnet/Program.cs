@@ -4,6 +4,7 @@
 // FR #9803: fuel cache + bounded provider reads (--self-test-fuel).
 // FR #9808: Cursor explicit spawn + si pool fuel gate (--selftest-cursor).
 // FR #9809: OpenCode spawn + model resolve + fuel gate (--selftest-opencode).
+// FR #9977: AgentIrc.dll composition (stdin inject path, no clipboard).
 namespace Bobiverse.WorkerNet;
 
 internal static class Program
@@ -32,7 +33,7 @@ internal static class Program
 
         if (cli.Help)
         {
-            Console.Out.WriteLine("bob-worker-net (.NET 8, FR #9800 / #9801 / #9803 / #9804 / #9805 / #9806 / #9808 / #9809)");
+            Console.Out.WriteLine("bob-worker-net (.NET 8, FR #9800–#9809 / #9977 AgentIrc)");
             Console.Out.WriteLine("Dual-build name bob-worker-net.exe until cutover (FR #9801).");
             Console.Out.WriteLine("  --version         print embedded source commit and exit 0");
             Console.Out.WriteLine("  --help            this text");
@@ -49,7 +50,13 @@ internal static class Program
             Console.Out.WriteLine("  --self-test-fuel FR #9803 hermetic fuel cache/parallel reader smoke");
             Console.Out.WriteLine("  --selftest-cursor FR #9808 cursor fuel gate + launcher argv smoke");
             Console.Out.WriteLine("  --selftest-opencode FR #9809 opencode fuel gate + launcher argv smoke");
+            Console.Out.WriteLine("  --self-test-agentirc FR #9977 AgentIrc.dll composition (hermetic)");
             return 0;
+        }
+
+        if (cli.SelfTestAgentIrc)
+        {
+            return RunAgentIrcSelfTest();
         }
 
         if (cli.SelfTestFuel)
@@ -622,6 +629,129 @@ internal static class Program
         }
 
         Console.Error.WriteLine($"bob-worker-net --self-test-irc: {failures} failure(s)");
+        return 1;
+    }
+
+    /// <summary>FR #9977: AgentIrc.dll join callback, Send path, argv passthrough, stdin relay (no clipboard).</summary>
+    internal static int RunAgentIrcSelfTest()
+    {
+        var failures = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (ok)
+            {
+                Console.Out.WriteLine("PASS " + name);
+            }
+            else
+            {
+                failures++;
+                Console.Error.WriteLine("FAIL " + name + (detail.Length > 0 ? ": " + detail : ""));
+            }
+        }
+
+        var channels = WorkerJoinChannels.ChannelsForWorkerSeat("Flamingo");
+        Check("join callback shop", channels.Count == 1
+                                       && channels[0].Equals("#flamingo", StringComparison.OrdinalIgnoreCase));
+
+        var hostArgv = new[]
+        {
+            "bob-worker-net.exe", "--mode", "agent", "--machine-id", "flamingo",
+            "--install-root", @"C:\ai\bob", "agent.exe", "--workspace", @"C:\ai\bob\worker",
+        };
+        var passthrough = AgentArgvPassthrough.StripHostReserved(hostArgv);
+        Check("argv passthrough count", passthrough.Count == 3);
+        Check("argv passthrough exe", passthrough[0].Equals("agent.exe", StringComparison.OrdinalIgnoreCase));
+        Check("argv passthrough flag", passthrough[1].Equals("--workspace", StringComparison.OrdinalIgnoreCase));
+
+        var psi = CliProcessStart.BuildRedirectedStdin("agent.exe", passthrough);
+        Check("ProcessStartInfo redirect stdin", psi.RedirectStandardInput);
+
+        var logs = new List<string>();
+        void Log(string m) => logs.Add(m);
+
+        var fake = new Bobiverse.AgentIrc.FakeIrcWebSocket();
+        fake.EnqueueServerFrame(":ergo 001 flamingo-fr9977 :Welcome");
+        fake.EnqueueServerFrame(":flamingo-fr9977!u@h JOIN #flamingo");
+        var comp = WorkerAgentIrcComposition.Create(
+            "flamingo",
+            "flamingo-fr9977",
+            socket: fake,
+            ownsSocket: false);
+        comp.Session.ConnectWithRetriesAsync().GetAwaiter().GetResult();
+        Check("agentirc joined", comp.Session.IsJoined && comp.Session.CanStartCli);
+
+        var runDir = Path.Combine(Path.GetTempPath(), "bob-worker-net-agentirc-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(runDir);
+        var outbox = SeatRunPaths.OutboxFilePath(runDir);
+        File.WriteAllText(
+            outbox,
+            "PRIVMSG #flamingo :ACK FR SimonBarnett/bobiverse#9977\n",
+            new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        var busy = new BusyBookkeeping(Log);
+        var sent = OutboxDrainAgentIrc.DrainOnce(outbox, comp.Session, comp.ShopChannel, busy, Log);
+        Check("send path drain", sent == 1);
+        Check(
+            "send path wire",
+            fake.SentFrames.Any(l => l.Contains("PRIVMSG #flamingo", StringComparison.OrdinalIgnoreCase)
+                                     && l.Contains("ACK FR", StringComparison.OrdinalIgnoreCase)));
+
+        // stdin relay + busy queue (hermetic StringWriter sink)
+        var listenDir = Path.Combine(runDir, "listen");
+        Directory.CreateDirectory(listenDir);
+        var listenPath = Path.Combine(listenDir, "listen.txt");
+        File.WriteAllText(listenPath, "^ping$", new System.Text.UTF8Encoding(false));
+        comp.CliHost.Session = comp.Session;
+        using var sw = new StringWriter();
+        var sink = new Bobiverse.AgentIrc.Stdin.CliStdinSink(sw);
+        var listenLoad = Bobiverse.AgentIrc.Listen.ListenRuleLoader.LoadFromFile(listenPath);
+        var matcher = new Bobiverse.AgentIrc.Listen.ListenMatcher(listenLoad.Rules);
+        var relay = new Bobiverse.AgentIrc.Listen.ListenStdinRelay(matcher, sink, comp.Session.LiveNick);
+        var tracker = new Bobiverse.AgentIrc.AgentIrcCliBusyTracker();
+        using var busyRelay = new WorkerListenBusyRelay(relay, tracker);
+        tracker.ProcessStreamLine("status=busy");
+        busyRelay.HandleInbound(new Bobiverse.AgentIrc.Inbound.AgentIrcInboundMessage(
+            Bobiverse.AgentIrc.Inbound.AgentIrcInboundKind.Privmsg,
+            "jeeves",
+            "#flamingo",
+            "ping"));
+        Check("queued while busy", busyRelay.PendingCount == 1);
+        Check("no stdin while busy", sw.ToString().Length == 0);
+        tracker.ProcessStreamLine("status=not-busy");
+        Check("flushed on NotBusy", sw.ToString().Contains("ping", StringComparison.Ordinal));
+        Check("queue cleared", busyRelay.PendingCount == 0);
+
+        var dotnetDir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..");
+        dotnetDir = Path.GetFullPath(dotnetDir);
+        var sources = Directory.Exists(dotnetDir)
+            ? Directory.EnumerateFiles(dotnetDir, "*.cs", SearchOption.AllDirectories)
+                .Where(p => !p.Contains($"{Path.DirectorySeparatorChar}BobWorkerNet.Tests{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            : Array.Empty<string>();
+        var bad = sources.Where(p =>
+        {
+            var text = File.ReadAllText(p);
+            return text.Contains("Clipboard", StringComparison.Ordinal)
+                   || text.Contains("SendKeys", StringComparison.Ordinal);
+        }).ToList();
+        Check("no clipboard inject in worker host", bad.Count == 0, bad.Count > 0 ? bad[0] : "");
+
+        try
+        {
+            Directory.Delete(runDir, recursive: true);
+        }
+        catch
+        {
+            /* ignore */
+        }
+
+        comp.Session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+        if (failures == 0)
+        {
+            Console.Out.WriteLine("bob-worker-net --self-test-agentirc: all passed");
+            return 0;
+        }
+
+        Console.Error.WriteLine($"bob-worker-net --self-test-agentirc: {failures} failure(s)");
         return 1;
     }
 

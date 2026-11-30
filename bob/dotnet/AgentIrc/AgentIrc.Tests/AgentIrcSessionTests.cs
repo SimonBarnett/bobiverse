@@ -1,4 +1,5 @@
 using System.Text;
+using Bobiverse.AgentIrc.Inbound;
 
 namespace Bobiverse.AgentIrc.Tests;
 
@@ -59,7 +60,7 @@ public sealed class AgentIrcSessionTests
         session.JoinChannelProvider = () => new[] { "#chan" };
         await session.ConnectWithRetriesAsync();
 
-        session.Send("#chan", "hello");
+        await session.SendAsync("#chan", "hello");
         Assert.Contains(fake.SentFrames, f => f == "PRIVMSG #chan :hello");
     }
 
@@ -73,6 +74,18 @@ public sealed class AgentIrcSessionTests
     }
 
     [Fact]
+    public void Inbound_frame_raises_privmsg_event()
+    {
+        var opt = new AgentIrcSessionOptions { Nick = "seat" };
+        var session = new AgentIrcSession(opt, new FakeIrcWebSocket());
+        AgentIrcInboundMessage? caught = null;
+        session.InboundMessage += (_, m) => caught = m;
+        Assert.True(session.TryHandleInboundFrame(":j!u@h PRIVMSG #x :hello"));
+        Assert.NotNull(caught);
+        Assert.Equal("hello", caught!.Payload);
+    }
+
+    [Fact]
     public async Task Framing_round_trip_nick_join_privmsg()
     {
         var fake = new FakeIrcWebSocket();
@@ -83,7 +96,7 @@ public sealed class AgentIrcSessionTests
         await using var session = new AgentIrcSession(opt, fake);
         session.JoinChannelProvider = () => new[] { "#z" };
         await session.ConnectWithRetriesAsync();
-        session.Send("#z", "ping");
+        await session.SendAsync("#z", "ping");
 
         Assert.Contains(fake.SentFrames, f => f.StartsWith("PASS ", StringComparison.Ordinal));
         Assert.Equal("PASS <redacted>", AgentIrcWire.RedactForLog(fake.SentFrames[0]));

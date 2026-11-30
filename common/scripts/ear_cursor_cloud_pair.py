@@ -325,13 +325,17 @@ def attach_to_client(client) -> EarCursorCloudPair | None:
     )
     import ear_cloud_workers as ecw
 
-    suppressed = ecw.cloud_seats_suppressed(install_root or r"C:\ai\bob", dict(os.environ))
-    if suppressed:
+    root = install_root or r"C:\ai\bob"
+    reason, source = ecw.cloud_seats_suppressed_detail(root, dict(os.environ))
+    if reason:
         import irc_agent as ia
 
         note = lambda msg: ia.info(f"INFO cloud-pair {msg}")
-        ecw.disable_cloud_scheduled_tasks(mid, note)
-        note(format_debug_log("suppressed", "-", repo_issue=f"reason={suppressed}"))
+        note(format_debug_log("suppressed", "-", repo_issue=f"reason={reason} source={source}"))
+        try:
+            ecw.disable_cloud_scheduled_tasks(mid, note)
+        except Exception:
+            pass
         return None
 
     shop = client._shop_channel() or bobreport.shop_channel(mid)
