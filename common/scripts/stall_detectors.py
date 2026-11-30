@@ -96,6 +96,7 @@ def detect_self_review_deadlock(snap: dict[str, Any]) -> list[dict[str, Any]]:
     """Idle seats exist, every waiting offerable MRB is blocked for every idle seat."""
     if snap.get("deadlock_healed"):
         return []
+    pr_exists = snap.get("pr_exists")
     idle = {gitclaim.canonical_worker_nick(n) or n for n in (snap.get("idle") or [])}
     idle = {n for n in idle if n}
     live = {gitclaim.canonical_worker_nick(n) or n for n in (snap.get("live") or [])}
@@ -106,7 +107,8 @@ def detect_self_review_deadlock(snap: dict[str, Any]) -> list[dict[str, Any]]:
     for row in snap.get("unaccepted") or []:
         if gitclaim._canon_task(row) != "MRB":
             continue
-        if not gitclaim.mrb_row_offerable(row):
+        # FR #9583: honor live open-pull checks (merged/closed must not file).
+        if not gitclaim.mrb_row_offerable(row, pr_exists=pr_exists):
             continue
         # FR #6106 / #6112 / #4917: harvest-lesson / docs-mrb wait for another
         # seat. Drop them so a mixed product+tip queue cannot file.
