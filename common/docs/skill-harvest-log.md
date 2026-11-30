@@ -788,6 +788,12 @@ Books: bobiverse-jeeves. Refs: SimonBarnett/bobiverse#5096 SimonBarnett/bobivers
 
 For `SimonBarnett/bobiverse`, `infer_require_machine` ignores dedicated body `require_machine:` / `=` lines (and other title/body text cues). Pins require `needs-<machine>` / `require_machine:<machine>` labels, hard issue pins, or operator `!pin`. Body lines remain as ops notes. Supersedes earlier FR #4512 wording that dedicated body lines still pinned bobiverse (see also lines that document soft-cue vs dedicated-line for bobiverse).
 
+## 2026-11-28 FR #10227 redqueen GIVEUP receipt for #10119 (intake in_6387992aa94b4a9d)
+
+redqueen GIVEUP on FR #10119 cited body `require_machine: ionos`; bobiverse body lines do not pin (FR #9637). The live #10119 title `jeeves.exe:` pins walrus (FR #10327, PR #10336). False GIVEUP `require_machine=ionos` stamped an operator pin (FR #8768). Worker skill: check effective pin before machine GIVEUP; close #10119 as duplicate of #1993 (WP shipped); tests in `jeeves/tests/test_fr10327_jeeves_exe_title_pins.py`.
+
+Books: bobiverse-bob-job-fr. Refs: SimonBarnett/bobiverse#10227 #10119 #1993 #10327
+
 ## 2026-11-28 - harvest #10103 (build-bob-tray sparse VERSION)
 
 Sparse GHA checkout for tray/status CI must include `common/VERSION` when scripts call `Get-BobiverseRepoPath`; without it `Test-BobiverseSplitRepo` is false and `Build-BobDialogs.ps1` looked under legacy flat `dialogs` paths.

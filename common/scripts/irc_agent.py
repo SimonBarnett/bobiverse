@@ -1859,6 +1859,21 @@ class Client:
     def _digest_home(self) -> Path:
         return bobreport.fleet_digest_home(self.home)
 
+    def _maybe_publish_seat_work(self, nick: str, body: str) -> None:
+        """Job Start / Job End / ACK / DONE set the digest in this turn. Ear only."""
+        if getattr(self.args, "chair", False):
+            return
+        try:
+            posted = bobreport.publish_seat_work(self.home, nick, body)
+        except Exception as exc:  # noqa: BLE001
+            info(f"WARN seat-work {type(exc).__name__}")
+            return
+        if posted:
+            info(
+                f"INFO seat-work nick={posted.get('nick')} "
+                f"state={posted.get('state')} work={posted.get('work')}"
+            )
+
     def _cc_working_on(self, text: str) -> None:
         worker = bobreport.parse_worker_nick(self.original_nick)
         if not worker:
@@ -5857,6 +5872,7 @@ class Client:
                 )
             except Exception as exc:  # noqa: BLE001
                 info(f"WARN nack-intake {type(exc).__name__}")
+            self._maybe_publish_seat_work(src, body)
         if not to_channel and not to_me:
             return
         if to_channel and self._maybe_channel_pong(src, target, body):
@@ -6545,6 +6561,8 @@ class Client:
                     committed = abs_end
                     # FR #8622: own PRIVMSG is not echoed; decide !startworker from this outbox locally.
                     self._maybe_local_outbox_startworker(line)
+                    _seat_body = line.split(" :", 1)[-1] if " :" in line else line
+                    self._maybe_publish_seat_work(self.live_nick or self.original_nick, _seat_body)
                     # FR #4796: pace *_console Commands slower than shop chat.
                     time.sleep(flood_s_for_outbox_line(line))
                 elif op:
@@ -6565,6 +6583,7 @@ class Client:
                     sent.append(line)
                     committed = abs_end
                     self._maybe_local_outbox_startworker(line)
+                    self._maybe_publish_seat_work(self.live_nick or self.original_nick, line)
             except Exception as exc:  # noqa: BLE001 -- FR #5157
                 preview = scrub_cred_seal_preview(str(line))
                 if len(preview) > 160:

@@ -7298,7 +7298,7 @@ def build_launch(kind: str, mode: str, cwd: str, prompt: str, exe: str, run_dir:
             r"                elseif ($snip -match 'EPIPE|broken pipe' -or $stderr -match 'EPIPE|broken pipe') { $teClass = 'epipe' }",
             # FR #8247: external_directory auto-reject (do not widen %TEMP% allow).
             r"                elseif ($snip -match 'external_directory' -or $stderr -match 'external_directory') { $teClass = 'external-directory' }",
-            r"            } elseif (($stderr + [Environment]::NewLine + $stdout) -match '(?i)permission requested:\s*external_directory|external_directory[^\r\n]*auto-reject') {",
+            r"            } elseif ($outStr -match '(?i)permission requested:\s*external_directory|external_directory[^\r\n]*auto-reject') {",
             r"                $teStatus = 'error'",
             r"                $teClass = 'external-directory'",
             r"                $teErr = 'exit 0: external_directory auto-reject'",
@@ -7335,7 +7335,10 @@ def build_launch(kind: str, mode: str, cwd: str, prompt: str, exe: str, run_dir:
             r"        return",
             r"    }",
             r"    # FR #8645: a stop-closed kill can surface node EPIPE. Do not retry or switch model.",
-            r"    $epipeHit = ($exitCode -ne 0 -and -not $hitLimit -and -not $timedOut -and -not $script:ocStopClosed -and (([string]$stderr + [Environment]::NewLine + [string]$stdout) -match 'EPIPE|broken pipe'))",
+            # FR #10169: use normalized $outStr — ad-hoc stderr+stdout + can throw op_Addition on PS 5.1.
+            r"    $epipeExit = $false",
+            r"    if ($null -ne $exitCode -and ([string]$exitCode).Trim() -ne '') { try { $epipeExit = ([int]$exitCode -ne 0) } catch { $epipeExit = $true } }",
+            r"    $epipeHit = ($epipeExit -and -not $hitLimit -and -not $timedOut -and -not $script:ocStopClosed -and ($outStr -match '(?i)EPIPE|broken pipe'))",
             r"    if ($epipeHit -and [int]$script:ocEpipeTries -lt 1) {",
             r"        $wtOk = (-not $ocDir) -or (Test-Path -LiteralPath $ocDir -PathType Container)",
             r"        if ($wtOk) {",
