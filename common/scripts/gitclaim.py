@@ -8596,11 +8596,16 @@ def rebuild_offer_precompute(home: Path, rows: list[dict] | None = None) -> list
 
     Written under the digest home so !bored can walk a pre-validated order with
     zero live GitHub calls when the fingerprint still matches.
+    FR #10996: also refresh the in-memory offer preplan (JSON ingest path).
     """
     import focus_ignore as _fi
 
     src = list(rows) if rows is not None else list(load_unaccepted(home))
     ordered = _fi.sort_unaccepted_rows(home, src)
+    with contextlib.suppress(Exception):
+        import offer_preplan as _opp
+
+        _opp.rebuild_offer_preplan(home, src)
     payload = {
         "v": 1,
         "ts": _utc_now(),
@@ -8636,11 +8641,23 @@ def load_offer_precompute(home: Path) -> dict | None:
 
 def offer_precompute_fresh(home: Path, rows: list[dict] | None = None) -> bool:
     """True when on-disk precompute matches the current unaccepted fingerprint."""
+    with contextlib.suppress(Exception):
+        import offer_preplan as _opp
+
+        if _opp.offer_preplan_fresh(home, rows):
+            return True
     doc = load_offer_precompute(home)
     if not doc:
         return False
     src = list(rows) if rows is not None else list(load_unaccepted(home))
     return str(doc.get("fingerprint") or "") == _offer_row_fingerprint(src)
+
+
+def ingest_queue_json(home: Path, doc: dict | None) -> list[dict]:
+    """FR #10996: ingest projected queue JSON and rebuild in-memory offer plan."""
+    import offer_preplan as _opp
+
+    return _opp.ingest_queue_json(home, doc)
 
 
 def claim_top(home: Path, nick: str, channel: str) -> tuple[str, dict | None]:
@@ -16340,6 +16357,12 @@ def offer_focus_top(
             # repos when strict (operator asked to focus bobiverse - do not leak Club-Madeira
             # etc.). When strict is off, fall back to unaccepted minus ignored (FR #6208).
             order = ordered_unaccepted(home, doc["unaccepted"])
+            with contextlib.suppress(Exception):
+                import offer_preplan as _opp
+
+                order = _opp.order_rows_by_preplan(
+                    home, doc["unaccepted"], fallback_order=order
+                )
             pick = None
 
             def _key_ok(cand: dict) -> bool:
