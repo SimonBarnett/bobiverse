@@ -23,8 +23,6 @@ from typing import Any, Callable
 
 ACCEPT_TYPES = frozenset({"FR", "MRB", "FIX"})
 BORED_EVERY_S = 60.0
-# Chair pushes the next job on DONE. !bored in that window is NAK busy (offered).
-PUSH_QUIET_S = 20.0
 AGENT_STALL_S = 20 * 60.0
 API_AGENTS = "https://api.cursor.com/v1/agents"
 # Bob skills. The seat loads them from this MCP. It does not clone a skill git repo.
@@ -401,12 +399,18 @@ def _env_seat_target_pin(env: dict[str, str] | None = None) -> int:
 
 
 def _bridge_file_seat_target_detail(env: dict[str, str] | None = None) -> tuple[int | None, str]:
-    """``seat_target`` from bridge config files only (no NSSM env)."""
-    if _env_seat_target_pin(env) > 0:
-        return None, ""
+    """``seat_target`` from bridge config files only (no NSSM env).
+
+    FR #10801: when NSSM env pin > 0, ignore ``user:`` bridge ``seat_target=0`` so a
+    cloud-only pin is not killed by a stale operator bridge file. Explicit/service
+    bridge paths still honour ``seat_target=0`` for seats-off (FR #10761 / #10775).
+    """
+    pin = _env_seat_target_pin(env)
     found: int | None = None
     found_src = ""
     for bridge_dir, tag in _bridge_candidates(env):
+        if pin > 0 and str(tag).startswith("user:"):
+            continue
         target = _read_seat_target_file(bridge_dir)
         if target is None:
             continue
@@ -1215,27 +1219,19 @@ def cloud_seats_suppressed_detail(
 ) -> tuple[str, str]:
     """(reason, source) when cloud seats must stay offline; empty strings when not.
 
-    Flamingo cloud-only: NSSM ``BOB_SEAT_TARGET`` / ``BOB_CLOUD_SEAT_TARGET`` > 0
-    wins over ``run/cloud-seats.disabled``, ``BOB_CLOUD_DISABLED``, and bridge
-    ``seat_target=0``. Desktop empty-online.disabled must not suppress cloud seats
-    when the env pin is positive. Kill marker counts only as a **file**.
-    Fuel-hold remains an emergency suppress even with a pin.
+    Install kill-switches and ``BOB_CLOUD_DISABLED`` beat stale NSSM ``BOB_*SEAT_TARGET``
+    pins (FR #10679 / #10726 / #10771 / #10761). Reverts pin-wins-first (#10799) on flamingo
+    seats-off. A positive env pin only keeps cloud seats on when no operator seats-off signal
+    is present — e.g. cloud-only with ``empty-online.disabled`` but no ``cloud-seats.disabled``.
     """
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
     e = env if env is not None else os.environ
 
-    if fuel_hold_disabled(root):
-        return "fuel-hold", "install"
-
-    env_pin = _env_seat_target_pin(e)
-    if env_pin > 0:
-        if starts_bob_worker():
-            return "bob-worker", "process"
-        return "", ""
-
     disabled, src = resolve_bob_cloud_disabled(env, registry=registry)
     if disabled:
         return "cloud_disabled", src
+    if fuel_hold_disabled(root):
+        return "fuel-hold", "install"
     if (root / "run" / "cloud-seats.disabled").is_file() or cloud_seats_disabled(root):
         return "cloud-seats.disabled", "install"
 
@@ -1252,9 +1248,15 @@ def cloud_seats_suppressed_detail(
         except (OSError, ValueError, IndexError):
             pass
 
+    env_pin = _env_seat_target_pin(e)
     if empty_online_disabled(root):
-        if file_target is not None and int(file_target) > 0:
+        if env_pin <= 0 and file_target is not None and int(file_target) > 0:
             return "empty-online.disabled", "install"
+
+    if env_pin > 0:
+        if starts_bob_worker():
+            return "bob-worker", "process"
+        return "", ""
 
     target, target_src = read_bridge_seat_target_detail(env)
     if target is not None and int(target) == 0:
@@ -1343,22 +1345,9 @@ class CloudClient:
                     data = []
 
 
-def bored_due(
-    has_work: bool,
-    last_bored: float,
-    now: float,
-    every: float = BORED_EVERY_S,
-    released_at: float = 0.0,
-    quiet: float = PUSH_QUIET_S,
-) -> bool:
-    """Idle cloud seats say !bored once a minute. A seat with work stays quiet.
-
-    After DONE/GIVEUP the chair pushes the next offer. !bored inside ``quiet``
-    hits that pin and the chair answers NAK busy (offered).
-    """
+def bored_due(has_work: bool, last_bored: float, now: float, every: float = BORED_EVERY_S) -> bool:
+    """Idle cloud seats say !bored once a minute. A seat with work stays quiet."""
     if has_work:
-        return False
-    if released_at > 0 and (float(now) - float(released_at)) < float(quiet):
         return False
     if last_bored <= 0:
         return True
@@ -1413,21 +1402,6 @@ def safe_irc_reason(line: str) -> str:
     if _SECRET_KEYS.search(text):
         return "redacted"
     return text[:140]
-
-
-def exception_log_fields(exc: BaseException) -> dict[str, object]:
-    """Map an exception to cloud-worker log fields (FR #10547).
-
-    For HTTP failures, log only the status code -- never the response body or
-    credentials.
-    """
-    if isinstance(exc, urllib.error.HTTPError):
-        code = getattr(exc, "code", None)
-        fields: dict[str, object] = {"reason": "HTTPError"}
-        if code is not None:
-            fields["http_status"] = int(code)
-        return fields
-    return {"reason": type(exc).__name__}
 
 
 def append_agent_log(path: Path, text: str) -> None:
@@ -1551,7 +1525,6 @@ def run_one_seat(
         has_work = False
         closed: dict[str, str] | None = None
         last_bored = 0.0
-        released_at = 0.0
         server_error = ""
         buf = ""
 
@@ -1562,7 +1535,7 @@ def run_one_seat(
                 log(log_line("suppressed", nick, reason=sup_reason, source=sup_src))
                 stop.set()
                 raise ConnectionError("suppressed")
-            if not bored_due(has_work, last_bored, time.monotonic(), released_at=released_at):
+            if not bored_due(has_work, last_bored, time.monotonic()):
                 return
             _irc_send(sock, f"PRIVMSG {shop} :!bored")
             log(log_line("!BORED", nick))
@@ -1817,9 +1790,8 @@ def run_one_seat(
                                 collected.append(text)
                                 append_agent_log(agent_log, text)
                         except Exception as exc:  # noqa: BLE001 - poll still finishes the job
-                            err_fields = exception_log_fields(exc)
-                            reader_error["name"] = str(err_fields.get("reason") or type(exc).__name__)
-                            log(log_line("agent", nick, job=job, **err_fields))
+                            reader_error["name"] = type(exc).__name__
+                            log(log_line("agent", nick, job=job, reason=type(exc).__name__))
 
                     reader = threading.Thread(target=_relay, name=f"cloud-feed-{nick}", daemon=True)
                     reader.start()
@@ -2061,9 +2033,9 @@ def run_pair(
                     suppress_check=suppress_check,
                 )
             except Exception as exc:  # noqa: BLE001 - recycle this nick only
-                err_fields = exception_log_fields(exc)
-                delay = note_connect_failure(str(err_fields.get("reason") or "error"))
-                write(log_line("cloud-agent-failure", nick, retry_s=int(delay), **err_fields))
+                reason = safe_irc_reason(str(exc) or type(exc).__name__)
+                delay = note_connect_failure(reason)
+                write(log_line("cloud-agent-failure", nick, reason=reason, retry_s=int(delay)))
             if stop.is_set():
                 return
 

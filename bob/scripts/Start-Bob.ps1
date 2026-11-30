@@ -40,19 +40,6 @@ New-Item -ItemType Directory -Force -Path $BobHome | Out-Null
 $env:BOB_MACHINE_ID = $MachineId
 # Self-update on start: see the v0.1.17 block below (Update-BobiverseService.ps1).
 
-# Flamingo CAST IRON: NSSM BOB_SEAT_TARGET / BOB_CLOUD_SEAT_TARGET > 0 keeps cloud
-# seats on. Clear stale BOB_CLOUD_DISABLED. Desktop empty-online.disabled must NOT
-# suppress cloud seats. Do not delete run\cloud-seats.disabled here (ops marker).
-$pinnedSeatTarget = 0
-foreach ($k in @('BOB_SEAT_TARGET', 'BOB_CLOUD_SEAT_TARGET')) {
-    $rawPin = [string](Get-Item -Path "Env:$k" -ErrorAction SilentlyContinue).Value
-    if ($rawPin -match '^\d+$' -and [int]$rawPin -gt $pinnedSeatTarget) { $pinnedSeatTarget = [int]$rawPin }
-}
-if ($pinnedSeatTarget -gt 0) {
-    Remove-Item Env:BOB_CLOUD_DISABLED -ErrorAction SilentlyContinue
-    Write-Host ("INFO cloud-only pin BOB_*SEAT_TARGET={0}; ignore cloud-seats.disabled / BOB_CLOUD_DISABLED" -f $pinnedSeatTarget)
-}
-
 # Ergo server PASS from config\ergo.password / home / env (public MSI no longer embeds - issue #4).
 [void](Import-BobiverseErgoPassword -InstallRoot $InstallRoot -HomeDir $BobHome)
 if (-not $env:BOB_IRC_PASSWORD) {
