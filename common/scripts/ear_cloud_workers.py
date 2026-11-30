@@ -1191,6 +1191,18 @@ def cloud_seats_suppressed_detail(
         return "cloud_disabled", src
     if fuel_hold_disabled(root):
         return "fuel-hold", "install"
+    for bridge_dir, tag in _bridge_candidates(e):
+        file_target = _read_seat_target_file(bridge_dir)
+        if file_target is not None and int(file_target) == 0:
+            return "seat_target=0", tag
+    st_file = root / "config" / "seat_target"
+    if st_file.is_file():
+        try:
+            line = st_file.read_text(encoding="utf-8").strip().splitlines()[0].strip()
+            if int(line) == 0:
+                return "seat_target=0", "config/seat_target"
+        except (OSError, ValueError, IndexError):
+            pass
     pinned = 0
     for key in ("BOB_SEAT_TARGET", "BOB_CLOUD_SEAT_TARGET"):
         raw = str(e.get(key) or "").strip()

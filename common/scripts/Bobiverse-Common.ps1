@@ -9,6 +9,99 @@ function Test-BobiverseIsAdmin {
     $p = New-Object Security.Principal.WindowsPrincipal($id)
     return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
+function Get-BobiverseBridgeConfigCandidates {
+    <# FR #10775: bridge config.json paths that may carry seat_target for tray/ear. #>
+    param([string[]]$ExtraPaths = @())
+    $paths = New-Object System.Collections.Generic.List[string]
+    foreach ($p in $ExtraPaths) {
+        if ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) { [void]$paths.Add($p) }
+    }
+    $bridgeHome = [string]$env:BOB_BRIDGE_HOME
+    if (-not $bridgeHome.Trim()) {
+        $profile = [string]$env:USERPROFILE
+        if ($profile.Trim()) { $bridgeHome = Join-Path $profile '.grok\bob-bridge' }
+    }
+    if ($bridgeHome.Trim()) {
+        $cfg = Join-Path $bridgeHome 'config.json'
+        if (Test-Path -LiteralPath $cfg -PathType Leaf) { [void]$paths.Add($cfg) }
+    }
+    return @($paths | Select-Object -Unique)
+}
+
+function Set-BobiverseJsonSeatTarget {
+    <# FR #10775: set seat_target on a JSON config (UTF-8 no BOM); merge when the file exists. #>
+    param(
+        [Parameter(Mandatory)][string]$ConfigPath,
+        [int]$SeatTarget = 0,
+        [switch]$WhatIf
+    )
+    if (-not $ConfigPath.Trim()) { return $false }
+    try { $ConfigPath = [IO.Path]::GetFullPath($ConfigPath) } catch { return $false }
+    $data = @{ seat_target = $SeatTarget }
+    if (Test-Path -LiteralPath $ConfigPath -PathType Leaf) {
+        try {
+            $existing = [IO.File]::ReadAllText($ConfigPath) | ConvertFrom-Json
+            if ($existing) {
+                $merged = @{}
+                foreach ($p in @($existing.PSObject.Properties)) { $merged[$p.Name] = $p.Value }
+                $merged['seat_target'] = $SeatTarget
+                $data = $merged
+            }
+        } catch { }
+    }
+    $parent = Split-Path -Parent $ConfigPath
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+        if ($WhatIf) { return $true }
+        New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    }
+    $json = ($data | ConvertTo-Json -Depth 8 -Compress:$false)
+    if ($WhatIf) { return $true }
+    [IO.File]::WriteAllText($ConfigPath, $json + [Environment]::NewLine, (New-Object Text.UTF8Encoding $false))
+    return $true
+}
+
+function Ensure-BobiverseSeatsOffInstall {
+    <#
+      FR #10775: durable seats-off — create install kill-switches, never delete run\cloud-seats.disabled.
+      Does not copy hotpatch Start-Bob / ear scripts; sync from git for product bits.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$InstallRoot,
+        [string[]]$ExtraConfigPaths = @(),
+        [switch]$WhatIf
+    )
+    try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { return @() }
+    $stamp = "seats-off $(Get-Date -Format 'yyyy-MM-ddTHH:mm:ssZ')"
+    $actions = New-Object System.Collections.Generic.List[string]
+    $markers = @(
+        @{ Rel = 'run\cloud-seats.disabled'; Text = "$stamp`n" },
+        @{ Rel = 'run\startworker\empty-online.disabled'; Text = "operator fuel hold`n" }
+    )
+    foreach ($m in $markers) {
+        $path = Join-Path $InstallRoot $m.Rel
+        $parent = Split-Path -Parent $path
+        if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+            if (-not $WhatIf) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+        }
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            [void]$actions.Add("kept:$($m.Rel)")
+        } elseif ($WhatIf) {
+            [void]$actions.Add("would-create:$($m.Rel)")
+        } else {
+            [IO.File]::WriteAllText($path, $m.Text, (New-Object Text.UTF8Encoding $false))
+            [void]$actions.Add("created:$($m.Rel)")
+        }
+    }
+    foreach ($cfg in (Get-BobiverseBridgeConfigCandidates -ExtraPaths $ExtraConfigPaths)) {
+        $leaf = $cfg
+        try { $leaf = $cfg.Replace($InstallRoot, '').TrimStart('\') } catch { $leaf = (Split-Path -Leaf $cfg) }
+        if (Set-BobiverseJsonSeatTarget -ConfigPath $cfg -SeatTarget 0 -WhatIf:$WhatIf) {
+            [void]$actions.Add("seat_target=0:$leaf")
+        }
+    }
+    return @($actions)
+}
+
 function Get-BobiverseBridgeSeatTarget {
     <# FR #10581: bridge config.json seat_target (0 = seats off); read each call.
        FR #10732: [IO.File]::ReadAllText (BOM-aware); Get-Content -Encoding utf8 mis-parses BOM config.json. #>
