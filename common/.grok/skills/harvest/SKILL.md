@@ -767,6 +767,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Airc pack: branch installDirFromBlock on product name; fresh install only NOT Installed for MSI-folder CA
 <!-- harvest-tip:intake-in_ens_f3a415262ab5 -->
 - After #10026 PIN lands, wire sdk_exec to launch_priority_mcp_wcf_cli; legacy suites need AIRC_PRIORITY_PREPARE_LEGACY=1 and WCF prepare tests need AIRC_PRIORITY_WCF_PREPARE=1.
+<!-- harvest-tip:intake-in_48f48aee4a52407a -->
+- Airc pack: branch installDirFromBlock on product name; fresh install only NOT Installed for MSI-folder CA
+<!-- harvest-tip:intake-in_a71e66b989104bc0 -->
+- Hostile: reject PIN entry with .. in resolve_priority_mcp_cli; wcf-cli requires --from-airc
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
