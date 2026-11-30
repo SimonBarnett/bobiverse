@@ -94,24 +94,11 @@ if ($doPurge) {
     Write-Host 'INFO ConsoleHome path unknown; fleet default will not delete any profile home'
 }
 
-$nssmExe = Resolve-BobiverseNssm -Preferred $Nssm -ScriptDir $here
-if (-not $nssmExe -or -not (Test-Path -LiteralPath $nssmExe)) {
-    Write-Host 'WARN nssm.exe not found; trying sc.exe delete fallback for service only'
-    $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-    if ($svc) {
-        try { Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue } catch { }
-        $null = & sc.exe delete $ServiceName 2>&1
-        Write-Host "INFO sc delete $ServiceName attempted"
-    } else {
-        Write-Host "INFO service $ServiceName absent"
-    }
-} else {
-    try {
-        Remove-BobiverseService -Nssm $nssmExe -Name $ServiceName
-    } catch {
-        # Return=ignore on the MSI CA; still continue so ARP cleanup proceeds.
-        Write-Host ("WARN Remove-BobiverseService: {0}" -f $_.Exception.Message)
-    }
+# FR #9132 / AIRC-HIDE-04: helper + native sc; nssm only when service still nssm-hosted.
+try {
+    Remove-BobiverseAircFleetService -Name $ServiceName -Nssm $(Resolve-BobiverseNssm -Preferred $Nssm -ScriptDir $here)
+} catch {
+    Write-Host ("WARN Remove-BobiverseAircFleetService: {0}" -f $_.Exception.Message)
 }
 
 function Remove-AircPathBestEffort {

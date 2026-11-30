@@ -17,6 +17,16 @@ if (-not $isAdmin) {
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Service', $Service)
     return
 }
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$common = Join-Path $here 'Bobiverse-Common.ps1'
+if (Test-Path -LiteralPath $common) { . $common }
+if ($Service -eq 'Airc' -and (Get-Command Invoke-BobiverseAircFleetServiceControl -ErrorAction SilentlyContinue)) {
+    if (-not (Test-BobiverseAircFleetServicePresent)) { throw 'service Airc is not installed' }
+    Invoke-BobiverseAircFleetServiceControl -Action 'restart'
+    $st = Get-BobiverseAircFleetServiceState
+    Write-Host "INFO restarted $Service -> $st"
+    return
+}
 if (-not (Get-Service -Name $Service -ErrorAction SilentlyContinue)) { throw "service $Service is not installed" }
 Restart-Service -Name $Service -Force
 Write-Host "INFO restarted $Service -> $((Get-Service -Name $Service).Status)"

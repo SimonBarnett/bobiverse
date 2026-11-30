@@ -1470,6 +1470,138 @@ function Disable-BobiverseStrayChairService {
     Write-Host ("INFO FR #6947 left {0} stopped+disabled (not deleted)" -f $Name)
 }
 
+function Resolve-BobiverseAircServiceControlScript {
+    <# FR #9132 / AIRC-HIDE-04: locate Invoke-AircServiceControl.ps1 (repo or flat airc install). #>
+    $candidates = [System.Collections.Generic.List[string]]::new()
+    [void]$candidates.Add((Join-Path $PSScriptRoot '..\airc\scripts\Invoke-AircServiceControl.ps1'))
+    $parent = Split-Path -Parent $PSScriptRoot
+    [void]$candidates.Add((Join-Path $parent 'airc\scripts\Invoke-AircServiceControl.ps1'))
+    try {
+        $ai = Get-BobiverseAiRoot
+        [void]$candidates.Add((Join-Path $ai 'airc\scripts\Invoke-AircServiceControl.ps1'))
+    } catch { }
+    foreach ($raw in $candidates) {
+        try {
+            $p = [System.IO.Path]::GetFullPath($raw)
+            if (Test-Path -LiteralPath $p) { return $p }
+        } catch { }
+    }
+    return ''
+}
+
+function Import-BobiverseAircFleetServiceControl {
+    <# FR #9132: dot-source AIRC-HIDE-01 control + native SCM helpers once. #>
+    if (Get-Command Get-AircServiceState -ErrorAction SilentlyContinue) { return }
+    $ctrl = Resolve-BobiverseAircServiceControlScript
+    if (-not $ctrl) { throw 'Invoke-AircServiceControl.ps1 missing (AIRC-HIDE-04)' }
+    . $ctrl
+    $native = Join-Path $PSScriptRoot 'Register-BobiverseNativeOwnProcessService.ps1'
+    if (Test-Path -LiteralPath $native) { . $native }
+}
+
+function Get-BobiverseAircFleetServiceState {
+    Import-BobiverseAircFleetServiceControl
+    $s = Get-AircServiceState
+    return [string]$s.State
+}
+
+function Get-BobiverseAircFleetServiceObject {
+    <# psCustomObject with Status for recover/update probes when Get-Service Access Denied. #>
+    $st = Get-BobiverseAircFleetServiceState
+    if ($st -eq 'MISSING') { return $null }
+    $status = switch ($st) {
+        'RUNNING' { 'Running' }
+        'STOPPED' { 'Stopped' }
+        default { $st }
+    }
+    return [pscustomobject]@{ Name = 'Airc'; Status = $status }
+}
+
+function Test-BobiverseAircFleetServiceRunning {
+    return (Get-BobiverseAircFleetServiceState -eq 'RUNNING')
+}
+
+function Test-BobiverseAircFleetServicePresent {
+    return (Get-BobiverseAircFleetServiceState -ne 'MISSING')
+}
+
+function Wait-BobiverseAircFleetServiceState {
+    param(
+        [Parameter(Mandatory)][string]$Want,
+        [int]$Seconds = 60
+    )
+    $target = $Want.ToUpperInvariant()
+    if ($target -eq 'RUNNING') { $target = 'RUNNING' }
+    if ($target -eq 'STOPPED') { $target = 'STOPPED' }
+    $deadline = [datetime]::UtcNow.AddSeconds($Seconds)
+    while ([datetime]::UtcNow -lt $deadline) {
+        if ((Get-BobiverseAircFleetServiceState) -eq $target) { return $true }
+        Start-Sleep -Milliseconds 400
+    }
+    return $false
+}
+
+function Invoke-BobiverseAircFleetServiceControl {
+    param(
+        [Parameter(Mandatory)][ValidateSet('start', 'stop', 'restart')][string]$Action,
+        [int]$TimeoutSec = 90
+    )
+    Import-BobiverseAircFleetServiceControl
+    switch ($Action) {
+        'start' {
+            $rc = Invoke-AircServiceControlAction -Verb 'start'
+            if ($rc -ne 0) { throw "Airc start failed exit=$rc" }
+        }
+        'stop' {
+            $rc = Invoke-AircServiceControlAction -Verb 'stop'
+            if ($rc -ne 0) { throw "Airc stop failed exit=$rc" }
+        }
+        'restart' {
+            $null = Invoke-AircServiceControlAction -Verb 'stop'
+            $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSec)
+            while ([datetime]::UtcNow -lt $deadline) {
+                $st = Get-BobiverseAircFleetServiceState
+                if ($st -eq 'STOPPED' -or $st -eq 'MISSING') { break }
+                Start-Sleep -Milliseconds 400
+            }
+            $rc = Invoke-AircServiceControlAction -Verb 'start'
+            if ($rc -ne 0) { throw "Airc restart start failed exit=$rc" }
+        }
+    }
+}
+
+function Remove-BobiverseAircFleetService {
+    <# FR #9132: stop/delete Airc via helper + native sc; nssm only when ImagePath still nssm-hosted. #>
+    param(
+        [string]$Name = 'Airc',
+        [string]$Nssm = '',
+        [int]$TimeoutSeconds = 45
+    )
+    Import-BobiverseAircFleetServiceControl
+    $nssmHosted = $false
+    if (Get-Command Test-BobiverseServiceHostedByNssm -ErrorAction SilentlyContinue) {
+        $nssmHosted = [bool](Test-BobiverseServiceHostedByNssm -Name $Name)
+    }
+    if ($nssmHosted) {
+        if (-not $Nssm) { $Nssm = Resolve-BobiverseNssm }
+        if ($Nssm -and (Test-Path -LiteralPath $Nssm)) {
+            Remove-BobiverseService -Nssm $Nssm -Name $Name -TimeoutSeconds $TimeoutSeconds
+            return
+        }
+    }
+    if (-not (Test-BobiverseAircFleetServicePresent)) {
+        if (Get-Command Test-BobiverseServiceDeletePending -ErrorAction SilentlyContinue) {
+            if (Test-BobiverseServiceDeletePending -Name $Name) {
+                throw "service $Name delete pending"
+            }
+        }
+        Write-Host "INFO service $Name absent"
+        return
+    }
+    try { $null = Invoke-AircServiceControlAction -Verb 'stop' -ForceSystem } catch { }
+    Remove-BobiverseServiceScOnly -Name $Name -TimeoutSeconds $TimeoutSeconds
+}
+
 function Remove-BobiverseService {
     param(
         [Parameter(Mandatory)][string]$Nssm,
@@ -4028,6 +4160,15 @@ function Restore-BobiverseServiceAfterFailedInstall {
         [scriptblock]$ReportFailure
     )
     $leaf = "recover-$Product.log"
+    # FR #9132 / AIRC-HIDE-04: airc recover uses fleet helper when BA Get-Service would deny.
+    if ($Product -eq 'airc' -and $ServiceName -eq 'Airc') {
+        if (-not $ServiceProbe -and (Get-Command Get-BobiverseAircFleetServiceObject -ErrorAction SilentlyContinue)) {
+            $ServiceProbe = { param($Name) Get-BobiverseAircFleetServiceObject }
+        }
+        if (-not $StartService -and (Get-Command Invoke-BobiverseAircFleetServiceControl -ErrorAction SilentlyContinue)) {
+            $StartService = { param($Name) Invoke-BobiverseAircFleetServiceControl -Action 'start' }
+        }
+    }
     if (-not $ServiceProbe) {
         $ServiceProbe = { param($Name) Get-Service -Name $Name -ErrorAction SilentlyContinue }
     }
