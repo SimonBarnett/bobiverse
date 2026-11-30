@@ -168,6 +168,15 @@ def test_launch_payload_requires_dag_mcp(tmp_path):
     assert body["model"] == {"id": "composer-2"}
 
 
+def test_busy_accepted_nak_is_a_restart():
+    line = "marchhare-cloud1: NAK !BORED busy (accepted MRB SimonBarnett/bobiverse#10618)"
+    parsed = ecw.parse_busy_accepted(line, "marchhare-cloud1")
+    assert parsed["task"] == "MRB"
+    assert parsed["num"] == "10618"
+    assert parsed["restart"].startswith("marchhare-cloud1: MRB SimonBarnett/bobiverse#10618 https://")
+    assert ecw.parse_busy_accepted(line, "marchhare-cloud2") is None
+
+
 def test_seat_finish_is_done_or_giveup():
     said = ["review done", "DONE MRB SimonBarnett/bobiverse#9 FAIL https://github.com/SimonBarnett/bobiverse/pull/9"]
     assert ecw.seat_finish_line(said, "MRB", "SimonBarnett/bobiverse", "9").startswith("DONE MRB")
