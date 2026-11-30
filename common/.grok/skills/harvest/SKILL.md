@@ -828,6 +828,14 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After widening skip_fr, MRB FAIL: title skip still blocks claim_from_payload; label-only mrb-fail rows enqueue
 <!-- harvest-tip:intake-in_89b678dd7561426d -->
 - When product offer policy moves to code (10972), grep harvest SKILL for stale stay-unoffered tails on adjacent bullets.
+<!-- harvest-tip:intake-in_ec69557125e04658 -->
+- When stall waiting tips are already merged pulls, pass pr_exists into detect_self_review_deadlock or resync purges before filing.
+<!-- harvest-tip:intake-in_4ad3477347a94f88 -->
+- When a stall receipt evidence.row issue is closed, auto-close the bobiverse stall via ticket_closure reconcile, not only when seats still give up on live queue rows.
+<!-- harvest-tip:intake-in_ens_918f8c32f4c2 -->
+- When detect_self_review_deadlock fires false stalls on stale author_seats, enrich MRB rows and use _mrb_idle_block_reason like offer before idle-block checks.
+<!-- harvest-tip:intake-in_0b79506d920a4733 -->
+- In embedded WinPS launchers, reuse coerced capture blobs (outStr) for -match gates instead of raw stderr+stdout + joins
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
@@ -855,3 +863,4 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - A seat NACK on its shop is filed by the bob ear through POST /bob/v1/intake. The body includes the NACK line and a redacted tail of that seat log. The ear does not call gh. The chair does not file it.
 - A Depends-on ref absent from unaccepted, accepted, and done is not a positive OPEN, so the child is offerable. Depends-on: none. is empty. reason=exit_1 and reason=NameError must not block a different seat. Held digests and prose Depends-on with no issue number stay gated.
 - Open stall:, CLI nonzero-exit, via-intake GIVEUP/NACK, grok-context ops, TipForm online-zero-workers, needs-human, and mrb/mrb-pass/mrb-fail issues are shop FRs. Resync enqueues them. mrb-home, fr-digest, hold, and umbrella stay gated.
+- The bob ear sets digest seat work the moment it sees Job Start, Job End, ACK, DONE, NACK, or GIVEUP. Work text is ASCII. The word progress is dropped. Job End sets the seat idle.

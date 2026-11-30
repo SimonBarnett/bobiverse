@@ -102,8 +102,8 @@ def test_fr9858_foreign_held_via_issue_fetch_is_depends_held(home: Path):
     assert why == gitclaim.DEPENDS_HELD_REASON, why
 
 
-def test_fr9858_foreign_unheld_open_digest_blocks(home: Path):
-    """FR #10059: an unheld OPEN foreign digest still blocks (depends-open)."""
+def test_fr9858_foreign_unheld_open_digest_does_not_block(home: Path):
+    """BOB-G1: unheld OPEN foreign fr-digest does not block (operator #10285 = rule B)."""
     child = _fr(REPO, 9858, f"Depends-on: {OTHER}#{FOREIGN_DIGEST}\n")
     _queue(home, [child])
     doc = gitclaim._load_queue_unlocked(home)
