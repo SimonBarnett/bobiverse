@@ -172,15 +172,28 @@ def cursor_tokens_message(exe: str, install_root: Path | str) -> str:
     return ""
 
 
-def workspace_for_repo(repo: str) -> str:
-    """Local git checkout for ``owner/name``, when one is already on disk."""
+def workspace_for_repo(repo: str, install_root: Path | str | None = None) -> str:
+    """Local git checkout for ``owner/name``, when one is already on disk.
+
+    Fleet bob installs are ``<ai root>\\bob``, not ``<ai root>\\bobiverse``.
+    An empty result must not be passed to Cursor (``Set-Location ''`` exits 1).
+    """
     name = (repo or "").split("/")[-1].strip()
     if not name:
         return ""
-    candidates = [Path(r"C:\ai") / name]
+    candidates: list[Path] = []
+    root = Path(install_root) if str(install_root or "").strip() else None
+    if root is not None:
+        candidates.append(root)
+    candidates.append(Path(r"C:\ai") / name)
     if name == "bobiverse":
-        candidates.append(Path(r"C:\ai\bob-ear-cloud"))
+        candidates.extend([Path(r"C:\ai\bob"), Path(r"C:\ai\bob-ear-cloud")])
+    seen: set[str] = set()
     for path in candidates:
+        key = str(path)
+        if key in seen:
+            continue
+        seen.add(key)
         if (path / ".git").exists():
             return str(path)
     return ""
@@ -305,6 +318,8 @@ def start_agent_process(
 
 def cursor_worker_argv(exe: str, cwd: str, prompt: str, run_dir: Path | str) -> list[str]:
     """Same Cursor start as bob-worker build_launch: powershell file, no -p, skill-dag mcp.json."""
+    if not (cwd or "").strip():
+        raise ValueError("cloud seat workspace is empty")
     import bob_worker
     spec = bob_worker.build_launch("cursor", "agent", cwd, prompt, exe, Path(run_dir))
     for path, text in spec.files.items():
@@ -1064,8 +1079,21 @@ def run_one_seat(
                     )
                     continue
                 workspace = prepare_seat_workspace(
-                    workspace_for_repo(parsed["repo"]), nick, parsed["num"]
+                    workspace_for_repo(parsed["repo"], install_root), nick, parsed["num"]
                 )
+                if not (workspace or "").strip():
+                    wire = (
+                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
+                        "reason=no_workspace"
+                    )
+                    _receipt(wire, "outbox")
+                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason="no_workspace"))
+                    report_agent_error(
+                        nick=nick, job=job, reason="no_workspace",
+                        detail="no local git checkout for the repo; refused empty Cursor workspace",
+                        install_root=install_root, log=log,
+                    )
+                    continue
                 prompt = job_prompt(
                     trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox), nick
                 )
