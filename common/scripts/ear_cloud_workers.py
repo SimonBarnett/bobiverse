@@ -1927,6 +1927,9 @@ def run_one_seat(
                         if proc.poll() is None:
                             proc.terminate()
                         has_work = False
+                        # The 1s recv timeout would otherwise !bored at once.
+                        # The chair often already has the next offer pending.
+                        last_bored = time.monotonic()
                         break
                 except Exception as exc:  # noqa: BLE001 - one job must not kill the seat
                     try:
@@ -1951,9 +1954,12 @@ def run_one_seat(
                         install_root=install_root, log=log,
                     )
                     has_work = False
+                    last_bored = time.monotonic()
                 # Do not !bored here. The next offer is often already in the
                 # socket buffer (chair pending-offer). Reading it ACKs the job.
                 # An immediate !bored is NAK !BORED busy (pending-offer ...).
+                # last_bored is stamped so the 1s recv timeout also waits
+                # BORED_EVERY_S before the next idle !bored.
     finally:
         try:
             sock.close()

@@ -161,6 +161,29 @@ function Get-BobiverseNoUpdateReason {
     return $null
 }
 
+function Get-BobiverseBobEarInstallRefused {
+    <#
+      FR #10601 / FR #10671: refuse replacing scripts\bob-ear.exe (and provenance.txt beside it).
+      Includes Get-BobiverseNoUpdateReason plus operator release/ear pin markers that must
+      not be overridden by Sync compose robocopy or Install-BobEarExe.
+    #>
+    param([string]$InstallRoot = '')
+    $r = Get-BobiverseNoUpdateReason -InstallRoot $InstallRoot
+    if ($r) { return $r }
+    if ($InstallRoot) {
+        try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { }
+        $auto = Join-Path $InstallRoot 'config\autoupdate.disabled'
+        if (Test-Path -LiteralPath $auto -PathType Leaf) {
+            return 'config\autoupdate.disabled present'
+        }
+        $pin = Join-Path $InstallRoot 'config\ear-pin.marker'
+        if (Test-Path -LiteralPath $pin -PathType Leaf) {
+            return 'config\ear-pin.marker present'
+        }
+    }
+    return $null
+}
+
 function Set-BobiverseSeatsOffEarLatch {
     <#
       FR #10679 / #10771: install kill-switch markers beat stale NSSM seat-target pin.
