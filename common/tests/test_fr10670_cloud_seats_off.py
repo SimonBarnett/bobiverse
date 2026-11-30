@@ -109,7 +109,7 @@ def test_start_from_ear_logs_before_task_disable(tmp_path, monkeypatch):
         with mock.patch.dict("os.environ", {"BOB_BRIDGE_HOME": str(bridge)}, clear=False):
             ecw.start_from_ear(ear)
     assert "pair" not in order
-    assert order == ["disable"]
+    assert order == ["disable"]  # disable runs before suppress gate (FR #10678)
     assert any("suppressed" in line and "flamingo-cloud1" in line for line in logged)
     assert any("source=" in line for line in logged)
 
