@@ -997,6 +997,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - FR #11363: mirror !seats pattern---bob_copilot.decide in ear handler, sync_chair_copilot_flag for chair handoff gating
 <!-- harvest-tip:intake-in_06dd85d4c4e441fd -->
 - Cloud shop seats share worker github.token; omit .github/workflows on FR tips; pin exact bob-ear H2 in hostile tests not loose FR number grep.
+<!-- harvest-tip:intake-in_1048e656c1d74bf2 -->
+- When gitjobs lives on POST /bob/v1/git, repository deliveries must run _write_git_db before the GIT_EVENTS 204 ignore or repo rename never reaches SQL.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
