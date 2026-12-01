@@ -556,18 +556,57 @@ def _ticket_closure_from_git(
     tc.ingest_github_webhook(home, event, payload, delivery_id=delivery_id)
 
 
+def _log_git_debug(event: str, payload: dict, result: dict | None) -> None:
+    """One line per accepted git delivery. No body and no signature."""
+    repo_obj = payload.get("repository") if isinstance(payload.get("repository"), dict) else {}
+    repo = str(repo_obj.get("full_name") or "")[:80]
+    action = str(payload.get("action") or "")[:40]
+    subject = payload.get("issue") if isinstance(payload.get("issue"), dict) else None
+    if not isinstance(subject, dict):
+        subject = payload.get("pull_request") if isinstance(payload.get("pull_request"), dict) else {}
+    number = ""
+    state = ""
+    if isinstance(subject, dict):
+        if subject.get("number") is not None:
+            number = str(subject.get("number"))[:20]
+        state = str(subject.get("state") or "")[:20]
+    if result is None:
+        db = "unconfigured"
+        bucket = ""
+    else:
+        db = "ok" if result.get("ok") else str(result.get("error") or "fail")[:40]
+        bucket = str(result.get("bucket") or "")[:16]
+    print(
+        "INFO git webhook"
+        f" event={event or '-'}"
+        f" action={action or '-'}"
+        f" repo={repo or '-'}"
+        f" number={number or '-'}"
+        f" state={state or '-'}"
+        f" db={db}"
+        f" bucket={bucket or '-'}",
+        flush=True,
+    )
+
+
 def _write_git_db(event: str, payload: dict) -> None:
     """BobCallback writes gitjobs from the existing /bob/v1/git delivery.
 
     A closed database must not change the HTTP result. GitHub repos already
     post to this path.
     """
+    result = None
     try:
         import github_db_webhook
 
-        github_db_webhook.apply_github_event(payload, event)
-    except Exception:
+        result = github_db_webhook.apply_github_event(payload, event)
+    except Exception as exc:
+        print(
+            f"INFO git webhook event={event or '-'} db=error err={type(exc).__name__}",
+            flush=True,
+        )
         return
+    _log_git_debug(event, payload, result)
 
 
 def handle_git_webhook(

@@ -18,6 +18,15 @@
     "ref": "main"
   },
   {
+    "name": "Bobiverse Jeeves chair",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves.yml",
+    "output": "D:\\Temp\\bobiverse-jeeves",
+    "install": "walrus",
+    "dep": ["jeeves"],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
     "name": "Bobiverse webhooks site kit",
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-webhooks.yml",
     "output": "D:\\Temp\\bobiverse-webhooks",
