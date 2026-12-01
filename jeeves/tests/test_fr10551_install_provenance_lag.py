@@ -92,6 +92,41 @@ def test_commits_behind_git(tmp_path: Path):
 
 
 @_GIT
+def test_agents_md_fr10551_row():
+    agents = (REPO / "jeeves" / "AGENTS.md").read_text(encoding="utf-8")
+    assert "FR #10551" in agents
+    assert "install_provenance_lag" in agents
+    assert "install_sha_behind_tip" in agents
+    assert "JEEVES_INSTALL_PROVENANCE_LAG_FIXTURE" in agents
+
+
+def test_parse_provenance_and_manifest_commits(tmp_path: Path):
+    prov = tmp_path / "provenance.txt"
+    prov.write_text("source_commit=AbCdEf0123456789\n", encoding="utf-8")
+    assert ipl.parse_provenance_source_commit(prov) == "abcdef0123456789"
+    manifest = tmp_path / "MANIFEST.json"
+    manifest.write_text('{"source_commit":"fedcba9876543210"}', encoding="utf-8")
+    assert ipl.parse_manifest_source_commit(manifest) == "fedcba9876543210"
+
+
+def test_lag_threshold_env(monkeypatch):
+    monkeypatch.setenv("BOB_INSTALL_PROVENANCE_LAG_THRESHOLD", "12")
+    assert ipl.lag_threshold() == 12
+    monkeypatch.delenv("BOB_INSTALL_PROVENANCE_LAG_THRESHOLD", raising=False)
+    assert ipl.lag_threshold() == 50
+
+
+def test_max_behind_picks_driver():
+    sources = [
+        {"product": "bob", "worktree_behind": 3, "manifest_behind": 99},
+        {"product": "jeeves", "ear_behind": 50},
+    ]
+    n, driver = ipl.max_behind(sources)
+    assert n == 99
+    assert driver == "bob:manifest_behind"
+
+
+@_GIT
 def test_collect_sources_reports_worktree_behind(tmp_path: Path):
     install = tmp_path / "install"
     (install / "worker" / "bob-worker.exe").parent.mkdir(parents=True)
