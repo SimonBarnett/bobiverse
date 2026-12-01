@@ -17748,24 +17748,9 @@ def enqueue_cloud_bored_nudge(
     *,
     lag_s: int | None = None,
 ) -> str | None:
-    """FR #10534: nudge an ear cloud shop client to reconnect / say !bored.
-
-    Tray ``!recycleseat`` does not restart IRC cloud seats; fleet privmsg nudge is
-    the bored-latency heal path for ``<machine>-cloud<N>``.
-    """
-    cloud = bobreport.parse_cloud_seat_nick(seat_nick)
-    if not cloud:
-        return "nudge_skipped:not_cloud"
-    canon = (canonical_worker_nick(seat_nick) or seat_nick or "").strip()
-    shop = worker_shop_channel(canon)
-    if not shop:
-        return "nudge_skipped:no_shop"
-    extra = ""
-    if lag_s is not None:
-        extra = f" bored-latency lag_s={int(lag_s)}"
-    cmd = f"nudge: {canon}{extra} ask !bored"
-    bobreport.enqueue_chair_fleet_privmsg(home, cmd, channel=shop)
-    return None
+    """Shop nudges are off. Cloud bored-latency does not PRIVMSG ``nudge:``."""
+    del home, seat_nick, lag_s
+    return "nudge_removed"
 
 
 def enqueue_recycleseat_shop_only(
