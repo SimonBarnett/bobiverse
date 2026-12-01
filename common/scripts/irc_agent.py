@@ -1471,6 +1471,34 @@ def safe_shop_line_resets_bored_clock(body: str) -> bool:
 
 
 
+def later_same_nick_bored(pending: bytes, nick: str) -> bool:
+    """True when unread IRC bytes already hold another ``!bored`` from ``nick``.
+
+    A catch-up burst must get one answer, on the last ``!bored``, not one
+    answer per line the chair missed while the reader was busy.
+    """
+    want = (nick or "").strip().lower()
+    if not want or not pending:
+        return False
+    text = pending.decode("utf-8", "replace")
+    for raw in text.split("\n"):
+        line = raw.strip("\r")
+        if not line:
+            continue
+        if line.startswith("@"):
+            _tag, _, line = line.partition(" ")
+        if " :" not in line:
+            continue
+        head, body = line.split(" :", 1)
+        if body.strip().lower() != "!bored":
+            continue
+        prefix = head[1:].split(" ", 1)[0] if head.startswith(":") else ""
+        src = prefix.split("!", 1)[0].lower()
+        if src == want:
+            return True
+    return False
+
+
 class Client:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
@@ -6438,6 +6466,35 @@ class Client:
             )
             return None
 
+    def _recv_ready(self) -> bytes:
+        """Bytes already on the socket. Does not wait for the next line."""
+        sock = self.sock
+        if sock is None:
+            return b""
+        chunks: list[bytes] = []
+        total = 0
+        with self.lock:
+            try:
+                sock.settimeout(0)
+                while total < 262144:
+                    try:
+                        data = sock.recv(4096)
+                    except (socket.timeout, TimeoutError, BlockingIOError, ssl.SSLWantReadError):
+                        break
+                    if not data:
+                        break
+                    chunks.append(data)
+                    total += len(data)
+            except OSError:
+                return b"".join(chunks)
+            finally:
+                try:
+                    if self.sock is not None:
+                        self.sock.settimeout(float(recv_timeout_s()))
+                except OSError:
+                    pass
+        return b"".join(chunks)
+
     def reader(self) -> None:
         assert self.sock is not None
         buf = b""
@@ -6756,6 +6813,17 @@ class Client:
                             pass
                     if cmd == "PRIVMSG" and " :" in wire:
                         target = parts[1].lstrip(":") if len(parts) > 1 else ""
+                        body = wire.split(" :", 1)[1]
+                        src_nick = prefix.split("!", 1)[0].lstrip(":")
+                        if body.strip().lower() == "!bored":
+                            more = self._recv_ready()
+                            if more:
+                                buf += more
+                            if later_same_nick_bored(buf, src_nick):
+                                info(
+                                    f"INFO git-claim bored coalesce nick={src_nick}"
+                                )
+                                continue
                         self._call_handler(
                             "handle_privmsg",
                             self.handle_privmsg,
