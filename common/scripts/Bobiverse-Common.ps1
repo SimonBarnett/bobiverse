@@ -1544,6 +1544,8 @@ function Disable-BobiverseStrayChairService {
 function Resolve-BobiverseAircServiceControlScript {
     <# FR #9132 / AIRC-HIDE-04: locate Invoke-AircServiceControl.ps1 (repo or flat airc install). #>
     $candidates = [System.Collections.Generic.List[string]]::new()
+    # FR #11382: MSI / Install-Airc flat scripts union (t773u) co-locates this beside Bobiverse-Common.ps1.
+    [void]$candidates.Add((Join-Path $PSScriptRoot 'Invoke-AircServiceControl.ps1'))
     [void]$candidates.Add((Join-Path $PSScriptRoot '..\airc\scripts\Invoke-AircServiceControl.ps1'))
     $parent = Split-Path -Parent $PSScriptRoot
     [void]$candidates.Add((Join-Path $parent 'airc\scripts\Invoke-AircServiceControl.ps1'))
