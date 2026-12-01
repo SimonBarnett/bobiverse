@@ -92,6 +92,7 @@ Self-update on start uses **`Update-BobiverseService.ps1`** (detached Apply - ne
 
 ## Harvested lessons (intake)
 - AIRC-CS-07 MRB: prefer airc-service-net in Install-AircConsole when staged; Pack-BobiverseRelease runs Build-AircServiceNet.ps1; CI build-airc-msi PE gate; PyInstaller airc.exe AppParameters remain acceptable until .NET IRC is primary (FR #11052 / MRB #11176).
+- IRC numerics 353/366: channel is args[1] (or args[2] when args[1] is =, @, or *); args[0] is the nick, not the channel. Pin with IrcSessionNamesChannelArgsTests or bootstrap coverage in IrcSessionShellJobsUpdateTests on main; cite WssAgpkSessionTests only after FR #11055 lands (#11193).
 - A Mob Result with Form.Error/fatalerror is not success even with HTTP 400 and a Result element; fail form_error and do not retry sendtitles.
 - When FR #5960 refuses Priority verbs if no allowlist, remember constructor injection of priority_runner and skip that short-circuit so tests/SelfTest still call the hook; production default runner stays optional-absent.
 
