@@ -1038,6 +1038,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Foreign FR with no GitHub repo/issue: GIVEUP after ACK; never DONE with invented URL; chair fix is on main via #11514
 <!-- harvest-tip:intake-in_79b85b4ea92f4c69 -->
 - MRB: _git_bored must call seat_pending_offer and accepted_job_for_seat before release_sticky_offer_on_bored.
+<!-- harvest-tip:intake-in_f12932800b9249de -->
+- Block FR/MRB and ungated offerable_count while catalog workflow_run is in_progress via gitjobs.Ci linked to Build.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
