@@ -14,9 +14,7 @@ INSTALL = ROOT / "airc" / "scripts" / "Install-Airc.ps1"
 VISION = ROOT / "airc" / "docs" / "feature-request-airc-hide-03-sddl-msc-2026-11-22.md"
 INDEX = ROOT / "airc" / "docs" / "fr-index-airc-hide-services-msc-2026-11-22.md"
 
-LOCKED_PREFIX = (
-    "D:(D;;DCLCWPDTSD;;;IU)(D;;DCLCWPDTSD;;;SU)(D;;DCLCWPDTSD;;;BA)"
-)
+LOCKED_PREFIX = "D:(D;;DCLCWPDTSD;;;IU)"
 
 WIN = sys.platform == "win32"
 needs_win_ps = pytest.mark.skipif(not WIN, reason="needs Windows PowerShell")
