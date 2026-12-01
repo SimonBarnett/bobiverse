@@ -683,9 +683,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Gate cloud seat outbox DONE/NACK/GIVEUP on task+repo#issue; redact shop relay like shop_chunks.
 <!-- harvest-tip:intake-in_2014ce37b7b74d56 -->
 - Flamingo seats-off: prefer `home\no-update.guard` + bridge `seat_target=0` + `empty-online.disabled`; `Get-BobiverseNoUpdateReason` suppresses Sync/Update for those files (FR #10581) as well as Machine `BOBIVERSE_NO_UPDATE=1`
-<!-- harvest-tip:intake-in_8c3dc9171c0d40d1 -->
-- Closed duplicate/twin intake → NACK before gh pr create
-<!-- harvest-lessons-eof -->
 <!-- harvest-tip:fr-10650 -->
 - Flamingo local ear tip when gh download is rate-limited: checkout origin/main at the target short SHA, run `bob\scripts\Build-BobEar.ps1`, swap with `Install-BobEarExe.ps1` and `_hotpatch_<ts>-<machine>-ear-tip-<sha>` backup; keep bridge `seat_target=0`, `empty-online.disabled`, and `run\cloud-seats.disabled` through the cutover; refresh ear-pin hash; pause BobEarPinEnforce only while smoke-testing suppress (FR #10573 / #10668). After `ircBob` is Running, run `bob\scripts\flamingo\Ensure-FlamingoSeatsOff.ps1` so flamingo-cloud* stays off.
 <!-- harvest-tip:fr-10651 -->
@@ -739,6 +736,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_6f386e21d054405d -->
 - AgentIrc MRB on cloud: probe dotnet_sdk.has_dotnet_sdk(8); if false run AGENTIRC_MRB_PYTEST_FALLBACK not seat dotnet test
 - jeeves-mcp MRB on cloud: same probe; if false run JEEVES_MCP_MRB_PYTEST_FALLBACK; CI owns test-jeeves-agent.yml dotnet (FR #11226)
+<!-- harvest-tip:intake-in_8c3dc9171c0d40d1 -->
+- Closed duplicate/twin intake → NACK before gh pr create
 <!-- harvest-tip:intake-in_ens_b7d5aec7adfb -->
 - Engine Get-BobTrayHover -LocalOnly: skip unified.jsonl weekly + never full Win32_Process scan for ircBob child check.
 <!-- harvest-tip:intake-in_bf37d1b3b9524c08 -->
