@@ -115,3 +115,11 @@ def test_fr11541_offer_purges_cached_missing_sql_row(tmp_path: Path, monkeypatch
     assert st == "empty" and job is None
     doc = gitjobs_project.project_queue_document()
     assert doc.get("unaccepted") == []
+
+
+def test_fr11541_product_repo_missing_reason_tokens():
+    """Hostile: GIVEUP reason must match both underscore wire and hyphen token."""
+    assert gitclaim.is_product_repo_missing_reason("product_repo_missing")
+    assert gitclaim.is_product_repo_missing_reason("product-repo-missing")
+    assert gitclaim.is_product_repo_missing_reason("product_repo_missing (ghost repo)")
+    assert not gitclaim.is_product_repo_missing_reason("no-clone")
