@@ -54,8 +54,8 @@ ircJeeves (chair)
   │    ├─ focus / ignore / require_machine
   │    ├─ exact-seat giveup_seats + cooldown (FR #5088)
   │    ├─ needs_human global auto-offer block (FR #4336); !assign may still hand out
-  │    ├─ MRB self-exclusion machine-id when other machine live (FR #9401; multi-machine author_seats exact-seat only FR #9480; sole-box keeps FR #2604 / #4606)
-  │    └─ UAT dead-author inherit still uses nick_inherits_dead_seat (FR #4336)
+  │    ├─ durable ledger: UAT self-touch (FR/MRB cycle) blocks offer; MRB has no ledger-touch block (FR #10999 / #11100)
+  │    └─ repo UAT all-self-UAT → needs_human escalation (FR #2939)
   ├─ !register / !recycle / !resync / !status / !assign (ops matrix)
   └─ never touch Ergo config as hotpatch of ircJeeves alone
 

@@ -19110,9 +19110,10 @@ def _ledger_blocks(ledger: dict, row: dict, nick: str) -> str:
     """Why this seat must not get this row ('' = ok), from the durable ledger.
 
     * a seat that gave up the row (or its linked PR/issue) in the same MRB/UAT/FR family never gets it again;
-    * UAT: blocked for the FR implementer and the MRB reviewer of any linked issue/PR;
-    * MRB: blocked for the FR implementer of any linked issue/PR.
-    * repo-level UAT (FR #2939): same as UAT - FR *or* MRB cycle touch is self-UAT.
+    * UAT (FR #2939 / #11100): blocked for the FR implementer and the MRB reviewer of any linked issue/PR
+      (worker self-UAT; needs_human escalation when every live seat is blocked).
+    * MRB: no ledger-touch block (FR #10999 / #11100); hostile review is the MRB skill + seat norm, not chair nick gates.
+    * repo-level UAT (FR #2939): FR *or* MRB cycle touch is self-UAT.
     """
     me = _canon_ledger_nick(nick)
     if not me:
@@ -19134,15 +19135,13 @@ def _ledger_blocks(ledger: dict, row: dict, nick: str) -> str:
         # linked issue as "self-UAT" can still review the PR); only the row's own key blocks any kind.
         if not repo_level and task in ("MRB", "UAT") and task in tl:
             return f"{nick} already gave up linked {k}"
-    if task in ("MRB", "UAT"):
-        # UAT (including repo-level #0): FR implementer OR MRB reviewer (FR #2939).
-        # MRB rows: FR implementer only.
-        bad = {"FR", "MRB"} if task == "UAT" else {"FR"}
+    if task == "UAT":
+        # UAT (including repo-level #0): FR implementer OR MRB reviewer (FR #2939); never escape via ledger_blocks.
         tc = ledger.get("touch") or {}
         for k in keys:
             roles = (tc.get(k) or {}).get(me) or []
-            if bad & set(roles):
-                return f"{nick} implemented/reviewed {k} (no self-{task})"
+            if {"FR", "MRB"} & set(roles):
+                return f"{nick} implemented/reviewed {k} (no self-UAT)"
     return ""
 
 
