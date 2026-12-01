@@ -14,7 +14,9 @@ from typing import Any, Callable
 import bob_copilot as bc
 import seat_drain as sd
 
-COPILOT_MODEL_PLACEHOLDER = "Copilot-MRB"
+# FR #11367: catalog model id keys under clis.Copilot.models (FR #11392: ``Copilot`` only).
+COPILOT_SEAT_CATALOG_IDS: tuple[str, ...] = ("Copilot-MRB", "Copilot")
+PRIMARY_COPILOT_CATALOG_ID = "Copilot-MRB"
 _COPILOT_TAIL_RE = re.compile(r"-copilot(\d+)$", re.I)
 
 _CONNECTED_COPILOT: set[str] = set()
@@ -23,6 +25,54 @@ _BUSY_COPILOT: set[str] = set()
 _BUSY_COPILOT_LOCK = threading.Lock()
 
 SeatLauncher = Callable[..., threading.Thread]
+
+
+def copilot_catalog_model_ids(doc: dict | None) -> set[str]:
+    """Model id keys from GET ``clis.Copilot.models`` (dict or list shape)."""
+    if not isinstance(doc, dict):
+        return set()
+    clis = doc.get("clis")
+    if not isinstance(clis, dict):
+        return set()
+    cop = clis.get("Copilot")
+    if not isinstance(cop, dict):
+        return set()
+    models = cop.get("models")
+    if isinstance(models, dict):
+        return {str(k).strip() for k in models if str(k).strip()}
+    if isinstance(models, list):
+        return {
+            str(m.get("model") or "").strip()
+            for m in models
+            if isinstance(m, dict) and str(m.get("model") or "").strip()
+        }
+    return set()
+
+
+def resolve_copilot_seat_catalog_model(
+    doc: dict | None,
+) -> tuple[str, str]:
+    """Return ``(catalog_model_id, "")`` or ``("", reason)`` (never substitute)."""
+    ids = copilot_catalog_model_ids(doc)
+    for want in COPILOT_SEAT_CATALOG_IDS:
+        if want in ids:
+            return want, ""
+    if doc is None:
+        return "", "models_unavailable"
+    return "", f"missing {PRIMARY_COPILOT_CATALOG_ID}"
+
+
+def fetch_copilot_seat_catalog_model(
+    *,
+    env: dict[str, str] | None = None,
+    opener=None,
+) -> tuple[str, str]:
+    """Fresh GET /models for each seat start (no cached success/failure reuse)."""
+    import models_webhook as mw
+
+    mw.clear_models_webhook_cache()
+    doc = mw.fetch_models_get_document(env=env, force=True, opener=opener)
+    return resolve_copilot_seat_catalog_model(doc)
 
 
 def log_line(step: str, nick: str = "", **fields: object) -> str:
@@ -132,6 +182,8 @@ class CopilotSupervisor:
         digest_doc: dict | None = None,
         sleep: Callable[[float], None] | None = None,
         log: Callable[[str], None] | None = None,
+        models_fetcher: Callable[[], tuple[str, str]] | None = None,
+        models_env: dict[str, str] | None = None,
     ) -> None:
         self.machine = re.sub(r"[^a-z0-9-]", "", (machine or "").strip().lower())
         self.install_root = Path(install_root)
@@ -140,6 +192,8 @@ class CopilotSupervisor:
         self._launch = launch_seat or _default_launch_seat
         self._sleep = sleep or time.sleep
         self._log = log or (lambda _line: None)
+        self._models_env = dict(models_env or os.environ)
+        self._models_fetcher = models_fetcher
         self._alive: dict[str, threading.Thread] = {}
         self._alive_lock = threading.Lock()
         self._stop = threading.Event()
@@ -183,6 +237,17 @@ class CopilotSupervisor:
                 th = self._alive.get(nick)
                 if th is not None and th.is_alive():
                     continue
+            if self._models_fetcher is not None:
+                model_id, reason = self._models_fetcher()
+            else:
+                model_id, reason = fetch_copilot_seat_catalog_model(env=self._models_env)
+            if not model_id:
+                self._log(log_line("refuse", nick, reason=reason))
+                continue
+            with self._alive_lock:
+                th = self._alive.get(nick)
+                if th is not None and th.is_alive():
+                    continue
                 th = self._launch(
                     nick=nick,
                     machine=self.machine,
@@ -190,11 +255,12 @@ class CopilotSupervisor:
                     home=self.home,
                     stop=self._stop,
                     log=self._log,
+                    model=model_id,
                 )
                 self._alive[nick] = th
             started.append(nick)
             self.spawned.append(nick)
-            self._log(log_line("spawn", nick, max=target))
+            self._log(log_line("spawn", nick, max=target, model=model_id))
         live = self.live_nicks()
         if len(live) > target:
             extra = pick_copilot_drain_victims(live, target, self.machine)
@@ -208,13 +274,14 @@ class CopilotSupervisor:
 
 def _default_launch_seat(**kwargs: Any) -> threading.Thread:
     nick = str(kwargs.get("nick") or "")
+    model = str(kwargs.get("model") or "").strip()
     stop: threading.Event = kwargs.get("stop") or threading.Event()
     log: Callable[[str], None] = kwargs.get("log") or (lambda _l: None)
 
     def _run() -> None:
         note_copilot_connected(nick, True)
         try:
-            log(log_line("HELO", nick, model=COPILOT_MODEL_PLACEHOLDER))
+            log(log_line("HELO", nick, model=model))
             while not stop.is_set():
                 if sd.is_drain_requested(kwargs.get("install_root") or ".", nick):
                     if not is_copilot_busy(nick):

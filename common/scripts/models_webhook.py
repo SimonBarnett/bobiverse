@@ -125,7 +125,7 @@ def _valid_sets_from_seed() -> tuple[set[str], set[str]]:
     return contexts, efforts
 
 
-def fetch_models_webhook(
+def fetch_models_get_document(
     *,
     url: str | None = None,
     env: dict[str, str] | None = None,
@@ -133,14 +133,10 @@ def fetch_models_webhook(
     force: bool = False,
     opener=None,
 ) -> dict[str, Any] | None:
-    """GET models JSON. Returns ``{"agents":[...], "url":...}`` or None."""
-    global _cache, _cache_key
+    """GET full /bob/v1/models JSON (agents + clis). None on transport or malformed."""
     target = url if url is not None else models_webhook_url(env=env)
     if not target:
         return None
-    key = target
-    if not force and _cache_key == key:
-        return _cache
     open_fn = opener or urllib.request.urlopen
     try:
         req = urllib.request.Request(
@@ -160,10 +156,34 @@ def fetch_models_webhook(
         ValueError,
         TypeError,
     ):
-        _cache = None
-        _cache_key = key
         return None
     if not isinstance(doc, dict):
+        return None
+    if not isinstance(doc.get("agents"), list):
+        return None
+    return doc
+
+
+def fetch_models_webhook(
+    *,
+    url: str | None = None,
+    env: dict[str, str] | None = None,
+    timeout: float = 5.0,
+    force: bool = False,
+    opener=None,
+) -> dict[str, Any] | None:
+    """GET models JSON. Returns ``{"agents":[...], "url":...}`` or None."""
+    global _cache, _cache_key
+    target = url if url is not None else models_webhook_url(env=env)
+    if not target:
+        return None
+    key = target
+    if not force and _cache_key == key:
+        return _cache
+    doc = fetch_models_get_document(
+        url=target, env=env, timeout=timeout, opener=opener
+    )
+    if doc is None:
         _cache = None
         _cache_key = key
         return None
