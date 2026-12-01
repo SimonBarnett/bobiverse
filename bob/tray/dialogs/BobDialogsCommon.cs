@@ -9,6 +9,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -458,6 +459,84 @@ namespace BobDialogs
         public static Icon AppIcon()
         {
             try { return Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { return null; }
+        }
+
+        internal struct DigestTextSegment
+        {
+            public string Text;
+            public string Url;
+        }
+
+        static readonly Regex DigestBareJobRe = new Regex(
+            @"\b(FR|MRB|UAT|FIX)\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)\b",
+            RegexOptions.CultureInvariant);
+
+        // FR #11418: tray may open only explicit github.com issue/pull URLs.
+        public static bool IsAllowedGithubUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return false;
+            url = url.Trim();
+            if (!url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase)) return false;
+            return url.IndexOf("/issues/", StringComparison.OrdinalIgnoreCase) > 0
+                || url.IndexOf("/pull/", StringComparison.OrdinalIgnoreCase) > 0;
+        }
+
+        public static void TryOpenGithubUrl(string url)
+        {
+            if (!IsAllowedGithubUrl(url)) return;
+            try
+            {
+                Process.Start(new ProcessStartInfo { FileName = url.Trim(), UseShellExecute = true });
+            }
+            catch { }
+        }
+
+        static void AddBareJobSegments(string tail, List<DigestTextSegment> segs)
+        {
+            if (string.IsNullOrEmpty(tail)) return;
+            Match m = DigestBareJobRe.Match(tail);
+            if (!m.Success)
+            {
+                segs.Add(new DigestTextSegment { Text = tail, Url = "" });
+                return;
+            }
+            if (m.Index > 0) segs.Add(new DigestTextSegment { Text = tail.Substring(0, m.Index), Url = "" });
+            string task = m.Groups[1].Value.ToUpperInvariant();
+            string repo = m.Groups[2].Value;
+            string num = m.Groups[3].Value;
+            string path = (task == "MRB" || task == "FIX") ? "pull" : "issues";
+            string gh = "https://github.com/" + repo + "/" + path + "/" + num;
+            segs.Add(new DigestTextSegment { Text = m.Value, Url = gh });
+            int end = m.Index + m.Length;
+            if (end < tail.Length) segs.Add(new DigestTextSegment { Text = tail.Substring(end), Url = "" });
+        }
+
+        public static List<DigestTextSegment> ParseDigestTextSegments(string line)
+        {
+            List<DigestTextSegment> segs = new List<DigestTextSegment>();
+            line = line ?? "";
+            if (line.Length == 0) return segs;
+            int i = 0;
+            while (i < line.Length)
+            {
+                int bi = line.IndexOf('[', i);
+                if (bi < 0) break;
+                if (bi > i) segs.Add(new DigestTextSegment { Text = line.Substring(i, bi - i), Url = "" });
+                int ci = line.IndexOf("](", bi, StringComparison.Ordinal);
+                if (ci < 0) { i = bi + 1; continue; }
+                string label = line.Substring(bi + 1, ci - bi - 1);
+                int pi = line.IndexOf(')', ci + 2);
+                if (pi < 0) { i = bi + 1; continue; }
+                string url = line.Substring(ci + 2, pi - ci - 2).Trim();
+                if (IsAllowedGithubUrl(url)) segs.Add(new DigestTextSegment { Text = label, Url = url });
+                else segs.Add(new DigestTextSegment { Text = line.Substring(bi, pi - bi + 1), Url = "" });
+                i = pi + 1;
+            }
+            string tail = i < line.Length ? line.Substring(i) : "";
+            if (tail.Length > 0) AddBareJobSegments(tail, segs);
+            else if (segs.Count == 0) AddBareJobSegments(line, segs);
+            if (segs.Count == 0) segs.Add(new DigestTextSegment { Text = line, Url = "" });
+            return segs;
         }
 
         // `--timing-out <file>`: write the milliseconds from process start to the first shown window, then exit (cold-start measurement).
