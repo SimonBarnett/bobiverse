@@ -168,6 +168,66 @@ def _apply_subject(conn, backend: str, payload: dict, event: str, repo: str) -> 
     return {"ok": True, "repo": repo, "task": task, "issue_id": issue_id, "bucket": bucket}
 
 
+def _ci_subject(payload: dict, event: str) -> dict | None:
+    key = "workflow_run" if event == "workflow_run" else "check_run"
+    subject = payload.get(key)
+    if not isinstance(subject, dict) or subject.get("id") is None:
+        return None
+    return subject
+
+
+def _ci_table(backend: str) -> str:
+    return "gitjobs.Ci" if backend == "mssql" else "Ci"
+
+
+def _apply_ci(conn, backend: str, payload: dict, event: str, repo_id: int) -> dict:
+    subject = _ci_subject(payload, event)
+    if subject is None:
+        return {"ok": False, "error": "missing ci subject"}
+    table = _ci_table(backend)
+    external_id = str(subject.get("id"))
+    fields = (
+        str(subject.get("name") or "")[:200],
+        str(subject.get("status") or "")[:32],
+        str(subject.get("conclusion") or "")[:32],
+        str(subject.get("head_sha") or "")[:64],
+        str(subject.get("html_url") or "")[:400],
+    )
+    cur = conn.execute(
+        f"SELECT CiId FROM {table} WHERE RepoId=? AND Source=? AND ExternalId=?",
+        (repo_id, event, external_id),
+    )
+    existing = cur.fetchone()
+    if existing:
+        if backend == "mssql":
+            conn.execute(
+                f"UPDATE {table} SET Name=?, Status=?, Conclusion=?, HeadSha=?, HtmlUrl=?, "
+                "UpdatedAtUtc=SYSUTCDATETIME() WHERE CiId=?",
+                (*fields, int(existing[0])),
+            )
+        else:
+            conn.execute(
+                f"UPDATE {table} SET Name=?, Status=?, Conclusion=?, HeadSha=?, HtmlUrl=?, "
+                "UpdatedAtUtc=? WHERE CiId=?",
+                (*fields, store._utc_now(), int(existing[0])),
+            )
+        return {"ok": True, "ci": "updated", "source": event, "external_id": external_id}
+    if backend == "mssql":
+        conn.execute(
+            f"INSERT INTO {table} (RepoId, Source, ExternalId, Name, Status, Conclusion, HeadSha, HtmlUrl) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (repo_id, event, external_id, *fields),
+        )
+    else:
+        conn.execute(
+            f"INSERT INTO {table} "
+            "(RepoId, Source, ExternalId, Name, Status, Conclusion, HeadSha, HtmlUrl, UpdatedAtUtc) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (repo_id, event, external_id, *fields, store._utc_now()),
+        )
+    return {"ok": True, "ci": "inserted", "source": event, "external_id": external_id}
+
+
 def apply_github_event(payload: dict, event: str = "") -> dict | None:
     """Create or update Repo and Job. None when the database is not open."""
     if not isinstance(payload, dict):
@@ -197,6 +257,11 @@ def apply_github_event(payload: dict, event: str = "") -> dict | None:
         if not full:
             return {"ok": False, "error": "missing repository"}
         repo_id = _ensure_repo_id(conn, backend, full)
+        if ev in ("workflow_run", "check_run"):
+            result = _apply_ci(conn, backend, payload, ev, repo_id)
+            result["repo"] = full
+            result["repo_id"] = repo_id
+            return result
         if ev not in ("issues", "pull_request"):
             return {"ok": True, "repo": full, "repo_id": repo_id, "ignored": ev or "empty"}
         result = _apply_subject(conn, backend, payload, ev, full)
