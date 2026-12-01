@@ -30,7 +30,7 @@ Authoritative reference: `docs/jeeves-commands.md` (read it for the full table, 
 
 - Walrus **MSSQL gitjobs** = persistence for webhook/hourly **writers** only (`jeeves/docs/gitjobs-connection.md`).
 - **ircJeeves offer path is JSON-only** — projected report/queue shape, in-memory offer plan before `!bored` (#10996); no SQL driver on the offer path.
-- **Ephemeral cloud seats** — self-MRB / PID-inherit offer blocks retired (#10997).
+- **Ephemeral cloud seats** — self-MRB / PID-inherit offer blocks retired (#10999).
 - Theme FRs **unpinned** (no `require_machine: walrus` on #10992 children).
 - Digest **#10992 supersedes #10006** "queue.json + no new SQL" persistence; see `docs/jeeves-commands.md` SQL gitjobs section and `feature-request-jeeves-sql-gitjobs-preplan-2026-11-30.md`.
 

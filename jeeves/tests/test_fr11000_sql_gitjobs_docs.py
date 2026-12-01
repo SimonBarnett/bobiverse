@@ -90,3 +90,18 @@ def test_fr11000_architecture_links_connection_doc():
     assert "JSON-only" in conn or "json-only" in conn.lower()
     vision = _read(VISION)
     assert "unpinned" in vision.lower() or "no require_machine" in vision.lower()
+
+
+def test_fr11000_self_mrb_retirement_cites_fr10999_not_10997():
+    """FR #10997 is reorder-only; scrap self-MRB is FR #10999 (theme index)."""
+    import re
+
+    for path in (COMMANDS, CMD_SKILL, JOB_IRC, PLAYBOOK, DISPATCH):
+        text = _read(path)
+        low = text.lower()
+        if "self-mrb" not in low and "self mrb" not in low:
+            continue
+        assert "10999" in text, f"self-MRB retirement must cite #10999 in {path}"
+        assert not re.search(r"self[- ]mrb.{0,96}#10997", text, re.I | re.DOTALL), (
+            f"#10997 is reorder FR-5; do not cite it for self-MRB scrap in {path}"
+        )

@@ -24,7 +24,7 @@ and what to recommend when it stalls.
 
 ## SQL gitjobs + pre-plan (FR #11000 / digest #10992)
 
-Chair dispatch ingests a **JSON-only offer path** (projected queue/report shape). Writers persist to walrus MSSQL **gitjobs**; do not treat on-disk `queue.json` as the long-term source of truth (#10992 supersedes #10006 file-only stack). **Offerable memory** is prepared before seats `!bored` (#10996); priority JSON can reorder without a GitHub resync (#10997). **Ephemeral cloud seats** — hostile MRB from a different seat than the author; self-MRB machine blocks are not the durable gate (#10997). Theme implement FRs stay **unpinned** (no `require_machine: walrus`). Details: `jeeves/docs/jeeves-commands.md`, `jeeves/docs/gitjobs-connection.md`, `feature-request-jeeves-sql-gitjobs-preplan-2026-11-30.md`.
+Chair dispatch ingests a **JSON-only offer path** (projected queue/report shape). Writers persist to walrus MSSQL **gitjobs**; do not treat on-disk `queue.json` as the long-term source of truth (#10992 supersedes #10006 file-only stack). **Offerable memory** is prepared before seats `!bored` (#10996); priority JSON can reorder without a GitHub resync (#10997). **Ephemeral cloud seats** — hostile MRB from a different seat than the author; self-MRB machine blocks are not the durable gate (#10999). Theme implement FRs stay **unpinned** (no `require_machine: walrus`). Details: `jeeves/docs/jeeves-commands.md`, `jeeves/docs/gitjobs-connection.md`, `feature-request-jeeves-sql-gitjobs-preplan-2026-11-30.md`.
 
 ## Offer order (chair, FR #3205 / #7204 / #9850)
 
