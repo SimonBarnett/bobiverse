@@ -243,6 +243,10 @@ def detect_self_review_deadlock(snap: dict[str, Any]) -> list[dict[str, Any]]:
         for nick in idle:
             if _idle_blocked(row, nick, live, idle, ledger):
                 continue
+            # FR #10999 removed author from _mrb_idle_block_reason; still cannot
+            # count the implementer as an eligible idle reviewer (FR #5163 / #11217).
+            if gitclaim.nick_is_row_author(row, nick, live=live):
+                continue
             return []
     keys = ",".join(sorted(_row_id(r) for r in waiting))
     return [
