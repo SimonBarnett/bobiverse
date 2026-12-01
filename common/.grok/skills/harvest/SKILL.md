@@ -995,8 +995,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Copilot seat spawn: clear cache + fetch_models_get_document each tick; refuse without substitute
 <!-- harvest-tip:intake-in_ens_2b926fd464aa -->
 - FR #11363: mirror !seats pattern---bob_copilot.decide in ear handler, sync_chair_copilot_flag for chair handoff gating
-<!-- harvest-tip:intake-in_ens_f07ebfa62c1a -->
-- mrb_merge_gate exit 2 no-pass-board: retry once after gh pr comment before DONE
 <!-- harvest-tip:intake-in_06dd85d4c4e441fd -->
 - Cloud shop seats share worker github.token; omit .github/workflows on FR tips; pin exact bob-ear H2 in hostile tests not loose FR number grep.
 <!-- harvest-lessons-eof -->
