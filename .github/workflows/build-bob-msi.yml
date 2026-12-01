@@ -17,6 +17,7 @@ on:
       - bob/scripts/bob_msi_producer_parity.py
       - bob/tests/test_fr7424_bob_msi_ci.py
       - bob/tests/test_fr11426_bob_msi_producer_parity.py
+      - bob/tests/test_fr11433_bob_tray_agents_vendor_gate.py
       - src/VERSION
       - common/VERSION
   push:
@@ -32,6 +33,7 @@ on:
       - bob/scripts/bob_msi_producer_parity.py
       - bob/tests/test_fr7424_bob_msi_ci.py
       - bob/tests/test_fr11426_bob_msi_producer_parity.py
+      - bob/tests/test_fr11433_bob_tray_agents_vendor_gate.py
       - src/VERSION
       - common/VERSION
 

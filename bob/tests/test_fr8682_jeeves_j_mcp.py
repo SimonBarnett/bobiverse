@@ -26,17 +26,18 @@ def test_tray_logs_jeeves_mcp_j_path_before_start():
     cs = TRAY.read_text(encoding="utf-8-sig")
     block = _fn(cs, 'ToolStripMenuItem miJeeves', "menu.Items.Add(miAgents)")
     mcp = block.find("jeeves-mcp")
-    start = block.find('StartWorker("agent", "grok"')
+    start = block.find("StartJeevesExe()")
     assert 0 <= mcp < start
     assert "JeevesJMcp.DryRunLine" in block
-    assert "JeevesJMcp.EnvName" in block and "JeevesJMcp.SkillsRoot" in block
+    start_fn = _fn(cs, "void StartJeevesExe()", "string PlanFuelPath()")
+    assert "JeevesJMcp.EnvName" in start_fn and "JeevesJMcp.SkillsRoot" in start_fn
     assert r"J:\.grok\skills" in HELPER.read_text(encoding="utf-8-sig")
     assert "JeevesJMcp.cs" in BUILD.read_text(encoding="utf-8-sig")
     ps = _fn(WATCH.read_text(encoding="utf-8-sig"), "$miJeeves.Add_Click", "$miWeights.Add_Click")
     assert "jeeves-mcp path=J:" in ps
-    fn = _fn(WATCH.read_text(encoding="utf-8-sig"), "function Start-BobTrayWorkerExe {", "function Start-BobTrayWorkerAgentsRefresh {")
-    assert "BOB_JEEVES_MCP_ROOT" in fn
-    assert "jeeves-menu" in fn
+    fn = _fn(WATCH.read_text(encoding="utf-8-sig"), "function Start-BobTrayJeevesExe {", "function Start-BobTrayPlanExe {")
+    assert "jeeves-mcp" in fn
+    assert "J:\\" in fn
 
 
 def test_mcp_config_and_vision_roots_prefer_j_path(monkeypatch):

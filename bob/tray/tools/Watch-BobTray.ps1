@@ -2290,6 +2290,38 @@ function Test-BobTrayPlanFuelEmpty {
     return $false
 }
 
+function Start-BobTrayJeevesExe {
+    # FR #9689 / #11433: vendored JeevesAgent.exe (not bob-worker --mode jeeves).
+    $exe = Join-Path $RepoRoot 'vendor\jeeves\JeevesAgent.exe'
+    $jeevesCwd = 'J:\'
+    $model = Get-BobTrayWeightsLaunchField -AgentName 'Jeeves' -Field 'model'
+    $context = Get-BobTrayWeightsLaunchField -AgentName 'Jeeves' -Field 'context'
+    $effort = Get-BobTrayWeightsLaunchField -AgentName 'Jeeves' -Field 'effort'
+    Write-TrayLog ("jeeves-models webhook model=$model context=$context effort=$effort source=models-webhook")
+    if (-not $model) {
+        Write-TrayLog 'jeeves refuse reason=weights-model-missing'
+        [void][System.Windows.Forms.MessageBox]::Show(
+            'Weights has no Jeeves model (GET /bob/v1/models). Save Weights, then try again.',
+            'Bob - Jeeves',
+            [System.Windows.Forms.MessageBoxButtons]::OK,
+            [System.Windows.Forms.MessageBoxIcon]::Warning)
+        return
+    }
+    if ($context) { Write-TrayLog ("jeeves-models context-not-passed unsupported-by-cli context=$context") }
+    Write-TrayLog 'jeeves-dag lazy root=J:\.grok\skills'
+    Write-TrayLog 'jeeves-mcp path=J:\.grok\skills'
+    Write-TrayLog 'cwd J:'
+    Write-TrayLog ('Jeeves: start exe ' + $exe)
+    if (-not (Test-Path -LiteralPath $exe)) {
+        Write-TrayLog ('Jeeves exe missing: ' + $exe)
+        return
+    }
+    $pargs = @('--install-root', $RepoRoot, '--model', $model)
+    if ($context) { $pargs += @('--context', $context) }
+    if ($effort) { $pargs += @('--effort', $effort) }
+    Start-Process -FilePath $exe -ArgumentList $pargs -WorkingDirectory $jeevesCwd | Out-Null
+}
+
 function Start-BobTrayPlanExe {
     # FR #8693 / BOB-44 + FR #9271 / BOB-TRAY-UI-10 + FR #9605: vendor\plan\PlanAgent.exe (Pack/Sync mirror).
     # Do not fall back to bob-worker --mode plan or plan\PlanAgent.exe.
@@ -5334,9 +5366,7 @@ $miJeeves.Add_Click({
         Write-TrayLog 'jeeves-dag lazy root=J:\.grok\skills'
         Write-TrayLog 'jeeves-mcp path=J:\.grok\skills'
         Write-TrayLog 'cwd J:'
-        Write-TrayLog 'Jeeves: grok start'
-        # FR #9640: --mode jeeves is uncapped (Agents > Jeeves outside Workers MaxWorkers=2).
-        Start-BobTrayWorkerExe -Mode 'jeeves' -Agent 'grok' -Trigger 'jeeves-menu' -Model $jModel -Effort $jEffort -Context $jContext
+        Start-BobTrayJeevesExe
     })
 $miWeights.Add_Click({
         Write-TrayLog 'Weights: menu click (BOB-06 tree; form is BOB-12/13)'
