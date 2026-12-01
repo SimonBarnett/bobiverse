@@ -8349,6 +8349,14 @@ def _read_queue_file(path: Path) -> dict:
     return out
 
 
+def _gitjobs_after_queue_write(path: Path, doc: dict) -> None:
+    """FR #10994: webhook + resync SQL mirror; never blocks queue.json on SQL failure."""
+    with contextlib.suppress(Exception):
+        import gitjobs_store
+
+        gitjobs_store.after_queue_write(path, doc)
+
+
 def _write_queue(path: Path, doc: dict) -> None:
     """Atomic replace with PermissionError retries (Windows AV/reader contention, FR #1811)."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -8362,6 +8370,7 @@ def _write_queue(path: Path, doc: dict) -> None:
     for attempt in range(WRITE_REPLACE_RETRIES):
         try:
             os.replace(str(tmp), str(path))
+            _gitjobs_after_queue_write(path, doc)
             return
         except PermissionError as exc:
             last_exc = exc
