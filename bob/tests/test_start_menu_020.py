@@ -13,11 +13,12 @@ from repo_layout import REPO, ROOT  # t773u: split repo; legacy flat paths resol
 SCRIPTS = ROOT / "scripts"
 ICO = ROOT / "third_party" / "bob-tray" / "assets" / "bob-systray.ico"
 BUTLER = REPO / "jeeves" / "assets" / "jeeves-butler.ico"
+JEEVES_AGENT = REPO / "bob" / "tests" / "fixtures" / "JeevesAgent.exe"
 WIN = pytest.mark.skipif(sys.platform != "win32" or not shutil.which("powershell"), reason="needs Windows PowerShell")
 
 # t794u / FR #787: bob = Start Systray; jeeves = Start Jeeves Monitor; airc = none (logon helper is transient).
 EXPECTED = {
-    "bob": {"Start Systray", "Complete bobiverse service logon (bob)"},
+    "bob": {"Start Systray", "Plan", "Priority", "Jeeves", "Complete bobiverse service logon (bob)"},
     "jeeves": {"Start Jeeves Monitor", "Complete bobiverse service logon (jeeves)"},
     "airc": {"Complete bobiverse service logon (airc)"},
 }
@@ -67,10 +68,18 @@ foreach ($prod in 'bob', 'jeeves', 'airc') {{
     New-Item -ItemType Directory -Force -Path (Join-Path $ir 'assets'), (Join-Path $ir 'scripts'), (Join-Path $ir 'logs'), (Join-Path $ir '.grok\skills') | Out-Null
     Copy-Item "{ico}" (Join-Path $ir 'assets\bob-systray.ico') -Force
     if (Test-Path -LiteralPath "{butler}") {{ Copy-Item "{butler}" (Join-Path $ir 'assets\jeeves-butler.ico') -Force }}
+    if ($prod -eq 'bob') {{
+        $vj = Join-Path $ir 'vendor\jeeves'
+        New-Item -ItemType Directory -Force -Path $vj | Out-Null
+        Copy-Item "{jeeves_agent}" (Join-Path $vj 'JeevesAgent.exe') -Force
+        New-Item -ItemType Directory -Force -Path (Join-Path $ir 'worker') | Out-Null
+        Set-Content (Join-Path $ir 'worker\bob-worker.exe') 'stub'
+    }}
     Set-Content (Join-Path $ir 'AGENTS.md') 'x'
     Set-Content (Join-Path $ir 'scripts\Start-JeevesMonitor.ps1') '# stub'
     $p = @{{ Product = $prod; InstallRoot = $ir; MachineId = 'testbox'; StartMenuDir = $smd; ProgramsRoots = @($all, $user) }}
     if ($prod -eq 'bob') {{ $p.NeedLogon = $true; $p.IncludeTray = $true }}
+    if ($prod -eq 'jeeves') {{ $p.BobInstallRoot = (Join-Path $base 'ai\bob') }}
     [void](Install-BobiverseStartMenu @p)
 }}
 # second run = idempotent / upgrade
@@ -92,8 +101,16 @@ def test_install_creates_one_folder_dedupes_legacy_and_uses_the_tray_icon(tmp_pa
     res = tmp_path / "out.json"
     ps1 = tmp_path / "h.ps1"
     assert BUTLER.is_file() and BUTLER.stat().st_size > 100
+    assert JEEVES_AGENT.is_file()
     ps1.write_text(
-        HARNESS.format(common=SCRIPTS / "Bobiverse-Common.ps1", base=tmp_path, ico=ICO, butler=BUTLER, res=res),
+        HARNESS.format(
+            common=SCRIPTS / "Bobiverse-Common.ps1",
+            base=tmp_path,
+            ico=ICO,
+            butler=BUTLER,
+            jeeves_agent=JEEVES_AGENT,
+            res=res,
+        ),
         encoding="utf-8-sig",
     )
     run = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1)],
@@ -106,13 +123,13 @@ def test_install_creates_one_folder_dedupes_legacy_and_uses_the_tray_icon(tmp_pa
     assert out["startup"] == ["Bobiverse Tray.lnk"]              # tray autostart untouched
     names = {s["name"] for s in out["shortcuts"]}
     # after the idempotent bob re-run (no NeedLogon) the logon helper is removed; bob + jeeves remain
-    assert names == {"Start Systray", "Start Jeeves Monitor"}
+    assert names == {"Start Systray", "Start Jeeves Monitor", "Plan", "Priority", "Jeeves"}
     assert len([s for s in out["shortcuts"] if s["name"] == "Start Systray"]) == 1
     tray = [s for s in out["shortcuts"] if s["name"] == "Start Systray"][0]
-    assert tray["icon"].lower().endswith("bob-systray.ico,0"), tray
+    assert tray["icon"].lower().endswith("jeevesagent.exe,0"), tray
     assert tray["target"].lower().endswith("powershell.exe")
     mon = [s for s in out["shortcuts"] if s["name"] == "Start Jeeves Monitor"][0]
-    assert mon["icon"].lower().endswith("jeeves-butler.ico,0"), mon
+    assert mon["icon"].lower().endswith("jeevesagent.exe,0"), mon
     assert mon["target"].lower().endswith("powershell.exe")
 
 
@@ -138,13 +155,13 @@ def test_start_systray_is_the_only_bob_entry_and_launches_the_tray_launcher(tmp_
     assert run.returncode == 0, run.stderr
     spec = json.loads(run.stdout)
     spec = spec if isinstance(spec, list) else [spec]
-    assert [s["Name"] for s in spec] == ["Start Systray"]
+    assert [s["Name"] for s in spec] == ["Start Systray", "Plan", "Priority", "Jeeves"]
     assert "Start-BobTray.ps1" in spec[0]["Arguments"] and "-ForceNew" in spec[0]["Arguments"]
     assert spec[0]["Icon"].endswith("bob-systray.ico,0")
 
 
 @WIN
-def test_start_jeeves_monitor_shortcut_uses_butler_and_launcher(tmp_path):
+def test_start_jeeves_monitor_shortcut_jeeves_only_uses_fallback_icon(tmp_path):
     ps1 = tmp_path / "s.ps1"
     # Stage a fake butler next to a temp install root so Icon resolves
     ir = tmp_path / "ai" / "jeeves"
@@ -165,6 +182,7 @@ def test_start_jeeves_monitor_shortcut_uses_butler_and_launcher(tmp_path):
     assert [s["Name"] for s in spec] == ["Start Jeeves Monitor"]
     assert "Start-JeevesMonitor.ps1" in spec[0]["Arguments"]
     assert "--resume" not in spec[0]["Arguments"].lower()
-    assert spec[0]["Icon"].lower().endswith("jeeves-butler.ico,0")
+    # FR #11416: jeeves-only install keeps shell/default shortcut icon (here the explicit -Icon fallback).
+    assert spec[0]["Icon"].lower().endswith("bob-systray.ico,0")
     assert str(spec[0]["WorkingDirectory"]).lower().rstrip("\\") == str(ir).lower().rstrip("\\")
 

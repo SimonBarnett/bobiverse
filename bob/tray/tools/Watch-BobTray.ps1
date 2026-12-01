@@ -715,11 +715,32 @@ function New-FaRobotIcon {
     return $clone
 }
 
-$iconIdle = New-FaRobotIcon -Badge ([System.Drawing.Color]::Transparent)
-$iconAlertA = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(220, 50, 47))
-$iconAlertB = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(255, 180, 0))
-$iconContext = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(210, 153, 34))
-Write-TrayLog 'tray icon Font Awesome robot'
+function Get-BobTrayVendorNotifyIcon {
+    param([string]$Root)
+    $exe = Join-Path $Root 'vendor\jeeves\JeevesAgent.exe'
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return $null }
+    try {
+        $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
+        if ($ico) { return $ico }
+    }
+    catch { }
+    return $null
+}
+
+$script:bobTrayVendorNotifyIcon = Get-BobTrayVendorNotifyIcon -Root $RepoRoot
+if ($script:bobTrayVendorNotifyIcon) {
+    $iconIdle = $script:bobTrayVendorNotifyIcon
+    $iconAlertA = $script:bobTrayVendorNotifyIcon
+    $iconAlertB = $script:bobTrayVendorNotifyIcon
+    $iconContext = $script:bobTrayVendorNotifyIcon
+    Write-TrayLog 'tray icon vendor\jeeves\JeevesAgent.exe'
+} else {
+    $iconIdle = New-FaRobotIcon -Badge ([System.Drawing.Color]::Transparent)
+    $iconAlertA = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(220, 50, 47))
+    $iconAlertB = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(255, 180, 0))
+    $iconContext = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(210, 153, 34))
+    Write-TrayLog 'tray icon Font Awesome robot (vendor JeevesAgent.exe missing)'
+}
 
 # --- Agents submenu (AgentMonitor watch seats) -----------------------------
 # The two watch-seat agents (Cursor, Grok) become ONE "Agents" tray menu; you
