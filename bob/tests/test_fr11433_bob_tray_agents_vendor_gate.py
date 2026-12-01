@@ -95,3 +95,41 @@ try {{
     )
     assert r.returncode == 0, (r.stdout or "") + (r.stderr or "")
     assert "THROW_OK" in (r.stdout or "")
+
+
+def test_fr11433_assert_succeeds_when_stage_complete(tmp_path: Path):
+    stage = tmp_path / "bob-9.9.9"
+    for sub in ("vendor/plan", "vendor/priority", "vendor/jeeves", "plan", "priority", "jeeves"):
+        (stage / sub).mkdir(parents=True)
+    repos = {
+        "plan": "SimonBarnett/skills-visionary",
+        "priority": "SimonBarnett/priority-mcp",
+        "jeeves": "SimonBarnett/jeeves-mcp",
+    }
+    for name, folder in (
+        ("PlanAgent.exe", "plan"),
+        ("PriorityAgent.exe", "priority"),
+        ("JeevesAgent.exe", "jeeves"),
+    ):
+        (stage / folder / name).write_bytes(b"MZ")
+        (stage / "vendor" / folder / name).write_bytes(b"MZ")
+        (stage / folder / f"{name.replace('.exe', '')}.MANIFEST.json").write_text(
+            f'{{"tag":"v1.0.0","repo":"{repos[folder]}","asset":"{name}"}}\n',
+            encoding="utf-8",
+        )
+    ps = f"""
+$ErrorActionPreference = 'Stop'
+. '{COMMON}'
+$r = Assert-BobiverseBobTrayAgentsVendorGate -RepoRoot '{REPO}' -Stage '{stage}' -RequireReleaseManifest
+if (-not $r.ok) {{ throw 'gate did not return ok' }}
+Write-Output 'GATE_OK'
+"""
+    r = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert r.returncode == 0, (r.stdout or "") + (r.stderr or "")
+    assert "GATE_OK" in (r.stdout or "")

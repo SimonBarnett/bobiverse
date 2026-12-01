@@ -19,7 +19,8 @@ def test_compiled_jeeves_click_starts_vendored_agent():
     src = TRAY.read_text(encoding="utf-8-sig")
     block = _fn(src, 'ToolStripMenuItem miJeeves', "menu.Items.Add(miAgents)")
     assert "StartJeevesExe()" in block
-    assert 'action", "start exe"' in block or "start exe" in block
+    start_fn = _fn(src, "void StartJeevesExe()", "string PlanFuelPath()")
+    assert 'action", "start exe"' in start_fn or "start exe" in start_fn
 
 
 def test_ps_jeeves_click_starts_vendored_agent():

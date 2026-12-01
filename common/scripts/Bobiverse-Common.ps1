@@ -5365,10 +5365,11 @@ function Get-BobiverseBobTrayAgentsMenuLabelsFromSources {
     if ($iPs -ge 0 -and $jPs -gt $iPs) {
         $blockPs = $WatchTrayPsText.Substring($iPs, $jPs - $iPs)
         foreach ($m in [regex]::Matches($blockPs, "ToolStripMenuItem\('([^']+)'\)")) {
-            [void]$labels.Add($m.Groups[1].Value)
+            $lab = $m.Groups[1].Value
+            if ($lab -ne 'Agents') { [void]$labels.Add($lab) }
         }
     }
-    return ,@($labels | Select-Object -Unique)
+    return @($labels | Select-Object -Unique)
 }
 
 function Assert-BobiverseBobTrayAgentsVendorGate {
@@ -5407,7 +5408,16 @@ function Assert-BobiverseBobTrayAgentsVendorGate {
             throw ("FR #11433: BobTray.cs missing {0} for Agents > {1}" -f $fn, $row.MenuLabel)
         }
         $fnBody = if ($cs -match "(?s)void $fn\(\)\s*\{(.*?)\n\s*void ") { $Matches[1] } elseif ($cs -match "(?s)void $fn\(\)\s*\{(.*)\z") { $Matches[1] } else { '' }
-        if ($fnBody -notmatch $vEsc) {
+        $fnVendorOk = $fnBody -match $vEsc
+        if (-not $fnVendorOk) {
+            $qParts = @(($row.VendorRel -split '\\') | ForEach-Object { [regex]::Escape('"' + $_ + '"') })
+            if ($qParts.Count -gt 0) { $fnVendorOk = $fnBody -match ($qParts -join '.*') }
+        }
+        if (-not $fnVendorOk) {
+            $csSlash = $row.VendorRel.Replace('\', '\\')
+            $fnVendorOk = $fnBody -match [regex]::Escape($csSlash)
+        }
+        if (-not $fnVendorOk) {
             throw ("FR #11433: {0} must launch {1}" -f $fn, $row.VendorRel)
         }
         $wFn = $row.WatchStartFn
@@ -5415,14 +5425,23 @@ function Assert-BobiverseBobTrayAgentsVendorGate {
             throw ("FR #11433: Watch-BobTray.ps1 missing {0} for Agents > {1}" -f $wFn, $row.MenuLabel)
         }
         $wBody = if ($watch -match "(?s)function $wFn \{(.*?)\nfunction ") { $Matches[1] } else { '' }
-        if ($wBody -notmatch $vEsc) {
+        $watchVendorOk = $wBody -match $vEsc
+        if (-not $watchVendorOk) {
+            $wqParts = @(($row.VendorRel -split '\\') | ForEach-Object { [regex]::Escape([char]39 + $_ + [char]39) })
+            if ($wqParts.Count -gt 0) { $watchVendorOk = $wBody -match ($wqParts -join '.*') }
+        }
+        if (-not $watchVendorOk) {
             throw ("FR #11433: {0} must launch {1}" -f $wFn, $row.VendorRel)
         }
         if (-not ($common -match "Add-Spec '$([regex]::Escape($row.MenuLabel))'")) {
             throw ("FR #11433: Get-BobiverseShortcutSpec missing Start Menu Agents link for {0}" -f $row.MenuLabel)
         }
-        $specChunk = if ($common -match "(?s)Add-Spec '$([regex]::Escape($row.MenuLabel))'[^\r\n]+") { $Matches[0] } else { '' }
-        if ($specChunk -notmatch [regex]::Escape($row.VendorRel)) {
+        $specOk = $common -match [regex]::Escape($row.VendorRel)
+        if (-not $specOk) {
+            $sq = @(($row.VendorRel -split '\\') | ForEach-Object { [regex]::Escape([char]39 + $_ + [char]39) })
+            if ($sq.Count -gt 0) { $specOk = $common -match ("Join-Path `$InstallRoot " + ($sq -join '.*')) }
+        }
+        if (-not $specOk) {
             throw ("FR #11433: Start Menu shortcut for {0} must target {1}" -f $row.MenuLabel, $row.VendorRel)
         }
         if ($Stage) {

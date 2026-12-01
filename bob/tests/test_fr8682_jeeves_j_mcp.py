@@ -29,7 +29,8 @@ def test_tray_logs_jeeves_mcp_j_path_before_start():
     start = block.find("StartJeevesExe()")
     assert 0 <= mcp < start
     assert "JeevesJMcp.DryRunLine" in block
-    assert "JeevesJMcp.EnvName" in block and "JeevesJMcp.SkillsRoot" in block
+    start_fn = _fn(cs, "void StartJeevesExe()", "string PlanFuelPath()")
+    assert "JeevesJMcp.EnvName" in start_fn and "JeevesJMcp.SkillsRoot" in start_fn
     assert r"J:\.grok\skills" in HELPER.read_text(encoding="utf-8-sig")
     assert "JeevesJMcp.cs" in BUILD.read_text(encoding="utf-8-sig")
     ps = _fn(WATCH.read_text(encoding="utf-8-sig"), "$miJeeves.Add_Click", "$miWeights.Add_Click")

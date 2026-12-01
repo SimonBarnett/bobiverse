@@ -16,6 +16,7 @@ on:
       - bob/scripts/Build-BobEar.ps1
       - bob/scripts/Build-BobDialogs.ps1
       - bob/tests/test_fr7424_bob_msi_ci.py
+      - bob/tests/test_fr11433_bob_tray_agents_vendor_gate.py
       - src/VERSION
       - common/VERSION
   push:
@@ -30,6 +31,7 @@ on:
       - bob/scripts/Build-BobEar.ps1
       - bob/scripts/Build-BobDialogs.ps1
       - bob/tests/test_fr7424_bob_msi_ci.py
+      - bob/tests/test_fr11433_bob_tray_agents_vendor_gate.py
       - src/VERSION
       - common/VERSION
 
