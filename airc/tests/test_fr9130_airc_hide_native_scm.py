@@ -43,15 +43,19 @@ def test_fr9130_native_register_script_pins():
 
 def test_fr9130_install_airc_exe_uses_native_not_nssm_install():
     t = _read(INSTALL)
-    marker = "if ($useAircExe) {\n    if (-not (Get-Command Register-BobiverseNativeOwnProcessService"
+    marker = "if ($useAircNativeScm) {\n    if (-not (Get-Command Register-BobiverseNativeOwnProcessService"
     assert marker in t, "native SCM registration block missing from Install-AircConsole.ps1"
+    assert "Register-BobiverseNativeOwnProcessService -Name" in t
     start = t.index(marker)
-    end = t.index("} else {", start)
-    window = t[start:end]
-    assert "Register-BobiverseNativeOwnProcessService -Name" in window
+    reg = t.index("Register-BobiverseNativeOwnProcessService -Name", start)
+    window = t[start:reg + 200]
     assert "nssm install" not in window
-    assert "--log-file" in window
-    assert "FR #9130" in window or "native SCM" in window
+    assert "--log-file" in window or "$useAircServiceNet" in window
+    assert "FR #9130" in window or "native SCM" in window or "FR #11052" in window
+    pyi = t.index("} elseif ($useAircExe) {")
+    pyi_end = t.index("} else {", pyi)
+    pyi_win = t[pyi:pyi_end]
+    assert "nssm install" not in pyi_win
 
 
 def test_fr9130_airc_exe_scm_host_module():

@@ -662,10 +662,22 @@ Write-Host "INFO Installing $ServiceName"
 
 # FR #3639: no --operators-file / -OperatorsFile in AppParameters (prior OperatorsFile is not carried).
 
-# FR #2397: prefer one-file airc.exe (no system Python). Legacy: powershell + Start-AircConsole.ps1.
+# FR #11052: prefer airc-service-net.exe for native SCM. FR #2397: else PyInstaller airc.exe. Legacy: powershell.
+$aircServiceNetExe = Join-Path $packRoot 'airc\airc-service-net.exe'
+$useAircServiceNet = Test-Path -LiteralPath $aircServiceNetExe
 $aircExe = Join-Path $packRoot 'airc\airc.exe'
-$useAircExe = Test-Path -LiteralPath $aircExe
-if ($useAircExe) {
+$useAircExe = (-not $useAircServiceNet) -and (Test-Path -LiteralPath $aircExe)
+$useAircNativeScm = $useAircServiceNet -or $useAircExe
+$scmNativeBinary = ''
+$scmNativeArguments = ''
+if ($useAircServiceNet) {
+    $aircServiceNetExe = (Resolve-Path -LiteralPath $aircServiceNetExe).Path
+    $scmNativeBinary = $aircServiceNetExe
+    $scmNativeArguments = "--service --service-name `"$ServiceName`""
+    $appTarget = $aircServiceNetExe
+    $appDirectory = $packRoot
+    Write-Host 'INFO Airc SCM host=airc-service-net.exe (FR #11052 / digest #11047 CS-07)'
+} elseif ($useAircExe) {
     $aircExe = (Resolve-Path -LiteralPath $aircExe).Path
     # FR #3834: bake shop-mode=auto so upgrades never inherit a forced registered JOIN.
     $appParams = "--home `"$ConsoleHome`" --password-file `"$PasswordFile`" --sasl --shop-mode auto"
@@ -781,12 +793,18 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir 'airc-console.log'
 Write-Host "INFO service DisplayName=$displayName"
 Write-Host "INFO service log=$log"
-if ($useAircExe) {
+if ($useAircNativeScm) {
     if (-not (Get-Command Register-BobiverseNativeOwnProcessService -ErrorAction SilentlyContinue)) {
         throw 'FR #9130 Register-BobiverseNativeOwnProcessService.ps1 missing beside installer'
     }
-    $nativeArgs = $appParams + " --log-file `"$log`""
-    Register-BobiverseNativeOwnProcessService -Name $ServiceName -BinaryPath $aircExe -Arguments $nativeArgs `
+    if ($useAircServiceNet) {
+        $nativeArgs = $scmNativeArguments
+        $nativeBin = $scmNativeBinary
+    } else {
+        $nativeBin = $aircExe
+        $nativeArgs = $appParams + " --log-file `"$log`""
+    }
+    Register-BobiverseNativeOwnProcessService -Name $ServiceName -BinaryPath $nativeBin -Arguments $nativeArgs `
         -DisplayName $displayName -Description $description -FailureRestartDelaysMs @(5000, 5000, 10000)
     Write-Host "INFO FR #9130 failure actions restart/5000/restart/5000/restart/10000 (NSSM AppRestartDelay parity)"
 } else {
@@ -840,11 +858,17 @@ if (Get-Command Protect-BobiverseSecretPath -ErrorAction SilentlyContinue) {
 }
 Remove-AircDefaultProfileSecrets
 
-if ($useAircExe) {
+if ($useAircNativeScm) {
     $imgPath = Get-BobiverseNativeServiceImagePath -Name $ServiceName
     Write-Host ("ImagePath=" + $imgPath)
     if ($imgPath -match '(?i)nssm\.exe') { throw 'FR #9130 post-install verify: service still nssm-hosted' }
-    if ($imgPath -notmatch '(?i)airc\.exe') { throw 'FR #9130 post-install verify: ImagePath missing airc.exe' }
+    if ($useAircServiceNet) {
+        if ($imgPath -notmatch '(?i)airc-service-net\.exe') {
+            throw 'FR #11052 post-install verify: ImagePath missing airc-service-net.exe'
+        }
+    } elseif ($imgPath -notmatch '(?i)airc\.exe') {
+        throw 'FR #9130 post-install verify: ImagePath missing airc.exe'
+    }
 } else {
     $appGet = Invoke-AircNssm -Exe $Nssm -NssmArgs @('get', $ServiceName, 'Application')
     $parGet = Invoke-AircNssm -Exe $Nssm -NssmArgs @('get', $ServiceName, 'AppParameters')
@@ -859,7 +883,7 @@ if ($NoStart) {
     Write-Host "INFO starting $ServiceName"
     $ctrlPs1 = Join-Path $scriptDir 'Invoke-AircServiceControl.ps1'
     $started = $false
-    if ($useAircExe -and (Test-Path -LiteralPath $ctrlPs1)) {
+    if ($useAircNativeScm -and (Test-Path -LiteralPath $ctrlPs1)) {
         & $ctrlPs1 -Action start
         if ($LASTEXITCODE -eq 0) { $started = $true }
     }
@@ -875,7 +899,7 @@ if ($NoStart) {
     $deadline = (Get-Date).AddSeconds(45)
     $running = $false
     do {
-        if ($useAircExe -and (Test-Path -LiteralPath $ctrlPs1)) {
+        if ($useAircNativeScm -and (Test-Path -LiteralPath $ctrlPs1)) {
             $st = & $ctrlPs1 -Action status
             if ($LASTEXITCODE -eq 0 -and "$st" -match 'RUNNING') { $running = $true; break }
         } else {
