@@ -491,9 +491,35 @@ def sync_queue_document(doc: dict) -> dict[str, Any]:
             upserted += 1
         if backend == "mssql":
             deleted = _delete_mssql_orphans(raw, keep)
+            _link_job_repos_mssql(raw)
         else:
             deleted = _delete_sqlite_orphans(raw, keep)
     return {"ok": True, "upserted": upserted, "deleted": deleted, "backend": backend}
+
+
+def _link_job_repos_mssql(conn) -> None:
+    """Ensure gitjobs.Repo has every Job.Repo and set Job.RepoId."""
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO gitjobs.Repo (Name)
+        SELECT DISTINCT j.Repo
+        FROM gitjobs.Job AS j
+        WHERE j.Repo IS NOT NULL AND LTRIM(RTRIM(j.Repo)) <> ''
+          AND NOT EXISTS (
+              SELECT 1 FROM gitjobs.Repo AS r WHERE r.Name = j.Repo
+          )
+        """
+    )
+    cur.execute(
+        """
+        UPDATE j
+        SET j.RepoId = r.RepoId
+        FROM gitjobs.Job AS j
+        INNER JOIN gitjobs.Repo AS r ON r.Name = j.Repo
+        WHERE j.RepoId IS NULL OR j.RepoId <> r.RepoId
+        """
+    )
 
 
 def after_queue_write(_path: Path, doc: dict) -> None:

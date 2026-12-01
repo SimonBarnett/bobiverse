@@ -9,6 +9,24 @@ from __future__ import annotations
 import os
 
 DEFAULT_DATABASE = "git"
+_ODBC_PREFERENCE = (
+    "ODBC Driver 18 for SQL Server",
+    "ODBC Driver 17 for SQL Server",
+    "SQL Server",
+)
+
+
+def _default_odbc_driver() -> str:
+    """First installed SQL Server ODBC driver. Driver 17 is not on every host."""
+    try:
+        import pyodbc
+    except ImportError:
+        return _ODBC_PREFERENCE[1]
+    installed = set(pyodbc.drivers())
+    for name in _ODBC_PREFERENCE:
+        if name in installed:
+            return name
+    return _ODBC_PREFERENCE[1]
 
 
 def mssql_connection_string() -> str | None:
@@ -22,9 +40,7 @@ def mssql_connection_string() -> str | None:
         os.environ.get("BOB_GITJOBS_DATABASE", DEFAULT_DATABASE).strip()
         or DEFAULT_DATABASE
     )
-    driver = os.environ.get(
-        "BOB_GITJOBS_ODBC_DRIVER", "ODBC Driver 17 for SQL Server"
-    ).strip()
+    driver = os.environ.get("BOB_GITJOBS_ODBC_DRIVER", "").strip() or _default_odbc_driver()
     trust = os.environ.get("BOB_GITJOBS_TRUST_SERVER_CERTIFICATE", "yes").strip().lower()
     trust_flag = trust not in ("0", "false", "off", "no")
     parts = [
