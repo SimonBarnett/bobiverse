@@ -6,7 +6,7 @@ BEGIN
         NoteId INT IDENTITY(1, 1) NOT NULL
             CONSTRAINT PK_gitjobs_Note PRIMARY KEY,
         RepoId INT NOT NULL,
-        JobId INT NULL,
+        JobId BIGINT NULL,
         Author NVARCHAR(128) NOT NULL,
         Body NVARCHAR(MAX) NOT NULL,
         CreatedAtUtc DATETIME2 NOT NULL
