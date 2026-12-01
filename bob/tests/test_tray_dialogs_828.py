@@ -92,9 +92,11 @@ def test_dialog_sources_are_csc4_compatible_text():
 # ---- build + behaviour: t828u ---------------------------------------------------------------------------------------------------
 @needs_csc
 def test_both_exes_compile_small_and_native(dialogs):
+    # Native PE only (no bundled interpreter). bob-tray is the full TipForm host (~200 KiB).
+    limits = {"bob-about.exe": 200_000, "bob-status.exe": 200_000, "bob-tray.exe": 210_000}
     for n in ("bob-about.exe", "bob-status.exe", "bob-tray.exe"):
         p = dialogs / n
-        assert p.is_file() and p.stat().st_size < 200_000, n          # ~25 KB: no bundled interpreter, nothing to unpack at start
+        assert p.is_file() and p.stat().st_size < limits[n], n
         assert p.read_bytes()[:2] == b"MZ"
 
 
@@ -308,18 +310,13 @@ def test_tray_menu_is_status_agent_plan_about_opencode_restart_exit(dialogs, tmp
     items = out.read_text(encoding="utf-8").splitlines()
     # FR #9263: Free|Paid labels may append " [running]" when a live slot exists on the box.
     items = [re.sub(r" \[running\]$", "", x) for x in items]
-    # FR #8713 / BOB-06 menu, then FR #8706 / BOB-07: dump-menu walks real tree paths.
+    # FR #8713 / BOB-06 menu (FR #11364: no Workers; ear starts shop seats), FR #8706 / BOB-07 dump-menu paths.
     assert items == [
         "Status",
         "Agents",
         "Agents > Plan",
         "Agents > Priority",
         "Agents > Jeeves",
-        "Workers",
-        "Workers > Grok",
-        "Workers > Cursor",
-        "Workers > OpenCode Free",
-        "Workers > OpenCode Paid",
         "Weights",
         "About",
         "-",

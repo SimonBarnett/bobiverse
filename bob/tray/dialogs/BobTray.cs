@@ -326,7 +326,7 @@ namespace BobDialogs
 
         public static string CapRefusal(string mode = "agent")
         {
-            // FR #9640: Workers submenu only. Agents > Plan/Priority (vendored) and Agents > Jeeves
+            // FR #9640 / FR #11364: agent-seat cap only. Agents > Plan/Priority (vendored) and Agents > Jeeves
             // (--mode jeeves) never hit this cap; Seats() counts agent roots only.
             if (!string.Equals(mode ?? "agent", "agent", StringComparison.OrdinalIgnoreCase))
                 return "";
@@ -1102,8 +1102,7 @@ namespace BobDialogs
 
             ToolStripMenuItem miStatus = Item("Status", delegate { ShowStatus(); });
             miStatus.Font = new Font(miStatus.Font, FontStyle.Bold);   // bold = the default action
-            // FR #8713 / BOB-06: Status → Agents{Plan,Priority,Jeeves} → Workers{Grok,Cursor,Open Code} → Weights → About → Exit.
-            // Agents hold product agents; Workers hold CLI worker starts (was Agents seed).
+            // FR #8713 / BOB-06 + FR #11364: Status → Agents{Plan,Priority,Jeeves} → Weights → About → Exit (shop seats from ear).
             ToolStripMenuItem miAgents = new ToolStripMenuItem("Agents");
             MenuItems.Add("Agents");
             ToolStripMenuItem miPlan = new ToolStripMenuItem("Plan");
@@ -1231,11 +1230,7 @@ namespace BobDialogs
             miAgents.DropDownItems.Add(miJeeves);
             MenuItems.Add("Jeeves");
             menu.Items.Add(miAgents);
-            ToolStripMenuItem miWorkers = new ToolStripMenuItem("Workers");
-            MenuItems.Add("Workers");
-            SeedAgentChoices(miWorkers, true);
-            miWorkers.DropDownOpening += delegate { BeginRefreshAgentChoices(miWorkers); };
-            menu.Items.Add(miWorkers);
+            // Seats start from the bob ear service. No Workers submenu.
             Item("Weights", delegate { ShowWeights(); });
             Item("About", delegate { Acknowledge(); ShowAbout(); });
             // FR #9261 / BOB-TRAY-UI-01: no top-level Seats: or Open log (About Show logs opens the tray log).

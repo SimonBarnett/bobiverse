@@ -40,13 +40,8 @@ def test_apply_agent_list_fallback_omits_auto():
 
 def test_watch_workers_seed_omits_automatic():
     ps = WATCH.read_text(encoding="utf-8-sig")
-    a = ps.find("Update-BobTrayWorkerAgentsMenu $miWorkers @(")
-    assert a > 0
-    b = ps.find(")", a)
-    seed = ps[a:b]
-    assert "id = 'auto'" not in seed
-    assert "Automatic" not in seed
-    assert "id = 'grok'" in seed
+    assert "Update-BobTrayWorkerAgentsMenu $miWorkers" not in ps
+    assert "ToolStripMenuItem('Workers')" not in ps
 
 
 def test_get_worker_agent_choices_fallback_omits_auto():
@@ -60,11 +55,10 @@ def test_get_worker_agent_choices_fallback_omits_auto():
 
 def test_docs_workers_line_omits_automatic():
     text = DOCS.read_text(encoding="utf-8")
-    # Menu inventory line under BOB-06 / FR #8713 must not list Automatic.
-    needle = "**Workers** ("
-    i = text.find(needle)
-    assert i > 0
-    line_end = text.find("\n", i)
-    line = text[i:line_end]
+    # FR #11364: menu bullet says Workers submenu is gone (not a Grok/Cursor/Automatic inventory).
+    assert "No top-level **Workers** submenu" in text or "Workers submenu is gone" in text
+    menu_i = text.find("* **Menu**")
+    assert menu_i > 0
+    line = text[menu_i : text.find("\n", menu_i)]
     assert "Automatic" not in line
-    assert "Grok" in line
+    assert "**Workers** (" not in line
