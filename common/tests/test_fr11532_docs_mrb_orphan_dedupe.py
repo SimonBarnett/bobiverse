@@ -150,6 +150,18 @@ def test_fr11532_webhook_skips_orphan_when_pin_on_main():
     assert claim is None
 
 
+def test_fr11532_rejects_dotdot_path_probe():
+    """Contents API probe must not fetch path segments with .. (FR #11532)."""
+    calls: list[str] = []
+
+    def fetch_json(url: str):
+        calls.append(url)
+        return True
+
+    assert gitclaim._github_repo_path_exists(REPO, "foo/../../../etc/passwd", fetch_json=fetch_json) is False
+    assert calls == []
+
+
 def test_fr11532_purge_dead_reason_pin_on_main():
     row = {
         "task": "MRB",
