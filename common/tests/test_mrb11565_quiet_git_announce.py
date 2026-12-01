@@ -5,6 +5,7 @@ from pathlib import Path
 
 import bobreport
 import gitclaim
+import github_api_budget as gab
 
 
 def test_push_webhook_updates_claim_path_without_fleet_announce(tmp_path: Path):
@@ -22,6 +23,7 @@ def test_push_webhook_updates_claim_path_without_fleet_announce(tmp_path: Path):
     assert out.announced is False
     outbox = bobreport.fleet_digest_home(tmp_path) / "chair-outbox.txt"
     assert not outbox.exists() or outbox.read_text(encoding="utf-8").strip() == ""
+    assert gab.last_git_webhook_ts(tmp_path) is not None
 
 
 def test_workflow_run_success_enqueues_ci_complete(tmp_path: Path):
