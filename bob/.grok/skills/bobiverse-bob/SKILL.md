@@ -141,3 +141,5 @@ Troubleshoot: compare TipForm vs `Invoke-JeevesMonitorCheck -Check stuck_accepte
 - Redqueen tray test-install: Install-BobTrayRedqueen.ps1 -WorkflowRunId <green> -Install. Pair with hash-verified bob-worker (#9547 dispatch NACK) + bob-ear; stop ircBob before ear exe swap. Existing seats keep prior bob-worker run-copy until !recycleseat/new Agents click.
 <!-- harvest-tip:intake-in_ens_7f7900936345 -->
 - Tray hover: Job Start and Job End stamp work_since on the digest worker row. Format-BobTrayWorkerLine shows that age as Nm on the worker line. Do not print the word progress on the tray line. Do not park this playbook under harvest/SKILL.md (MRB #11060).
+<!-- harvest-tip:intake-in_ens_5afb3e19043c -->
+- Tray seat paint PRs must run `bob/tests/test_fr7147_tray_start_model.py` before merge; Status `Format-BobTrayStatusWorkerLine` must mirror Hover `Format-BobTrayWorkerLine` job-ref resolvers (FR #7147 / mrb #11588 fix #11593).
