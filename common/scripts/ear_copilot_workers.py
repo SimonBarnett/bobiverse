@@ -88,14 +88,36 @@ def copilot_catalog_model_ids(doc: dict | None) -> set[str]:
     return set()
 
 
+def _agent_row_model(doc: dict, name: str) -> str:
+    agents = doc.get("agents")
+    if isinstance(agents, list):
+        for row in agents:
+            if isinstance(row, dict) and str(row.get("agent") or "").strip() == name:
+                return str(row.get("model") or "").strip()
+    if isinstance(agents, dict):
+        row = agents.get(name)
+        if isinstance(row, dict):
+            return str(row.get("model") or "").strip()
+    return ""
+
+
 def resolve_copilot_seat_catalog_model(
     doc: dict | None,
 ) -> tuple[str, str]:
-    """Return ``(catalog_model_id, "")`` or ``("", reason)`` (never substitute)."""
+    """Return ``(catalog_model_id, "")`` or ``("", reason)``.
+
+    ``clis.Copilot.models`` may list raw model ids while ``agents[]`` names
+    ``Copilot-MRB`` and points at one of those ids. Use that model.
+    """
     ids = copilot_catalog_model_ids(doc)
     for want in COPILOT_SEAT_CATALOG_IDS:
         if want in ids:
             return want, ""
+    if isinstance(doc, dict):
+        for want in COPILOT_SEAT_CATALOG_IDS:
+            model = _agent_row_model(doc, want)
+            if model:
+                return model, ""
     if doc is None:
         return "", "models_unavailable"
     return "", f"missing {PRIMARY_COPILOT_CATALOG_ID}"
