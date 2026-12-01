@@ -1120,6 +1120,15 @@ def chair_wants_ack(line: str, nick: str, task: str, repo: str, num: str) -> boo
     return bool(nudge and nudge.group(1).lower() == (nick or "").lower())
 
 
+def chair_wants_bored_nudge(line: str, nick: str) -> bool:
+    """True when the chair nudges this idle seat to say ``!bored`` (heal / quiet-idle)."""
+    body = irc_privmsg_body(line) or (line or "").strip()
+    if not body or "ask" not in body.lower() or "!bored" not in body.lower():
+        return False
+    nudge = re.search(r"(?i)\bnudge:\s*(\S+)", body)
+    return bool(nudge and nudge.group(1).lower() == (nick or "").lower())
+
+
 def parse_assign(line: str, nick: str) -> dict[str, str] | None:
     text = (line or "").strip()
     if text.upper().startswith("PRIVMSG "):
@@ -1809,14 +1818,16 @@ def run_one_seat(
         server_error = ""
         buf = ""
 
-        def _say_bored() -> None:
+        def _say_bored(*, force: bool = False) -> None:
             nonlocal last_bored
             sup_reason, sup_src = _seat_suppressed()
             if sup_reason:
                 log(log_line("suppressed", nick, reason=sup_reason, source=sup_src))
                 stop.set()
                 raise ConnectionError("suppressed")
-            if not bored_due(has_work, last_bored, time.monotonic(), released_at=released_at):
+            if not force and not bored_due(
+                has_work, last_bored, time.monotonic(), released_at=released_at
+            ):
                 return
             _irc_send(sock, f"PRIVMSG {shop} :!bored")
             log(log_line("!BORED", nick))
@@ -1856,6 +1867,9 @@ def run_one_seat(
                 _prefix, _, rest = line.partition("PRIVMSG")
                 _target, sep, trailing = rest.partition(":")
                 if not sep:
+                    continue
+                if not has_work and chair_wants_bored_nudge(line, nick):
+                    _say_bored(force=True)
                     continue
                 parsed = parse_assign(trailing.strip(), nick)
                 restart = None if parsed else parse_busy_accepted(trailing.strip(), nick)

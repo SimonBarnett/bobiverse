@@ -360,6 +360,37 @@ def test_repeated_offer_or_nudge_asks_for_the_same_ack():
     )
 
 
+def test_fr11026_chair_wants_bored_nudge_matches_heal_and_quiet_idle():
+    nick = "redqueen-cloud2"
+    heal = (
+        f":Jeeves!j@h PRIVMSG #redqueen :nudge: {nick} bored-latency lag_s=398 ask !bored"
+    )
+    quiet = (
+        f":Jeeves!j@h PRIVMSG #redqueen :nudge: {nick} quiet 401s with 20 offerable - ask !bored"
+    )
+    assert ecw.chair_wants_bored_nudge(heal, nick)
+    assert ecw.chair_wants_bored_nudge(quiet, nick)
+    assert not ecw.chair_wants_bored_nudge(
+        ":Jeeves!j@h PRIVMSG #redqueen :nudge: redqueen-cloud1 bored-latency lag_s=10 ask !bored",
+        nick,
+    )
+    assert not ecw.chair_wants_bored_nudge(
+        ":Jeeves!j@h PRIVMSG #redqueen :nudge: redqueen-cloud2 quiet 10s",
+        nick,
+    )
+
+
+def test_fr11026_idle_loop_honors_bored_nudge_before_assign():
+    text = Path(ecw.__file__).read_text(encoding="utf-8")
+    assert "def chair_wants_bored_nudge(" in text
+    idle = text.index("if not has_work and chair_wants_bored_nudge(line, nick):")
+    chunk = text[idle : idle + 220]
+    assert "_say_bored(force=True)" in chunk
+    bored = chunk.index("chair_wants_bored_nudge")
+    assign = chunk.index("parsed = parse_assign")
+    assert bored < assign
+
+
 def test_exit_flush_reads_done_without_newline(tmp_path):
     """Agent wrote DONE and exited before a newline. Do not invent agent_exit."""
     repo = "SimonBarnett/bobiverse"
