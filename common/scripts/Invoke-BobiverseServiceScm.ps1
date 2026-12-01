@@ -29,7 +29,8 @@ function Test-BobiverseServiceCmdletDenied {
         return $false
     } catch {
         $msg = $_.Exception.Message
-        if ($msg -match '(?i)Cannot find any service|service .* was not found') { return $false }
+        # Hidden services: Get-Service reports missing though sc/SYSTEM still has LC (FR #11024).
+        if ($msg -match '(?i)Cannot find any service|service .* was not found') { return $true }
         if ($msg -match '(?i)access is denied|cannot open .* service') { return $true }
         return $false
     }

@@ -47,10 +47,10 @@ native CreateService (AIRC-HIDE-02)
 MMC EnumServicesStatus as admin: Airc absent
 ```
 
-Hide SDDL:
+Hide SDDL (FR #11024 redesign — **no BA/SU deny**; SO triple-deny blocked SYSTEM via Administrators/SERVICE):
 
 ```text
-D:(D;;DCLCWPDTSD;;;IU)(D;;DCLCWPDTSD;;;SU)(D;;DCLCWPDTSD;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)
+D:(D;;DCLCWPDTSD;;;IU)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)
 ```
 
 Ref: https://stackoverflow.com/questions/25736268/how-to-register-a-windows-service-but-avoid-it-being-listed-in-the-services-cons
@@ -75,7 +75,7 @@ Service is fully visible in Services.msc today.
 ## LOCKED
 
 - One acceptance row only
-- Full SO hide (BA included)
+- IU-only deny (FR #11024; no BA/SU deny — SYSTEM must keep LC/WP)
 - Fail install if sdset non-zero
 
 ## UNKNOWN
