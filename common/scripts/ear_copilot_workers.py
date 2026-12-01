@@ -30,6 +30,8 @@ _CONNECTED_COPILOT: set[str] = set()
 _CONNECTED_COPILOT_LOCK = threading.Lock()
 _BUSY_COPILOT: set[str] = set()
 _BUSY_COPILOT_LOCK = threading.Lock()
+_COPILOT_MODEL: dict[str, str] = {}
+_COPILOT_MODEL_LOCK = threading.Lock()
 
 SeatLauncher = Callable[..., threading.Thread]
 
@@ -162,6 +164,83 @@ def is_copilot_busy(nick: str) -> bool:
         return n in _BUSY_COPILOT
 
 
+def note_copilot_model(nick: str, model: str) -> None:
+    """Remember catalog model id for digest export (FR #11368)."""
+    n = (nick or "").strip().lower()
+    m = (model or "").strip()
+    if not n or not m:
+        return
+    with _COPILOT_MODEL_LOCK:
+        _COPILOT_MODEL[n] = m
+
+
+def copilot_seat_rows_for_digest(
+    *,
+    machine: str,
+    home: Path | str,
+    digest_doc: dict | None,
+    target: int,
+    live_nicks: list[str],
+) -> list[dict]:
+    """Build ``copilot_seats`` merge rows for one machine (FR #11368)."""
+    if int(target) <= 0:
+        return []
+    token = "available" if copilot_start_allowance(home, digest_doc) else "unavailable"
+    live = {(n or "").strip().lower() for n in live_nicks if (n or "").strip()}
+    up_set = live | {n.lower() for n in connected_copilot_nicks(machine)}
+    rows: list[dict] = []
+    for nick in bc.copilot_nicks_up_to(machine, target):
+        if nick.lower() not in up_set:
+            continue
+        with _COPILOT_MODEL_LOCK:
+            model = _COPILOT_MODEL.get(nick.lower()) or PRIMARY_COPILOT_CATALOG_ID
+        rows.append(
+            {
+                "nick": nick,
+                "model": model,
+                "token_state": token,
+                "up": True,
+            }
+        )
+    return rows
+
+
+def refresh_peer_copilot_seats(
+    home: Path | str,
+    machine: str,
+    *,
+    digest_doc: dict | None = None,
+    supervisor: CopilotSupervisor | None = None,
+) -> None:
+    """Publish ear Copilot seat rows on the machine peer + digest merge (FR #11368)."""
+    import bobreport
+    import bobstat
+
+    home_p = Path(home)
+    mid = bobreport.normalize_machine_id(machine) or re.sub(
+        r"[^a-z0-9-]", "", (machine or "").strip().lower()
+    )
+    if not mid:
+        return
+    if supervisor is None:
+        rows: list[dict] = []
+    else:
+        rows = copilot_seat_rows_for_digest(
+            machine=mid,
+            home=home_p,
+            digest_doc=digest_doc,
+            target=supervisor.target(),
+            live_nicks=supervisor.live_nicks(),
+        )
+    peer = bobstat.read_peer(home_p, mid) or {"id": mid, "ok": True}
+    peer["copilot_seats"] = rows
+    bobstat.write_peer(home_p, peer)
+    try:
+        bobreport.publish_local_peer_fuel(home_p, mid, force=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def copilot_start_allowance(home: Path | str, digest_doc: dict | None = None) -> bool:
     """Authoritative start gate: digest ``copilot.start_allowance`` then chair file."""
     if isinstance(digest_doc, dict):
@@ -264,6 +343,12 @@ class CopilotSupervisor:
             extra = pick_copilot_drain_victims(live, 0, self.machine)
             if extra:
                 sd.queue_drain(self.install_root, extra, by="copilot-off")
+            refresh_peer_copilot_seats(
+                self.home,
+                self.machine,
+                digest_doc=self._digest,
+                supervisor=self,
+            )
             return started
         want = set(self.desired_nicks())
         live_set = set(self.live_nicks()) | set(connected_copilot_nicks(self.machine))
@@ -295,6 +380,7 @@ class CopilotSupervisor:
                     model=model_id,
                 )
                 self._alive[nick] = th
+            note_copilot_model(nick, model_id)
             started.append(nick)
             self.spawned.append(nick)
             self._log(log_line("spawn", nick, max=target, model=model_id))
@@ -303,6 +389,12 @@ class CopilotSupervisor:
             extra = pick_copilot_drain_victims(live, target, self.machine)
             if extra:
                 sd.queue_drain(self.install_root, extra, by="copilot-max")
+        refresh_peer_copilot_seats(
+            self.home,
+            self.machine,
+            digest_doc=self._digest,
+            supervisor=self,
+        )
         return started
 
     def stop(self) -> None:
@@ -324,7 +416,14 @@ def _stub_launch_seat(**kwargs: Any) -> threading.Thread:
 
     def _run() -> None:
         note_copilot_connected(nick, True)
+        if model:
+            note_copilot_model(nick, model)
         try:
+            root = kwargs.get("install_root")
+            if root:
+                cfg = write_copilot_seat_start_config(root, nick)
+                if cfg is not None:
+                    log(log_line("start-config", nick, mcp=COPILOT_SEAT_SKILL_MCP_URL))
             log(log_line("HELO", nick, model=model))
             while not stop.is_set():
                 if sd.is_drain_requested(kwargs.get("install_root") or ".", nick):
