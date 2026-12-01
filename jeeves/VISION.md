@@ -57,7 +57,7 @@ ircJeeves (chair)
   │    ├─ needs_human global auto-offer block (FR #4336); !assign may still hand out
   │    ├─ no chair author/sibling/PID self-review gate (FR #10999); worker MRB skill owns self-MRB and self-merge refusal (NACK/GIVEUP)
   │    ├─ durable ledger: cycle touch audit-only (FR #11105); giveup + fr_done holds stay (FR #10999)
-  │    └─ repo UAT needs_human only when every live seat is giveup-blocked — not touch alone (FR #2939 / #11105)
+  │    └─ repo UAT needs_human only when every live seat is giveup-blocked --- not touch alone (FR #2939 / #11105)
   ├─ !register / !recycle / !resync / !status / !assign (ops matrix)
   └─ never touch Ergo config as hotpatch of ircJeeves alone
 
@@ -93,6 +93,7 @@ Operator surfaces today: IRC commands, chair logs, webhook health, and the MONIT
 - Chair nick `Jeeves`; shops `#{machine}`; workers `{machine}-{pid}`
 - Give-up / NACK exclusions are exact-seat only (FR #5088); recycled fresh nicks are not blocked by a dead predecessor on auto-offer
 - `needs_human` blocks every seat for auto-offer (FR #4336); only `!assign` may hand it out
+- FR #10999: chair does not self-block MRB/UAT authors or recycle PID inherit; stamps remain informational
 - CAST IRON harvest + intake every session; never print secrets
 - CAST IRON FR #9644: idle seats with ungated open FRs/PRs is FAIL (fingerprint idle_with_open_work + chair heal; sibling #9627)
 - Hotpatch: never touch Ergo / `BobIrcd`; restart only `ircJeeves`
