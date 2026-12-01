@@ -49,8 +49,6 @@ import webhook_queue
 REPORT_PATH = "/bob/v1/report"
 JEEVES_LOGIN_PATH = "/jeeves"
 GIT_WEBHOOK_PATH = "/bob/v1/git"
-# GitHub hook that writes gitjobs. BobCallback only. Jeeves does not handle this body.
-GITHUB_DB_PATH = "/bob/v1/github"
 INTAKE_PATH = "/bob/v1/intake"
 JIRA_PATH = "/bob/v1/jira"
 HOURS_PATH = bobhours.HOURS_PATH
@@ -86,7 +84,7 @@ ALLOW_TEST_INTAKE_ENV = "BOB_CALLBACK_ALLOW_TEST_INTAKE"
 # fast last-good alias (not a 301) so digest-ok XOR report-hang is observable.
 PUBLIC_DIGEST_PATH = REPORT_PATH
 CLI_DESCRIPTION = (
-    "POST /bob/v1/report|/bob/v1/git|/bob/v1/github|/bob/v1/intake|/bob/v1/jira|/bob/v1/hours; "
+    "POST /bob/v1/report|/bob/v1/git|/bob/v1/intake|/bob/v1/jira|/bob/v1/hours; "
     "front-door GET is /bob/v1/report|/bob/v1/digest|/jeeves "
     "(digest=fast last-good; report=full soft-degrade FR #9864); "
     "GET /bob/v1/jira; GET /bob/v1/builds; GET /bob/v1/models; POST /bob/v1/models/refresh; GET|POST /bob/v1/hours"
@@ -103,7 +101,6 @@ POST_ROUTES = frozenset(
     {
         REPORT_PATH,
         GIT_WEBHOOK_PATH,
-        GITHUB_DB_PATH,
         INTAKE_PATH,
         JIRA_PATH,
         HOURS_PATH,
@@ -559,55 +556,18 @@ def _ticket_closure_from_git(
     tc.ingest_github_webhook(home, event, payload, delivery_id=delivery_id)
 
 
-def handle_github_db_webhook(
-    headers: dict[str, str],
-    body: bytes | str,
-    *,
-    rate: intake.RateLimiter | None = None,
-) -> tuple[int, bytes]:
-    """POST /bob/v1/github. Writes gitjobs only. Does not touch the Jeeves queue."""
-    import github_db_webhook
+def _write_git_db(event: str, payload: dict) -> None:
+    """BobCallback writes gitjobs from the existing /bob/v1/git delivery.
 
-    stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
-    hdrs = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
-    delivery = (hdrs.get("x-github-delivery") or "").strip()[:80]
-    raw = body if isinstance(body, (bytes, bytearray)) else str(body or "").encode("utf-8")
-    if len(raw) > MAX_BODY_BYTES:
-        _log_git_reject("body too large", delivery=delivery)
-        return _git_error("body too large", 413)
-    secret = load_git_webhook_secret()
-    if secret:
-        sig_err = verify_git_signature(raw, headers, secret)
-        if sig_err == "missing signature" and git_allow_unsigned():
-            _log_git_reject("unsigned accepted", delivery=delivery)
-        elif sig_err:
-            _log_git_reject(sig_err, delivery=delivery)
-            return _git_error(sig_err, 401)
-    event = (hdrs.get("x-github-event") or "").strip()
-    if not event:
-        _log_git_reject("missing event header", delivery=delivery)
-        return _git_error("missing event header", 400)
-    payload, parse_err = _parse_json_body_reason(raw, scan_secret=False)
-    if payload is None:
-        _log_git_reject(parse_err or "malformed JSON", event=event, delivery=delivery)
-        return _git_error(parse_err or "malformed JSON", 400)
-    repo_obj = payload.get("repository") if isinstance(payload.get("repository"), dict) else {}
-    full = str(repo_obj.get("full_name") or "").strip()
-    owner, _, name = full.partition("/")
-    if not owner or not name:
-        _log_git_reject("missing repository", event=event, delivery=delivery)
-        return _git_error("missing repository", 400)
-    if owner.lower() not in git_owners():
-        _log_git_reject("owner not allowed", event=event, repo=full[:80], delivery=delivery)
-        return _git_error("owner not allowed", 403)
-    ev = event.lower()
-    if ev == "ping":
-        return 204, b""
-    if rate is not None and not rate.allow("github-db:" + full.lower()):
-        _log_git_reject("rate limited", event=event, repo=full[:80], delivery=delivery)
-        return _git_error("rate limited", 429)
-    result = github_db_webhook.apply_github_event(payload, ev)
-    return github_db_webhook.result_body(result)
+    A closed database must not change the HTTP result. GitHub repos already
+    post to this path.
+    """
+    try:
+        import github_db_webhook
+
+        github_db_webhook.apply_github_event(payload, event)
+    except Exception:
+        return
 
 
 def handle_git_webhook(
@@ -688,6 +648,7 @@ def handle_git_webhook(
         )
         eid = str(env.get("id") or "")
         out = bobreport.apply_git_webhook(home, event, payload)
+        _write_git_db(event, payload)
         if not out.ok:
             number = ""
             issue = payload.get("issue") if isinstance(payload.get("issue"), dict) else None
@@ -1310,8 +1271,6 @@ def handle_request(
             verb, path, body, home, peer_ip=peer_ip, rate=hours_rate
         )
         return code, payload
-    if route == GITHUB_DB_PATH:
-        return handle_github_db_webhook(headers, body, rate=report_rate)
     if route == GIT_WEBHOOK_PATH:
         return handle_git_webhook(headers, body, home, rate=report_rate)
     if route == INTAKE_PATH:
@@ -1352,6 +1311,7 @@ def _replay_handlers(
         if not event:
             raise RuntimeError("git_replay_no_event")
         out = bobreport.apply_git_webhook(home, event, payload)
+        _write_git_db(event, payload)
         if not out.ok:
             raise RuntimeError(out.err or "git_replay_failed")
         return {"announced": True}

@@ -26,7 +26,7 @@ Windows integrated security. No SQL password. Connection is `BOB_GITJOBS_SERVER`
 - `gitjobs.Hours` stores `/bob/v1/hours` entries when `BOB_GITJOBS_SERVER` is set. `Username` is required on POST. `CustomerId` references the customer. `TaskCustomerId`, `TaskKind`, and `TaskPath` reference `CustomerTask` when `wbs` or `task_path` matches that task.
 - `gitjobs.Customer`, `CustomerTask`, and `CustomerRepo` hold the priority customer catalog. `CustomerRepo.RepoId` references `gitjobs.Repo`. A `priority-customer` repo links to the customer whose name is the repo short name. `GET/POST /bob/v1/gitcust` reads and writes those tables when `BOB_GITJOBS_SERVER` is set.
 - The database API is `/gitlocal` (GET/PUT/PATCH/POST/DELETE), plus `/gitlocal/work` and `/gitlocal/notes`.
-- GitHub deliveries that create and update rows use `POST /bob/v1/github` on BobCallback. That handler writes `gitjobs.Repo` and `gitjobs.Job` and does not call the Jeeves queue. `repository` creates or renames a repo. `issues` upserts an FR. `pull_request` upserts an MRB. Closed moves the job to `done`. `POST /bob/v1/git` remains the chair queue webhook.
+- GitHub repo webhooks stay on `POST /bob/v1/git`. BobCallback writes `gitjobs.Repo` and `gitjobs.Job` from that delivery. `repository` creates or renames a repo. `issues` upserts an FR. `pull_request` upserts an MRB. Closed moves the job to `done`. A closed database does not change the HTTP result.
 
 ## Hourly refresh
 
