@@ -205,6 +205,19 @@ function Get-BobiverseBobEarInstallRefused {
     return $null
 }
 
+function Test-BobiverseBobEarHelpSmoke {
+    <#
+      FR #10556: frozen argparse exes may return native exit -1 or 2 under PowerShell even when --help printed.
+      Pass when usage markers appear and the exit code is a known harmless quirk (0, -1, 2).
+    #>
+    param(
+        [int]$ExitCode,
+        [string]$Text
+    )
+    if ($Text -notmatch 'nick' -and $Text -notmatch '--host') { return $false }
+    return ($ExitCode -in 0, -1, 2)
+}
+
 function Set-BobiverseSeatsOffEarLatch {
     <#
       FR #10679 / #10771: install kill-switch markers beat stale NSSM seat-target pin.
