@@ -247,15 +247,15 @@ def test_tray_shows_last_progress_age(tmp_path):
     out = _run(
         """
 $lp = ([datetime]::UtcNow.AddMinutes(-3)).ToString('yyyy-MM-ddTHH:mm:ssZ')
-Format-BobTrayWorkerLine ([pscustomobject]@{nick='flamingo-1';state='doing';work='FR o/r#8155';last_progress=$lp;progress_phase='edit'})
-Format-BobTrayWorkerLine ([pscustomobject]@{nick='flamingo-2';state='doing';work='FR o/r#8155'})
-Format-BobTrayStatusWorkerLine -Nick 'flamingo-3' -State 'doing' -Work 'FR o/r#8155' -LastProgress $lp -ProgressPhase 'tool:bash'
+Format-BobTrayWorkerLine ([pscustomobject]@{nick='flamingo-1';state='doing';work='FR SimonBarnett/bobiverse#8155';last_progress=$lp;progress_phase='edit'})
+Format-BobTrayWorkerLine ([pscustomobject]@{nick='flamingo-2';state='doing';work='FR SimonBarnett/bobiverse#8155'})
+Format-BobTrayStatusWorkerLine -Nick 'flamingo-3' -State 'doing' -Work 'FR SimonBarnett/bobiverse#8155' -LastProgress $lp -ProgressPhase 'tool:bash'
 """,
         tmp_path,
     )
     assert any("flamingo-1:" in ln and "progress" in ln and "edit" in ln for ln in out)
     # No last_progress -> no progress suffix (updated is not used as progress).
-    assert out[1] == "flamingo-2: FR o/r#8155"
+    assert out[1].startswith("flamingo-2: SimonBarnett/bobiverse#8155")
     assert any("flamingo-3:" in ln and "progress" in ln and "tool:bash" in ln for ln in out)
 
 

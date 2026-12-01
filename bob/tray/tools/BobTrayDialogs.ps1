@@ -358,8 +358,16 @@ function Format-BobTrayStatusWorkerLine {
     $md = [regex]::Match($job, 'https://github\.com/([^/\s]+)/([^/\s]+)/(?:issues|pull)/(\d+)')
     if ($md.Success) { $jobRef = '{0}/{1}#{2}' -f $md.Groups[1].Value, $md.Groups[2].Value, $md.Groups[3].Value }
     else {
-        $bare = [regex]::Match($job, '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)')
-        if ($bare.Success) { $jobRef = '{0}#{1}' -f $bare.Groups[1].Value, $bare.Groups[2].Value }
+        $tasked = [regex]::Match($job, '(?i)(?:MRB|FR|FIX|UAT)\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)')
+        if ($tasked.Success) { $jobRef = '{0}#{1}' -f $tasked.Groups[1].Value, $tasked.Groups[2].Value }
+        else {
+            $bare = [regex]::Match($job, '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)')
+            if ($bare.Success) { $jobRef = '{0}#{1}' -f $bare.Groups[1].Value, $bare.Groups[2].Value }
+        }
+    }
+    if (-not $jobRef) {
+        $short = [regex]::Match($job, '(?i)^([A-Za-z0-9_.-]+)\s+(?:MRB|FR|FIX|UAT)\s+#(\d+)')
+        if ($short.Success) { $jobRef = 'SimonBarnett/{0}#{1}' -f $short.Groups[1].Value, $short.Groups[2].Value }
     }
     if ($st -eq 'doing' -or $st -eq 'offered' -or $st -eq 'running' -or $st -eq 'waiting') {
         $text = $(if ($jobRef) { $jobRef } else { 'working' })
@@ -371,6 +379,25 @@ function Format-BobTrayStatusWorkerLine {
         $age = $(if ($h -gt 0) { '{0} h {1} mn' -f $h, $m } else { '{0} mn' -f $m })
         if ($st -eq 'idle') { $text = ('idle {0}' -f $age) }
         else { $text = ('{0} {1}' -f $text, $age) }
+    }
+    # FR #8155: progress heartbeat suffix on the status tile.
+    if ($st -eq 'doing' -and $LastProgress) {
+        $lp = ([string]$LastProgress).Trim()
+        if ($lp) {
+            $progAge = '?'
+            try {
+                $t = [datetime]::Parse($lp, $null, [Globalization.DateTimeStyles]::RoundtripKind)
+                if ($t.Kind -eq [DateTimeKind]::Unspecified) { $t = [datetime]::SpecifyKind($t, [DateTimeKind]::Utc) }
+                $ts = [datetime]::UtcNow - $t.ToUniversalTime()
+                if ($ts.TotalHours -ge 1) { $progAge = ('{0}h{1}m' -f [int]$ts.TotalHours, $ts.Minutes) }
+                elseif ($ts.TotalMinutes -ge 1) { $progAge = ('{0}m' -f [int]$ts.TotalMinutes) }
+                elseif ($ts.TotalSeconds -ge 0) { $progAge = ('{0}s' -f [int]$ts.TotalSeconds) }
+            } catch { $progAge = '?' }
+            if ($progAge -ne '?') {
+                $phase = ([string]$ProgressPhase).Trim()
+                $text = ('{0} · progress {1}{2}' -f $text, $progAge, $(if ($phase) { ' ' + $phase } else { '' }))
+            }
+        }
     }
     return ('{0}: {1}' -f $n, $text)
 }

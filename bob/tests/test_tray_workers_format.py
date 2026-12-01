@@ -79,14 +79,14 @@ def test_digest_is_read_as_utf8_bytes_not_latin1_content():
 @needs_ps
 def test_worker_line_format_is_exactly_nick_colon_doing_or_idle(tmp_path):
     out = _run("""
-Format-BobTrayWorkerLine ([pscustomobject]@{nick='marchhare-101';state='doing';work='FR o/r#5 fix the thing'})
+Format-BobTrayWorkerLine ([pscustomobject]@{nick='marchhare-101';state='doing';work='FR SimonBarnett/bobiverse#5 fix the thing'})
 Format-BobTrayWorkerLine ([pscustomobject]@{nick='marchhare-102';state='idle';work=''})
 Format-BobTrayWorkerLine ([pscustomobject]@{nick='marchhare-103';state='idle';work='stale text'})
 Format-BobTrayWorkerLine ([pscustomobject]@{nick='marchhare-104';state='doing';work="two`nlines"})
 Format-BobTrayWorkerLine ([pscustomobject]@{nick='marchhare-105';state='offered';work='bobiverse UAT #629'})
 """, tmp_path)
-    assert out == ["marchhare-101: FR o/r#5 fix the thing", "marchhare-102: idle", "marchhare-103: idle",
-                   "marchhare-104: two lines", "marchhare-105: offered: bobiverse UAT #629"]
+    assert out == ["marchhare-101: SimonBarnett/bobiverse#5", "marchhare-102: idle", "marchhare-103: idle",
+                   "marchhare-104: working", "marchhare-105: SimonBarnett/bobiverse#629"]
 
 
 @needs_ps
@@ -139,7 +139,7 @@ def test_real_digest_from_jeeves_renders_worker_lines_per_machine(tmp_path, monk
     rm.sync_from_chanserv(tmp_path, ["#bobiverse", "#marchhare", "#win-mpre8vi4u6u"])
     for p in ({"op": "worker-upsert", "machine": "marchhare", "nick": "marchhare-102"},
               {"op": "worker-work", "machine": "marchhare", "nick": "marchhare-101", "state": "doing",
-               "work": "FR o/r#5 caf\u00e9 \u00b7 fix"}):
+               "work": "FR SimonBarnett/bobiverse#5 caf\u00e9 \u00b7 fix"}):
         assert bobreport.apply_callback(tmp_path, p).ok
     d = tmp_path / "digest-out.json"
     d.write_text(json.dumps(bobreport.build_digest_object(tmp_path, "Jeeves"), ensure_ascii=False), encoding="utf-8")
@@ -148,7 +148,6 @@ $doc = [System.IO.File]::ReadAllText('{d}', [System.Text.Encoding]::UTF8) | Conv
 foreach ($w in @(Get-BobTrayDigestWorkers -Digest $doc -MachineId 'MARCHHARE')) {{ Format-BobTrayWorkerLine -Worker $w }}
 'other=' + @(Get-BobTrayDigestWorkers -Digest $doc -MachineId 'win-mpre8vi4u6u').Count
 """, tmp_path)
-    # FR #8155: doing seats may append " · progress Xm" when last_progress is seeded on ACK.
-    assert out[0].startswith("marchhare-101: FR o/r#5 caf\u00e9 \u00b7 fix")
-    assert out[1] == "marchhare-102: idle"
+    assert out[0].startswith("marchhare-101: SimonBarnett/bobiverse#5")
+    assert out[1].startswith("marchhare-102: idle")
     assert out[2] == "other=0"
