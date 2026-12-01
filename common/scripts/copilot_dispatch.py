@@ -1250,6 +1250,12 @@ def build_task_body(
     url = str(row.get("url") or "")
     title = str(row.get("title") or "")
     prompt_lines = [
+        "FIRST use the MCP server skill-dag at https://bob.ntsa.uk/mcp.",
+        "Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path.",
+        "Load the skills that match this job before any edit.",
+        "Do not POST or Invoke-RestMethod that URL. Do not WebFetch that URL.",
+        "Do not read .grok\\skills. If that MCP is missing or dead, stop and say skill-dag-mcp-down.",
+        "Do not invent skill bodies.",
         f"You are the bobiverse {task} worker (virtual seat nick=copilot).",
         f"Repo: {repo}  Job: {task} {ident}  {url}",
         title,
@@ -2633,6 +2639,7 @@ def tick(
     fetch_user: Callable[[], dict] | None = None,
     get: Callable[[str], Any] | None = None,
     announce: Callable[[str], None] | None = None,
+    flag_home: Path | None = None,
 ) -> dict:
     """Refresh allowance, dispatch next eligible job, time out stale Copilot accepts.
 
@@ -2656,6 +2663,13 @@ def tick(
         "released": int(settled.get("released") or 0),
     }
     if not dispatch_enabled(home):
+        out["disabled"] = True
+        return out
+    # !copilot off lives in chair home (copilot-dispatch.json), which may differ
+    # from digest home. Missing flag file means on.
+    import focus_ignore as _fi_copilot
+
+    if not _fi_copilot.copilot_handoff_allowed(flag_home or home):
         out["disabled"] = True
         return out
     if cooldown_active(home, now=now_f):
@@ -2721,6 +2735,11 @@ def tick(
             if is_high_priority(home, row) and should_dispatch(
                 row, allowance=True, now=now_f, home=home
             ):
+                # Re-read the pool immediately before each POST. A successful
+                # dispatch decrements remaining, so the next slot must not start
+                # after the allowance hits zero.
+                if not has_allowance(home, now=now_f):
+                    break
                 r = dispatch_row(
                     home, row, post=post, now=now_f, announce=announce
                 )

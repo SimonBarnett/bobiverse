@@ -609,7 +609,13 @@ def is_ignored_cmd(body: str) -> bool:
 def is_focus_family(body: str) -> bool:
     return any(
         f(body) is not None
-        for f in (parse_focus_cmd, parse_unfocus_cmd, parse_ignore_cmd, parse_unignore_cmd)
+        for f in (
+            parse_focus_cmd,
+            parse_unfocus_cmd,
+            parse_ignore_cmd,
+            parse_unignore_cmd,
+            parse_copilot_cmd,
+        )
     ) or is_ignored_cmd(body)
 
 
