@@ -245,6 +245,8 @@ Non-draft PRs labelled `harvest-lesson` with title `lesson(<book>): …` edit a 
 
 **FR #6340:** when Jeeves offers MRB on a clean orphan docs/mrb-N pin (original already merged; row stamped docs_mrb_orphan), review and merge that pin like a normal MRB. On FAIL, supersede or close the pin with a reason --- no new pin and no pin-of-pin chain. If a required check never ran (BLOCKED / missing conflict-markers etc.), FAIL with that reason or re-run the check; do not leave the pin silently blocked. Parent-still-open pins stay skipped (FR #5500); DIRTY orphans still go to FIX (FR #6044).
 
+- **docs_mrb_orphan_resync_skip (FR #11532 / harvest tip #11548 MOVED):** `docs_mrb_orphan_resync_skip` on webhook claims does not pass `twin_keeper` (only resync does); webhook may return `pin_path_on_main` until `collapse_docs_mrb_orphan_parent_twins` on resync. DIRTY orphan pins take the resync FIX path and skip the pin-on-main skip branch. Hostile: `common/tests/test_fr11532_docs_mrb_orphan_dedupe.py`. Do not park under `harvest/SKILL.md` (harvest CAST IRON line 267).
+
 **FR #4917 (CAST IRON):** do **not** open a `docs/mrb-N` pin for a lesson-of-lesson tip (CLOSED-duplicate / FAIL-supersede / light-triage meta / FIX of a pin). Do **not** harvest after FIX/MRB/re-DONE on `harvest-lesson` or `docs/mrb-*` PRs (`Invoke-BobiverseHarvest` skips; Jeeves does not offer those tips as MRB). First-level pin of a useful product lesson still OK.
 
 **Short triage checklist (FR #3317):**
