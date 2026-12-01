@@ -1,0 +1,215 @@
+"""FR #11363: shop ``!copilot ON|OFF|<n>`` — ear stores Copilot seat count (spawn in FR-B).
+
+BOB_COPILOT_OVERLAY_MARKER: sync_chair_copilot_flag
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Iterable
+
+import startworker as sw
+from bob_seats import is_shop_channel
+
+CMD = "!copilot"
+DEFAULT_ON = 1
+USAGE_NACK = "NACK copilot usage: !copilot ON|OFF|<n>"
+_JUNK = {c: None for c in range(0, 32)}
+_INT_RE = re.compile(r"^[0-9]+$")
+TARGET_FILE = "copilot_target"
+LAST_TARGET_FILE = "copilot_last_target"
+CHAIR_FLAG = "copilot-dispatch.json"
+
+
+def parse(body: str):
+    """``!copilot`` -> ``'status'``; ``ON`` -> ``'on'``; ``OFF|<n>`` -> ``int``; bad -> ``'usage'``."""
+    text = str(body or "").translate(_JUNK).strip().lstrip(":").strip()
+    if not text:
+        return None
+    parts = text.split()
+    if not parts or parts[0].lower() != CMD:
+        return None
+    if len(parts) == 1:
+        return "status"
+    if len(parts) != 2:
+        return "usage"
+    arg = parts[1].strip()
+    low = arg.lower()
+    if low == "on":
+        return "on"
+    if low == "off":
+        return 0
+    if _INT_RE.match(arg):
+        return int(arg)
+    return "usage"
+
+
+def usage() -> str:
+    return "usage: !copilot ON|OFF|<n>"
+
+
+def _config_dir(install_root: Path | str) -> Path:
+    return Path(install_root) / "config"
+
+
+def read_stored_count(install_root: Path | str) -> int | None:
+    path = _config_dir(install_root) / TARGET_FILE
+    if not path.is_file():
+        return None
+    try:
+        return int(path.read_text(encoding="utf-8").strip().splitlines()[0].strip())
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def read_last_target(install_root: Path | str) -> int | None:
+    path = _config_dir(install_root) / LAST_TARGET_FILE
+    if not path.is_file():
+        return None
+    try:
+        return int(path.read_text(encoding="utf-8").strip().splitlines()[0].strip())
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def sync_chair_copilot_flag(home: Path | str | None, count: int) -> None:
+    """Chair handoff gate reads ``copilot-dispatch.json`` in digest/chair home."""
+    if home is None:
+        return
+    path = Path(home) / CHAIR_FLAG
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps({"count": int(count), "enabled": int(count) > 0}, separators=(",", ":")),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+
+def store_copilot_count(
+    install_root: Path | str,
+    count: int,
+    *,
+    home: Path | str | None = None,
+    last_target: int | None = None,
+) -> None:
+    """Persist effective Copilot seat count under the ear install."""
+    root = Path(install_root)
+    cfg = _config_dir(root)
+    cfg.mkdir(parents=True, exist_ok=True)
+    count = int(count)
+    (cfg / TARGET_FILE).write_text(f"{count}\n", encoding="utf-8")
+    if last_target is not None and int(last_target) > 0:
+        (cfg / LAST_TARGET_FILE).write_text(f"{int(last_target)}\n", encoding="utf-8")
+    sync_chair_copilot_flag(home, count)
+
+
+def target_for_on(install_root: Path | str) -> int:
+    stored = read_stored_count(install_root)
+    last = read_last_target(install_root)
+    if stored is not None and stored > 0:
+        return int(stored)
+    if last is not None and last > 0:
+        return int(last)
+    return DEFAULT_ON
+
+
+def effective_count(install_root: Path | str) -> int | None:
+    return read_stored_count(install_root)
+
+
+def is_on(install_root: Path | str) -> bool:
+    stored = read_stored_count(install_root)
+    if stored is None:
+        return True
+    return int(stored) > 0
+
+
+def status_line(install_root: Path | str) -> str:
+    stored = read_stored_count(install_root)
+    if stored is None:
+        return f"copilot: on {DEFAULT_ON}"
+    if stored > 0:
+        return f"copilot: on {int(stored)}"
+    return f"copilot: off 0"
+
+
+def ack_line(target: int) -> str:
+    return f"ACK copilot max {int(target)}"
+
+
+@dataclass
+class Decision:
+    ok: bool
+    reason: str
+    line: str
+    target: int = 0
+    silent: bool = False
+
+
+def decide(
+    *,
+    body: str,
+    nick: str,
+    account,
+    channel: str,
+    local_machine: str,
+    install_root: Path | str,
+    machine_of_nick: Callable[[str], str | None],
+    chair_nicks: Iterable[str] = ("jeeves",),
+    owners: set | None = None,
+    home: Path | None = None,
+    write: bool = True,
+) -> Decision | None:
+    parsed = parse(body)
+    if parsed is None:
+        return None
+    local = (local_machine or "").strip().lower()
+    if not is_shop_channel(channel, local):
+        return Decision(False, "wrong_channel", "", silent=True)
+    if parsed == "usage":
+        return Decision(False, "usage", USAGE_NACK)
+    if parsed == "status":
+        ok, _kind, why = sw.authorize(
+            nick,
+            account,
+            machine_of_nick=machine_of_nick,
+            chair_nicks=chair_nicks,
+            owners=owners,
+        )
+        if not ok:
+            text = (
+                "not verified (log in to your services account)"
+                if why == "unverified"
+                else "denied (verified simon, Jeeves or a bob-* ear only)"
+            )
+            return Decision(False, why or "denied", f"NACK copilot: {text}")
+        return Decision(True, "status", status_line(install_root))
+    if parsed == "on":
+        target = target_for_on(install_root)
+    else:
+        target = int(parsed)
+    ok, _kind, why = sw.authorize(
+        nick,
+        account,
+        machine_of_nick=machine_of_nick,
+        chair_nicks=chair_nicks,
+        owners=owners,
+    )
+    if not ok:
+        text = (
+            "not verified (log in to your services account)"
+            if why == "unverified"
+            else "denied (verified simon, Jeeves or a bob-* ear only)"
+        )
+        return Decision(False, why or "denied", f"NACK copilot: {text}")
+    if not local:
+        return Decision(False, "no_machine", "NACK copilot: this ear has no machine id")
+    last = target if target > 0 else read_last_target(install_root)
+    if write:
+        store_copilot_count(install_root, target, home=home, last_target=last)
+    return Decision(True, "ok", ack_line(target), target=target)
