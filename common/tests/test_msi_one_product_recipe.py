@@ -44,3 +44,16 @@ def test_fleet_catalog_has_per_product_msi_recipes_not_omnibus():
     assert "SimonBarnett/bobiverse:.bobiverse/build-bob.yml" in ymls
     assert "SimonBarnett/bobiverse:.bobiverse/build-jeeves-msi.yml" in ymls
     assert not (BOBIVERSE / "build-jeeves.yml").exists()
+
+
+def test_flamingo_bob_row_uses_bob_recipe_not_airc():
+    rows = json.loads(CATALOG.read_text(encoding="utf-8"))
+    flamingo = [
+        r
+        for r in rows
+        if r.get("install") == "flamingo" and "flamingo only" in (r.get("name") or "")
+    ]
+    assert len(flamingo) == 1
+    row = flamingo[0]
+    assert row["yml"] == "SimonBarnett/bobiverse:.bobiverse/build-bob.yml"
+    assert row["dep"] == ["bob-ear", "bob-tray", "bob-worker"]

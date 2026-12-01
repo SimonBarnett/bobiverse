@@ -28,7 +28,7 @@
   },
   {
     "name": "Bobiverse (flamingo only)",
-    "yml": "SimonBarnett/bobiverse:.bobiverse/build.yml",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob.yml",
     "output": "D:\\Temp\\bobiverse-build-flamingo",
     "install": "flamingo",
     "dep": ["bob-ear", "bob-tray", "bob-worker"],
