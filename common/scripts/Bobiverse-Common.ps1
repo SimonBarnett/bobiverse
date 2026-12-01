@@ -5352,7 +5352,12 @@ function Get-BobiverseBobTrayAgentsMenuLabelsFromSources {
     )
     $labels = New-Object System.Collections.Generic.List[string]
     $iCs = $BobTrayCsText.IndexOf('ToolStripMenuItem miAgents')
-    $jCs = $BobTrayCsText.IndexOf('ToolStripMenuItem miWorkers', $iCs)
+    $jCs = -1
+    if ($iCs -ge 0) {
+        $jCs = $BobTrayCsText.IndexOf('ToolStripMenuItem miWorkers', $iCs)
+        # Workers submenu was removed. The Agents dropdown ends when it is added to the menu.
+        if ($jCs -lt 0) { $jCs = $BobTrayCsText.IndexOf('menu.Items.Add(miAgents)', $iCs) }
+    }
     if ($iCs -ge 0 -and $jCs -gt $iCs) {
         $block = $BobTrayCsText.Substring($iCs, $jCs - $iCs)
         foreach ($m in [regex]::Matches($block, 'MenuItems\.Add\("([^"]+)"\)')) {
@@ -5361,7 +5366,11 @@ function Get-BobiverseBobTrayAgentsMenuLabelsFromSources {
         }
     }
     $iPs = $WatchTrayPsText.IndexOf('$miAgents = New-Object')
-    $jPs = $WatchTrayPsText.IndexOf('$miWorkers = New-Object', $iPs)
+    $jPs = -1
+    if ($iPs -ge 0) {
+        $jPs = $WatchTrayPsText.IndexOf('$miWorkers = New-Object', $iPs)
+        if ($jPs -lt 0) { $jPs = $WatchTrayPsText.IndexOf('$miExitMenu = New-Object', $iPs) }
+    }
     if ($iPs -ge 0 -and $jPs -gt $iPs) {
         $blockPs = $WatchTrayPsText.Substring($iPs, $jPs - $iPs)
         # FR #11467: parent miAgents line uses ToolStripMenuItem('Agents') — same regex as children.
