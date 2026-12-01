@@ -15841,24 +15841,23 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
                         _save_seat_holds_unlocked(home, holds)
                     h = None
                     break
-        # FR #4415: offer-via hold is void when the queue row is gone (closed/merged
-        # drop). ack-missing holds (FR #4115) stay until DONE/NACK/GIVEUP/QUIT.
+        # A hold for a row that is gone (merged, purged, never queued) must not
+        # NAK !bored forever. ack-missing included: the seat cannot DONE a job
+        # that is no longer in the queue (#11572).
         if isinstance(h, dict):
-            via = str(h.get("via") or "offer").strip().lower() or "offer"
-            if via != "ack-missing":
-                present = False
-                for bucket in (doc.get("unaccepted") or [], doc.get("accepted") or []):
-                    for row in bucket:
-                        if isinstance(row, dict) and _same(row, h_repo, h_task, h_id):
-                            present = True
-                            break
-                    if present:
+            present = False
+            for bucket in (doc.get("unaccepted") or [], doc.get("accepted") or []):
+                for row in bucket:
+                    if isinstance(row, dict) and _same(row, h_repo, h_task, h_id):
+                        present = True
                         break
-                if not present:
-                    holds.pop(key, None)
-                    with contextlib.suppress(OSError):
-                        _save_seat_holds_unlocked(home, holds)
-                    h = None
+                if present:
+                    break
+            if not present:
+                holds.pop(key, None)
+                with contextlib.suppress(OSError):
+                    _save_seat_holds_unlocked(home, holds)
+                h = None
     if isinstance(h, dict):
         live_l = {_seat_key(n) for n in (live or set()) if _seat_key(n)}
         if live_l and key not in live_l:
