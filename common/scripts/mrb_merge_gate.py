@@ -538,11 +538,11 @@ def fetch_issue_comments(
     )
 
 
-def fetch_pull_body(repo: str, num: str, *, token: str | None = None) -> str:
-    """Return the PR body text (empty when unavailable)."""
+def _fetch_pull_json(repo: str, num: str, *, token: str | None = None) -> dict:
+    """Return the pull request API object, or {} when unavailable."""
     tok = (token if token is not None else _gh_token()).strip()
     if not tok:
-        return ""
+        return {}
     num_s = str(num).lstrip("#")
     req = urllib.request.Request(
         f"https://api.github.com/repos/{repo}/pulls/{num_s}",
@@ -556,10 +556,28 @@ def fetch_pull_body(repo: str, num: str, *, token: str | None = None) -> str:
         with urllib.request.urlopen(req, timeout=30) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except Exception:
-        return ""
-    if isinstance(data, dict):
-        return str(data.get("body") or "")
-    return ""
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def fetch_pull_body(repo: str, num: str, *, token: str | None = None) -> str:
+    """Return the PR body text (empty when unavailable)."""
+    return str(_fetch_pull_json(repo, num, token=token).get("body") or "")
+
+
+def pull_is_open(repo: str, num: str, *, token: str | None = None) -> bool | None:
+    """True when the pull is open; False when closed/merged; None when unknown."""
+    data = _fetch_pull_json(repo, num, token=token)
+    if not data:
+        return None
+    state = str(data.get("state") or "").strip().lower()
+    if state == "open":
+        return True
+    if bool(data.get("merged")):
+        return False
+    if state == "closed":
+        return False
+    return None
 
 
 def fetch_issue_labels(repo: str, issue_num: int, *, token: str | None = None) -> list[dict]:
@@ -613,6 +631,11 @@ def assert_mrb_merge_allowed(repo: str, num: str, *, token: str | None = None) -
     FR #9114: resolve linked FR hold labels; ignore stale PR HOLD comments when
     linked FRs are present and unheld.
     """
+    open_ok = pull_is_open(repo, num, token=token)
+    if open_ok is False:
+        raise RuntimeError(
+            f"FR #11169 merge refused for {repo}#{num}: pull not OPEN (closed or merged)"
+        )
     comments = fetch_issue_comments(repo, num, token=token)
     pr_body = fetch_pull_body(repo, num, token=token)
     checked, linked_hold = resolve_linked_fr_hold(repo, pr_body, comments, token=token)
@@ -667,7 +690,7 @@ def gated_auto_merge(
     except RuntimeError as e:
         msg = str(e)
         sys.stderr.write(msg + "\n")
-        if msg.startswith("FR #3928 merge refused"):
+        if msg.startswith(("FR #3928 merge refused", "FR #11169 merge refused")):
             return 2
         return 1
     return finish_merge(0, repo, num)
@@ -699,7 +722,7 @@ def main(argv: list[str] | None = None) -> int:
     except RuntimeError as e:
         msg = str(e)
         sys.stderr.write(msg + "\n")
-        if msg.startswith("FR #3928 merge refused"):
+        if msg.startswith(("FR #3928 merge refused", "FR #11169 merge refused")):
             return 2
         return 1
     sys.stdout.write(f"ok: merge allowed for {repo}#{num}\n")
