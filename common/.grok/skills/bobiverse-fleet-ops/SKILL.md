@@ -220,4 +220,6 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - When the Latest release tag is vX.Y.Z but the asset is product-N.N.N.msi with a different N, Update-BobiverseService logs asset-tag-mismatch and will not Apply. Verify the published .sha256 and install that MSI; do not wait on Check.
 <!-- harvest-tip:intake-in_547b6bb7e80c42d4 -->
 - ear-pin.marker restore_source uses bob-ear.exe.bak or scripts\bob-ear.exe.bak --- doubled scripts\ prefix creates wrong restore target if a stray scripts\scripts\ tree exists.
+<!-- harvest-tip:intake-in_5f4f0ff6c40e48f1 -->
+- Copilot task prompts start with https://bob.ntsa.uk/mcp list_catalog/get_skill; re-check pool remaining immediately before each of the two slots; !copilot must be in is_focus_family.
 <!-- harvest-lessons-eof -->

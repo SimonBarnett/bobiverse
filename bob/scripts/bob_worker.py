@@ -15377,6 +15377,18 @@ def opencode_job_finish_steps(
     # carry no PASS/FAIL, so that boilerplate must not appear on those prompts.
     if job_task_kind(key) not in ("MRB", "FIX"):
         sha_line = ""
+    elif str(pr_state or "").upper() == "CLOSED":
+        head_bit = (
+            f"Last tip SHA was {reviewed} (source={sha_source or 'gh'}). "
+            if reviewed
+            else ""
+        )
+        sha_line = (
+            "FR #11169: PR is already CLOSED (unmerged). "
+            + head_bit
+            + "Do not post MRB PASS or run mrb_merge_gate. "
+            f"Append GIVEUP for {key} with reason mrb-head-closed; never DONE PASS/FAIL on a closed head. "
+        )
     elif reviewed and str(pr_state or "").upper() == "MERGED":
         sha_line = (
             f"FR #8286: PR is already MERGED; tip SHA is {reviewed} (source={sha_source or 'gh'}). "

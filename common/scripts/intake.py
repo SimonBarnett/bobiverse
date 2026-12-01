@@ -917,7 +917,9 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"hostile\s+mrb|"
     r"chair\s+self[- ]mrb|"
     r"empty[- ]offer.*self_mrb|"
-    r"intervene_assign.*mrb"
+    r"intervene_assign.*mrb|"
+    r"\bairc(?:\s+|-)cs-07\s+mrb\b|"
+    r"\bmrb\s+airc\b"
     r")"
 )
 
@@ -1645,20 +1647,33 @@ def harvest_lessons_added_by_tip_anchors(
     return filter_new_lessons(dedupe_base, out)
 
 
-def merge_missing_harvest_tip_blocks(base: str, overlay: str) -> str:
-    """Insert harvest-tip blocks present in overlay but missing from base (FR #10791)."""
+def merge_missing_harvest_tip_blocks(
+    base: str, overlay: str, *, main_md: str = ""
+) -> str:
+    """Insert harvest-tip blocks present in overlay but missing from base (FR #10791).
+
+    FR #11065: when ``main_md`` is set, skip overlay anchors (and lesson bullets)
+    already on the default branch even if ``base`` lags main (stale seat SkillFile).
+    """
     if not str(overlay or "").strip():
         return str(base or "")
     text = str(base or "")
+    main_ref = str(main_md or "").strip() or text
     have = {
         m.group(1).strip()
         for m in _HARVEST_TIP_LINE_RE.finditer(text)
     }
+    on_main = {
+        m.group(1).strip()
+        for m in _HARVEST_TIP_LINE_RE.finditer(main_ref)
+    }
     missing: list[str] = []
     for anchor, block in harvest_tip_blocks_in_text(overlay).items():
-        if not anchor or anchor in have:
+        if not anchor or anchor in have or anchor in on_main:
             continue
         bullet = _tip_block_lesson_text(block)
+        if bullet and lesson_covered_by_existing_md(main_ref, bullet):
+            continue
         if bullet and lesson_covered_by_existing_md(text, bullet):
             continue
         missing.append(block)
@@ -1701,19 +1716,35 @@ def _filer_pr_skill_md_content(
 
 
 def overlay_open_harvest_lesson_skill_md(
-    filer: Any, repo: str, skill_path: str, base_md: str
+    filer: Any,
+    repo: str,
+    skill_path: str,
+    base_md: str,
+    *,
+    main_md: str | None = None,
 ) -> str:
-    """Fold open harvest-lesson tip anchors from sibling PR heads into base (FR #10791)."""
+    """Fold open harvest-lesson tip anchors from sibling PR heads into base (FR #10791).
+
+    FR #11065: diff overlay harvest-tip anchors against default-branch SKILL.md so
+    open bundles do not re-import tips already on main when the seat base lags.
+    """
     merged = str(base_md or "")
     path = _norm_repo_rel_path(skill_path)
     if not path:
         return merged
+    main_ref = (
+        str(main_md)
+        if main_md is not None
+        else str(_filer_get_file(filer, repo, path) or "")
+    )
     for pr in _filer_list_open_pulls(filer, repo):
         if not _is_harvest_lesson_pr(pr):
             continue
         overlay = _filer_pr_skill_md_content(filer, repo, path, pr)
         if overlay:
-            merged = merge_missing_harvest_tip_blocks(merged, overlay)
+            merged = merge_missing_harvest_tip_blocks(
+                merged, overlay, main_md=main_ref
+            )
     return merged
 
 
@@ -3498,7 +3529,11 @@ def file_submission(
                     )
                 # FR #10791: default-branch SKILL.md lags open harvest-lesson tips.
                 existing_md = overlay_open_harvest_lesson_skill_md(
-                    filer, repo, skill_path, existing_md
+                    filer,
+                    repo,
+                    skill_path,
+                    existing_md,
+                    main_md=main_branch_md,
                 )
                 # FR #8310: include harvest/lessons.md so archived bullets still dedupe.
                 covered_md = harvest_book_text_for_dedupe(
@@ -3532,6 +3567,7 @@ def file_submission(
                         repo,
                         append_path,
                         main_md_for_body,
+                        main_md=main_md_for_body,
                     )
                 else:
                     append_base = existing_md

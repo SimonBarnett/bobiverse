@@ -1185,6 +1185,7 @@ class ChairJobs:
             post=post,
             get=get,
             announce=self.announce,
+            flag_home=self.home,
         )
         if out.get("dispatched") or out.get("timed_out"):
             self.log(

@@ -30,11 +30,20 @@ def test_fr8799_detect_sticky_auto_pin_skips_closed():
 
 
 def test_fr8799_open_sticky_mismatch_still_fires():
-    snap = {"unaccepted": [_row(state="open")]}
+    row = {
+        "task": "FR",
+        "repo": "SimonBarnett/a-search",
+        "id": "#8750",
+        "require_machine": "redqueen",
+        "title": "needs flamingo",
+        "labels": [],
+        "state": "open",
+    }
+    snap = {"unaccepted": [row]}
     found = sd.detect_sticky_auto_pin(snap)
     assert len(found) == 1
     assert found[0]["id"] == sd.STICKY_PIN_ID
-    assert found[0]["evidence"]["row"] == "SimonBarnett/bobiverse#8750"
+    assert found[0]["evidence"]["row"] == "SimonBarnett/a-search#8750"
 
 
 def test_fr8799_heal_drops_closed_fr_sticky(tmp_path: Path):

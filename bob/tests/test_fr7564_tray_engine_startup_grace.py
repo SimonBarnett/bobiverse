@@ -35,14 +35,16 @@ def test_fr7564_cold_start_grace_at_least_max_age():
 
 def test_fr7564_heal_storm_reports_exception():
     t = _cs()
-    heal = t[t.find("void HealEngine()") : t.find("void HealEngine()") + 6800]
+    start = t.find("void HealEngine()")
+    end = t.find("string SafeEnginePid()", start)
+    heal = t[start:end]
     assert "engine-restart-storm" in heal
     assert "CrashHook.Report" in heal or "TrayEngineFailure" in heal
     assert "StartEngine()" in heal
     # Storm must not keep calling StartEngine after the threshold.
     i = heal.find("engineStarts > 3")
     assert i > 0
-    storm = heal[i : i + 2400]
+    storm = heal[i : i + 3200]
     assert "return" in storm
     assert "CrashHook.Report" in storm or "TrayEngineFailure" in storm
     # First StartEngine after the storm gate must be after return (relaunch only when under cap).

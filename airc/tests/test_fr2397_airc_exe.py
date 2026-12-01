@@ -22,7 +22,8 @@ def test_fr2397_build_airc_script_hidden_imports():
     text = BUILD.read_text(encoding="utf-8")
     assert "airc_console_service.py" in text
     assert "--name', 'airc'" in text or '--name", "airc"' in text
-    assert "--onefile" in text
+    assert "--onedir" in text
+    assert "--onefile" not in text
     for h in HIDDEN:
         assert h in text, h
     assert "--selftest" in text

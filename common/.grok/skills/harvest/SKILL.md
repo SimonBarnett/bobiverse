@@ -871,6 +871,58 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - gitjobs prod DB is git (schema gitjobs); fleet ODBC defaults in gitjobs_conn.py with BOB_GITJOBS_SERVER=walrus\BOB or walrus,14333.
 <!-- harvest-tip:intake-in_ens_d52ccf6c6edb -->
 - FR #11105: after scrapping chair self-MRB, drop UAT touch from _ledger_blocks too; repo UAT needs_human keys off giveup-all not touch-only (workers still self-UAT via skills).
+<!-- harvest-tip:intake-in_ens_daae90fd5a81 -->
+- After scrapping chair self-MRB, drop all ledger-touch refusal in ``_ledger_blocks`` for MRB/UAT (FR #10999/#11100/#11105); keep giveup and fr_done; repo UAT needs_human keys off giveup-all not touch-only; workers own self-MRB/self-UAT.
+<!-- harvest-tip:intake-in_ens_d52ccf6c6edb -->
+- FR #11105: ``_ledger_blocks`` does not refuse MRB/UAT on durable ledger ``touch``; repo UAT needs_human keys off giveup-all not touch-only.
+<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
+- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
+<!-- harvest-tip:intake-in_15ada303df7b40b2 -->
+- When Get-BobiverseJobWorktreeBase already redirects low-full C but job_worktree_base omitted FR 9692/8493/6257, align Python with PS and pin cross-volume redirects via assume_free_gb tests.
+<!-- harvest-tip:intake-in_260c614e6d6c4587 -->
+- When file_submission uses skill_file_base_for_path, call merge_missing_harvest_tip_blocks(skill_file, main_md) before overlay_open_harvest_lesson_skill_md so merged tips on main are not dropped.
+<!-- harvest-tip:intake-in_467b0db973364ace -->
+- Defer TrayEngineFailure at storm trip until after FR9471 reload; decrement engineStarts on transient exit ok
+<!-- harvest-tip:intake-in_875efb2a78374927 -->
+- When bob-ear.exe dies in the first two seconds with FR #7548 hash mismatch, set runtime_bobreport_py_sha256 to the installed bobreport.py hash and restart ircBob. sc continue does not clear that PAUSED state.
+<!-- harvest-tip:intake-in_5488c11a47f34f07 -->
+- Centralize gitjobs MSSQL ODBC in gitjobs_conn; default database git not gitjobs; store/project alias mssql_connection_string.
+<!-- harvest-tip:intake-in_9e7b1e7b0543428a -->
+- After Services.msc hide, treat Get-Service cannot-find as hidden/denied and fall through to sc/SYSTEM --- never throw from Get-AircServiceState.
+<!-- harvest-tip:intake-in_a10c29884f554f60 -->
+- When a shop label is offerable but excluded from SKIP_FR_LABELS, mirror resync UAT gate comments with an explicit issue_blocks_repo_uat carve-out (like needs-mrb1).
+<!-- harvest-tip:intake-in_b9e0dfc3dc9f439f -->
+- A !bored seat is a new idle process. Clear offered_to inside the ACK window and offer the job again. Do not NAK !BORED busy for that pin.
+<!-- harvest-tip:intake-in_c7bec17de0974daf -->
+- Ensure-BobiverseHarvestSkillPr: is_mrb_skill_playbook_lesson routes to bobiverse-bob-job-mrb; harvest_promote_pending_fr waits for cited FR close
+<!-- harvest-tip:intake-in_d90660512d054e6e -->
+- Mutex(true,name,out createdNew) is the correct single-instance gate on Windows; same-process WaitOne(0) twins both pass.
+<!-- harvest-tip:intake-in_f74baea83ed24933 -->
+- When lifecycle composes push+hang, wire PUSH wakes to NoteActivity or 45m stall false-positives after FR-B wires the child.
+<!-- harvest-tip:intake-in_ee95ba5602a7456f -->
+- When overlay_open_harvest_lesson_skill_md folds open harvest-lesson PR heads, merge_missing_harvest_tip_blocks must diff harvest-tip anchors and lesson bullets against default-branch SKILL.md so a lagging seat SkillFile does not re-bundle tips already on main (FR #11065).
+<!-- harvest-tip:intake-in_38b0e2eb048947a5 -->
+- FIX conflict-fold on open FR tip: verify merge with pin tests; add Pack and new test files to airc_ci_source_paths + build-airc.yml paths so onedir staging changes re-run build-airc.
+<!-- harvest-tip:intake-in_56e64143c0bc456f -->
+- Start-BobFleetTray -ForceNew: Get-BobTrayPriorProcessHits excludes caller PID+ancestors; host-shaped -File match only; dot-source BobTrayLifecycle before first tray census.
+<!-- harvest-tip:intake-in_58e522d518764c11 -->
+- JeevesAgent LauncherFrCTests: dispose AgentLog before File.ReadAllText; GrokMcpBootstrap dryRun must not call live grok mcp list (print-launch/CI).
+<!-- harvest-tip:intake-in_6eb7c9afcb9f4df5 -->
+- bored-latency cloud nicks: honor digest seat_target=0 from ear suppress
+<!-- harvest-tip:intake-in_9629d33d99cf4683 -->
+- Wire new Jeeves monitor checks via tools/monitor/*.py, Invoke ValidateSet, monitor-start table, and test_frNNNN pytest.
+<!-- harvest-tip:intake-in_b8122f6ec8984db2 -->
+- Static pins for PowerShell -in tuples must use regex, not text.replace(space) - return ($x -in ...) breaks naive collapse
+<!-- harvest-tip:intake-in_e52905a56d11434c -->
+- MSI/ARP matching InstallRoot VERSION above common\\VERSION on same install work tree: align FR #1018 compare (Test-BobiverseSamePath + ARP) before skip-newer-install.
+<!-- harvest-tip:intake-in_e79080dc02874c82 -->
+- Hostile pin: Install-FlamingoBobTipCatchUp order worker,tray,ear and exit 2 on -Install -DryRun together.
+<!-- harvest-tip:intake-in_b0f14c2f623049c9 -->
+- FR #11168: After `mrb_merge_gate.py --merge`, `invoke_gh_pr_merge` re-checks `gh pr view`: `state=CLOSED` without `mergedAt` is exit 1 even when `gh` returned 0 (class #11162). Parallel harvest tip folds onto main can disable auto-merge and close the PR; `gh pr view mergedAt` before fold/push (FR #10465) and comment `merge-on-green pending` when auto-merge refuses (FR #3948).
+<!-- harvest-tip:intake-in_4c7053876c284ccc -->
+- Install-BobEarExe provenance: hex SHA lines need a separate decimal elseif in Get-ProvHashMap or size keys never enter the map.
+<!-- harvest-tip:intake-in_a464a6dc7af44ba4 -->
+- When overlay duplicate closes an MRB pull while the seat still holds ACK, worker FINISH and mrb_merge_gate refuse PASS/merge; wire GIVEUP mrb-head-closed.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

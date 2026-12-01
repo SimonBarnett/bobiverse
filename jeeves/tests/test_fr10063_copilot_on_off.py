@@ -18,3 +18,11 @@ def test_off_suppresses_handoff_and_on_allows_it(tmp_path: Path):
     assert fi.dispatch(tmp_path, "anyone", None, "!copilot") == ["copilot: off"]
     assert fi.dispatch(tmp_path, "simon", "simon", "!copilot on", ops=True) == ["copilot: on"]
     assert fi.copilot_handoff_allowed(tmp_path) is True
+
+
+def test_copilot_is_focus_family():
+    assert fi.is_focus_family("!copilot")
+    assert fi.is_focus_family("!copilot on")
+    assert fi.is_focus_family("!copilot OFF")
+    assert fi.is_focus_family("!copilot nope")
+    assert not fi.is_focus_family("!bored")

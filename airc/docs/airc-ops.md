@@ -37,9 +37,15 @@ Smoke: `airc-network-installer.exe --selftest` and `--help`. Pack test stages us
 
 ## airc.exe (FR #2397)
 
-`Pack-BobiverseRelease -Product airc` runs `airc/scripts/Build-Airc.ps1` (PyInstaller one-file) and stages `airc\airc.exe` in the MSI. `Install-AircConsole` prefers that exe as NSSM `Application` with argparse AppParameters; when the exe is missing it keeps the legacy `powershell.exe` + `Start-AircConsole.ps1` path. Smoke: `airc.exe --selftest` and `airc.exe --help`. Target boxes do not need system Python for the console service once the exe is installed.
+`Pack-BobiverseRelease -Product airc` runs `airc/scripts/Build-Airc.ps1` (PyInstaller **onedir**, FR #11021) and stages `airc\airc.exe` plus `_internal\` in the MSI, and `airc/scripts/Build-AircServiceNet.ps1` stages **`airc\airc-service-net.exe`** (FR **#11052** / digest #11047 CS-07). **Do not switch PyInstaller to `--onefile`:** SCM Event 7039 leaves OWN_PROCESS at START_PENDING forever. When `airc-service-net.exe` is present, `Install-AircConsole` registers that .NET host (`--service --service-name Airc`) via native SCM (FR #9130); otherwise it still registers **airc.exe**. Legacy NSSM remains only when both exes are absent. Smoke: `airc.exe --selftest`, `airc-service-net.exe --selftest`. Target boxes do not need system Python once the MSI is installed.
 
-**CI (FR #7276):** .github/workflows/build-airc.yml builds airc.exe on GitHub-hosted Windows when airc/** or airc's frozen common/scripts imports change. Artifact airc carries airc.exe, airc.exe.sha256, MANIFEST.json, and provenance.txt (no MSI, install, or service restart). Path allowlist is pinned by airc/tests/airc_ci_source_paths.py.
+**CI (FR #11049 / S4):** `.github/workflows/build-airc-service-net.yml` publishes a standalone **airc-service-net** artifact (dotnet publish, never PyInstaller). `build-airc-msi.yml` requires the .NET SCM exe inside the MSI stage.
+
+**CI (FR #7276 / FR #11021):** .github/workflows/build-airc.yml builds airc.exe on GitHub-hosted Windows when airc/** or airc's frozen common/scripts imports change. Artifact **airc** carries the full PyInstaller **onedir** tree (`airc.exe`, `_internal\`, airc.exe.sha256, MANIFEST.json, provenance.txt); Slab hotpatch must copy the whole folder, not the exe alone. No MSI, install, or service restart. Path allowlist is pinned by airc/tests/airc_ci_source_paths.py.
+
+## airc-service-net.exe flamingo cutover (FR #11057 / digest #11047)
+
+Fleet interim on **flamingo** may still be **nssm** + Python/`airc.exe` until CS-08. Cutover keeps interim **Airc** RUNNING while staging **AircNet** (`airc-service-net.exe`) reaches RUNNING (30s, one PID, no Event 7039), then stops the interim host and re-registers **Airc** as native .NET. Operator script: `airc/scripts/Invoke-AircServiceNetFlamingoCutover.ps1` (`-WhatIf` first). Evidence: `airc/docs/evidence/fr-11057-airc-cs-08/README.md`. Requires CS-06/CS-07 artifacts on disk before live run.
 
 ## Antivirus exclusions before install (FR #4215)
 

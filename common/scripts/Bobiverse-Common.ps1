@@ -205,6 +205,19 @@ function Get-BobiverseBobEarInstallRefused {
     return $null
 }
 
+function Test-BobiverseBobEarHelpSmoke {
+    <#
+      FR #10556: frozen argparse exes may return native exit -1 or 2 under PowerShell even when --help printed.
+      Pass when usage markers appear and the exit code is a known harmless quirk (0, -1, 2).
+    #>
+    param(
+        [int]$ExitCode,
+        [string]$Text
+    )
+    if ($Text -notmatch 'nick' -and $Text -notmatch '--host') { return $false }
+    return ($ExitCode -in 0, -1, 2)
+}
+
 function Set-BobiverseSeatsOffEarLatch {
     <#
       FR #10679 / #10771: install kill-switch markers beat stale NSSM seat-target pin.
@@ -720,6 +733,33 @@ function Get-BobiverseAircIdentityFromAppParameters {
         Accounts        = $accounts
         Raw             = [string]$AppParameters
     }
+}
+
+function Get-BobiverseAircServiceNetIrcArgsFromInterim {
+    <# FR #11057: map airc.exe / Start-AircConsole nssm AppParameters to airc-service-net IRC switches. #>
+    param([string]$AppParameters)
+    $id = Get-BobiverseAircIdentityFromAppParameters -AppParameters $AppParameters
+    $home = [string]$id.ConsoleHome
+    if (-not $home) { $home = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'home' }
+    $machine = [string]$id.MachineId
+    $pw = [string]$id.PasswordFile
+    if (-not $pw) { $pw = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'password-file' }
+    $shop = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'shop-mode'
+    if (-not $shop) { $shop = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'ShopMode' }
+    if (-not $shop) { $shop = 'auto' }
+    $log = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'log-file'
+    $parts = [System.Collections.Generic.List[string]]::new()
+    if ($home) { $parts.Add('--home "' + ($home -replace '"', '\"') + '"') }
+    if ($pw) { $parts.Add('--password-file "' + ($pw -replace '"', '\"') + '"') }
+    if ($machine) { $parts.Add('--machine "' + ($machine -replace '"', '\"') + '"') }
+    $parts.Add('--shop-mode ' + $shop)
+    if ($log) { $parts.Add('--log-file "' + ($log -replace '"', '\"') + '"') }
+    if ($AppParameters -match '(?i)(^|\s)--no-sasl(\s|$)') {
+        $parts.Add('--no-sasl')
+    } else {
+        $parts.Add('--sasl')
+    }
+    return ($parts -join ' ')
 }
 
 function Test-BobiverseInstallPathProtectedTarget {
