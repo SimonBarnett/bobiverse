@@ -1,0 +1,111 @@
+# Isolated airc-service-net.exe build (FR #11049 AIRC-CS-01).
+# .NET 8 ServiceBase OWN_PROCESS skeleton (standalone from build-airc PyInstaller).
+name: build-airc-service-net
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-airc-service-net.yml
+      - airc/dotnet/AircServiceNet/**
+      - airc/scripts/Build-AircServiceNet.ps1
+      - airc/scripts/Test-AircServiceNetScm.ps1
+      - airc/tests/test_airc_cs01_service_net_ci.py
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-airc-service-net.yml
+      - airc/dotnet/AircServiceNet/**
+      - airc/scripts/Build-AircServiceNet.ps1
+      - airc/scripts/Test-AircServiceNetScm.ps1
+      - airc/tests/test_airc_cs01_service_net_ci.py
+
+permissions:
+  contents: read
+
+jobs:
+  build-airc-service-net:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: dotnet test AircServiceNet.Tests
+        run: |
+          $root = (Get-Location).Path
+          $testProj = Join-Path $root 'airc/dotnet/AircServiceNet/AircServiceNet.Tests/AircServiceNet.Tests.csproj'
+          if (-not (Test-Path -LiteralPath $testProj)) { throw "missing $testProj" }
+          dotnet test $testProj -c Release --verbosity minimal
+          if ($LASTEXITCODE -ne 0) { throw "dotnet test exit $LASTEXITCODE" }
+
+      - name: Build airc-service-net.exe
+        env:
+          WORKFLOW_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $root = (Get-Location).Path
+          $head = (git rev-parse HEAD).Trim()
+          if ($head -ne $env:WORKFLOW_COMMIT) { throw "checkout $head is not $env:WORKFLOW_COMMIT" }
+          $out = Join-Path $env:RUNNER_TEMP 'airc-service-net-out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          & "$root\airc\scripts\Build-AircServiceNet.ps1" -RepoRoot $root -OutDir $out -SourceCommit $env:WORKFLOW_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw "Build-AircServiceNet.ps1 exit $LASTEXITCODE" }
+          $exe = Join-Path $out 'airc-service-net-publish\airc-service-net.exe'
+          if (-not (Test-Path -LiteralPath $exe)) { throw 'missing airc-service-net.exe' }
+          $bytes = [System.IO.File]::ReadAllBytes($exe)
+          if ($bytes.Length -lt 2 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+            throw 'airc-service-net.exe is not a PE (missing MZ)'
+          }
+          $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+          $ver = & $exe --version 2>&1
+          $vcode = $LASTEXITCODE
+          $verText = (($ver | Out-String) -replace '\s', '').Trim()
+          $expected = ($env:WORKFLOW_COMMIT -replace '[^0-9a-fA-F]', '').ToLowerInvariant()
+          if ($vcode -ne 0 -or $verText.ToLowerInvariant() -ne $expected) {
+            throw "airc-service-net.exe --version='$verText' expected '$expected' (exit $vcode)"
+          }
+          $st = & $exe --selftest 2>&1
+          $stCode = $LASTEXITCODE
+          $stText = ($st | Out-String)
+          $ErrorActionPreference = $prevEap
+          if ($stCode -ne 0 -or $stText -notmatch 'all passed') {
+            throw "airc-service-net.exe --selftest failed (exit $stCode): $stText"
+          }
+          $bare = & $exe 2>&1
+          $bareCode = $LASTEXITCODE
+          if ($bareCode -eq 0) { throw 'bare exe run must fail closed (non-zero)' }
+          & "$root\airc\scripts\Test-AircServiceNetScm.ps1" -ExePath $exe
+          if ($LASTEXITCODE -ne 0) { throw "Test-AircServiceNetScm.ps1 exit $LASTEXITCODE" }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
+          $size = (Get-Item -LiteralPath $exe).Length
+          $builtAt = [DateTime]::UtcNow.ToString("o")
+          $stage = Join-Path $env:RUNNER_TEMP 'airc-service-net-artifact'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'airc-service-net.exe')
+          Set-Content -Encoding ascii (Join-Path $stage 'airc-service-net.exe.sha256') "$hash  airc-service-net.exe"
+          @(
+            "source_commit=$($env:WORKFLOW_COMMIT)"
+            "workflow_commit=$($env:WORKFLOW_COMMIT)"
+            "exe_name=airc-service-net.exe"
+            "exe_sha256=$hash"
+            "exe_size_bytes=$size"
+            "build_time_utc=$builtAt"
+            "builder=Build-AircServiceNet.ps1"
+            "runtime=win-x64"
+            "target=net8.0-windows"
+            "fr=11049"
+          ) | Set-Content -Encoding ascii (Join-Path $stage 'provenance.txt')
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: airc-service-net
+          path: ${{ runner.temp }}/airc-service-net-artifact
+          if-no-files-found: error
