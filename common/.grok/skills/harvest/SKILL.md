@@ -844,6 +844,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Give Cursor seats a run_dir/cursor-home USERPROFILE (seed cli-config once) like GROK_HOME --- do not share one Windows profile across parallel agent.cmd children.
 <!-- harvest-tip:intake-in_0884ff42cb674eef -->
 - Docs-only gate-decision PRs: re-run fr9858/fr9434/fr10059 and pin operator phrase in digest doc; fix stale test docstrings describing rejected rule A
+<!-- harvest-tip:intake-in_019e46866ec7418a -->
+- heal_bored_latency recycle_skipped:no_machine on marchhare-cloudN: _seat_machine_id in enqueue_recycleseat_shop_only and marchhare-cloudN stall keys in _bored_latency_stable_key
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
@@ -872,4 +874,3 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - A Depends-on ref absent from unaccepted, accepted, and done is not a positive OPEN, so the child is offerable. Depends-on: none. is empty. reason=exit_1 and reason=NameError must not block a different seat. Held digests and prose Depends-on with no issue number stay gated.
 - Open stall:, CLI nonzero-exit, via-intake GIVEUP/NACK, grok-context ops, TipForm online-zero-workers, needs-human, and mrb/mrb-pass/mrb-fail issues are shop FRs. Resync enqueues them. mrb-home, fr-digest, hold, and umbrella stay gated.
 - The bob ear sets digest seat work the moment it sees Job Start, Job End, ACK, DONE, NACK, or GIVEUP. Work text is ASCII. The word progress is dropped. Job End sets the seat idle.
-- Job Start and Job End stamp work_since on the digest worker row. The tray line shows that age as Nm. Do not print the word progress.
