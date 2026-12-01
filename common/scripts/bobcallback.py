@@ -1196,6 +1196,20 @@ def handle_request(
             return code, payload
         if verb in ("POST", "DELETE"):
             return 405, b""
+    # /git: Jeeves mutates gitjobs (GET/PUT/PATCH/POST/DELETE). Local allow-list.
+    if route == "/git":
+        if verb not in ("GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"):
+            return 405, b""
+        allow = allow_ips if allow_ips is not None else load_allow_ips()
+        ip = (peer_ip or "").split("%", 1)[0]
+        if allow and ip not in allow:
+            return 403, b""
+        import gitjobs_http
+
+        code, payload = gitjobs_http.handle_git_http(verb, path, body)
+        if payload:
+            stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
+        return code, payload
     if verb in ("GET", "HEAD") and route.startswith(INTAKE_PATH + "/"):
         iid = route[len(INTAKE_PATH) + 1 :].strip("/")
         if not iid or "/" in iid:
@@ -1434,6 +1448,9 @@ def make_handler(
 
         def do_PATCH(self) -> None:
             self._run("PATCH")
+
+        def do_DELETE(self) -> None:
+            self._run("DELETE")
 
         def log_message(self, _fmt: str, *_args: object) -> None:
             return

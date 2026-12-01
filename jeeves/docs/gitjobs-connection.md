@@ -94,6 +94,26 @@ with permissions to `INSERT`/`UPDATE`/`DELETE` on `gitjobs.Job`.
 `offer_preplan` stays **json-only** (no `pyodbc` / `SqlClient`; chair Python may
 project when env is set).
 
+## HTTP `/git`
+
+BobCallback serves `/git` for one row at a time. Callers must be on the report
+allow-list (`BOB_REPORT_ALLOW`, default `127.0.0.1` and `::1`). There is no
+shared password. `POST /bob/v1/git` stays the GitHub webhook.
+
+| Verb | Effect |
+|------|--------|
+| GET | List rows. Query `bucket`, `repo`, `task`, `issue_id` filters. |
+| PUT, POST | Upsert one job. Body needs `bucket`, `repo`, `task`, `issue_id`. |
+| PATCH | Update `seq`, `url`, `title`, `row_state`, `payload`, `depends_on`, or `focus_priority`. |
+| DELETE | Delete that identity. |
+
+`bucket` is `unaccepted`, `accepted`, or `done`. `depends_on` is a list of `#N` (same repo) or `owner/repo#N` tokens, stored on the row and in `gitjobs.JobDepend`. `focus_priority` is an integer (lower is sooner), the same number as a focus-list priority. Example:
+
+```text
+PUT /git
+{"bucket":"unaccepted","repo":"SimonBarnett/bobiverse","task":"FR","issue_id":"10993","title":"schema"}
+```
+
 Integrated Windows auth from walrus or a fleet jump host is the default. SQL login
 names and passwords are never documented here.
 
