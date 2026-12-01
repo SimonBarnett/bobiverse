@@ -4982,6 +4982,35 @@ def format_github_webhook_announce(event: str, payload: dict) -> str:
     return line
 
 
+def format_ci_fleet_line(payload: dict) -> str:
+    """#bobiverse line for a finished workflow_run. Empty while CI is still running.
+
+    Success is ``complete``. failure, cancelled, timed_out and startup_failure
+    are ``failure``. Push, issue, pull and check_run text is not this line.
+    """
+    wr = payload.get("workflow_run") if isinstance(payload.get("workflow_run"), dict) else {}
+    action = str(payload.get("action") or "").strip().lower()
+    status = str(wr.get("status") or "").strip().lower()
+    conclusion = str(wr.get("conclusion") or "").strip().lower()
+    if action != "completed" and status != "completed":
+        return ""
+    if conclusion == "success":
+        label = "complete"
+    elif conclusion in ("failure", "cancelled", "canceled", "timed_out", "startup_failure"):
+        label = "failure"
+    else:
+        return ""
+    repo = _github_repo_name(payload)
+    name = str(wr.get("name") or "").strip()
+    sha = str(wr.get("head_sha") or "").strip()[:12]
+    url = str(wr.get("html_url") or "").strip()
+    bits = ["CI", label, repo, name, conclusion, sha, url]
+    line = " ".join(b for b in bits if b)
+    if len(line) > MAX_GIT_ANNOUNCE:
+        line = line[: MAX_GIT_ANNOUNCE - 1] + "…"
+    return line
+
+
 def enqueue_chair_fleet_privmsg(home: Path, body: str, channel: str = FLEET_CHANNEL) -> bool:
     """Append PRIVMSG to chair-outbox.txt. Only irc_agent --chair drains it."""
     text = (body or "").replace("\r", " ").replace("\n", " ").strip()
@@ -5021,7 +5050,15 @@ def apply_git_webhook(home: Path, event: str, payload: dict) -> GitWebhookOutcom
         except Exception:  # noqa: BLE001
             pass
         gab.stamp_git_webhook(home)
-        return GitWebhookOutcome(ok=True, announced=False)
+        line = format_ci_fleet_line(payload)
+        if not line:
+            return GitWebhookOutcome(ok=True, announced=False)
+        hit = secret_marker_hit(line)
+        if hit:
+            line = "CI " + hit
+        if not enqueue_chair_fleet_privmsg(home, line):
+            return GitWebhookOutcome(ok=False, err="outbox")
+        return GitWebhookOutcome(ok=True, announced=True)
     if ev == "check_run":
         try:
             import mrb_merge_on_green
@@ -5035,48 +5072,11 @@ def apply_git_webhook(home: Path, event: str, payload: dict) -> GitWebhookOutcom
         except Exception:  # noqa: BLE001
             pass
         gab.stamp_git_webhook(home)
-        cr = payload.get("check_run") if isinstance(payload.get("check_run"), dict) else {}
-        conclusion = str((cr or {}).get("conclusion") or "").strip().lower()
-        status = str((cr or {}).get("status") or "").strip().lower()
-        fail_like = conclusion in (
-            "failure",
-            "timed_out",
-            "action_required",
-            "cancelled",
-            "canceled",
-        )
-        if status == "completed" and fail_like:
-            line = format_github_webhook_announce(event, payload)
-            if not line.startswith(GIT_ANNOUNCE_PREFIX):
-                return GitWebhookOutcome(ok=False, err="announce")
-            hit = secret_marker_hit(line)
-            if hit:
-                line = redact_git_announce_line(line, hit)
-            if not enqueue_chair_fleet_privmsg(home, line):
-                return GitWebhookOutcome(ok=False, err="outbox")
-            return GitWebhookOutcome(ok=True, announced=True)
+        # check_run / check_suite still drive merge-on-green. They are not
+        # announced; workflow_run completion is the CI line on #bobiverse.
         return GitWebhookOutcome(ok=True, announced=False)
     if ev == "check_suite":
-        # Accept + stamp; FIX re-offer is driven by per-run check_run events.
         gab.stamp_git_webhook(home)
-        suite = payload.get("check_suite") if isinstance(payload.get("check_suite"), dict) else {}
-        conclusion = str((suite or {}).get("conclusion") or "").strip().lower()
-        status = str((suite or {}).get("status") or "").strip().lower()
-        fail_like = conclusion in (
-            "failure",
-            "timed_out",
-            "action_required",
-            "cancelled",
-            "canceled",
-        )
-        if status == "completed" and fail_like:
-            line = format_github_webhook_announce(event, payload)
-            if line.startswith(GIT_ANNOUNCE_PREFIX):
-                hit = secret_marker_hit(line)
-                if hit:
-                    line = redact_git_announce_line(line, hit)
-                enqueue_chair_fleet_privmsg(home, line)
-                return GitWebhookOutcome(ok=True, announced=True)
         return GitWebhookOutcome(ok=True, announced=False)
 
     # FR #4711: owner issue_comment after giveup_ts clears needs_human before announce.
@@ -5160,11 +5160,11 @@ def apply_git_webhook(home: Path, event: str, payload: dict) -> GitWebhookOutcom
             for h in homes:
                 with contextlib.suppress(Exception):
                     gab.invalidate_repo_list_etags(h, repo_name)
-    # FR #3212: stamp delivery time for gap-triggered reconcile (even announce-only events).
+    # FR #3212: stamp delivery time for gap-triggered reconcile.
+    # The git payload is stored by the webhook DB writer. Do not repeat
+    # push / issue / pull / comment lines on #bobiverse.
     gab.stamp_git_webhook(home)
-    if not enqueue_chair_fleet_privmsg(home, line):
-        return GitWebhookOutcome(ok=False, err="outbox")
-    return GitWebhookOutcome(ok=True, announced=True)
+    return GitWebhookOutcome(ok=True, announced=False)
 
 
 def route_cc(kind: str, pm_open: bool) -> frozenset[str]:

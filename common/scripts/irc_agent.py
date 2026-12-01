@@ -5272,6 +5272,10 @@ class Client:
         shop = bobreport.normalize_channel(str(res.get("offered_channel") or ""))
         line = gitclaim.format_assign_line(res.get("offered_to") or wnick, res)
         self._git_say(shop, line)
+        with contextlib.suppress(Exception):
+            gitclaim.announce_fleet_work(
+                self._digest_home(), "OFFER", str(res.get("offered_to") or wnick), res
+            )
         gitclaim.note_worker_activity(self.home, str(res.get("offered_to") or wnick), time.time())
         try:
             self._workers().on_ack(str(res.get("offered_to") or wnick), shop, shop_listen.activity_description(res))
@@ -5653,10 +5657,16 @@ class Client:
                 line = gitclaim.format_assign_line(src, held)
                 self._git_say(target, line)
                 info(f"INFO git-claim bored reoffer {line} nick={src}")
+                with contextlib.suppress(Exception):
+                    gitclaim.announce_fleet_work(self._digest_home(), "OFFER", src, held)
                 return
             line = gitclaim.format_bored_busy_nak(src, "accepted row missing")
             self._git_say(target, line)
             info(f"INFO git-claim bored nack {line} nick={src}")
+            with contextlib.suppress(Exception):
+                gitclaim.announce_fleet_work(
+                    self._digest_home(), "NAK", src, {}, detail="accepted row missing"
+                )
             return
         self._refresh_ledger()
         only_key = None
@@ -5708,6 +5718,8 @@ class Client:
             line = gitclaim.format_assign_line(src, job)
             self._git_say(target, line)
             info(f"INFO git-claim bored offered {line} nick={src}")
+            with contextlib.suppress(Exception):
+                gitclaim.announce_fleet_work(self._digest_home(), "OFFER", src, job)
             try:  # FR #663: offer is offered (not doing); ACK promotes; DONE/NACK/GIVEUP clear
                 self._workers().on_offer(src, target, shop_listen.activity_description(job))
             except Exception as exc:  # noqa: BLE001
@@ -5741,6 +5753,10 @@ class Client:
         line = gitclaim.format_bored_busy_nak(src, "offer failed")
         self._git_say(target, line)
         info(f"INFO git-claim bored nack {line} nick={src}")
+        with contextlib.suppress(Exception):
+            gitclaim.announce_fleet_work(
+                self._digest_home(), "NAK", src, {}, detail="offer failed"
+            )
 
     def _refresh_ledger(self) -> None:
         """t852u: learn PR commit authors (seat nicks) for the rows that could be offered next; bounded + cached."""
@@ -5931,6 +5947,21 @@ class Client:
         # FR #1701: NACK/GIVEUP include truncated reason= so monitors can diagnose
         # require_machine / self-MRB / skill-skip without IRC capture.
         info(shop_listen.format_shop_listen_info(result, nick=src))
+        if verb in ("NACK", "GIVEUP") and status != "ok":
+            with contextlib.suppress(Exception):
+                parsed = shop_listen.parse_shop_job_line(body)
+                reason = shop_listen.truncate_giveup_reason(str(result.get("reason") or ""))
+                gitclaim.announce_fleet_work(
+                    self._digest_home(),
+                    "NAK" if verb == "NACK" else verb,
+                    src,
+                    {
+                        "repo": getattr(parsed, "repo", "") if parsed else "",
+                        "task": getattr(parsed, "task", "") if parsed else "",
+                        "id": getattr(parsed, "id", "") if parsed else "",
+                    },
+                    detail=f"{status} {reason}".strip(),
+                )
         if verb in ("ACK", "DONE", "NACK", "GIVEUP") and status == "ok":
             with contextlib.suppress(Exception):
                 parsed = shop_listen.parse_shop_job_line(body)
