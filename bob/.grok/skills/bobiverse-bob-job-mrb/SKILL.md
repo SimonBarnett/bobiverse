@@ -373,3 +373,5 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Hostile MRB pins (MRB #11319 / harvest tip in_7300ac3100be45f1):** orphan docs/mrb-N pins must call the same helper as production (pin `stall_detectors._live_abandoned_mrb_row` with realistic row/live fixtures --- not vacuous `detect_self_review_deadlock` with empty idle).
 <!-- harvest-tip:intake-in_ens_f07ebfa62c1a -->
 - **mrb_merge_gate exit 2 no-pass-board (MRB #11448 / harvest tip MOVED):** when `mrb_merge_gate.py` exits 2 because no `## MRB board` with `**Verdict:** PASS` is visible yet, post the PASS board with `gh pr comment`, retry the gate once, then merge or `merge-on-green pending`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_ens_24dde3b5a31b -->
+- **Cloud FR-to-MRB same instance (FR #10999 / harvest tip / MRB #11490):** after FR DONE on cloud, expect MRB assign to the same instance; seat must GIVEUP self-MRB even when the chair offers it — never DONE PASS/FAIL from the implementer (worker skill duty; chair no longer self-blocks per FR #10999).
