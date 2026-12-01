@@ -159,3 +159,33 @@ def test_collect_sources_reports_worktree_behind(tmp_path: Path):
         src = ipl.collect_sources(install, "bob")
     assert src.get("worktree_behind") == 0
     assert src.get("manifest_behind") == 1
+
+
+def test_fr10552_manifest_ear_drift_fingerprint():
+    assert ipl.fingerprint_manifest_ear_drift("flamingo") == "install_manifest_ear_drift:flamingo"
+
+
+def test_fr10552_manifest_ear_drift_check(tmp_path: Path, monkeypatch):
+    install = tmp_path / "bob"
+    (install / "worker" / "bob-worker.exe").parent.mkdir(parents=True)
+    (install / "worker" / "bob-worker.exe").write_bytes(b"MZ")
+    (install / "scripts").mkdir()
+    ear = "b440803bdeadbeef00000000000000000000000"
+    stale = "531ceb2212345678901234567890123456789ab"
+    (install / "scripts" / "provenance.txt").write_text(
+        f"source_commit={ear}\n", encoding="ascii"
+    )
+    (install / "MANIFEST.json").write_text(
+        json.dumps({"source_commit": stale}), encoding="utf-8"
+    )
+    (install / "provenance.txt").write_text(
+        f"source_commit={stale}\n", encoding="ascii"
+    )
+    monkeypatch.delenv("JEEVES_INSTALL_PROVENANCE_LAG_FIXTURE", raising=False)
+    monkeypatch.setenv("BOB_INSTALL_ROOT", str(install))
+    monkeypatch.setenv("JEEVES_INSTALL_ROOT", str(tmp_path / "nojeeves"))
+    monkeypatch.setenv("BOB_INSTALL_PROVENANCE_SKIP_FETCH", "1")
+    payload, code = ipl.check(None)
+    assert code == 1
+    assert payload.get("fr") == 10552
+    assert payload.get("fingerprint", "").startswith("install_manifest_ear_drift:")

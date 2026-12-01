@@ -3,7 +3,8 @@
 
 EXIT 0: install at tip or within threshold, or soft-ok on non-install / unknown hosts.
 EXIT 1: provenance or worktree lags tip beyond threshold (fingerprint
-  ``install_sha_behind_tip:<machine>:<behind_n>``).
+  ``install_sha_behind_tip:<machine>:<behind_n>``), or FR #10552 root MANIFEST disagrees
+  with ``scripts\\provenance.txt`` (``install_manifest_ear_drift:<machine>``).
 EXIT 2: error (bad fixture).
 
 Does not mutate installs. Fixture: ``JEEVES_INSTALL_PROVENANCE_LAG_FIXTURE`` JSON:
@@ -35,6 +36,21 @@ _SHA_RE = re.compile(r"^[0-9a-f]{7,40}$", re.I)
 def fingerprint_for(machine: str, behind_n: int) -> str:
     mid = (machine or "unknown").strip().lower() or "unknown"
     return f"install_sha_behind_tip:{mid}:{int(behind_n)}"
+
+
+def fingerprint_manifest_ear_drift(machine: str) -> str:
+    mid = (machine or "unknown").strip().lower() or "unknown"
+    return f"install_manifest_ear_drift:{mid}"
+
+
+def _bob_install_root_identity():
+    repo = Path(__file__).resolve().parents[2].parent
+    common_scripts = repo / "common" / "scripts"
+    if common_scripts.is_dir() and str(common_scripts) not in sys.path:
+        sys.path.insert(0, str(common_scripts))
+    import bob_install_root_identity as biri  # noqa: WPS433
+
+    return biri
 
 
 def _local_machine_id() -> str:
@@ -334,6 +350,45 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
         sources.append(collect_sources(bob_root, "bob"))
     if jeeves and jeeves_root != bob_root:
         sources.append(collect_sources(jeeves_root, "jeeves"))
+
+    if bob:
+        try:
+            biri = _bob_install_root_identity()
+            drift_doc = biri.manifest_ear_drift(bob_root)
+            if drift_doc.get("drift"):
+                fp_drift = fingerprint_manifest_ear_drift(machine)
+                findings = [
+                    (
+                        "install root MANIFEST/provenance disagrees with scripts\\provenance.txt "
+                        f"ear={drift_doc.get('ear_commit')} "
+                        f"manifest={drift_doc.get('manifest_commit')} "
+                        f"root_prov={drift_doc.get('root_provenance_commit')} ({fp_drift})"
+                    )
+                ]
+                return (
+                    {
+                        "ok": False,
+                        "fr": 10552,
+                        "machine": machine,
+                        "manifest_ear_drift": drift_doc,
+                        "sources": sources,
+                        "fingerprint": fp_drift,
+                        "fingerprints": [fp_drift],
+                        "findings": findings,
+                    },
+                    EXIT_FINDING,
+                )
+        except Exception as exc:
+            return (
+                {
+                    "ok": False,
+                    "fr": 10552,
+                    "machine": machine,
+                    "findings": [f"manifest_ear_drift check error: {type(exc).__name__}"],
+                },
+                EXIT_ERROR,
+            )
+
     behind_n, driver = max_behind(sources)
     measurable = any(
         k in s for s in sources for k in ("worktree_behind", "manifest_behind", "ear_behind")
