@@ -20,15 +20,17 @@ def test_vision_s2_ear_starts_shop_worker_not_tray_agents_submenu():
         assert name in s2, name
 
 
-def test_vision_architecture_no_tray_workers_cli_submenu():
+def test_vision_architecture_tray_agents_product_workers_refused_desktop_cli():
     arch = VISION.read_text(encoding="utf-8")
     arch = arch[arch.index("## Architecture") :]
     assert "Agents → Plan" in arch or "Agents" in arch and "Plan" in arch
     assert "Agents → bob-worker.exe --mode agent  (submenu: Automatic" not in arch
     tray = arch.split("ircBob ear", 1)[0]
-    assert "no Workers submenu" in tray
+    assert "Workers" in tray
+    assert "11393" in tray
+    assert "11451" in tray or "desktop-cli" in tray.lower()
     ear_block = arch[arch.index("ircBob ear") : arch.index("bob-worker.exe (one window)")]
-    assert "bob-worker" in ear_block.lower()
+    assert "cloud" in ear_block.lower()
     assert "startworker" in ear_block.lower() or "!startworker" in ear_block
 
 
@@ -61,5 +63,5 @@ def test_bob_skill_tray_agents_row_ear_owned_not_tray_cli():
     low = row.lower()
     assert "plan" in low and "priority" in low
     assert "automatic, grok, cursor" not in low
-    assert "ear" in low or "startworker" in low
-    assert "workers menu" in low or "11364" in low
+    assert "ear" in low or "cloud" in low
+    assert "workers" in low or "11393" in low

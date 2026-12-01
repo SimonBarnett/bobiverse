@@ -24,7 +24,7 @@ The Bob ear is this box's presence on IRC (`#bobiverse` + `#wonderland` + `#<mac
 - `.grok/skills/bobiverse-bob/SKILL.md` - architecture, paths, config, tray, install/hotpatch
 - `.grok/skills/bobiverse-bob-commands/SKILL.md` - what the ear handles; typing as the ear via outbox.txt
 - `.grok/skills/bobiverse-bob-troubleshooting/SKILL.md` - restart loops (--host), SASL, outbox BOM, tray
-- `.grok/skills/bobiverse-bob-worker/SKILL.md` - shop `bob-worker.exe` (ear-started): how a worker seat starts (Grok > Cursor > OpenCode > key prompt), ONE window, `!bored`, IRC relay, IRC-loss exit, hang restarts, logs
+- `.grok/skills/bobiverse-bob-worker/SKILL.md` - shop seats: cloud (ear) and manual desktop CLI `bob-worker.exe` (tray refuses desktop-cli starts); Grok > Cursor > OpenCode > key prompt when desktop CLI runs, ONE window, `!bored`, IRC relay, IRC-loss exit, hang restarts, logs
 - `.grok/skills/bobiverse-bob-job-irc/SKILL.md` (+ `-fr`, `-mrb`, `-uat`) - exact ACK / DONE / NACK / GIVEUP lines and the FR / MRB / UAT job processes (with diagrams) a worker follows. MRB seats follow assign-line `coderabbit=`/`review=` stamps (FR #5317/#5865): light triage only when `coderabbit=ready` and `review=light`; full review otherwise (including sensitive paths); then vision/tests/docs.
 - `agents/plan/README.md` - Plan agent moved to https://github.com/SimonBarnett/skills-visionary (FR #8833); MSI vendors `plan\PlanAgent.exe`
 - `.grok/skills/bobiverse-fleet-ops/SKILL.md` - shared health checks, hotpatch, rollback, privilege rules, tests
@@ -33,12 +33,12 @@ The Bob ear is this box's presence on IRC (`#bobiverse` + `#wonderland` + `#<mac
 Docs in `docs\`:
 - `bob-ear.md` (channels, homes, recycle, talk seats), `post-install.md` (secrets, ObjectName, tray/digest), `jeeves-commands.md` is on the Jeeves box
 
-## Shop worker seats vs tray Agents (FR #11364)
+## Shop worker seats vs tray Agents (FR #11364 / #11451)
 
-- **Shop FR/MRB/UAT seats** are `bob-worker.exe --mode agent` started by **ircBob** (`!startworker`, empty-online fill, digest-driven fill). The systray no longer lists Grok / Cursor / OpenCode under Workers (FR #11364). Each start is a **NEW** agent — never `--resume`/`--continue`.
-- **Automatic** order: Grok, then Cursor, then OpenCode (FR #3997 / #6120). Explicit `--agent grok|cursor|opencode` refuses when that CLI or fuel is missing instead of substituting another agent.
-- Shop worker CWD is `<ai root>\bob\worker` (this file + skills). Full guide: `bobiverse-bob-worker`; ear paths in `docs/bob-ear.md`.
-- **Tray Agents** submenu is **Plan**, **Priority**, and **Jeeves** only (FR #8713 / #9640) — product seats, not shop CLI picks. Plan CWD is `<ai root>\bob\plan` with vendored `PlanAgent.exe` from skills-visionary (FR #8833 / #9354); pointer `agents/plan/README.md`.
+- **Shop FR/MRB/UAT seats** on fleet boxes are primarily **ircBob cloud shop seats** (`{machine}-cloud*`, FR #10522). Desktop `bob-worker.exe --mode agent` is **manual CLI** (operator command line) or legacy paths the tray now **refuses** (`mode=agent` desktop-cli, FR #11451) — including **Workers** menu rows and the ear's `!startworker` queue into `Start-BobTrayWorkerExe`. Queuing `!startworker` is not a started desktop seat when the tray refuses. Each successful desktop start is a **NEW** agent — never `--resume`/`--continue`.
+- **Automatic** order when desktop CLI runs: Grok, then Cursor, then OpenCode (FR #3997 / #6120). Explicit `--agent grok|cursor|opencode` refuses when that CLI or fuel is missing instead of substituting another agent.
+- Shop worker CWD is `<ai root>\bob\worker` (this file + skills). Full guide: `bobiverse-bob-worker`; cloud and ear paths in `docs/bob-ear.md`.
+- **Tray Agents** submenu is **Plan**, **Priority**, and **Jeeves** only (FR #8713 / #9640) — product seats, not shop CLI picks. **Workers** (Grok/Cursor/Open Code) still appears until held FR **#11393** removes the menu; clicks refuse desktop CLI starts today. Plan CWD is `<ai root>\bob\plan` with vendored `PlanAgent.exe` from skills-visionary (FR #8833 / #9354); pointer `agents/plan/README.md`.
 
 ## Hard rules (CAST IRON)
 

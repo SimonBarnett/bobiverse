@@ -14,7 +14,7 @@ LOCKED
 | id | metric | target | how measured | fail-when |
 |----|--------|--------|--------------|-----------|
 | S1 | Ear present | `ircBob` Running; nick `Bob-{mid}` on `#bobiverse` + `#{mid}` | `Get-Service ircBob`; `bob/home/irc.log` JOIN lines | Service stopped or shop not joined |
-| S2 | One-window worker | **ircBob** ear starts shop `bob-worker.exe` seats (Automatic / Grok / Cursor / OpenCode via `!startworker` / empty-online fill; tray Workers removed FR #11364). One exe = one console = one agent. Tray **Agents** is Plan / Priority / Jeeves only (FR #8713 / #9640), not shop CLI picks. | `pytest bob/tests/test_bob_worker_020.py` one-window cases; no `CREATE_NEW_CONSOLE` for agent; `test_fr11372_ear_owned_cli_seat_docs.py` | Second console / orphan agent |
+| S2 | One-window worker | Shop work on `#{machine}` flows through **ircBob** **cloud shop seats** (`{machine}-cloud*`, FR #10522) and/or operator-started desktop `bob-worker.exe` (manual CLI). TipForm / `Start-BobTrayWorkerExe` **refuse** `mode=agent` desktop CLI before copy/start (FR #11451 / desktop-cli). The ear may still **queue** `!startworker` / empty-online fill for the tray path — a queued request is not a started desktop seat. Tray **Workers** (Grok / Cursor / Open Code rows) remains in this checkout; held FR #11393 removes that menu and the OpenCode-keys dialog. Tray **Agents** is Plan / Priority / Jeeves only (FR #8713 / #9640). When desktop CLI runs: one exe = one console = one agent; Automatic selects Grok then Cursor then OpenCode (FR #3997 / #6120). | `pytest bob/tests/test_bob_worker_020.py` one-window cases; `test_tray_no_desktop_cli.py`; `test_fr11471_vision_tray_desktop_cli_refusal_docs.py`; `test_fr11372_ear_owned_cli_seat_docs.py` | Second console / orphan agent; tray starts desktop CLI |
 | S3 | Inject submits | Jeeves `FROM` lines auto-submit in the TUI (no manual Enter) | `inject_console` gap ≥ 0.20s + double Enter; submit-verify probe + Enter-only retry never re-paste **inside the verify loop** (FR #2696); after `submit-verify FAILED`, re-paste the assign **once** then `NACK ... inject failed` (FR #4115); Cursor seats re-paste once then `GIVEUP <TYPE> owner/repo#N submit-verify failed`, clear the input, and do not GIVEUP while a turn is open (FR #4510; a receipt ACK is not a running turn); before GIVEUP poll turn_running for a short grace and stop verify on turn_open|probe not receipt ACK (FR #4732); stop early only when open ACK matches the injected job (`assign_job_ref` / `ack_job_ref`, FR #2791); `test_fr1601_inject_submit_gap.py` + `test_fr2696_inject_submit_verify.py` + `test_fr2791_submit_verify_stop_matches_job.py` + `test_fr4115_inject_recovery.py` + `test_fr4510_cursor_submit_verify_giveup.py` + `test_fr4732_submit_verify_false_giveup.py + `test_fr4889_grok_submit_verify_receipt_ack.py` (FR #4889 grok: never stop on receipt ACK; probe before stop)` | Line sits waiting for Enter (`relay: injected` but agent idle; no `submit-verify ok` / retries exhausted); unrelated open ACK skips retries (`stop/ACK` at 0.0s); lost paste after FAILED with no re-paste / no `NACK ... inject failed` |
 | S4 | Shop wire | Program posts `!bored` after DONE/NACK/GIVEUP when the agent turn has ended (FR #1611 / #2802 / #7265 / #9364: grok/cursor/opencode/aider `turn_ended`; skip harvest clock when no turn is open and flush parked assigns; `harvest_hold_s` fallback only while a turn is open); agent writes ACK/DONE only to `#{mid}` outbox | `bobiverse-bob-job-irc`; worker.log `bored -> shop` / `skip harvest hold` / `fallback timer, no turn_ended seen` / `turn ended`; `test_fr2802_bored_on_turn_end.py` + `test_fr7265_bored_on_turn_end_all_kinds.py` + `test_fr9364_skip_harvest_no_open_turn.py` | Model posts `!bored` or PRIVMSG nick/`#bobiverse`; wait full `harvest_hold_s` when no turn is open |
 | S5 | CAST IRON harvest | Every gap/skill filed same turn via intake | `Report-BobiverseIntakeIssue.ps1`; AGENTS.md / skills lead with harvest rule | Findings left unfiled |
@@ -45,11 +45,12 @@ LOCKED
 ```
 TipForm tray
   ├─ Restart → ircBob recycle (+ Sync/ff on start)
-  ├─ Agents → Plan / Priority / Jeeves product seats (FR #8713; not shop Grok/Cursor/OpenCode)
-  └─ Status, Weights, About, Exit (no Workers submenu — FR #11364)
+  ├─ Agents → Plan / Priority / Jeeves product seats (FR #8713)
+  ├─ Workers → Grok / Cursor / Open Code rows (refuse desktop-cli `mode=agent` FR #11451; menu removal held FR #11393)
+  └─ Status, Weights, About, Exit
 
 ircBob ear
-  ├─ starts shop bob-worker.exe seats (`!startworker`, empty-online fill; FR #11364)
+  ├─ cloud shop seats `{machine}-cloud1/2` when enabled (FR #10522); may queue `!startworker` / empty-online fill — tray path does not start desktop CLI (FR #11451)
   ├─ Nick Bob-{machine}; JOIN #bobiverse + #wonderland + #{machine} (FR #3834)
   ├─ digest report, recycle, outbox PRIVMSG (incl. airc)
   └─ never self-REGISTER shop (Jeeves !register only)
