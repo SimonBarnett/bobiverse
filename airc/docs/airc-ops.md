@@ -43,6 +43,10 @@ Smoke: `airc-network-installer.exe --selftest` and `--help`. Pack test stages us
 
 **CI (FR #7276 / FR #11021):** .github/workflows/build-airc.yml builds airc.exe on GitHub-hosted Windows when airc/** or airc's frozen common/scripts imports change. Artifact **airc** carries the full PyInstaller **onedir** tree (`airc.exe`, `_internal\`, airc.exe.sha256, MANIFEST.json, provenance.txt); Slab hotpatch must copy the whole folder, not the exe alone. No MSI, install, or service restart. Path allowlist is pinned by airc/tests/airc_ci_source_paths.py.
 
+## airc-service-net.exe flamingo cutover (FR #11057 / digest #11047)
+
+Fleet interim on **flamingo** may still be **nssm** + Python/`airc.exe` until CS-08. Cutover keeps interim **Airc** RUNNING while staging **AircNet** (`airc-service-net.exe`) reaches RUNNING (30s, one PID, no Event 7039), then stops the interim host and re-registers **Airc** as native .NET. Operator script: `airc/scripts/Invoke-AircServiceNetFlamingoCutover.ps1` (`-WhatIf` first). Evidence: `airc/docs/evidence/fr-11057-airc-cs-08/README.md`. Requires CS-06/CS-07 artifacts on disk before live run.
+
 ## Antivirus exclusions before install (FR #4215)
 
 Consumer AV (Windows Defender, Avast, AVG, ...) can refuse creating unsigned `airc.exe` on disk. Install registers exclusions **before** the exe is laid:

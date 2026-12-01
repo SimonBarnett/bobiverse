@@ -735,6 +735,33 @@ function Get-BobiverseAircIdentityFromAppParameters {
     }
 }
 
+function Get-BobiverseAircServiceNetIrcArgsFromInterim {
+    <# FR #11057: map airc.exe / Start-AircConsole nssm AppParameters to airc-service-net IRC switches. #>
+    param([string]$AppParameters)
+    $id = Get-BobiverseAircIdentityFromAppParameters -AppParameters $AppParameters
+    $home = [string]$id.ConsoleHome
+    if (-not $home) { $home = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'home' }
+    $machine = [string]$id.MachineId
+    $pw = [string]$id.PasswordFile
+    if (-not $pw) { $pw = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'password-file' }
+    $shop = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'shop-mode'
+    if (-not $shop) { $shop = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'ShopMode' }
+    if (-not $shop) { $shop = 'auto' }
+    $log = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'log-file'
+    $parts = [System.Collections.Generic.List[string]]::new()
+    if ($home) { $parts.Add('--home "' + ($home -replace '"', '\"') + '"') }
+    if ($pw) { $parts.Add('--password-file "' + ($pw -replace '"', '\"') + '"') }
+    if ($machine) { $parts.Add('--machine "' + ($machine -replace '"', '\"') + '"') }
+    $parts.Add('--shop-mode ' + $shop)
+    if ($log) { $parts.Add('--log-file "' + ($log -replace '"', '\"') + '"') }
+    if ($AppParameters -match '(?i)(^|\s)--no-sasl(\s|$)') {
+        $parts.Add('--no-sasl')
+    } else {
+        $parts.Add('--sasl')
+    }
+    return ($parts -join ' ')
+}
+
 function Test-BobiverseInstallPathProtectedTarget {
     <#
       FR #3678: true when Path already has the Protect-BobiverseInstallTree target
