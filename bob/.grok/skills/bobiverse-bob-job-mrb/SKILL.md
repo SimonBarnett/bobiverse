@@ -286,6 +286,8 @@ Checks:
 - **cloud_seats_suppressed_detail hostile pin (MRB #10947 / harvest tip #10967 MOVED):** pin `resolve_bob_cloud_disabled` before `read_bridge_seat_target_detail` in `cloud_seats_suppressed_detail`; `empty_online_disabled` is module-level and must not be treated as an early gate that suppresses cloud alone (see `test_fr10573_cloud_seats_suppressed`, `test_flamingo_cloud_only_pin`). Do not park MRB hostile pins under `harvest/SKILL.md` (harvest CAST IRON).
 
 
+- **MRB diff shrinks after vision on main (MRB #11106 / harvest tip #11137 MOVED):** once origin/main absorbs most FR vision edits, the tip diff vs main is small; still hostile-read net-new skill/docs lines and pin any new LOCKED acceptance bullets via tests or docs/mrb-N. Do not park under harvest/SKILL.md (harvest CAST IRON).
+
 - **MRB tip stacks ear-nack on merged offer-gate (MRB #10923 / #10926 / FR #10921):** when the assigned tip would stack ear-nack onto acceptance already on main via another clean branch PR, FAIL-supersede the duplicate tip (close unmerged citing the merged PR) and re-verify pytest on origin/main before DONE MRB ... PASS. Do not park this playbook under harvest/SKILL.md (harvest CAST IRON; tip #10933 MOVED here).
 
 - **MRB-ALL batch (class of redqueen MRB-ALL 2026-11-13):** re-list open PRs every batch --- prior self-MRB tips may already be gone; merge every remaining non-self non-draft tip in the same turn. Do not park this playbook under `harvest/SKILL.md` (move/fold here).
