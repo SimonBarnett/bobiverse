@@ -1543,41 +1543,60 @@ def harvest_tip_blocks_in_text(text: str) -> dict[str, str]:
     return blocks
 
 
-def harvest_lessons_added_by_tip_anchors(before_md: str, after_md: str) -> list[str]:
+def _tip_block_lesson_text(block: str) -> str:
+    for line in str(block or "").splitlines():
+        s = line.strip()
+        if s.startswith("- "):
+            return unescape_harvest_lesson_text(s[2:].strip())
+    return ""
+
+
+def harvest_lessons_added_by_tip_anchors(
+    before_md: str,
+    after_md: str,
+    *,
+    covered_md: str = "",
+) -> list[str]:
     """Lesson bullets for harvest-tip anchors new in after vs before (FR #10943).
 
     Overlay promote folds open sibling tips into the SKILL.md patch; the intake
     PR body must list every new anchor bullet, not only the current receipt line.
+
+    FR #11063: drop anchors whose bullet text already exists on main (overlay may
+    carry tips for lessons merged before default-branch SKILL catches up).
     """
     before_keys = set(harvest_tip_blocks_in_text(before_md).keys())
     out: list[str] = []
     for anchor, block in harvest_tip_blocks_in_text(after_md).items():
         if anchor in before_keys:
             continue
-        for line in block.splitlines():
-            s = line.strip()
-            if s.startswith("- "):
-                out.append(unescape_harvest_lesson_text(s[2:].strip()))
-                break
-    return out
+        text = _tip_block_lesson_text(block)
+        if text:
+            out.append(text)
+    dedupe_base = covered_md if str(covered_md or "").strip() else before_md
+    return filter_new_lessons(dedupe_base, out)
 
 
 def merge_missing_harvest_tip_blocks(base: str, overlay: str) -> str:
     """Insert harvest-tip blocks present in overlay but missing from base (FR #10791)."""
     if not str(overlay or "").strip():
         return str(base or "")
+    text = str(base or "")
     have = {
         m.group(1).strip()
-        for m in _HARVEST_TIP_LINE_RE.finditer(str(base or ""))
+        for m in _HARVEST_TIP_LINE_RE.finditer(text)
     }
     missing: list[str] = []
     for anchor, block in harvest_tip_blocks_in_text(overlay).items():
-        if anchor and anchor not in have:
-            missing.append(block)
+        if not anchor or anchor in have:
+            continue
+        bullet = _tip_block_lesson_text(block)
+        if bullet and lesson_covered_by_existing_md(text, bullet):
+            continue
+        missing.append(block)
     if not missing:
         return str(base or "")
     insert = "".join(missing).rstrip() + "\n"
-    text = str(base or "")
     eof = HARVEST_LESSONS_EOF_MARKER
     if eof in text:
         idx = text.index(eof)
@@ -3453,8 +3472,15 @@ def file_submission(
                     repo, skill_path, lesson_files, filer=filer
                 )
                 harvest_lesson_tip.assert_lesson_files_allowlist(lesson_files)
+                # FR #11063: PR-body dedupe is against default-branch text only, not
+                # open-tip overlay folded into existing_md for patch building.
+                main_covered_md = harvest_book_text_for_dedupe(
+                    filer, repo, skill_path, main_md_for_body
+                )
                 pr_lessons = harvest_lessons_added_by_tip_anchors(
-                    main_md_for_body, new_md
+                    main_md_for_body,
+                    new_md,
+                    covered_md=main_covered_md,
                 )
                 body_lessons = pr_lessons if pr_lessons else new_lessons
                 lesson_title = build_lesson_pr_title(book, body_lessons)
