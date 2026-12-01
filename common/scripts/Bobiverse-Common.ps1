@@ -1549,6 +1549,11 @@ function Resolve-BobiverseAircServiceControlScript {
     [void]$candidates.Add((Join-Path $PSScriptRoot '..\airc\scripts\Invoke-AircServiceControl.ps1'))
     $parent = Split-Path -Parent $PSScriptRoot
     [void]$candidates.Add((Join-Path $parent 'airc\scripts\Invoke-AircServiceControl.ps1'))
+    # FR #11411: split-repo common\scripts -> repo root airc\scripts (not stale <ai root>\airc).
+    $repoRoot = Split-Path -Parent $parent
+    if ($repoRoot) {
+        [void]$candidates.Add((Join-Path $repoRoot 'airc\scripts\Invoke-AircServiceControl.ps1'))
+    }
     try {
         $ai = Get-BobiverseAiRoot
         [void]$candidates.Add((Join-Path $ai 'airc\scripts\Invoke-AircServiceControl.ps1'))
@@ -1612,19 +1617,39 @@ function Resolve-BobiverseServiceScmScript {
     return ''
 }
 
+function Import-BobiverseAircFleetControlPublishGlobal {
+    <# FR #11411: fleet helpers dot-sourced inside Import stay function-local unless promoted. #>
+    param([Parameter(Mandatory)][string[]]$Names)
+    foreach ($n in $Names) {
+        $cmd = Get-Command $n -CommandType Function -ErrorAction SilentlyContinue
+        if (-not $cmd) { throw "Airc fleet helper missing after dot-source: $n (FR #11411)" }
+        $null = New-Item -Path "function:global:$n" -Value $cmd.ScriptBlock -Force
+    }
+}
+
 function Import-BobiverseAircFleetServiceControl {
     <# FR #9132: dot-source AIRC-HIDE-01 control + native SCM helpers once. #>
-    if (Get-Command Get-AircServiceState -ErrorAction SilentlyContinue) { return }
+    if (Get-Command Get-AircServiceState -CommandType Function -ErrorAction SilentlyContinue -Scope Global) { return }
     $ctrl = Resolve-BobiverseAircServiceControlScript
     if (-not $ctrl) { throw 'Invoke-AircServiceControl.ps1 missing (AIRC-HIDE-04)' }
+    # FR #11411: dot-source here (not via a child function) so helpers sit in this scope for publish.
     . $ctrl
+    Import-BobiverseAircFleetControlPublishGlobal @(
+        'Get-AircServiceState',
+        'Invoke-AircServiceControlAction',
+        'Get-BobiverseServiceScState',
+        'Invoke-BobiverseServiceSc',
+        'Test-BobiverseServiceCmdletDenied',
+        'Test-BobiverseScAccessDenied',
+        'ConvertFrom-BobiverseScQueryOutput'
+    )
     $native = Join-Path $PSScriptRoot 'Register-BobiverseNativeOwnProcessService.ps1'
     if (Test-Path -LiteralPath $native) { . $native }
 }
 
 function Get-BobiverseAircFleetServiceState {
     Import-BobiverseAircFleetServiceControl
-    $s = Get-AircServiceState
+    $s = Get-AircServiceState -Name 'Airc'
     return [string]$s.State
 }
 
