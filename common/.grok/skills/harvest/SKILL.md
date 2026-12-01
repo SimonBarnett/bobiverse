@@ -980,8 +980,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - FR #11099 follow-up: crash_report on hash mismatch must except BaseException (KeyboardInterrupt is not Exception)
 <!-- harvest-tip:intake-in_02e5bd0e38e842f8 -->
 - Hostile gate for gitjobs cutover: `python common/scripts/gitjobs_migrate.py --dry-run` schema_version must match tip `GITJOBS_SCHEMA_VERSION` + gitjobs pytest (e.g. test_fr10993, test_fr11322) before walrus `BOB_GITJOBS_SERVER` on production
-<!-- harvest-tip:intake-in_233e08be21964678 -->
-- When removing a tray submenu, update ctor-level menu contract tests in the same PR, not only absence asserts in the menu block.
 <!-- harvest-tip:intake-in_5cd99d8e24334a97 -->
 - When FR closes VISION/AGENTS/worker docs, grep bobiverse-bob SKILL table for stale Agents/Plan tray CLI row.
 <!-- harvest-lessons-eof -->
