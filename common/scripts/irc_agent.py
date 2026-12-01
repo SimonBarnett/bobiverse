@@ -1379,6 +1379,42 @@ def idle_dead_s() -> float:
     return max(30.0, min(600.0, n))
 
 
+def is_transient_live_tls_io_error(exc: BaseException) -> bool:
+    """True when a live TLS/WebSocket write failed transiently (reconnect in place).
+
+    FR #11624: BAD_LENGTH / BAD_RECORD_MAC on send during chan_privs or outbox drain
+    are not operational defects — they mean the link is half-dead, like keepalive faults.
+    """
+    if isinstance(exc, ssl.SSLError):
+        msg = (str(exc) or "").upper()
+        for marker in (
+            "BAD_LENGTH",
+            "BAD_RECORD_MAC",
+            "DECRYPTION_FAILED",
+            "EOF OCCURRED IN VIOLATION OF PROTOCOL",
+        ):
+            if marker in msg:
+                return True
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, int) and reason in (
+            getattr(ssl, "SSL_ERROR_SSL", 1),
+            getattr(ssl, "SSL_ERROR_SYSCALL", 5),
+        ):
+            return True
+        return False
+    if isinstance(exc, OSError) and not isinstance(exc, ssl.SSLError):
+        cause = exc.__cause__
+        if cause is not None and is_transient_live_tls_io_error(cause):
+            return True
+        winerr = getattr(exc, "winerror", None)
+        if winerr in (10053, 10054):
+            return True
+        errno = getattr(exc, "errno", None)
+        if errno in (32, 54, 104, 110):
+            return True
+    return False
+
+
 def recv_timeout_s() -> float:
     """Socket read timeout so the ear wakes to send client PINGs (FR #4980)."""
     raw = (os.environ.get("BOB_IRC_RECV_TIMEOUT_S") or "30").strip()
@@ -1597,7 +1633,13 @@ class Client:
             info(f"INFO drop-pre-001 cmd={cmd}")
             return
         with self.lock:
-            self.sock.sendall((text + "\r\n").encode("utf-8"))
+            try:
+                self.sock.sendall((text + "\r\n").encode("utf-8"))
+            except OSError as e:
+                # FR #11624: wss/TLS send races (e.g. SSL BAD_LENGTH) -> reconnect in-process.
+                info(f"INFO send-err {type(e).__name__}: {str(e)[:160]}")
+                self.recv_idle_reconnect()
+                raise
 
     def _ssl_recv(self, nbytes: int = 4096) -> bytes:
         """Read one TLS chunk without holding the I/O lock for the whole wait.
@@ -6922,6 +6964,24 @@ class Client:
             except bobreport.DigestLockBusy as exc:
                 # FR #10455: transient lock contention is normal; bobcallback maps to 503.
                 info(f"INFO outbox-loop digest.lock busy: {exc}"[:220])
+            except OSError as exc:
+                # FR #11624: live TLS send faults (BAD_LENGTH, …) → reconnect, not intake.
+                if is_transient_live_tls_io_error(exc):
+                    detail = str(exc).replace("\n", " ").strip()[:160]
+                    info(
+                        f"INFO outbox-loop transient tls-io {type(exc).__name__}: {detail}"[
+                            :220
+                        ]
+                    )
+                    self.recv_idle_reconnect()
+                else:
+                    info(f"ERROR outbox-loop {type(exc).__name__}: {exc}"[:220])
+                    try:
+                        import runtime_failure
+
+                        runtime_failure.report("bob-ear", exc, site="outbox-loop")
+                    except Exception:
+                        pass
             except Exception as exc:  # noqa: BLE001 -- FR #5157 / #7839: one tick must not kill fuel
                 info(f"ERROR outbox-loop {type(exc).__name__}: {exc}"[:220])
                 try:
