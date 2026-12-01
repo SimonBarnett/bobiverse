@@ -18,6 +18,7 @@ import re
 import socket
 import ssl
 import sys
+import irc_ws_transport  # noqa: F401  frozen ear must embed IRC-over-WebSocket
 import threading
 import traceback
 import time
@@ -4498,8 +4499,26 @@ class Client:
                 self.request_shutdown(":seat ended")
                 return
 
-    def connect(self) -> ssl.SSLSocket:
-        """TCP + TLS with bounded timeouts (FR #2351: never hang silent after prior-clean)."""
+    def connect(self):
+        """IRC socket. WebSocket on 443 when ``--ws-url`` is set, else TCP + TLS."""
+        ws_url = str(getattr(self.args, "ws_url", "") or "").strip()
+        if ws_url:
+            import irc_ws_transport as ws
+
+            label = ws.safe_label(ws_url)
+            info(f"INFO connecting {label} transport=wss")
+            debug_log(self.debug, f"connecting {label} transport=wss")
+            try:
+                sock = ws.connect_ws(ws_url, timeout=20)
+            except OSError as exc:
+                cause = type(exc).__name__
+                detail = str(exc).replace("\n", " ").strip()[:160]
+                info(f"INFO connect-fail transport=wss cause={cause} detail={detail}")
+                raise
+            sock.settimeout(recv_timeout_s())
+            os.environ["BOB_IRC_WS_URL"] = ws_url
+            info(f"INFO tls-ok {label} transport=wss")
+            return sock
         host = self.args.host
         port = int(self.args.port)
         tcp_timeout = 20.0
@@ -7166,6 +7185,11 @@ def main() -> None:
     p = argparse.ArgumentParser(description="agentic TLS IRC")
     p.add_argument("--host", default="irc.ntsa.uk")
     p.add_argument("--port", type=int, default=6697)
+    p.add_argument(
+        "--ws-url",
+        default=os.environ.get("BOB_IRC_WS_URL", "wss://wsirc.ntsa.uk"),
+        help="IRC-over-WebSocket URL (default wss://wsirc.ntsa.uk, port 443). Empty skips WSS.",
+    )
     p.add_argument("--password", default="", help="IRC PASS (or env BOB_IRC_PASSWORD)")
     p.add_argument("--nick", required=True)
     p.add_argument(
