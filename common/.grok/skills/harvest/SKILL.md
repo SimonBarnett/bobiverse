@@ -936,6 +936,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When PATH lists dotnet.exe before the SDK install, probe --list-sdks and prefer 8.x instead of taking the first existing host
 <!-- harvest-tip:intake-in_4f2c9f26daa24331 -->
 - HTTP gitjobs rows must use GET/#10994-shaped IssueId and upper task when patching FR10994 writer rows
+<!-- harvest-tip:intake-in_874538222624470d -->
+- In Bobiverse PS1 use $consoleHome not $home; automatic $HOME is read-only
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
