@@ -870,9 +870,9 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_ens_cd5dfda3206f -->
 - gitjobs prod DB is git (schema gitjobs); fleet ODBC defaults in gitjobs_conn.py with BOB_GITJOBS_SERVER=walrus\BOB or walrus,14333.
 <!-- harvest-tip:intake-in_ens_daae90fd5a81 -->
-- After scrapping chair self-MRB, drop MRB ledger-touch only (FR #10999/#11100); keep UAT ledger self-touch for FR/MRB cycle plus giveup and fr_done; workers own self-UAT.
+- After scrapping chair self-MRB, drop all ledger-touch refusal in ``_ledger_blocks`` for MRB/UAT (FR #10999/#11100/#11105); keep giveup and fr_done; repo UAT needs_human keys off giveup-all not touch-only; workers own self-MRB/self-UAT.
 <!-- harvest-tip:intake-in_ens_d52ccf6c6edb -->
-- FR #11105: after scrapping chair self-MRB, drop UAT touch from _ledger_blocks too; repo UAT needs_human keys off giveup-all not touch-only.
+- FR #11105: ``_ledger_blocks`` does not refuse MRB/UAT on durable ledger ``touch``; repo UAT needs_human keys off giveup-all not touch-only.
 <!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
 - non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_15ada303df7b40b2 -->
