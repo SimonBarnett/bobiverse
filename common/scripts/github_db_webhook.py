@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """GitHub deliveries that create and update gitjobs rows.
 
-BobCallback (the webhooks service) owns POST /bob/v1/github. This module
-does not import the Jeeves queue, IRC announce, or ticket-closure code.
-ircJeeves reads the database later; it does not handle this body.
+BobCallback calls this from POST /bob/v1/git, the URL every repo webhook
+already uses. This module does not import the Jeeves queue, IRC announce,
+or ticket-closure code.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any
 import gitjobs_http
 import gitjobs_store as store
 
-PATH = "/bob/v1/github"
+PATH = "/bob/v1/git"
 
 
 def _repo_name(payload: dict) -> str:
