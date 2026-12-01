@@ -224,13 +224,29 @@ def agent_cap(install_root: Path | str, gate: sw.StartGate | None = None) -> int
     return min(g.max_workers, sw.HARD_MAX_WORKERS)
 
 
+def _connected_cloud_nicks(machine: str) -> list[str]:
+    try:
+        import ear_cloud_workers as ecw
+    except ImportError:  # pragma: no cover
+        from common.scripts import ear_cloud_workers as ecw  # type: ignore
+    return list(ecw.connected_cloud_nicks(machine))
+
+
 def count_running_agents(
     local_machine: str,
     *,
     procs: Callable[[], list] | None = None,
 ) -> int:
+    """Worker processes plus cloud seats that are on the shop inside the ear."""
     snap = (procs or sw.snapshot_procs)()
-    return count_irc_agent_seats(machine=local_machine, procs=snap)
+    mid = (local_machine or "").strip().lower()
+    marker_nicks = {
+        str(s.get("nick") or "").strip().lower()
+        for s in list_live_irc_agent_seats(machine=mid)
+        if str(s.get("nick") or "").strip()
+    }
+    clouds = [n for n in _connected_cloud_nicks(mid) if n not in marker_nicks]
+    return count_irc_agent_seats(machine=mid, procs=snap) + len(clouds)
 
 
 def live_agent_nick_list(
@@ -250,6 +266,11 @@ def live_agent_nick_list(
         if sm and sm != mid:
             continue
         out.append(nick)
+    have = {n.lower() for n in out}
+    for nick in _connected_cloud_nicks(mid):
+        if nick not in have:
+            out.append(nick)
+            have.add(nick)
     return out
 
 

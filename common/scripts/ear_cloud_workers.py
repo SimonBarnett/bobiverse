@@ -79,6 +79,33 @@ def cloud_nicks(machine: str) -> tuple[str, str]:
     return f"{mid}-cloud1", f"{mid}-cloud2"
 
 
+_CONNECTED_CLOUD: set[str] = set()
+_CONNECTED_CLOUD_LOCK = threading.Lock()
+
+
+def note_cloud_connected(nick: str, up: bool) -> None:
+    """Record a cloud seat that has joined the shop (HELO), or left."""
+    n = (nick or "").strip().lower()
+    if not n:
+        return
+    with _CONNECTED_CLOUD_LOCK:
+        if up:
+            _CONNECTED_CLOUD.add(n)
+        else:
+            _CONNECTED_CLOUD.discard(n)
+
+
+def connected_cloud_nicks(machine: str = "") -> list[str]:
+    """Cloud seats currently on the shop, optionally filtered to one machine."""
+    mid = re.sub(r"[^a-z0-9-]", "", (machine or "").strip().lower())
+    with _CONNECTED_CLOUD_LOCK:
+        nicks = sorted(_CONNECTED_CLOUD)
+    if not mid:
+        return nicks
+    prefix = mid + "-cloud"
+    return [n for n in nicks if n.startswith(prefix)]
+
+
 def helo_line(model: str, nick: str, build: str) -> str:
     return f"HELO model={model} nick={nick} build={build}"
 
@@ -1871,6 +1898,7 @@ def run_one_seat(
                     _irc_send(sock, f"PRIVMSG {shop} :{helo_line(model, nick, build)}")
                     log(log_line("HELO", nick, model=model, build=build))
                     helo_sent = True
+                    note_cloud_connected(nick, True)
                     _say_bored()
                 if "PRIVMSG" not in line or not helo_sent:
                     continue
@@ -2294,6 +2322,7 @@ def run_one_seat(
                 # last_bored is stamped so the 1s recv timeout also waits
                 # BORED_EVERY_S before the next idle !bored.
     finally:
+        note_cloud_connected(nick, False)
         try:
             sock.close()
         except Exception:

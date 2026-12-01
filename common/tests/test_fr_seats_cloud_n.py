@@ -7,6 +7,32 @@ import bob_seats as bs
 import seat_drain as sd
 
 
+def test_status_counts_connected_cloud_seats(tmp_path: Path, monkeypatch):
+    install = tmp_path / "install"
+    (install / "config").mkdir(parents=True)
+    (install / "config" / "seat_target").write_text("3\n", encoding="utf-8")
+    import ear_cloud_workers as ecw
+
+    monkeypatch.setattr(
+        ecw,
+        "connected_cloud_nicks",
+        lambda machine="": ["marchhare-cloud1", "marchhare-cloud2", "marchhare-cloud3"],
+    )
+    d = bs.decide(
+        body="!seats",
+        nick="simon",
+        account="simon",
+        channel="#marchhare",
+        local_machine="marchhare",
+        install_root=install,
+        machine_of_nick=lambda n: None,
+        owners={"simon"},
+        procs=lambda: [],
+    )
+    assert d is not None and d.ok
+    assert d.line == "seats 3/3 usage: !seats ON|OFF|<n>"
+
+
 def test_status_shows_stored_max(tmp_path: Path):
     install = tmp_path / "install"
     (install / "config").mkdir(parents=True)
