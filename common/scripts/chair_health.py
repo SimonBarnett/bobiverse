@@ -103,6 +103,12 @@ DEFAULT_RESYNC_REPOS = (
     "SimonBarnett/ce-priority",
     "SimonBarnett/priority-branding",  # FR #5134
 )
+# FR #11302: fleet medium-focus defaults (install + chair start merge; never overwrite ops priority).
+DEFAULT_MEDIUM_FOCUS_REPOS = (
+    "SimonBarnett/priority-mcp",
+    "SimonBarnett/jeeves-mcp",
+    "SimonBarnett/skills-visionary",
+)
 RESYNC_REPOS_NAME = "resync-repos.txt"
 
 # (name, method, path, status codes that count as UP)
@@ -408,6 +414,48 @@ def ensure_resync_repos_file(home: Path, *, defaults: tuple[str, ...] | None = N
     return path
 
 
+def ensure_default_medium_focus(
+    home: Path, *, defaults: tuple[str, ...] | None = None
+) -> None:
+    """Merge fleet medium-priority repo focus (FR #11302).
+
+    Missing repos are added at medium (priority 5). Existing entries are left
+    unchanged so operator ``!focus`` choices are never overwritten.
+    """
+    import focus_ignore as fi
+    import gitclaim
+
+    home = Path(home)
+    home.mkdir(parents=True, exist_ok=True)
+    wanted = list(defaults if defaults is not None else DEFAULT_MEDIUM_FOCUS_REPOS)
+    wanted = [
+        gitclaim.canonical_queue_repo(n)
+        for n in wanted
+        if gitclaim.REPO_RE.fullmatch(str(n).strip())
+    ]
+    wanted = list(dict.fromkeys(wanted))
+    medium = fi.NAMED_PRIORITY["medium"]
+    doc = fi.load_focus(home)
+    repos = dict(doc.get("repos") or {})
+    changed = False
+    for name in wanted:
+        canon = fi.normalize_repo(name)
+        if not canon:
+            continue
+        if any(fi.repo_match(rk, canon) for rk in repos):
+            continue
+        repos[canon] = {
+            "priority": medium,
+            "label": "medium",
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        changed = True
+    if not changed:
+        return
+    doc["repos"] = repos
+    fi.save_focus(home, doc)
+
+
 def configured_repos(home: Path) -> list[str]:
     import gitclaim
     names: list[str] = []
@@ -620,6 +668,12 @@ class ChairJobs:
             ensure_resync_repos_file(self.digest_home)
         except Exception as exc:  # noqa: BLE001
             self.log(f"WARN ensure_resync_repos_file: {type(exc).__name__}: {exc}")
+        # FR #11302: seed medium focus for plan/MCP repos (skills-visionary, jeeves-mcp, priority-mcp).
+        try:
+            ensure_default_medium_focus(self.home)
+            ensure_default_medium_focus(self.digest_home)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"WARN ensure_default_medium_focus: {type(exc).__name__}: {exc}")
         # FR #10996: memory offer plan from queue JSON before any !bored.
         try:
             import gitclaim

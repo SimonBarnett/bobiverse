@@ -226,7 +226,7 @@ if (-not (Test-Path -LiteralPath $ops)) {
     [IO.File]::WriteAllText($ops, "Simon`n", [Text.UTF8Encoding]::new($false))
 }
 
-# FR #4725: seed/merge fleet resync-repos.txt on chair + digest (includes ce-priority).
+# FR #4725 / FR #11302: seed resync-repos.txt + default medium focus on chair + digest.
 $chPy = Join-Path $here 'chair_health.py'
 if (-not (Test-Path -LiteralPath $chPy)) {
     $chPy = Join-Path $InstallRoot 'scripts\chair_health.py'
@@ -241,11 +241,13 @@ sys.path.insert(0, r'$scriptsDir')
 import chair_health as c
 c.ensure_resync_repos_file(Path(r'$ChairHome'))
 c.ensure_resync_repos_file(Path(r'$digestHome'))
+c.ensure_default_medium_focus(Path(r'$ChairHome'))
+c.ensure_default_medium_focus(Path(r'$digestHome'))
 print('ok')
 "@
         $seedOut = & $Python -c $seedPy 2>&1
         if ($LASTEXITCODE -eq 0) {
-            Write-Host "INFO FR #4725 seeded resync-repos.txt (chair + digest)"
+            Write-Host "INFO FR #4725 / #11302 seeded resync-repos.txt + default medium focus (chair + digest)"
         } else {
             Write-Host "WARN ensure resync-repos: $seedOut"
         }
