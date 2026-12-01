@@ -48,6 +48,7 @@ jobs:
           $env:PYTHONPATH = "$((Get-Location).Path)\common\scripts;$((Get-Location).Path)\jeeves"
           python -m pytest `
             jeeves/tests/test_fr1454_ci_gitclaim_gate.py `
+            jeeves/tests/test_fr11576_pytest_gitclaim_sticky_max_pin.py `
             jeeves/tests/test_fr1150_resync_paginate.py `
             -q --tb=short
 
@@ -58,6 +59,7 @@ jobs:
             jeeves/tests/test_fr1093_require_machine_stale_rows.py `
             jeeves/tests/test_mrb1174_focus_needs_mrb1_offer.py `
             jeeves/tests/test_fr1323_mrb_done_no_reoffer.py `
+            jeeves/tests/test_fr2309_why_empty_sticky_offer.py::test_fr2309_sticky_max_clears_offer_for_other_seat `
             -q --tb=short
 
       - name: Nested digest parallel + auto-close (FR #9859 / #9552)
