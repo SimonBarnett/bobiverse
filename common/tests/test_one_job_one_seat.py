@@ -16,3 +16,20 @@ def test_pin_holds_inside_the_window_and_releases_after():
 
 def test_empty_pin_does_not_hold():
     assert not gitclaim.offer_pin_holds({}, 1.0)
+
+
+def test_sticky_max_offer_still_blocks_a_second_job(tmp_path):
+    doc = {
+        "unaccepted": [
+            {
+                "repo": "SimonBarnett/bobiverse",
+                "task": "MRB",
+                "id": "11364",
+                "offered_to": "marchhare-cloud1",
+                "offered_count": gitclaim.OFFER_STICKY_MAX,
+            }
+        ],
+        "accepted": [],
+    }
+    open_job = gitclaim._seat_open_job_in(tmp_path, doc, "marchhare-cloud1", 1_000.0, set())
+    assert open_job.startswith("offered MRB")
