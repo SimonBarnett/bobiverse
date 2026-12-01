@@ -899,6 +899,14 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When lifecycle composes push+hang, wire PUSH wakes to NoteActivity or 45m stall false-positives after FR-B wires the child.
 <!-- harvest-tip:intake-in_ee95ba5602a7456f -->
 - When overlay_open_harvest_lesson_skill_md folds open harvest-lesson PR heads, merge_missing_harvest_tip_blocks must diff harvest-tip anchors and lesson bullets against default-branch SKILL.md so a lagging seat SkillFile does not re-bundle tips already on main (FR #11065).
+<!-- harvest-tip:intake-in_0374878fb7c342a7 -->
+- After main absorbs most FR vision edits, MRB diff-vs-main shrinks; still pin any net-new LOCKED bullets the PR adds
+<!-- harvest-tip:intake-in_38b0e2eb048947a5 -->
+- FIX conflict-fold on open FR tip: verify merge with pin tests; add Pack and new test files to airc_ci_source_paths + build-airc.yml paths so onedir staging changes re-run build-airc.
+<!-- harvest-tip:intake-in_39eaa2d3c3b340fd -->
+- After FR #7999 adds a client allow-list script, bump test_fr3514 KEEP_SCRIPTS, CLIENT_REMAINING_FILES count, pack cap, and hostile count-string pins in the same PR.
+<!-- harvest-tip:intake-in_71161696d6884570 -->
+- jeeves-mcp MCP unit tests need node --import tsx when importing lib/*.ts outside Next build
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
