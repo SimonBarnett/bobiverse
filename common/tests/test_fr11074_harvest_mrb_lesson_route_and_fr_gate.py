@@ -14,15 +14,117 @@ SELF_MRB_LESSON = (
     "embed pin checks FR #10999 return False stub."
 )
 
+# MRB #11185 / FR #11191: harvest tips parked before intake routed them to job-mrb.
+AIRCS07_MRB_LESSON = (
+    "Airc CS-07 MRB: prefer service-net in Install-AircConsole; "
+    "Pack Build-AircServiceNet; CI MZ check; PyInstaller home args acceptable "
+    "only on airc.exe path until .NET IRC lands."
+)
+MRB_AIRC_VERB_LESSON = (
+    "MRB airc .NET verb PRs: add shell auth-deny integration parity with STATUS "
+    "and pytest pin Get-Process vs JOB GET regex before PASS"
+)
+AIRCS07_HYPHEN_MRB_LESSON = (
+    "AIRC-CS-07 MRB: prefer airc-service-net in Install-AircConsole when staged; "
+    "Pack-BobiverseRelease runs Build-AircServiceNet.ps1"
+)
+AIRCS07_PRODUCT_CONTROL = (
+    "When staging Airc CS-07, Install-AircConsole must prefer service-net via "
+    "Pack Build-AircServiceNet without expanding harvest MRB playbooks."
+)
+
 
 def test_fr11074_detects_mrb_skill_playbook_lesson():
     assert intake.is_mrb_skill_playbook_lesson(SELF_MRB_LESSON)
     assert intake.is_mrb_skill_playbook_lesson(
         "Chair self-MRB removed; review_blocked_for_author is a no-op stub."
     )
+    assert intake.is_mrb_skill_playbook_lesson(AIRCS07_MRB_LESSON)
+    assert intake.is_mrb_skill_playbook_lesson(MRB_AIRC_VERB_LESSON)
+    assert intake.is_mrb_skill_playbook_lesson(AIRCS07_HYPHEN_MRB_LESSON)
+    assert not intake.is_mrb_skill_playbook_lesson(AIRCS07_PRODUCT_CONTROL)
     assert not intake.is_mrb_skill_playbook_lesson(
         "MSI RunInstall: Copy-BobiverseVersion must honour -MsiProductVersion"
     )
+
+
+def _assert_mrb_harvest_route(tmp_path: Path, filer: intake.FakeGitHubFiler, lesson: str) -> None:
+    err, norm = intake.validate_payload(
+        {
+            "kind": "harvest",
+            "repo": REPO,
+            "title": "harvest: neutral routing probe",
+            "body": f"Session summary:\nprobe\n\nLessons:\n- {lesson}\n",
+            "source": {
+                "skill_book": "harvest",
+                "agent": "Invoke-BobiverseHarvest",
+            },
+        }
+    )
+    assert err is None
+    filer.issues.append(
+        {
+            "repo": REPO,
+            "number": 11185,
+            "title": "MRB parked",
+            "body": "closed",
+            "labels": [],
+            "state": "closed",
+            "url": f"https://github.com/{REPO}/issues/11185",
+        }
+    )
+    rec = intake.file_submission(tmp_path, norm, filer, intake_id="in_11191_route")
+    assert rec["state"] == "filed"
+    assert rec.get("skill_book") == "bobiverse-bob-job-mrb"
+    pr = filer.prs[-1]
+    assert str(pr["title"]).startswith("lesson(bobiverse-bob-job-mrb):")
+    paths = [f.get("path") for f in pr.get("files") or []]
+    assert MRB_SKILL in paths
+    assert HARVEST_SKILL not in paths
+
+
+def test_fr11191_reroutes_aircs07_mrb_lesson_to_job_mrb(tmp_path: Path):
+    filer = intake.FakeGitHubFiler()
+    filer.repo_files[HARVEST_SKILL] = "# Harvest\n\nIntro.\n"
+    filer.repo_files[MRB_SKILL] = "# MRB\n\nThin.\n"
+    _assert_mrb_harvest_route(tmp_path, filer, AIRCS07_MRB_LESSON)
+
+
+def test_fr11191_reroutes_mrb_airc_verb_lesson_to_job_mrb(tmp_path: Path):
+    filer = intake.FakeGitHubFiler()
+    filer.repo_files[HARVEST_SKILL] = "# Harvest\n\nIntro.\n"
+    filer.repo_files[MRB_SKILL] = "# MRB\n\nThin.\n"
+    _assert_mrb_harvest_route(tmp_path, filer, MRB_AIRC_VERB_LESSON)
+
+
+def test_fr11191_airc_product_lesson_stays_in_harvest(tmp_path: Path):
+    filer = intake.FakeGitHubFiler()
+    filer.repo_files[HARVEST_SKILL] = "# Harvest\n\nIntro.\n"
+    filer.repo_files[MRB_SKILL] = "# MRB\n\nThin.\n"
+    err, norm = intake.validate_payload(
+        {
+            "kind": "harvest",
+            "repo": REPO,
+            "title": "harvest: airc install note",
+            "body": (
+                "Session summary:\ninstall\n\n"
+                f"Lessons:\n- {AIRCS07_PRODUCT_CONTROL}\n"
+            ),
+            "source": {
+                "skill_book": "harvest",
+                "agent": "Invoke-BobiverseHarvest",
+            },
+        }
+    )
+    assert err is None
+    rec = intake.file_submission(tmp_path, norm, filer, intake_id="in_11191_control")
+    assert rec["state"] == "filed"
+    assert rec.get("skill_book") == "harvest"
+    pr = filer.prs[-1]
+    assert str(pr["title"]).startswith("lesson(harvest):")
+    paths = [f.get("path") for f in pr.get("files") or []]
+    assert HARVEST_SKILL in paths
+    assert MRB_SKILL not in paths
 
 
 def test_fr11074_reroutes_self_mrb_lesson_to_job_mrb(tmp_path: Path):
