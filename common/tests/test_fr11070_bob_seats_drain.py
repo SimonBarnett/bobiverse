@@ -2,11 +2,21 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from pathlib import Path
 
 import bob_seats as bs
 import seat_drain as sd
 import startworker as sw
+
+
+def _stamp_tray(qdir: Path) -> None:
+    now = time.time()
+    for name in (sw.ALIVE_FILE, sw.ENGINE_ALIVE_FILE):
+        p = qdir / name
+        p.write_text("ok\n", encoding="utf-8")
+        os.utime(p, (now, now))
 
 
 def _live(nicks: list[str], machine: str = "flamingo"):
@@ -81,10 +91,13 @@ def test_s2_off_sets_disable_and_drains_all(tmp_path: Path, monkeypatch):
 def test_no_drain_when_at_or_below_target(tmp_path: Path, monkeypatch):
     install = tmp_path / "install"
     install.mkdir(parents=True)
-    (install / "run" / "startworker").mkdir(parents=True)
+    qdir = install / "run" / "startworker"
+    qdir.mkdir(parents=True)
+    _stamp_tray(qdir)
     bridge = tmp_path / "bridge"
     bridge.mkdir()
     monkeypatch.setattr(bs, "live_agent_nick_list", lambda machine, **kw: ["flamingo-cloud1"])
+    monkeypatch.setattr(bs, "count_running_agents", lambda machine, **kw: 1)
 
     d = bs.decide(
         body="!seats 2",
@@ -98,8 +111,9 @@ def test_no_drain_when_at_or_below_target(tmp_path: Path, monkeypatch):
         env={"BOB_BRIDGE_HOME": str(bridge)},
     )
     assert d is not None and d.ok
-    assert d.line == "ACK seats max 2"
+    assert d.line == "ACK seats max 2 1/2"
     assert d.draining == []
+    assert len(list(qdir.glob("req-*.json"))) == 1
 
 
 def test_store_still_writes_seat_target(tmp_path: Path, monkeypatch):
@@ -108,7 +122,9 @@ def test_store_still_writes_seat_target(tmp_path: Path, monkeypatch):
     bridge.mkdir()
     install = tmp_path / "install"
     install.mkdir(parents=True)
-    (install / "run" / "startworker").mkdir(parents=True)
+    qdir = install / "run" / "startworker"
+    qdir.mkdir(parents=True)
+    _stamp_tray(qdir)
     d = bs.decide(
         body="!seats 4",
         nick="simon",

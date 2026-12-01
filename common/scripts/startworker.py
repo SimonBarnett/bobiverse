@@ -503,7 +503,18 @@ def decide(*, body: str, nick: str, account, channel: str, local_machine: str, g
     # (not Plan/maintenance/key-dialog). Markers alone undercount after tray restart.
     snap = (procs or snapshot_procs)()
     have = count_irc_agent_seats(machine=local, procs=snap)
-    cap = min(gate.max_workers, HARD_MAX_WORKERS)
+    root = install_root_from_qdir(qdir)
+    stored_cap = None
+    try:
+        import bob_seats as _bob_seats
+
+        stored_cap = _bob_seats.read_stored_max(root)
+    except Exception:
+        stored_cap = None
+    if stored_cap is not None:
+        cap = max(0, int(stored_cap))
+    else:
+        cap = min(gate.max_workers, HARD_MAX_WORKERS)
     if mode == "agent" and have >= cap:
         return nack("cap", f"max {cap} workers ({have} IRC-joined on {local})", mode=mode, kind=kind)
     left = gate.remaining(now)

@@ -3662,7 +3662,7 @@ class Client:
         return True
 
     def _maybe_seats(self, src: str, target: str, body: str, *, to_channel: bool, to_me: bool) -> bool:
-        """FR #11068 / #11070: ``!seats ON|OFF|<n>`` store max and drain excess seats."""
+        """FR #11068/#11069/#11070: shop ``!seats`` store max, drain shrink, fill agent starts."""
         if getattr(self.args, "chair", False) or not bobtalk.is_fleet_bob_nick(self.original_nick):
             return False
         if bob_seats.parse(body) is None:
@@ -3701,7 +3701,22 @@ class Client:
             return False
         if dec.silent:
             return True
-        info(f"INFO seats nick={who} ok={dec.ok} reason={dec.reason} target={dec.target} machine={local} chan={chan}")
+        info(
+            f"INFO seats nick={who} ok={dec.ok} reason={dec.reason} target={dec.target} "
+            f"running={getattr(dec, 'running', 0)} machine={local} chan={chan}"
+        )
+        try:
+            if (not dec.ok) and startworker.is_tray_session_missing_nack(dec.reason, dec.line):
+                bobreport.set_machine_tray_session_missing(
+                    self.home,
+                    local,
+                    reason=dec.reason,
+                    text=dec.line,
+                )
+            elif dec.ok and local:
+                bobreport.clear_machine_tray_session_missing(self.home, local)
+        except Exception as stamp_exc:
+            info(f"WARN seats tray_session_missing stamp failed: {type(stamp_exc).__name__}: {stamp_exc}")
         if dec.reason == "unverified":
             try:
                 self._whois_hint(who)

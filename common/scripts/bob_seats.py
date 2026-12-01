@@ -1,7 +1,8 @@
-"""FR #11068 / #11070: ``!seats ON|OFF|<n>`` stores max and drains excess agent seats.
+"""FR #11068/#11069/#11070: shop ``!seats ON|OFF|<n>`` store max, drain shrink, fill starts.
 
-SEAT-01: shop-only parse/store. SEAT-03: drain highest ``-cloudXX`` first; max 0 sets
-``run/startworker/startworker.disabled``; no taskkill and no ``!recycleseat``.
+SEAT-01: shop-only parse/store. SEAT-02 (#11069): queue agent ``req-*.json`` up to max.
+SEAT-03 (#11070): drain highest ``-cloudXX`` first; max 0 sets ``startworker.disabled``.
+``!startworker`` honours the stored cap via ``startworker``.
 """
 from __future__ import annotations
 
@@ -17,9 +18,12 @@ import seat_drain as sd
 import startworker as sw
 
 try:
-    from worker_irc_seats import list_live_irc_agent_seats
+    from worker_irc_seats import count_irc_agent_seats, list_live_irc_agent_seats
 except ImportError:  # pragma: no cover
-    from common.scripts.worker_irc_seats import list_live_irc_agent_seats  # type: ignore
+    from common.scripts.worker_irc_seats import (  # type: ignore
+        count_irc_agent_seats,
+        list_live_irc_agent_seats,
+    )
 
 CMD = "!seats"
 ON_TARGET = 2
@@ -134,6 +138,36 @@ def set_startworker_disabled(install_root: Path | str, *, disabled: bool) -> Non
             pass
 
 
+def clear_startworker_disabled(qdir: Path | str, home: Path | str | None = None) -> None:
+    """Remove install ``run/startworker/startworker.disabled`` and ear-home kill switch."""
+    q = Path(qdir)
+    for path in (q / sw.DISABLE_FILE, Path(home) / sw.DISABLE_FILE if home else None):
+        if path is None:
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def agent_cap(install_root: Path | str, gate: sw.StartGate | None = None) -> int:
+    """Stored ``!seats`` max when set; else legacy ``BOB_STARTWORKER_MAX`` / HARD_MAX."""
+    stored = read_stored_max(install_root)
+    if stored is not None:
+        return max(0, int(stored))
+    g = gate if gate is not None else sw.StartGate()
+    return min(g.max_workers, sw.HARD_MAX_WORKERS)
+
+
+def count_running_agents(
+    local_machine: str,
+    *,
+    procs: Callable[[], list] | None = None,
+) -> int:
+    snap = (procs or sw.snapshot_procs)()
+    return count_irc_agent_seats(machine=local_machine, procs=snap)
+
+
 def live_agent_nick_list(
     machine: str,
     *,
@@ -174,11 +208,118 @@ def apply_shrink(
     return victims
 
 
-def ack_line(target: int, draining: list[str]) -> str:
+def _nack_from_startworker(sw_dec: sw.Decision) -> Decision:
+    """Map a startworker-style refusal to ``NACK seats: …``."""
+    line = sw_dec.line
+    prefix = "NACK startworker: "
+    if line.startswith(prefix):
+        line = "NACK seats: " + line[len(prefix) :]
+    elif not line.startswith("NACK seats:"):
+        line = "NACK seats: " + line.lstrip(":")
+    return Decision(False, sw_dec.reason, line, target=0)
+
+
+def _fill_agent_seats(
+    *,
+    target: int,
+    nick: str,
+    kind: str,
+    local_machine: str,
+    install_root: Path | str,
+    home: Path | None,
+    env: dict[str, str] | None,
+    procs: Callable[[], list] | None,
+    now: float,
+    write: bool,
+) -> tuple[Decision | None, int]:
+    """Queue up to ``target`` agent starts. Returns optional NACK or ``None``, and running count."""
+    local = (local_machine or "").strip().lower()
+    have = count_running_agents(local, procs=procs)
+    if target <= 0 or have >= target:
+        return None, have
+    qdir = sw.queue_dir(install_root)
+    seats_env = dict(os.environ if env is None else env)
+    try:
+        import ear_cloud_workers as ecw
+    except ImportError:  # pragma: no cover
+        from common.scripts import ear_cloud_workers as ecw  # type: ignore
+    suppressed, _src = ecw.cloud_seats_suppressed_detail(Path(install_root), seats_env)
+    if suppressed:
+        return (
+            _nack_from_startworker(
+                sw.Decision(
+                    False,
+                    "seats_off",
+                    f"NACK startworker: remote start refused ({suppressed})",
+                )
+            ),
+            have,
+        )
+    if os.environ.get("BOB_STARTWORKER_DISABLE"):
+        return (
+            _nack_from_startworker(
+                sw.Decision(
+                    False,
+                    "disabled",
+                    "NACK startworker: remote start is disabled on this machine",
+                )
+            ),
+            have,
+        )
+    if not sw.tray_alive(qdir, now):
+        if write:
+            try:
+                sw.note_tray_session_missing(qdir, machine=local, now=now)
+            except OSError:
+                pass
+        return (
+            _nack_from_startworker(
+                sw.Decision(
+                    False,
+                    sw.TRAY_SESSION_MISSING_REASON,
+                    f"NACK startworker: {sw.TRAY_SESSION_MISSING_TEXT}",
+                )
+            ),
+            have,
+        )
+    if not sw.engine_alive(qdir, now):
+        if write:
+            sw.request_engine_wake(qdir, now=now)
+        hint = "wake requested" if write else "wake pending; recycle ear + Reload engine if host tip lags"
+        return (
+            _nack_from_startworker(
+                sw.Decision(
+                    False,
+                    "engine_stale",
+                    "NACK startworker: Bob tray engine is not ticking (engine.alive stale); "
+                    f"restart the tray or wait for watchdog ({hint})",
+                )
+            ),
+            have,
+        )
+    if write:
+        clear_startworker_disabled(qdir, home)
+        need = target - have
+        for _ in range(need):
+            try:
+                sw.write_request(qdir, "agent", nick, kind, now)
+            except OSError as e:
+                return (
+                    Decision(
+                        False,
+                        "queue_error",
+                        f"NACK seats: could not queue the request ({type(e).__name__})",
+                    ),
+                    have,
+                )
+    return None, have
+
+
+def ack_line(target: int, running: int, draining: list[str]) -> str:
     base = f"ACK seats max {int(target)}"
     if draining:
         return base + " draining " + ",".join(draining)
-    return base
+    return f"{base} {int(running)}/{int(target)}"
 
 
 @dataclass
@@ -187,8 +328,10 @@ class Decision:
     reason: str
     line: str
     target: int = 0
+    running: int = 0
     silent: bool = False
     draining: list[str] = field(default_factory=list)
+    request_ids: list[str] = field(default_factory=list)
 
 
 def decide(
@@ -213,13 +356,14 @@ def decide(
     parsed = parse(body)
     if parsed is None:
         return None
+    now = time.time() if now is None else now
     local = (local_machine or "").strip().lower()
     if not is_shop_channel(channel, local):
         return Decision(False, "wrong_channel", "", silent=True)
     if parsed == "usage":
         return Decision(False, "usage", USAGE_NACK)
     target = int(parsed)
-    ok, _kind, why = sw.authorize(
+    ok, kind, why = sw.authorize(
         nick,
         account,
         machine_of_nick=machine_of_nick,
@@ -236,6 +380,7 @@ def decide(
     if not local:
         return Decision(False, "no_machine", "NACK seats: this ear has no machine id")
     draining: list[str] = []
+    live_before = live_agent_nick_list(local, procs=procs, pid_alive_fn=pid_alive_fn)
     if write:
         store_agent_seat_max(install_root, target, env=env)
         draining = apply_shrink(
@@ -245,7 +390,7 @@ def decide(
             by=str(nick),
             procs=procs,
             pid_alive_fn=pid_alive_fn,
-            now=time.time() if now is None else now,
+            now=now,
         )
         if home is not None:
             try:
@@ -258,4 +403,32 @@ def decide(
                 )
             except Exception:
                 pass
-    return Decision(True, "ok", ack_line(target, draining), target=target, draining=draining)
+    have = count_running_agents(local, procs=procs)
+    if draining:
+        have = max(have, max(0, len(live_before) - len(draining)))
+    if write and target > 0 and have < target:
+        fill_nack, have = _fill_agent_seats(
+            target=target,
+            nick=nick,
+            kind=kind,
+            local_machine=local,
+            install_root=install_root,
+            home=home,
+            env=env,
+            procs=procs,
+            now=now,
+            write=write,
+        )
+        if fill_nack is not None:
+            fill_nack.target = target
+            fill_nack.running = have
+            fill_nack.draining = draining
+            return fill_nack
+    return Decision(
+        True,
+        "ok",
+        ack_line(target, have, draining),
+        target=target,
+        running=have,
+        draining=draining,
+    )
