@@ -63,8 +63,11 @@ function Get-ProvHashMap {
     if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $map }
     Get-Content -LiteralPath $Path -ErrorAction SilentlyContinue | ForEach-Object {
         $line = [string]$_
+        # FR #11165: provenance also carries decimal values (e.g. exe_size_bytes).
         if ($line -match '^\s*([A-Za-z0-9_]+)\s*=\s*([0-9a-fA-F]{64})\s*$') {
             $map[$Matches[1]] = $Matches[2].ToLowerInvariant()
+        } elseif ($line -match '^\s*([A-Za-z0-9_]+)\s*=\s*(\d+)\s*$') {
+            $map[$Matches[1]] = $Matches[2]
         }
     }
     return $map

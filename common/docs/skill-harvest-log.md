@@ -828,3 +828,9 @@ Conflict-fix MRB when PR already merged: re-verify origin/main, hostile-run scop
 
 Books: bobiverse-bob-job-mrb. Refs: SimonBarnett/bobiverse#10888
 
+## 2026-12-01 FR #11193 harvest cite IrcSessionNamesChannelArgsTests
+
+Closed harvest bundle PR #11188 cited nonexistent `WssAgpkSessionTests` for IRC 353/366 channel arg indexing. On main pin `IrcSessionNamesChannelArgsTests` (or `IrcSessionShellJobsUpdateTests` bootstrap); reserve `WssAgpkSessionTests` for FR #11055 tip.
+
+Books: bobiverse-airc. Refs: SimonBarnett/bobiverse#11193
+

@@ -35,7 +35,7 @@ ircJeeves chair + BobCallback `/bob/v1/git`. Mocks: `docs/mocks/jeeves-webhook-j
 - `common/scripts/github_api_budget.py` — shared pause
 - `common/scripts/gitclaim.py` / `irc_agent.py` — assign/offer checkers
 - `jeeves/tools/monitor/ticket_closure.py` — close wake
-- On-disk `queue.json` + ledgers (no new DB product)
+- On-disk `queue.json` + ledgers (no new DB product) — **superseded for persistence** by digest #10992 (walrus MSSQL gitjobs + JSON projection); Jeeves offer path stays JSON-only (FR #11000)
 
 ## Architecture
 
