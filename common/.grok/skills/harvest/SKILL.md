@@ -865,6 +865,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When a dispatch/focus filter drops rows from ordered_unaccepted, also skip those rows inside mrb_yields_to_older_fr (and similar raw-unaccepted walks) or tip MRBs stay empty behind lock-blocked tray FRs.
 - When merging monitor Invoke-JeevesMonitorCheck.ps1 ValidateSet conflicts, union token lists so tip checks (shop_wire_assign) and main checks (digest_ci_gate, 9830_harvest, lessons_digest_harvest) all remain.
 - Harvest-lesson tips are documentation; they do not require CI --- light triage then gh pr merge --admin --squash (fold CONFLICTING same-SKILL appends onto tip first)
+<!-- harvest-tip:intake-in_ens_10b9ac6fdd38 -->
+- When review_blocked_for_author becomes a no-op, grep jeeves/tests for refused/empty self-MRB and mrb_has_eligible_reviewer=False recycle expectations in the same PR.
 <!-- harvest-tip:intake-in_ens_cd5dfda3206f -->
 - gitjobs prod DB is git (schema gitjobs); fleet ODBC defaults in gitjobs_conn.py with BOB_GITJOBS_SERVER=walrus\BOB or walrus,14333.
 <!-- harvest-tip:intake-in_ens_daae90fd5a81 -->
