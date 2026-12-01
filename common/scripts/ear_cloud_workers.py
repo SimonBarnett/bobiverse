@@ -2332,8 +2332,23 @@ def run_pair(
     def suppress_check() -> tuple[str, str]:
         return cloud_seats_suppressed_detail(install_root, e)
 
+    try:
+        import bob_seats as _bob_seats
+        import seat_drain as _seat_drain
+    except ImportError:  # pragma: no cover
+        from common.scripts import bob_seats as _bob_seats  # type: ignore
+        from common.scripts import seat_drain as _seat_drain  # type: ignore
+
+    alive: dict[str, threading.Thread] = {}
+    alive_lock = threading.Lock()
+
     def _seat(nick: str) -> None:
         while not stop.is_set():
+            target_now = _bob_seats.cloud_target(install_root)
+            if not _bob_seats.should_restart_cloud_seat(
+                nick, machine, target_now, drain_requested=False
+            ):
+                return
             reason, source = suppress_check()
             if reason:
                 write(log_line("suppressed", nick, reason=reason, source=source))
@@ -2363,9 +2378,39 @@ def run_pair(
                 write(log_line("cloud-agent-failure", nick, retry_s=int(delay), **err_fields))
             if stop.is_set():
                 return
+            target_now = _bob_seats.cloud_target(install_root)
+            drained = _seat_drain.is_drain_requested(install_root, nick)
+            if not _bob_seats.should_restart_cloud_seat(
+                nick, machine, target_now, drain_requested=drained
+            ):
+                # Job already finished inside run_one_seat (drain waits for idle).
+                _seat_drain.clear_drain(install_root, nick)
+                write(log_line("drain-stay-down", nick, reason="seats-shrink"))
+                return
 
-    for nick in nicks:
-        threading.Thread(target=_seat, args=(nick,), name=f"cloud-{nick}", daemon=True).start()
+    def _watch() -> None:
+        while not stop.is_set():
+            target_now = _bob_seats.cloud_target(install_root)
+            _bob_seats.release_drains_at_or_below(install_root, machine, target_now)
+            for nick in _bob_seats.cloud_nicks_up_to(machine, target_now):
+                with alive_lock:
+                    running = alive.get(nick)
+                    if running is not None and running.is_alive():
+                        continue
+                    th = threading.Thread(
+                        target=_seat, args=(nick,), name=f"cloud-{nick}", daemon=True
+                    )
+                    alive[nick] = th
+                    th.start()
+                    write(log_line("spawn", nick, max=target_now))
+            with alive_lock:
+                live = [n for n, th in alive.items() if th.is_alive()]
+            extra = _seat_drain.pick_drain_victims(live, target_now, machine)
+            if extra:
+                _seat_drain.queue_drain(install_root, extra, by="seats-max")
+            stop.wait(1.0)
+
+    threading.Thread(target=_watch, name="cloud-seat-max", daemon=True).start()
 
 
 def start_from_ear(ear: Any) -> None:

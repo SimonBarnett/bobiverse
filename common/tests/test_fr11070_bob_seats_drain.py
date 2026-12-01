@@ -111,9 +111,9 @@ def test_no_drain_when_at_or_below_target(tmp_path: Path, monkeypatch):
         env={"BOB_BRIDGE_HOME": str(bridge)},
     )
     assert d is not None and d.ok
-    assert d.line == "ACK seats max 2 1/2"
+    assert d.line == "ACK seats max 2 spawning flamingo-cloud2"
     assert d.draining == []
-    assert len(list(qdir.glob("req-*.json"))) == 1
+    assert not list(qdir.glob("req-*.json"))
 
 
 def test_store_still_writes_seat_target(tmp_path: Path, monkeypatch):
