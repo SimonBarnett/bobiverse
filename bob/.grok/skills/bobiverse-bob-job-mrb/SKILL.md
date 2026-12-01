@@ -261,6 +261,9 @@ On review:
 9. **FR #2811 giveup/hold hostile MRB (MRB #2832 / #2842 / #2850):** merge `origin/main` into the FR tip first. Hostile/docs pins: NQ skipped while `hold_assigns_while` is true; docs/mrb contiguous `**FR #2811:** while the harvest hold` window must be wide enough for `held_until_turn_end` / `post_bored`. Product/home text stays in `bobiverse-bob-worker` (+ job-irc as needed). If intake parks this MRB playbook under `harvest`, apply step 0 and move it here — do not leave a second copy in harvest (twin #2850 landed wrong-book; #2842 FAIL-superseded).
 10. **Fold into existing Harvested playbook (MRB #2824 / #2844):** when the target product skill already has a `## Harvested … playbook` (or similar) section — for example `bobiverse-jeeves-monitor` beside FR #2803 Assign — fold thin intake lessons into that section next to the related FR docs; do not open a second thin heading. Still merge `origin/main` first when behind; put hostile pins on `docs/mrb-N` after the skill merge.
 - When a seat finishes work on an intake tip or pin branch, do not file a new Harvested-lessons bullet; stamp Invoke-BobiverseHarvest source.version so overlays older than fr4780 refuse to post
+<!-- harvest-tip:intake-in_7300ac3100be45f1 -->
+- Hostile MRB pins must call the same helper as production (not deadlock detector with empty idle).
+<!-- harvest-lessons-eof -->
 
 ## Skill / markdown diff hygiene (harvest #1616)
 
