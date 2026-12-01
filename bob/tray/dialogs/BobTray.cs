@@ -326,7 +326,7 @@ namespace BobDialogs
 
         public static string CapRefusal(string mode = "agent")
         {
-            // FR #9640: Workers submenu only. Agents > Plan/Priority (vendored) and Agents > Jeeves
+            // FR #9640 / FR #11364: agent-seat cap only. Agents > Plan/Priority (vendored) and Agents > Jeeves
             // (--mode jeeves) never hit this cap; Seats() counts agent roots only.
             if (!string.Equals(mode ?? "agent", "agent", StringComparison.OrdinalIgnoreCase))
                 return "";

@@ -5067,7 +5067,7 @@ $notify.Text = ''
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $miStatus = $menu.Items.Add('Status')
 $miStatus.Font = New-Object System.Drawing.Font($miStatus.Font, [System.Drawing.FontStyle]::Bold)   # t795u: bold = the default item
-# FR #8713 / BOB-06: Agents{Plan,Priority,Jeeves}; Workers hold CLI starts (was Agents seed).
+# FR #8713 / BOB-06 + FR #11364: Agents{Plan,Priority,Jeeves} only; shop seats start from the bob ear.
 $miAgents = New-Object System.Windows.Forms.ToolStripMenuItem('Agents')
 [void]$menu.Items.Add($miAgents)
 $miPlan = New-Object System.Windows.Forms.ToolStripMenuItem('Plan')
