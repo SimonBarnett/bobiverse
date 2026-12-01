@@ -885,6 +885,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When bob-ear.exe dies in the first two seconds with FR #7548 hash mismatch, set runtime_bobreport_py_sha256 to the installed bobreport.py hash and restart ircBob. sc continue does not clear that PAUSED state.
 <!-- harvest-tip:intake-in_9e7b1e7b0543428a -->
 - After Services.msc hide, treat Get-Service cannot-find as hidden/denied and fall through to sc/SYSTEM --- never throw from Get-AircServiceState.
+<!-- harvest-tip:intake-in_b9e0dfc3dc9f439f -->
+- A !bored seat is a new idle process. Clear offered_to inside the ACK window and offer the job again. Do not NAK !BORED busy for that pin.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
