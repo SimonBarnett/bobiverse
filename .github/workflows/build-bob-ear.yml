@@ -10,66 +10,93 @@
 name: build-bob-ear
 
 on:
-  workflow_dispatch:
+workflow_dispatch:
   pull_request:
     paths:
       - .github/workflows/build-bob-ear.yml
       - bob/docs/deploy-pool-monitor-manifest.txt
       - bob/scripts/Build-BobEar.ps1
       - bob/scripts/Install-BobEarExe.ps1
-      - bob/scripts/Start-Bob.ps1
       - bob/scripts/Select-BobEarLaunch.ps1
-      - common/scripts/Bobiverse-Common.ps1
+      - bob/scripts/Start-Bob.ps1
       - bob/tests/ear_ci_source_paths.py
+      - bob/tests/test_fr10707_ear_cloud_workers_ci_path.py
+      - bob/tests/test_fr11363_bob_copilot.py
+      - bob/tests/test_fr11366_ear_copilot_seats.py
+      - bob/tests/test_fr11368_copilot_digest_seats.py
+      - bob/tests/test_fr11369_ear_copilot_seat_mcp.py
+      - bob/tests/test_fr11370_ear_copilot_seat_dispatch.py
       - bob/tests/test_fr6254_ear_build_provenance_align.py
       - bob/tests/test_fr7179_ear_tray_ci_main_push.py
       - bob/tests/test_fr7202_ear_ci_frozen_imports.py
       - bob/tests/test_fr7390_ear_artifact_launchers.py
       - bob/tests/test_fr7394_ear_artifact_common.py
       - bob/tests/test_fr7586_ear_provenance_fr_list.py
-      - bob/tests/test_fr10707_ear_cloud_workers_ci_path.py
-      - bob/tests/test_fr11363_bob_copilot.py
-      - bob/tests/test_fr11366_ear_copilot_seats.py
-      - bob/tests/test_fr11368_copilot_digest_seats.py
+      - common/scripts/Bobiverse-Common.ps1
       - common/scripts/account_map.py
       - common/scripts/agent_control.py
       - common/scripts/ai_root.py
+      - common/scripts/ask_webhook.py
+      - common/scripts/bob_copilot.py
       - common/scripts/bob_home.py
+      - common/scripts/bob_mcp.py
       - common/scripts/bob_public_base.py
       - common/scripts/bob_recycle.py
+      - common/scripts/bob_seats.py
+      - common/scripts/bob_skill_catalog.py
       - common/scripts/bobcallback.py
       - common/scripts/bobhours.py
       - common/scripts/bobiverse_build.py
-      - common/scripts/bob_copilot.py
       - common/scripts/bobiverse_python.py
       - common/scripts/bobreport.py
       - common/scripts/bobstat.py
       - common/scripts/bobtalk.py
+      - common/scripts/builds_catalog.py
       - common/scripts/chair_commands.py
       - common/scripts/chair_health.py
+      - common/scripts/chair_log_freshness.py
       - common/scripts/chair_oper.py
       - common/scripts/chan_privs.py
       - common/scripts/chan_workers.py
       - common/scripts/channel_only.py
       - common/scripts/coderabbit_report.py
       - common/scripts/copilot_dispatch.py
+      - common/scripts/copilot_draft_ready.py
+      - common/scripts/copilot_haiku_refill.py
       - common/scripts/crash_report.py
+      - common/scripts/digest_offer_gate.py
+      - common/scripts/disk_starvation_chair_file.py
+      - common/scripts/dispatch_lock.py
       - common/scripts/done_usage.py
+      - common/scripts/dotnet_sdk.py
       - common/scripts/ear_cloud_workers.py
+      - common/scripts/ear_copilot_seat.py
       - common/scripts/ear_copilot_workers.py
+      - common/scripts/ear_cursor_cloud_pair.py
+      - common/scripts/ear_nack_intake.py
       - common/scripts/ear_pool_stale_report.py
       - common/scripts/ergo_brief.py
       - common/scripts/filexfer.py
       - common/scripts/fleet_pool_fetch.py
       - common/scripts/focus_ignore.py
+      - common/scripts/fr_digest_auto_close.py
+      - common/scripts/fr_digest_gate.py
       - common/scripts/fuel_chain.py
       - common/scripts/gh_filer.py
       - common/scripts/gitclaim.py
+      - common/scripts/gitcust.py
       - common/scripts/github_api_budget.py
+      - common/scripts/github_db_webhook.py
+      - common/scripts/gitjobs_conn.py
+      - common/scripts/gitjobs_http.py
+      - common/scripts/gitjobs_project.py
+      - common/scripts/gitjobs_store.py
       - common/scripts/grok_talk.py
+      - common/scripts/harvest_lesson_tip.py
       - common/scripts/inbound_transcript.py
       - common/scripts/intake.py
       - common/scripts/irc_agent.py
+      - common/scripts/irc_ws_transport.py
       - common/scripts/jeeves_build_meta.py
       - common/scripts/jeeves_chair_host.py
       - common/scripts/jeeves_checks.py
@@ -82,9 +109,13 @@ on:
       - common/scripts/jira_webhook.py
       - common/scripts/job_cost_ledger.py
       - common/scripts/live_tree_guard.py
+      - common/scripts/models_catalog.py
+      - common/scripts/models_refresh.py
+      - common/scripts/models_webhook.py
       - common/scripts/moot.py
       - common/scripts/mrb_merge_gate.py
       - common/scripts/mrb_merge_on_green.py
+      - common/scripts/offer_preplan.py
       - common/scripts/opencode_fuel.py
       - common/scripts/pool_reading_stale.py
       - common/scripts/prior_irc.py
@@ -93,8 +124,10 @@ on:
       - common/scripts/recycleseat.py
       - common/scripts/registered_machines.py
       - common/scripts/repo_alias.py
+      - common/scripts/repo_clone_store.py
       - common/scripts/runtime_failure.py
       - common/scripts/seal.py
+      - common/scripts/seat_drain.py
       - common/scripts/shop_chanserv.py
       - common/scripts/shop_listen.py
       - common/scripts/shop_ops.py
@@ -106,6 +139,8 @@ on:
       - common/scripts/sync_install_skills.py
       - common/scripts/talk_seat_ghost.py
       - common/scripts/talk_seat_pid.py
+      - common/scripts/tip_offer_prefer.py
+      - common/scripts/uat_release.py
       - common/scripts/unregister_cmd.py
       - common/scripts/webhook_queue.py
       - common/scripts/wire.py
@@ -118,59 +153,86 @@ on:
       - bob/docs/deploy-pool-monitor-manifest.txt
       - bob/scripts/Build-BobEar.ps1
       - bob/scripts/Install-BobEarExe.ps1
-      - bob/scripts/Start-Bob.ps1
       - bob/scripts/Select-BobEarLaunch.ps1
-      - common/scripts/Bobiverse-Common.ps1
+      - bob/scripts/Start-Bob.ps1
       - bob/tests/ear_ci_source_paths.py
+      - bob/tests/test_fr10707_ear_cloud_workers_ci_path.py
+      - bob/tests/test_fr11363_bob_copilot.py
+      - bob/tests/test_fr11366_ear_copilot_seats.py
+      - bob/tests/test_fr11368_copilot_digest_seats.py
+      - bob/tests/test_fr11369_ear_copilot_seat_mcp.py
+      - bob/tests/test_fr11370_ear_copilot_seat_dispatch.py
       - bob/tests/test_fr6254_ear_build_provenance_align.py
       - bob/tests/test_fr7179_ear_tray_ci_main_push.py
       - bob/tests/test_fr7202_ear_ci_frozen_imports.py
       - bob/tests/test_fr7390_ear_artifact_launchers.py
       - bob/tests/test_fr7394_ear_artifact_common.py
       - bob/tests/test_fr7586_ear_provenance_fr_list.py
-      - bob/tests/test_fr10707_ear_cloud_workers_ci_path.py
-      - bob/tests/test_fr11363_bob_copilot.py
-      - bob/tests/test_fr11366_ear_copilot_seats.py
-      - bob/tests/test_fr11368_copilot_digest_seats.py
+      - common/scripts/Bobiverse-Common.ps1
       - common/scripts/account_map.py
       - common/scripts/agent_control.py
       - common/scripts/ai_root.py
+      - common/scripts/ask_webhook.py
+      - common/scripts/bob_copilot.py
       - common/scripts/bob_home.py
+      - common/scripts/bob_mcp.py
       - common/scripts/bob_public_base.py
       - common/scripts/bob_recycle.py
+      - common/scripts/bob_seats.py
+      - common/scripts/bob_skill_catalog.py
       - common/scripts/bobcallback.py
       - common/scripts/bobhours.py
       - common/scripts/bobiverse_build.py
-      - common/scripts/bob_copilot.py
       - common/scripts/bobiverse_python.py
       - common/scripts/bobreport.py
       - common/scripts/bobstat.py
       - common/scripts/bobtalk.py
+      - common/scripts/builds_catalog.py
       - common/scripts/chair_commands.py
       - common/scripts/chair_health.py
+      - common/scripts/chair_log_freshness.py
       - common/scripts/chair_oper.py
       - common/scripts/chan_privs.py
       - common/scripts/chan_workers.py
       - common/scripts/channel_only.py
       - common/scripts/coderabbit_report.py
       - common/scripts/copilot_dispatch.py
+      - common/scripts/copilot_draft_ready.py
+      - common/scripts/copilot_haiku_refill.py
       - common/scripts/crash_report.py
+      - common/scripts/digest_offer_gate.py
+      - common/scripts/disk_starvation_chair_file.py
+      - common/scripts/dispatch_lock.py
       - common/scripts/done_usage.py
+      - common/scripts/dotnet_sdk.py
       - common/scripts/ear_cloud_workers.py
+      - common/scripts/ear_copilot_seat.py
       - common/scripts/ear_copilot_workers.py
+      - common/scripts/ear_cursor_cloud_pair.py
+      - common/scripts/ear_nack_intake.py
       - common/scripts/ear_pool_stale_report.py
       - common/scripts/ergo_brief.py
       - common/scripts/filexfer.py
       - common/scripts/fleet_pool_fetch.py
       - common/scripts/focus_ignore.py
+      - common/scripts/fr_digest_auto_close.py
+      - common/scripts/fr_digest_gate.py
       - common/scripts/fuel_chain.py
       - common/scripts/gh_filer.py
       - common/scripts/gitclaim.py
+      - common/scripts/gitcust.py
       - common/scripts/github_api_budget.py
+      - common/scripts/github_db_webhook.py
+      - common/scripts/gitjobs_conn.py
+      - common/scripts/gitjobs_http.py
+      - common/scripts/gitjobs_project.py
+      - common/scripts/gitjobs_store.py
       - common/scripts/grok_talk.py
+      - common/scripts/harvest_lesson_tip.py
       - common/scripts/inbound_transcript.py
       - common/scripts/intake.py
       - common/scripts/irc_agent.py
+      - common/scripts/irc_ws_transport.py
       - common/scripts/jeeves_build_meta.py
       - common/scripts/jeeves_chair_host.py
       - common/scripts/jeeves_checks.py
@@ -183,9 +245,13 @@ on:
       - common/scripts/jira_webhook.py
       - common/scripts/job_cost_ledger.py
       - common/scripts/live_tree_guard.py
+      - common/scripts/models_catalog.py
+      - common/scripts/models_refresh.py
+      - common/scripts/models_webhook.py
       - common/scripts/moot.py
       - common/scripts/mrb_merge_gate.py
       - common/scripts/mrb_merge_on_green.py
+      - common/scripts/offer_preplan.py
       - common/scripts/opencode_fuel.py
       - common/scripts/pool_reading_stale.py
       - common/scripts/prior_irc.py
@@ -194,8 +260,10 @@ on:
       - common/scripts/recycleseat.py
       - common/scripts/registered_machines.py
       - common/scripts/repo_alias.py
+      - common/scripts/repo_clone_store.py
       - common/scripts/runtime_failure.py
       - common/scripts/seal.py
+      - common/scripts/seat_drain.py
       - common/scripts/shop_chanserv.py
       - common/scripts/shop_listen.py
       - common/scripts/shop_ops.py
@@ -207,12 +275,13 @@ on:
       - common/scripts/sync_install_skills.py
       - common/scripts/talk_seat_ghost.py
       - common/scripts/talk_seat_pid.py
+      - common/scripts/tip_offer_prefer.py
+      - common/scripts/uat_release.py
       - common/scripts/unregister_cmd.py
       - common/scripts/webhook_queue.py
       - common/scripts/wire.py
       - common/scripts/worker_irc_seats.py
       - common/scripts/worker_start_model.py
-
 permissions:
   contents: read
 
