@@ -84,6 +84,24 @@ def test_lines_for_entries_uses_matching_repo_ci_sha():
     assert "othersha" not in lines[0]
 
 
+def test_lines_for_entries_ignores_runs_without_repo():
+    """Runs missing repo must not satisfy lookup by workflow name alone."""
+    runs = [
+        {
+            "name": "build-jeeves",
+            "status": "completed",
+            "conclusion": "success",
+            "sha": "orphansha",
+            "url": "https://github.com/example/actions/runs/9",
+            "updated": "2026-12-01 21:00:00",
+        },
+    ]
+    lines = bcs.lines_for_entries([_entry()], runs=runs, pr_url=lambda *_a, **_k: "")
+    assert len(lines) == 1
+    assert "ci=none" in lines[0]
+    assert "orphansha" not in lines[0]
+
+
 def test_load_latest_workflow_runs_sql_joins_repo():
     src = open(bcs.__file__, encoding="utf-8").read()
     assert "INNER JOIN" in src
