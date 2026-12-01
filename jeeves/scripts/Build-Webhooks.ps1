@@ -53,6 +53,20 @@ $pyArgs += $entry
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller webhooks.exe failed ($LASTEXITCODE)" }
 $exe = Join-Path $dist 'webhooks.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw 'webhooks.exe missing' }
+$assertPyodbc = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'common\scripts\assert_jeeves_pyodbc_embed.py'
+if (-not $assertPyodbc -or -not (Test-Path -LiteralPath $assertPyodbc)) {
+    $assertPyodbc = Join-Path $RepoRoot 'common\scripts\assert_jeeves_pyodbc_embed.py'
+}
+if (-not (Test-Path -LiteralPath $assertPyodbc)) {
+    throw 'assert_jeeves_pyodbc_embed.py missing (fail closed)'
+}
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+& $Python $assertPyodbc $work
+$acode = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+if ($acode -ne 0) {
+    throw "assert_jeeves_pyodbc_embed failed for webhooks.exe (exit $acode)"
+}
 Copy-Item $exe (Join-Path $OutDir 'webhooks.exe') -Force
 $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $OutDir 'webhooks.exe')).Hash.ToLowerInvariant()
 $manifest = @{
