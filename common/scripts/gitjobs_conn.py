@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Fleet gitjobs MSSQL connection helpers (FR #11035).
+
+Walrus instance ``WALRUS\\BOB`` hosts database ``git`` (schema ``gitjobs``).
+Seats and services use Windows integrated security; no SQL login in repo.
+"""
+from __future__ import annotations
+
+import os
+
+DEFAULT_DATABASE = "git"
+
+
+def mssql_connection_string() -> str | None:
+    direct = os.environ.get("BOB_GITJOBS_CONNECTION_STRING", "").strip()
+    if direct:
+        return direct
+    server = os.environ.get("BOB_GITJOBS_SERVER", "").strip()
+    if not server:
+        return None
+    database = (
+        os.environ.get("BOB_GITJOBS_DATABASE", DEFAULT_DATABASE).strip()
+        or DEFAULT_DATABASE
+    )
+    driver = os.environ.get(
+        "BOB_GITJOBS_ODBC_DRIVER", "ODBC Driver 17 for SQL Server"
+    ).strip()
+    trust = os.environ.get("BOB_GITJOBS_TRUST_SERVER_CERTIFICATE", "yes").strip().lower()
+    trust_flag = trust not in ("0", "false", "off", "no")
+    parts = [
+        f"DRIVER={{{driver}}}",
+        f"SERVER={server}",
+        f"DATABASE={database}",
+        "Trusted_Connection=yes",
+    ]
+    if trust_flag:
+        parts.append("Encrypt=yes")
+        parts.append("TrustServerCertificate=yes")
+    return ";".join(parts) + ";"
