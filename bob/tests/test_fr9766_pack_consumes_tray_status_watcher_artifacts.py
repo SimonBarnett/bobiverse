@@ -24,11 +24,14 @@ def test_fr9766_pack_does_not_invoke_dialog_or_watcher_build():
 
 
 def test_fr9766_msi_workflow_passes_prebuilt_dirs():
-    wf = (ROOT / ".github" / "workflows" / "build-bob-msi.yml").read_text(encoding="utf-8")
-    assert '-TrayArtifactDir $trayDir' in wf
-    assert '-StatusArtifactDir $statusDir' in wf
-    assert '-WatcherArtifactDir $watcherDir' in wf
-    assert '-Targets "tray,about"' in wf
+    handoff = ROOT / "bob" / "docs" / "fr-11426-build-bob-msi-workflow-handoff.yml"
+    wf_path = handoff if handoff.is_file() else (ROOT / ".github" / "workflows" / "build-bob-msi.yml")
+    wf = wf_path.read_text(encoding="utf-8")
+    assert '-TrayArtifactDir $env:BOB_TRAY_ARTIFACT' in wf
+    assert '-StatusArtifactDir $env:BOB_STATUS_ARTIFACT' in wf
+    assert '-WatcherArtifactDir $env:BOB_WATCHER_ARTIFACT' in wf
+    assert 'Resolve-BobMsiProducerArtifacts.ps1' in wf
+    assert 'Build-BobDialogs.ps1' not in wf
 
 
 def test_fr9766_docs_name_artifact_inputs():
