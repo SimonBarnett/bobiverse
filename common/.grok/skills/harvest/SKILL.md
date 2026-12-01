@@ -1002,7 +1002,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_1d48fc9656804816 -->
 - Airc fleet Import: publish Invoke-BobiverseScExe/Invoke-BobiverseServiceScViaSystem; completeness via stamp + Get-Command at Import entry---not Get-Item function:global or New-Item publish
 <!-- harvest-tip:intake-in_26cb5cd0a6ba4cdd -->
-- Copilot _default_launch_seat should write ear_cloud_workers-parity start-config.json before HELO; pin with supervisor tick test.
+- Copilot supervisor tick must write copilot-seats/<nick>/start-config.json (bob.ntsa.uk MCP only) before HELO; pin test_default_launch_writes_start_config_before_helo.
 <!-- harvest-tip:intake-in_2d51f172277243b6 -->
 - Airc MSI flatten puts control scripts in scripts\, not airc\scripts or common\scripts. Prove SYSTEM connectivity with a SYSTEM scheduled task against the IPv4 from Dns.GetHostAddresses, not BeginConnect on the hostname.
 <!-- harvest-lessons-eof -->
