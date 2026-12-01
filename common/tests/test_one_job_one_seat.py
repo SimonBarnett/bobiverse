@@ -18,6 +18,28 @@ def test_empty_pin_does_not_hold():
     assert not gitclaim.offer_pin_holds({}, 1.0)
 
 
+def test_accepted_job_blocks_every_other_seat():
+    doc = {
+        "accepted": [
+            {
+                "repo": "SimonBarnett/bobiverse",
+                "task": "MRB",
+                "id": "#11588",
+                "nick": "flamingo-cloud2",
+            }
+        ],
+        "unaccepted": [
+            {
+                "repo": "SimonBarnett/bobiverse",
+                "task": "MRB",
+                "id": "#11588",
+            }
+        ],
+    }
+    assert gitclaim.job_held_by_other(doc, doc["unaccepted"][0], "marchhare-cloud2", 1.0) == "flamingo-cloud2"
+    assert gitclaim.job_held_by_other(doc, doc["unaccepted"][0], "flamingo-cloud2", 1.0) == ""
+
+
 def test_sticky_max_offer_still_blocks_a_second_job(tmp_path):
     doc = {
         "unaccepted": [
