@@ -32,6 +32,14 @@ def test_freeze_lists_pyodbc_for_webhooks():
     assert "assert_jeeves_pyodbc_embed" in build_hooks
 
 
+def test_build_webhooks_uses_filehash_bootstrap_not_raw_cmdlet():
+    """MRB #7550 / FIX #11543: pack-time freeze must hash without Get-FileHash cmdlet."""
+    build_hooks = (ROOT / "jeeves" / "scripts" / "Build-Webhooks.ps1").read_text(encoding="utf-8")
+    assert "Bobiverse-FetchHelpers.ps1" in build_hooks
+    assert "Get-BobiverseFileSha256" in build_hooks
+    assert "Get-FileHash" not in build_hooks
+
+
 def test_pack_stages_webhooks_exe_for_install_contract():
     pack = (ROOT / "common" / "scripts" / "Pack-BobiverseRelease.ps1").read_text(encoding="utf-8")
     install = (ROOT / "jeeves" / "scripts" / "Install-Jeeves.ps1").read_text(encoding="utf-8")
