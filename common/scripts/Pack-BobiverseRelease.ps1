@@ -845,7 +845,7 @@ function Stage-Product([string]$Name) {
                 throw "missing Build-Webhooks.ps1 (FR #10096): $buildWebhooks"
             }
             $whOut = Join-Path $OutDir 'webhooks-freeze'
-            # FR #6969: assert_jeeves_pyodbc_embed prints to stdout; uncaptured native output
+            # FR #6969/#11543: assert_jeeves_pyodbc_embed prints to stdout; uncaptured native output
             # joins Stage-Product return with $stage and breaks heat.exe.
             $null = & $buildWebhooks -RepoRoot $RepoRoot -OutDir $whOut
             $whSrc = Join-Path $whOut 'webhooks.exe'

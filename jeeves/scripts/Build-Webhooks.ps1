@@ -61,6 +61,7 @@ if (-not (Test-Path -LiteralPath $assertPyodbc)) {
     throw 'assert_jeeves_pyodbc_embed.py missing (fail closed)'
 }
 $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+# FR #11543: success-stream "pyodbc present in ..." must not leak to Pack Stage-Product.
 $null = & $Python $assertPyodbc $work
 $acode = $LASTEXITCODE
 $ErrorActionPreference = $prevEap
