@@ -96,11 +96,19 @@ foreach ($cand in @(
     )) {
     if ($cand -and (Test-Path -LiteralPath $cand)) { $hasAircExe = $true; break }
 }
+$hasAircServiceNet = $false
+foreach ($cand in @(
+        (Join-Path $InstallRoot 'airc\airc-service-net.exe'),
+        (Join-Path $InstallRoot 'airc-service-net.exe')
+    )) {
+    if ($cand -and (Test-Path -LiteralPath $cand)) { $hasAircServiceNet = $true; break }
+}
+$hasNativeAircHost = $hasAircExe -or $hasAircServiceNet
 $bootstrap = Join-Path $here 'Install-BootstrapTools.ps1'
 if (Test-Path -LiteralPath $bootstrap) {
     if ($installToolsOn) {
         if ($ForceTools) { & $bootstrap -ForceTools } else { & $bootstrap }
-    } elseif (-not $hasAircExe) {
+    } elseif (-not $hasNativeAircHost) {
         Write-Host 'INFO bootstrap-tools legacy (no airc.exe; installing agent toolchain)'
         & $bootstrap
     } else {
@@ -825,7 +833,7 @@ if (-not $NoStart) {
         }
     }
     # FR #9131: apply Services.msc hide SDDL after Running so Start-Service still works pre-sdset.
-    if ($hasAircExe -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
+    if ($hasNativeAircHost -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
         Set-BobiverseAircServicesMscHide -Name 'Airc'
         $ctrlAfterHide = Join-Path $here 'Invoke-AircServiceControl.ps1'
         if (Test-Path -LiteralPath $ctrlAfterHide) {
@@ -835,7 +843,7 @@ if (-not $NoStart) {
     }
 } else {
     Write-Host 'INFO Install-Airc -NoStart set; service not started'
-    if ($hasAircExe -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
+    if ($hasNativeAircHost -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
         Set-BobiverseAircServicesMscHide -Name 'Airc'
     }
 }

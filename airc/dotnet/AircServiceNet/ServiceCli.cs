@@ -107,8 +107,10 @@ public static class ServiceCli
 
     public static void WriteHelp(TextWriter writer)
     {
-        writer.WriteLine("airc-service-net (FR #11049 empty ServiceBase host)");
+        writer.WriteLine("airc-service-net (FR #11049 ServiceBase + FR #11053 IRC)");
         writer.WriteLine("  --service [--service-name <name>]  run as Windows service (SCM)");
+        writer.WriteLine("  --host --port --machine --nick --shop-mode --home --password-file");
+        writer.WriteLine("  --log-file --sasl|--no-sasl         IRC options (ImagePath / OnStart args)");
         writer.WriteLine("  --help                             this text");
         writer.WriteLine("  --version                          print source commit");
         writer.WriteLine("  --selftest                         validate defaults and exit 0");
