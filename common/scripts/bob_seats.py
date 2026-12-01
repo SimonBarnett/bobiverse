@@ -33,14 +33,19 @@ _JUNK = {c: None for c in range(0, 32)}
 _INT_RE = re.compile(r"^[0-9]+$")
 
 
+_CLOUD_INDEX_RE = re.compile(r"-cloud(\d+)$", re.I)
+
+
 def parse(body: str):
-    """``!seats ON|OFF|<n>`` -> ``int`` target | ``'usage'`` | ``None``."""
+    """``!seats`` -> ``'status'``; ``ON|OFF|<n>`` -> ``int``; bad arg -> ``'usage'``."""
     text = str(body or "").translate(_JUNK).strip().lstrip(":").strip()
     if not text:
         return None
     parts = text.split()
     if not parts or parts[0].lower() != CMD:
         return None
+    if len(parts) == 1:
+        return "status"
     if len(parts) != 2:
         return "usage"
     arg = parts[1].strip()
@@ -56,6 +61,66 @@ def parse(body: str):
 
 def usage() -> str:
     return "usage: !seats ON|OFF|<n>"
+
+
+def status_line(running: int, stored: int | None) -> str:
+    """Bare ``!seats``: current running count, stored max when set, and syntax."""
+    if stored is None:
+        return f"seats {int(running)} {usage()}"
+    return f"seats {int(running)}/{int(stored)} {usage()}"
+
+
+def cloud_seat_nick(machine: str, index: int) -> str:
+    mid = re.sub(r"[^a-z0-9-]", "", (machine or "").strip().lower())
+    return f"{mid}-cloud{int(index)}"
+
+
+def cloud_index(nick: str) -> int | None:
+    m = _CLOUD_INDEX_RE.search((nick or "").strip().lower())
+    return int(m.group(1)) if m else None
+
+
+def cloud_nicks_up_to(machine: str, target: int) -> list[str]:
+    return [cloud_seat_nick(machine, i) for i in range(1, max(0, int(target)) + 1)]
+
+
+def nicks_to_spawn(machine: str, target: int, live_nicks: Iterable[str]) -> list[str]:
+    """Missing ``<machine>-cloud1..n`` seats. Does not reuse a live nick."""
+    have = {(n or "").strip().lower() for n in live_nicks if (n or "").strip()}
+    return [n for n in cloud_nicks_up_to(machine, target) if n not in have]
+
+
+def should_restart_cloud_seat(
+    nick: str,
+    machine: str,
+    target: int,
+    *,
+    drain_requested: bool,
+) -> bool:
+    """A drained seat stays down. Indexes above the stored max stay down."""
+    if drain_requested:
+        return False
+    idx = cloud_index(nick)
+    if idx is None:
+        return True
+    mid = re.sub(r"[^a-z0-9-]", "", (machine or "").strip().lower())
+    if mid and not (nick or "").strip().lower().startswith(mid + "-cloud"):
+        return True
+    return idx <= max(0, int(target))
+
+
+def release_drains_at_or_below(install_root: Path | str, machine: str, target: int) -> None:
+    """Raising the max clears drain markers for seats we are allowed to run."""
+    for nick in cloud_nicks_up_to(machine, target):
+        sd.clear_drain(install_root, nick)
+
+
+def cloud_target(install_root: Path | str) -> int:
+    """Stored max, or 2 when the operator has not set one."""
+    stored = read_stored_max(install_root)
+    if stored is None:
+        return 2
+    return max(0, int(stored))
 
 
 def is_shop_channel(channel: str, local_machine: str) -> bool:
@@ -315,10 +380,12 @@ def _fill_agent_seats(
     return None, have
 
 
-def ack_line(target: int, running: int, draining: list[str]) -> str:
+def ack_line(target: int, running: int, draining: list[str], spawning: list[str] | None = None) -> str:
     base = f"ACK seats max {int(target)}"
     if draining:
         return base + " draining " + ",".join(draining)
+    if spawning:
+        return base + " spawning " + ",".join(spawning)
     return f"{base} {int(running)}/{int(target)}"
 
 
@@ -332,6 +399,7 @@ class Decision:
     silent: bool = False
     draining: list[str] = field(default_factory=list)
     request_ids: list[str] = field(default_factory=list)
+    spawning: list[str] = field(default_factory=list)
 
 
 def decide(
@@ -362,6 +430,30 @@ def decide(
         return Decision(False, "wrong_channel", "", silent=True)
     if parsed == "usage":
         return Decision(False, "usage", USAGE_NACK)
+    if parsed == "status":
+        ok, _kind, why = sw.authorize(
+            nick,
+            account,
+            machine_of_nick=machine_of_nick,
+            chair_nicks=chair_nicks,
+            owners=owners,
+        )
+        if not ok:
+            text = (
+                "not verified (log in to your services account)"
+                if why == "unverified"
+                else "denied (verified simon, Jeeves or a bob-* ear only)"
+            )
+            return Decision(False, why or "denied", f"NACK seats: {text}")
+        running = count_running_agents(local, procs=procs)
+        stored = read_stored_max(install_root)
+        return Decision(
+            True,
+            "status",
+            status_line(running, stored),
+            target=0 if stored is None else int(stored),
+            running=running,
+        )
     target = int(parsed)
     ok, kind, why = sw.authorize(
         nick,
@@ -406,29 +498,16 @@ def decide(
     have = count_running_agents(local, procs=procs)
     if draining:
         have = max(have, max(0, len(live_before) - len(draining)))
-    if write and target > 0 and have < target:
-        fill_nack, have = _fill_agent_seats(
-            target=target,
-            nick=nick,
-            kind=kind,
-            local_machine=local,
-            install_root=install_root,
-            home=home,
-            env=env,
-            procs=procs,
-            now=now,
-            write=write,
-        )
-        if fill_nack is not None:
-            fill_nack.target = target
-            fill_nack.running = have
-            fill_nack.draining = draining
-            return fill_nack
+    spawning: list[str] = []
+    if write and target > 0 and not draining:
+        release_drains_at_or_below(install_root, local, target)
+        spawning = nicks_to_spawn(local, target, live_before)
     return Decision(
         True,
         "ok",
-        ack_line(target, have, draining),
+        ack_line(target, have, draining, spawning),
         target=target,
         running=have,
         draining=draining,
+        spawning=spawning,
     )
