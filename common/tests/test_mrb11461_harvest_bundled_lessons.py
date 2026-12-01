@@ -27,19 +27,9 @@ LESSONS = (
         "test_fr10063",
     ),
     (
-        "<!-- harvest-tip:intake-in_4597d42f818f4bae -->",
-        "Ear copilot: fold when DIRTY",
-        "before PASS push",
-    ),
-    (
         "<!-- harvest-tip:intake-in_bb273696dbda4064 -->",
         "systray Agents item maps to one vendored exe",
         "fails bob MSI CI",
-    ),
-    (
-        "<!-- harvest-tip:intake-in_ens_d88abe9724a0 -->",
-        "retry mrb_merge_gate --merge after ~5s",
-        "comment list lags fresh PASS board",
     ),
 )
 

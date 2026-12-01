@@ -1007,20 +1007,9 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Airc MSI flatten puts control scripts in scripts\, not airc\scripts or common\scripts. Prove SYSTEM connectivity with a SYSTEM scheduled task against the IPv4 from Dns.GetHostAddresses, not BeginConnect on the hostname.
 <!-- harvest-tip:intake-in_34b15cce349b42c1 -->
 - After FR #11363 Bob ear owns !copilot: delete focus_ignore.parse_copilot_cmd; pin with hasattr test + test_fr10063 dispatch None.
-<!-- harvest-tip:intake-in_4597d42f818f4bae -->
-- Ear copilot: fold when DIRTY after sibling merges land on same branch before PASS push.
+- Copilot supervisor tick must write copilot-seats/<nick>/start-config.json (bob.ntsa.uk MCP only) before HELO; pin test_default_launch_writes_start_config_before_helo.
 <!-- harvest-tip:intake-in_bb273696dbda4064 -->
 - Every systray Agents item maps to one vendored exe from that product release. The upstream release is built first. A new Agents item with no vendor exe fails bob MSI CI. Workers are not this gate.
-<!-- harvest-tip:intake-in_ens_d88abe9724a0 -->
-- MRB: retry mrb_merge_gate --merge after ~5s when GitHub comment list lags fresh PASS board.
-- Copilot supervisor tick must write copilot-seats/<nick>/start-config.json (bob.ntsa.uk MCP only) before HELO; pin test_default_launch_writes_start_config_before_helo.
-<!-- harvest-tip:intake-in_4597d42f818f4bae -->
-- Ear copilot: fold when DIRTY after sibling merges land on same branch before PASS push.
-<!-- harvest-tip:intake-in_bb273696dbda4064 -->
-- Every systray Agents item maps to one vendored exe from that product release. The upstream release is built first. A new Agents item with no vendor exe fails bob MSI CI. Workers are not this gate.
-<!-- harvest-tip:intake-in_ens_d88abe9724a0 -->
-- MRB: retry mrb_merge_gate --merge after ~5s when GitHub comment list lags fresh PASS board.
-- Copilot supervisor tick must write copilot-seats/<nick>/start-config.json (bob.ntsa.uk MCP only) before HELO; pin test_default_launch_writes_start_config_before_helo.
 <!-- harvest-tip:intake-in_e81fa3da7ed64bb6 -->
 - Windows PowerShell 5.1: multiline throw ( ... ) with a string containing # breaks parse (# starts comment); use single-line throw or -f format.
 <!-- harvest-lessons-eof -->
