@@ -78,6 +78,11 @@ def test_one_job_dispatched_on_copilot1_after_seat_up(tmp_path: Path):
 
     def fake_post(path: str, body: dict) -> dict:
         posts.append((path, body))
+        query = str((body or {}).get("query") or "")
+        if path == "graphql" and "mutation" in query:
+            return {"data": {"markPullRequestReadyForReview": {"pullRequest": {"isDraft": False}}}}
+        if path == "graphql":
+            return {"data": {"repository": {"pullRequest": {"id": "PR_11499", "isDraft": True}}}}
         return {"id": "task-11370", "html_url": "https://github.com/tasks/11370", "status": 201}
 
     def fake_get(path: str) -> dict:
@@ -102,7 +107,11 @@ def test_one_job_dispatched_on_copilot1_after_seat_up(tmp_path: Path):
     )
     started = sup.tick()
     assert started == [NICK]
-    assert len(posts) == 1
+    assert posts[0][0] == cd.tasks_api_path(REPO)
+    assert any(
+        p == "graphql" and "markPullRequestReadyForReview" in str(b.get("query") or "")
+        for p, b in posts
+    )
     path, body = posts[0]
     assert path == cd.tasks_api_path(REPO)
     assert body.get("model") == MODEL

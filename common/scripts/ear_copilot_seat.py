@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import ssl
 import threading
@@ -151,6 +152,85 @@ def default_get(path: str, *, install_root: Path | str) -> dict:
     return {"status": code}
 
 
+_PR_URL_RE = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)", re.I)
+
+_PR_LOOKUP = """
+query($owner:String!, $name:String!, $number:Int!) {
+  repository(owner:$owner, name:$name) {
+    pullRequest(number:$number) { id isDraft }
+  }
+}
+""".strip()
+
+_PR_READY = """
+mutation($id:ID!) {
+  markPullRequestReadyForReview(input:{pullRequestId:$id}) {
+    pullRequest { isDraft }
+  }
+}
+""".strip()
+
+
+def pull_ref_from_task(task_info: dict | None, repo: str) -> tuple[str, int] | None:
+    """(owner/repo, pull number) from a finished Copilot task, if it opened a PR."""
+    if not isinstance(task_info, dict):
+        return None
+    nested = task_info.get("pull_request")
+    sources: list[dict] = [task_info]
+    if isinstance(nested, dict):
+        sources.append(nested)
+    for src in sources:
+        for key in ("html_url", "pr_url", "pull_url", "url"):
+            match = _PR_URL_RE.search(str(src.get(key) or ""))
+            if match:
+                return match.group(1), int(match.group(2))
+        raw_num = src.get("number") if src is nested else src.get("pull_number")
+        if str(raw_num or "").isdigit() and repo:
+            return repo, int(raw_num)
+    url = cd._job_pr_url(task_info, repo)
+    match = _PR_URL_RE.search(url or "")
+    if match:
+        return match.group(1), int(match.group(2))
+    return None
+
+
+def mark_pr_ready_for_review(
+    repo: str,
+    number: int,
+    *,
+    post: Callable[[str, dict], dict],
+) -> str:
+    """Mark a Copilot draft PR ready. ``already-ready`` when it is not a draft."""
+    owner, _, name = str(repo or "").partition("/")
+    if not owner or not name or int(number) < 1:
+        return "no-pr"
+    looked = post(
+        "graphql",
+        {
+            "query": _PR_LOOKUP,
+            "variables": {"owner": owner, "name": name, "number": int(number)},
+        },
+    ) or {}
+    pr = ((looked.get("data") or {}).get("repository") or {}).get("pullRequest") or {}
+    if not isinstance(pr, dict) or not pr.get("id"):
+        return "no-pr"
+    if pr.get("isDraft") is False:
+        return "already-ready"
+    marked = post(
+        "graphql",
+        {"query": _PR_READY, "variables": {"id": str(pr.get("id"))}},
+    ) or {}
+    if marked.get("errors"):
+        return "left-draft"
+    after = (
+        ((marked.get("data") or {}).get("markPullRequestReadyForReview") or {}).get("pullRequest")
+        or {}
+    )
+    if after.get("isDraft") is True:
+        return "left-draft"
+    return "ready"
+
+
 def done_url_from_task(task_info: dict | None, repo: str, task: str, num: str) -> str:
     url = cd._job_pr_url(task_info if isinstance(task_info, dict) else None, repo)
     if url:
@@ -243,6 +323,18 @@ def dispatch_copilot_job(
                 continue
             state = str(info.get("state") or info.get("status") or "").lower()
             if state in COMPLETE_STATES:
+                opened = pull_ref_from_task(info, repo)
+                if opened:
+                    ready_repo, ready_num = opened
+                    try:
+                        ready = mark_pr_ready_for_review(ready_repo, ready_num, post=poster)
+                    except Exception as exc:  # noqa: BLE001
+                        ready = type(exc).__name__
+                    write(log_line("ready", nick, task=task, job=job, pr=str(ready_num), result=ready))
+                    if ready not in ("ready", "already-ready"):
+                        wire = f"GIVEUP {task} {repo}#{num} reason=left-draft"
+                        ecw_cloud.append_seat_outbox(outbox, shop, wire)
+                        return {"status": "left-draft", "pr": ready_num, "ready": ready}
                 done_url = done_url_from_task(info, repo, task, num)
                 finish = ecw_cloud.done_line(task, repo, num, done_url)
                 ecw_cloud.append_seat_outbox(outbox, shop, finish)
@@ -339,18 +431,22 @@ def run_one_copilot_seat(
     sock.settimeout(1.0)
     helo_sent = False
     last_bored = 0.0
+    next_bored_at = 0.0
     buf = ""
 
     def _say_bored() -> None:
-        nonlocal last_bored
+        nonlocal last_bored, next_bored_at
         if ecw.is_copilot_busy(nick):
             return
-        if not ecw_cloud.bored_due(False, last_bored, time.monotonic()):
+        now = time.monotonic()
+        after_end = next_bored_at > 0 and now >= next_bored_at
+        if not after_end and not ecw_cloud.bored_due(False, last_bored, now):
             return
         ecw_cloud._irc_send(sock, f"PRIVMSG {shop} :!bored")
         write(log_line("!BORED", nick))
         ecw_cloud.publish_shop_seat(nick)
-        last_bored = time.monotonic()
+        last_bored = now
+        next_bored_at = 0.0
 
     try:
         for wire in ecw_cloud.register_lines(nick, irc_pass):
@@ -393,6 +489,7 @@ def run_one_copilot_seat(
                 if not sep:
                     continue
 
+                was_busy = ecw.is_copilot_busy(nick)
                 process_irc_privmsg(
                     trailing,
                     nick=nick,
@@ -406,6 +503,8 @@ def run_one_copilot_seat(
                     stop=stop,
                     log=log,
                 )
+                if was_busy and not ecw.is_copilot_busy(nick):
+                    next_bored_at = time.monotonic() + ecw_cloud.BORED_AFTER_END_S
     finally:
         ecw.note_copilot_connected(nick, False)
         try:
