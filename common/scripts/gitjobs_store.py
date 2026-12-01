@@ -162,6 +162,23 @@ def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
             Path TEXT NOT NULL,
             PRIMARY KEY (CustomerId, Kind, Path)
         );
+        CREATE TABLE IF NOT EXISTS AgentModel (
+            Agent TEXT NOT NULL PRIMARY KEY,
+            Cli TEXT NOT NULL,
+            ModelName TEXT NOT NULL,
+            ContextText TEXT NOT NULL DEFAULT '',
+            Effort TEXT NOT NULL DEFAULT '',
+            SortOrder INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS CliModel (
+            Cli TEXT NOT NULL,
+            ModelName TEXT NOT NULL,
+            ContextsJson TEXT NOT NULL DEFAULT '[]',
+            EffortsJson TEXT NOT NULL DEFAULT '[]',
+            RefreshedAt TEXT,
+            SortOrder INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (Cli, ModelName)
+        );
         CREATE TABLE IF NOT EXISTS Build (
             BuildId INTEGER PRIMARY KEY AUTOINCREMENT,
             RepoId INTEGER NOT NULL,
