@@ -15714,16 +15714,8 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
             # must not nak !bored as busy.
             if _is_lost_done_reoffer_to(row, nick):
                 continue
-            try:
-                oc = int(row.get("offered_count") or 0)
-            except (TypeError, ValueError):
-                oc = 0
-            if oc >= OFFER_STICKY_MAX:
-                # FR #2309 escape: offered OFFER_STICKY_MAX times without ACK -> the
-                # sticky-clear path frees it (and this seat) instead of blocking forever.
-                sticky_maxed.append(row)
-                continue
-            # No time window: an offer the seat has not answered still counts.
+            # No time window and no sticky-max escape: an unanswered offer is
+            # still this seat's job. A second row must not be stamped.
             return f"offered {row.get('task')} {row.get('repo')}{_norm_row_id(row.get('id'))}"
     holds = _load_seat_holds_unlocked(home, now)
     h = holds.get(key)
@@ -16525,28 +16517,10 @@ def offer_focus_top(
                 # that held it when the chair restarted.
                 if _is_lost_done_reoffer_to(cand, me):
                     return None
-                # FR #2309: sticky same-nick pin past OFFER_STICKY_MAX -> clear for other seats.
+                # A pin to this seat is already busy via _seat_open_job_in.
+                # Do not clear it here and continue on to a different row.
                 if to and _same_seat(to, me):
-                    try:
-                        oc = int(cand.get("offered_count") or 0)
-                    except (TypeError, ValueError):
-                        oc = 0
-                    if oc >= OFFER_STICKY_MAX:
-                        cand.pop("offered_to", None)
-                        cand.pop("offered_ts", None)
-                        cand.pop("offered_channel", None)
-                        skip_list = [
-                            str(x).strip()
-                            for x in (cand.get("sticky_skip_seats") or [])
-                            if str(x).strip()
-                        ]
-                        if me not in skip_list and me.lower() not in {
-                            (canonical_worker_nick(x) or x).strip().lower() for x in skip_list
-                        }:
-                            skip_list.append(me)
-                        cand["sticky_skip_seats"] = skip_list
-                        purged = True
-                        return None
+                    return None
                 cand_eff = enrich_review_author_fields(doc, cand)
                 if review_blocked_for_author(cand_eff, me, live, ledger=ledger, free=free):
                     if str(cand.get("task") or "").upper() in ("MRB", "UAT"):
