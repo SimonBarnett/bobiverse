@@ -24,6 +24,7 @@ import urllib.request
 import contextlib
 import copy
 import threading
+import contextvars
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -48,6 +49,17 @@ MRB_DONE_HOLD_S = 7 * 24 * 3600.0
 QUEUE_NAME = "queue.json"
 LEGACY_UNACCEPTED = "git-unaccepted.json"
 LEGACY_ACCEPTED = "git-accepted.jsonl"
+
+# FR #10995: bored/assign must not open queue.json when SQL projects JSON SoT.
+_OFFER_QUEUE_SOT = contextvars.ContextVar("gitclaim_offer_queue_sot", default=False)
+
+
+def queue_offer_sot_from_sql() -> bool:
+    with contextlib.suppress(Exception):
+        import gitjobs_project as _gp
+
+        return _gp.queue_sot_from_sql()
+    return False
 ACTIVITY_NAME = "git-worker-activity.json"
 LAST_BORED_NAME = "last-bored.json"
 LOCK_NAME = "git-claim.lock"
@@ -8316,6 +8328,8 @@ def _queue_needs_repo_alias_backup(doc: dict) -> bool:
 
 
 def _read_queue_file(path: Path) -> dict:
+    if _OFFER_QUEUE_SOT.get() and queue_offer_sot_from_sql():
+        raise RuntimeError("queue_json_sot_forbidden_on_offer_path")
     raw_text = path.read_text(encoding="utf-8")
     doc = json.loads(raw_text)
     if not isinstance(doc, dict):
@@ -8385,6 +8399,19 @@ def _write_queue(path: Path, doc: dict) -> None:
     if last_exc is not None:
         raise last_exc
     raise OSError("queue replace failed")
+
+
+def _load_queue_unlocked_for_offer(home: Path) -> dict:
+    """Offer/assign queue load (FR #10995): SQL projection when configured."""
+    if queue_offer_sot_from_sql():
+        import gitjobs_project as _gp
+
+        return _gp.project_queue_document()
+    tok = _OFFER_QUEUE_SOT.set(True)
+    try:
+        return _load_queue_unlocked(home)
+    finally:
+        _OFFER_QUEUE_SOT.reset(tok)
 
 
 def _load_queue_unlocked(home: Path) -> dict:
@@ -15946,13 +15973,18 @@ def offer_focus_top(
     # is retired). Resync / webhook / explicit rebuild_offer_precompute refresh the file
     # off the IRC path.
     try:
-        with _lock(home):
-            try:
-                _peek = _load_queue_unlocked(home)
-            except (OSError, json.JSONDecodeError, ValueError):
-                _peek = None
-        _rows_peek = list((_peek or {}).get("unaccepted") or []) if _peek else []
-    except (TimeoutError, OSError):
+        if queue_offer_sot_from_sql():
+            _rows_peek = list(
+                _load_queue_unlocked_for_offer(home).get("unaccepted") or []
+            )
+        else:
+            with _lock(home):
+                try:
+                    _peek = _load_queue_unlocked(home)
+                except (OSError, json.JSONDecodeError, ValueError):
+                    _peek = None
+            _rows_peek = list((_peek or {}).get("unaccepted") or []) if _peek else []
+    except (TimeoutError, OSError, RuntimeError):
         _rows_peek = []
     precompute_ok = offer_precompute_fresh(home, _rows_peek)
     bored_budget = 0 if precompute_ok else BORED_GITHUB_CALL_BUDGET
@@ -15969,8 +16001,8 @@ def offer_focus_top(
     try:
         with _lock(home):
             try:
-                doc = _load_queue_unlocked(home)
-            except (OSError, json.JSONDecodeError, ValueError):
+                doc = _load_queue_unlocked_for_offer(home)
+            except (OSError, json.JSONDecodeError, ValueError, RuntimeError):
                 return "error", None
             # FR #3867: promote unaccepted rows a digest seat is already working (lost ACK
             # across chair restart) before purging offered_to or picking a new offer.
@@ -20748,8 +20780,8 @@ def assign_row(
     try:
         with _lock(home):
             try:
-                doc = _load_queue_unlocked(home)
-            except (OSError, json.JSONDecodeError, ValueError):
+                doc = _load_queue_unlocked_for_offer(home)
+            except (OSError, json.JSONDecodeError, ValueError, RuntimeError):
                 return "refused", "queue unreadable"
             idx = None
             for i, row in enumerate(doc["unaccepted"]):

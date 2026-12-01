@@ -139,3 +139,5 @@ Troubleshoot: compare TipForm vs `Invoke-JeevesMonitorCheck -Check stuck_accepte
 - Do not park this playbook under harvest/SKILL.md (moved from harvest tip #10458).
 - When flamingo seat is idle but chair offered_to is set, file tray agent-watcher dispatch delivery under BOB-TRAY-UI digest (#9259 / #9403); pair with chair offered_to ghost (#9402).
 - Redqueen tray test-install: Install-BobTrayRedqueen.ps1 -WorkflowRunId <green> -Install. Pair with hash-verified bob-worker (#9547 dispatch NACK) + bob-ear; stop ircBob before ear exe swap. Existing seats keep prior bob-worker run-copy until !recycleseat/new Agents click.
+<!-- harvest-tip:intake-in_ens_7f7900936345 -->
+- Tray hover: Job Start and Job End stamp work_since on the digest worker row. Format-BobTrayWorkerLine shows that age as Nm on the worker line. Do not print the word progress on the tray line. Do not park this playbook under harvest/SKILL.md (MRB #11060).
