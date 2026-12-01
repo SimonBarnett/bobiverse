@@ -19,6 +19,7 @@ Windows integrated security. No SQL password. Connection is `BOB_GITJOBS_SERVER`
 - Focus is on the repo: `InFocus`, `FocusPriority` (lower is sooner), `FocusLabel`, `FocusStrict`. A repo with `InFocus=0` is known but not in the chair focus set.
 - `gitjobs.RepoFlag` is `(RepoId, Flag)`. The GitHub topic `priority-customer` is stored as flag `priority-customer`. That flag adds low focus (`FocusPriority` 9, label `low`) only when the repo has no stronger focus. High (1) and medium (5) stay.
 - Jobs stay in buckets `unaccepted`, `accepted`, `done`. Do not store focus as a job.
+- `gitjobs.Note` is an agent comment. `RepoId` is required. `JobId` is optional. `Author` is the seat nick. `Body` is the comment. Notes are append-only.
 
 ## Hourly refresh
 
