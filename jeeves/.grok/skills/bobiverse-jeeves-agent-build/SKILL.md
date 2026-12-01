@@ -66,6 +66,9 @@ gh run list -R SimonBarnett/bobiverse --workflow build-jeeves.yml --branch main 
   is covered by the earlier run only if nothing Jeeves-relevant changed in between.
 - **Never compile Jeeves locally, and never on MarchHare.** `Build-Jeeves.ps1` runs only inside the workflow, after
   `jeeves/tests` pass (FR #7547).
+- After a pull request merges, later pushes on that branch do not run build-jeeves. Open a new pull request so the workflow runs. Install only a green artifact whose commit contains the change.
+- Adding a page under docs/webhooks must raise the expected page count in test_fr7478_webhook_docs_logo.py in the same change, or pytest fails because the pin still expects the old page count.
+- A jeeves pack test that exits on assert_jeeves_pyodbc_embed failed is a Build-Jeeves embed assert. The truncated stdout that mentions GROK.md is not a missing skill book.
 
 ## Verify the downloaded Jeeves artifact (on the operator host, into a staging dir, never the live folder)
 

@@ -5,7 +5,8 @@
 
 .DESCRIPTION
   FR #2354: v0.1.22 shipped only bob-*.msi; airc self-update Check returned no-matching-asset.
-  UAT / release publish must run Pack-BobiverseRelease -Product all and upload every product MSI.
+  CAST IRON: each MSI recipe passes -Products for that product only and uploads only those assets.
+  The default list is the old combined tag. A product recipe must not rely on that default.
 
 .EXAMPLE
   .\Assert-BobiverseReleaseAssets.ps1 -Repo SimonBarnett/bobiverse -Tag v0.1.22
