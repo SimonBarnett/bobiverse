@@ -39,6 +39,7 @@ from urllib.request import Request, urlopen
 
 import bobhours
 import bobreport
+import github_db_webhook  # /bob/v1/git writes gitjobs.Ci from workflow_run and check_run
 import builds_catalog
 import intake
 import jira_webhook
@@ -597,8 +598,6 @@ def _write_git_db(event: str, payload: dict) -> None:
     """
     result = None
     try:
-        import github_db_webhook
-
         result = github_db_webhook.apply_github_event(payload, event)
     except Exception as exc:
         print(

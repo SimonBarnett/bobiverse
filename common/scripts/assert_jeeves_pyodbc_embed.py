@@ -16,6 +16,12 @@ def find_pyz(root: Path) -> Path | None:
     return hits[0] if hits else None
 
 
+def _names(raw) -> set[str]:
+    if isinstance(raw, dict):
+        return {str(k) for k in raw.keys()}
+    return {str(x) for x in raw}
+
+
 def toc_names(pyz: Path) -> set[str]:
     try:
         from PyInstaller.loader.pyimod01_archive import ZlibArchiveReader
@@ -23,9 +29,21 @@ def toc_names(pyz: Path) -> set[str]:
         from PyInstaller.archive.readers import ZlibArchiveReader  # type: ignore
     arch = ZlibArchiveReader(str(pyz))
     raw = getattr(arch, "toc", None) or getattr(arch, "_toc", None) or {}
-    if isinstance(raw, dict):
-        return {str(k) for k in raw.keys()}
-    return {str(x) for x in raw}
+    return _names(raw)
+
+
+def exe_names(exe: Path) -> set[str]:
+    """C-extension modules live in the EXE archive, not the PYZ."""
+    try:
+        from PyInstaller.archive.readers import CArchiveReader
+    except Exception:
+        return set()
+    try:
+        arch = CArchiveReader(str(exe))
+    except Exception:
+        return set()
+    raw = getattr(arch, "toc", None) or {}
+    return _names(raw)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -37,8 +55,12 @@ def main(argv: list[str] | None = None) -> int:
         print("no PYZ-00.pyz under", args.work)
         return 1
     names = toc_names(pyz)
-    present = any(x == "pyodbc" or x.startswith("pyodbc.") for x in names)
+    present = any(x == "pyodbc" or x.startswith("pyodbc") for x in names)
     if not present:
+        for exe in sorted(args.work.rglob("*.exe")):
+            if any(x == "pyodbc" or x.startswith("pyodbc") for x in exe_names(exe)):
+                print(f"pyodbc present in {exe}")
+                return 0
         print("PYZ missing pyodbc")
         return 1
     print(f"pyodbc present in {pyz}")
