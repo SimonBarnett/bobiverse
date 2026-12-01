@@ -37,3 +37,30 @@ def test_each_agents_link_is_a_start_menu_shortcut():
         assert f"Add-Spec '{label}'" in spec, (
             f"systray Agents item {label!r} has no Bobiverse Start Menu shortcut"
         )
+
+
+def _add_spec_line(spec: str, label: str) -> str:
+    for line in spec.splitlines():
+        if f"Add-Spec '{label}'" in line:
+            return line
+    return ""
+
+
+def test_jeeves_startmenu_uses_bob_worker_not_vendor_exe():
+    """FR #9640: tray Agents > Jeeves is bob-worker --mode jeeves (not vendor JeevesAgent.exe)."""
+    line = _add_spec_line(COMMON.read_text(encoding="utf-8"), "Jeeves")
+    assert line, "Jeeves Add-Spec missing"
+    assert "bob-worker" in line and "--mode jeeves" in line
+    assert "JeevesAgent.exe" not in line
+
+
+def test_plan_priority_startmenu_stages_vendor_exe_vars():
+    """Plan/Priority shortcuts use vendor\\ PlanAgent/PriorityAgent paths (FR #9640)."""
+    block = COMMON.read_text(encoding="utf-8")
+    anchor = block.find("# CI: common/tests/test_agent_startmenu_links.py")
+    assert anchor >= 0, "Agents Start Menu block missing"
+    chunk = block[anchor : anchor + 1200]
+    assert r"vendor\plan\PlanAgent.exe" in chunk
+    assert r"vendor\priority\PriorityAgent.exe" in chunk
+    assert "$planExe" in _add_spec_line(chunk, "Plan")
+    assert "$priExe" in _add_spec_line(chunk, "Priority")
