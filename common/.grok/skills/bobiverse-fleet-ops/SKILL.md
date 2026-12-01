@@ -223,3 +223,4 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 <!-- harvest-tip:intake-in_5f4f0ff6c40e48f1 -->
 - Copilot task prompts start with https://bob.ntsa.uk/mcp list_catalog/get_skill; re-check pool remaining immediately before each of the two slots; !copilot must be in is_focus_family.
 <!-- harvest-lessons-eof -->
+- A !seats ear hotpatch is bob-ear.exe on the machine that runs ircBob. Walrus chairs ircJeeves only; do not look for ircBob there.
