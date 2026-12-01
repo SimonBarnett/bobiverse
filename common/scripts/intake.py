@@ -1618,6 +1618,106 @@ def harvest_tip_blocks_in_text(text: str) -> dict[str, str]:
     return blocks
 
 
+def harvest_tip_anchor_ids_in_order(text: str) -> list[str]:
+    """Harvest-tip anchor ids in file order (FR #11278 duplicate detection)."""
+    return [
+        m.group(1).strip()
+        for m in _HARVEST_TIP_LINE_RE.finditer(str(text or ""))
+        if m.group(1).strip()
+    ]
+
+
+def duplicate_harvest_tip_anchor_ids(text: str) -> list[str]:
+    """Anchor ids that appear more than once (merge=union double-append class)."""
+    counts: dict[str, int] = {}
+    for aid in harvest_tip_anchor_ids_in_order(text):
+        counts[aid] = counts.get(aid, 0) + 1
+    return sorted(aid for aid, n in counts.items() if n > 1)
+
+
+def harvest_tip_anchors_newly_duplicated(base_md: str, head_md: str) -> list[str]:
+    """Anchors whose count increased into duplicate territory vs base (FR #11278).
+
+    Legacy duplicates already on main do not trip; only merges that add another
+    copy of the same ``harvest-tip`` block fail the gate.
+    """
+    base_counts: dict[str, int] = {}
+    for aid in harvest_tip_anchor_ids_in_order(base_md):
+        base_counts[aid] = base_counts.get(aid, 0) + 1
+    head_counts: dict[str, int] = {}
+    for aid in harvest_tip_anchor_ids_in_order(head_md):
+        head_counts[aid] = head_counts.get(aid, 0) + 1
+    out: list[str] = []
+    for aid, head_n in head_counts.items():
+        if head_n > 1 and head_n > base_counts.get(aid, 0):
+            out.append(aid)
+    return sorted(out)
+
+
+def _advance_past_harvest_tip_block(lines: list[str], start: int) -> int:
+    """Index after the harvest-tip block starting at ``start``."""
+    i = start
+    if i >= len(lines):
+        return i
+    stripped = lines[i].strip()
+    if not _HARVEST_TIP_LINE_RE.fullmatch(stripped):
+        return start + 1
+    i += 1
+    while i < len(lines):
+        s = lines[i].strip()
+        if _HARVEST_TIP_LINE_RE.fullmatch(s) or s == HARVEST_LESSONS_EOF_MARKER:
+            break
+        if s.startswith("## ") and i > start + 1:
+            break
+        if s.startswith("- "):
+            i += 1
+            continue
+        if not s:
+            i += 1
+            if i > start + 1:
+                break
+            continue
+        break
+    return i
+
+
+def dedupe_harvest_tip_blocks(text: str) -> str:
+    """Drop later harvest-tip blocks with the same anchor (keep first)."""
+    lines = str(text or "").splitlines(keepends=True)
+    if not lines:
+        return str(text or "")
+    seen: set[str] = set()
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
+        m = _HARVEST_TIP_LINE_RE.fullmatch(stripped)
+        if not m:
+            out.append(lines[i])
+            i += 1
+            continue
+        anchor = m.group(1).strip()
+        if anchor in seen:
+            i = _advance_past_harvest_tip_block(lines, i)
+            continue
+        seen.add(anchor)
+        end = _advance_past_harvest_tip_block(lines, i)
+        out.extend(lines[i:end])
+        i = end
+    return "".join(out)
+
+
+def assert_unique_harvest_tip_anchors(text: str, *, path: str = "") -> None:
+    """Raise ValueError when duplicate harvest-tip anchors are present."""
+    dupes = duplicate_harvest_tip_anchor_ids(text)
+    if not dupes:
+        return
+    where = f" in {path}" if path else ""
+    raise ValueError(
+        f"duplicate harvest-tip anchors{where}: {', '.join(dupes)}"
+    )
+
+
 def _tip_block_lesson_text(block: str) -> str:
     for line in str(block or "").splitlines():
         s = line.strip()

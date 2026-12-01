@@ -18,6 +18,15 @@ SKILL_SOURCES_PREFIX = "docs/skill-sources/"
 MCP_CATALOG_PREFIX = "apps/mcp-catalog/catalog/"
 HARVEST_LOG_PATH = "common/docs/skill-harvest-log.md"
 MAX_CHANGED_PATHS = 12
+# .gitattributes merge=union skill books (FR #9915 / #11278).
+UNION_MERGE_HARVEST_SKILL_PATHS = frozenset(
+    {
+        "common/.grok/skills/harvest/SKILL.md",
+        "common/.grok/skills/harvest/lessons.md",
+        "common/.grok/skills/harvest-agent-skills/SKILL.md",
+        "bob/.grok/skills/bobiverse-bob-worker/lessons.md",
+    }
+)
 
 
 def _norm_path(path: str) -> str:

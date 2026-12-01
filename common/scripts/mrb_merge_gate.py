@@ -12,6 +12,7 @@ never reaches a separate ``gh pr merge`` (FR #9083 / #8977). Chair offer skip li
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import subprocess
@@ -623,6 +624,118 @@ def resolve_linked_fr_hold(
     return True, None
 
 
+def _gh_api_json(
+    url: str, *, token: str | None = None, method: str = "GET"
+) -> dict | list | None:
+    tok = (token if token is not None else _gh_token()).strip()
+    if not tok:
+        return None
+    req = urllib.request.Request(
+        url,
+        method=method,
+        headers={
+            "Authorization": f"Bearer {tok}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "bobiverse-mrb-merge-gate",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+def _decode_github_contents(meta: dict) -> str:
+    enc = str(meta.get("encoding") or "").strip().lower()
+    raw = meta.get("content") or ""
+    if enc == "base64":
+        try:
+            return base64.b64decode(str(raw).encode("ascii"), validate=False).decode("utf-8")
+        except Exception:
+            return ""
+    return str(raw or "")
+
+
+def fetch_file_at_ref(repo: str, path: str, ref: str, *, token: str | None = None) -> str:
+    """UTF-8 file contents at ``ref`` (empty when unavailable)."""
+    from urllib.parse import quote
+
+    path = str(path or "").strip().replace("\\", "/").lstrip("/")
+    ref = str(ref or "").strip()
+    if not path or not ref:
+        return ""
+    qpath = quote(path, safe="/")
+    qref = quote(ref, safe="")
+    meta = _gh_api_json(
+        f"https://api.github.com/repos/{repo}/contents/{qpath}?ref={qref}",
+        token=token,
+    )
+    if not isinstance(meta, dict):
+        return ""
+    return _decode_github_contents(meta)
+
+
+def fetch_pr_changed_filenames(
+    repo: str, num: str, *, token: str | None = None
+) -> list[str]:
+    """Paths changed on the pull (paginated list)."""
+    num_s = str(num).lstrip("#")
+    paths: list[str] = []
+    page = 1
+    while page <= 10:
+        data = _gh_api_json(
+            f"https://api.github.com/repos/{repo}/pulls/{num_s}/files"
+            f"?per_page=100&page={page}",
+            token=token,
+        )
+        if not isinstance(data, list) or not data:
+            break
+        for row in data:
+            if isinstance(row, dict):
+                fn = str(row.get("filename") or "").replace("\\", "/").lstrip("/")
+                if fn:
+                    paths.append(fn)
+        if len(data) < 100:
+            break
+        page += 1
+    return paths
+
+
+def evaluate_harvest_tip_anchor_merge_gate(
+    repo: str, num: str, *, token: str | None = None
+) -> tuple[bool, str]:
+    """FR #11278: refuse when tip head newly stacks a duplicate harvest-tip anchor."""
+    import harvest_lesson_tip
+    import intake
+
+    pr = _fetch_pull_json(repo, num, token=token)
+    if not pr:
+        return True, ""
+    head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+    head_sha = str(head.get("sha") or "").strip()
+    base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
+    base_sha = str(base.get("sha") or "").strip()
+    if not head_sha or not base_sha:
+        return True, ""
+    changed = set(fetch_pr_changed_filenames(repo, num, token=token))
+    targets = sorted(changed & harvest_lesson_tip.UNION_MERGE_HARVEST_SKILL_PATHS)
+    if not targets:
+        return True, ""
+    for path in targets:
+        head_md = fetch_file_at_ref(repo, path, head_sha, token=token)
+        base_md = fetch_file_at_ref(repo, path, base_sha, token=token)
+        if not head_md:
+            continue
+        dupes = intake.harvest_tip_anchors_newly_duplicated(base_md, head_md)
+        if dupes:
+            return (
+                False,
+                f"harvest-tip anchor(s) newly duplicated in {path}: {', '.join(dupes)}",
+            )
+    return True, ""
+
+
 def assert_mrb_merge_allowed(repo: str, num: str, *, token: str | None = None) -> None:
     """Raise RuntimeError when merge must be refused.
 
@@ -648,6 +761,9 @@ def assert_mrb_merge_allowed(repo: str, num: str, *, token: str | None = None) -
     )
     if not ok:
         raise RuntimeError(f"FR #3928 merge refused for {repo}#{num}: {reason}")
+    ok_ht, reason_ht = evaluate_harvest_tip_anchor_merge_gate(repo, num, token=token)
+    if not ok_ht:
+        raise RuntimeError(f"FR #11278 merge refused for {repo}#{num}: {reason_ht}")
 
 
 def fetch_pr_merge_snapshot(
@@ -797,7 +913,9 @@ def gated_auto_merge(
     except RuntimeError as e:
         msg = str(e)
         sys.stderr.write(msg + "\n")
-        if msg.startswith(("FR #3928 merge refused", "FR #11169 merge refused")):
+        if msg.startswith(
+            ("FR #3928 merge refused", "FR #11169 merge refused", "FR #11278 merge refused")
+        ):
             return 2
         return 1
     return finish_merge(0, repo, num)
@@ -829,7 +947,9 @@ def main(argv: list[str] | None = None) -> int:
     except RuntimeError as e:
         msg = str(e)
         sys.stderr.write(msg + "\n")
-        if msg.startswith(("FR #3928 merge refused", "FR #11169 merge refused")):
+        if msg.startswith(
+            ("FR #3928 merge refused", "FR #11169 merge refused", "FR #11278 merge refused")
+        ):
             return 2
         return 1
     sys.stdout.write(f"ok: merge allowed for {repo}#{num}\n")
