@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 from repo_layout import ROOT
@@ -97,27 +99,46 @@ def test_fr11306_reads_new_trace_rows(tmp_path: Path):
         "2026-12-01 13:16:58\tbob-test\thelp\trelated: !list !assign\n"
     )
 
-    ps = f"""
-$job = Start-Job -ScriptBlock {{
-  Start-Sleep -Milliseconds 400
-  Add-Content -LiteralPath '{trace}' -Value @'
-{new_rows.strip()}
-'@ -Encoding UTF8
-}}
-& '{SCRIPT}' -Command '!help focus' -EarOutbox '{outbox}' -Trace '{trace}' -TimeoutSec 3 -PollMs 100
-Receive-Job $job -Wait | Out-Null
-Remove-Job $job -Force
-"""
+    def _append_trace_after_delay() -> None:
+        time.sleep(0.4)
+        with trace.open("a", encoding="utf-8", newline="") as fh:
+            fh.write(new_rows)
+
+    delay = threading.Thread(target=_append_trace_after_delay, daemon=True)
+    delay.start()
     r = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(SCRIPT),
+            "-Command",
+            "!help focus",
+            "-EarOutbox",
+            str(outbox),
+            "-Trace",
+            str(trace),
+            "-TimeoutSec",
+            "5",
+            "-PollMs",
+            "100",
+        ],
         capture_output=True,
         text=True,
         timeout=60,
         cwd=str(ROOT),
     )
+    delay.join(timeout=10)
     assert r.returncode == 0, (r.stdout, r.stderr)
     assert "syntax:" in r.stdout
     assert "what:" in r.stdout
     assert "related:" in r.stdout
     assert outbox.is_file()
     assert "!help focus" in outbox.read_text(encoding="utf-8")
+
+
+def test_fr11306_script_source_trailing_newline():
+    raw = SCRIPT.read_bytes()
+    assert raw.endswith(b"\n"), "Invoke-JeevesEarCommand.ps1 must end with newline (MRB hygiene)"
