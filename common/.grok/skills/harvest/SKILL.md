@@ -834,18 +834,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When a stall receipt evidence.row issue is closed, auto-close the bobiverse stall via ticket_closure reconcile, not only when seats still give up on live queue rows.
 <!-- harvest-tip:intake-in_ens_6068d040da4c -->
 - Check row_require_machine before bobiverse machine GIVEUP; body require_machine: alone does not pin; jeeves.exe: title pins walrus
-<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
-- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_f7ee15af68c6493d -->
 - #10059 blocks ordinary OPEN depends; unheld fr-digest uses ok-fr-digest (BOB-G1)
 <!-- harvest-tip:intake-in_ens_918f8c32f4c2 -->
 - When detect_self_review_deadlock fires false stalls on stale author_seats, enrich MRB rows and use _mrb_idle_block_reason like offer before idle-block checks.
-<!-- harvest-tip:intake-in_ens_918f8c32f4c2 -->
-- When detect_self_review_deadlock fires false stalls on stale author_seats, enrich MRB rows and use _mrb_idle_block_reason like offer before idle-block checks.
-<!-- harvest-tip:intake-in_ens_6068d040da4c -->
-- Check row_require_machine before bobiverse machine GIVEUP; body require_machine: alone does not pin; jeeves.exe: title pins walrus
-<!-- harvest-tip:intake-in_f7ee15af68c6493d -->
-- #10059 blocks ordinary OPEN depends; unheld fr-digest uses ok-fr-digest (BOB-G1)
 <!-- harvest-tip:intake-in_0b79506d920a4733 -->
 - In embedded WinPS launchers, reuse coerced capture blobs (outStr) for -match gates instead of raw stderr+stdout + joins
 <!-- harvest-tip:intake-in_584312a6c5584837 -->
