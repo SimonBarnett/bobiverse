@@ -576,25 +576,103 @@ public sealed class IrcSession
             return;
         }
 
-        if (!StatusVerb.TryParse(cleaned, out var jobId, out var isStatus) || !isStatus)
+        if (!TryBuildOperatorReply(cleaned, nick, out var reply))
         {
             return;
         }
 
-        var reason = _auth.DenyReason(nick);
-        string reply;
-        if (!string.IsNullOrEmpty(reason))
+        _ = ReplyToNickAsync(nick, reply);
+    }
+
+    private bool TryBuildOperatorReply(string cleaned, string nick, out string reply)
+    {
+        reply = "";
+
+        if (StatusVerb.TryParse(cleaned, out var jobId, out var isStatus) && isStatus)
         {
-            reply = StatusVerb.FormatDenyReply(jobId, reason);
-            _log.Info($"auth-deny nick={nick} reason={reason} verb=STATUS");
-        }
-        else
-        {
-            reply = StatusVerb.FormatAcceptReply(_options.Machine, jobId);
-            _log.Info($"auth-allow nick={nick} verb=STATUS");
+            var reason = _auth.DenyReason(nick);
+            if (!string.IsNullOrEmpty(reason))
+            {
+                _log.Info($"auth-deny nick={nick} reason={reason} verb=STATUS");
+                reply = StatusVerb.FormatDenyReply(jobId, reason);
+            }
+            else
+            {
+                _log.Info($"auth-allow nick={nick} verb=STATUS");
+                reply = StatusVerb.FormatAcceptReply(_options.Machine, jobId);
+            }
+
+            return true;
         }
 
-        _ = ReplyToNickAsync(nick, reply);
+        if (UpdateVerb.TryParseAllowlisted(cleaned, out jobId, out var product, out var version, out var allowlisted))
+        {
+            var reason = _auth.DenyReason(nick);
+            if (!string.IsNullOrEmpty(reason))
+            {
+                _log.Info($"auth-deny nick={nick} reason={reason} verb=UPDATE");
+                reply = ControlVerbReplies.FormatAuthDeny(jobId, reason);
+                return true;
+            }
+
+            if (allowlisted)
+            {
+                _log.Info($"auth-allow nick={nick} verb=UPDATE");
+                reply = UpdateVerb.FormatAcceptReply(jobId, product, version);
+                return true;
+            }
+
+            _log.Info($"auth-allow nick={nick} verb=UPDATE usage");
+            reply = ControlVerbReplies.FormatUsage(jobId, "UPDATE", UpdateVerb.UsageAllowed);
+            return true;
+        }
+
+        if (JobsVerb.TryParseVersion(cleaned, out jobId, out var isVersion))
+        {
+            var reason = _auth.DenyReason(nick);
+            if (!string.IsNullOrEmpty(reason))
+            {
+                _log.Info($"auth-deny nick={nick} reason={reason} verb=VERSION");
+                reply = ControlVerbReplies.FormatAuthDeny(jobId, reason);
+                return true;
+            }
+
+            if (isVersion)
+            {
+                var ver = AircVersionProbe.ReadAircVersion(_options.Home);
+                _log.Info($"auth-allow nick={nick} verb=VERSION");
+                reply = JobsVerb.FormatAcceptReply(_options.Machine, ver, jobId);
+                return true;
+            }
+
+            _log.Info($"auth-allow nick={nick} verb=JOB usage");
+            reply = ControlVerbReplies.FormatUsage(jobId, "JOB", JobsVerb.UsageAllowed);
+            return true;
+        }
+
+        if (!ShellVerb.TryParse(cleaned, out jobId, out var shellAllowlisted))
+        {
+            return false;
+        }
+
+        var shellReason = _auth.DenyReason(nick);
+        if (!string.IsNullOrEmpty(shellReason))
+        {
+            _log.Info($"auth-deny nick={nick} reason={shellReason} verb=shell");
+            reply = ControlVerbReplies.FormatAuthDeny(jobId, shellReason);
+            return true;
+        }
+
+        if (shellAllowlisted)
+        {
+            _log.Info($"auth-allow nick={nick} verb=shell");
+            reply = ShellVerb.FormatAcceptReply(jobId);
+            return true;
+        }
+
+        _log.Info($"auth-allow nick={nick} verb=shell usage");
+        reply = ControlVerbReplies.FormatUsage(jobId, "shell", ShellVerb.UsageAllowed);
+        return true;
     }
 
     private bool IsControlTarget(string target, string consoleNick)

@@ -33,7 +33,8 @@ def test_fr11054_session_handles_privmsg_status():
 def test_fr11054_auth_and_status_helpers_present():
     assert "DenyReason" in _t(AUTH)
     assert "FormatAcceptReply" in _t(STATUS)
-    assert "not-op" in _t(STATUS)
+    replies = ROOT / "airc" / "dotnet" / "AircServiceNet" / "Irc" / "ControlVerbReplies.cs"
+    assert "not-op" in _t(replies)
 
 
 def test_fr11054_status_integration_tests_exist():
