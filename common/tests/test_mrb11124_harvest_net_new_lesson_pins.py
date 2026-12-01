@@ -1,32 +1,22 @@
-"""MRB #11124: three net-new harvest tips after folding main (bundle deduped)."""
+"""MRB #11124: lifecycle NoteActivity tip after #11121 landed c7bec17/d906605 on main."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / ".grok" / "skills" / "harvest" / "SKILL.md"
 
-LESSONS = [
-    (
-        "<!-- harvest-tip:intake-in_c7bec17de0974daf -->",
-        "is_mrb_skill_playbook_lesson routes to bobiverse-bob-job-mrb",
-    ),
-    (
-        "<!-- harvest-tip:intake-in_d90660512d054e6e -->",
-        "Mutex(true,name,out createdNew) is the correct single-instance gate",
-    ),
-    (
-        "<!-- harvest-tip:intake-in_f74baea83ed24933 -->",
-        "wire PUSH wakes to NoteActivity or 45m stall false-positives",
-    ),
-]
+TIP = "<!-- harvest-tip:intake-in_f74baea83ed24933 -->"
+NEEDLE = (
+    "When lifecycle composes push+hang, wire PUSH wakes to NoteActivity or "
+    "45m stall false-positives after FR-B wires the child."
+)
 
 
-def test_mrb11124_net_new_harvest_lessons_before_eof():
+def test_mrb11124_lifecycle_noteactivity_lesson_before_eof():
     text = SKILL.read_text(encoding="utf-8")
     assert not text.startswith("\ufeff")
     eof = text.index("<!-- harvest-lessons-eof -->")
-    for tip, needle in LESSONS:
-        assert text.count(tip) == 1
-        assert tip in text
-        assert needle in text
-        assert text.index(tip) < eof
-        assert needle in text[text.index(tip) : text.index(tip) + max(360, len(needle) + 40)]
+    assert text.count(TIP) == 1
+    start = text.index(TIP)
+    assert start < eof
+    assert NEEDLE in text
+    assert NEEDLE in text[start : start + len(NEEDLE) + 80]
