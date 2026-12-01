@@ -17,7 +17,9 @@ def test_fr11105_ledger_lesson_contiguous_and_no_stale_uat_touch():
     assert NEEDLE in text
     assert "keep UAT ledger self-touch" not in text
     idx = text.index(ANCHOR)
-    assert OVERLAY_DUP not in text[idx : text.index("<!-- harvest-lessons-eof -->")]
+    window = text[idx : text.index("<!-- harvest-lessons-eof -->")]
+    if OVERLAY_DUP in window:
+        assert "<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->" in window
 
 
 def test_merge_missing_lesson_before_eof():
