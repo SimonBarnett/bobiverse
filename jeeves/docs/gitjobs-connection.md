@@ -37,8 +37,9 @@ queue-shaped JSON document from SQL and writes `queue.projected.json`.
 **Writers:** BobCallback / hourly resync writers (FR-2+) use the connection string
 with permissions to `INSERT`/`UPDATE`/`DELETE` on `gitjobs.Job`.
 
-**Not SQL writers on offer path:** worker seats, monitor checks; `offer_preplan`
-must stay free of `pyodbc` / `SqlClient` (chair Python may project when env is set).
+**Not SQL writers on offer path:** worker seats, monitor checks; frozen
+`offer_preplan` stays **json-only** (no `pyodbc` / `SqlClient`; chair Python may
+project when env is set).
 
 Integrated Windows auth from walrus or a fleet jump host is the default. SQL login
 names and passwords are never documented here.

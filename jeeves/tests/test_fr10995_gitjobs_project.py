@@ -93,7 +93,10 @@ def test_fr10995_offer_load_for_offer_skips_queue_file(home: Path, monkeypatch):
         "accepted": [],
         "done": [],
     }
-    gitclaim._write_queue(gitclaim.queue_path(home), stale)
+    # FR #10994: _write_queue mirrors into SQL; write stale file only (no mirror).
+    gitclaim.queue_path(home).write_text(
+        json.dumps(stale, indent=2) + "\n", encoding="utf-8"
+    )
     reads: list[str] = []
     real_read = gitclaim._read_queue_file
 
@@ -110,9 +113,13 @@ def test_fr10995_offer_load_for_offer_skips_queue_file(home: Path, monkeypatch):
 def test_fr10995_offer_focus_top_uses_sql_not_stale_file(home: Path):
     db = Path(home) / "gitjobs.db"
     gitjobs_project.seed_sqlite_job(db, "unaccepted", _row(3, seq=1))
-    gitclaim._write_queue(
-        gitclaim.queue_path(home),
-        {"v": 1, "unaccepted": [_row(99999)], "accepted": [], "done": []},
+    gitclaim.queue_path(home).write_text(
+        json.dumps(
+            {"v": 1, "unaccepted": [_row(99999)], "accepted": [], "done": []},
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
     )
     fi.handle_focus_cmd(home, REPO)
     st, job = gitclaim.offer_focus_top(
@@ -128,9 +135,13 @@ def test_fr10995_offer_focus_top_uses_sql_not_stale_file(home: Path):
 def test_fr10995_public_report_uses_sql_projection(home: Path):
     db = Path(home) / "gitjobs.db"
     gitjobs_project.seed_sqlite_job(db, "unaccepted", _row(55))
-    gitclaim._write_queue(
-        gitclaim.queue_path(home),
-        {"v": 1, "unaccepted": [_row(1)], "accepted": [], "done": []},
+    gitclaim.queue_path(home).write_text(
+        json.dumps(
+            {"v": 1, "unaccepted": [_row(1)], "accepted": [], "done": []},
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
     )
     q = bobreport._public_queue(home)
     assert q["unaccepted"][0]["id"] == "#55"
