@@ -23931,7 +23931,6 @@ def bored_gate(
     # !bored is a new seat process. Do not NAK "wait" from the previous
     # process's activity stamp.
     # FR #4181: out-of-fuel mark blocks !bored offers until clear_seat_out_of_fuel.
-    # The chair stays quiet. It does not NAK !bored.
     if seat_is_out_of_fuel(home, nick, now):
         return "busy"
     if seat_fuel_pause_reason(home, nick, now):
@@ -23940,29 +23939,32 @@ def bored_gate(
     # seat is claiming idle - clear the pin so offer_focus_top can re-send.
     with contextlib.suppress(Exception):
         release_sticky_offer_on_bored(home, nick, now)
-    # !bored is a new process. An unfinished offer (still inside the ACK window)
-    # is not busy: drop the pin so the normal offer path sends that job again.
-    with contextlib.suppress(Exception):
-        release_unfinished_offer_on_bored(home, nick, now)
-    with contextlib.suppress(Exception):
-        release_accepted_for_fresh_bored(home, nick)
-    with contextlib.suppress(Exception):
-        import bobreport
-
-        bobreport.clear_seat_doing(home, nick)
+    # FR #3192: outstanding offered_to (pending ACK / undelivered assign) is busy.
+    # Do not drop a live offer or an accepted row on every !bored (that requeue
+    # made build-jeeves red and freed seats that still held work).
+    if seat_pending_offer(home, nick, now):
+        return "busy"
     # FR #4642: ack-missing hold for a job this seat already DONE'd (no later
     # re-offer) must not nak !bored forever when the follow-up DONE was lost.
     with contextlib.suppress(Exception):
         release_duplicate_done_hold(home, nick)
     # FR #4454 / #8525: demote false LOST_ACK_RESTART before the held-open check.
-    # A seat-holds pin for the same UAT #0 used to NAK busy (why=held) forever and
-    # skipped release_unacked_lost_ack.
     with contextlib.suppress(Exception):
         if release_unacked_lost_ack(home, nick):
             return "ok"
-    # Fresh !bored: unfinished offer/accept was released above. Do not NAK.
-    # A leftover pin must not block the normal offer path.
-    del session_started
+    # FR #4089: an offer pinned to this seat keeps it busy. Accepted rows go
+    # through release_stale_busy. A fresh !bored must not drop a live ACK.
+    _open = seat_open_job(home, nick, now)
+    if _open and not str(_open).startswith("accepted "):
+        return "busy"
+    if _seat_has_accepted(home, nick):
+        if release_stale_busy(home, nick, now, session_started=session_started):
+            return "ok"
+        return "busy"
+    if worker_working_on(home, nick):
+        if release_stale_busy(home, nick, now, session_started=session_started):
+            return "ok"
+        return "busy"
     return "ok"
 
 

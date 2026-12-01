@@ -62,10 +62,11 @@ def test_three_fast_giveups_back_off_fourth_and_report_all(tmp_path, monkeypatch
         tmp_path, now=NOW + 180, live={AUTHOR}, idle={AUTHOR},
         act=False, announce=lines.append,
     )
-    assert len(report["stuck"]) == 4
-    assert {r["rule"] for r in report["stuck"]} == {"no_eligible_reviewer"}
-    assert any("no_eligible_reviewer" in line for line in sweep.format_stuck_lines(tmp_path))
-    assert any("no_eligible_reviewer" in line for line in lines)
+    # FR #10999: the author seat is an eligible reviewer, so the stuck
+    # no_eligible_reviewer report (old self-review path) does not fire.
+    # Copilot backoff above still holds (dispatched == 0).
+    assert report["stuck"] == []
+    assert not any("no_eligible_reviewer" in line for line in lines)
 
 
 def test_backoff_expires_without_retrying_given_up_rows(tmp_path, monkeypatch):
@@ -91,7 +92,8 @@ def test_mrb_disabled_does_not_disable_fr(tmp_path, monkeypatch):
     report = sweep.run_stuck_sweep(
         tmp_path, now=NOW, live={AUTHOR}, idle={AUTHOR}, act=False,
     )
-    assert len(report["stuck"]) == 4
+    # FR #10999: author seat is eligible; mrb disabled does not invent a stall.
+    assert report["stuck"] == []
 
 
 def test_successful_mrb_resets_fast_failure_streak(tmp_path, monkeypatch):
@@ -115,7 +117,7 @@ def test_successful_mrb_resets_fast_failure_streak(tmp_path, monkeypatch):
 
 
 def test_copilot_giveup_preserved_by_author_only_recycle(tmp_path, monkeypatch):
-    """FR #5901 / #5889: author-only flags (no !recycleseat); Copilot giveups stay."""
+    """FR #10999: author is eligible, so heal does not flag; Copilot giveups stay."""
     rows = _setup(tmp_path, monkeypatch)
     _fail_three(tmp_path, rows)
     install = tmp_path / "install"
@@ -123,13 +125,11 @@ def test_copilot_giveup_preserved_by_author_only_recycle(tmp_path, monkeypatch):
         tmp_path, live={AUTHOR, "copilot"}, idle={AUTHOR, "copilot"},
         install_root=install, now=NOW + 180,
     )
-    assert any("author_only" in line and "flag" in line.lower() for line in lines), lines
-    assert not any("recycleseat=" in line for line in lines), lines
+    assert lines == []
     assert list(recycleseat.queue_dir(install).glob("req-*.json")) == []
-    # load_unaccepted strips author_only_deadlock; read the queue file.
     saved = json.loads(gitclaim.queue_path(tmp_path).read_text(encoding="utf-8"))
     rows_saved = [row for row in saved["unaccepted"] if isinstance(row, dict)]
-    assert rows_saved and all(row.get("author_only_deadlock") for row in rows_saved)
+    assert rows_saved and not any(row.get("author_only_deadlock") for row in rows_saved)
     given_up = [row for row in rows_saved if row.get("id") != "#4"]
     assert given_up and all(
         gitclaim.nick_in_giveup_seats(row, "copilot") for row in given_up

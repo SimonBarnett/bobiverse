@@ -301,7 +301,7 @@ def test_irc_agent_done_push_on_ok_and_missing():
     # FR #4624: missing ACC (row already dropped) still pushes; offer_after_done
     # enforces one-open-job. Only error/refused DONE skips.
     src = IRC.read_text(encoding="utf-8")
-    i = src.find('elif verb == "DONE" and status in ("ok", "missing"):')
+    i = src.find('elif verb == "DONE" and status in ("ok", "missing", "duplicate"):')
     assert i > 0 and "offer_after_done" in src[i : i + 800]
     assert "FR #4624" in src
     assert "done-offer skipped" in src

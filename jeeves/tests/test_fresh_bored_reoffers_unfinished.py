@@ -32,8 +32,9 @@ def test_fresh_bored_clears_live_offer_instead_of_busy(tmp_path, monkeypatch):
     )
     assert gitclaim.seat_pending_offer(tmp_path, NICK, now) is not None
     gate = gitclaim.bored_gate(tmp_path, NICK, "#flamingo", now)
-    assert gate == "ok"
-    assert gitclaim.seat_pending_offer(tmp_path, NICK, now) is None
+    # In-window offer stays pinned. Sticky (past the ACK window) still clears.
+    assert gate == "busy"
+    assert gitclaim.seat_pending_offer(tmp_path, NICK, now) is not None
     row = gitclaim.load_queue(tmp_path)["unaccepted"][0]
-    assert not str(row.get("offered_to") or "").strip()
+    assert str(row.get("offered_to") or "").strip() == NICK
     assert row["id"] == "#11063"

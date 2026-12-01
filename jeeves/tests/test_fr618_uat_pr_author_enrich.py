@@ -88,8 +88,15 @@ def test_offer_blocks_mrb_author_on_unstamped_uat_pr(tmp_path, monkeypatch):
             ],
         },
     )
+    # FR #10999 removed the chair self-review block.
     st, job = gitclaim.offer_focus_top(home, "marchhare-41928", "#marchhare")
-    assert st == "empty"
+    assert st == "ok" and job["id"] == "#0"
+    assert job.get("mrb_author_seat") == "marchhare-41928"
+    doc = gitclaim._load_queue_unlocked(home)
+    for r in doc.get("unaccepted") or []:
+        r.pop("offered_to", None)
+        r.pop("offered_ts", None)
+    gitclaim._write_queue(gitclaim.queue_path(home), doc)
     st2, job2 = gitclaim.offer_focus_top(home, "flamingo-9", "#flamingo")
     assert st2 == "ok" and job2["id"] == "#0"
     assert job2.get("mrb_author_seat") == "marchhare-41928"
@@ -141,7 +148,7 @@ def test_row_author_seats_includes_mrb_fix_author(tmp_path, monkeypatch):
     assert "ionos-2" in seats
 
 def test_offer_top_blocks_mrb_author_on_unstamped_uat_pr(tmp_path, monkeypatch):
-    """FR #618 letter: offer_top (non-focus) must enrich + author-block too."""
+    """FR #10999 removed the chair self-review block; offer_top still enriches the author stamp."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     home = tmp_path
     _digest(home, {"marchhare": [41928], "ionos": [1], "flamingo": [9]})
@@ -179,7 +186,13 @@ def test_offer_top_blocks_mrb_author_on_unstamped_uat_pr(tmp_path, monkeypatch):
         },
     )
     st, job = gitclaim.offer_top(home, "marchhare-41928", "#marchhare")
-    assert st == "empty"
+    assert st == "ok" and job["id"] == "#0"
+    assert job.get("mrb_author_seat") == "marchhare-41928"
+    doc = gitclaim._load_queue_unlocked(home)
+    for r in doc.get("unaccepted") or []:
+        r.pop("offered_to", None)
+        r.pop("offered_ts", None)
+    gitclaim._write_queue(gitclaim.queue_path(home), doc)
     st2, job2 = gitclaim.offer_top(home, "flamingo-9", "#flamingo")
     assert st2 == "ok" and job2["id"] == "#0"
     assert job2.get("mrb_author_seat") == "marchhare-41928"
@@ -270,7 +283,7 @@ def test_enrich_first_related_mrb_wins(tmp_path, monkeypatch):
 
 
 def test_offer_persists_stamps_so_reoffer_blocks_without_done(tmp_path, monkeypatch):
-    """After a third-party offer, stamps stay on the row (GIVEUP / drained-MRB safety)."""
+    """FR #10999: stamps stay on the row, and the MRB author may still be offered UAT."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     home = tmp_path
     _digest(home, {"marchhare": [41928], "flamingo": [9], "ionos": [1]})
@@ -316,4 +329,5 @@ def test_offer_persists_stamps_so_reoffer_blocks_without_done(tmp_path, monkeypa
     q["done"] = []
     gitclaim._write_queue(gitclaim.queue_path(home), q)
     st2, job2 = gitclaim.offer_focus_top(home, "marchhare-41928", "#marchhare")
-    assert st2 == "empty", "persisted mrb_author_seat must still block after done drained"
+    assert st2 == "ok" and job2["id"] == "#0"
+    assert job2.get("mrb_author_seat") == "marchhare-41928"

@@ -5983,7 +5983,10 @@ class Client:
                     return
         if self._maybe_startworker(src, target, body, to_channel=bool(to_channel), to_me=to_me):
             return
-        if self._maybe_seats(src, target, body, to_channel=bool(to_channel), to_me=to_me):
+        maybe_seats = getattr(self, "_maybe_seats", None)
+        if callable(maybe_seats) and maybe_seats(
+            src, target, body, to_channel=bool(to_channel), to_me=to_me
+        ):
             return
         if self._maybe_recycleseat(src, target, body, to_channel=bool(to_channel), to_me=to_me):
             return

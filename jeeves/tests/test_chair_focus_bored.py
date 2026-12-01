@@ -159,6 +159,7 @@ def test_empty_queue_is_empty_status_and_line(_home):
 
 
 def test_mrb_not_offered_to_author_seat_when_other_seat_live(_home):
+    """FR #10999 removed the chair self-review block; the author seat is offered the MRB."""
     doc = bobreport.empty_digest()
     doc["machines"]["ionos"] = bobreport._empty_machine("ionos")
     doc["machines"]["ionos"]["workers"] = {"1": {"state": "idle"}, "2": {"state": "idle"}}
@@ -166,14 +167,14 @@ def test_mrb_not_offered_to_author_seat_when_other_seat_live(_home):
     mrb = _row("o/r", "MRB", 5, 1, author_seat="ionos-1", url="https://github.com/o/r/pull/5")
     _queue(_home, [mrb, _row("o/r", "FR", 6, 2)])
     st, job = gitclaim.offer_focus_top(_home, "ionos-1", "#ionos")
-    assert job["id"] == "#6"                                  # skipped own MRB
+    assert st == "ok" and job["id"] == "#5"
     _queue(_home, [_row("o/r", "MRB", 5, 1, author_seat="ionos-1", url="https://github.com/o/r/pull/5")])
     st, job = gitclaim.offer_focus_top(_home, "ionos-2", "#ionos")
     assert job["id"] == "#5"                                  # other seat may review it
 
 
 def test_uat_not_offered_to_author_seat_when_other_seat_live(_home):
-    """FR #227 / #818: repo-level UAT (#0) must not go to the implementer while another seat is live."""
+    """FR #10999 removed the chair self-review block; repo UAT #0 is offered to the author seat."""
     doc = bobreport.empty_digest()
     doc["machines"]["ionos"] = bobreport._empty_machine("ionos")
     doc["machines"]["ionos"]["workers"] = {"1": {"state": "idle"}, "2": {"state": "idle"}}
@@ -182,14 +183,14 @@ def test_uat_not_offered_to_author_seat_when_other_seat_live(_home):
     _queue(_home, [uat, _row("o/r", "FR", 7, 2)])
     st, job = gitclaim.offer_focus_top(_home, "ionos-1", "#ionos")
     assert st == "ok"
-    assert job["id"] == "#7"  # skipped own UAT
+    assert job["id"] == "#0"
     _queue(_home, [_row("o/r", "UAT", 0, 1, author_seat="ionos-1", repo_uat=True, url="https://github.com/o/r")])
     st, job = gitclaim.offer_focus_top(_home, "ionos-2", "#ionos")
     assert st == "ok" and job["id"] == "#0" and job.get("repo_uat") is True
 
 
 def test_uat_not_offered_to_sibling_seat_on_same_machine(_home):
-    """FR #227 / #818: same machine, different pid still blocked for repo UAT #0 when another machine is live."""
+    """FR #10999 removed the chair sibling block; same-machine seat is offered repo UAT #0."""
     # FR #4211: live_seat_nicks prefers worker_list; legacy workers without heartbeat are ghosts.
     doc = bobreport.empty_digest()
     doc["machines"]["marchhare"] = bobreport._empty_machine("marchhare")
@@ -208,7 +209,12 @@ def test_uat_not_offered_to_sibling_seat_on_same_machine(_home):
         [_row("o/r", "UAT", 0, 1, author_seat="marchhare-16564", repo_uat=True, url="https://github.com/o/r")],
     )
     st, job = gitclaim.offer_focus_top(_home, "marchhare-41912", "#marchhare")
-    assert st == "empty"  # sibling seat blocked; flamingo not asking
+    assert st == "ok" and job["id"] == "#0"
+    doc = gitclaim._load_queue_unlocked(_home)
+    for r in doc.get("unaccepted") or []:
+        r.pop("offered_to", None)
+        r.pop("offered_ts", None)
+    gitclaim._write_queue(gitclaim.queue_path(_home), doc)
     st2, job2 = gitclaim.offer_focus_top(_home, "flamingo-9", "#flamingo")
     assert st2 == "ok" and job2["id"] == "#0" and job2.get("repo_uat") is True
 

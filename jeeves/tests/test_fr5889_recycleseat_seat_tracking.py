@@ -20,6 +20,7 @@ def _outbox_text(tmp_path: Path) -> str:
 
 
 def test_fr5889_author_only_flags_without_recycle(tmp_path, monkeypatch):
+    """FR #10999: author seats are eligible, so author-only heal does not flag."""
     a, b = _two_idle(tmp_path, monkeypatch)
     both = f"{a},{b}"
     gitclaim._write_queue(
@@ -49,13 +50,12 @@ def test_fr5889_author_only_flags_without_recycle(tmp_path, monkeypatch):
     lines = gitclaim.heal_mrb_reviewer_deadlock(
         tmp_path, install_root=install, now=2_000_000.0
     )
-    assert any("author_only" in x and "flag" in x.lower() for x in lines), lines
-    assert not any("recycleseat=" in x for x in lines), lines
+    assert lines == []
     assert "!recycleseat" not in _outbox_text(tmp_path)
     assert list(recycleseat.queue_dir(install).glob("req-*.json")) == []
     doc = json.loads(gitclaim.queue_path(tmp_path).read_text(encoding="utf-8"))
     flagged = [r for r in doc["unaccepted"] if r.get("author_only_deadlock")]
-    assert len(flagged) == 2
+    assert flagged == []
 
 
 def test_fr5889_signature_change_does_not_re_recycle_same_seat(tmp_path, monkeypatch):

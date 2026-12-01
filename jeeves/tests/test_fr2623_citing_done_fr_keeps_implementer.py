@@ -129,9 +129,9 @@ def test_citing_done_fr_keeps_prior_implementer_and_offers_mrb_to_citer(tmp_path
     gitclaim._write_queue(gitclaim.queue_path(home), doc)
 
     st_a, job_a = gitclaim.offer_focus_top(home, SEAT_A, "#marchhare")
-    # A is the implementer: either refused/empty or some other row — never MRB #2615.
-    if st_a == "ok":
-        assert not (job_a.get("task") == "MRB" and job_a.get("id") == "#2615")
+    # FR #10999 removed the chair self-review block. Implementer stamps stay; A is offered.
+    assert st_a == "ok"
+    assert (job_a.get("task"), job_a.get("id")) == ("MRB", "#2615")
 
 
 def test_resolve_done_fr_implementer_prefers_earlier_done_over_citer(tmp_path, monkeypatch):

@@ -141,6 +141,10 @@ def _live_abandoned_mrb_row(row: dict, live: set[str]) -> bool:
         holders.add(nick_holder)
 
     def _abandoned(nick: str) -> bool:
+        # FR #8344 / #11213: the seat currently holding the row is live work.
+        # A stale giveup_seats entry (any case) must not count that holder.
+        if nick_holder and nick == nick_holder:
+            return False
         if nick in holders and not gitclaim.row_gave_up_by(row, nick, live=live):
             return False
         return gitclaim.row_gave_up_by(row, nick, live=live)

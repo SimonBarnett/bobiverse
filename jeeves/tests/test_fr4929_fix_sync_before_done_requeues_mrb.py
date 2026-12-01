@@ -137,12 +137,18 @@ def test_done_fix_requeues_mrb_when_synchronize_lost(tmp_path, monkeypatch):
         and str(r.get("id") or "") == PR
     ]
     assert len(mrb) == 1, "DONE FIX must enqueue MRB for the new head"
-    # FIX seat stamped so offer skips self-MRB (FR #4604).
+    # FR #10999 removed the chair self-review block. FIX seat stamp remains.
     seats = gitclaim.row_author_seats(gitclaim.enrich_mrb_author_fields(q, mrb[0]))
     assert FIX_SEAT in seats
 
     st_fix, job_fix = gitclaim.offer_focus_top(home, FIX_SEAT, "#flamingo")
-    assert st_fix == "empty" or job_fix is None or str((job_fix or {}).get("id") or "") != PR
+    assert st_fix == "ok" and job_fix is not None
+    assert str(job_fix.get("id") or "") == PR
+    doc = gitclaim._load_queue_unlocked(home)
+    for r in doc.get("unaccepted") or []:
+        r.pop("offered_to", None)
+        r.pop("offered_ts", None)
+    gitclaim._write_queue(gitclaim.queue_path(home), doc)
 
     st_o, job_o = gitclaim.offer_focus_top(home, OTHER, "#flamingo")
     assert st_o == "ok"

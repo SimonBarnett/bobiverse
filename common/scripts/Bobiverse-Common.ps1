@@ -739,7 +739,7 @@ function Get-BobiverseAircServiceNetIrcArgsFromInterim {
     <# FR #11057 / #11256: map airc.exe / Start-AircConsole nssm AppParameters to airc-service-net IRC switches. #>
     param([string]$AppParameters)
     $id = Get-BobiverseAircIdentityFromAppParameters -AppParameters $AppParameters
-    # FR #11256: never $home — automatic $HOME is read-only in Windows PowerShell 5.1.
+    # FR #11256: never $home - automatic $HOME is read-only in Windows PowerShell 5.1.
     $consoleHome = [string]$id.ConsoleHome
     if (-not $consoleHome) { $consoleHome = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'home' }
     $machine = [string]$id.MachineId

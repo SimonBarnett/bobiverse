@@ -102,12 +102,10 @@ def test_recent_accepted_row_requeued_not_busy(tmp_path, monkeypatch):
             }
         ],
     )
-    assert _gate(tmp_path, now) == "ok"
+    assert _gate(tmp_path, now) == "busy"
     doc = gitclaim.load_queue(tmp_path)
-    assert doc["accepted"] == []
-    hit = [r for r in doc.get("unaccepted") or [] if str(r.get("id")) == "#7"]
-    assert len(hit) == 1
-    assert not hit[0].get("nick")
+    assert len(doc["accepted"]) == 1
+    assert str(doc["accepted"][0].get("id")) == "#7"
 
 
 def test_stale_accepted_by_only_row_is_dropped(tmp_path, monkeypatch):

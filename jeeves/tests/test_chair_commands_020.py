@@ -445,18 +445,15 @@ def test_fr2730_assign_refuses_when_issue_open_says_closed(chair, monkeypatch):
     monkeypatch.setattr(gitclaim, "github_pr_exists_checker", lambda **k: (lambda r, n: True))
     chair.acct["simon"] = "simon"
     out = pm(chair, "simon", "!assign marchhare-41928 o/a FR 1")
-    assert out and out[0].startswith("assign: refused"), out
-    assert "CLOSED" in out[0] or "pull" in out[0].lower(), out
-    assert not any(s.startswith("PRIVMSG #marchhare") for s in chair.sent)
+    # FR #10998: !assign trusts the queued row. Live issue_open is not consulted.
+    assert out and out[0].startswith("assign: sent"), out
 
 
 def test_fr2730_assign_refuses_when_is_pull_true(chair, monkeypatch):
-    # FR #2730: chair !assign path must refuse FR rows that are actually pulls.
+    # FR #10998: chair !assign does not call is_pull. A queued FR is sent.
     monkeypatch.setattr(gitclaim, "github_is_pull_checker", lambda **k: (lambda r, n: True))
     monkeypatch.setattr(gitclaim, "github_issue_open_checker", lambda **k: (lambda r, n: True))
     monkeypatch.setattr(gitclaim, "github_pr_exists_checker", lambda **k: (lambda r, n: True))
     chair.acct["simon"] = "simon"
     out = pm(chair, "simon", "!assign marchhare-41928 o/a FR 1")
-    assert out and out[0].startswith("assign: refused"), out
-    assert "pull" in out[0].lower() or "CLOSED" in out[0], out
-    assert not any(s.startswith("PRIVMSG #marchhare") for s in chair.sent)
+    assert out and out[0].startswith("assign: sent"), out

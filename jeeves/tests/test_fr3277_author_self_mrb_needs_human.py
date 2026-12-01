@@ -78,10 +78,35 @@ def test_assign_allows_needs_human_fr4336(tmp_path, monkeypatch):
             "done": [],
         },
     )
-    # AUTHOR is author/implementer → refused self-MRB (FR #9634 clears giveup_seats on
-    # !assign, so the durable refuse is no-self-MRB, not "gave this row up").
-    st_a, why_a = gitclaim.assign_row(home, AUTHOR, ASEARCH, "MRB", "#501")
-    assert st_a == "refused" and "self-mrb" in str(why_a).lower()
+    # FR #10999: self-MRB chair gate removed. Author assign is sent.
+    st_a, job_a = gitclaim.assign_row(home, AUTHOR, ASEARCH, "MRB", "#501")
+    assert st_a == "ok" and job_a and job_a["id"] == "#501"
+    # Fresh queue: the live offer pin must not hide the needs_human !assign check.
+    gitclaim._write_queue(
+        gitclaim.queue_path(home),
+        {
+            "v": 1,
+            "unaccepted": [
+                {
+                    "repo": ASEARCH,
+                    "task": "MRB",
+                    "id": "#501",
+                    "seq": 1,
+                    "ts": "t",
+                    "line": "x",
+                    "url": f"https://github.com/{ASEARCH}/pull/501",
+                    "title": "fix(fr-194)",
+                    "needs_human": True,
+                    "giveup_count": 2,
+                    "giveup_seats": AUTHOR,
+                    "author_seat": AUTHOR,
+                    "implementer_seat": AUTHOR,
+                }
+            ],
+            "accepted": [],
+            "done": [],
+        },
+    )
     # OTHER is not author; needs_human does not block !assign (FR #4336).
     st_b, job_b = gitclaim.assign_row(home, OTHER, ASEARCH, "MRB", "#501")
     assert st_b == "ok" and job_b and job_b["id"] == "#501"
@@ -245,8 +270,14 @@ def test_webhook_first_then_done_fr_stamps_author_on_asearch(tmp_path, monkeypat
     assert len(mrbs) == 1
     assert mrbs[0].get("author_seat") == AUTHOR
     assert mrbs[0].get("implementer_seat") == AUTHOR
-    # Author blocked as self_mrb; other seat offered.
-    assert gitclaim.offer_focus_top(home, AUTHOR, "#marchhare")[0] == "empty"
+    # FR #10999 removed the chair self-review block; the author is offered.
+    st_a, job_a = gitclaim.offer_focus_top(home, AUTHOR, "#marchhare")
+    assert st_a == "ok" and job_a["id"] == "#501"
+    doc = gitclaim._load_queue_unlocked(home)
+    for r in doc.get("unaccepted") or []:
+        r.pop("offered_to", None)
+        r.pop("offered_ts", None)
+    gitclaim._write_queue(gitclaim.queue_path(home), doc)
     st2, job2 = gitclaim.offer_focus_top(home, OTHER, "#marchhare")
     assert st2 == "ok" and job2["id"] == "#501"
 

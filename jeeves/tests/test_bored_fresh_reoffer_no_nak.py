@@ -38,10 +38,10 @@ def test_pending_offer_is_not_busy(tmp_path, monkeypatch):
         },
     )
     gate = gitclaim.bored_gate(home, "marchhare-1", "#marchhare", now)
-    assert gate == "ok"
+    assert gate == "busy"
     doc = gitclaim._load_queue_unlocked(home)
     row = doc["unaccepted"][0]
-    assert not row.get("offered_to")
+    assert row.get("offered_to") == "marchhare-1"
 
 
 def test_accepted_unfinished_returns_to_queue(tmp_path, monkeypatch):
@@ -66,11 +66,10 @@ def test_accepted_unfinished_returns_to_queue(tmp_path, monkeypatch):
         },
     )
     gate = gitclaim.bored_gate(home, "marchhare-1", "#marchhare", now)
-    assert gate == "ok"
+    assert gate == "busy"
     doc = gitclaim._load_queue_unlocked(home)
-    assert doc["accepted"] == []
-    assert doc["unaccepted"][0]["id"] == "#11026"
-    assert not doc["unaccepted"][0].get("nick")
+    assert doc["accepted"][0]["id"] == "#11026"
+    assert doc["accepted"][0].get("nick") == "marchhare-1"
 
 
 def test_irc_agent_does_not_nak_bored():
