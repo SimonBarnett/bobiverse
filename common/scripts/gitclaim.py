@@ -17472,10 +17472,13 @@ def enqueue_recycleseat_shop_only(
 
     Returns None on success, or a skip reason token (``recycle_skipped:no_machine``).
     """
-    parsed = bobreport.parse_seat_nick(seat_nick) or bobreport.parse_cloud_seat_nick(
-        seat_nick
+    mid = (
+        machine
+        or _seat_machine_id(seat_nick)
+        or ((bobreport.parse_seat_nick(seat_nick) or (None, None))[0])
+        or ""
     )
-    mid = (machine or (parsed[0] if parsed else "") or "").strip().lstrip("#").lower()
+    mid = str(mid or "").strip().lstrip("#").lower()
     if not mid:
         return "recycle_skipped:no_machine"
     cmd = f"!recycleseat {seat_nick} {mid}"

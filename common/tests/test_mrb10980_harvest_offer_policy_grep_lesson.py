@@ -10,8 +10,8 @@ NEEDLE = (
     "stay-unoffered tails on adjacent bullets."
 )
 WALRUS = (
-    "Walrus overlay: non_chair_overlay(require_missing_queue=False) plus narrow "
-    "_missing_digest_overlay_blocked so unknown child probe does not fake ear-down"
+    "Walrus overlay: ircbob_ear uses _common.non_chair_overlay(require_missing_queue=False) "
+    "and _missing_digest_overlay_blocked so unknown child probe does not fake ear-down"
 )
 
 

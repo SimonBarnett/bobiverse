@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import bobreport
 import gitclaim
 
 SELF_REVIEW_ID = "self-review-deadlock"
@@ -396,8 +397,8 @@ def _bored_latency_stable_key(nick: str) -> str:
     nick when the machine cannot be parsed. Trailing ``-<digits>`` is stripped so
     hyphenated machine ids (e.g. ``ce-priority-dev1-12345``) stay stable.
 
-    FR #10534: ``<machine>-cloud<N>`` nicks are already stable logical slots; key each
-    slot (``marchhare-cloud2``) instead of folding to the host machine id.
+    FR #10533 / #10534: ``<machine>-cloud<N>`` shop nicks are stable logical slots;
+    key each slot (``marchhare-cloud2``) instead of folding to the host machine id.
     """
     try:
         import bobreport as _br
