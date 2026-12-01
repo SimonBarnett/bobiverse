@@ -18,7 +18,8 @@ def test_fr2523_tray_agent_click_uses_bob_worker_not_watch():
     assert "Start-BobTrayWorkerExe -Mode 'agent'" in text
     assert "ToolStripMenuItem('Agents')" in text or "$menu.Items.Add('Agents')" in text
     assert "ToolStripMenuItem('Plan')" in text or "DropDownItems.Add($miPlan)" in text
-    assert "ToolStripMenuItem('Workers')" in text or "$menu.Items.Add('Workers')" in text
+    assert "ToolStripMenuItem('Workers')" not in text
+    assert "$menu.Items.Add('Workers')" not in text
 
 
 def test_fr2523_start_watch_gated_when_bob_worker_active():

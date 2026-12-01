@@ -5067,7 +5067,7 @@ $notify.Text = ''
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $miStatus = $menu.Items.Add('Status')
 $miStatus.Font = New-Object System.Drawing.Font($miStatus.Font, [System.Drawing.FontStyle]::Bold)   # t795u: bold = the default item
-# FR #8713 / BOB-06: Agents{Plan,Priority,Jeeves}; Workers hold CLI starts (was Agents seed).
+# FR #8713 / BOB-06 + FR #11364: Agents{Plan,Priority,Jeeves} only; shop seats start from the bob ear.
 $miAgents = New-Object System.Windows.Forms.ToolStripMenuItem('Agents')
 [void]$menu.Items.Add($miAgents)
 $miPlan = New-Object System.Windows.Forms.ToolStripMenuItem('Plan')
@@ -5173,21 +5173,7 @@ if ($butler -and (Test-Path -LiteralPath $butler)) {
 [void]$miAgents.DropDownItems.Add($miPlan)
 [void]$miAgents.DropDownItems.Add($miPriority)
 [void]$miAgents.DropDownItems.Add($miJeeves)
-$miWorkers = New-Object System.Windows.Forms.ToolStripMenuItem('Workers')
-[void]$menu.Items.Add($miWorkers)
-# Do not call --list-agents here. Engine mode never shows this menu; a fuel read can take 90s.
-# FR #9262 / BOB-TRAY-UI-02: Workers seed has no Automatic/auto row.
-Update-BobTrayWorkerAgentsMenu $miWorkers @(
-    [ordered]@{ id = 'grok'; label = 'Grok'; available = $true; installed = $true; reason = '' }
-    [ordered]@{ id = 'cursor'; label = 'Cursor'; available = $true; installed = $true; reason = '' }
-    [ordered]@{ id = 'opencode'; label = 'Open Code'; available = $true; installed = $true; reason = '' }
-)
-$miWorkers.Add_DropDownOpening({
-        if (Get-Command Test-BobTrayEngineMode -ErrorAction SilentlyContinue) {
-            if (Test-BobTrayEngineMode) { return }
-        }
-        Start-BobTrayWorkerAgentsRefresh $miWorkers
-    })
+# Seats start from the bob ear service. No Workers submenu.
 $miWeights = $menu.Items.Add('Weights')
 $miAbout = $menu.Items.Add('About')
 # FR #9261 / BOB-TRAY-UI-01: no top-level Open log (About Show logs opens the tray log).

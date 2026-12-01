@@ -19,19 +19,10 @@ TESTS = REPO / "bob" / "tests"
 def test_fr8721_workers_cursor_menu_wiring_both_trays():
     cs = TRAY_CS.read_text(encoding="utf-8-sig")
     w = WATCH.read_text(encoding="utf-8-sig")
-    # BOB-06 tree: Cursor under Workers, not Agents product rows
-    i_workers = cs.index('new ToolStripMenuItem("Workers")')
-    i_cursor = cs.index('AddAgentChoice(parent, "cursor", "Cursor"')
-    assert i_workers < i_cursor
-    seed = cs[cs.index("void SeedAgentChoices") : cs.index("void SeedAgentChoices") + 1200]
-    assert 'AddAgentChoice(parent, "cursor", "Cursor"' in seed
-    assert "OnAgentChoiceClick" in cs
-    assert 'StartWorker("agent"' in cs or 'StartWorker("agent",' in cs
-    # PS tray seeds cursor under Workers
-    assert "Update-BobTrayWorkerAgentsMenu $miWorkers" in w
-    assert "[ordered]@{ id = 'cursor'; label = 'Cursor'" in w
-    opening = w[w.index("$miWorkers.Add_DropDownOpening") : w.index("$miWorkers.Add_DropDownOpening") + 500]
-    assert "Start-BobTrayWorkerAgentsRefresh $miWorkers" in opening
+    # Seats start from the bob ear. Cursor is not a systray Workers item.
+    assert 'new ToolStripMenuItem("Workers")' not in cs
+    assert "ToolStripMenuItem('Workers')" not in w
+    assert "Update-BobTrayWorkerAgentsMenu $miWorkers" not in w
     # cursor-agent S1 log token
     src = WORKER.read_text(encoding="utf-8")
     assert "cursor-agent:" in src
@@ -77,10 +68,7 @@ def test_fr8721_cursor_agent_log_absent_when_spawn_fails(tmp_path, monkeypatch):
 
 
 def test_fr8721_dump_menu_workers_precedes_cursor():
-    """Source contract: MenuItems records Workers before Cursor (matches --dump-menu)."""
+    """Seats start from the bob ear. Workers is not a menu item."""
     cs = TRAY_CS.read_text(encoding="utf-8-sig")
-    i_w = cs.index('MenuItems.Add("Workers")')
-    seed = cs[cs.index("void SeedAgentChoices") : cs.index("void AddAgentChoice")]
-    assert 'AddAgentChoice(parent, "cursor", "Cursor", true, record)' in seed
-    i_add = cs.index('AddAgentChoice(parent, "cursor", "Cursor", true, record)')
-    assert i_w < i_add
+    assert 'MenuItems.Add("Workers")' not in cs
+    assert 'menu.Items.Add(miWorkers)' not in cs

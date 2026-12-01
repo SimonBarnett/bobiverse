@@ -418,7 +418,8 @@ def test_tray_wiring_timer_heartbeat_helper_and_click_function_contract():
     assert "Invoke-BobTrayStartWorkerQueue -Dir $script:startWorkerDir" in w
     # Queue launch is the same function as a menu click, and it forwards agent + optional model (FR #8610).
     assert "Start-BobTrayWorkerExe -Mode $mode -Agent $agent -Model $model -Quiet" in w
-    assert "$miPlan.Add_Click({ Start-BobTrayPlanExe })" in w
+    i_plan = w.index("$miPlan.Add_Click")
+    assert "Start-BobTrayPlanExe" in w[i_plan : i_plan + 800]
     assert "$startWorkerTimer.Start()" in w and "$startWorkerTimer.Stop()" in w
     assert "Write-BobTrayAlive" in w and "'tray.alive'" in w                   # heartbeat removed on exit => ear NACKs at once
     # FR #2697: heartbeat must not share the WinForms UI thread with the 30s poll refresh.
@@ -445,22 +446,17 @@ def test_tray_wiring_timer_heartbeat_helper_and_click_function_contract():
     # FR #6301: unknown placeholder uses empty reason + fuel_state=unknown
     assert "fuel_state = 'unknown'" in probe or 'fuel_state = "unknown"' in probe or "fuel_state = 'unknown'" in probe.replace('"', "'")
     assert "$unknownReason = ''" in probe or 'fuel unknown (not exhausted)' not in probe.split("function Update-BobTrayWorkerAgentsMenu")[0]
-    assert "if (-not $refreshUnknown) { return @($again) }" in probe
-    assert "return @($obj.agents)" in probe
+    assert "if (-not $refreshUnknown)" in probe and "return @($again" in probe
+    assert 'return @($obj.agents | Where-Object { [string]$_.id -ne \'auto\' })' in probe
     assert "RedirectStandardOutput" in probe and "Start-Process" in probe
     refresh = w[w.index("function Start-BobTrayWorkerAgentsRefresh"): w.index("$notify = New-Object System.Windows.Forms.NotifyIcon")]
     assert "CreateRunspace" in refresh and "BeginInvoke" in refresh
-    # Engine mode must not call --list-agents while the script is still starting.
-    assert "Do not call --list-agents here" in w
-    # FR #8713 / BOB-06: worker seed lives under Workers (was Agents).
-    assert w.count("Update-BobTrayWorkerAgentsMenu $miWorkers") == 1
-    opening = w[w.index("$miWorkers.Add_DropDownOpening"): w.index("$miWeights = $menu.Items.Add('Weights')")]
-    assert "Test-BobTrayEngineMode) { return }" in opening
-    assert "Start-BobTrayWorkerAgentsRefresh $miWorkers" in opening
-    assert "Get-BobTrayWorkerAgentChoices" not in opening
+    # Seats start from the bob ear. The systray has no Workers submenu.
+    assert "ToolStripMenuItem('Workers')" not in w
+    assert "Update-BobTrayWorkerAgentsMenu $miWorkers" not in w
     cs = (ROOT / "bob" / "tray" / "dialogs" / "BobTray.cs").read_text(encoding="utf-8-sig")
     assert 'new ToolStripMenuItem("Agents")' in cs
-    assert 'new ToolStripMenuItem("Workers")' in cs
+    assert 'new ToolStripMenuItem("Workers")' not in cs
     assert 'new ToolStripMenuItem("Plan")' in cs
     stripped = cs.replace('ToolStripMenuItem("Plan")', '')
     assert 'Item("Plan"' not in stripped
@@ -477,9 +473,9 @@ def test_tray_wiring_timer_heartbeat_helper_and_click_function_contract():
     assert "fuel unknown (not exhausted); start checks this agent" not in cs
     assert 'AddAgentChoice(parent, "grok", "Grok"' in cs
     assert cs.count("TryListAgents(rootCopy,") == 2
-    # Constructor seeds the menu and does not call the worker.
+    # Seats start from the bob ear. Constructor does not seed Workers or call the worker.
     ctor = cs[cs.index("public TrayContext"): cs.index("void StartEngine")]
-    assert "SeedAgentChoices" in ctor and "TryListAgents" not in ctor
+    assert "SeedAgentChoices" not in ctor and "miWorkers" not in ctor and "TryListAgents" not in ctor
     sync = (ROOT / "scripts" / "Sync-BobTrayFromAgenticBuild.ps1").read_text(encoding="utf-8")
     assert "BobTrayStartWorker.ps1" in sync                                    # survives a vendor re-sync
 
