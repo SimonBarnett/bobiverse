@@ -846,6 +846,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Docs-only gate-decision PRs: re-run fr9858/fr9434/fr10059 and pin operator phrase in digest doc; fix stale test docstrings describing rejected rule A
 <!-- harvest-tip:intake-in_019e46866ec7418a -->
 - heal_bored_latency recycle_skipped:no_machine on marchhare-cloudN: _seat_machine_id in enqueue_recycleseat_shop_only and marchhare-cloudN stall keys in _bored_latency_stable_key
+<!-- harvest-tip:intake-in_04fb4794a48548ec -->
+- Under fuel-hold only, pass SeatNick into Get-BobTrayAutoSeatStartBlockReason for restore-after-recycle when clicked-seats.txt has the nick; empty-online still blocks all auto restore paths.
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
