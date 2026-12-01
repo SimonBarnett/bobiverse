@@ -5974,9 +5974,14 @@ def _public_queue(home: Path) -> dict:
     """Job list served on GET /bob/v1/report. Webhook mirror, not a side channel."""
     import gitclaim
 
-    # FR #10010: GET /bob/v1/report is read-only against queue.json.
-    # Dead-MRB purge runs from webhook close/merge and hourly reconcile, not here.
-    doc = gitclaim.load_queue(home)
+    # FR #10995: when SQL projects JSON, report queue shape comes from gitjobs SQL.
+    # FR #10010: otherwise read-only against queue.json (no purge on GET).
+    if gitclaim.queue_offer_sot_from_sql():
+        import gitjobs_project as _gp
+
+        doc = _gp.project_queue_document()
+    else:
+        doc = gitclaim.load_queue(home)
     unaccepted = [r for r in (doc.get("unaccepted") or []) if isinstance(r, dict)]
     accepted = list(doc.get("accepted") or [])
     # FR #9347: phase-gated MRB PASS tips live on merge-on-green skip_hold.
