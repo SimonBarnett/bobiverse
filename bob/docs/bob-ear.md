@@ -61,6 +61,12 @@ Workers still only inject lines **FROM Jeeves** addressed to that seat (`bob_wor
 | Cursor Cloud Agents API (FR #10522 / #10538) | `CURSOR_API_KEY` on the **ircBob** service env, or one line in `<ai root>\bob\config\cursor.api.key` (ACL like `github.token`). Desktop Cursor login / CredMan CLI tokens are not Cloud Agents keys; seats **NACK** with `no_cursor_credential` until a dashboard API key is provisioned. |
 | GitHub token (cloud shop seats, FR #10592) | Same fleet file as workers: one line in `<ai root>\bob\config\github.token` (ACL **SYSTEM** + **Administrators**), or `GH_TOKEN`/`GITHUB_TOKEN` on the interactive profile the ear uses for `agent.cmd`. The ear copies it into the child as `GH_TOKEN`, sets `BOB_CONFIG_DIR=<install>\\config`, and **NACK**s with `reason=no_git_token` when nothing resolves — interactive `gh auth login` alone is not enough on overlay seats. |
 
+## Cloud agent `gh` push and workflow files (FR #11436)
+
+Cursor cloud shop seats (`{machine}-cloud1` / `{machine}-cloud2`, including **flamingo**) receive the same fleet OAuth token as tray workers (`apply_seat_gh` -> `config/github.token`). GitHub **rejects** `git push` that creates or updates `.github/workflows/**` when that token lacks the **`workflow`** scope (`refusing to allow an OAuth App to create or update workflow … without workflow scope`).
+
+**FR implementer playbook (cloud agents):** land product code under `bob/` / `common/` only; **omit workflow YAML** from the FR tip. File intake when CI path filters need updating. **MRB** (or an operator with workflow scope) adds the workflow diff on the PR tip before merge. Worker-seat wording: `docs/bob-worker.md` (FR #10514). Class: MRB #11434 fold / FR #9975 / #9976.
+
 Do **not** mint a fresh GUID for an already-registered NickServ account.
 
 ## Digest fuel publish (FR #6141..#6150)
