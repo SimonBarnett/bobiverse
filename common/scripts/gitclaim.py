@@ -12442,6 +12442,9 @@ def offer_to_idle_seats(
                 delivered = ret is not False
             except Exception:
                 delivered = False
+            if delivered:
+                with contextlib.suppress(Exception):
+                    announce_fleet_work(home, "OFFER", nick, job)
             if not delivered:
                 # Keep idle entry; stamp rate limit so we retry after IDLE_PUSH_MIN_INTERVAL_S.
                 # FR #2819 / #4089 / #6521: also unwind offered_to (and seat hold) so the
@@ -12603,6 +12606,9 @@ def offer_after_release(
         delivered = ret is not False
     except Exception:
         delivered = False
+    if delivered:
+        with contextlib.suppress(Exception):
+            announce_fleet_work(home, "OFFER", nick, job)
     if not delivered:
         # FR #4089: undelivered push must not leave the seat blocked by its own pin/hold.
         with contextlib.suppress(Exception):
@@ -12676,6 +12682,9 @@ def offer_giveup_to_other_seat(
             delivered = say(channel, line) is not False
         except Exception:
             delivered = False
+        if delivered:
+            with contextlib.suppress(Exception):
+                announce_fleet_work(home, "OFFER", nick, job)
         if not delivered:
             with contextlib.suppress(Exception):
                 clear_seat_offer(home, nick, job)
