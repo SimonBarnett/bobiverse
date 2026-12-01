@@ -147,6 +147,19 @@ Skill-intake consolidation: when a worker takes an FR from skill intake (label:s
 
 **bob_worker tip shadow (FR #2782 / MRB #2789):** when pytest-importing `bob_worker` from a job worktree, run pytest with cwd set to that worktree and put `<wt>\bob\scripts` first on `PYTHONPATH`. The install flat copy `<ai root>\bob\worker\bob_worker.py` otherwise shadows the tip module and makes tip tests look like main failures. Seat cwd alone is not enough if the flat install copy is found first.
 
+## Job worktree ENOSPC (FR #11465)
+
+Cloud seats default job trees under `C:\ai\worktrees\<repo>\mrb-N`. Many linked `fr-*` / `mrb-*` trees fill that volume until `git worktree add` fails **mid-checkout** with **`No space left on device`** (git errno / ENOSPC) while materializing paths such as `common/tests/*` - often before FreeGB probes run.
+
+**MRB seat playbook (before ACKing review work is stuck):**
+
+1. Run `..\scripts\Clear-BobiverseJobWorktrees.ps1 -RepoRoot <ai root>\bob` (optionally `-KeepPath` for a sibling live tree). **CAST IRON (FR #2727):** Clear is the only sanctioned reclaim path - never hand-delete `C:\ai\worktrees\*` or arbitrary `C:\ai\*` when Clear prints `removed=0`.
+2. Retry `git worktree add` on a **roomy drive**: set session or service env **`BOB_JOB_WORKTREE_BASE`** (or `BOB_BRIDGE_HOME\worktrees`) to e.g. `D:\ai\worktrees` so `Get-BobiverseJobWorktreePath` lands `D:\ai\worktrees\bobiverse\mrb-N` (FR #4988). D: trees do not free C: (FR #3698) - they avoid new ENOSPC on C:.
+3. Write `.bobiverse-seat` immediately after a successful add (FR #3641).
+4. If add still fails after Clear on **both** C: and the roomy base, **GIVEUP** / **NACK** `worktree-create-failed:disk` and file disk intake; reuse an existing clean linked tree at the PR head SHA only when it is not a dirty sibling seat tree (FR #8090).
+
+Hostile pin: `common/tests/test_fr11465_mrb_enospc_worktree_playbook.py`. Do not park this playbook only under `harvest/SKILL.md`.
+
 ## Evidence required (the MRB board comment on the PR/issue)
 
 * **Verdict** `PASS`/`FAIL`, plus the **drift verdict** line and the quoted vision line(s). * Tests: which new tests you added, the exact commands run, pass/fail counts, any flaky/skipped.
@@ -276,6 +289,7 @@ Checks:
 
 ## Harvested MRB discipline
 
+- **FR #11465 ENOSPC mid-checkout:** when MRB `git worktree add` under `C:\ai\worktrees` dies with `No space left on device`, run Clear then set `BOB_JOB_WORKTREE_BASE` to a roomy drive (e.g. `D:\ai\worktrees`) before retry; GIVEUP `worktree-create-failed:disk` if both bases still fail. Pin: `test_fr11465_mrb_enospc_worktree_playbook.py`; full steps in **Job worktree ENOSPC (FR #11465)** above. Do not park under `harvest/SKILL.md`.
 - **Swallowed AttributeError fallbacks (class of MRB #8544 / fix #8547 / tip #8549):** when a helper catches `AttributeError` (or similar) and silently falls back to a default, probe the real API name with a tray-slot or hostile test (example: nonexistent `load_worker_start_model` vs real `load_worker_start_config`). Do not trust the silent default. Durable home is this book, not `harvest/SKILL.md` (wrong-book tip #8548 closed; tip #8549 only parked `docs/intake-harvest/`).
 - **Digest #10019 / harvest #10104 (`enablePullRequestAutoMerge` refused):** when `gh pr merge --auto` fails with GraphQL `enablePullRequestAutoMerge` (pull request unstable or not clean enough), post the PASS board with head SHA, comment `merge-on-green pending` on the PR, then DONE at once (FR #3948). Do not run plain `gh pr merge`, do not `gh run watch` / `gh pr checks --watch`, and do not retry auto-merge in a loop; Jeeves `mrb_merge_on_green` merges when checks are green on that SHA. Same hand-off when auto-merge arms on some child PRs but refuses on siblings in one MRB batch (#10070-#10075 class). Do not park this playbook only under `harvest/lessons.md` (promote here).
 - **pytest-ascii-bom on inherited `.ps1` (class of #8550/#8551/#8565 / FIX #8543):** when CI `pytest-ascii-bom` fails on a BOM-less `.ps1` with U+2014 (often inherited `Update-BobFleet.ps1`) and `origin/main` is also red on the same gate, push an ASCII-safe one-liner onto the **open tip** (em dash -> ASCII hyphen), then PASS and arm merge-on-green; do not fold for behind-only (FR #4649); do not poll CI (FR #3948). On FIX for an MRB-FAIL tip: same push onto the existing head; do not open a second PR. Do not park this playbook under `harvest/SKILL.md` (wrong-book tips #8550/#8565).
@@ -373,3 +387,7 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Hostile MRB pins (MRB #11319 / harvest tip in_7300ac3100be45f1):** orphan docs/mrb-N pins must call the same helper as production (pin `stall_detectors._live_abandoned_mrb_row` with realistic row/live fixtures --- not vacuous `detect_self_review_deadlock` with empty idle).
 <!-- harvest-tip:intake-in_ens_f07ebfa62c1a -->
 - **mrb_merge_gate exit 2 no-pass-board (MRB #11448 / harvest tip MOVED):** when `mrb_merge_gate.py` exits 2 because no `## MRB board` with `**Verdict:** PASS` is visible yet, post the PASS board with `gh pr comment`, retry the gate once, then merge or `merge-on-green pending`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_4597d42f818f4bae -->
+- **Ear copilot DIRTY fold after sibling merge (FR #11468 / intake in_4597d42f818f4bae / harvest tip #11459 MOVED):** fold when DIRTY after sibling merges land on same branch before PASS push --- merge current `origin/main` when `mergeStateStatus` is DIRTY or CONFLICTING (not merely because the head is behind); run `check_conflict_markers.py` and the relevant fold/hostile tests; PASS only after the verified pushed head. Keep auto-merge / moved-head safeguards. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_ens_24dde3b5a31b -->
+- **Cloud FR-to-MRB same instance (FR #10999 / harvest tip / MRB #11490):** after FR DONE on cloud, expect MRB assign to the same instance; seat must GIVEUP self-MRB even when the chair offers it — never DONE PASS/FAIL from the implementer (worker skill duty; chair no longer self-blocks per FR #10999).

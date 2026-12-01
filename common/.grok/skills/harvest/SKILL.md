@@ -1012,6 +1012,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Every systray Agents item maps to one vendored exe from that product release. The upstream release is built first. A new Agents item with no vendor exe fails bob MSI CI. Workers are not this gate.
 <!-- harvest-tip:intake-in_e81fa3da7ed64bb6 -->
 - Windows PowerShell 5.1: multiline throw ( ... ) with a string containing # breaks parse (# starts comment); use single-line throw or -f format.
+<!-- harvest-tip:intake-in_2611a5de78f84c7f -->
+- When Install-Jeeves needs webhooks\webhooks.exe, Pack-BobiverseRelease must stage it (artifact or Build-Webhooks freeze) with the same pyodbc embed assert as jeeves.exe.
+<!-- harvest-tip:intake-in_a95570474d474043 -->
+- Cloud FR tips land workflow YAML on a follow-up fix(mrb-N) fold PR; pin handoff removal and pr==push path sets on mrb-N.
+<!-- harvest-tip:intake-in_c09dddf8cf354abd -->
+- When PS ToolStripMenuItem regex spans miAgents parent line, skip label Agents like CS MenuItems path; pin with stub+live pytest.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
