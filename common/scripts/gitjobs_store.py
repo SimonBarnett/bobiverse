@@ -179,6 +179,17 @@ def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
             SortOrder INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (Cli, ModelName)
         );
+        CREATE TABLE IF NOT EXISTS JiraTicket (
+            TicketKey TEXT NOT NULL PRIMARY KEY,
+            Summary TEXT NOT NULL DEFAULT '',
+            StatusName TEXT NOT NULL DEFAULT '',
+            Assignee TEXT NOT NULL DEFAULT '',
+            ProjectKey TEXT NOT NULL DEFAULT '',
+            WebhookEvent TEXT NOT NULL DEFAULT '',
+            CustomerId INTEGER,
+            PayloadJson TEXT NOT NULL,
+            UpdatedAtUtc TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS Build (
             BuildId INTEGER PRIMARY KEY AUTOINCREMENT,
             RepoId INTEGER NOT NULL,
