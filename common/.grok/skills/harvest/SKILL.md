@@ -998,7 +998,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_06dd85d4c4e441fd -->
 - Cloud shop seats share worker github.token; omit .github/workflows on FR tips; pin exact bob-ear H2 in hostile tests not loose FR number grep.
 <!-- harvest-tip:intake-in_1048e656c1d74bf2 -->
-- When gitjobs lives on POST /bob/v1/git, repository deliveries must run _write_git_db before the GIT_EVENTS 204 ignore or repo rename never reaches SQL.
+- Gitjobs repository create/rename must POST /bob/v1/github (github_db_webhook.apply_github_event); POST /bob/v1/git is the chair queue---repository is outside bobcallback.GIT_EVENTS (204 ignore), not a gitjobs writer path.
 <!-- harvest-tip:intake-in_1d48fc9656804816 -->
 - Airc fleet Import: publish Invoke-BobiverseScExe/Invoke-BobiverseServiceScViaSystem; completeness via stamp + Get-Command at Import entry---not Get-Item function:global or New-Item publish
 <!-- harvest-tip:intake-in_26cb5cd0a6ba4cdd -->
