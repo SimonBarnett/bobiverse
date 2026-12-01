@@ -8992,6 +8992,49 @@ GIVEUP_OFFER_EXTRA_S = 90.0
 OFFER_STICKY_MAX = 3
 # FR #7966: unanswered offers to one seat (timeout, no ACK/NACK/GIVEUP) stop at this count.
 OFFER_UNANSWERED_MAX = 3
+
+
+def _clear_sticky_max_same_seat_offer(doc: dict, nick: str) -> bool:
+    """FR #2309: at rebroadcast cap, drop pin so other seats can take the row.
+
+    FR #11574: caller must still return empty (this seat must not get a second job).
+    """
+    me = str(nick or "").strip()
+    if not me:
+        return False
+    changed = False
+    for cand in doc.get("unaccepted") or []:
+        if not isinstance(cand, dict):
+            continue
+        to = str(cand.get("offered_to") or "").strip()
+        if not to:
+            continue
+        ca = (canonical_worker_nick(to) or to).strip().lower()
+        cb = (canonical_worker_nick(me) or me).strip().lower()
+        if not ca or ca != cb:
+            continue
+        try:
+            oc = int(cand.get("offered_count") or 0)
+        except (TypeError, ValueError):
+            oc = 0
+        if oc < OFFER_STICKY_MAX:
+            continue
+        cand.pop("offered_to", None)
+        cand.pop("offered_ts", None)
+        cand.pop("offered_channel", None)
+        skip_list = [
+            str(x).strip()
+            for x in (cand.get("sticky_skip_seats") or [])
+            if str(x).strip()
+        ]
+        if me not in skip_list and me.lower() not in {
+            (canonical_worker_nick(x) or x).strip().lower() for x in skip_list
+        }:
+            skip_list.append(me)
+        cand["sticky_skip_seats"] = skip_list
+        changed = True
+        break
+    return changed
 # FR #8924: one cooldown expiry may clear an offer-timeout refusal. The next
 # expiry escalates once and leaves the seat refused.
 OFFER_REFUSAL_EXPIRE_MAX = 1
@@ -15704,7 +15747,6 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
             ):
                 continue
             return f"accepted {row.get('task')} {row.get('repo')}{_norm_row_id(row.get('id'))}"
-    sticky_maxed: list[dict] = []
     for row in doc.get("unaccepted") or []:
         if not isinstance(row, dict):
             continue
@@ -15719,11 +15761,6 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
             return f"offered {row.get('task')} {row.get('repo')}{_norm_row_id(row.get('id'))}"
     holds = _load_seat_holds_unlocked(home, now)
     h = holds.get(key)
-    if isinstance(h, dict) and any(
-        _same(r, str(h.get("repo") or ""), str(h.get("task") or ""), str(h.get("id") or ""))
-        for r in sticky_maxed
-    ):
-        h = None
     if isinstance(h, dict):
         # FR #4564: a hold for the lost-DONE re-offer is not busy.
         h_repo = str(h.get("repo") or "")
@@ -16054,8 +16091,8 @@ def offer_focus_top(
     "ok" job | "empty" (nothing queued / nothing eligible under strict focus or ignore) | "error".
     A row offered to another seat within OFFER_TIMEOUT_S is skipped.
     FR #3192: a seat that still holds a live ``offered_to`` is not rebroadcast a second job
-    (``bored_gate`` busy + early empty return); sticky-max clear (FR #2309) still runs so
-    another seat can take a dead pin after ``OFFER_STICKY_MAX`` no-ACK attempts.
+    (``bored_gate`` busy + early empty return). FR #2309: at ``OFFER_STICKY_MAX`` the
+    bored gate still clears the pin for other seats without handing this seat a second row.
     ``pr_exists`` (optional) skips MRB rows whose pull URL 404s (FR #595 / #247).
     ``issue_open`` (optional) purges/skips FR rows whose issue is CLOSED (FR #2340).
     ``fetch_issue`` (optional) BOB-D6 / FR #8810: hydrate empty FR ``body`` before Depends-on
@@ -16259,6 +16296,9 @@ def offer_focus_top(
             # in seat-holds.json is never offered a second job.
             open_job = _seat_open_job_in(home, doc, me, now_f, live)
             if open_job:
+                if open_job.startswith("offered "):
+                    if _clear_sticky_max_same_seat_offer(doc, me):
+                        purged = True
                 note_offer_empty_skip(home, me, f"seat-open:{open_job}")
                 with contextlib.suppress(Exception):
                     _log_queue_purge(
