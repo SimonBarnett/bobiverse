@@ -347,17 +347,18 @@ def test_recv_masked_server_frame_rejected():
             t.close()
 
 
-def test_recv_timeout_preserves_partial_frame():
+def test_recv_timeout_drops_partial_frame_fr11624():
+    """FR #11624: discard partial frame after TLS timeout (avoid BAD_LENGTH on send)."""
     with _WsPeer() as peer:
         t = ws.connect_ws(peer.url, timeout=3.0)
         try:
             t.settimeout(0.3)
-            # send a partial 2-byte header for a 126-extended-length frame
             peer.conn.sendall(bytes([0x82, 126, 0x00]))
             with pytest.raises(socket.timeout):
                 t.recv(4096)
-            # complete the frame: ext-length byte + payload
-            peer.conn.sendall(bytes([0x05]) + b"world")
+            assert len(t._rbuf) == 0
+            # Stale bytes from the abandoned frame must not be consumed; send a fresh frame.
+            peer.conn.sendall(_server_frame(0x2, b"world"))
             assert t.recv(4096) == b"world\r\n"
         finally:
             t.close()
