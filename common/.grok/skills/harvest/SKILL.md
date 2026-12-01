@@ -940,8 +940,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After gitjobs writer normalization FR, pin HTTP _identity and DELETE bare ids; GET query filters may still need a follow-up FR.
 <!-- harvest-tip:intake-in_874538222624470d -->
 - In Bobiverse PS1 use $consoleHome not $home; automatic $HOME is read-only
-<!-- harvest-tip:intake-in_ens_a92c9df8cb5f -->
-- After gitjobs writer normalization FR, pin HTTP _identity and DELETE bare ids; GET query filters may still need a follow-up FR.
 <!-- harvest-tip:intake-in_1695954f21eb41ac -->
 - OWN_PROCESS airc-service-net: Main must skip ImagePath IRC tokens; coordinator reads Environment.GetCommandLineArgs() not OnStart args
 <!-- harvest-lessons-eof -->
