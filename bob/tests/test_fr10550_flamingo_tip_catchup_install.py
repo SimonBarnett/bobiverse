@@ -92,4 +92,27 @@ def test_fr10550_dry_run_json_ok(tmp_path):
     assert plan.get("ok") is True
     assert plan.get("dry_run") is True
     assert plan.get("fr") == 10550
-    assert plan.get("install_root")
+    assert plan.get("install_root") == str(install).replace("/", "\\")
+    order = plan.get("order") or []
+    assert order[:3] == ["worker", "tray", "ear"]
+
+
+def test_fr10550_refuses_install_and_dryrun_together():
+    proc = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-File",
+            str(INSTALL),
+            "-Install",
+            "-DryRun",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=60,
+    )
+    assert proc.returncode == 2
+    assert "refuse_both_Install_and_DryRun" in proc.stdout
