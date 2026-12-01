@@ -7663,6 +7663,8 @@ def _lock_wait_budget(timeout: float | None) -> float:
 def _lock(home: Path, *, timeout: float | None = None):
     # FR #1993: same-process chair+HTTP share an RLock (no 30s disk wait between threads).
     # FR #2729: ``timeout`` (seconds) bounds the wait; TimeoutError when the lock is busy.
+    # The file lock is always taken too. Two jeeves processes do not share the RLock,
+    # and each was offering the same row before either pin reached SQL (#11588).
     try:
         import jeeves_locks
 
@@ -7671,44 +7673,41 @@ def _lock(home: Path, *, timeout: float | None = None):
         inproc = None
     if inproc is not None:
         if timeout is None:
-            with inproc:
-                yield
-            return
-        if not inproc.acquire(timeout=max(0.0, float(timeout))):
+            inproc.acquire()
+        elif not inproc.acquire(timeout=max(0.0, float(timeout))):
             raise TimeoutError("git-claim lock busy")
-        try:
-            yield
-        finally:
-            inproc.release()
-        return
-    root = _root(home)
-    root.mkdir(parents=True, exist_ok=True)
-    path = root / LOCK_NAME
-    wait_s = _lock_wait_budget(timeout)
-    deadline = time.time() + wait_s
     fd: int | None = None
-    while fd is None:
-        try:
-            fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            try:
-                if time.time() - path.stat().st_mtime > max(30.0, LOCK_WAIT_S):
-                    path.unlink()
-                    continue
-            except OSError:
-                pass
-            if time.time() > deadline:
-                raise TimeoutError("git-claim lock")
-            time.sleep(0.02)
+    path: Path | None = None
     try:
+        root = _root(home)
+        root.mkdir(parents=True, exist_ok=True)
+        path = root / LOCK_NAME
+        wait_s = _lock_wait_budget(timeout)
+        deadline = time.time() + wait_s
+        while fd is None:
+            try:
+                fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                try:
+                    if time.time() - path.stat().st_mtime > max(30.0, LOCK_WAIT_S):
+                        path.unlink()
+                        continue
+                except OSError:
+                    pass
+                if time.time() > deadline:
+                    raise TimeoutError("git-claim lock")
+                time.sleep(0.02)
         yield
     finally:
         if fd is not None:
             os.close(fd)
-        try:
-            path.unlink()
-        except OSError:
-            pass
+        if path is not None:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        if inproc is not None:
+            inproc.release()
 
 
 def _empty_queue() -> dict:
@@ -8967,6 +8966,41 @@ def last_worker_activity(home: Path, nick: str) -> float | None:
 
 
 OFFER_TIMEOUT_S = 90.0
+
+
+def job_held_by_other(doc: dict, cand: dict, nick: str, now: float) -> str:
+    """Nick that already holds this repo/task/id, or empty.
+
+    Accepted rows count with no time window. An unanswered offer counts while
+    ``offer_pin_holds``. The same seat may keep its own row.
+    """
+    repo = canonical_queue_repo(str((cand or {}).get("repo") or ""))
+    task = str((cand or {}).get("task") or "").strip().upper()
+    ident = str((cand or {}).get("id") or "").strip().lstrip("#")
+    if not repo or not task or not ident:
+        return ""
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+
+    def _holder(row: dict) -> str:
+        return str(
+            row.get("nick") or row.get("accepted_by") or row.get("offered_to") or ""
+        ).strip()
+
+    for row in (doc or {}).get("accepted") or []:
+        if not isinstance(row, dict) or not _same(row, repo, task, ident):
+            continue
+        holder = _holder(row)
+        if holder and (canonical_worker_nick(holder) or holder).strip().lower() != me:
+            return holder
+    for row in (doc or {}).get("unaccepted") or []:
+        if not isinstance(row, dict) or row is cand or not _same(row, repo, task, ident):
+            continue
+        holder = str(row.get("offered_to") or "").strip()
+        if not holder or (canonical_worker_nick(holder) or holder).strip().lower() == me:
+            continue
+        if offer_pin_holds(row, now):
+            return holder
+    return ""
 
 
 def offer_pin_holds(row: dict, now: float) -> bool:
@@ -16328,6 +16362,17 @@ def offer_focus_top(
                     if _drop_unaccepted_row(doc, cand, kind="ignored", reason="repo-ignored"):
                         purged = True
                     return None
+                # One job, one seat. Accepted work and a live offer block every other seat.
+                holder = job_held_by_other(doc, cand, me, now_f)
+                if holder:
+                    with contextlib.suppress(Exception):
+                        _log_queue_purge(
+                            "INFO offer-held"
+                            f" seat={me} holder={holder}"
+                            f" task={str(cand.get('task') or '').upper()}"
+                            f" id={cand.get('id') or ''}"
+                        )
+                    return None
                 # FR #9875 / #9833: dispatch-lock belt-and-braces (even if sort filter missed).
                 try:
                     import dispatch_lock as _dl
@@ -16746,6 +16791,16 @@ def offer_focus_top(
                     # FR #618: persist enriched author stamps (pick may be enrich_uat_author_fields copy).
                     job = dict(pick)
                     # Prefer live queue row fields (pick may be enrich copy without offered_*).
+                    holder = job_held_by_other(doc, job, me, now_f)
+                    if holder and not _same_seat(holder, me):
+                        with contextlib.suppress(Exception):
+                            _log_queue_purge(
+                                "INFO offer-held"
+                                f" seat={me} holder={holder}"
+                                f" task={str(job.get('task') or '').upper()}"
+                                f" id={job.get('id') or ''}"
+                            )
+                        return "empty", None
                     prev_to = str(row.get("offered_to") or job.get("offered_to") or "").strip()
                     prev_ts = str(row.get("offered_ts") or job.get("offered_ts") or "").strip()
                     try:
