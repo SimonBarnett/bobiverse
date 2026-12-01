@@ -793,10 +793,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Empty-file harvest skill-source tips: test Lessons bullets and lesson: footer before legacy what/where collapse.
 <!-- harvest-tip:intake-in_3da791413a8f4ca7 -->
 - SCM SERVICE_TABLE_ENTRY sentinel row: never assign None to WINFUNCTYPE fields --- leave calloc row 1 alone.
-<!-- harvest-tip:intake-in_ens_784efe02f6a6 -->
-- When ops registers BobEarPinEnforce on flamingo, productize Enforce-BobEarPin + Register task and retire the hand-rolled schtask after #10601 guards land.
 <!-- harvest-tip:intake-in_f7d3a371fa694f31 -->
 - After DONE|GIVEUP, apply same_closed_job to full assign lines, not only NAK busy restarts
+<!-- harvest-tip:intake-in_ens_784efe02f6a6 -->
+- When ops registers BobEarPinEnforce on flamingo, productize Enforce-BobEarPin + Register task and retire the hand-rolled schtask after #10601 guards land.
 <!-- harvest-tip:intake-in_2dc9ed31bcb94967 -->
 - After merging main into an open startworker seats-off PR, re-run test_fr10685 and test_fr10670---empty-online suppress fixtures must set explicit bridge seat_target>0 when env pin is absent.
 <!-- harvest-tip:intake-in_f277c33863ef4dae -->
@@ -804,7 +804,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_d44688999fa449d8 -->
 - When an MRB tip stacks ear-nack on already-merged offer-gate (#10921), FAIL-supersede to the clean branch PR; re-verify pytest on main before DONE PASS.
 <!-- harvest-tip:intake-in_1ccc94bfbd884efa -->
-- Walrus overlay: non_chair_overlay(require_missing_queue=False) plus narrow _missing_digest_overlay_blocked so unknown child probe does not fake ear-down
+- Walrus overlay: ircbob_ear uses _common.non_chair_overlay(require_missing_queue=False) and _missing_digest_overlay_blocked so unknown child probe does not fake ear-down
 <!-- harvest-tip:intake-in_7eaed5fcaa9b446c -->
 - Parallel fr-10902 vs #9130: on airc_scm_host add/add keep main _service_table_sentinel(cast); net merge delta is test_fr10902 subprocess pin only
 <!-- harvest-tip:intake-in_0737052bc8d04896 -->
@@ -844,6 +844,16 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Give Cursor seats a run_dir/cursor-home USERPROFILE (seed cli-config once) like GROK_HOME --- do not share one Windows profile across parallel agent.cmd children.
 <!-- harvest-tip:intake-in_0884ff42cb674eef -->
 - Docs-only gate-decision PRs: re-run fr9858/fr9434/fr10059 and pin operator phrase in digest doc; fix stale test docstrings describing rejected rule A
+<!-- harvest-tip:intake-in_019e46866ec7418a -->
+- heal_bored_latency recycle_skipped:no_machine on marchhare-cloudN: _seat_machine_id in enqueue_recycleseat_shop_only and marchhare-cloudN stall keys in _bored_latency_stable_key
+<!-- harvest-tip:intake-in_04fb4794a48548ec -->
+- Under fuel-hold only, pass SeatNick into Get-BobTrayAutoSeatStartBlockReason for restore-after-recycle when clicked-seats.txt has the nick; empty-online still blocks all auto restore paths.
+<!-- harvest-tip:intake-in_3ea6df962a1e4ece -->
+- via-intake TipForm-restore titles are shop FR receipts: seat closes NOT_PLANNED with #9462 pointer, not a new implement PR from redqueen
+<!-- harvest-tip:intake-in_4c97705a548646c6 -->
+- gitjobs FR-1: ship SQL DDL + gitjobs_migrate.py --dry-run in CI; walrus apply stays ops sqlcmd not seat pin
+<!-- harvest-tip:intake-in_1b6d327d31054e4b -->
+- offer_focus_top default checkers are None; depends_issue_open_checker is heal/sweep only (FR #10998 `_offer_stamp_checkers`)
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).

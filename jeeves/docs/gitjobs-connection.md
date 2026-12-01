@@ -1,9 +1,11 @@
 # gitjobs MSSQL connection (walrus)
 
 Persistence for the Jeeves SQL gitjobs theme (digest #10992). Writers upsert job
-rows that mirror `queue.json` buckets (`unaccepted`, `accepted`, `done`). The
-ircJeeves **offer path stays JSON-only** and must not load a SQL driver (FR-1
-out of scope).
+rows that mirror `queue.json` buckets (`unaccepted`, `accepted`, `done`). When
+`BOB_GITJOBS_QUEUE_SOT=sql` and gitjobs is configured, bored/assign and
+`GET /bob/v1/report` read a **JSON projection** from SQL (FR #10995), not
+`queue.json` as source of truth. The frozen `offer_preplan` path still must not
+load a SQL driver (FR-1 out of scope).
 
 ## Where it lives
 
@@ -26,16 +28,17 @@ material stays in operator DPAPI / secret stores on walrus, never in git.
 | `BOB_GITJOBS_SERVER` | SQL Server host or `host\instance` (walrus) |
 | `BOB_GITJOBS_DATABASE` | Database name (default `gitjobs`) |
 | `BOB_GITJOBS_CONNECTION_STRING` | Optional full ADO/sqlcmd string when server+db is not enough |
-| `BOB_GITJOBS_SQLITE_PATH` | CI/local sqlite file (same `Job` shape as MSSQL) |
+| `BOB_GITJOBS_SQLITE_PATH` | CI/local sqlite file (same `Job` shape as MSSQL; not for walrus prod) |
 | `BOB_GITJOBS_QUEUE_SOT` | `sql` (default when gitjobs configured) projects JSON from SQL; `file` keeps legacy `queue.json` reads |
 
 **Publisher:** `common/scripts/gitjobs_project.py` (FR #10995) builds the
 queue-shaped JSON document from SQL and writes `queue.projected.json`.
 
-**Readers:** BobCallback / hourly resync writers (FR-2+) use the connection string
+**Writers:** BobCallback / hourly resync writers (FR-2+) use the connection string
 with permissions to `INSERT`/`UPDATE`/`DELETE` on `gitjobs.Job`.
 
-**Not readers:** `ircJeeves` bored/assign path, worker seats, monitor checks.
+**Not SQL writers on offer path:** worker seats, monitor checks; `offer_preplan`
+must stay free of `pyodbc` / `SqlClient` (chair Python may project when env is set).
 
 Integrated Windows auth from walrus or a fleet jump host is the default. SQL login
 names and passwords are never documented here.
