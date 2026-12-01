@@ -5583,6 +5583,26 @@ class Client:
             )
             with contextlib.suppress(Exception):
                 self._workers().on_done(src, target)
+        # !bored means this cloud agent is free. If it already has an assign
+        # (died after the offer, or after ACK), repeat that same job. A bored
+        # with no assign is a request for new work.
+        try:
+            _pending = gitclaim.seat_pending_offer(self.home, src, now)
+        except Exception:  # noqa: BLE001
+            _pending = None
+        if isinstance(_pending, dict):
+            line = gitclaim.format_assign_line(src, _pending)
+            self._git_say(target, line)
+            info(f"INFO git-claim bored same-after-assign {line} nick={src}")
+            return
+        _held = None
+        with contextlib.suppress(Exception):
+            _held = gitclaim.accepted_job_for_seat(self.home, src)
+        if isinstance(_held, dict):
+            line = gitclaim.format_assign_line(src, _held)
+            self._git_say(target, line)
+            info(f"INFO git-claim bored same-after-ack {line} nick={src}")
+            return
         # FR #9633: sticky offered-but-not-ACKed — clear before busy gate so !bored
         # can re-offer instead of NAK busy (offered …) while digest paints idle.
         try:
