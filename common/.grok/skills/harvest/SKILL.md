@@ -873,7 +873,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After scrapping chair self-MRB, drop all ledger-touch refusal in ``_ledger_blocks`` for MRB/UAT (FR #10999/#11100/#11105); keep giveup and fr_done; repo UAT needs_human keys off giveup-all not touch-only; workers own self-MRB/self-UAT.
 <!-- harvest-tip:intake-in_ens_d52ccf6c6edb -->
 - FR #11105: ``_ledger_blocks`` does not refuse MRB/UAT on durable ledger ``touch``; repo UAT needs_human keys off giveup-all not touch-only.
-- After scrapping chair self-MRB, drop MRB and UAT ledger-touch refusal in _ledger_blocks (FR #10999/#11100/#11105); keep giveup and fr_done; repo UAT needs_human keys off giveup-all not touch-only; workers own self-MRB/self-UAT.
 <!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
 - non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_15ada303df7b40b2 -->
