@@ -2720,6 +2720,153 @@ def docs_mrb_pin_parent_pr_id(*, title: str = "", head_ref: str = "") -> str:
     return ""
 
 
+def _github_repo_path_exists(
+    repo: str,
+    path: str,
+    *,
+    ref: str = "main",
+    fetch_json=None,
+) -> bool:
+    """True when ``path`` exists on ``repo`` at ``ref`` (FR #11532)."""
+    repo_s = str(repo or "").strip()
+    path_s = str(path or "").strip().replace("\\", "/").lstrip("/")
+    if not repo_s or not path_s or ".." in path_s.split("/"):
+        return False
+    from urllib.parse import quote
+
+    enc = quote(path_s, safe="/")
+    ref_q = quote(str(ref or "main").strip() or "main", safe="")
+    url = f"https://api.github.com/repos/{repo_s}/contents/{enc}?ref={ref_q}"
+    getter = fetch_json
+    if getter is None:
+        token = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
+        if not token:
+            return False
+
+        def _default(u: str):
+            req = urllib.request.Request(
+                u,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "bobiverse-gitclaim",
+                },
+                method="GET",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    return int(getattr(resp, "status", 200) or 200) == 200
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:
+                    return False
+                return False
+            except Exception:  # noqa: BLE001
+                return False
+
+        getter = _default
+    try:
+        data = getter(url)
+    except Exception:  # noqa: BLE001
+        return False
+    if isinstance(data, bool):
+        return data
+    return bool(data)
+
+
+def docs_mrb_pin_paths_on_main(
+    repo: str,
+    paths: list[str],
+    *,
+    ref: str = "main",
+    fetch_json=None,
+) -> bool:
+    """True when every non-empty pin path already exists on ``ref`` (FR #11532)."""
+    norm = [
+        p.strip().replace("\\", "/")
+        for p in (paths or [])
+        if str(p or "").strip()
+    ]
+    if not norm:
+        return False
+    return all(
+        _github_repo_path_exists(repo, p, ref=ref, fetch_json=fetch_json) for p in norm
+    )
+
+
+def docs_mrb_orphan_resync_skip(
+    repo: str,
+    *,
+    title: str = "",
+    head_ref: str = "",
+    number: int,
+    paths: list[str] | None = None,
+    blob: dict | None = None,
+    pin_parent: str = "",
+    twin_keeper: int | None = None,
+    fetch_json=None,
+) -> str | None:
+    """Resync/webhook skip reason for orphan docs/mrb pins, or None to queue (FR #11532)."""
+    if twin_keeper is not None and int(number) != int(twin_keeper):
+        return "twin_orphan"
+    pin_paths = list(paths or ())
+    if not pin_paths and blob is not None:
+        pin_paths = _intake_pr_changed_paths(blob)
+        if not pin_paths and fetch_json is not None:
+            pin_paths = fetch_pr_changed_paths(repo, number, fetch_json=fetch_json)
+    if pin_paths and docs_mrb_pin_paths_on_main(repo, pin_paths, fetch_json=fetch_json):
+        return "pin_path_on_main"
+    del pin_parent  # parent closed is enforced by caller
+    return None
+
+
+def _row_docs_mrb_orphan_stamped(row: dict) -> bool:
+    v = row.get("docs_mrb_orphan")
+    if v in (True, 1):
+        return True
+    return str(v or "").strip().lower() in ("1", "true")
+
+
+def collapse_docs_mrb_orphan_parent_twins(doc: dict) -> int:
+    """Drop duplicate docs_mrb_orphan queue rows for the same parent (FR #11532).
+
+    Keeps the lowest pull number per (repo, parent).
+    """
+    dropped = 0
+    for bucket in ("unaccepted", "accepted"):
+        rows = [r for r in (doc.get(bucket) or []) if isinstance(r, dict)]
+        if len(rows) < 2:
+            continue
+        groups: dict[tuple[str, str], list[dict]] = {}
+        other: list[dict] = []
+        for row in rows:
+            if _canon_task(row) != "MRB" or not _row_docs_mrb_orphan_stamped(row):
+                other.append(row)
+                continue
+            parent = docs_mrb_pin_parent_pr_id(
+                title=str(row.get("title") or ""),
+                head_ref=_mrb_row_head_ref(row),
+            )
+            if not parent:
+                other.append(row)
+                continue
+            repo = canonical_queue_repo(str(row.get("repo") or "")) or str(row.get("repo") or "")
+            key = (_repo_key(repo), parent.lower())
+            groups.setdefault(key, []).append(row)
+        kept = list(other)
+        for group in groups.values():
+            if len(group) == 1:
+                kept.append(group[0])
+                continue
+            best = min(
+                group,
+                key=lambda r: int(str(_norm_row_id(str(r.get("id") or "0"))).lstrip("#") or "0"),
+            )
+            dropped += len(group) - 1
+            kept.append(best)
+        doc[bucket] = kept
+    return dropped
+
+
 def is_lesson_or_pin_pr(
     *,
     title: str = "",
@@ -5521,6 +5668,7 @@ def claim_from_payload(
     line: str = "",
     docs_mrb_parent_open=None,
     mrb_fix_parent_open=None,
+    fetch_json=None,
 ) -> GitClaim | None:
     """Build a claim from the GitHub webhook body. None if not a queue-driving event.
 
@@ -5718,6 +5866,17 @@ def claim_from_payload(
                 labels=labels,
                 head_ref=str(_head.get("ref") or ""),
             ):
+                return None
+            skip = docs_mrb_orphan_resync_skip(
+                repo,
+                title=title,
+                head_ref=str(_head.get("ref") or ""),
+                number=int(ident.lstrip("#")),
+                blob=pr,
+                pin_parent=parent,
+                fetch_json=fetch_json,
+            )
+            if skip:
                 return None
             _docs_mrb_orphan_claim = True
         # bobiverse#224 / #781: stacked fix(mrb-N) on the parent branch is not a
@@ -9565,6 +9724,15 @@ def mrb_row_purge_dead_reason(
         head_ref=_mrb_row_head_ref(row),
     ):
         return "lesson_of_lesson"
+    if _row_docs_mrb_orphan_stamped(row):
+        repo = canonical_queue_repo(str(row.get("repo") or "")) or str(row.get("repo") or "")
+        num_s = _norm_row_id(str(row.get("id") or "")).lstrip("#")
+        if repo and num_s.isdigit():
+            paths = resolve_intake_pr_changed_paths(row, repo=repo, number=int(num_s))
+            if not paths:
+                paths = fetch_pr_changed_paths(repo, int(num_s))
+            if paths and docs_mrb_pin_paths_on_main(repo, paths):
+                return "docs_mrb_orphan_pin_on_main"
     return None
 
 
@@ -9590,6 +9758,10 @@ def mrb_row_offerable(
         return False
     if _canon_task(row) != "MRB":
         return True
+    import ci_offer_gate
+
+    if ci_offer_gate.ci_reset_reason(row):
+        return False
     raw = str(row.get("url") or "").strip()
     if ISSUE_URL_RE.search(raw) and not PULL_URL_RE.search(raw):
         return False
@@ -9687,6 +9859,10 @@ def fr_row_offerable(
     """
     if _canon_task(row) != "FR":
         return True
+    import ci_offer_gate
+
+    if ci_offer_gate.ci_reset_reason(row):
+        return False
     event = str(row.get("event") or "").strip().lower()
     if event == "pull_request":
         return False
@@ -9851,6 +10027,46 @@ def note_pr_exists_rate(hdrs, *, code: int | None = None) -> str | None:
 # FR #3188: shared TTL across !bored so two seats do not re-GET the same rows every cycle.
 ISSUE_OPEN_SHARED_CACHE = TTLCache(PR_EXISTS_CACHE_TTL_S)
 IS_PULL_SHARED_CACHE = TTLCache(PR_EXISTS_CACHE_TTL_S)
+# FR #11509: resync records repo-level GitHub 404 so !bored can skip without urlopen.
+REPO_MISSING_SHARED_CACHE = TTLCache(PR_EXISTS_CACHE_TTL_S)
+
+
+def _github_http_status(exc: BaseException) -> int | None:
+    import urllib.error
+
+    if isinstance(exc, urllib.error.HTTPError):
+        try:
+            return int(getattr(exc, "code", 0) or 0)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def note_repo_github_missing(repo: str) -> None:
+    """Stamp a repo as missing on GitHub (404 list fetch). Zero-budget offer reads cache."""
+    key = (_repo_key(repo) or "").strip()
+    if not key:
+        return
+    REPO_MISSING_SHARED_CACHE[f"repo_missing:{key}"] = True
+
+
+def repo_github_missing_cached(repo: str) -> bool:
+    key = (_repo_key(repo) or "").strip()
+    if not key:
+        return False
+    return _cache_peek(REPO_MISSING_SHARED_CACHE, f"repo_missing:{key}") is True
+
+
+def fr_issue_open_cached_false(row: dict) -> bool:
+    """True when a prior probe cached issue_open=False (closed or 404)."""
+    if _canon_task(row) != "FR":
+        return False
+    repo = str(row.get("repo") or "").strip()
+    num = str(row.get("id") or "").strip().lstrip("#")
+    if not repo or not num:
+        return False
+    hit = _cache_peek(ISSUE_OPEN_SHARED_CACHE, f"issue_open:{repo}#{num}")
+    return hit is False
 
 # FR #9865: after HTTP 403 or rate_remaining=0, skip issue_open until reset.
 _ISSUE_OPEN_BACKOFF_UNTIL = 0.0
@@ -16076,6 +16292,32 @@ def offer_focus_top(
                     return None
                 if repo_archived_for_queue(str(cand.get("repo") or "")):
                     return None
+                if _canon_task(cand) == "FR" and repo_github_missing_cached(
+                    str(cand.get("repo") or "")
+                ):
+                    repo = str(cand.get("repo") or "").strip()
+                    num = str(cand.get("id") or "").strip().lstrip("#")
+                    _log_queue_purge(
+                        f"INFO git-claim purge fr-repo-missing {repo}#{num} "
+                        f"reason=github_repo_missing"
+                    )
+                    if _drop_unaccepted_row(
+                        doc, cand, kind="fr-repo-missing", reason="github_repo_missing"
+                    ):
+                        purged = True
+                    return None
+                if _canon_task(cand) == "FR" and fr_issue_open_cached_false(cand):
+                    repo = str(cand.get("repo") or "").strip()
+                    num = str(cand.get("id") or "").strip().lstrip("#")
+                    _log_queue_purge(
+                        f"INFO git-claim purge closed-fr {repo}#{num} "
+                        f"reason=issue_open_cached=False"
+                    )
+                    if _drop_unaccepted_row(
+                        doc, cand, kind="closed-fr", reason="issue_open_cached=False"
+                    ):
+                        purged = True
+                    return None
                 if expire_offer_timeout_refusals(cand, now_f):
                     # Cap and clear both mutate the live row. A cap does not
                     # offer, so the empty return must still persist the stamp.
@@ -20117,6 +20359,19 @@ def claim_from_github_issue(repo: str, issue: dict) -> GitClaim | None:
         orphan_line = ""
         if docs_pin:
             parent = docs_mrb_pin_parent_pr_id(title=title)
+            repo_c = canonical_queue_repo(repo)
+            pin_paths = _intake_pr_changed_paths(issue)
+            skip = docs_mrb_orphan_resync_skip(
+                repo_c,
+                title=title,
+                head_ref="",
+                number=int(num),
+                blob=issue,
+                pin_parent=parent,
+                paths=pin_paths,
+            )
+            if skip:
+                return None
             orphan_line = (
                 f"docs_mrb_orphan parent={parent or '?'} "
                 "(explicit enqueue; missing required check -> FAIL or re-run)"
@@ -21482,6 +21737,7 @@ def resync_from_github(
     desired: list[GitClaim] = []
     fetched: list[str] = []
     failed: list[str] = []
+    missing_repos: set[str] = set()  # FR #11509: GitHub repo 404 on list fetch
     unchanged: list[str] = []
     open_pulls_map: dict[str, set[str]] = {}
     open_issue_ids: dict[str, set[str]] = {}  # FR #5267: open issue numbers per fetched repo
@@ -21525,14 +21781,20 @@ def resync_from_github(
         except gab.NotModified:
             # FR #4959: do not skip pulls - issues 304 alone used to hide new open PRs.
             issues_nm = True
-        except Exception:  # noqa: BLE001 - one bad repo (404/403/rate limit) must not wipe its rows
+        except Exception as e:  # noqa: BLE001 - one bad repo (404/403/rate limit) must not wipe its rows
+            if _github_http_status(e) == 404:
+                missing_repos.add(repo)
+                note_repo_github_missing(repo)
             failed.append(repo)
             continue
         try:
             prs = _fetch_all_pages(pulls_url)
         except gab.NotModified:
             pulls_nm = True
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            if _github_http_status(e) == 404:
+                missing_repos.add(repo)
+                note_repo_github_missing(repo)
             failed.append(repo)
             continue
         if issues_nm and pulls_nm:
@@ -21553,7 +21815,10 @@ def resync_from_github(
                     prs = _fetch_all_pages(pulls_url, force=True)
                 except gab.NotModified:
                     prs = []
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            if _github_http_status(e) == 404:
+                missing_repos.add(repo)
+                note_repo_github_missing(repo)
             failed.append(repo)
             continue
         fetched.append(repo)
@@ -21638,6 +21903,42 @@ def resync_from_github(
             prev = main_base_fix_keeper.get(parent_p)
             if prev is None or n_p < prev:
                 main_base_fix_keeper[parent_p] = n_p
+        # FR #11532: among clean orphan docs/mrb pins for one parent, only the
+        # lowest PR number may enter the MRB queue (class of #11527 vs #11529).
+        docs_mrb_orphan_keeper: dict[str, int] = {}
+        for p in prs:
+            if not isinstance(p, dict) or not isinstance(p.get("number"), int):
+                continue
+            if p.get("draft") is True:
+                continue
+            title_p = str(p.get("title") or "")
+            body_p = str(p.get("body") or "")
+            labels_p = _label_names(p.get("labels"))
+            head_p = p.get("head") if isinstance(p.get("head"), dict) else {}
+            if not is_docs_mrb_pin_pr(
+                title=title_p,
+                head_ref=str(head_p.get("ref") or ""),
+                labels=labels_p,
+            ):
+                continue
+            pin_parent_p = docs_mrb_pin_parent_pr_id(
+                title=title_p, head_ref=str(head_p.get("ref") or "")
+            )
+            if (
+                not pin_parent_p
+                or pin_parent_p in open_pr_ids
+                or is_lesson_of_lesson_pr(
+                    title=title_p,
+                    body=body_p,
+                    labels=labels_p,
+                    head_ref=str(head_p.get("ref") or ""),
+                )
+            ):
+                continue
+            n_p = int(p["number"])
+            prev = docs_mrb_orphan_keeper.get(pin_parent_p)
+            if prev is None or n_p < prev:
+                docs_mrb_orphan_keeper[pin_parent_p] = n_p
         for pr in prs:
             if not isinstance(pr, dict):
                 continue
@@ -21866,6 +22167,25 @@ def resync_from_github(
                     )
                     continue
                 else:
+                    skip_orphan = docs_mrb_orphan_resync_skip(
+                        repo,
+                        title=title,
+                        head_ref=str(_resync_head.get("ref") or ""),
+                        number=num,
+                        blob=pr,
+                        pin_parent=pin_parent,
+                        twin_keeper=docs_mrb_orphan_keeper.get(pin_parent),
+                        fetch_json=getter,
+                    )
+                    if skip_orphan:
+                        skipped_draft += 1
+                        skipped_open_pulls.add((repo, f"#{num}"))
+                        print(
+                            f"resync skip docs/mrb orphan PR {repo}#{num} "
+                            f"reason={skip_orphan}",
+                            flush=True,
+                        )
+                        continue
                     _docs_mrb_orphan_resync = True
                     print(
                         f"resync orphan docs/mrb pin PR {repo}#{num} "
@@ -22425,6 +22745,9 @@ def resync_from_github(
             doc = _load_queue_unlocked(home)
             # FR #3817: fold SimonBarnett/x vs simonbarnett/x twins before want/drop logic.
             collapsed_n = collapse_case_variant_twins(doc)
+            orphan_collapsed = collapse_docs_mrb_orphan_parent_twins(doc)
+            if orphan_collapsed:
+                collapsed_n += orphan_collapsed
             want = {_job_key(c.repo, c.task, c.id) for c in desired}
             fetched_set = set(fetched)
             fetched_keys = {_repo_key(r) for r in fetched}
@@ -22456,11 +22779,19 @@ def resync_from_github(
             dropped_detail: list[str] = []
             if collapsed_n:
                 dropped_detail.append(f"case_twin_collapse x{collapsed_n}")
+            missing_repo_keys = {_repo_key(r) for r in missing_repos}
             for row in doc["unaccepted"]:
                 task_u = str(row.get("task") or "").upper()
                 repo_s = str(row.get("repo") or "")
                 ident_n = _norm_row_id(row.get("id"))
                 job_k = _job_key(repo_s, task_u, ident_n)
+                if (
+                    task_u in ("FR", "MRB", "FIX")
+                    and missing_repo_keys
+                    and _repo_key(repo_s) in missing_repo_keys
+                ):
+                    dropped_detail.append(f"{_row_drop_label(row)} github_repo_missing")
+                    continue
                 if task_u == "UAT":
                     # FR #818 / t853u: only keep real repo-level UAT (#0 + repo_uat).
                     if not is_repo_uat(row):
@@ -22971,6 +23302,7 @@ def resync_from_github(
                 "focus_redundant": int(focus_redundant),
                 "repos": list(fetched),
                 "failed": list(failed),
+                "missing_repos": sorted(missing_repos),
                 "unchanged": list(unchanged),
             }
             if fr_digest_closed:

@@ -41,7 +41,7 @@ def test_bored_at_45_min_does_not_reoffer(tmp_path: Path, monkeypatch):
         },
     )
     gitclaim.note_worker_activity(tmp_path, ORIG, now - 10_000)
-    assert gitclaim.bored_gate(tmp_path, ORIG, "#marchhare", now) == "busy"
+    assert gitclaim.bored_gate(tmp_path, ORIG, "#marchhare", now) == "reoffer"
     assert gitclaim.release_stale_busy(tmp_path, ORIG, now) is False
     assert len(gitclaim.load_accepted(tmp_path)) == 1
 

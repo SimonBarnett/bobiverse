@@ -39,6 +39,8 @@ depends_on: []
 >    `.grok/skills/<book>/SKILL.md` (same-turn via `Ensure-BobiverseHarvestSkillPr` when `gh` is authenticated).
 >    Intake `kind: harvest|skill` receipt-only / twin-cite without that SKILL.md tip is fail-closed — builds, Sync,
 >    and MSI only ship what is on `main`. Cite the covering PR URL when a twin already exists (FR #3824/#1812).
+>    When intake or Ensure returns `lesson_already_covered` with `covered_tip_markers`, the cited on-main
+>    `harvest-tip:` anchor already covers that lesson class (FR #11531 foreign-FR GIVEUP/NACK needles); skip a new PR.
 > 8. **CAST IRON — interventions → ircJeeves FR (#9627).** Every MONITORING / ops intervention (`!assign`, `!sweep`,
 >    `!cleargiveup`, `!focus`, `!ignore`, `!pin`, `!recycle`, heal, …) must create or de-dup-comment a product FR against
 >    ircJeeves (`SimonBarnett/bobiverse`) the same turn so the chair performs it deterministically. FR #8827 is bridge-only.
@@ -1032,6 +1034,14 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Never use bob install_root as workspace for foreign FR repos; NACK product_repo_missing on GitHub 404/410 before ACK.
 <!-- harvest-tip:intake-in_ens_ee999de118a9 -->
 - When reusing fr-N branch, fetch PR state before push; if MERGED with missing commits, cherry-pick to new branch and Refs the closed issue
+<!-- harvest-tip:intake-in_ens_8c4d642defeb -->
+- gitjobs_ci: workflow_run/check_run upsert keyed by RepoId+Source+ExternalId; migrate dry-run must list 014_ci.sql at schema 14
+<!-- harvest-tip:intake-in_083b6b5151a84db3 -->
+- Foreign FR with no GitHub repo/issue: GIVEUP after ACK; never DONE with invented URL; chair fix is on main via #11514
+<!-- harvest-tip:intake-in_79b85b4ea92f4c69 -->
+- MRB: _git_bored must call seat_pending_offer and accepted_job_for_seat before release_sticky_offer_on_bored.
+<!-- harvest-tip:intake-in_f12932800b9249de -->
+- Block FR/MRB and ungated offerable_count while catalog workflow_run is in_progress via gitjobs.Ci linked to Build.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
@@ -1057,3 +1067,4 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - jeeves-mcp Release JeevesAgent fires only on tag v*. After that release exists, pack bob with BOB_JEEVES_AGENT_RELEASE_TAG set and GITHUB_ACTIONS unset so FIX #9742 does not substitute the fixture.
 - Systray and Start Menu icons must be taken from the vendored jeeves-mcp JeevesAgent.exe, not a separate ico. Digest issue/PR text must be a link.
 - IRC-over-WebSocket is one IRC line per frame with no CR LF. Start the receive pump before PASS or ClientWebSocket goes Aborted.
+- The chair HTTP listener on port 7700 is webhooks.exe in the jeeves webhooks directory, not the http-only task that starts jeeves.exe. pyodbc lives in that EXE archive, not the PYZ, so the embed assert must accept either archive. A workflow_run links to the catalog build whose yml starts with that owner/repo, and FR/MRB offers stay closed while that run is still in progress. A cancelled build-jeeves does not put the offer gate into ircJeeves.

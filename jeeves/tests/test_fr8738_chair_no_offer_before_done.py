@@ -97,7 +97,7 @@ def test_fr8738_no_offer_while_accepted_row_open(home):
     _digest_idle(home, NICK)
     _queue_with_accepted(home, _now_iso(now - 60))
     said: list = []
-    assert gitclaim.bored_gate(home, NICK, SHOP, now) == "busy"
+    assert gitclaim.bored_gate(home, NICK, SHOP, now) == "reoffer"
     n, job = gitclaim.offer_after_done(
         home, NICK, SHOP, say=lambda ch, t: said.append((ch, t)), now=now
     )

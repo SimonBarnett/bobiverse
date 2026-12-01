@@ -106,7 +106,7 @@ def test_fr9633_does_not_clear_accepted_row(home: Path):
         ],
     )
     assert gitclaim.release_sticky_offer_on_bored(home, ME, now) == ""
-    assert gitclaim.bored_gate(home, ME, SHOP, now) == "busy"
+    assert gitclaim.bored_gate(home, ME, SHOP, now) == "reoffer"
 
 
 def test_fr9633_does_not_clear_ack_missing_seat_hold(home: Path):

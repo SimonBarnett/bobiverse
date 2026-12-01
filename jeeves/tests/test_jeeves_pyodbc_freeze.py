@@ -16,3 +16,9 @@ def test_build_jeeves_collects_pyodbc():
     assert "'pyodbc'" in text
     assert "--collect-all', 'pyodbc'" in text or '--collect-all", "pyodbc"' in text
     assert "assert_jeeves_pyodbc_embed.py" in text
+
+
+def test_gitjobs_conn_eager_pyodbc_for_pyz_embed():
+    conn = (REPO / "common" / "scripts" / "gitjobs_conn.py").read_text(encoding="utf-8")
+    head = conn.split("\ndef ", 1)[0]
+    assert "import pyodbc" in head
