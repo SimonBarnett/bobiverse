@@ -1,4 +1,4 @@
-"""MRB #6321: TipForm must paint hover Copilot line (Format-* is module-private)."""
+"""MRB #6321: hover exports Copilot; TipForm no longer paints it (FR #11403)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,13 +9,13 @@ HOVER = ROOT / "tray" / "src" / "Public" / "Get-BobTrayHover.ps1"
 PSD1 = ROOT / "tray" / "src" / "BobBridge.psd1"
 
 
-def test_mrb6321_rebuild_accepts_copilot_line_from_hover():
+def test_mrb6321_rebuild_uses_hover_without_copilot_params():
     w = WATCH.read_text(encoding="utf-8")
-    assert "$CopilotBarPct" in w
-    assert "$copilotLine = [string]$CopilotLine" in w
-    assert "-CopilotLine ([string]$h.copilot_line)" in w
-    assert "-CopilotBarPct $copilotBarPct" in w
+    assert "-CopilotLine" not in w
+    assert "-CopilotPool" not in w
+    assert "-CopilotBarPct" not in w
     assert "-OpencodeLine $h.opencode_line" in w
+    assert "FR #11403" in w
 
 
 def test_mrb6321_format_helpers_not_exported():

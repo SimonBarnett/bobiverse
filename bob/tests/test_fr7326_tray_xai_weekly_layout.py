@@ -75,7 +75,7 @@ $o | ConvertTo-Json -Compress
     assert "grok-chat" not in ids
     assert "opencode-free" not in ids
     assert "opencode-go" in ids
-    assert "copilot" in ids
+    assert "copilot" not in ids
     joined = "\n".join(data["headings"])
     assert "Cursor / Grok chat" not in joined
     assert "OpenCode free" not in joined

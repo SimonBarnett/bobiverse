@@ -1,7 +1,4 @@
-"""FR #6317: Copilot paints like OpenCode rows (left 'Copilot - <text>' + bar).
-
-Not section right-text, not red-for-stale. Known %, 0%, and unknown covered.
-"""
+"""FR #6317: Copilot formatter layout; tray paint superseded by FR #11403."""
 from __future__ import annotations
 
 import os
@@ -44,31 +41,18 @@ def test_fr6317_bar_pct_keeps_value_when_stale():
     assert "if ($freshness.state -eq 'stale') { return $null }" not in bar
 
 
-def test_fr6317_tipform_usage_row_not_section_right():
+def test_fr6317_tipform_no_copilot_paint_fr11403():
     w = _txt(WATCH)
-    sec = w[w.index("FR #5172") : w.index("$indent = 18")]
-    assert "FR #6317" in sec or "Add-BobTrayUsageRow" in sec
-    assert "Format-BobCopilotPoolLine" in sec
-    # Must not put meter on FuelFamilyRow RightText.
-    assert "Add-BobTrayFuelFamilyRow -X 0 -Y $y -Family 'copilot' -Title 'Copilot'" in sec or (
-        "Family 'copilot'" in sec and "RightText $copilot" not in sec
-    )
-    assert "RightText $copilotMeter" not in sec
-    assert "RightText $copilotLine" not in sec
-    # Usage row heading is the full Copilot - line (not stripped meter-only).
-    assert "Add-BobTrayUsageRow" in sec
-    assert "-Heading $copilotLine" in sec or "-Heading $copilotHeading" in sec
+    sec = w[w.index("function Rebuild-BobTrayTiles") : w.index("Atomic swap on the TipForm")]
+    assert "Family 'copilot'" not in sec
+    assert "Format-BobCopilotPoolLine" not in sec
 
 
-def test_fr6317_status_uses_usage_row_not_section_right():
+def test_fr6317_status_no_copilot_render_fr11403():
     cs = _txt(STATUS_CS)
-    render = cs[cs.index("string paintCopilot") : cs.index('Draw(g, "alert:')]
-    assert "FR #6317" in render or "UsageRow" in render
-    assert "copilotRight" not in render
-    assert 'Section(g, y, copilotTitle, copilotRight' not in render
-    assert "UsageRow" in render
-    # Stale must not force Red title colour for the whole Copilot block.
-    assert "StartsWith(\"Copilot  [stale\"" not in render or "Red" not in render.split("paintCopilot")[1][:400]
+    render = cs.split("public int Render(Graphics g)", 1)[1].split("protected override", 1)[0]
+    assert 'Section(g, y, "Copilot"' not in render
+    assert "paintCopilot" not in render
 
 
 def test_fr6317_docs_pin():

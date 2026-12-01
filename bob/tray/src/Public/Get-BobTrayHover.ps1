@@ -2321,8 +2321,9 @@ function New-BobTrayDigestPoolRow {
 function Get-BobTrayDigestPoolCatalog {
     <#
     .SYNOPSIS
-      FR #7326: fleet catalog is OpenCode go + Copilot only. No Cursor, Grok chat,
-      or OpenCode free meter. Per-machine xAI weekly is a separate block.
+      FR #7326 / FR #11403: fleet catalog is OpenCode go only (Copilot stays in digest,
+      not tray hover/catalog). No Cursor, Grok chat, or OpenCode free meter.
+      Per-machine xAI weekly is a separate block.
     #>
     param(
         $Digest,
@@ -2383,18 +2384,6 @@ function Get-BobTrayDigestPoolCatalog {
         } catch { }
     }
     $ogWhy = if ($noDigest) { 'no digest' } elseif ($null -eq $ogo) { 'digest pcent opencode-go missing' } else { '' }
-    $cop = $null
-    $copObj = $null
-    if ($Digest) {
-        try { $copObj = $Digest.copilot } catch { }
-    }
-    if (Get-Command Get-BobCopilotMeterBarPct -ErrorAction SilentlyContinue) {
-        try { $cop = Get-BobCopilotMeterBarPct -Pool $copObj } catch { $cop = $null }
-    }
-    if ($null -eq $cop -and $copObj) {
-        $cop = ConvertTo-BobTrayIntOrNull $(try { $copObj.remaining } catch { $null })
-    }
-    $cpWhy = if ($noDigest) { 'no digest' } elseif ($null -eq $copObj) { 'digest copilot missing' } elseif ($null -eq $cop) { 'digest copilot remaining missing' } else { '' }
 
     $ogoStale = $false
     if ($null -ne $ogo) {
@@ -2404,16 +2393,8 @@ function Get-BobTrayDigestPoolCatalog {
         $ogoFr = Get-BobPoolReadingFreshness -FetchedAt $ogoFa
         if ($ogoFr.state -ne 'fresh') { $ogoStale = $true }
     }
-    $copStale = $false
-    if ($copObj) {
-        $cpf = Get-BobCopilotFreshness -Pool $copObj
-        if ($cpf.state -ne 'fresh') { $copStale = $true }
-    } elseif ($null -ne $cop) {
-        $copStale = $true
-    }
     $rows = @(
         (New-BobTrayDigestPoolRow -Id 'opencode-go' -Family 'opencode' -Label 'OpenCode go' -RemainingPct $ogo -Reason $ogWhy -Stale:$ogoStale)
-        (New-BobTrayDigestPoolRow -Id 'copilot' -Family 'copilot' -Label 'Copilot' -RemainingPct $cop -Reason $cpWhy -Stale:$copStale)
     )
     $seen = @{
         'grok-build' = $true; 'grok-chat' = $true; 'opencode-free' = $true
@@ -5336,8 +5317,8 @@ function Get-BobTrayHover {
     } else {
         $copilotBar = [pscustomobject]@{ known = $false; pct = 0; r = 88; g = 166; b = 255 }
     }
-    if ($copilotLine) { $jobLines = @(('  {0}' -f $copilotLine)) + $jobLines }
-    # FR #9750: live CCA jobs under digest.copilot.tasks (once; never machines.copilot).
+    # FR #9750: keep digest.copilot.tasks on the hover object.
+    # FR #11403: do not paint Copilot pool or task lines in hover body/jobs.
     $copilotTaskLines = @()
     try {
         $rawTasks = $null
@@ -5346,17 +5327,6 @@ function Get-BobTrayHover {
         }
         $copilotTaskLines = @(Format-BobCopilotTaskLines -Tasks $rawTasks)
     } catch { $copilotTaskLines = @() }
-    if ($copilotTaskLines.Count -gt 0) {
-        $ctBlock = @()
-        foreach ($ctl in @($copilotTaskLines)) { if ($ctl) { $ctBlock += (('  {0}' -f $ctl)) } }
-        if ($ctBlock.Count -gt 0) {
-            $rest = @($jobLines)
-            if ($rest.Count -gt 0 -and [string]$rest[0] -eq ('  {0}' -f $copilotLine)) {
-                $rest = @($rest | Select-Object -Skip 1)
-            }
-            $jobLines = @(('  {0}' -f $copilotLine)) + $ctBlock + $rest
-        }
-    }
     # FR #7243: hover lists every digest pool (six canonical + extra pcent keys).
     $digestPoolCatalog = @()
     try { $digestPoolCatalog = @(Get-BobTrayDigestPoolCatalog -Digest $reportDigest -MachineId $machineId) } catch { $digestPoolCatalog = @() }

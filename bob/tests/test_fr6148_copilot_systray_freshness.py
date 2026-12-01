@@ -29,12 +29,11 @@ def test_format_helpers_exist():
     assert "[stale" in src
 
 
-def test_watch_always_shows_copilot_unknown_fallback():
+def test_watch_rebuild_omits_copilot_paint_fr11403():
     w = WATCH.read_text(encoding="utf-8-sig")
     sec = w[w.index("function Rebuild-BobTrayTiles") : w.index("Atomic swap on the TipForm")]
-    assert "Copilot - unknown" in sec  # FR #6301 fallback
-    assert "Format-BobCopilotPoolLine" in sec
-    assert "Get-BobCopilotMeterBarPct" in sec
+    assert "Family 'copilot'" not in sec
+    assert "Format-BobCopilotPoolLine" not in sec
     assert "Add-BobTrayFuelFamilyRow" in sec
     assert "Add-BobTrayUsageRow" in sec
     # Stale stays a label. It is not the red alarm color.
@@ -63,13 +62,13 @@ def test_format_stale_despite_future_resume_at():
     assert "stale" in line.lower()
 
 
-def test_status_reages_copilot_deadline():
+def test_status_keeps_copilot_snapshot_fields():
     src = STATUS.read_text(encoding="utf-8-sig")
     assert "CopilotFreshUntil" in src
     assert "CopilotStaleLine" in src
     assert "SelectCopilotLine" in src
     assert "copilot_fresh_until" in src
-    assert "lastPaintedCopilot" in src
+    assert "lastPaintedCopilot" not in src
 
 
 def test_dialogs_snapshot_carries_stale_fields():

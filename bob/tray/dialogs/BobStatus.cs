@@ -1,5 +1,5 @@
 // t828u: Status card as a fast compiled exe. FR #11418: worker/task rows open github.com issue or pull links.
-// Same content as the TipForm: Copilot pool + Grok account rows
+// Same content as the TipForm: Grok account rows (Copilot pool unpainted FR #11403)
 // (Cursor spending-group bars removed after account unification), workers as "{irc nick}: {[kind/start_model[!]] }{doing|idle}" from the digest (FR #7147),
 // alert, version footer.
 // Non-pool fields come from <root>\run\tray-status.json (alerts/title/attention). FR #7510: pool paint
@@ -349,7 +349,7 @@ namespace BobDialogs
             Draw(g, m.Title, fTitle, Fg, 14, y);
             Draw(g, "X", fHead, Muted, CloseRect.X + 6, 10);
             y += 26;
-            // Dashboard = per-machine Grok pools + workers and one account-wide Copilot pool.
+            // Dashboard = per-machine Grok pools + workers (Copilot digest-only FR #11403).
             // FR #5032: no "Grok accounts" heading --- every row is a Grok pool.
             // FR #6149: fuel-family logos (assets\fuel-logos) with text fallback.
             // FR #6285: xAI weekly section only (Cursor not mixed into this heading).
@@ -428,7 +428,6 @@ namespace BobDialogs
         DateTime lastDigestWrite = DateTime.MinValue;
         long lastDigestLen = -1;
         readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer();
-        string lastPaintedCopilot = "";
 
         public StatusForm(string root)
         {
@@ -564,21 +563,10 @@ namespace BobDialogs
                 FileInfo di = digestExists ? new FileInfo(digestPoolsFile) : null;
                 bool statusUnchanged = (!statusExists) || (!first && fi.LastWriteTimeUtc == lastWrite && fi.Length == lastLen);
                 bool digestUnchanged = (!digestExists) || (!first && di.LastWriteTimeUtc == lastDigestWrite && di.Length == lastDigestLen);
-                if (!first && statusUnchanged && digestUnchanged)
-                {
-                    // FR #6148: re-age Copilot line while the window stays open even if snapshot bytes are unchanged.
-                    string after = CardView.SelectCopilotLine(card.Model, DateTime.UtcNow);
-                    if (!string.Equals(lastPaintedCopilot, after, StringComparison.Ordinal))
-                    {
-                        lastPaintedCopilot = after;
-                        card.Invalidate();
-                    }
-                    return;
-                }
+                if (!first && statusUnchanged && digestUnchanged) { return; }
                 StatusModel m = LoadMerged(statusExists ? file : null, digestExists ? digestPoolsFile : null);
                 if (fi != null) { lastWrite = fi.LastWriteTimeUtc; lastLen = fi.Length; }
                 if (di != null) { lastDigestWrite = di.LastWriteTimeUtc; lastDigestLen = di.Length; }
-                lastPaintedCopilot = CardView.SelectCopilotLine(m, DateTime.UtcNow);
                 card.Model = m;
                 if (!first) { Resize2(false); }
                 card.Invalidate();

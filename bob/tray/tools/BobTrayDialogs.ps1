@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 # t828u: the Acknowledge (About) and Status dialogs are compiled exes (tools\bob-about.exe, tools\bob-status.exe; sources in
-# dialogs\). Status shows Grok accounts and the Copilot pool (no Cursor pool bars). The tray only (a) writes the status snapshot
+# dialogs\). Status shows Grok accounts (no Cursor pool bars; Copilot digest-only FR #11403). The tray only (a) writes the status snapshot
 # <root>\run\tray-status.json after every poll and (b) starts the exe.
 # Start-Process never waits, so the tray UI thread never blocks on a dialog or on the install scan; each exe is single-instance
 # (a second start just brings the open window forward). If an exe is missing the caller falls back to the old in-process dialog.

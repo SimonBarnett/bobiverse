@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""FR #9750: TipForm paints digest.copilot.tasks once under the Copilot pool row."""
+"""FR #9750: digest.copilot.tasks on hover/snapshot; tray paint removed FR #11403."""
 from __future__ import annotations
 
 import os
@@ -47,29 +47,20 @@ def test_fr9750_hover_exports_task_lines():
     assert ".tasks" in h or "copilot.tasks" in h or "Pool.tasks" in h or "$copilotPoolObj.tasks" in h
 
 
-def test_fr9750_rebuild_paints_after_pool_usage_row():
+def test_fr9750_rebuild_does_not_paint_tasks():
     w = _txt(WATCH)
-    assert "CopilotTaskLines" in w
-    sec = w[w.index("FR #5172") : w.index("$indent = 18")]
-    assert "FR #9750" in sec or "CopilotTaskLines" in sec
-    # After the pool UsageRow, before digest-pool extras / machine indent block.
-    pool_row = sec.index("-Heading $copilotLine")
-    assert "CopilotTaskLines" in sec[pool_row:]
-    # Must not invent a synthetic machines.copilot seat for this paint.
+    sec = w[w.index("function Rebuild-BobTrayTiles") : w.index("Atomic swap on the TipForm")]
+    assert "CopilotTaskLines" not in sec
+    assert "Family 'copilot'" not in sec
     assert "machines.copilot" not in sec.lower()
-    assert "Family 'copilot'" in sec
 
 
-def test_fr9750_update_hover_passes_task_lines():
-    w = _txt(WATCH)
-    assert "-CopilotTaskLines" in w or "CopilotTaskLines @" in w or "CopilotTaskLines @(" in w
-
-
-def test_fr9750_status_model_and_paint():
+def test_fr9750_status_model_snapshot_not_paint():
     d = _txt(DIALOGS)
     assert "copilot_task_lines" in d
     cs = _txt(STATUS_CS)
-    assert "FR #9750" in cs or "CopilotTaskLines" in cs
+    render = cs.split("public int Render(Graphics g)", 1)[1].split("protected override", 1)[0]
+    assert "CopilotTaskLines" not in render
     assert "machines.copilot" not in cs.lower()
 
 
