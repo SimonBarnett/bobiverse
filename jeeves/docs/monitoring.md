@@ -26,6 +26,7 @@ When public `GET https://bob.ntsa.uk/bob/v1/report` returns **502/503/504** (IIS
 - Token-free checks attach **`inbound_transcript` fallback** (tail of `<bob home>/inbound-transcript.log` for Jeeves `ACK`/`DONE`/`GIVEUP` and disk-class giveups) via `inbound_transcript_fallback` in `tools/monitor/_common.py`.
 - **Heal** is still walrus-side (`webhooks_up_with_chair` / BobCallback + IIS); the 30-minute chair `webhook-health` probe announces public targets down on transition (`chair_health.py`).
 - **FR #10107:** while the gateway is down, `intervene_assign` **does not** emit blind `!assign` lines from stale local queue rows — use IRC/inbound-transcript instead until `GET /bob/v1/report` is 200 again.
+- **FR #10728:** while the gateway is down, `opencode_seats` and `intake_allowlist` **soft-ok** (exit 0, `reason=report_gateway_down` / `intake_gateway_down`) instead of raising HTTPError exit 2 or filing allowlist drift — heal chair-side BobCallback first; do not spam duplicate intake issues on recurring 502 cycles.
 
 ## Bored push notify (FR #9879)
 

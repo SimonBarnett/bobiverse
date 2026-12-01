@@ -19,7 +19,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from _common import EXIT_FINDING, EXIT_OK, iter_worker_entries, run_check
+from _common import (
+    EXIT_FINDING,
+    EXIT_OK,
+    iter_worker_entries,
+    live_report_gateway_down,
+    run_check,
+)
 
 DEFAULT_REPORT_URL = "https://bob.ntsa.uk/bob/v1/report"
 DEFAULT_MACHINES = ("flamingo", "redqueen")
@@ -244,6 +250,30 @@ def check(
 ) -> tuple[dict[str, Any], int]:
     max_age = stuck_age_sec()
     machines = target_machines()
+    using_fixture = bool(
+        (os.environ.get("BOB_OPENCODE_SEATS_FIXTURE") or "").strip()
+    )
+    if not using_fixture and opener is None:
+        gateway = live_report_gateway_down(url=report_url())
+        if gateway.get("gateway_down"):
+            status = int(gateway.get("status") or 0)
+            return (
+                {
+                    "ok": True,
+                    "soft_ok": True,
+                    "reason": "report_gateway_down",
+                    "report_url": report_url(),
+                    "report_http_status": status,
+                    "findings": [
+                        "FR #10728: public /report gateway down; skip live OpenCode scan"
+                    ],
+                    "remediation": [
+                        "heal BobWebhooks/BobCallback :7700 on chair host; non-chair cannot Start-Service",
+                        "report-only until GET /bob/v1/report is HTTP 200 again",
+                    ],
+                },
+                EXIT_OK,
+            )
     doc = load_report_doc(opener=opener)
     workers = select_opencode_workers(doc, machines)
     windows = opencode_windows(doc)
