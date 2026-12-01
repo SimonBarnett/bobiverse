@@ -43,7 +43,8 @@ public sealed class IrcSessionStatusTests
         fake.EnqueueServerLine(":ergo 353 testbox_console = #testbox :@opnick plainnick");
         fake.EnqueueServerLine(":ergo 366 testbox_console #testbox :End of /NAMES list");
 
-        await fake.ConnectAsync("test", 6697, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), ct);
+        var target = new IrcTransportTarget(IrcTransportKind.Tls, "test.example", 6697);
+        await fake.ConnectAsync(target, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), false, ct);
         var run = session.RunUntilEndAsync(ct);
         for (var i = 0; i < 80 && (!session.IsJoined || !session.NamesSynced); i++)
         {
@@ -56,7 +57,8 @@ public sealed class IrcSessionStatusTests
     {
         var (options, creds, log, fake) = MakeSession();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var session = new IrcSession(options, creds, log, fake, cts.Token);
+        var target = new IrcTransportTarget(IrcTransportKind.Tls, options.Host, options.PreferredPort);
+        var session = new IrcSession(options, creds, log, fake, target, cts.Token);
         await BootstrapJoinedAsync(session, fake, cts.Token);
 
         fake.EnqueueServerLine(":plainnick!u@h PRIVMSG #testbox :STATUS");
@@ -75,7 +77,8 @@ public sealed class IrcSessionStatusTests
     {
         var (options, creds, log, fake) = MakeSession();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var session = new IrcSession(options, creds, log, fake, cts.Token);
+        var target = new IrcTransportTarget(IrcTransportKind.Tls, options.Host, options.PreferredPort);
+        var session = new IrcSession(options, creds, log, fake, target, cts.Token);
         await BootstrapJoinedAsync(session, fake, cts.Token);
 
         fake.EnqueueServerLine(":opnick!u@h PRIVMSG #testbox :id=deadbeef STATUS");
