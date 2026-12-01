@@ -31,13 +31,14 @@ from pathlib import Path
 # shop_line_resets_bored_clock). Other modules stay in the frozen embed.
 # startworker / ear_cloud_workers are NOT in EAR_RUNTIME_DISK_SCRIPTS so tip
 # hotpatch works without an ear rebuild or provenance match.
-FROZEN_SCRIPT_OVERLAY = ("bobreport", "opencode_fuel", "startworker", "ear_cloud_workers")
+FROZEN_SCRIPT_OVERLAY = ("bobreport", "opencode_fuel", "startworker", "ear_cloud_workers", "bob_seats")
 # FR #7548: these files ship in the ear artifact and must match provenance.
 EAR_RUNTIME_DISK_SCRIPTS = ("bobreport.py", "opencode_fuel.py")
 BOBREPORT_OVERLAY_MARKER = "def opencode_install_root"
 OPENCODE_FUEL_OVERLAY_MARKER = "GO_ZEN_USAGE_USER_AGENT"  # FR #6263
 STARTWORKER_OVERLAY_MARKER = "OPENCODE_SLOTS"  # FR #8613 / #8610 tip grammar
 EAR_CLOUD_WORKERS_OVERLAY_MARKER = "cloud_seats_suppressed_detail"  # FR #10665
+BOB_SEATS_OVERLAY_MARKER = "store_agent_seat_max"  # FR #11068
 
 # FR #6282: frozen/disk gitclaim must expose shop claim helpers. Fail at startup
 # when a build/hotpatch mismatch would otherwise AttributeError inside the reader.
@@ -107,6 +108,8 @@ class _InstallScriptOverlay:
         if fullname == "startworker" and STARTWORKER_OVERLAY_MARKER not in text:
             return None
         if fullname == "ear_cloud_workers" and EAR_CLOUD_WORKERS_OVERLAY_MARKER not in text:
+            return None
+        if fullname == "bob_seats" and BOB_SEATS_OVERLAY_MARKER not in text:
             return None
         import importlib.util
 
@@ -267,6 +270,7 @@ import wire  # noqa: E402
 import channel_only  # noqa: E402
 import startworker  # noqa: E402
 import recycleseat  # noqa: E402  # FR #5059
+import bob_seats  # noqa: E402  # FR #11068
 import bobiverse_build  # noqa: E402  # FR #4006
 
 def _shop_line_resets_bored_clock(body: str) -> bool:
@@ -3657,6 +3661,56 @@ class Client:
             self.whisper(who, dec.line)
         return True
 
+    def _maybe_seats(self, src: str, target: str, body: str, *, to_channel: bool, to_me: bool) -> bool:
+        """FR #11068: ``!seats ON|OFF|<n>`` in the shop stores agent-seat max only."""
+        if getattr(self.args, "chair", False) or not bobtalk.is_fleet_bob_nick(self.original_nick):
+            return False
+        if bob_seats.parse(body) is None:
+            return False
+        who = (src or "").strip()
+        if not who or who.lower() in self._mine_nicks():
+            return True
+        local = self._local_machine_id() or ""
+        try:
+            chair = {"jeeves", (bobreport.digest_chair_nick(self.home) or "").strip().lower()} - {""}
+        except Exception:
+            chair = {"jeeves"}
+        chan = bobreport.normalize_channel(target) if to_channel else ""
+        if not to_channel:
+            return True
+        try:
+            dec = bob_seats.decide(
+                body=body,
+                nick=who,
+                account=self._account_of(who),
+                channel=chan,
+                local_machine=local,
+                install_root=self._install_root(),
+                machine_of_nick=bobreport.machine_from_nick,
+                chair_nicks=chair,
+                home=self.home,
+            )
+        except Exception as e:  # noqa: BLE001 - command must not kill the reader
+            info(f"WARN seats decide failed: {type(e).__name__}: {e}")
+            if bob_seats.is_shop_channel(chan, local):
+                line = f"NACK seats: decide failed ({type(e).__name__})"
+                self.send_privmsg_lines("PRIVMSG " + chan + " :" + line)
+                time.sleep(FLOOD_S)
+            return True
+        if dec is None:
+            return False
+        if dec.silent:
+            return True
+        info(f"INFO seats nick={who} ok={dec.ok} reason={dec.reason} target={dec.target} machine={local} chan={chan}")
+        if dec.reason == "unverified":
+            try:
+                self._whois_hint(who)
+            except Exception:
+                pass
+        self.send_privmsg_lines("PRIVMSG " + chan + " :" + dec.line)
+        time.sleep(FLOOD_S)
+        return True
+
     def _maybe_local_outbox_startworker(self, line: str) -> None:
         """FR #8622: run ``!startworker`` written to this ear's outbox. The server does not echo it back."""
         if getattr(self.args, "chair", False):
@@ -5893,6 +5947,8 @@ class Client:
                     self._on_digest_whisper(src, pulled)
                     return
         if self._maybe_startworker(src, target, body, to_channel=bool(to_channel), to_me=to_me):
+            return
+        if self._maybe_seats(src, target, body, to_channel=bool(to_channel), to_me=to_me):
             return
         if self._maybe_recycleseat(src, target, body, to_channel=bool(to_channel), to_me=to_me):
             return
