@@ -201,6 +201,8 @@ def test_digest_includes_copilot(tmp_path, monkeypatch):
         "tasks",
         # FR #11362 / #11366: authoritative ear seat start gate.
         "start_allowance",
+        # FR #11368: live copilot seats from machines.*.copilot.
+        "seats",
     }
     assert set(obj["copilot"].keys()) <= allowed
     cd.observe_quota(

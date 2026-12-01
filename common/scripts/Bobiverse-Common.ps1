@@ -5373,7 +5373,7 @@ function Get-BobiverseBobTrayAgentsMenuLabelsFromSources {
     }
     if ($iPs -ge 0 -and $jPs -gt $iPs) {
         $blockPs = $WatchTrayPsText.Substring($iPs, $jPs - $iPs)
-        # FR #11467: parent miAgents line uses ToolStripMenuItem('Agents') — same regex as children.
+        # FR #11467: parent miAgents line uses ToolStripMenuItem('Agents') - same regex as children.
         foreach ($m in [regex]::Matches($blockPs, "ToolStripMenuItem\('([^']+)'\)")) {
             $lab = $m.Groups[1].Value
             if ($lab -ne 'Agents') { [void]$labels.Add($lab) }

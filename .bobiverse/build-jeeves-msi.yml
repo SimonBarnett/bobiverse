@@ -1,0 +1,34 @@
+# CAST IRON: the jeeves MSI ships jeeves artifacts only. No bob, no airc.
+machine: walrus
+baseline: last_release_tag
+channel: "#bobiverse"
+max_parallel_builds: 1
+cache_dirs:
+  - third_party/nssm
+  - third_party/wix
+  - third_party/ergo
+suites:
+  - name: jeeves
+    cmd: python -m pytest -q -p no:cacheprovider jeeves/tests
+    cwd: .
+    timeout: 7200
+  - name: common
+    cmd: python -m pytest -q -p no:cacheprovider common/tests
+    cwd: .
+    timeout: 7200
+pack:
+  cmd: powershell -NoProfile -File common/scripts/Invoke-BobiverseReleasePack.ps1 -Product jeeves -Version {{version}} -OutDir {{out_dir}}
+  artifacts:
+    - "jeeves-{{version}}.msi"
+    - "jeeves-{{version}}.msi.sha256"
+  assert: powershell -NoProfile -File common/scripts/Assert-BobiverseReleaseAssets.ps1 -Tag v{{version}} -Products jeeves
+release:
+  target: github-prerelease
+  tag: "v{{version}}"
+  never_latest: true
+install_test:
+  machine: walrus
+  note: "jeeves MSI only. Do not install BobIrcd from this recipe."
+  products:
+    - jeeves
+  msiexec_extra: ""
