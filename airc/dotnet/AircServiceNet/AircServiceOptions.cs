@@ -16,6 +16,9 @@ public sealed class AircServiceOptions
     public TimeSpan CapSaslDeadline { get; init; } = TimeSpan.FromSeconds(15);
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan TlsHandshakeTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    public string TransportOrder { get; init; } = TransportPlan.DefaultTransportOrder;
+    public string? WssUrl { get; init; } = TransportPlan.DefaultWssUrl;
+    public bool TlsInsecure { get; init; }
 
     public static AircServiceOptions Resolve(string[]? args)
     {
@@ -55,6 +58,16 @@ public sealed class AircServiceOptions
             sasl = false;
         }
 
+        var transport = FirstNonEmpty(map, "transport", "AIRC_IRC_TRANSPORT")
+            ?? TransportPlan.DefaultTransportOrder;
+        var wsUrl = FirstNonEmpty(map, "ws-url", "AIRC_IRC_WS_URL")
+            ?? TransportPlan.DefaultWssUrl;
+        var tlsInsecure = map.ContainsKey("tls-insecure")
+            || string.Equals(
+                Environment.GetEnvironmentVariable("AIRC_TLS_INSECURE"),
+                "1",
+                StringComparison.Ordinal);
+
         return new AircServiceOptions
         {
             Host = host.Trim(),
@@ -68,6 +81,9 @@ public sealed class AircServiceOptions
             PasswordFile = passwordFile,
             LogFile = logFile,
             SasLEnabled = sasl,
+            TransportOrder = transport.Trim(),
+            WssUrl = wsUrl.Trim(),
+            TlsInsecure = tlsInsecure,
         };
     }
 

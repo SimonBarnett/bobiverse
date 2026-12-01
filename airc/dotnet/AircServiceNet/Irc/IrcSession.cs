@@ -8,9 +8,12 @@ public sealed class IrcSession
     private readonly AircCredentials _creds;
     private readonly AircServiceLog _log;
     private readonly IIrcTransport _transport;
+    private readonly IrcTransportTarget _transportTarget;
     private readonly CancellationToken _ct;
 
     private string _nick;
+    private bool _namesEndSeen;
+    private bool _agpkAnnounced;
     private string? _serverNick;
     private string _channel = MachineIdentity.WonderlandChannel;
     private bool _wantSasl;
@@ -36,12 +39,14 @@ public sealed class IrcSession
         AircCredentials creds,
         AircServiceLog log,
         IIrcTransport transport,
+        IrcTransportTarget transportTarget,
         CancellationToken ct)
     {
         _options = options;
         _creds = creds;
         _log = log;
         _transport = transport;
+        _transportTarget = transportTarget;
         _ct = ct;
         _nick = options.ResolvedNick;
         if (string.Equals(options.ShopMode, "registered", StringComparison.OrdinalIgnoreCase))
@@ -184,7 +189,15 @@ public sealed class IrcSession
             _serverNick = msg.Args.Count > 0 ? msg.Args[0] : _nick;
             IsRegistered = true;
             _registeredAtUtc = DateTime.UtcNow;
-            _log.InfoTransport(_options.Host, _options.PreferredPort, _serverNick);
+            if (_transportTarget.Kind == IrcTransportKind.Wss)
+            {
+                _log.InfoTransportWss(_transportTarget.HostOrUrl, _serverNick);
+            }
+            else
+            {
+                _log.InfoTransportTls(_transportTarget.HostOrUrl, _transportTarget.Port, _serverNick);
+            }
+
             AfterWelcome();
             return;
         }
@@ -406,6 +419,26 @@ public sealed class IrcSession
         _log.InfoJoinSent(_channel);
     }
 
+    private async Task TryAnnounceAgpkAsync()
+    {
+        if (_agpkAnnounced || !_namesEndSeen)
+        {
+            return;
+        }
+
+        var body = ConsoleSealIdentity.AgpkPrivmsgBody(_options.Home);
+        if (string.IsNullOrEmpty(body))
+        {
+            return;
+        }
+
+        await _transport.WriteLineAsync(
+            $"PRIVMSG {_channel} :{body}",
+            _ct).ConfigureAwait(false);
+        _agpkAnnounced = true;
+        _log.InfoAgpkAnnounced(_channel);
+    }
+
     private void CheckProbeTimer()
     {
         if (_probeState != "waiting" || DateTime.UtcNow < _probeDeadlineUtc)
@@ -489,11 +522,13 @@ public sealed class IrcSession
 
         if (cmd == "366")
         {
-            var ch = NamesChannel();
+            var ch = NamesNumericChannel(msg);
             if (SameChannel(ch, _channel))
             {
                 _memberMap.MarkSynced();
                 _log.Info($"names-synced channel={_channel}");
+                _namesEndSeen = true;
+                _ = TryAnnounceAgpkAsync();
             }
 
             return;
@@ -696,5 +731,22 @@ public sealed class IrcSession
 
             await _transport.WriteLineAsync($"PRIVMSG {nick} :{chunk}", _ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>353: nick = #chan :nicks | 366: nick #chan :End (parity with Python <c>_names_channel</c>).</summary>
+    internal static string NamesNumericChannel(IrcMessage msg)
+    {
+        if (msg.Args.Count >= 3
+            && (msg.Args[1] == "=" || msg.Args[1] == "*" || msg.Args[1] == "@"))
+        {
+            return msg.Args[2];
+        }
+
+        if (msg.Args.Count >= 2)
+        {
+            return msg.Args[1];
+        }
+
+        return msg.Args.Count > 0 ? msg.Args[0] : "";
     }
 }
