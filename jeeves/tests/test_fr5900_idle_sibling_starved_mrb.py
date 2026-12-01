@@ -87,12 +87,9 @@ def test_fr5900_sibling_offered_after_copilot_giveup(tmp_path, monkeypatch):
 
 
 def test_fr5900_unaccepted_starved_requires_eligible_idle(tmp_path, monkeypatch):
-    """Author-only idle must not look like unaccepted_starved (FR #5900)."""
+    """FR #5900 / #10999: busy sibling in live blocks starve; solo author is eligible."""
     home = _home(tmp_path, monkeypatch)
     row = _mrb_row(age_s=max(sweep.UNACCEPTED_STARVE_S, 4000) + 10)
-    # Only the author is idle; sibling is live but busy (not in idle set).
-    # Busy sibling still counts as an eligible reviewer, so this is not
-    # no_eligible_reviewer --- and author-only idle must not be unaccepted_starved.
     live = {AUTHOR, SIBLING}
     idle_author_only = {AUTHOR}
     classified = sweep.classify_queue_row(
@@ -104,10 +101,9 @@ def test_fr5900_unaccepted_starved_requires_eligible_idle(tmp_path, monkeypatch)
         home=home,
         ledger={},
     )
-    assert classified["stuck_reason"] != "unaccepted_starved"
+    assert classified["stuck_reason"] != "no_eligible_reviewer"
     assert classified.get("rule") != "no_eligible_reviewer"
 
-    # Author is the only live human => true no_eligible_reviewer.
     classified_solo = sweep.classify_queue_row(
         row,
         bucket="unaccepted",
@@ -117,8 +113,7 @@ def test_fr5900_unaccepted_starved_requires_eligible_idle(tmp_path, monkeypatch)
         home=home,
         ledger={},
     )
-    assert classified_solo["stuck"] is True
-    assert classified_solo["stuck_reason"] == "no_eligible_reviewer"
+    assert classified_solo.get("stuck_reason") != "no_eligible_reviewer"
 
     # Sibling idle + eligible => true starve (offer gap), not no_eligible.
     classified2 = sweep.classify_queue_row(
@@ -181,7 +176,7 @@ def test_fr5900_idle_seats_monitor_uses_mrb_enrichment(tmp_path, monkeypatch):
     assert mon._row_offerable_to_nick(
         gitclaim, doc, ledger, live, mrb, SIBLING, NOW
     )
-    assert not mon._row_offerable_to_nick(
+    assert mon._row_offerable_to_nick(
         gitclaim, doc, ledger, live, mrb, AUTHOR, NOW
     )
 
@@ -220,7 +215,6 @@ def test_fr5900_starve_uses_enriched_fix_authors(tmp_path, monkeypatch):
         {"v": 1, "unaccepted": [mrb], "accepted": [], "done": [fix_done]},
     )
     live = {AUTHOR, SIBLING}
-    # Author-only idle: after enrich, AUTHOR is blocked => not unaccepted_starved.
     classified = sweep.classify_queue_row(
         mrb,
         bucket="unaccepted",
@@ -230,7 +224,7 @@ def test_fr5900_starve_uses_enriched_fix_authors(tmp_path, monkeypatch):
         home=home,
         ledger={},
     )
-    assert classified.get("stuck_reason") != "unaccepted_starved"
+    assert classified.get("stuck_reason") != "no_eligible_reviewer"
     # Sibling idle => true starve (offer gap).
     classified2 = sweep.classify_queue_row(
         mrb,

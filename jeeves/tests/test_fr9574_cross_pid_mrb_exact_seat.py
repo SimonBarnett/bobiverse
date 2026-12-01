@@ -69,7 +69,8 @@ def test_fr9574_exact_author_refused_cross_pid_allowed(tmp_path, monkeypatch):
     assert gitclaim.review_blocked_for_author(row, OTHER, live, free=free) is False
 
 
-def test_fr9574_assign_cross_pid_ok_exact_refused(tmp_path, monkeypatch):
+def test_fr9574_assign_cross_pid_ok_author_allowed(tmp_path, monkeypatch):
+    """FR #10999: exact author may !assign own MRB (chair self-MRB removed)."""
     _home(
         tmp_path,
         monkeypatch,
@@ -85,15 +86,12 @@ def test_fr9574_assign_cross_pid_ok_exact_refused(tmp_path, monkeypatch):
     )
     st_sib, why_sib = gitclaim.assign_row(tmp_path, SIBLING, REPO, "MRB", "#9566")
     assert st_sib == "ok", why_sib
-    # Reset queue for exact-author refuse.
     gitclaim._write_queue(
         gitclaim.queue_path(tmp_path),
         {"v": 1, "unaccepted": [_mrb(AUTHOR)], "accepted": [], "done": []},
     )
     st_me, why_me = gitclaim.assign_row(tmp_path, AUTHOR, REPO, "MRB", "#9566")
-    assert st_me == "refused"
-    assert "no self-MRB" in str(why_me)
-    assert AUTHOR in str(why_me)
+    assert st_me == "ok", why_me
 
 
 def test_fr9574_offer_reaches_cross_pid_sibling(tmp_path, monkeypatch):

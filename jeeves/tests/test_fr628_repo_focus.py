@@ -123,7 +123,9 @@ def test_stale_uat_and_skip_rows_not_admitted_by_repo_focus(_home):
     ])
     fi.handle_focus_cmd(_home, "strict on")
     fi.handle_focus_cmd(_home, "1 o/a")
-    assert _ids(_home) == [("UAT", "#0"), ("FR", "#7")]
+    ids = _ids(_home)
+    assert ("UAT", "#0") in ids and ("FR", "#7") in ids
+    assert ("UAT", "#1") not in ids and ("UAT", "#2") not in ids
 
 
 def test_unfocused_repo_stays_hidden_in_strict(_home):
@@ -216,11 +218,24 @@ def test_assign_row_refusals(_home, monkeypatch):
         _row("o/a", "FR", 4, 4, giveup_seats="ionos-7"),
         _row("o/a", "FR", 5, 5),
     ])
-    # FR #4336: needs_human no longer refuses !assign (FR #3); self-MRB/UAT still refuse.
+    # FR #10999: author may !assign own MRB; per-PR UAT #2 still refused (t853u).
     # FR #9634: exact giveup_seats no longer refuse !assign (cleared then offered) — FR #4 is ok.
-    for task, num in (("MRB", "#1"), ("UAT", "#2")):
-        st, why = gitclaim.assign_row(_home, "ionos-7", "o/a", task, num)
-        assert st == "refused", (task, num, why)
+    st_mrb, why_mrb = gitclaim.assign_row(_home, "ionos-7", "o/a", "MRB", "#1")
+    assert st_mrb == "ok", why_mrb
+    doc0 = gitclaim._load_queue_unlocked(_home)
+    for r in doc0.get("unaccepted") or []:
+        if r.get("id") == "#1":
+            r.pop("offered_to", None)
+            r.pop("offered_ts", None)
+            r.pop("offered_channel", None)
+            r.pop("offered_via", None)
+    gitclaim._write_queue(gitclaim.queue_path(_home), doc0)
+    with gitclaim._lock(_home):
+        gitclaim._clear_job_seat_holds_unlocked(_home, "o/a", "MRB", "#1")
+    gitclaim.clear_seat_hold(_home, "ionos-7", clear_pins=True)
+    st_uat, why_uat = gitclaim.assign_row(_home, "ionos-7", "o/a", "UAT", "#2")
+    assert st_uat == "refused"
+    assert "per-PR UAT" in str(why_uat) or "per-repo" in str(why_uat).lower()
     st4, job4 = gitclaim.assign_row(_home, "ionos-7", "o/a", "FR", "#4")
     assert st4 == "ok" and job4 and job4["id"] == "#4", (st4, job4)
     # Release the giveup-cleared offer so later asserts on #3/#5 stay clean.

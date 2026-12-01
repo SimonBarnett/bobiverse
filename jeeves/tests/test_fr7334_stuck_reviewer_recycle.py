@@ -1,4 +1,4 @@
-"""FR #7334: recycle the least-touched idle author when MRB has no reviewer."""
+"""FR #7334 / FR #10999: recycle only when no eligible reviewer (authors count after #10999)."""
 from __future__ import annotations
 
 import gitclaim
@@ -49,7 +49,6 @@ def _outbox(home) -> str:
 
 def test_fr7334_three_idle_authors_one_recycle_and_fresh_offer(tmp_path, monkeypatch):
     _ready(tmp_path, monkeypatch)
-    monkeypatch.setattr(gitclaim, "mrb_has_eligible_reviewer", lambda *a, **k: False)
     row = _row(NOW - 301)
     _write(tmp_path, row)
     install = tmp_path / "install"
@@ -62,8 +61,7 @@ def test_fr7334_three_idle_authors_one_recycle_and_fresh_offer(tmp_path, monkeyp
         accepted=[],
         install_root=install,
     )
-    assert not any("recycleseat=" in x for x in lines), lines
-    assert any(x.startswith("no_eligible_reviewer ") for x in lines)
+    assert lines == []
     # FR #9480: author_seats already span 3 machines → exact-seat only (soft
     # #9401/#9478 same-machine sibling block skipped). Exact author stays blocked;
     # flamingo-1 sibling and walrus-99 are eligible; prefer cross-machine offer.
@@ -78,7 +76,6 @@ def test_fr7334_three_idle_authors_one_recycle_and_fresh_offer(tmp_path, monkeyp
 
 def test_fr7334_busy_author_is_not_recycled(tmp_path, monkeypatch):
     _ready(tmp_path, monkeypatch)
-    monkeypatch.setattr(gitclaim, "mrb_has_eligible_reviewer", lambda *a, **k: False)
     row = _row(NOW - 600)
     accepted = [{"task": "FR", "accepted_by": "flamingo-12296", "repo": "SimonBarnett/bobiverse", "id": "#1"}]
     _write(tmp_path, row, accepted)
@@ -92,8 +89,7 @@ def test_fr7334_busy_author_is_not_recycled(tmp_path, monkeypatch):
         accepted=accepted,
         install_root=install,
     )
-    assert not any("recycleseat=" in x for x in lines), lines
-    assert any(x.startswith("no_eligible_reviewer ") for x in lines)
+    assert lines == []
 
 
 def test_fr7334_under_five_minutes_does_not_recycle(tmp_path, monkeypatch):
@@ -115,9 +111,8 @@ def test_fr7334_under_five_minutes_does_not_recycle(tmp_path, monkeypatch):
 
 
 def test_fr7334_second_scan_does_not_recycle_another_author(tmp_path, monkeypatch):
-    """After one recycle, wait another 5 minutes; do not drain the fleet."""
+    """FR #10999: eligible authors => no stuck no-eligible recycle."""
     _ready(tmp_path, monkeypatch)
-    monkeypatch.setattr(gitclaim, "mrb_has_eligible_reviewer", lambda *a, **k: False)
     row = _row(NOW - 301)
     _write(tmp_path, row)
     install = tmp_path / "install"
@@ -130,8 +125,7 @@ def test_fr7334_second_scan_does_not_recycle_another_author(tmp_path, monkeypatc
         accepted=[],
         install_root=install,
     )
-    assert any(x.startswith("no_eligible_reviewer ") for x in first), first
-    assert not any("recycleseat=" in x for x in first)
+    assert first == []
     second = gitclaim.maybe_recycle_stuck_no_eligible_reviewer(
         tmp_path,
         idle=set(SEATS),
@@ -140,7 +134,7 @@ def test_fr7334_second_scan_does_not_recycle_another_author(tmp_path, monkeypatc
         accepted=[],
         install_root=install,
     )
-    assert second == [], second
+    assert second == []
     assert _outbox(tmp_path).count("!recycleseat") == 0
 
 

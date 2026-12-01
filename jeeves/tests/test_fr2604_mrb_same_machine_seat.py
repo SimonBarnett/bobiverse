@@ -119,7 +119,8 @@ def test_fr2604_offer_focus_top_sibling_and_other_machine(tmp_path, monkeypatch)
     }
     gitclaim._write_queue(gitclaim.queue_path(tmp_path), doc)
     st, job = gitclaim.offer_focus_top(tmp_path, "marchhare-39912", "#marchhare")
-    assert st == "empty"
+    assert st == "ok" and job["id"] == "#2602"
+    gitclaim._write_queue(gitclaim.queue_path(tmp_path), doc)
     st2, job2 = gitclaim.offer_focus_top(tmp_path, "marchhare-9524", "#marchhare")
     assert st2 == "ok" and job2["id"] == "#2602"
     gitclaim._write_queue(gitclaim.queue_path(tmp_path), doc)
