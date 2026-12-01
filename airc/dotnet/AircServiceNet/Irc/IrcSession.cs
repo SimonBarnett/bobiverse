@@ -22,8 +22,12 @@ public sealed class IrcSession
     private bool _joinSent;
     private bool _joinedConfirmed;
     private DateTime _pendingJoinDeadlineUtc;
+    private readonly ChannelMemberMap _memberMap = new();
+    private IrcOpsAuth _auth = null!;
+    private bool _namesRequested;
 
     public bool IsRegistered { get; private set; }
+    public bool NamesSynced => _memberMap.Synced;
     public bool IsJoined => _joinedConfirmed;
     public string? EndReason { get; private set; }
 
@@ -48,6 +52,9 @@ public sealed class IrcSession
         {
             _channel = MachineIdentity.WonderlandChannel;
         }
+
+        _memberMap.SetChannel(_channel);
+        _auth = new IrcOpsAuth(_memberMap, new[] { _nick, options.ResolvedNick });
     }
 
     public async Task RunUntilEndAsync(CancellationToken ct)
@@ -199,10 +206,17 @@ public sealed class IrcSession
         if (string.Equals(msg.Command, "NICK", StringComparison.OrdinalIgnoreCase))
         {
             var who = IrcMessage.NickFromPrefix(msg.Prefix);
+            var newNick = msg.Args.Count > 0 ? msg.Args[0] : "";
             if (string.Equals(who, _nick, StringComparison.OrdinalIgnoreCase))
             {
-                _serverNick = msg.Args.Count > 0 ? msg.Args[0] : who;
+                _serverNick = string.IsNullOrEmpty(newNick) ? who : newNick;
             }
+
+            if (!string.IsNullOrEmpty(who) && !string.IsNullOrEmpty(newNick))
+            {
+                _memberMap.OnNick(who, newNick);
+            }
+
             return;
         }
 
@@ -221,7 +235,22 @@ public sealed class IrcSession
             {
                 _joinedConfirmed = true;
                 _log.InfoJoined(chan, who);
+                _ = RequestNamesAsync();
             }
+
+            if (SameChannel(chan, _channel))
+            {
+                _memberMap.OnJoin(who);
+            }
+
+            return;
+        }
+
+        HandleMemberSync(msg);
+
+        if (string.Equals(msg.Command, "PRIVMSG", StringComparison.OrdinalIgnoreCase))
+        {
+            HandlePrivmsg(msg);
             return;
         }
 
@@ -347,6 +376,9 @@ public sealed class IrcSession
             _log.InfoControlChannel(_channel, ShopSelector.ControlChannelReason("wonderland"));
         }
 
+        _memberMap.SetChannel(_channel);
+        _auth = new IrcOpsAuth(_memberMap, new[] { _nick, _serverNick ?? "", _options.ResolvedNick });
+        _namesRequested = false;
         _ = JoinChannelAsync();
     }
 
@@ -394,5 +426,197 @@ public sealed class IrcSession
 
         _pendingJoinDeadlineUtc = DateTime.MinValue;
         EndReason = "nick-not-confirmed";
+    }
+
+    private async Task RequestNamesAsync()
+    {
+        if (_namesRequested || string.IsNullOrEmpty(_channel))
+        {
+            return;
+        }
+
+        _namesRequested = true;
+        await _transport.WriteLineAsync("NAMES " + _channel, _ct).ConfigureAwait(false);
+    }
+
+    private static bool SameChannel(string? a, string? b)
+    {
+        static string Norm(string? c) => (c ?? "").Trim().TrimStart('#').ToLowerInvariant();
+        var na = Norm(a);
+        var nb = Norm(b);
+        return !string.IsNullOrEmpty(na) && na == nb;
+    }
+
+    private void HandleMemberSync(IrcMessage msg)
+    {
+        var cmd = msg.Command;
+        if (cmd is "353" or "366" or "MODE" or "PART" or "KICK" or "QUIT" or "NICK")
+        {
+            // handled below
+        }
+        else
+        {
+            return;
+        }
+
+        string NamesChannel()
+        {
+            if (msg.Args.Count >= 3 && msg.Args[1] is "=" or "*" or "@")
+            {
+                return msg.Args[2];
+            }
+
+            return msg.Args.Count >= 2 ? msg.Args[1] : "";
+        }
+
+        if (cmd == "353")
+        {
+            var ch = NamesChannel();
+            if (!SameChannel(ch, _channel))
+            {
+                return;
+            }
+
+            if (_memberMap.Synced)
+            {
+                _memberMap.SetChannel(_channel);
+            }
+
+            var names = msg.Args.Count > 0 ? msg.Args[^1] : "";
+            _memberMap.ApplyNames(names);
+            return;
+        }
+
+        if (cmd == "366")
+        {
+            var ch = NamesChannel();
+            if (SameChannel(ch, _channel))
+            {
+                _memberMap.MarkSynced();
+                _log.Info($"names-synced channel={_channel}");
+            }
+
+            return;
+        }
+
+        if (cmd == "JOIN")
+        {
+            return;
+        }
+
+        if (cmd == "PART")
+        {
+            var who = IrcMessage.NickFromPrefix(msg.Prefix);
+            var ch = msg.Args.Count > 0 ? msg.Args[0] : "";
+            if (SameChannel(ch, _channel))
+            {
+                _memberMap.OnPart(who);
+            }
+
+            return;
+        }
+
+        if (cmd == "QUIT")
+        {
+            _memberMap.OnQuit(IrcMessage.NickFromPrefix(msg.Prefix));
+            return;
+        }
+
+        if (cmd == "KICK")
+        {
+            var ch = msg.Args.Count > 0 ? msg.Args[0] : "";
+            var knick = msg.Args.Count > 1 ? msg.Args[1] : "";
+            if (SameChannel(ch, _channel) && !string.IsNullOrEmpty(knick))
+            {
+                _memberMap.OnKick(knick);
+            }
+
+            return;
+        }
+
+        if (cmd == "NICK")
+        {
+            var oldNick = IrcMessage.NickFromPrefix(msg.Prefix);
+            var newNick = msg.Args.Count > 0 ? msg.Args[0] : "";
+            if (!string.IsNullOrEmpty(oldNick) && !string.IsNullOrEmpty(newNick))
+            {
+                _memberMap.OnNick(oldNick, newNick);
+            }
+
+            return;
+        }
+
+        if (cmd == "MODE")
+        {
+            var ch = msg.Args.Count > 0 ? msg.Args[0] : "";
+            var modes = msg.Args.Count > 1 ? msg.Args[1] : "";
+            var modeArgs = msg.Args.Count > 2 ? msg.Args.Skip(2).ToList() : new List<string>();
+            if (SameChannel(ch, _channel))
+            {
+                _memberMap.OnMode(ch, modes, modeArgs);
+            }
+        }
+    }
+
+    private void HandlePrivmsg(IrcMessage msg)
+    {
+        var target = msg.Args.Count > 0 ? msg.Args[0] : "";
+        var body = msg.Args.Count > 1 ? msg.Args[^1] : "";
+        var nick = IrcMessage.NickFromPrefix(msg.Prefix);
+        var consoleNick = (_serverNick ?? _nick).Trim();
+
+        if (!IsControlTarget(target, consoleNick))
+        {
+            return;
+        }
+
+        var cleaned = ConsoleOperatorText.Sanitize(body);
+        if (string.IsNullOrEmpty(cleaned))
+        {
+            return;
+        }
+
+        if (!StatusVerb.TryParse(cleaned, out var jobId, out var isStatus) || !isStatus)
+        {
+            return;
+        }
+
+        var reason = _auth.DenyReason(nick);
+        string reply;
+        if (!string.IsNullOrEmpty(reason))
+        {
+            reply = StatusVerb.FormatDenyReply(jobId, reason);
+            _log.Info($"auth-deny nick={nick} reason={reason} verb=STATUS");
+        }
+        else
+        {
+            reply = StatusVerb.FormatAcceptReply(_options.Machine, jobId);
+            _log.Info($"auth-allow nick={nick} verb=STATUS");
+        }
+
+        _ = ReplyToNickAsync(nick, reply);
+    }
+
+    private bool IsControlTarget(string target, string consoleNick)
+    {
+        if (string.Equals(target, consoleNick, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return SameChannel(target, _channel);
+    }
+
+    private async Task ReplyToNickAsync(string nick, string text)
+    {
+        foreach (var chunk in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (string.IsNullOrEmpty(chunk))
+            {
+                continue;
+            }
+
+            await _transport.WriteLineAsync($"PRIVMSG {nick} :{chunk}", _ct).ConfigureAwait(false);
+        }
     }
 }
