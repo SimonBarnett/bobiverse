@@ -35,3 +35,18 @@ def test_mrb11122_needs_human_does_not_block_repo_uat():
         is False
     )
     assert "needs-human" not in gitclaim.SKIP_FR_LABELS
+
+
+def test_mrb11127_rebase_keeps_main_landings_with_new_tip():
+    """Rebase delta must add in_a10c298 without dropping #11119/#11121 tips."""
+    text = SKILL.read_text(encoding="utf-8")
+    eof = text.index("<!-- harvest-lessons-eof -->")
+    for suffix in (
+        "a10c29884f554f60",
+        "b9e0dfc3dc9f439f",
+        "c7bec17de0974daf",
+        "d90660512d054e6e",
+    ):
+        tip = f"<!-- harvest-tip:intake-in_{suffix} -->"
+        assert tip in text
+        assert text.index(tip) < eof
