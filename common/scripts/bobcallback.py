@@ -658,6 +658,12 @@ def handle_git_webhook(
     if ev == "ping" and str(payload.get("zen") or "") == HEALTH_PROBE_ZEN:
         return 204, b""
 
+    # gitjobs-only: repository create/rename is not a chair GIT_EVENTS row.
+    if ev == "repository":
+        _write_git_db(event, payload)
+        _log_git_ignore("repository gitjobs", event=event, repo=full[:80], delivery=delivery)
+        return 204, b""
+
     if ev not in GIT_EVENTS:
         reason = "ignored event"
         if ev in GIT_IGNORED_EVENTS:
