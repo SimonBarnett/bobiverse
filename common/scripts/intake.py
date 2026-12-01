@@ -1855,6 +1855,32 @@ def _tip_block_lesson_text(block: str) -> str:
     return ""
 
 
+def filter_lessons_not_on_main_harvest_tip_markers(
+    main_md: str, lessons: list[str]
+) -> list[str]:
+    """Drop lessons already under a harvest-tip block on default branch (FR #11484)."""
+    blocks = harvest_tip_blocks_in_text(main_md)
+    anchored: set[str] = set()
+    for block in blocks.values():
+        text = _tip_block_lesson_text(block)
+        if text:
+            anchored.add(_normalize_lesson_key(text))
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in lessons or []:
+        line = str(raw or "").strip()
+        if not line:
+            continue
+        key = _normalize_lesson_key(line)
+        if key in seen or key in anchored:
+            continue
+        if lesson_covered_by_existing_md(main_md, line):
+            continue
+        seen.add(key)
+        out.append(line)
+    return out
+
+
 def harvest_lessons_added_by_tip_anchors(
     before_md: str,
     after_md: str,
@@ -3751,7 +3777,9 @@ def file_submission(
                 if not src_seat:
                     src_seat = extract_seat_from_text(raw_body, title)
                 twin = None
-                if not bool((src or {}).get("mrb_reroute")):
+                if not bool((src or {}).get("mrb_reroute")) and not bool(
+                    (src or {}).get("promote_split_child")
+                ):
                     twin = find_open_harvest_lesson_twin(
                         filer, repo, lessons, seat=src_seat, new_title=title
                     )
@@ -3768,7 +3796,9 @@ def file_submission(
                 # FR #4953: recently closed harvest-lesson PR (any seat) covering
                 # this title stem / distinctive lesson -> lesson_already_covered.
                 recent = None
-                if not bool((src or {}).get("mrb_reroute")):
+                if not bool((src or {}).get("mrb_reroute")) and not bool(
+                    (src or {}).get("promote_split_child")
+                ):
                     recent = find_recent_harvest_lesson_twin(
                         filer, repo, lessons, new_title=title
                     )
@@ -3783,6 +3813,9 @@ def file_submission(
                     _save_record(home, rec)
                     return rec
                 main_branch_md = _filer_get_file(filer, repo, skill_path)
+                skip_sibling_overlay = bool(
+                    (src or {}).get("promote_split_child")
+                ) or len(lessons) > 1
                 existing_md = main_branch_md
                 # FR #9180: -SkillFile targeting the book path is the base content.
                 skill_file_base = skill_file_base_for_path(skill_path, files)
@@ -3792,13 +3825,14 @@ def file_submission(
                         skill_file_base, main_branch_md
                     )
                 # FR #10791: default-branch SKILL.md lags open harvest-lesson tips.
-                existing_md = overlay_open_harvest_lesson_skill_md(
-                    filer,
-                    repo,
-                    skill_path,
-                    existing_md,
-                    main_md=main_branch_md,
-                )
+                if not skip_sibling_overlay:
+                    existing_md = overlay_open_harvest_lesson_skill_md(
+                        filer,
+                        repo,
+                        skill_path,
+                        existing_md,
+                        main_md=main_branch_md,
+                    )
                 # FR #8310: include harvest/lessons.md so archived bullets still dedupe.
                 covered_md = harvest_book_text_for_dedupe(
                     filer, repo, skill_path, existing_md
@@ -3819,6 +3853,9 @@ def file_submission(
                 new_lessons = filter_harvest_wrong_book_lessons(
                     filer, repo, book, skill_path, new_lessons
                 )
+                new_lessons = filter_lessons_not_on_main_harvest_tip_markers(
+                    main_branch_md, new_lessons
+                )
                 if not new_lessons:
                     rec["state"] = "lesson_already_covered"
                     rec["skill_book"] = book
@@ -3826,11 +3863,18 @@ def file_submission(
                     rec["queued"] = False
                     _save_record(home, rec)
                     return rec
+                # FR #11484: one lesson tip PR per intake anchor; never bundle siblings.
+                split_tail_lessons: list[str] = []
+                if len(new_lessons) > 1 and not bool((src or {}).get("promote_split_child")):
+                    split_tail_lessons = new_lessons[1:]
+                    new_lessons = [new_lessons[0]]
                 # FR #9915: unique tip_anchor so parallel tips differ before union merge.
                 # Worker intake bullets append to lessons.md, not the operating manual.
                 append_path = lesson_append_path(skill_path)
                 main_md_for_body = _filer_get_file(filer, repo, append_path)
-                if append_path != str(skill_path or "").replace("\\", "/"):
+                if skip_sibling_overlay:
+                    append_base = main_md_for_body
+                elif append_path != str(skill_path or "").replace("\\", "/"):
                     append_base = overlay_open_harvest_lesson_skill_md(
                         filer,
                         repo,
@@ -3839,7 +3883,9 @@ def file_submission(
                         main_md=main_md_for_body,
                     )
                 else:
-                    append_base = existing_md
+                    append_base = (
+                        main_branch_md if skip_sibling_overlay else existing_md
+                    )
                 new_md = apply_lessons_to_skill_md(
                     append_base,
                     new_lessons,
@@ -3925,6 +3971,33 @@ def file_submission(
                             reroute_url = reroute_rec.get("url")
                             if reroute_url:
                                 rec["mrb_reroute_url"] = reroute_url
+                    if split_tail_lessons:
+                        split_src = dict(src) if isinstance(src, dict) else {}
+                        split_src["promote_split_child"] = True
+                        split_urls: list[str] = []
+                        for idx, les in enumerate(split_tail_lessons, start=2):
+                            child_iid = f"{iid}_s{idx}"
+                            child_norm = dict(norm)
+                            child_norm["body"] = (
+                                "Session summary:\n"
+                                f"{plain_harvest_lesson_line(title, raw_body)}\n\n"
+                                f"Lessons:\n- {les}\n"
+                            )
+                            child_norm["title"] = f"harvest: {str(les)[:80]}"[:200]
+                            child_norm["source"] = split_src
+                            child_norm["files"] = []
+                            child_rec = file_submission(
+                                home,
+                                child_norm,
+                                filer,
+                                intake_id=child_iid,
+                                quarantine=quarantine,
+                            )
+                            curl = child_rec.get("url")
+                            if curl:
+                                split_urls.append(str(curl))
+                        if split_urls:
+                            rec["split_promote_urls"] = split_urls
                 except Exception as exc:
                     rec["draft_pr_error"] = f"{type(exc).__name__}: {exc}"[:500]
                     rec["state"] = "queued"
