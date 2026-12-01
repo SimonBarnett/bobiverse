@@ -276,6 +276,10 @@ Checks:
 
 - **MRB airc / product transport defaults vs FR acceptance (class of MRB #8044 / FR #7999 / FR #8057):** judge default order against the FR literally. Current #7999/#8057 acceptance is WSS first (`wss,tls`); #8052 wrongly flipped to `tls,wss` on a stale line and #8057 restored it. If acceptance says TLS first then WSS, the tip default must be `tls,wss`. FAIL, land one stacked fix, then re-PASS the tip. Do not park this playbook under `harvest/SKILL.md` (moved from harvest tip #8054).
 
+- **Airc CS-07 / FR #11052 service-net host (harvest tip in_1e609bab85de450e MOVED / MRB #11185):** prefer `airc-service-net.exe` in Install-AircConsole; Pack must run Build-AircServiceNet; CI MZ check on build-airc-service-net; PyInstaller home args acceptable only on the legacy airc.exe path until .NET IRC lands.
+
+- **MRB airc .NET console verb PRs (harvest tip in_4564f0c658654ae9 MOVED / MRB #11183 / #11185):** add shell auth-deny integration parity with STATUS; pytest pin Get-Process vs JOB GET regex before PASS.
+
 - **Per-component CI (FR #7276 / FR #7524 / MRB #7540 / FR #8833):** Plan CI and source live in SimonBarnett/skills-visionary; bobiverse keeps only `bob/agents/plan/README.md` and vendors `PlanAgent.exe` at pack (FR #9354). Pin exactly one workflow owner for in-tree paths; `git add -f` `.github/workflows/*` when the job worktree `.git/info/exclude` ignores `.github/*`. Do not park this playbook under `harvest/SKILL.md` (moved from harvest tip #7542).
 
 - **Locked Windows atomic replace (class of FR #7518 / MRB #7536):** tip needs retry+backoff on WinError 5/32 plus one crash_report and keep-last-set; unique tmp + stale `*.tmp` cleanup. Do not park this playbook under `harvest/SKILL.md` (moved from harvest tip #7539).
