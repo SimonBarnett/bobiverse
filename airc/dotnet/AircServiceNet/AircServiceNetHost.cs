@@ -19,7 +19,7 @@ public sealed class AircServiceNetHost : ServiceBase
     protected override void OnStart(string[]? args)
     {
         _irc = new IrcServiceCoordinator();
-        _irc.Start(args);
+        _irc.Start(Environment.GetCommandLineArgs());
     }
 
     protected override void OnStop()

@@ -16,6 +16,7 @@ on:
       - airc/tests/test_fr11240_build_airc_service_net_sdk_host.py
       - airc/tests/test_fr11053_airc_cs02_service_net_irc.py
       - airc/tests/test_mrb11173_fr11053_hostile_pins.py
+      - airc/tests/test_fr11257_airc_service_net_imagepath_cli.py
   push:
     branches: [main]
     paths:
@@ -29,6 +30,7 @@ on:
       - airc/tests/test_fr11240_build_airc_service_net_sdk_host.py
       - airc/tests/test_fr11053_airc_cs02_service_net_irc.py
       - airc/tests/test_mrb11173_fr11053_hostile_pins.py
+      - airc/tests/test_fr11257_airc_service_net_imagepath_cli.py
 
 permissions:
   contents: read

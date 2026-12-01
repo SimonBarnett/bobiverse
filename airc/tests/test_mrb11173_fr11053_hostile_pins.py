@@ -37,7 +37,8 @@ def test_mrb11173_sasl_authenticate_plus_chunking():
 def test_mrb11173_onstart_wires_coordinator_disposes_on_stop():
     host = _t(HOST)
     assert "_irc = new IrcServiceCoordinator()" in host
-    assert "_irc.Start(args)" in host
+    # FR #11257: OnStart SCM args are empty; IRC options come from process cmdline.
+    assert "GetCommandLineArgs()" in host
     assert "_irc?.Dispose()" in host
 
 
