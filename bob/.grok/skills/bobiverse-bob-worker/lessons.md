@@ -124,4 +124,6 @@ Moved so SKILL.md stays under the 65536-byte skill-dag cap (MRB #8632).
 - Published bob-worker-net self-test walks up to repo root: clipboard guard must scope bob/worker/dotnet, skip Program.cs guard literals, and match Clipboard./SendKeys. members only (pytest gate can stay stricter).
 <!-- harvest-tip:intake-in_4b0f3a9e52de4af4 -->
 - ops: bob-worker grok-context-unsupported-by-cli is a healthy-seat receipt --- title must match worker_start_model intake byte-for-byte; chair enqueues as shop FR (issue_skip_fr_reason None; not grok_context_ops_receipt skip; FR #10830 / PR #10972)
+<!-- harvest-tip:intake-in_0417fc49940a4ea9 -->
+- After tray Workers removal, guard VISION S2 + bobiverse-bob-worker Start-it with test_fr11372 string tests; umbrella bobiverse-bob skill is a separate doc FR
 <!-- harvest-lessons-eof -->
