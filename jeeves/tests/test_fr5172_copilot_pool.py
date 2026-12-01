@@ -199,6 +199,8 @@ def test_digest_includes_copilot(tmp_path, monkeypatch):
         "last_error", "overage_permitted",
         # FR #9748: nested live Copilot coding-agent tasks (never machines.copilot).
         "tasks",
+        # FR #11362 / #11366: authoritative ear seat start gate.
+        "start_allowance",
     }
     assert set(obj["copilot"].keys()) <= allowed
     cd.observe_quota(
