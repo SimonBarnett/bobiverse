@@ -844,8 +844,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Give Cursor seats a run_dir/cursor-home USERPROFILE (seed cli-config once) like GROK_HOME --- do not share one Windows profile across parallel agent.cmd children.
 <!-- harvest-tip:intake-in_0884ff42cb674eef -->
 - Docs-only gate-decision PRs: re-run fr9858/fr9434/fr10059 and pin operator phrase in digest doc; fix stale test docstrings describing rejected rule A
-<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
-- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_019e46866ec7418a -->
 - heal_bored_latency recycle_skipped:no_machine on marchhare-cloudN: _seat_machine_id in enqueue_recycleseat_shop_only and marchhare-cloudN stall keys in _bored_latency_stable_key
 <!-- harvest-lessons-eof -->
