@@ -26,7 +26,7 @@ def test_fr7594_poll_wraps_jobs_watcher_and_stall_alerts():
     w = _watch()
     assert "FR #7594" in w
     i_cycle = w.index("cycle-start name=poll")
-    i_jw = w.index("Invoke-BobTrayEngineStep -Name 'jobs-watcher'", i_cycle)
+    i_jw = w.index("Invoke-BobTrayWarmEngineStep -Name 'jobs-watcher'", i_cycle)
     i_sa = w.index("Invoke-BobTrayWarmEngineStep -Name 'stall-alerts'", i_cycle)
     i_hover = w.index("update-hover", i_jw)
     assert i_cycle < i_jw < i_sa < i_hover
@@ -49,7 +49,7 @@ def test_fr7594_engine_step_returns_output():
 
 def test_fr7594_no_machine_names():
     w = _watch().lower()
-    start = w.index("fr #7594: jobs-watcher")
+    start = w.index("jobs-watcher warm step")
     chunk = w[start : start + 2500]
     for banned in ("red" + "queen", "flam" + "ingo", "march" + "hare", "wal" + "rus"):
         assert banned not in chunk
