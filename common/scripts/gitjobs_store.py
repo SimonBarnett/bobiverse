@@ -497,6 +497,53 @@ def sync_queue_document(doc: dict) -> dict[str, Any]:
     return {"ok": True, "upserted": upserted, "deleted": deleted, "backend": backend}
 
 
+PRIORITY_CUSTOMER_FLAG = "priority-customer"
+LOW_FOCUS_PRIORITY = 9
+
+
+def apply_priority_customer_repos(conn, names: set[str]) -> int:
+    """Flag priority-customer repos and add low focus when none is stronger.
+
+    ``names`` are owner/name. An empty set does not clear existing flags.
+    Returns how many repos were flagged.
+    """
+    wanted = {str(n).strip() for n in names if str(n).strip()}
+    if not wanted:
+        return 0
+    cur = conn.cursor()
+    for name in sorted(wanted):
+        cur.execute("SELECT RepoId FROM gitjobs.Repo WHERE Name=?", name)
+        row = cur.fetchone()
+        if row is None:
+            cur.execute("INSERT INTO gitjobs.Repo (Name) VALUES (?)", name)
+            cur.execute("SELECT RepoId FROM gitjobs.Repo WHERE Name=?", name)
+            row = cur.fetchone()
+        repo_id = int(row[0])
+        cur.execute(
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM gitjobs.RepoFlag WHERE RepoId=? AND Flag=?
+            )
+            INSERT INTO gitjobs.RepoFlag (RepoId, Flag) VALUES (?, ?)
+            """,
+            repo_id,
+            PRIORITY_CUSTOMER_FLAG,
+            repo_id,
+            PRIORITY_CUSTOMER_FLAG,
+        )
+        cur.execute(
+            """
+            UPDATE gitjobs.Repo
+            SET InFocus=1, FocusPriority=?, FocusLabel=N'low', UpdatedAtUtc=SYSUTCDATETIME()
+            WHERE RepoId=? AND (FocusPriority IS NULL OR FocusPriority > ?)
+            """,
+            LOW_FOCUS_PRIORITY,
+            repo_id,
+            LOW_FOCUS_PRIORITY,
+        )
+    return len(wanted)
+
+
 def _link_job_repos_mssql(conn) -> None:
     """Ensure gitjobs.Repo has every Job.Repo and set Job.RepoId."""
     cur = conn.cursor()
