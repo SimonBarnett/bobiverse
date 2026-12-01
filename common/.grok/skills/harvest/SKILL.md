@@ -793,10 +793,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Empty-file harvest skill-source tips: test Lessons bullets and lesson: footer before legacy what/where collapse.
 <!-- harvest-tip:intake-in_3da791413a8f4ca7 -->
 - SCM SERVICE_TABLE_ENTRY sentinel row: never assign None to WINFUNCTYPE fields --- leave calloc row 1 alone.
-<!-- harvest-tip:intake-in_ens_784efe02f6a6 -->
-- When ops registers BobEarPinEnforce on flamingo, productize Enforce-BobEarPin + Register task and retire the hand-rolled schtask after #10601 guards land.
 <!-- harvest-tip:intake-in_f7d3a371fa694f31 -->
 - After DONE|GIVEUP, apply same_closed_job to full assign lines, not only NAK busy restarts
+<!-- harvest-tip:intake-in_ens_784efe02f6a6 -->
+- When ops registers BobEarPinEnforce on flamingo, productize Enforce-BobEarPin + Register task and retire the hand-rolled schtask after #10601 guards land.
 <!-- harvest-tip:intake-in_2dc9ed31bcb94967 -->
 - After merging main into an open startworker seats-off PR, re-run test_fr10685 and test_fr10670---empty-online suppress fixtures must set explicit bridge seat_target>0 when env pin is absent.
 <!-- harvest-tip:intake-in_f277c33863ef4dae -->
@@ -832,12 +832,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When stall waiting tips are already merged pulls, pass pr_exists into detect_self_review_deadlock or resync purges before filing.
 <!-- harvest-tip:intake-in_4ad3477347a94f88 -->
 - When a stall receipt evidence.row issue is closed, auto-close the bobiverse stall via ticket_closure reconcile, not only when seats still give up on live queue rows.
-<!-- harvest-tip:intake-in_ens_918f8c32f4c2 -->
-- When detect_self_review_deadlock fires false stalls on stale author_seats, enrich MRB rows and use _mrb_idle_block_reason like offer before idle-block checks.
 <!-- harvest-tip:intake-in_ens_6068d040da4c -->
 - Check row_require_machine before bobiverse machine GIVEUP; body require_machine: alone does not pin; jeeves.exe: title pins walrus
 <!-- harvest-tip:intake-in_f7ee15af68c6493d -->
 - #10059 blocks ordinary OPEN depends; unheld fr-digest uses ok-fr-digest (BOB-G1)
+<!-- harvest-tip:intake-in_ens_918f8c32f4c2 -->
+- When detect_self_review_deadlock fires false stalls on stale author_seats, enrich MRB rows and use _mrb_idle_block_reason like offer before idle-block checks.
 <!-- harvest-tip:intake-in_0b79506d920a4733 -->
 - In embedded WinPS launchers, reuse coerced capture blobs (outStr) for -match gates instead of raw stderr+stdout + joins
 <!-- harvest-tip:intake-in_584312a6c5584837 -->
@@ -866,6 +866,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Native OWN_PROCESS SCM requires PyInstaller onedir for airc.exe; onefile bootloader/child PID split breaks StartServiceCtrlDispatcher.
 <!-- harvest-tip:intake-in_1953a4837ff74292 -->
 - Bundled harvest tips: grep OVERLAY_DUP vs Walrus UNIQUE before merge; test_mrb11009 rejects duplicate overlay bullet
+<!-- harvest-tip:intake-in_1b6d327d31054e4b -->
+- offer_focus_top default checkers are None; depends_issue_open_checker is heal/sweep only (FR #10998 `_offer_stamp_checkers`)
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
