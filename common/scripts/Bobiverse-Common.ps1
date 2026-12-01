@@ -4775,6 +4775,15 @@ function Get-BobiverseShortcutSpec {
         # FR #1636: Start Menu shortcut uses -SkipTidy so operators do not wipe seats/Grok Bot.
         # TipForm menu Restart remains the explicit tidy path (Start-BobFleetTray -ForceNew without SkipTidy).
         Add-Spec 'Start Systray' $ps "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tray`" -InstallRoot `"$InstallRoot`" -MachineId $MachineId -ForceNew -SkipTidy" $InstallRoot 'Start the Bobiverse systray (ForceNew tray only; SkipTidy keeps seats)' $ico
+        # Every Agents submenu item in Watch-BobTray.ps1 must have a matching Bobiverse Start Menu link.
+        # CI: common/tests/test_agent_startmenu_links.py
+        $planExe = Join-Path $InstallRoot 'vendor\plan\PlanAgent.exe'
+        $planRoot = Join-Path $InstallRoot 'plan'
+        Add-Spec 'Plan' $planExe "--root `"$planRoot`"" $planRoot 'Agents > Plan (same PlanAgent.exe as the systray)' $ico
+        $priExe = Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
+        Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (same PriorityAgent.exe as the systray)' $ico
+        $jeevesExe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
+        Add-Spec 'Jeeves' $jeevesExe '' (Split-Path -Parent $jeevesExe) 'Agents > Jeeves (vendor\jeeves\JeevesAgent.exe)' $butlerIco
     }
     if ($Product -eq 'jeeves') {
         $mon = Join-Path $scr 'Start-JeevesMonitor.ps1'
