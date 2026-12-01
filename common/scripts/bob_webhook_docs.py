@@ -152,8 +152,9 @@ def _inbound() -> list[DocEntry]:
             auth="None. Open GET.",
             request_schema="No body.",
             response_schema=(
-                'JSON {"customers":[{"name","path","tasks":[{"kind":"sc|so|wbs","title","path"}]}]}. '
-                "Tasks are nested on the customer. No top-level tasks array."
+                'JSON {"customers":[{"name","path","tasks":[{"kind":"sc|so|wbs","title","path"}],"repos":["owner/name"]}]}. '
+                "Tasks are nested on the customer. repos lists gitjobs.Repo rows linked to that customer. "
+                "No top-level tasks array. The body is read from gitjobs when BOB_GITJOBS_SERVER is set."
             ),
             example_request="GET https://bob.ntsa.uk/bob/v1/gitcust",
             status_codes="200 JSON.",

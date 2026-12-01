@@ -150,6 +150,23 @@ def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
             InFocus INTEGER NOT NULL DEFAULT 0,
             FocusStrict INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS Customer (
+            CustomerId INTEGER PRIMARY KEY AUTOINCREMENT,
+            Name TEXT NOT NULL UNIQUE,
+            Path TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS CustomerTask (
+            CustomerId INTEGER NOT NULL,
+            Kind TEXT NOT NULL,
+            Title TEXT NOT NULL,
+            Path TEXT NOT NULL,
+            PRIMARY KEY (CustomerId, Kind, Path)
+        );
+        CREATE TABLE IF NOT EXISTS CustomerRepo (
+            CustomerId INTEGER NOT NULL,
+            RepoId INTEGER NOT NULL,
+            PRIMARY KEY (CustomerId, RepoId)
+        );
         CREATE TABLE IF NOT EXISTS Note (
             NoteId INTEGER PRIMARY KEY AUTOINCREMENT,
             RepoId INTEGER NOT NULL,
