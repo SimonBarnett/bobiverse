@@ -83,6 +83,7 @@ def _row_out(rec: tuple) -> dict[str, Any]:
         "payload": parsed,
         "depends_on": json.loads(rec[10]) if rec[10] else [],
         "focus_priority": rec[11],
+        "task_flags": json.loads(rec[12]) if rec[12] else [],
     }
 
 
@@ -90,7 +91,7 @@ def _select_sql(backend: str) -> str:
     t = _table(backend)
     return (
         f"SELECT JobId, Bucket, Repo, Task, IssueId, Seq, Url, Title, PayloadJson, RowState, "
-        f"DependsJson, FocusPriority FROM {t}"
+        f"DependsJson, FocusPriority, TaskFlags FROM {t}"
     )
 
 
@@ -141,6 +142,9 @@ def _job_row(ident: dict, fields: dict) -> tuple:
         "body": fields.get("body") or "",
         "depends_on": fields.get("depends_on"),
         "focus_priority": fields.get("focus_priority", fields.get("priority")),
+        "task_flags": fields.get("task_flags"),
+        "needs_human": fields.get("needs_human"),
+        "labels": fields.get("labels"),
     }
     return (
         ident["bucket"],
@@ -154,6 +158,7 @@ def _job_row(ident: dict, fields: dict) -> tuple:
         _payload_text(fields.get("payload")),
         store._depends_json(src),
         store._focus_priority(src),
+        store._task_flags_json(src),
     )
 
 
@@ -184,6 +189,11 @@ def handle_git_http(verb: str, path: str, body: bytes | str) -> tuple[int, bytes
         if method == "DELETE":
             t = _table(backend)
             dep = "gitjobs.JobDepend" if backend == "mssql" else "JobDepend"
+            flag = "gitjobs.JobFlag" if backend == "mssql" else "JobFlag"
+            conn.execute(
+                f"DELETE FROM {flag} WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
+                (ident["bucket"], ident["repo"], ident["task"], ident["issue_id"]),
+            )
             conn.execute(
                 f"DELETE FROM {dep} WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
                 (ident["bucket"], ident["repo"], ident["task"], ident["issue_id"]),
@@ -203,7 +213,17 @@ def handle_git_http(verb: str, path: str, body: bytes | str) -> tuple[int, bytes
             fields = dict(current)
             if "payload" in doc:
                 fields["payload"] = doc.get("payload")
-            for key in ("seq", "url", "title", "row_state", "depends_on", "focus_priority"):
+            for key in (
+                "seq",
+                "url",
+                "title",
+                "row_state",
+                "depends_on",
+                "focus_priority",
+                "task_flags",
+                "needs_human",
+                "labels",
+            ):
                 if key in doc:
                     fields[key] = doc.get(key)
             row = _job_row(ident, fields)

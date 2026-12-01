@@ -104,10 +104,10 @@ shared password. `POST /bob/v1/git` stays the GitHub webhook.
 |------|--------|
 | GET | List rows. Query `bucket`, `repo`, `task`, `issue_id` filters. |
 | PUT, POST | Upsert one job. Body needs `bucket`, `repo`, `task`, `issue_id`. |
-| PATCH | Update `seq`, `url`, `title`, `row_state`, `payload`, `depends_on`, or `focus_priority`. |
+| PATCH | Update `seq`, `url`, `title`, `row_state`, `payload`, `depends_on`, `focus_priority`, or `task_flags`. |
 | DELETE | Delete that identity. |
 
-`bucket` is `unaccepted`, `accepted`, or `done`. `depends_on` is a list of `#N` (same repo) or `owner/repo#N` tokens, stored on the row and in `gitjobs.JobDepend`. `focus_priority` is an integer (lower is sooner), the same number as a focus-list priority. Example:
+`bucket` is `unaccepted`, `accepted`, or `done`. `depends_on` is a list of `#N` (same repo) or `owner/repo#N` tokens, stored on the row and in `gitjobs.JobDepend`. `focus_priority` is an integer (lower is sooner), the same number as a focus-list priority. `task_flags` is a list of short tokens (`hold`, `needs_human`, `priority/critical`, and the same shape). They are stored on the row and in `gitjobs.JobFlag`. Example:
 
 ```text
 PUT /git

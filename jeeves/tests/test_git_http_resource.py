@@ -41,6 +41,7 @@ def test_put_patch_delete_roundtrip(home: Path) -> None:
     assert saved["payload"] == {"n": 1}
     assert saved["depends_on"] == []
     assert saved["focus_priority"] is None
+    assert saved["task_flags"] == []
 
     code, body = gitjobs_http.handle_git_http(
         "PATCH",
@@ -50,6 +51,7 @@ def test_put_patch_delete_roundtrip(home: Path) -> None:
                 **ROW,
                 "depends_on": ["#10992", "SimonBarnett/other#4"],
                 "focus_priority": 2,
+                "task_flags": ["needs_human", "hold"],
             }
         ).encode(),
     )
@@ -60,6 +62,7 @@ def test_put_patch_delete_roundtrip(home: Path) -> None:
         "SimonBarnett/other#4",
     ]
     assert patched["focus_priority"] == 2
+    assert patched["task_flags"] == ["hold", "needs_human"]
 
     code, body = gitjobs_http.handle_git_http(
         "PATCH", "/git", json.dumps({**ROW, "title": "schema v2"}).encode()
