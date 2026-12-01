@@ -52,3 +52,37 @@ def test_intake_allowlist_soft_ok_when_all_probes_502(monkeypatch):
     assert code == ial.EXIT_OK
     assert payload.get("soft_ok") is True
     assert payload.get("reason") == "intake_gateway_down"
+
+
+def test_intake_no_soft_ok_when_mixed_502_and_repo_not_allowed(monkeypatch):
+    """FR #10728: allowlist drift must not hide behind partial gateway errors."""
+    monkeypatch.setenv("BOB_INTAKE_URL", "https://example.test/bob/v1/intake")
+    monkeypatch.setenv(
+        "BOB_INTAKE_REQUIRED_REPOS",
+        "SimonBarnett/bobiverse,SimonBarnett/a-search",
+    )
+    monkeypatch.setenv("BOB_INTAKE_PY", str(INTAKE_PY))
+
+    def opener(req, timeout=20.0):
+        payload = json.loads(req.data.decode("utf-8"))
+        repo = payload["repo"]
+        if repo.endswith("/a-search"):
+            raise HTTPError(
+                req.full_url,
+                403,
+                "Forbidden",
+                hdrs=None,
+                fp=io.BytesIO(b'{"error":"repo_not_allowed"}'),
+            )
+        raise HTTPError(
+            req.full_url,
+            502,
+            "Bad Gateway",
+            hdrs=None,
+            fp=io.BytesIO(b"Bad Gateway"),
+        )
+
+    payload, code = ial.check(SimpleNamespace(), opener=opener)
+    assert payload.get("soft_ok") is not True
+    assert code == ial.EXIT_FINDING
+    assert any("repo_not_allowed" in f for f in payload.get("findings") or [])
