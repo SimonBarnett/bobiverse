@@ -1100,6 +1100,17 @@ def irc_privmsg_body(line: str) -> str:
     return trailing.strip()
 
 
+def chair_nudge_asks_bored(line: str, nick: str) -> bool:
+    """True when Jeeves shop-nudges this idle cloud seat to say ``!bored``."""
+    body = irc_privmsg_body(line) or (line or "").strip()
+    if not body:
+        return False
+    nudge = re.search(r"(?i)\bnudge:\s*(\S+)", body)
+    if not nudge or nudge.group(1).lower() != (nick or "").lower():
+        return False
+    return bool(re.search(r"(?i)ask\s+!bored", body))
+
+
 def chair_wants_ack(line: str, nick: str, task: str, repo: str, num: str) -> bool:
     """True when Jeeves still does not hold this nick's ACK for the open job.
 
@@ -1809,14 +1820,16 @@ def run_one_seat(
         server_error = ""
         buf = ""
 
-        def _say_bored() -> None:
+        def _say_bored(*, force: bool = False) -> None:
             nonlocal last_bored
             sup_reason, sup_src = _seat_suppressed()
             if sup_reason:
                 log(log_line("suppressed", nick, reason=sup_reason, source=sup_src))
                 stop.set()
                 raise ConnectionError("suppressed")
-            if not bored_due(has_work, last_bored, time.monotonic(), released_at=released_at):
+            if not force and not bored_due(
+                has_work, last_bored, time.monotonic(), released_at=released_at
+            ):
                 return
             _irc_send(sock, f"PRIVMSG {shop} :!bored")
             log(log_line("!BORED", nick))
@@ -1856,6 +1869,12 @@ def run_one_seat(
                 _prefix, _, rest = line.partition("PRIVMSG")
                 _target, sep, trailing = rest.partition(":")
                 if not sep:
+                    continue
+                if not has_work and chair_nudge_asks_bored(line, nick):
+                    body = irc_privmsg_body(line) or trailing.strip()
+                    force = bool(re.search(r"(?i)bored-latency\s+lag_s=", body))
+                    _say_bored(force=force)
+                    log(log_line("nudge-bored", nick, force=force))
                     continue
                 parsed = parse_assign(trailing.strip(), nick)
                 restart = None if parsed else parse_busy_accepted(trailing.strip(), nick)
