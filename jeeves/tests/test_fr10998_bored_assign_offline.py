@@ -109,7 +109,7 @@ def test_fr10998_irc_bored_and_assign_wired_offline():
     import inspect
     import irc_agent
 
-    bored = inspect.getsource(irc_agent.Client._git_bored)
+    bored = inspect.getsource(irc_agent.Client._git_bored_chair)
     assert "issue_open=None" in bored
     assign = inspect.getsource(irc_agent.Client._assign_row_named)
     assert "issue_open=None" in assign

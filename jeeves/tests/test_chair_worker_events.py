@@ -62,6 +62,7 @@ class FakeChair:
     _maybe_shop_listen = irc_agent.Client._maybe_shop_listen
     def _refresh_ledger(self): pass          # no GitHub lookups in unit tests
     _git_bored = irc_agent.Client._git_bored
+    _git_bored_chair = irc_agent.Client._git_bored_chair
     _git_ack = irc_agent.Client._git_ack
     _git_accept = irc_agent.Client._git_accept
     _maybe_grant_bob_modes = irc_agent.Client._maybe_grant_bob_modes

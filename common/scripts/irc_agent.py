@@ -5562,6 +5562,11 @@ class Client:
         if not chair:
             info(f"INFO git-claim bored ear-noop nick={src} (Jeeves assigns; gh-Jeeves#106)")
             return
+        # FR #11620: one shop reply without waiting on git-claim.lock or GitHub.
+        with gitclaim.bored_reader_try_lock():
+            self._git_bored_chair(src, target, now)
+
+    def _git_bored_chair(self, src: str, target: str, now: float) -> None:
         # FR #1714 / #1508: heal orphan digest doing BEFORE busy gate — otherwise
         # stale workers-map working_on nak-busys forever and never reaches offer_focus_top.
         # FR #3212: !bored is local-state only — stamped/ledger orphan clear, no live GET.
@@ -5656,7 +5661,7 @@ class Client:
                     gitclaim.announce_fleet_work(self._digest_home(), "OFFER", src, same)
                 return
             info(f"INFO git-claim bored {gate} no held row; offering nick={src}")
-        self._refresh_ledger()
+        # FR #11620: ledger refresh runs on chair background resync, not the IRC reader.
         only_key = None
         if gitclaim.gitlocal_offer_enabled():
             only_key = gitclaim.prepare_gitlocal_offer_key(self.home)
@@ -5713,7 +5718,7 @@ class Client:
             except Exception as exc:  # noqa: BLE001
                 info(f"WARN workers offer error {type(exc).__name__}")
             return
-        if status == "empty":
+        if status in ("empty", "lock_busy"):
             gitclaim.note_worker_activity(self.home, src, now)
             try:
                 _live_skip = gitclaim.take_last_offer_empty_skip(self.home, src)
@@ -5732,7 +5737,10 @@ class Client:
                 _detail = gitclaim.format_empty_offer_detail(src, _empty_stats)
             except Exception:  # noqa: BLE001
                 _detail = ""
-            info(f"INFO git-claim bored empty nick={src} {_detail}".rstrip())
+            if status == "lock_busy":
+                info(f"INFO git-claim bored lock-contention nick={src}")
+            else:
+                info(f"INFO git-claim bored empty nick={src} {_detail}".rstrip())
             try:  # t816u: a bored seat with nothing to do is idle
                 self._workers().on_done(src, target)
             except Exception as exc:  # noqa: BLE001
