@@ -276,6 +276,8 @@ Checks:
 
 - **MRB airc / product transport defaults vs FR acceptance (class of MRB #8044 / FR #7999 / FR #8057):** judge default order against the FR literally. Current #7999/#8057 acceptance is WSS first (`wss,tls`); #8052 wrongly flipped to `tls,wss` on a stale line and #8057 restored it. If acceptance says TLS first then WSS, the tip default must be `tls,wss`. FAIL, land one stacked fix, then re-PASS the tip. Do not park this playbook under `harvest/SKILL.md` (moved from harvest tip #8054).
 
+- **PowerShell -match hostile pins (MRB #11170 / harvest tip #11203 MOVED):** when pytest asserts a PowerShell `-match` needle that contains `[^)]`, pin with literal substring `in` (for example `r"\(D;;[^)]*;;;BA\)" in block`), not Python `re.search(r"\(D;;[^)]*;;;BA\)")` --- in Python `[^)]` is a regex character class, not SDDL text. Hostile: `common/tests/test_fr11051_airc_hide_system_status_guard.py`. Do not park under `harvest/SKILL.md`.
+
 - **Airc CS-07 / FR #11052 service-net host (harvest tip in_1e609bab85de450e MOVED / MRB #11185):** prefer `airc-service-net.exe` in Install-AircConsole; Pack must run Build-AircServiceNet; CI MZ check on build-airc-service-net; PyInstaller home args acceptable only on the legacy airc.exe path until .NET IRC lands.
 
 - **MRB airc .NET console verb PRs (harvest tip in_4564f0c658654ae9 MOVED / MRB #11183 / #11185):** add shell auth-deny integration parity with STATUS; pytest pin Get-Process vs JOB GET regex before PASS.
