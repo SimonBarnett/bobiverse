@@ -34,3 +34,10 @@ def test_mrb11281_product_symbols_match_lesson():
     text = inspect.getsource(ecw.run_pair)
     assert "cloud-seat-max" in text
     assert "should_restart_cloud_seat" in text
+
+
+def test_mrb11281_ear_supervisor_start_from_ear_calls_run_pair():
+    """Lesson: fill/max wiring lives on the ear supervisor path, not the startworker queue."""
+    text = inspect.getsource(ecw.start_from_ear)
+    assert "run_pair(" in text
+    assert "cloud_seats_suppressed" in text
