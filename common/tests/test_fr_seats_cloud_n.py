@@ -4,7 +4,48 @@ from __future__ import annotations
 from pathlib import Path
 
 import bob_seats as bs
+import ear_cloud_workers as ecw
 import seat_drain as sd
+
+
+def test_connected_cloud_nicks_helo_lifecycle():
+    nick = "marchhare-cloud9"
+    ecw.note_cloud_connected(nick, True)
+    try:
+        assert nick in ecw.connected_cloud_nicks("marchhare")
+        assert nick not in ecw.connected_cloud_nicks("flamingo")
+    finally:
+        ecw.note_cloud_connected(nick, False)
+    assert nick not in ecw.connected_cloud_nicks("marchhare")
+
+
+def test_count_running_agents_includes_connected_cloud(monkeypatch):
+    mid = "marchhare"
+    monkeypatch.setattr(bs, "_connected_cloud_nicks", lambda machine: ["marchhare-cloud1"])
+    monkeypatch.setattr(bs, "list_live_irc_agent_seats", lambda **kw: [])
+    assert bs.count_running_agents(mid, procs=lambda: []) == 1
+
+
+def test_count_running_agents_skips_marker_double_count(monkeypatch):
+    mid = "marchhare"
+    monkeypatch.setattr(bs, "_connected_cloud_nicks", lambda machine: ["marchhare-cloud1"])
+    monkeypatch.setattr(
+        bs,
+        "list_live_irc_agent_seats",
+        lambda **kw: [{"nick": "marchhare-cloud1", "machine": mid, "pid": 42}],
+    )
+    assert bs.count_running_agents(mid, procs=lambda: []) == 0
+
+
+def test_live_agent_nick_list_unions_connected_cloud(monkeypatch):
+    mid = "marchhare"
+    monkeypatch.setattr(bs, "list_live_irc_agent_seats", lambda **kw: [])
+    monkeypatch.setattr(
+        bs,
+        "_connected_cloud_nicks",
+        lambda machine: ["marchhare-cloud1", "marchhare-cloud2"],
+    )
+    assert bs.live_agent_nick_list(mid) == ["marchhare-cloud1", "marchhare-cloud2"]
 
 
 def test_status_counts_connected_cloud_seats(tmp_path: Path, monkeypatch):
