@@ -6,8 +6,8 @@ SKILL = ROOT / ".grok" / "skills" / "harvest" / "SKILL.md"
 
 LESSONS = [
     (
-        "<!-- harvest-tip:intake-in_ens_d52ccf6c6edb -->",
-        "FR #11105: after scrapping chair self-MRB, drop UAT touch from _ledger_blocks too",
+        "<!-- harvest-tip:intake-in_ens_daae90fd5a81 -->",
+        "FR #10999/#11100/#11105",
     ),
     (
         "<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->",
