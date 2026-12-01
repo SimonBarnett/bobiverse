@@ -11,7 +11,10 @@ public sealed class IrcWssTransport : IIrcTransport
     private readonly IrcLineCodec _codec = new();
     private readonly byte[] _readBuf = new byte[16 * 1024];
     private ClientWebSocket? _ws;
+    private volatile bool _connected;
     private string _wsLabel = "wss";
+
+    public bool IsConnected => _connected;
 
     public string ConnectedLabel => _wsLabel;
 
@@ -35,23 +38,48 @@ public sealed class IrcWssTransport : IIrcTransport
             throw new ArgumentException("invalid wss url", nameof(target));
         }
 
-        _wsLabel = uri.Scheme + "://" + uri.Host;
-        _ws = new ClientWebSocket();
-        if (tlsInsecure)
+        _connected = false;
+        try
         {
-            _ws.Options.RemoteCertificateValidationCallback = static (_, _, _, _) => true;
-        }
+            _wsLabel = uri.Scheme + "://" + uri.Host;
+            _ws = new ClientWebSocket();
+            if (tlsInsecure)
+            {
+                _ws.Options.RemoteCertificateValidationCallback = static (_, _, _, _) => true;
+            }
 
-        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        connectCts.CancelAfter(connectTimeout);
-        await _ws.ConnectAsync(uri, connectCts.Token).ConfigureAwait(false);
+            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            connectCts.CancelAfter(connectTimeout);
+            await _ws.ConnectAsync(uri, connectCts.Token).ConfigureAwait(false);
+            if (_ws.State != WebSocketState.Open)
+            {
+                throw new IOException("wss socket not open after connect");
+            }
+
+            _connected = true;
+        }
+        catch
+        {
+            await DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
-    public async Task WriteLineAsync(string line, CancellationToken ct)
+    public Task WriteLineAsync(string line, CancellationToken ct)
     {
-        if (_ws is null || _ws.State != WebSocketState.Open)
+        if (!_connected || _ws is null || _ws.State != WebSocketState.Open)
         {
-            throw new InvalidOperationException("not connected");
+            return Task.CompletedTask;
+        }
+
+        return WriteLineCoreAsync(line, ct);
+    }
+
+    private async Task WriteLineCoreAsync(string line, CancellationToken ct)
+    {
+        if (!_connected || _ws is null || _ws.State != WebSocketState.Open)
+        {
+            return;
         }
 
         var bytes = IrcLineCodec.EncodeOutgoing(line);
@@ -113,6 +141,7 @@ public sealed class IrcWssTransport : IIrcTransport
 
     public async ValueTask DisposeAsync()
     {
+        _connected = false;
         if (_ws is null)
         {
             return;
