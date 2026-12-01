@@ -143,7 +143,9 @@ class WebSocketTransport:
         self._read_buf = b""
         self._frag_opcode: int | None = None
         self._frag_buf = bytearray()
-        self._write_lock = threading.Lock()
+        # FR #11624: one lock for every TLS socket read/write (OpenSSL is not
+        # concurrent-safe; BAD_LENGTH when outbox sends mid frame read).
+        self._tls_lock = threading.RLock()
         self._close_lock = threading.Lock()
         self._closed = False
 
@@ -167,7 +169,7 @@ class WebSocketTransport:
     def sendall(self, data: bytes) -> None:
         if self._closed:
             raise OSError("socket closed")
-        with self._write_lock:
+        with self._tls_lock:
             for line in data.split(b"\n"):
                 line = line.rstrip(b"\r")
                 if not line:
@@ -177,20 +179,31 @@ class WebSocketTransport:
     def recv(self, n: int) -> bytes:
         if self._closed:
             return b""
-        if self._read_buf:
-            out = self._read_buf[:n]
-            self._read_buf = self._read_buf[n:]
-            return out
-        while True:
-            msg = self._next_message()
-            if msg is None:
-                return b""
-            data = bytes(msg) + b"\r\n"
-            if not data:
-                continue
-            out = data[:n]
-            self._read_buf = data[n:]
-            return out
+        with self._tls_lock:
+            try:
+                if self._read_buf:
+                    out = self._read_buf[:n]
+                    self._read_buf = self._read_buf[n:]
+                    return out
+                while True:
+                    msg = self._next_message()
+                    if msg is None:
+                        return b""
+                    data = bytes(msg) + b"\r\n"
+                    if not data:
+                        continue
+                    out = data[:n]
+                    self._read_buf = data[n:]
+                    return out
+            except (socket.timeout, TimeoutError):
+                self._reset_frame_read()
+                raise
+
+    def _reset_frame_read(self) -> None:
+        """Drop a partial WebSocket frame after a TLS read timeout (FR #11624)."""
+        self._rbuf.clear()
+        self._frag_opcode = None
+        self._frag_buf = bytearray()
 
     def close(self) -> None:
         with self._close_lock:
@@ -198,7 +211,7 @@ class WebSocketTransport:
                 return
             self._closed = True
         try:
-            with self._write_lock:
+            with self._tls_lock:
                 self._send_frame(_OP_CLOSE, b"")
         except OSError:
             pass
@@ -236,8 +249,7 @@ class WebSocketTransport:
                 self._reply_close()
                 return None
             if opcode == _OP_PING:
-                with self._write_lock:
-                    self._send_frame(_OP_PONG, payload)
+                self._send_frame(_OP_PONG, payload)
                 continue
             if opcode == _OP_PONG:
                 continue
@@ -318,7 +330,7 @@ class WebSocketTransport:
 
     def _reply_close(self) -> None:
         try:
-            with self._write_lock:
+            with self._tls_lock:
                 self._send_frame(_OP_CLOSE, b"")
         except OSError:
             pass
