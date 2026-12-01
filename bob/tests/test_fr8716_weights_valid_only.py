@@ -72,13 +72,15 @@ def test_get_models_includes_clis_allow_list(tmp_path: Path):
     doc = json.loads(body.decode("utf-8"))
     assert "agents" in doc
     assert "clis" in doc
-    # FR #8819 nested Si shape (DisplayCli keys + models/contexts/efforts).
-    assert set(doc["clis"]) == {"Grok", "Cursor", "Opencode"}
-    assert "fixture-grok-a" in doc["clis"]["Grok"]["models"]
-    assert "256" in doc["clis"]["Grok"]["models"]["fixture-grok-a"]["contexts"]
-    assert "500" in doc["clis"]["Grok"]["models"]["fixture-grok-a"]["contexts"]
-    # FR #9258: Cursor/OpenCode models present with empty contexts (no offer).
-    assert doc["clis"]["Cursor"]["models"]["fixture-cursor-a"]["contexts"] == {}
+    # FR #11391: public clis are Grok Build + Copilot; Grok+Cursor ids merged.
+    assert set(doc["clis"]) == {"Grok Build", "Copilot"}
+    gb = doc["clis"]["Grok Build"]["models"]
+    assert "fixture-grok-a" in gb
+    assert "256" in gb["fixture-grok-a"]["contexts"]
+    assert "500" in gb["fixture-grok-a"]["contexts"]
+    # FR #9258: Cursor rows merge under Grok Build with empty contexts (no offer).
+    assert gb["fixture-cursor-a"]["contexts"] == {}
+    assert "fixture-oc-a" not in gb
     blob = json.dumps(doc["clis"])
     assert '"128k"' not in blob
     assert '"med"' not in blob
