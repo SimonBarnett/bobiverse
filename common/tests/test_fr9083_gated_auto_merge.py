@@ -58,6 +58,7 @@ def test_gated_auto_merge_refuses_hold_without_calling_gh(monkeypatch: pytest.Mo
 
 def test_gated_auto_merge_runs_gh_when_gate_ok(monkeypatch: pytest.MonkeyPatch):
     calls: list[list[str]] = []
+    view_calls = {"n": 0}
 
     def fake_fetch(repo: str, num: str, *, token=None, **kwargs):
         return [_pass_board()]
@@ -71,9 +72,21 @@ def test_gated_auto_merge_runs_gh_when_gate_ok(monkeypatch: pytest.MonkeyPatch):
         calls.append(list(cmd))
         return _Proc()
 
+    def fake_view(_repo, _num, *, run=None):
+        view_calls["n"] += 1
+        armed = {
+            "state": "OPEN",
+            "mergedAt": None,
+            "autoMergeRequest": {"mergeMethod": "MERGE"},
+        }
+        if view_calls["n"] == 1:
+            return {"state": "OPEN", "mergedAt": None, "autoMergeRequest": None}
+        return armed
+
     _stub_coderabbit(monkeypatch)
     monkeypatch.setattr(mrb_merge_gate, "fetch_issue_comments", fake_fetch)
     monkeypatch.setattr(mrb_merge_gate.subprocess, "run", fake_run)
+    monkeypatch.setattr(mrb_merge_gate, "fetch_pr_merge_snapshot", fake_view)
 
     code = mrb_merge_gate.gated_auto_merge("SimonBarnett/bobiverse", "8753")
     assert code == 0
