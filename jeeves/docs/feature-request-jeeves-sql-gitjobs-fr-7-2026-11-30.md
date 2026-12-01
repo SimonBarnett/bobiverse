@@ -13,6 +13,7 @@ Remove chair self-MRB including author_seat, ledger-touch offer blocks, PID inhe
 
 - Remove review_blocked_for_author / is_self_mrb offer refuses.
 - Remove nick_inherits_dead_seat and related empty-offer self_mrb counts.
+- Remove ``_ledger_blocks`` MRB/UAT ``touch`` refusal (FR #11105); giveup + ``fr_done`` stay.
 - Hostile integrity via ephemeral instance + MRB skill, not nick gates.
 
 ## Shape
