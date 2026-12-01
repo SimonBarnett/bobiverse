@@ -1836,9 +1836,16 @@ def run_one_seat(
         log(log_line("suppressed", nick, reason=reason, source=source))
         return
     log(log_line("connect", nick, model=model, build=build))
-    ctx = ssl.create_default_context()
-    raw = socket.create_connection((host, port), timeout=45)
-    sock = ctx.wrap_socket(raw, server_hostname=host)
+    ws_url = str(os.environ.get("BOB_IRC_WS_URL") or "").strip()
+    if ws_url:
+        import irc_ws_transport as _ws
+
+        sock = _ws.connect_ws(ws_url, timeout=45)
+        log(log_line("connect", nick, transport="wss", endpoint=_ws.safe_label(ws_url)))
+    else:
+        ctx = ssl.create_default_context()
+        raw = socket.create_connection((host, port), timeout=45)
+        sock = ctx.wrap_socket(raw, server_hostname=host)
     sock.settimeout(1.0)
     try:
         for wire in register_lines(nick, irc_pass):
