@@ -22,3 +22,4 @@ def test_fr11465_mrb_skill_enospc_clear_and_d_base_playbook():
     idx = text.find("FR #11465")
     window = text[idx : idx + 2200]
     assert "D:" in window or "roomy drive" in window.lower()
+    assert "worktree-create-failed:disk" in text
