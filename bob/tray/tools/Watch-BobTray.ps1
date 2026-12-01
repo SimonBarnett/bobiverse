@@ -717,14 +717,10 @@ function New-FaRobotIcon {
 
 function Get-BobTrayVendorNotifyIcon {
     param([string]$Root)
-    $exe = Join-Path $Root 'vendor\jeeves\JeevesAgent.exe'
-    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return $null }
-    try {
-        $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
-        if ($ico) { return $ico }
-    }
-    catch { }
-    return $null
+    $icoPath = Join-Path $Root 'assets\bob-systray.ico'
+    if (-not (Test-Path -LiteralPath $icoPath -PathType Leaf)) { return $null }
+    try { return (New-Object System.Drawing.Icon $icoPath, 16, 16) }
+    catch { return $null }
 }
 
 $script:bobTrayVendorNotifyIcon = Get-BobTrayVendorNotifyIcon -Root $RepoRoot
@@ -733,7 +729,7 @@ if ($script:bobTrayVendorNotifyIcon) {
     $iconAlertA = $script:bobTrayVendorNotifyIcon
     $iconAlertB = $script:bobTrayVendorNotifyIcon
     $iconContext = $script:bobTrayVendorNotifyIcon
-    Write-TrayLog 'tray icon vendor\jeeves\JeevesAgent.exe'
+    Write-TrayLog 'tray icon assets\bob-systray.ico source=https://bob.ntsa.uk/favicon.ico'
 } else {
     $iconIdle = New-FaRobotIcon -Badge ([System.Drawing.Color]::Transparent)
     $iconAlertA = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(220, 50, 47))
@@ -5143,32 +5139,23 @@ if (Test-Path -LiteralPath $priorityIco) {
     Write-TrayLog ('menu-icon MISSING file=priority.ico path=' + $priorityIco)
 }
 $miJeeves = New-Object System.Windows.Forms.ToolStripMenuItem('Jeeves')
-# FR #9270 / #9587: butler helper may live beside Watch, under tools\, or bob\tray\tools\.
-$butlerHelperCandidates = @(
-    (Join-Path $PSScriptRoot 'BobTrayJeevesButler.ps1'),
-    (Join-Path $RepoRoot 'tools\BobTrayJeevesButler.ps1'),
-    (Join-Path $RepoRoot 'bob\tray\tools\BobTrayJeevesButler.ps1')
-)
-foreach ($butlerHelper in $butlerHelperCandidates) {
-    if (Test-Path -LiteralPath $butlerHelper) { . $butlerHelper; break }
-}
-$butler = $null
-if (Get-Command Resolve-BobTrayJeevesButlerIcon -ErrorAction SilentlyContinue) {
-    $butler = Resolve-BobTrayJeevesButlerIcon -RepoRoot $RepoRoot
-}
-if ($butler -and (Test-Path -LiteralPath $butler)) {
+# Agents > Jeeves uses the icon embedded in the vendored jeeves-mcp exe.
+$jeevesExe = Join-Path $RepoRoot 'vendor\jeeves\JeevesAgent.exe'
+if (Test-Path -LiteralPath $jeevesExe -PathType Leaf) {
     try {
-        $ico = New-Object System.Drawing.Icon $butler, 16, 16
-        $miJeeves.Image = $ico.ToBitmap()
-        $ico.Dispose()
-        Write-TrayLog ('jeeves-icon path={0} source=https://bob.ntsa.uk/jeeves/assets/jeeves-butler.ico' -f $butler)
-        Write-TrayLog ('menu-icon file=jeeves-butler.ico path=' + $butler + ' ok=1')
+        $jeevesIco = [System.Drawing.Icon]::ExtractAssociatedIcon($jeevesExe)
+        if ($jeevesIco) {
+            $miJeeves.Image = $jeevesIco.ToBitmap()
+            Write-TrayLog ('menu-icon file=JeevesAgent.exe path=' + $jeevesExe + ' source=jeeves-mcp ok=1')
+        } else {
+            Write-TrayLog ('menu-icon MISSING file=JeevesAgent.exe path=' + $jeevesExe)
+        }
     } catch {
         Write-TrayLog ('jeeves-icon failed: ' + $_.Exception.Message)
-        Write-TrayLog ('menu-icon MISSING file=jeeves-butler.ico path=' + $butler)
+        Write-TrayLog ('menu-icon MISSING file=JeevesAgent.exe path=' + $jeevesExe)
     }
 } else {
-    Write-TrayLog ('menu-icon MISSING file=jeeves-butler.ico path=' + [string]$butler)
+    Write-TrayLog ('menu-icon MISSING file=JeevesAgent.exe path=' + $jeevesExe)
 }
 [void]$miAgents.DropDownItems.Add($miPlan)
 [void]$miAgents.DropDownItems.Add($miPriority)

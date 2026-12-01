@@ -468,8 +468,11 @@ namespace BobDialogs
         }
 
         static readonly Regex DigestBareJobRe = new Regex(
-            @"\b(FR|MRB|UAT|FIX)\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)\b",
-            RegexOptions.CultureInvariant);
+            @"(?:\b(FR|MRB|UAT|FIX)\s+)?\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)\b",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        static readonly Regex DigestMdLinkRe = new Regex(
+            @"\[([^\]]+)\]\((https://github.com/[^)\s]+)\)",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
         // FR #11418: tray may open only explicit github.com issue/pull URLs.
         public static bool IsAllowedGithubUrl(string url)
@@ -494,21 +497,25 @@ namespace BobDialogs
         static void AddBareJobSegments(string tail, List<DigestTextSegment> segs)
         {
             if (string.IsNullOrEmpty(tail)) return;
-            Match m = DigestBareJobRe.Match(tail);
-            if (!m.Success)
+            int pos = 0;
+            while (pos < tail.Length)
             {
-                segs.Add(new DigestTextSegment { Text = tail, Url = "" });
-                return;
+                Match m = DigestBareJobRe.Match(tail, pos);
+                if (!m.Success)
+                {
+                    segs.Add(new DigestTextSegment { Text = tail.Substring(pos), Url = "" });
+                    return;
+                }
+                string task = (m.Groups[1].Value ?? "").ToUpperInvariant();
+                string repo = m.Groups[2].Value;
+                string num = m.Groups[3].Value;
+                int repoAt = m.Groups[2].Index;
+                if (repoAt > pos) segs.Add(new DigestTextSegment { Text = tail.Substring(pos, repoAt - pos), Url = "" });
+                string path = (task == "MRB" || task == "FIX") ? "pull" : "issues";
+                string gh = "https://github.com/" + repo + "/" + path + "/" + num;
+                segs.Add(new DigestTextSegment { Text = repo + "#" + num, Url = gh });
+                pos = m.Index + m.Length;
             }
-            if (m.Index > 0) segs.Add(new DigestTextSegment { Text = tail.Substring(0, m.Index), Url = "" });
-            string task = m.Groups[1].Value.ToUpperInvariant();
-            string repo = m.Groups[2].Value;
-            string num = m.Groups[3].Value;
-            string path = (task == "MRB" || task == "FIX") ? "pull" : "issues";
-            string gh = "https://github.com/" + repo + "/" + path + "/" + num;
-            segs.Add(new DigestTextSegment { Text = m.Value, Url = gh });
-            int end = m.Index + m.Length;
-            if (end < tail.Length) segs.Add(new DigestTextSegment { Text = tail.Substring(end), Url = "" });
         }
 
         public static List<DigestTextSegment> ParseDigestTextSegments(string line)
@@ -517,24 +524,31 @@ namespace BobDialogs
             line = line ?? "";
             if (line.Length == 0) return segs;
             int i = 0;
-            while (i < line.Length)
+            foreach (Match m in DigestMdLinkRe.Matches(line))
             {
-                int bi = line.IndexOf('[', i);
-                if (bi < 0) break;
-                if (bi > i) segs.Add(new DigestTextSegment { Text = line.Substring(i, bi - i), Url = "" });
-                int ci = line.IndexOf("](", bi, StringComparison.Ordinal);
-                if (ci < 0) { i = bi + 1; continue; }
-                string label = line.Substring(bi + 1, ci - bi - 1);
-                int pi = line.IndexOf(')', ci + 2);
-                if (pi < 0) { i = bi + 1; continue; }
-                string url = line.Substring(ci + 2, pi - ci - 2).Trim();
-                if (IsAllowedGithubUrl(url)) segs.Add(new DigestTextSegment { Text = label, Url = url });
-                else segs.Add(new DigestTextSegment { Text = line.Substring(bi, pi - bi + 1), Url = "" });
-                i = pi + 1;
+                if (m.Index > i) AddBareJobSegments(line.Substring(i, m.Index - i), segs);
+                string url = (m.Groups[2].Value ?? "").Trim();
+                if (IsAllowedGithubUrl(url))
+                {
+                    Match repoM = Regex.Match(url, @"https://github\.com/([^/]+)/([^/]+)/(?:issues|pull)/(\d+)", RegexOptions.IgnoreCase);
+                    if (repoM.Success)
+                    {
+                        string repo = repoM.Groups[1].Value + "/" + repoM.Groups[2].Value;
+                        string num = repoM.Groups[3].Value;
+                        string shown = repo + "#" + num;
+                        if (segs.Count > 0 && string.IsNullOrEmpty(segs[segs.Count - 1].Url))
+                        {
+                            string plain = segs[segs.Count - 1].Text ?? "";
+                            if (plain.EndsWith(repo, StringComparison.OrdinalIgnoreCase))
+                                segs[segs.Count - 1] = new DigestTextSegment { Text = plain.Substring(0, plain.Length - repo.Length), Url = "" };
+                        }
+                        segs.Add(new DigestTextSegment { Text = shown, Url = url });
+                    }
+                }
+                else segs.Add(new DigestTextSegment { Text = m.Value, Url = "" });
+                i = m.Index + m.Length;
             }
-            string tail = i < line.Length ? line.Substring(i) : "";
-            if (tail.Length > 0) AddBareJobSegments(tail, segs);
-            else if (segs.Count == 0) AddBareJobSegments(line, segs);
+            if (i < line.Length) AddBareJobSegments(line.Substring(i), segs);
             if (segs.Count == 0) segs.Add(new DigestTextSegment { Text = line, Url = "" });
             return segs;
         }

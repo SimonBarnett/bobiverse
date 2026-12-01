@@ -337,6 +337,8 @@ function Format-BobTrayStatusWorkerLine {
     )
     $n = ([string]$Nick).Trim()
     if (-not $n) { return $null }
+    # w-mh-* / w-io-* are short cloud nicks, not live seats. Do not paint them.
+    if ($n -match '^(?i)w-[a-z0-9]+-\d+$') { return $null }
     $st = ([string]$State).Trim().ToLowerInvariant()
     $sinceMins = $null
     $since = ([string]$WorkSince).Trim()
@@ -351,34 +353,24 @@ function Format-BobTrayStatusWorkerLine {
         } catch { $sinceMins = $null }
     }
     $text = 'idle'
-    if ($st -eq 'doing') {
-        $w = ([string]$Work) -replace '[
-
-	]+', ' '
-        $w = $w.Trim()
-        if (-not $w) { $w = 'working' }
-        $text = $w
-        if ($null -ne $sinceMins) { $text = ('{0} {1}m' -f $text, $sinceMins) }
+    $job = [string]$Work
+    $jobRef = ''
+    $md = [regex]::Match($job, 'https://github\.com/([^/\s]+)/([^/\s]+)/(?:issues|pull)/(\d+)')
+    if ($md.Success) { $jobRef = '{0}/{1}#{2}' -f $md.Groups[1].Value, $md.Groups[2].Value, $md.Groups[3].Value }
+    else {
+        $bare = [regex]::Match($job, '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)')
+        if ($bare.Success) { $jobRef = '{0}#{1}' -f $bare.Groups[1].Value, $bare.Groups[2].Value }
     }
-    elseif ($st -eq 'idle' -and $null -ne $sinceMins) {
-        $text = ('idle {0}m' -f $sinceMins)
+    if ($st -eq 'doing' -or $st -eq 'offered' -or $st -eq 'running' -or $st -eq 'waiting') {
+        $text = $(if ($jobRef) { $jobRef } else { 'working' })
     }
-    elseif ($st -eq 'offered') {
-        $w = ([string]$Work) -replace '[
-
-	]+', ' '
-        $w = $w.Trim()
-        if ($w -and $w -ne 'offered') { $text = ('offered: {0}' -f $w) }
-        else { $text = 'offered' }
-    }
-    $k = ([string]$Kind).Trim()
-    $sm = ([string]$StartModel).Trim()
-    if ($k -or $sm) {
-        $tag = if ($k -and $sm) { '{0}/{1}' -f $k, $sm } elseif ($sm) { $sm } else { $k }
-        $eff = ([string]$StartEffort).Trim()
-        if ($eff) { $tag = $tag + '/' + $eff }
-        if ($ModelMismatch -and $sm) { $tag = $tag + '!' }
-        $text = ('[{0}] {1}' -f $tag, $text)
+    # Minutes since the last Job Start (ON) or Job End (OFF). No model name.
+    if ($null -ne $sinceMins) {
+        $h = [int][Math]::Floor($sinceMins / 60)
+        $m = $sinceMins % 60
+        $age = $(if ($h -gt 0) { '{0} h {1} mn' -f $h, $m } else { '{0} mn' -f $m })
+        if ($st -eq 'idle') { $text = ('idle {0}' -f $age) }
+        else { $text = ('{0} {1}' -f $text, $age) }
     }
     return ('{0}: {1}' -f $n, $text)
 }
