@@ -47,9 +47,9 @@ if (-not $Python) {
 }
 if (-not $Python) { throw 'python.exe not found (needed to build airc-network-installer.exe)' }
 $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-& $Python -m PyInstaller --version *> $null
-$pyiOk = ($LASTEXITCODE -eq 0)
-$ErrorActionPreference = $prevEap
+Push-Location $RepoRoot
+try { & $Python -m PyInstaller --version *> $null; $pyiOk = ($LASTEXITCODE -eq 0) }
+finally { Pop-Location; $ErrorActionPreference = $prevEap }
 if (-not $pyiOk) { throw "PyInstaller missing for $Python (pip install pyinstaller)" }
 
 $work = Join-Path $OutDir 'airc-network-installer-build'

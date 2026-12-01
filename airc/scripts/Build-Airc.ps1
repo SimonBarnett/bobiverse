@@ -49,9 +49,9 @@ if (-not $Python) {
 }
 if (-not $Python) { throw 'python.exe not found (needed to build airc.exe)' }
 $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-& $Python -m PyInstaller --version *> $null
-$pyiOk = ($LASTEXITCODE -eq 0)
-$ErrorActionPreference = $prevEap
+Push-Location $RepoRoot
+try { & $Python -m PyInstaller --version *> $null; $pyiOk = ($LASTEXITCODE -eq 0) }
+finally { Pop-Location; $ErrorActionPreference = $prevEap }
 if (-not $pyiOk) { throw "PyInstaller missing for $Python (pip install pyinstaller)" }
 
 # FR #5008 / MRB #5013: ephemeral DCC TLS needs cryptography in the frozen image.

@@ -908,9 +908,22 @@ function Stage-Product([string]$Name) {
             if (-not $svcNetExe -or -not (Test-Path -LiteralPath $svcNetExe)) {
                 throw 'Build-AircServiceNet.ps1 did not produce airc-service-net.exe'
             }
-            $svcDest = Join-Path $aircExeDir 'airc-service-net.exe'
-            Copy-Item -LiteralPath $svcNetExe -Destination $svcDest -Force
-            Write-Host ("INFO airc staged airc-service-net.exe -> airc\airc-service-net.exe (FR #11052)")
+            $publishDir = Split-Path -Parent $svcNetExe
+            foreach ($item in @(Get-ChildItem -LiteralPath $publishDir -Force)) {
+                Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $aircExeDir $item.Name) -Recurse -Force
+            }
+            if (-not (Test-Path -LiteralPath (Join-Path $aircExeDir 'airc-service-net.exe'))) {
+                throw 'airc pack missing airc\airc-service-net.exe after publish copy (FR #11052)'
+            }
+            $hostDll = Join-Path $aircExeDir 'hostfxr.dll'
+            if (-not (Test-Path -LiteralPath $hostDll)) {
+                throw 'airc pack missing airc\hostfxr.dll (multi-file self-contained host; FR #11052)'
+            }
+            $hidePs1 = Join-Path $stage 'scripts\Set-BobiverseAircServicesMscHide.ps1'
+            if (-not (Test-Path -LiteralPath $hidePs1)) {
+                throw 'airc pack missing scripts\Set-BobiverseAircServicesMscHide.ps1 (FR #9131 MSI install task)'
+            }
+            Write-Host 'INFO airc staged multi-file airc-service-net beside airc\airc-service-net.exe (FR #11052)'
         }
         # FR #5283 / #5905 / #5946: service-owned Priority Web SDK worker (not PriorityClient.exe).
         # Pack must include run-repprep + run-formprep + run-formwalk mjs + node_modules/priority-web-sdk so
