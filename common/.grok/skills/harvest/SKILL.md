@@ -930,8 +930,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - !seats ON|OFF|<n> (FR #11070): when live seats exceed new max, drain highest -cloudXX via run/seats-drain; max 0 sets run/startworker/startworker.disabled
 <!-- harvest-tip:intake-in_ens_a999ad488665 -->
 - Stack SEAT-02 on fr-11068 branch: bob_seats fill + startworker stored cap; batch queue skips cooldown.
-<!-- harvest-tip:intake-in_f5ed666f5fa94cd3 -->
-- DIRTY MRB: keep both sides when main adds wiring tests and tip renames overlay marker (apply_shrink).
 <!-- harvest-tip:intake-in_6395ba5a12f44042 -->
 - Intake harvest tips for !seats must cite !seats ON|OFF|<n> and run/seats-drain (FR #11070); pin with test_mrb11236_hostile_seats_drain_lesson.py
 <!-- harvest-tip:intake-in_d548a1c97b424a57 -->
