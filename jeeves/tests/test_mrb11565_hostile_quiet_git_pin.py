@@ -31,3 +31,14 @@ def test_mrb11565_format_ci_helpers_still_pinned():
     src = (COMMON_TESTS / "test_quiet_git_announce.py").read_text(encoding="utf-8")
     assert "test_workflow_run_announces_ci_complete" in src
     assert "format_ci_fleet_line" in src
+
+
+def test_mrb11565_apply_git_webhook_default_path_stamps_quiet():
+    """Push/issue/pull paths stamp delivery and return announced=False (FR #3212 / MRB #11565)."""
+    src = (ROOT / "common" / "scripts" / "bobreport.py").read_text(encoding="utf-8")
+    start = src.index("def apply_git_webhook")
+    end = src.find("\ndef ", start + 1)
+    chunk = src[start:end]
+    assert "gab.stamp_git_webhook(home)" in chunk
+    assert "return GitWebhookOutcome(ok=True, announced=False)" in chunk
+    assert "Do not repeat" in chunk
