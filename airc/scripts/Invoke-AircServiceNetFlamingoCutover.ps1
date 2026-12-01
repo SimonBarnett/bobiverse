@@ -39,6 +39,8 @@ function Invoke-AircServiceNetCutoverSelfTest {
     Assert ($t -match 'stop-interim-airc') 'phase-stop-interim'
     Assert ($t -match 'Test-BobiverseServiceHostedByNssm') 'nssm-detect'
     Assert ($t -match '7039') 'event-7039'
+    Assert ($t -notmatch 'expected one \$ExePath process') 'wait-no-global-exe-count'
+    Assert ($t -match 'finally removed staging') 'staging-finally'
     Assert ($StagingServiceName -eq 'AircNet') 'staging-name'
     Assert ($ProductionServiceName -eq 'Airc') 'production-name'
     if ($fail -gt 0) { exit 1 }
@@ -119,10 +121,7 @@ function Wait-ServiceNetRunning {
     if ($proc.Path -ine $ExePath) {
         throw ("wait-servicenet-running: PID image mismatch $($proc.Path) expected $ExePath")
     }
-    $sameImage = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -ieq $ExePath) })
-    if ($sameImage.Count -ne 1) {
-        throw ("wait-servicenet-running: expected one $ExePath process; count=$($sameImage.Count)")
-    }
+    # FR #11258: digest S1 is one OWN_PROCESS PID for this service, not one exe image on the host.
     $evtFilter = @"
 <QueryList>
   <Query Id="0" Path="System">
@@ -182,48 +181,55 @@ if ($WhatIf -or $DryRun) {
 }
 
 # Stage AircNet beside live nssm Airc (digest S3: interim stays up until .NET RUNNING).
-$stageArgs = "--service --service-name $StagingServiceName $ircArgs"
-if (Get-Service -Name $StagingServiceName -ErrorAction SilentlyContinue) {
-    Remove-BobiverseServiceScOnly -Name $StagingServiceName
-}
-Register-BobiverseNativeOwnProcessService -Name $StagingServiceName -BinaryPath $NetExe -Arguments $stageArgs `
-    -DisplayName ($displayName + ' [staging]') -Description $description -Start demand `
-    -FailureRestartDelaysMs @(5000, 5000, 10000)
-$null = Invoke-BobiverseServiceSc -Name $StagingServiceName -Verb start -ForceSystem -TimeoutSec $RunningTimeoutSec
-Wait-ServiceNetRunning -Name $StagingServiceName -ExePath $NetExe
+$stagingTouched = $false
+try {
+    $stageArgs = "--service --service-name $StagingServiceName $ircArgs"
+    if (Get-Service -Name $StagingServiceName -ErrorAction SilentlyContinue) {
+        Remove-BobiverseServiceScOnly -Name $StagingServiceName
+    }
+    Register-BobiverseNativeOwnProcessService -Name $StagingServiceName -BinaryPath $NetExe -Arguments $stageArgs `
+        -DisplayName ($displayName + ' [staging]') -Description $description -Start demand `
+        -FailureRestartDelaysMs @(5000, 5000, 10000)
+    $stagingTouched = $true
+    $null = Invoke-BobiverseServiceSc -Name $StagingServiceName -Verb start -ForceSystem -TimeoutSec $RunningTimeoutSec
+    Wait-ServiceNetRunning -Name $StagingServiceName -ExePath $NetExe
 
-# stop-interim-airc: only after wait-servicenet-running succeeded.
-Write-Host "INFO stop-interim-airc $ProductionServiceName (staging $StagingServiceName is RUNNING)"
-$nssm = Resolve-BobiverseNssm
-if ($nssm -and (Test-Path -LiteralPath $nssm)) {
-    $prevEa = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        & $nssm stop $ProductionServiceName 2>&1 | Out-Null
-        Start-Sleep -Seconds 2
-        & $nssm remove $ProductionServiceName confirm 2>&1 | Out-Null
-    } finally {
-        $ErrorActionPreference = $prevEa
+    # stop-interim-airc: only after wait-servicenet-running succeeded.
+    Write-Host "INFO stop-interim-airc $ProductionServiceName (staging $StagingServiceName is RUNNING)"
+    $nssm = Resolve-BobiverseNssm
+    if ($nssm -and (Test-Path -LiteralPath $nssm)) {
+        $prevEa = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $nssm stop $ProductionServiceName 2>&1 | Out-Null
+            Start-Sleep -Seconds 2
+            & $nssm remove $ProductionServiceName confirm 2>&1 | Out-Null
+        } finally {
+            $ErrorActionPreference = $prevEa
+        }
+    }
+    Remove-BobiverseServiceScOnly -Name $ProductionServiceName
+
+    $prodArgs = "--service --service-name $ProductionServiceName $ircArgs"
+    Register-BobiverseNativeOwnProcessService -Name $ProductionServiceName -BinaryPath $NetExe -Arguments $prodArgs `
+        -DisplayName $displayName -Description $description -Start auto `
+        -FailureRestartDelaysMs @(5000, 5000, 10000)
+    $null = Invoke-BobiverseServiceSc -Name $ProductionServiceName -Verb start -ForceSystem -TimeoutSec $RunningTimeoutSec
+    Wait-ServiceNetRunning -Name $ProductionServiceName -ExePath $NetExe
+
+    if (Test-Path -LiteralPath $ctrlPs1) {
+        $stLine = & $ctrlPs1 -Action status
+        Write-Host "INFO helper status: $stLine"
+        if ($stLine -notmatch '(?i)RUNNING') {
+            throw 'Invoke-AircServiceControl did not report RUNNING after cutover (digest S2)'
+        }
+    }
+
+    Write-Host 'OK FR #11057 cutover complete (closes #11021 on flamingo S1)'
+} finally {
+    if ($stagingTouched -and (Get-Service -Name $StagingServiceName -ErrorAction SilentlyContinue)) {
+        Remove-BobiverseServiceScOnly -Name $StagingServiceName
+        Write-Host "INFO finally removed staging $StagingServiceName"
     }
 }
-Remove-BobiverseServiceScOnly -Name $ProductionServiceName
-
-$prodArgs = "--service --service-name $ProductionServiceName $ircArgs"
-Register-BobiverseNativeOwnProcessService -Name $ProductionServiceName -BinaryPath $NetExe -Arguments $prodArgs `
-    -DisplayName $displayName -Description $description -Start auto `
-    -FailureRestartDelaysMs @(5000, 5000, 10000)
-$null = Invoke-BobiverseServiceSc -Name $ProductionServiceName -Verb start -ForceSystem -TimeoutSec $RunningTimeoutSec
-Wait-ServiceNetRunning -Name $ProductionServiceName -ExePath $NetExe
-
-Remove-BobiverseServiceScOnly -Name $StagingServiceName
-
-if (Test-Path -LiteralPath $ctrlPs1) {
-    $stLine = & $ctrlPs1 -Action status
-    Write-Host "INFO helper status: $stLine"
-    if ($stLine -notmatch '(?i)RUNNING') {
-        throw 'Invoke-AircServiceControl did not report RUNNING after cutover (digest S2)'
-    }
-}
-
-Write-Host 'OK FR #11057 cutover complete (closes #11021 on flamingo S1)'
 exit 0
