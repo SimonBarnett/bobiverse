@@ -33,24 +33,11 @@ def test_sync_function_and_watch_wiring_static():
     assert "Sync-BobTrayStatusWorkersFromDigest" in w
     assert "System.Timers.Timer" in w
     assert "SynchronizingObject = $null" in w
-    # FR #7776: the poll tick grew past a fixed 4500-character window.
-    tick = w.index("$poll.Add_Tick")
-    poll = w[tick : w.index("$script:trayWorkerSyncTimer", tick)]
-    # Non-engine poll path still Sync-before-Update-Hover (FR #1553). Engine mode
-    # (FR #4142) skips Sync on the UI poll and uses Update-Hover -SkipUi instead.
-    assert "Sync-BobTrayStatusWorkersFromDigest" in poll
-    assert "Update-Hover" in poll
-    i_sync = poll.index("Sync-BobTrayStatusWorkersFromDigest")
-    i_hover = poll.index("Update-Hover")
-    # Prefer Sync before the first full Update-Hover (not -SkipUi-only) when both present.
-    if "Update-Hover -SkipUi" in poll:
-        i_full = poll.find("\n                    Update-Hover\n")
-        if i_full > 0:
-            assert i_sync < i_full
-        else:
-            assert i_sync < i_hover or "SkipUi" in poll
-    else:
-        assert i_sync < i_hover
+    # FR #9150: worker digest sync moved off the WinForms poll onto trayWorkerSyncTimer.
+    sync_blk = w[w.index("$script:trayWorkerSyncTimer") : w.index("$script:trayHoverTimer")]
+    assert "Sync-BobTrayStatusWorkersFromDigest" in sync_blk
+    assert "-TimeoutSec 8" in sync_blk or "-TimeoutSec8" in sync_blk.replace(" ", "")
+    assert "SynchronizingObject = $null" in sync_blk
 
 
 @needs_ps
@@ -127,7 +114,7 @@ $w = @($j.grok[0].workers)
     assert r.returncode == 0, r.stderr + r.stdout
     lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
     joined = next(ln for ln in lines if "|" in ln or "marchhare-41928" in ln)
-    assert "marchhare-41928: bobiverse FR #1553" in joined
+    assert "marchhare-41928: SimonBarnett/bobiverse#1553" in joined
     assert "marchhare-2: idle" in joined
     assert "MRB #1529" not in joined
     assert any(ln.startswith("ts=") and ln != "ts=1" for ln in lines)
@@ -153,4 +140,4 @@ Format-BobTrayStatusWorkerLine -Nick 'a-3' -State 'offered' -Work 'UAT #1'
     )
     assert r.returncode == 0, r.stderr
     out = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
-    assert out == ["a-1: FR x", "a-2: idle", "a-3: offered: UAT #1"]
+    assert out == ["a-1: FR x", "a-2: idle", "a-3: UAT #1"]

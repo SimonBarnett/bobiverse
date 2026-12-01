@@ -95,14 +95,14 @@ Serves `{"clis":{…},"agents":[…]}` for the Weights grid. `agents` is one row
 
 **FR #9258 (Grok-only context/effort):** context and effort apply only to the Grok CLI. Allowed contexts are `256` or `500`; allowed efforts are `high`, `medium`, or `low` (case-insensitive). Cursor and OpenCode catalog rows are valid with empty `contexts` / `efforts`, so the Weights form and tray start dialog offer those dropdowns only for Grok. Non-Grok stored `workerStartContext` / `workerStartEffort` values are ignored and dropped on the next write; pass status is `not-applicable`.
 
-`clis` is the nested allow-list for dropdowns (Si locked shape, FR #8819):
+`clis` is the nested allow-list for dropdowns (FR #11391: public keys are **Grok Build** and **Copilot** only; Grok and Cursor combo rows from `models-valid-combos.json` merge into `Grok Build.models`):
 
 ```json
-{"clis":{"Grok":{"models":{"<model>":{"contexts":{"256":{"efforts":["high","medium","low"]},"500":{"efforts":["high","medium","low"]}}}}},"Cursor":{"models":{}},"Opencode":{"models":{}}},
+{"clis":{"Grok Build":{"models":{"<model>":{"contexts":{"256":{"efforts":["high","medium","low"]},"500":{"efforts":["high","medium","low"]}}}}},"Copilot":{"models":{}}},
  "agents":[{"agent":"Plan","cli":"Grok","model":"","context":"","effort":""}]}
 ```
 
-Built from digest-home `models-valid-combos.json` (BOB-03/04). A CLI with no catalog entry returns `models: {}` (still 200 — no invented names). Each agent row's options are `clis[row.cli]`. Example agents seed: `common/defaults/models-catalog.example.json`.
+Built from digest-home `models-valid-combos.json` (BOB-03/04; internal lowercase keys still include `grok`, `cursor`, `opencode`, `copilot`). **OpenCode is not a public `clis` key** on GET (FR #11391). `POST /bob/v1/models/refresh` stores discovered Grok+Cursor ids under lowercase `grok-build` and drops legacy per-CLI `grok`/`cursor`/`opencode` catalog nodes on refresh. A CLI with no catalog entry returns `models: {}` (still 200 — no invented names). Weights dropdowns bind to `Grok Build.models` for Grok-fleet ids; `agents[]` may still list legacy `cli` labels until the held agent-row slice lands. Example agents seed: `common/defaults/models-catalog.example.json`.
 
 ```bash
 curl -sS "https://bob.ntsa.uk/bob/v1/models"

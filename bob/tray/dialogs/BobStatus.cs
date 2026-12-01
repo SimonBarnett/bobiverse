@@ -12,6 +12,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace BobDialogs
@@ -321,6 +322,23 @@ namespace BobDialogs
             return line;
         }
 
+        static readonly Regex WorkerModelRe = new Regex(@"\[(cursor|grok|opencode|copilot)\]\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        static readonly Regex WorkerAgeRe = new Regex(@"\s+(\d+)m\s*$", RegexOptions.CultureInvariant);
+
+        static string PresentWorkerLine(string line)
+        {
+            line = line ?? "";
+            line = WorkerModelRe.Replace(line, "");
+            bool idle = line.IndexOf("idle", StringComparison.OrdinalIgnoreCase) >= 0;
+            Match age = WorkerAgeRe.Match(line);
+            if (age.Success)
+            {
+                line = line.Substring(0, age.Index);
+                line = line + " " + age.Groups[1].Value + " mn";
+            }
+            return line;
+        }
+
         // Draws (or just measures) the whole card and returns its height.
         public int Render(Graphics g)
         {
@@ -347,34 +365,20 @@ namespace BobDialogs
                     if (r.Lines.Count == 0) { y += 4; continue; }
                     foreach (string line in r.Lines)
                     {
-                        int lh = DrawDigestTextLine(g, line, fText, 46, y + 2);
+                        int lh = DrawDigestTextLine(g, PresentWorkerLine(line), fText, 46, y + 2);
                         y += Math.Max(16, lh + 2);
                     }
                     y += 8;
                 }
             }
-            // FR #6147 / FR #6301: section title is OpenCode; window rows carry % left + reset.
-            y = Section(g, y, "OpenCode", "", "opencode");
-            // Free plus Go rolling/weekly/monthly. Empty snapshot fields still draw
-            // four unknown tracks (known=false), never a 100% fill.
-            IList barSource = m.OpencodeBars != null && m.OpencodeBars.Count > 0 ? (IList)m.OpencodeBars : null;
-            foreach (OpencodeBarRow b in OpencodePaint.Rows(m.OpencodeLine, m.OpencodeWindowLines, barSource))
-            {
-                StatusRow r = new StatusRow();
-                r.Heading = b.Heading ?? "";
-                r.Bar.Known = b.Known;
-                r.Bar.Pct = b.Known ? Math.Max(0, Math.Min(100, b.Pct)) : 0;
-                // FR #6301: green->red remaining fill from bar RGB (Get-BobTrayBarFillRgb).
-                r.Bar.R = b.R; r.Bar.G = b.G; r.Bar.B = b.B;
-                y = UsageRow(g, 32, y, r, 354);
-            }
-            // FR #7243: digest pools that are not the xAI weekly / OpenCode Go / Copilot sections.
+            // OpenCode and Copilot are not painted on this card.
             foreach (DigestPoolPaint p in m.DigestPools)
             {
                 if (p == null) continue;
                 string pid = (p.Id ?? "").Trim().ToLowerInvariant();
-                if (pid == "grok-build" || pid == "opencode-go" || pid == "copilot") continue;
+                if (pid == "grok-build" || pid.Contains("opencode") || pid.Contains("copilot")) continue;
                 string fam = string.IsNullOrEmpty(p.Family) ? "xai" : p.Family;
+                if (fam == "opencode" || fam == "copilot") continue;
                 string ttl = string.IsNullOrEmpty(p.Label) ? pid : p.Label;
                 y = Section(g, y, ttl, "", fam);
                 StatusRow extra = new StatusRow();
@@ -384,6 +388,7 @@ namespace BobDialogs
                 extra.Bar.R = 88; extra.Bar.G = 166; extra.Bar.B = 255;
                 y = UsageRow(g, 32, y, extra, 354);
             }
+            y += 6;
             Draw(g, "alert: " + m.Alert, fSmall, m.Alert == "none" ? Muted : Red, 14, y);
             string v = Footer.Length > 0 ? Footer : m.Version;
             if (v.Length > 0) Draw(g, v, fSmall, Muted, Math.Max(14, W - 14 - TextW(g, v, fSmall)), y);

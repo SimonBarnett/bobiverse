@@ -35,7 +35,7 @@ import models_catalog as mc
 log = logging.getLogger("models_refresh")
 
 MODELS_REFRESH_PATH = "/bob/v1/models/refresh"
-REFRESH_CLIS: tuple[str, ...] = ("grok", "cursor", "opencode")
+REFRESH_CLIS: tuple[str, ...] = ("grok", "cursor")
 RATE_WINDOW_S = 60.0
 LISTING_TIMEOUT_S = 20.0
 LISTING_STDOUT_CAP = 256 * 1024
@@ -277,7 +277,7 @@ def default_listers(home: Path | str) -> dict[str, ListerFn]:
     def _o() -> list[str]:
         return list_opencode_models(h)
 
-    return {"grok": _g, "cursor": _c, "opencode": _o}
+    return {"grok": _g, "cursor": _c}
 
 
 def _utc_iso(now: float | None = None) -> str:
@@ -425,12 +425,41 @@ class ModelsRefreshController:
             if not isinstance(clis, dict):
                 clis = {}
                 doc["clis"] = clis
+            prior_raw = {
+                k: dict(v) if isinstance(v, dict) else v
+                for k, v in (
+                    (doc.get("clis") or {})
+                    if isinstance(doc.get("clis"), dict)
+                    else {}
+                ).items()
+            }
+            gb_prior_doc = mc.clis_public_from_document(doc).get(
+                mc.GROK_BUILD_CATALOG_KEY
+            )
+            source_entries: dict[str, dict[str, Any]] = {}
+
+            def _prior_source_entry(cli: str) -> dict[str, Any] | None:
+                leg = prior_raw.get(cli)
+                if isinstance(leg, dict):
+                    return leg
+                if isinstance(gb_prior_doc, dict):
+                    return {
+                        "models": list(gb_prior_doc.get("models") or []),
+                        "refreshed_at": gb_prior_doc.get("refreshed_at"),
+                    }
+                return None
+
+            for cli in mc.GROK_BUILD_SOURCE_CLI_KEYS:
+                prior = _prior_source_entry(cli)
+                if prior is not None:
+                    source_entries[cli] = prior
             for cli, ids in successful.items():
-                existing = clis.get(cli) if isinstance(clis.get(cli), dict) else None
+                if cli not in mc.GROK_BUILD_SOURCE_CLI_KEYS:
+                    continue
                 entry, added, removed = merge_cli_models(
-                    existing, ids, refreshed_at=refreshed_at
+                    _prior_source_entry(cli), ids, refreshed_at=refreshed_at
                 )
-                clis[cli] = entry
+                source_entries[cli] = entry
                 results[cli] = {
                     "status": "refreshed",
                     "refreshed_at": refreshed_at,
@@ -444,6 +473,48 @@ class ModelsRefreshController:
                     len(removed),
                     "weights-client" if client_catalog is not None else "chair",
                 )
+            union_ids: list[str] = []
+            seen_ids: set[str] = set()
+            for cli in mc.GROK_BUILD_SOURCE_CLI_KEYS:
+                ent = source_entries.get(cli)
+                if not isinstance(ent, dict):
+                    continue
+                for row in ent.get("models") or []:
+                    if not isinstance(row, dict):
+                        continue
+                    mid = str(row.get("model") or "").strip()
+                    if mid and mid not in seen_ids:
+                        seen_ids.add(mid)
+                        union_ids.append(mid)
+            touched_grok_build = any(
+                cli in successful for cli in mc.GROK_BUILD_SOURCE_CLI_KEYS
+            )
+            if touched_grok_build:
+                gb_prior = prior_raw.get(mc.GROK_BUILD_CATALOG_KEY)
+                if not isinstance(gb_prior, dict):
+                    gb_prior = mc.clis_public_from_document(doc).get(
+                        mc.GROK_BUILD_CATALOG_KEY
+                    )
+                entry, added, removed = merge_cli_models(
+                    gb_prior if isinstance(gb_prior, dict) else None,
+                    union_ids,
+                    refreshed_at=refreshed_at,
+                )
+                clis[mc.GROK_BUILD_CATALOG_KEY] = entry
+                for leg in mc.LEGACY_CATALOG_CLI_KEYS:
+                    clis.pop(leg, None)
+                results[mc.GROK_BUILD_CATALOG_KEY] = {
+                    "status": "refreshed",
+                    "refreshed_at": refreshed_at,
+                    "added": added,
+                    "removed": removed,
+                }
+                log.info(
+                    "models_refresh cli=%s status=refreshed added=%d removed=%d",
+                    mc.GROK_BUILD_CATALOG_KEY,
+                    len(added),
+                    len(removed),
+                )
             if "copilot" not in successful:
                 seed_copilot_on_refresh(clis, refreshed_at)
                 results["copilot"] = {
@@ -454,7 +525,7 @@ class ModelsRefreshController:
                 }
             for cli, info in results.items():
                 if info.get("status") == "failed":
-                    prev = clis.get(cli) if isinstance(clis.get(cli), dict) else None
+                    prev = prior_raw.get(cli) if isinstance(prior_raw.get(cli), dict) else None
                     prev_at = None
                     if isinstance(prev, dict):
                         prev_at = prev.get("refreshed_at")

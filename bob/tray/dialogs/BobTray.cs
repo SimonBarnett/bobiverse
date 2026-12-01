@@ -953,20 +953,19 @@ namespace BobDialogs
         }
     }
 
-    // FR #11416: release systray uses the icon embedded in vendor\jeeves\JeevesAgent.exe (jeeves-mcp).
+    // Systray is the bob.ntsa.uk favicon, staged as assets\bob-systray.ico.
+    // Agents > Jeeves uses the icon embedded in vendor\jeeves\JeevesAgent.exe.
     internal static class TrayVendorIcon
     {
         public static Icon Load(string root)
         {
             if (string.IsNullOrEmpty(root)) return RobotIcon.Make(Color.Transparent);
-            string exe = Path.Combine(root, "vendor", "jeeves", "JeevesAgent.exe");
-            if (!File.Exists(exe)) return RobotIcon.Make(Color.Transparent);
-            try
+            string icoPath = Path.Combine(root, "assets", "bob-systray.ico");
+            if (File.Exists(icoPath))
             {
-                Icon ico = Icon.ExtractAssociatedIcon(exe);
-                if (ico != null) return ico;
+                try { return new Icon(icoPath, 16, 16); }
+                catch { }
             }
-            catch { }
             return RobotIcon.Make(Color.Transparent);
         }
 
@@ -1158,27 +1157,29 @@ namespace BobDialogs
             };
             miAgents.DropDownItems.Add(miPriority);
             ToolStripMenuItem miJeeves = new ToolStripMenuItem("Jeeves");
-            // FR #9270 / BOB-TRAY-UI-09 + FR #9587: bob.ntsa.uk cache / jeeves/assets / bob/tray/assets;
-            // always 16x16 + loud menu-icon MISSING (parity with Plan / Priority).
-            string butler = ResolveJeevesButlerIcon(root);
+            // Agents > Jeeves paints the icon embedded in the vendored jeeves-mcp exe.
+            string jeevesExe = Path.Combine(root, "vendor", "jeeves", "JeevesAgent.exe");
             bool jeevesIconOk = false;
             try
             {
-                if (!string.IsNullOrEmpty(butler) && File.Exists(butler))
+                if (File.Exists(jeevesExe))
                 {
-                    using (Icon ico = new Icon(butler, 16, 16))
+                    Icon ico = Icon.ExtractAssociatedIcon(jeevesExe);
+                    if (ico != null)
+                    {
                         miJeeves.Image = ico.ToBitmap();
-                    jeevesIconOk = miJeeves.Image != null;
+                        jeevesIconOk = miJeeves.Image != null;
+                    }
                 }
             }
             catch (Exception ex)
             {
-                TrayLifecycle.Write("jeeves", "action", "menu-icon failed", "path", butler ?? "", "error", ex.Message, "ok", "0");
+                TrayLifecycle.Write("jeeves", "action", "menu-icon failed", "path", jeevesExe, "error", ex.Message, "ok", "0");
             }
             if (jeevesIconOk)
-                TrayLifecycle.Write("jeeves", "action", "menu-icon", "path", butler, "file", "jeeves-butler.ico", "source", JeevesButlerUrl, "ok", "1");
+                TrayLifecycle.Write("jeeves", "action", "menu-icon", "path", jeevesExe, "file", "JeevesAgent.exe", "source", "jeeves-mcp", "ok", "1");
             else
-                TrayLifecycle.Write("jeeves", "action", "menu-icon MISSING", "path", butler ?? "", "file", "jeeves-butler.ico", "ok", "0");
+                TrayLifecycle.Write("jeeves", "action", "menu-icon MISSING", "path", jeevesExe, "file", "JeevesAgent.exe", "ok", "0");
             miJeeves.Click += delegate {
                 // FR #8686 / BOB-36: require J: before Jeeves starts. Missing map shows a dialog and quits the start.
                 if (!JeevesJDrivePresent(@"J:\"))
@@ -1268,7 +1269,9 @@ namespace BobDialogs
 
             IntPtr pre = menu.Handle;                    // build the native menu now: the first right-click is as fast as the tenth
             Reload();
+            notify.Icon = idle;
             notify.Visible = true;
+            TrayLifecycle.Write("systray-icon", "path", Path.Combine(root, "assets", "bob-systray.ico"), "source", "https://bob.ntsa.uk/favicon.ico", "ok", idle != null ? "1" : "0");
             if (!noEngine) StartEngine();
             WriteTrayAlive();
             aliveTimer = new System.Threading.Timer(delegate { WriteTrayAlive(); }, null, 2000, 2000);

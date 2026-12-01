@@ -2872,7 +2872,11 @@ function Update-BobTrayDigestPools {
         $json = ConvertTo-Json -InputObject $model -Depth 10 -Compress
         [IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding $false))
         if (Test-Path -LiteralPath $outPath) {
-            [IO.File]::Replace($tmp, $outPath, [NullString]::Value)
+            try { [IO.File]::Replace($tmp, $outPath, [NullString]::Value) }
+            catch {
+                Remove-Item -LiteralPath $outPath -Force
+                [IO.File]::Move($tmp, $outPath)
+            }
         } else {
             [IO.File]::Move($tmp, $outPath)
         }
@@ -3126,11 +3130,16 @@ function Format-BobTrayWorkerLine {
     if (-not $Worker) { return $null }
     $nick = ([string]$Worker.nick).Trim()
     if (-not $nick) { return $null }
+    if ($nick -match '^(?i)w-[a-z0-9]+-\d+$') { return $null }
     $state = ([string]$Worker.state).Trim().ToLowerInvariant()
     $sinceMins = $null
     if ($Worker.PSObject.Properties.Name -contains 'work_since' -and $Worker.work_since) {
         try {
-            $t = [datetime]::Parse([string]$Worker.work_since, $null, [Globalization.DateTimeStyles]::RoundtripKind)
+            $rawSince = $Worker.work_since
+            if ($rawSince -is [datetime]) { $t = [datetime]$rawSince }
+            else {
+                $t = [datetime]::Parse([string]$rawSince, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+            }
             if ($t.Kind -eq [DateTimeKind]::Unspecified) { $t = [datetime]::SpecifyKind($t, [DateTimeKind]::Utc) }
             $delta = [datetime]::UtcNow - $t.ToUniversalTime()
             $mins = [int][Math]::Floor($delta.TotalMinutes)
@@ -3139,42 +3148,34 @@ function Format-BobTrayWorkerLine {
         } catch { $sinceMins = $null }
     }
     $text = 'idle'
-    if ($state -eq 'doing') {
-        $w = ([string]$Worker.work) -replace '[\r\n\t]+', ' '
-        $w = $w.Trim()
-        if (-not $w) { $w = 'working' }
-        $text = $w
-        if ($null -ne $sinceMins) { $text = ('{0} {1}m' -f $text, $sinceMins) }
+    $job = ''
+    if ($Worker.work) { $job = [string]$Worker.work }
+    elseif ($Worker.working_on) { $job = [string]$Worker.working_on }
+    $jobRef = ''
+    $md = [regex]::Match($job, 'https://github\.com/([^/\s]+)/([^/\s]+)/(?:issues|pull)/(\d+)')
+    if ($md.Success) { $jobRef = '{0}/{1}#{2}' -f $md.Groups[1].Value, $md.Groups[2].Value, $md.Groups[3].Value }
+    else {
+        $short = [regex]::Match($job, '(?i)^([A-Za-z0-9_.-]+)\s+(?:MRB|FR|FIX|UAT)\s+#(\d+)')
+        if ($short.Success) { $jobRef = 'SimonBarnett/{0}#{1}' -f $short.Groups[1].Value, $short.Groups[2].Value }
+        else {
+            $bare = [regex]::Match($job, '([A-Za-z0-9_.-]{2,}/[A-Za-z0-9_.-]{2,})#(\d+)')
+            if ($bare.Success) { $jobRef = '{0}#{1}' -f $bare.Groups[1].Value, $bare.Groups[2].Value }
+        }
     }
-    elseif ($state -eq 'idle' -and $null -ne $sinceMins) {
-        $text = ('idle {0}m' -f $sinceMins)
+    if ($state -eq 'doing' -or $state -eq 'offered' -or $state -eq 'running' -or $state -eq 'waiting') {
+        if ($jobRef) { $text = $jobRef }
+        elseif ($job) {
+            $text = ($job -replace '[\r\n\t]+', ' ').Trim()
+            if (-not $text) { $text = 'working' }
+        }
+        else { $text = 'working' }
     }
-    elseif ($state -eq 'offered') {
-        $w = ([string]$Worker.work) -replace '[\r\n\t]+', ' '
-        $w = $w.Trim()
-        if ($w -and $w -ne 'offered') { $text = ('offered: {0}' -f $w) }
-        else { $text = 'offered' }
-    }
-    $kind = ''
-    if ($Worker.PSObject.Properties.Name -contains 'kind') { $kind = ([string]$Worker.kind).Trim() }
-    elseif ($Worker.PSObject.Properties.Name -contains 'agent') { $kind = ([string]$Worker.agent).Trim() }
-    $sm = ''
-    if ($Worker.PSObject.Properties.Name -contains 'start_model') { $sm = ([string]$Worker.start_model).Trim() }
-    elseif ($Worker.PSObject.Properties.Name -contains 'model') { $sm = ([string]$Worker.model).Trim() }
-    $mismatch = $false
-    if ($Worker.PSObject.Properties.Name -contains 'model_mismatch') {
-        try { $mismatch = [bool]$Worker.model_mismatch } catch { $mismatch = $false }
-    }
-    $effort = ''
-    if ($Worker.PSObject.Properties.Name -contains 'start_effort') { $effort = ([string]$Worker.start_effort).Trim() }
-    if ($kind -or $sm) {
-        $tag = if ($kind -and $sm) { '{0}/{1}' -f $kind, $sm } elseif ($sm) { $sm } else { $kind }
-        if ($effort) { $tag = $tag + '/' + $effort }
-        if ($mismatch -and $sm) { $tag = $tag + '!' }
-        $acct = ''
-        if ($Worker.PSObject.Properties.Name -contains 'cursor_account') { $acct = ([string]$Worker.cursor_account).Trim() }
-        if ($acct -eq 'si@ntsa.uk') { $tag = $tag + ' ' + $acct }
-        $text = ('[{0}] {1}' -f $tag, $text)
+    if ($null -ne $sinceMins) {
+        $h = [int][Math]::Floor($sinceMins / 60)
+        $m = $sinceMins % 60
+        $age = $(if ($h -gt 0) { '{0} h {1} mn' -f $h, $m } else { '{0} mn' -f $m })
+        if ($state -eq 'idle') { $text = ('idle {0}' -f $age) }
+        else { $text = ('{0} {1}' -f $text, $age) }
     }
     return ('{0}: {1}' -f $nick, $text)
 }
@@ -3207,6 +3208,8 @@ function Get-BobTrayDigestWorkers {
                 elseif ($val.job) { $row.work = [string]$val.job }
                 elseif ($val.working_on) { $row.work = [string]$val.working_on }
                 if ($val.updated) { $row.updated = [string]$val.updated }
+                if ($val.work_since) { $row.work_since = [string]$val.work_since }
+                elseif ($val.updated) { $row.work_since = [string]$val.updated }
                 # FR #8155: activity heartbeat fields for tray progress age.
                 if ($val.PSObject.Properties.Name -contains 'last_progress' -and $val.last_progress) {
                     $row.last_progress = [string]$val.last_progress
@@ -3233,7 +3236,10 @@ function Get-BobTrayDigestWorkers {
             if (-not $w -or -not ($w.PSObject.Properties.Name -contains 'nick')) { continue }
             $st = ([string]$w.state).Trim().ToLowerInvariant()
             if ($st -ne 'doing' -and $st -ne 'idle' -and $st -ne 'offered') { continue }
-            $row = [ordered]@{ nick = [string]$w.nick; state = $st; work = [string]$w.work; updated = [string]$w.updated }
+            $since = ''
+            if ($w.work_since) { $since = [string]$w.work_since }
+            elseif ($w.updated) { $since = [string]$w.updated }
+            $row = [ordered]@{ nick = [string]$w.nick; state = $st; work = [string]$w.work; updated = [string]$w.updated; work_since = $since }
             if ($w.kind) { $row.kind = [string]$w.kind }
             elseif ($w.agent) { $row.kind = [string]$w.agent }
             if ($w.start_model) { $row.start_model = [string]$w.start_model }
