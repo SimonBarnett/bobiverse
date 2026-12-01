@@ -1,6 +1,7 @@
 """FR #3514: AIRC_PROFILE=client keep-only tree (allow-list, not workstation deny-list)."""
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -123,6 +124,21 @@ def _ps(script: str, timeout: int = 300) -> subprocess.CompletedProcess[str]:
         timeout=timeout,
         cwd=str(ROOT),
     )
+
+
+def test_fr7999_allowlist_script_cap_matches_common():
+    """FR #7999 / #11128: client script cap tracks Get-BobiverseAircClientAllowedScriptNames."""
+    t = COMMON.read_text(encoding="utf-8-sig")
+    block = re.search(
+        r"function Get-BobiverseAircClientAllowedScriptNames\s*\{[\s\S]*?return @\(([\s\S]*?)\)\s*\}",
+        t,
+    )
+    assert block, "Get-BobiverseAircClientAllowedScriptNames"
+    names = re.findall(r"'([^']+)'", block.group(1))
+    assert len(names) == 29, sorted(names)
+    assert "airc_ws_transport.py" in names
+    assert "airc_ws_transport.py" in KEEP_SCRIPTS
+    assert r"scripts\airc_ws_transport.py" in CLIENT_REMAINING_FILES
 
 
 def test_fr3514_common_defines_client_allowlist_helpers():
