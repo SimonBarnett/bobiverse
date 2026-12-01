@@ -40,6 +40,35 @@ def test_fr11211_all_live_giveup_not_self_review_stall():
     assert agu[0]["id"] == sd.ALL_GAVE_UP_ID
 
 
+def test_fr11216_cross_giveup_multi_row_still_self_review():
+    """FR #11216: FR #11211 all-live-giveup skip must not silence cross-giveup stalls."""
+    snap = {
+        "live": {"flamingo-67876", "marchhare-22900"},
+        "idle": {"flamingo-67876", "marchhare-22900"},
+        "unaccepted": [
+            {
+                "task": "MRB",
+                "repo": "SimonBarnett/a-search",
+                "url": "https://github.com/SimonBarnett/a-search/pull/5294",
+                "author_seat": "flamingo-67876",
+                "giveup_seats": "marchhare-22900",
+            },
+            {
+                "task": "MRB",
+                "repo": "SimonBarnett/a-search",
+                "url": "https://github.com/SimonBarnett/a-search/pull/5289",
+                "author_seat": "marchhare-22900",
+                "giveup_seats": "flamingo-67876",
+            },
+        ],
+        "accepted": [],
+        "ledger": {},
+    }
+    found = sd.detect_self_review_deadlock(snap)
+    assert len(found) == 1
+    assert found[0]["id"] == sd.SELF_REVIEW_ID
+
+
 def test_fr11211_true_self_review_when_one_live_eligible():
     """One live seat has not given up: genuine self-review deadlock may still file."""
     row = _mrb_row()

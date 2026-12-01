@@ -80,7 +80,37 @@ def _stall_queue_doc(snap: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _stall_has_non_author_eligible(
+    home: Path,
+    row: dict,
+    live: set[str],
+    idle: set[str],
+    ledger: dict,
+    now: float | None,
+) -> bool:
+    """Third-party (busy or idle) can hostile-review; authors do not count (FR #10999)."""
+    import copilot_dispatch
+
+    led = ledger or {}
+    humans = {n for n in live if str(n).strip().lower() != "copilot"}
+    if any(
+        not gitclaim.nick_is_row_author(row, nick, live=live)
+        and not gitclaim._mrb_idle_block_reason(
+            row, nick, humans, led, free=idle
+        )
+        for nick in humans
+    ):
+        return True
+    return bool(
+        copilot_dispatch.mrb_reviewer_available(home, row, ledger=led, now=now)
+    )
+
+
 def _idle_blocked(row: dict, nick: str, live: set[str], idle: set[str], ledger: dict) -> bool:
+    # FR #10999: dispatch may offer self-MRB; stall filing still models hostile
+    # review-only (cross-giveup class #5163 / #6112 / #11216).
+    if gitclaim.nick_is_row_author(row, nick, live=live):
+        return True
     return bool(
         gitclaim._mrb_idle_block_reason(
             row, nick, live, ledger, free=idle
@@ -98,13 +128,20 @@ def _live_abandoned_mrb_row(row: dict, live: set[str]) -> bool:
         return False
     if gitclaim.row_needs_human(row):
         return False
-    holder = (
+    holders = {
+        (gitclaim.canonical_worker_nick(a) or a or "").strip().lower()
+        for a in gitclaim.row_author_seats(row)
+    }
+    holders.discard("")
+    nick_holder = (
         gitclaim.canonical_worker_nick(str(row.get("nick") or ""))
         or str(row.get("nick") or "")
     ).strip().lower()
+    if nick_holder:
+        holders.add(nick_holder)
 
     def _abandoned(nick: str) -> bool:
-        if holder and nick == holder:
+        if nick in holders and not gitclaim.row_gave_up_by(row, nick, live=live):
             return False
         return gitclaim.row_gave_up_by(row, nick, live=live)
 
@@ -189,10 +226,20 @@ def detect_self_review_deadlock(snap: dict[str, Any]) -> list[dict[str, Any]]:
         # FR #6203 / MRB #6205: pass live so a busy eligible non-author
         # reviewer suppresses the deadlock (helper: busy third-party can review).
         # Idle stays for the per-nick idle checks below.
-        if snap.get("home") and gitclaim.mrb_has_eligible_reviewer(
-            Path(snap["home"]), row, live, ledger=ledger, now=snap.get("now"),
-        ):
-            return []
+        # FR #10999 + #11216: single-row keeps dispatch-eligible authors; multi-row
+        # cross-giveup may still file unless a non-author can hostile-review.
+        if snap.get("home"):
+            home_p = Path(snap["home"])
+            now = snap.get("now")
+            if len(waiting) == 1:
+                if gitclaim.mrb_has_eligible_reviewer(
+                    home_p, row, live, ledger=ledger, now=now,
+                ):
+                    return []
+            elif _stall_has_non_author_eligible(
+                home_p, row, live, idle, ledger, now,
+            ):
+                return []
         for nick in idle:
             if _idle_blocked(row, nick, live, idle, ledger):
                 continue
