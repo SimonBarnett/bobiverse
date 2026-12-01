@@ -936,6 +936,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When PATH lists dotnet.exe before the SDK install, probe --list-sdks and prefer 8.x instead of taking the first existing host
 <!-- harvest-tip:intake-in_4f2c9f26daa24331 -->
 - HTTP gitjobs rows must use GET/#10994-shaped IssueId and upper task when patching FR10994 writer rows
+<!-- harvest-tip:intake-in_ens_a92c9df8cb5f -->
+- After gitjobs writer normalization FR, pin HTTP _identity and DELETE bare ids; GET query filters may still need a follow-up FR.
 <!-- harvest-tip:intake-in_874538222624470d -->
 - In Bobiverse PS1 use $consoleHome not $home; automatic $HOME is read-only
 <!-- harvest-tip:intake-in_ens_a92c9df8cb5f -->
