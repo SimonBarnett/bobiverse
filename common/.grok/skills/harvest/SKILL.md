@@ -1044,6 +1044,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Block FR/MRB and ungated offerable_count while catalog workflow_run is in_progress via gitjobs.Ci linked to Build.
 <!-- harvest-tip:intake-in_ens_425ba74f6b7c -->
 - jeeves MSI pack-time webhooks freeze: always $null = & Build-Webhooks and capture assert_python stdout --- pyodbc present in lines join $stage and heat fails.
+<!-- harvest-tip:intake-in_701134c9eb7e4fae -->
+- airc MSI INSTALLDIR follows the folder that contains the MSI (FR #10030). airc 3.0.0 install fails until service-control helpers are loaded in script scope; roll back to the registered previous MSI if 1603 removes VERSION.
+<!-- harvest-tip:intake-in_ens_57744cff4c7c -->
+- Already-merged MRB: ACK, worktree @ merge commit, pytest, re-verify board, DONE PASS without merge gate
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
