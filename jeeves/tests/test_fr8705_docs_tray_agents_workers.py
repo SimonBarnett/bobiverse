@@ -20,15 +20,17 @@ def test_tray_docs_match_menu_tree():
     page = PAGE.read_text(encoding="utf-8")
     home = HOME.read_text(encoding="utf-8")
     mock = MOCK.read_text(encoding="utf-8")
-    # Top-level tree from BOB-06 / mock (FR #11552: mock drops Workers until FR #11393).
+    # Mock matches the tray after the Workers submenu was removed (FR #11552).
     for label in ("Status", "Agents", "Weights", "About", "Exit"):
-        assert label in page, label
         assert label in mock, label
-    assert "Workers" in page
-    # Agents children (not flat Plan sibling)
+    for label in ("Plan", "Priority", "Jeeves"):
+        assert label in mock, label
+    assert "Workers" not in mock
+    # Published docs may still list Workers until BOB-56 catches up.
+    for label in ("Status", "Agents", "Workers", "Weights", "About", "Exit"):
+        assert label in page, label
     for label in ("Plan", "Priority", "Jeeves"):
         assert label in page, label
-    # Workers children
     for label in ("Grok", "Cursor", "Open Code"):
         assert label in page, label
     assert "docs/tray" in home or "docs/tray/index.html" in home
