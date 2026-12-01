@@ -27,6 +27,9 @@
   FR #7167: when InstallRoot VERSION (MSI/ARP) is newer than clone common\VERSION but the sparse
   worktree tip is OK (or -ComposeOnly), still compose flat scripts and keep MSI VERSION; only
   full-skip robocopy when the tip is stale (FR #1018 older-clone rollback guard).
+  FR #10553: when MSI/ARP matches InstallRoot VERSION and exceeds common\VERSION on the install
+  work tree (Get-BobiverseRepoPath src\VERSION alias), treat the clone as MSI-aligned for the
+  FR #1018 compare so tip compose is not blocked (flamingo 2.0.0 vs common 1.0.8).
   FR #8863: sync-skip-diverged (FR #7301) still overlays allowlisted runtime scripts
   (bob/scripts/bob_worker.py, bob/scripts/skill_dag_{mcp,index,bound}.py) plus flat scripts\ copies.
   That does not replace a frozen bob-worker.exe; the onefile still needs an MSI rebuild.
@@ -298,9 +301,20 @@ if ($arpVer) {
 }
 $installVer = ConvertTo-BobiverseVersion $installVerText
 $cloneVerObj = ConvertTo-BobiverseVersion $cloneVer
+$msiAlignedSkipVersionCopy = $false
+# FR #10553: common\VERSION is the pack stamp; MSI ProductVersion on the install work tree can
+# legitimately exceed it while git tip scripts are current (no stale clone rollback).
+if ($installVer -and $cloneVerObj -and $installVer -gt $cloneVerObj -and $arpVer -and $installVer -eq $arpVer) {
+    if (Test-BobiverseSamePath $InstallRoot $clone) {
+        Write-Host ("INFO sync-clone-version-msi-aligned common={0} effective={1} (FR #10553)" -f $cloneVer, $installVer.ToString())
+        $cloneVer = $installVer.ToString()
+        $cloneVerObj = $installVer
+        $msiAlignedSkipVersionCopy = $true
+    }
+}
 # Remember ARP so the final VERSION copy can refuse a newer clone stamp.
 $script:BobiverseArpVersion = $arpVer
-$script:BobiverseSkipVersionCopyFromClone = $false
+$script:BobiverseSkipVersionCopyFromClone = [bool]$msiAlignedSkipVersionCopy
 # FR #1018: do not robocopy an older/stale clone over a newer MSI tree.
 # FR #7167: MSI DisplayVersion can legitimately exceed common\VERSION (redqueen 2.0.0 vs 1.0.8)
 # while the sparse worktree is already on origin tip --- full-skip then starves flat scripts\.
