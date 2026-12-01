@@ -956,6 +956,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When an open FR PR already Closes the issue with tests and evidence, verify and DONE with that URL --- do not re-implement on re-offer
 <!-- harvest-tip:intake-in_eb86800f4dee4e0b -->
 - When build-jeeves reddens after relaxing bored busy, re-pin seat_pending_offer and accepted busy before release_unfinished_offer_on_bored
+<!-- harvest-tip:intake-in_ens_0771f2d3c69b -->
+- PS integration tests from pytest: append async files with a Python thread, not Start-Job inside powershell -Command.
+<!-- harvest-tip:intake-in_ba2fb111243947dd -->
+- Hostile pin before harvest tip: test plan must note red-until-parent; merge harvest tip next
+<!-- harvest-tip:intake-in_290f831117764498 -->
+- gitjobs MSSQL sync must call _link_job_repos_mssql after job upserts; focus.json to Repo columns needs a separate FR when ircJeeves still json-only without BOB_GITJOBS_SERVER
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
