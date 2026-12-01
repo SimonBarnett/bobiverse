@@ -22,8 +22,9 @@ SKILL = REPO / ".grok" / "skills" / "bobiverse-gitjobs" / "SKILL.md"
 
 
 def test_fr11322_schema_version_tracks_migrations():
-    # Schema 5 introduced Repo. Later migrations (through Jira, version 13) stack on it.
-    assert GITJOBS_SCHEMA_VERSION == 13
+    # Numeric prefix on the head migration must match GITJOBS_SCHEMA_VERSION.
+    head = migration_files(REPO)[-1].name.split("_", 1)[0]
+    assert int(head) == GITJOBS_SCHEMA_VERSION
 
 
 def test_fr11322_repos_migration_sql_present():
@@ -40,7 +41,7 @@ def test_fr11322_dry_run_includes_repos_migration():
     assert result["schema_version"] == GITJOBS_SCHEMA_VERSION
     assert "005_repos.sql" in result["files"]
     assert "013_jira.sql" in result["files"]
-    assert migration_files(REPO)[-1].name == "013_jira.sql"
+    assert migration_files(REPO)[-1].name == "015_ci_build.sql"
 
 
 def test_fr11322_gitjobs_skill_pins_repo_parent_and_focus():
@@ -59,7 +60,7 @@ def test_fr11322_default_odbc_driver_prefers_first_installed(monkeypatch):
         def drivers():
             return ["SQL Server", "ODBC Driver 18 for SQL Server"]
 
-    monkeypatch.setitem(sys.modules, "pyodbc", _FakePyodbc())
+    monkeypatch.setattr(gitjobs_conn, "pyodbc", _FakePyodbc())
     assert gitjobs_conn._default_odbc_driver() == "ODBC Driver 18 for SQL Server"
 
 

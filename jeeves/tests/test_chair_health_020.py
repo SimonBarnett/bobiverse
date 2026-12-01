@@ -299,7 +299,8 @@ def test_discover_prefers_config_then_queue_and_token_repos(tmp_path, monkeypatc
     got = ch.discover_repos(tmp_path, {"o"}, getter, ignored=["o/bad"])
     assert "o/new" in got and "o/a" in got and "o/old" not in got and "other/x" not in got and "o/bad" not in got
     (tmp_path / "resync-repos.txt").write_text("# list\no/only\n")
-    assert ch.discover_repos(tmp_path, {"o"}, getter, ignored=[]) == ["o/only"]
+    # FR #11541: configured list still unions queue SoT repos so ghosts get probed.
+    assert ch.discover_repos(tmp_path, {"o"}, getter, ignored=[]) == ["o/only", "o/a", "o/bad"]
 
 
 def test_iis_rewrite_has_public_digest_rule():
