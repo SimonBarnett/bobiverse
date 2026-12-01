@@ -57,3 +57,15 @@ def test_fr11073_only_system_drive_no_redirect_on_low_free():
         assume_free_gb=0.02,
     )
     assert base.replace("/", "\\").rstrip("\\").lower() == r"c:\ai\worktrees"
+
+
+def test_fr11073_fr6257_refuses_bob_worker_cwd_relative_base():
+    import pytest
+
+    with pytest.raises(c.WorktreeBaseError, match="FR #6257"):
+        c.job_worktree_base(
+            {"BOB_JOB_WORKTREE_BASE": r"C:\ai\bob\worker\ai\worktrees"},
+            disks=_DISKS_CD,
+            system_drive="C:",
+            assume_free_gb=50,
+        )
