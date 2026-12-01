@@ -166,6 +166,15 @@ def empty_focus() -> dict[str, Any]:
 
 
 def load_focus(home: Path) -> dict[str, Any]:
+    """Prefer /git meta FOCUS rows when the chair is pointed at BOB_GIT_HTTP."""
+    try:
+        import gitjobs_client
+
+        jobs = gitjobs_client.list_jobs(bucket="meta", task="FOCUS")
+    except Exception:
+        jobs = None
+    if jobs is not None:
+        return gitjobs_client.focus_from_jobs(jobs)
     p = _root(home) / FOCUS_FILE
     if not p.is_file():
         return empty_focus()
@@ -224,17 +233,21 @@ def load_focus(home: Path) -> dict[str, Any]:
 
 
 def save_focus(home: Path, doc: dict[str, Any]) -> None:
-    _atomic_write(
-        _root(home) / FOCUS_FILE,
-        {
-            "v": 1,
-            "repos": dict(doc.get("repos") or {}),
-            "items": dict(doc.get("items") or {}),
-            "item_seq": int(doc.get("item_seq") or 0),
-            "strict": bool(doc.get("strict")),
-            "updated": _now(),
-        },
-    )
+    body = {
+        "v": 1,
+        "repos": dict(doc.get("repos") or {}),
+        "items": dict(doc.get("items") or {}),
+        "item_seq": int(doc.get("item_seq") or 0),
+        "strict": bool(doc.get("strict")),
+        "updated": _now(),
+    }
+    _atomic_write(_root(home) / FOCUS_FILE, body)
+    try:
+        import gitjobs_client
+
+        gitjobs_client.publish_focus(body)
+    except Exception:
+        return
 
 
 

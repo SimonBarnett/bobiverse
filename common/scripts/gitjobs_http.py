@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 import gitjobs_store as store
 
 GIT_PATH = "/git"
-_BUCKETS = frozenset({"unaccepted", "accepted", "done"})
+_BUCKETS = frozenset({"unaccepted", "accepted", "done", "meta"})
 _MUTABLE = ("seq", "url", "title", "row_state", "payload", "depends_on", "focus_priority")
 
 

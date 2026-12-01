@@ -614,6 +614,9 @@ class ChairJobs:
         self.sleep = sleep
         self.spawn = spawn
         self.owners = owners
+        # Chair commands and the hourly resync call /git. The callback process does not.
+        if not os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("BOB_GIT_HTTP"):
+            os.environ["BOB_GIT_HTTP"] = "http://127.0.0.1:7700"
         # FR #4725: seed/merge fleet resync-repos.txt on both homes (includes ce-priority).
         try:
             ensure_resync_repos_file(self.home)

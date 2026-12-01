@@ -450,7 +450,7 @@ def _upsert_sqlite(conn: sqlite3.Connection, row: tuple) -> None:
 
 def _delete_sqlite_orphans(conn: sqlite3.Connection, keep: set[tuple[str, str, str, str]]) -> int:
     rows = conn.execute(
-        "SELECT Bucket, Repo, Task, IssueId FROM Job"
+        "SELECT Bucket, Repo, Task, IssueId FROM Job WHERE Bucket <> 'meta'"
     ).fetchall()
     dropped = 0
     for bucket, repo, task, issue_id in rows:
@@ -536,7 +536,7 @@ def _upsert_mssql(conn, row: tuple) -> None:
 
 def _delete_mssql_orphans(conn, keep: set[tuple[str, str, str, str]]) -> int:
     cur = conn.cursor()
-    cur.execute("SELECT Bucket, Repo, Task, IssueId FROM gitjobs.Job")
+    cur.execute("SELECT Bucket, Repo, Task, IssueId FROM gitjobs.Job WHERE Bucket <> N'meta'")
     rows = cur.fetchall()
     dropped = 0
     for bucket, repo, task, issue_id in rows:
@@ -603,7 +603,17 @@ def sync_queue_document(doc: dict) -> dict[str, Any]:
 
 
 def after_queue_write(_path: Path, doc: dict) -> None:
-    """Called after queue.json is persisted (webhook + resync writers)."""
+    """Called after queue.json is persisted (webhook + resync writers).
+
+    When BOB_GIT_HTTP is set (the chair), /git is the source of truth and this
+    process does not open SQL. The callback process leaves that unset and writes
+    SQL directly, which is what the webhook updates.
+    """
+    import gitjobs_client
+
+    if gitjobs_client.http_base():
+        if gitjobs_client.push_queue(doc if isinstance(doc, dict) else {}):
+            return
     if not writers_configured():
         return
     # Never block queue persistence on SQL drift; writers are drift insurance.
