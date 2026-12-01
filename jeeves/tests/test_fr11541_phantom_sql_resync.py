@@ -121,4 +121,5 @@ def test_fr11541_product_repo_missing_reason_tokens():
     """Hostile: GIVEUP reason must match both underscore wire and hyphen token."""
     assert gitclaim.is_product_repo_missing_reason("product_repo_missing")
     assert gitclaim.is_product_repo_missing_reason("product-repo-missing")
+    assert gitclaim.is_product_repo_missing_reason("product_repo_missing (ghost repo)")
     assert not gitclaim.is_product_repo_missing_reason("no-clone")
