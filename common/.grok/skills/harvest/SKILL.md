@@ -946,6 +946,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - merge=union on harvest SKILL.md can re-append an on-main harvest-tip block; refuse merge with check_harvest_tip_anchors.py / mrb_merge_gate FR #11278 before PASS; pin test_fr11278_harvest_union_merge_dedupe_gate.py
 <!-- harvest-tip:intake-in_a615c22af6774fdb -->
 - When !seats fill moves off startworker queue to ear supervisor, pin run_pair cloud-seat-max and should_restart in hostile tests
+<!-- harvest-tip:intake-in_ens_d9c1bcd90161 -->
+- When transport plan tries wss then tls, not-connected writes during a failed wss probe must not throw/log as service exceptions --- gate WriteLine on _connected and fall back quietly.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
