@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
   FR #1481 / #7390 / #7394: install or replace scripts\bob-ear.exe (+ ear launchers) with rollback on failure.
@@ -9,6 +9,8 @@
   FR #7584: copy companion artifact files before smoke; never smoke the exe alone.
   FR #7300 / mrb-7311-fix: optional -ProvenancePath copies CI provenance.txt next to the
   exe so Select-BobEarLaunch source= reads the ear component (never install-root MANIFEST).
+  FR #10552: after a successful install, Sync-BobInstallRootIdentityFromEar aligns
+  install-root MANIFEST/provenance with scripts\provenance.txt source_commit.
   FR #7390 / #7394: when Start-Bob.ps1 / Select-BobEarLaunch.ps1 / Bobiverse-Common.ps1
   sit beside SourceExe (CI artifact), copy them into scripts\ too, verify SHA-256 against
   provenance keys when present, and roll them back with the exe on failure.
@@ -159,6 +161,24 @@ try {
     Write-Host ("INFO installed bob-ear.exe -> {0}" -f $dest)
     if ($wroteProv) { Write-Host ("INFO installed ear provenance -> {0}" -f $provDest) }
     Sync-EarRuntimeProvenanceKeys -ScriptsDir $scripts
+    $earCommit = ''
+    if (Test-Path -LiteralPath $provDest) {
+        foreach ($line in Get-Content -LiteralPath $provDest -ErrorAction SilentlyContinue) {
+            if ([string]$line -match '^\s*source_commit\s*=\s*([0-9a-fA-F]{7,40})\s*$') {
+                $earCommit = $Matches[1]
+                break
+            }
+        }
+    }
+    if ($earCommit) {
+        $syncRoot = Join-Path $PSScriptRoot 'Sync-BobInstallRootIdentityFromEar.ps1'
+        if (-not (Test-Path -LiteralPath $syncRoot)) {
+            $syncRoot = Join-Path $InstallRoot 'scripts\Sync-BobInstallRootIdentityFromEar.ps1'
+        }
+        if (Test-Path -LiteralPath $syncRoot) {
+            & $syncRoot -InstallRoot $InstallRoot -Commit $earCommit -Builder 'Install-BobEarExe.ps1' | Out-Null
+        }
+    }
     return $dest
 } catch {
     if ($hadPrev -and (Test-Path -LiteralPath $bak)) {
