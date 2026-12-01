@@ -124,4 +124,8 @@ Moved so SKILL.md stays under the 65536-byte skill-dag cap (MRB #8632).
 - Published bob-worker-net self-test walks up to repo root: clipboard guard must scope bob/worker/dotnet, skip Program.cs guard literals, and match Clipboard./SendKeys. members only (pytest gate can stay stricter).
 <!-- harvest-tip:intake-in_4b0f3a9e52de4af4 -->
 - ops: bob-worker grok-context-unsupported-by-cli is a healthy-seat receipt --- skip_fr like cli_exit_receipt, not implement FR
+<!-- harvest-tip:intake-in_2b17df0f857e4712 -->
+- Chair must not offer ops: bob-worker grok-context-unsupported-by-cli as FR work --- issue_skip_fr_reason grok_context_ops_receipt (FR #10830)
+<!-- harvest-tip:intake-in_2b17df0f857e4712 -->
+- Chair must not offer ops: bob-worker grok-context-unsupported-by-cli as FR work --- issue_skip_fr_reason grok_context_ops_receipt (FR #10830)
 <!-- harvest-lessons-eof -->
