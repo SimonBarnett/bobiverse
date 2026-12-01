@@ -1,4 +1,4 @@
-"""POST /bob/v1/github writes gitjobs and does not touch the Jeeves queue."""
+"""POST /bob/v1/git writes gitjobs. Repo hooks already use that path."""
 from __future__ import annotations
 
 import json
@@ -8,10 +8,16 @@ import bobcallback
 import github_db_webhook
 
 
+def _env(monkeypatch, db):
+    monkeypatch.setenv("BOB_GITJOBS_SQLITE_PATH", str(db))
+    monkeypatch.delenv("BOB_GITJOBS_SERVER", raising=False)
+    monkeypatch.delenv("BOB_GITJOBS_CONNECTION_STRING", raising=False)
+
+
 def _post(home, payload, event="issues"):
     return bobcallback.handle_request(
         "POST",
-        "/bob/v1/github",
+        "/bob/v1/git",
         {"Content-Type": "application/json", "X-GitHub-Event": event},
         json.dumps(payload).encode(),
         "127.0.0.1",
@@ -22,9 +28,7 @@ def _post(home, payload, event="issues"):
 
 def test_issue_open_creates_repo_and_job(tmp_path, monkeypatch):
     db = tmp_path / "git.sqlite"
-    monkeypatch.setenv("BOB_GITJOBS_SQLITE_PATH", str(db))
-    monkeypatch.delenv("BOB_GITJOBS_SERVER", raising=False)
-    monkeypatch.delenv("BOB_GITJOBS_CONNECTION_STRING", raising=False)
+    _env(monkeypatch, db)
     code, body = _post(
         tmp_path,
         {
@@ -33,83 +37,80 @@ def test_issue_open_creates_repo_and_job(tmp_path, monkeypatch):
             "issue": {"number": 7, "title": "Wire hook", "state": "open", "html_url": "https://example/7"},
         },
     )
-    assert code == 200, body
-    doc = json.loads(body)
-    assert doc["bucket"] == "unaccepted"
-    assert doc["task"] == "FR"
+    assert code == 204, body
     conn = sqlite3.connect(db)
     repo = conn.execute("SELECT Name FROM Repo").fetchone()
     job = conn.execute(
         "SELECT Bucket, Task, IssueId, Title, RepoId FROM Job"
     ).fetchone()
     assert repo[0] == "SimonBarnett/example"
-    assert job[0] == "unaccepted"
-    assert job[1] == "FR"
-    assert job[2] == "#7"
-    assert job[3] == "Wire hook"
-    assert job[4] == 1
+    assert job == ("unaccepted", "FR", "#7", "Wire hook", 1)
 
 
 def test_closed_issue_moves_to_done(tmp_path, monkeypatch):
     db = tmp_path / "git.sqlite"
-    monkeypatch.setenv("BOB_GITJOBS_SQLITE_PATH", str(db))
-    monkeypatch.delenv("BOB_GITJOBS_SERVER", raising=False)
+    _env(monkeypatch, db)
     payload = {
         "action": "opened",
         "repository": {"full_name": "SimonBarnett/example"},
         "issue": {"number": 7, "title": "Wire hook", "state": "open"},
     }
-    assert _post(tmp_path, payload)[0] == 200
+    assert github_db_webhook.apply_github_event(payload, "issues")["bucket"] == "unaccepted"
     payload["action"] = "closed"
     payload["issue"]["state"] = "closed"
-    code, body = _post(tmp_path, payload)
-    assert code == 200
-    assert json.loads(body)["bucket"] == "done"
+    result = github_db_webhook.apply_github_event(payload, "issues")
+    assert result["bucket"] == "done"
     conn = sqlite3.connect(db)
     buckets = [row[0] for row in conn.execute("SELECT Bucket FROM Job").fetchall()]
     assert buckets == ["done"]
 
 
 def test_pull_request_is_mrb(tmp_path, monkeypatch):
-    monkeypatch.setenv("BOB_GITJOBS_SQLITE_PATH", str(tmp_path / "git.sqlite"))
-    monkeypatch.delenv("BOB_GITJOBS_SERVER", raising=False)
-    code, body = _post(
-        tmp_path,
+    _env(monkeypatch, tmp_path / "git.sqlite")
+    result = github_db_webhook.apply_github_event(
         {
             "action": "opened",
             "repository": {"full_name": "SimonBarnett/example"},
             "pull_request": {"number": 3, "title": "Add route", "state": "open"},
         },
-        event="pull_request",
+        "pull_request",
     )
-    assert code == 200
-    assert json.loads(body)["task"] == "MRB"
+    assert result["task"] == "MRB"
 
 
 def test_repository_rename(tmp_path, monkeypatch):
     db = tmp_path / "git.sqlite"
-    monkeypatch.setenv("BOB_GITJOBS_SQLITE_PATH", str(db))
-    monkeypatch.delenv("BOB_GITJOBS_SERVER", raising=False)
-    assert _post(
-        tmp_path,
+    _env(monkeypatch, db)
+    assert github_db_webhook.apply_github_event(
         {"action": "created", "repository": {"full_name": "SimonBarnett/old"}},
-        event="repository",
-    )[0] == 200
-    code, _body = _post(
-        tmp_path,
+        "repository",
+    )["ok"]
+    assert github_db_webhook.apply_github_event(
         {
             "action": "renamed",
             "repository": {"full_name": "SimonBarnett/new"},
             "changes": {"repository": {"name": {"from": "old"}}},
         },
-        event="repository",
-    )
-    assert code == 200
+        "repository",
+    )["ok"]
     conn = sqlite3.connect(db)
     assert conn.execute("SELECT Name FROM Repo").fetchone()[0] == "SimonBarnett/new"
 
 
-def test_unconfigured_is_503(tmp_path, monkeypatch):
+def test_repository_event_on_git_path_writes_repo(tmp_path, monkeypatch):
+    db = tmp_path / "git.sqlite"
+    _env(monkeypatch, db)
+    code, body = _post(
+        tmp_path,
+        {"action": "created", "repository": {"full_name": "SimonBarnett/example"}},
+        event="repository",
+    )
+    assert code == 204, body
+    conn = sqlite3.connect(db)
+    assert conn.execute("SELECT Name FROM Repo").fetchone()[0] == "SimonBarnett/example"
+
+
+def test_unconfigured_git_hook_stays_204(tmp_path, monkeypatch):
     monkeypatch.delenv("BOB_GITJOBS_SQLITE_PATH", raising=False)
     monkeypatch.delenv("BOB_GITJOBS_SERVER", raising=False)
     monkeypatch.delenv("BOB_GITJOBS_CONNECTION_STRING", raising=False)
@@ -121,8 +122,7 @@ def test_unconfigured_is_503(tmp_path, monkeypatch):
             "issue": {"number": 1, "title": "x", "state": "open"},
         },
     )
-    assert code == 503
-    assert json.loads(body)["error"] == "gitjobs_unconfigured"
+    assert code == 204, body
 
 
 def test_module_does_not_import_jeeves_queue():
