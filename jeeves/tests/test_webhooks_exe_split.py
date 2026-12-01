@@ -1,0 +1,21 @@
+"""jeeves.exe is the IRC client. webhooks.exe is the API and webhook service."""
+from __future__ import annotations
+
+from repo_layout import ROOT
+
+
+def test_two_exes_two_workflows():
+    chair = (ROOT / ".github" / "workflows" / "build-jeeves.yml").read_text(encoding="utf-8")
+    hooks = (ROOT / ".github" / "workflows" / "build-webhooks-exe.yml").read_text(encoding="utf-8")
+    build_hooks = (ROOT / "jeeves" / "scripts" / "Build-Webhooks.ps1").read_text(encoding="utf-8")
+    install = (ROOT / "jeeves" / "scripts" / "Install-Jeeves.ps1").read_text(encoding="utf-8")
+    assert "name: build-jeeves\n" in chair
+    assert "name: build-webhooks-exe\n" in hooks
+    assert "--name', 'webhooks'" in build_hooks or "--name', 'webhooks'" in build_hooks.replace('"', "'")
+    assert "webhooks.exe" in build_hooks
+    assert "jeeves.exe" not in build_hooks.split("Does not build jeeves.exe")[-1]
+    assert "webhooks\\webhooks.exe" in install
+    assert "IRC client" in install
+    entry = (ROOT / "common" / "scripts" / "webhooks_main.py").read_text(encoding="utf-8")
+    assert "Not the IRC chair" in entry
+    assert "irc_agent" not in entry
