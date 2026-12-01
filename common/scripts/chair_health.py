@@ -115,16 +115,17 @@ CHECKS = (
 
 
 def healed_bored_nicks(lines: list[str] | None) -> set[str]:
-    """Nicks that got ``!recycleseat`` this scan (``bored-latency recycleseat=nick``)."""
+    """Nicks bored-latency heal touched (``recycleseat=`` or cloud ``nudge=``)."""
     out: set[str] = set()
     for line in lines or []:
         text = str(line or "")
-        marker = "recycleseat="
-        if marker not in text:
-            continue
-        nick = text.split(marker, 1)[1].split()[0].strip().lower()
-        if nick:
-            out.add(nick)
+        for marker in ("recycleseat=", "nudge="):
+            if marker not in text:
+                continue
+            nick = text.split(marker, 1)[1].split()[0].strip().lower()
+            if nick:
+                out.add(nick)
+                break
     return out
 
 
@@ -619,6 +620,14 @@ class ChairJobs:
             ensure_resync_repos_file(self.digest_home)
         except Exception as exc:  # noqa: BLE001
             self.log(f"WARN ensure_resync_repos_file: {type(exc).__name__}: {exc}")
+        # FR #10996: memory offer plan from queue JSON before any !bored.
+        try:
+            import gitclaim
+
+            doc = gitclaim.load_queue(self.home)
+            gitclaim.ingest_queue_json(self.home, doc)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"WARN offer_preplan_ingest: {type(exc).__name__}: {exc}")
         t0 = clock()
         self.next_probe = t0 + FIRST_PROBE_DELAY_S
         self.next_resync = t0 + FIRST_RESYNC_DELAY_S

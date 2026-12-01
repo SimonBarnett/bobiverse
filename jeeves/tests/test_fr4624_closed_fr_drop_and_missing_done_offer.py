@@ -224,7 +224,8 @@ def test_irc_agent_done_missing_still_triggers_done_offer():
     assert skip_at > 0
     window = src[max(0, skip_at - 400) : skip_at + 200]
     # missing must be handled as an offer path, not only logged-and-skipped.
-    assert 'status == "missing"' in src or 'status in ("ok", "missing")' in src
+    assert 'status in ("ok", "missing", "duplicate")' in src
+    assert "done-offer after duplicate" in src
     assert "offer_after_done" in src
     # The old FR #4089 gate that skipped every non-ok DONE must be gone.
     assert 'elif verb == "DONE" and status != "ok":' not in src

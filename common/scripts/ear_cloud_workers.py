@@ -1703,6 +1703,20 @@ def outbox_has_ack(path: Path | str, task: str, repo: str, num: str) -> bool:
     return False
 
 
+def _publish_cloud_seat_work(install_root: Path | str, nick: str, body: str, log: Callable[[str], None]) -> None:
+    """Job Start, Job End, ACK, and DONE update the digest before the next shop line."""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    try:
+        import bobreport
+
+        posted = bobreport.publish_seat_work(root / "home", nick, body)
+    except Exception as exc:  # noqa: BLE001
+        log(log_line("seat-work", nick, reason=type(exc).__name__))
+        return
+    if posted:
+        log(log_line("seat-work", nick, state=posted.get("state"), work=str(posted.get("work") or "")[:80]))
+
+
 def report_agent_error(
     *,
     nick: str,
@@ -1898,6 +1912,7 @@ def run_one_seat(
                 outbox.parent.mkdir(parents=True, exist_ok=True)
                 ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
                 _receipt(ack_wire, "outbox")
+                _publish_cloud_seat_work(install_root, nick, ack_wire, log)
                 if not outbox_has_ack(outbox, parsed["task"], parsed["repo"], parsed["num"]):
                     log(log_line("cloud-agent-failure", nick, job=job, reason="no_outbox_ack"))
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
@@ -2090,6 +2105,7 @@ def run_one_seat(
                                     log(log_line(
                                         "resend-ack", nick, task=parsed["task"], job=job, text=ack_wire,
                                     ))
+                                    _publish_cloud_seat_work(install_root, nick, ack_wire, log)
                         code = proc.poll()
                         fresh, out_off = read_new_outbox(outbox, out_off)
                         for line in fresh:
@@ -2103,6 +2119,7 @@ def run_one_seat(
                                 continue
                             _irc_send(sock, f"PRIVMSG {shop} :{payload}")
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
+                            _publish_cloud_seat_work(install_root, nick, payload, log)
                             if job_terminal(payload, parsed["task"], parsed["repo"], parsed["num"]):
                                 finished = True
                                 closed = {
@@ -2153,6 +2170,7 @@ def run_one_seat(
                                 continue
                             _irc_send(sock, f"PRIVMSG {shop} :{payload}")
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
+                            _publish_cloud_seat_work(install_root, nick, payload, log)
                             if job_terminal(payload, parsed["task"], parsed["repo"], parsed["num"]):
                                 finished = True
                                 closed = {

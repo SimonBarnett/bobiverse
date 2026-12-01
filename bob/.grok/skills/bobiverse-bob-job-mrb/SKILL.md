@@ -263,6 +263,7 @@ Checks:
 3. No orphan lines that only make sense as the tail of a removed/split bullet.
 4. Prefer a regression test that asserts a distinctive phrase from the restored bullet remains contiguous.
 5. BEL / C0 control characters can corrupt product names in skill bullets (for example BEL + `"irc.exe"` makes `airc.exe` read as `irc.exe`). Hostile-pin the correct spelling (`airc.exe`) and reject the corrupted form (`irc.exe`) in the same AV / install window (FR #4215 / MRB #4220). Prefer ASCII wording; do not park this playbook under `harvest/SKILL.md` --- fold it here.
+6. **Held vision/docs FAIL on FR #6384 control chars (MRB #11001 / harvest tip #11017 MOVED):** when a held vision or docs PR fails for stray control bytes in `jeeves/docs`, fast-forward the fix tip onto the docs branch and push; gate with `jeeves/tests/test_fr6384_docs_no_control_chars.py` before PASS. Do not park this playbook under `harvest/SKILL.md`.
 
 ## Harvested MRB discipline
 

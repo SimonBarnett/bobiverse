@@ -1283,6 +1283,16 @@ def coerce_last_exit(raw: object) -> dict | None:
     return out
 
 
+def _work_since_iso(raw: object) -> str:
+    """UTC timestamp of the last Job Start or Job End. ASCII only."""
+    text = str(raw or "").strip()
+    if len(text) < 16 or len(text) > 40:
+        return ""
+    if any(ord(ch) > 127 or not ch.isprintable() for ch in text):
+        return ""
+    return text
+
+
 def _coerce_worker(mid: str, pid: str, raw: object) -> dict:
     ent = raw if isinstance(raw, dict) else {}
     try:
@@ -1343,6 +1353,9 @@ def _coerce_worker(mid: str, pid: str, raw: object) -> dict:
     progress_phase = sanitize_progress_phase(ent.get("progress_phase"))
     if progress_phase:
         out["progress_phase"] = progress_phase
+    work_since = _work_since_iso(ent.get("work_since"))
+    if work_since:
+        out["work_since"] = work_since
     return out
 
 
@@ -1416,9 +1429,132 @@ def is_worker_nick(nick: str) -> bool:
 
 
 def clean_worker_work(text: object) -> str:
-    s = "".join(ch if (ch.isprintable() and ch not in "\r\n\t") else " " for ch in str(text or ""))
-    s = " ".join(s.split())
-    return s[:WORKER_WORK_MAX]
+    """ASCII shop text only. Drop the word progress and anything that is not English letters."""
+    chars = []
+    for ch in str(text or ""):
+        if ord(ch) < 128 and ch.isprintable() and ch not in "\r\n\t":
+            chars.append(ch)
+        else:
+            chars.append(" ")
+    parts = [p for p in "".join(chars).split() if p.lower() != "progress"]
+    return " ".join(parts)[:WORKER_WORK_MAX]
+
+
+_JOB_START_RE = re.compile(
+    r"(?i)^Job Start\s*\(\s*(\S+)\s+(\S+)\s+(\d+)\s+mins?\s*\)\s*$"
+)
+_JOB_END_RE = re.compile(
+    r"(?i)^Job End\s+(\S+)\s+idle\s+(\d+)\s+mins?\s*$"
+)
+
+
+def _seat_machine_id(nick: str) -> str:
+    n = (nick or "").strip()
+    cloud = parse_cloud_seat_nick(n)
+    if cloud:
+        return cloud[0]
+    seat = parse_seat_nick(n)
+    if seat:
+        return seat[0]
+    return ""
+
+
+def job_mark_worker_payload(body: str, speaker: str = "") -> dict | None:
+    """Job Start / Job End lines the ear turns into an immediate worker-work post.
+
+    Start stores the repo/# ref. End sets the seat idle. The words progress and
+    any non-English characters never land in work.
+    """
+    text = " ".join((body or "").strip().split())
+    start = _JOB_START_RE.match(text)
+    if start:
+        nick = start.group(1).strip()
+        work = clean_worker_work(start.group(2))
+        mid = _seat_machine_id(nick)
+        if not mid or not work or not is_worker_nick(nick):
+            return None
+        return {
+            "op": "worker-work",
+            "machine": mid,
+            "nick": nick,
+            "state": "doing",
+            "work": work,
+            "working_on": work,
+            "clear_progress": True,
+            "stamp_work_since": True,
+        }
+    end = _JOB_END_RE.match(text)
+    if end:
+        nick = end.group(1).strip()
+        mid = _seat_machine_id(nick)
+        if not mid or not is_worker_nick(nick):
+            return None
+        return {
+            "op": "worker-work",
+            "machine": mid,
+            "nick": nick,
+            "state": "idle",
+            "work": "",
+            "working_on": "",
+            "clear_progress": True,
+            "stamp_work_since": True,
+        }
+    who = (speaker or "").strip()
+    if not who:
+        return None
+    try:
+        import shop_listen
+    except Exception:
+        return None
+    parsed = shop_listen.parse_shop_job_line(text)
+    if parsed is None:
+        return None
+    mid = _seat_machine_id(who)
+    if not mid or not is_worker_nick(who):
+        return None
+    verb = str(parsed.verb or "").upper()
+    if verb == "ACK":
+        work = clean_worker_work(f"{parsed.repo}{parsed.id}")
+        if not work:
+            return None
+        return {
+            "op": "worker-work",
+            "machine": mid,
+            "nick": who,
+            "state": "doing",
+            "work": work,
+            "working_on": work,
+            "clear_progress": True,
+            "stamp_work_since": True,
+        }
+    if verb in ("DONE", "NACK", "GIVEUP"):
+        return {
+            "op": "worker-work",
+            "machine": mid,
+            "nick": who,
+            "state": "idle",
+            "work": "",
+            "working_on": "",
+            "clear_progress": True,
+            "stamp_work_since": True,
+        }
+    return None
+
+
+def publish_seat_work(home: Path, nick: str, body: str) -> dict | None:
+    """Ear: write the seat row locally and POST /bob/v1/report in the same turn."""
+    payload = job_mark_worker_payload(body, nick)
+    if payload is None:
+        return None
+    try:
+        apply_callback(fleet_digest_home(Path(home)), payload, "")
+    except Exception:
+        pass
+    try:
+        post_report_json(payload, timeout=8)
+    except Exception:
+        pass
+    return payload
 
 
 def _parse_worker_updated_ts(raw: object) -> float | None:
@@ -1504,6 +1640,9 @@ def _coerce_worker_list(raw: object, *, now: float | None = None) -> list[dict]:
         progress_phase = sanitize_progress_phase(ent.get("progress_phase"))
         if progress_phase:
             row["progress_phase"] = progress_phase
+        work_since = _work_since_iso(ent.get("work_since"))
+        if work_since:
+            row["work_since"] = work_since
         if isinstance(ent.get("last_exit"), dict):
             row["last_exit"] = coerce_last_exit(ent["last_exit"])
         out.append(row)
@@ -4387,6 +4526,11 @@ def _apply_worker_op(home: Path, op: str, mid: str, payload: dict, briefer_nick:
             # Idle / remove progress markers so tray does not show a stale phase.
             row.pop("last_progress", None)
             row.pop("progress_phase", None)
+        if payload.get("clear_progress"):
+            row.pop("last_progress", None)
+            row.pop("progress_phase", None)
+        if payload.get("stamp_work_since"):
+            row["work_since"] = now_iso
         # FR #7147: chair worker-upsert/work may carry digest model fields.
         for _k, _v in _model_fields_from_payload(payload, row).items():
             row[_k] = _v
@@ -4439,8 +4583,18 @@ def _apply_worker_op(home: Path, op: str, mid: str, payload: dict, briefer_nick:
             r["progress_phase"] = progress_phase
         # First progress on a doing seat: seed last_progress when payload omitted it
         # but state just became doing (ACK).
-        if state_changed and r.get("state") == "doing" and not r.get("last_progress"):
+        if (
+            state_changed
+            and r.get("state") == "doing"
+            and not r.get("last_progress")
+            and not payload.get("clear_progress")
+        ):
             r["last_progress"] = now_iso
+        if payload.get("clear_progress"):
+            r.pop("last_progress", None)
+            r.pop("progress_phase", None)
+        if payload.get("stamp_work_since"):
+            r["work_since"] = now_iso
         if str(r.get("state") or "") == "out_of_fuel" and not r.get("last_progress"):
             r["last_progress"] = now_iso
     ent["worker_list"] = after_rows

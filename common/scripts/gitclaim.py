@@ -1833,13 +1833,14 @@ def open_fr_issue_keys(doc: dict) -> set[tuple[str, int]]:
 
 
 def depends_issue_open_checker(issue_open=None):
-    """Unbudgeted ``issue_open`` for the Depends-on gate (FR #8754 strengthen).
+    """Unbudgeted ``issue_open`` for heal/sweep paths (FR #8754).
 
-    ``!bored`` keeps ``BORED_GITHUB_CALL_BUDGET=0`` for ordinary lookups. Depends-on
-    prerequisites are often still OPEN on GitHub while absent from the local FR
-    queue, so this checker must live-check without consuming that budget. Test
-    fakes (no ``.budget`` attr) are returned as-is; budgeted wrappers are replaced
-    with ``github_issue_open_checker()`` (disk cache still applies).
+  ``offer_focus_top`` / ``assign_row`` are stamp-only by default (FR #10998); they
+  pass explicit test fakes when needed. Stuck sweep / stall detectors still call
+  this with no arg for a live cached checker.
+
+    Test fakes (no ``.budget`` attr) are returned as-is; budgeted wrappers are
+    replaced with ``github_issue_open_checker()`` (disk cache still applies).
     """
     if issue_open is not None and getattr(issue_open, "budget", None) is None:
         return issue_open
@@ -1847,6 +1848,36 @@ def depends_issue_open_checker(issue_open=None):
         return github_issue_open_checker()
     except Exception:
         return None
+
+
+def _offer_stamp_checkers(
+    *,
+    issue_open=None,
+    fetch_issue=None,
+    merged_twin=None,
+) -> tuple:
+    """FR #10998: bored/assign trust stamps; optional explicit fakes for tests."""
+    if issue_open is not None and getattr(issue_open, "budget", None) is None:
+        dep_open = issue_open
+        fr_closed = issue_open
+    elif issue_open is not None:
+        ch = depends_issue_open_checker(issue_open)
+        dep_open = fr_closed = ch
+    else:
+        dep_open = fr_closed = None
+
+    if fetch_issue is not None and getattr(fetch_issue, "budget", None) is None:
+        dep_fetch = fetch_issue
+    elif fetch_issue is not None:
+        dep_fetch = depends_issue_fetch_checker(fetch_issue)
+    else:
+        dep_fetch = None
+
+    if merged_twin is not None:
+        fr_twin = _fr_merged_twin_checker(merged_twin)
+    else:
+        fr_twin = None
+    return dep_open, dep_fetch, fr_closed, fr_twin
 
 
 def _depend_fetched_closed(repo: str, num, issue_fetch) -> bool:
@@ -6911,6 +6942,12 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                     _spool_pending(home, p)
                 _spool_pending(home, claim)
                 return "error:queue-write"
+            # FR #10997: priority JSON (labels/focus/tip fields) re-sorts plan without resync.
+            if str(claim.action or "").strip().lower() in ("labeled", "unlabeled", "edited"):
+                with contextlib.suppress(Exception):
+                    import offer_preplan as _op
+
+                    _op.ingest_json_queue(home, doc, source="webhook")
             # FR #2375 / #1323: ledger hold so MERGED PRs cannot re-offer if unaccepted leaks back.
             # FR #2650: also hold closed-unmerged (ACC moved to CLOSED) so harvest receipts
             # cannot bounce back onto the offer queue after FAIL-superseded close.
@@ -8312,6 +8349,14 @@ def _read_queue_file(path: Path) -> dict:
     return out
 
 
+def _gitjobs_after_queue_write(path: Path, doc: dict) -> None:
+    """FR #10994: webhook + resync SQL mirror; never blocks queue.json on SQL failure."""
+    with contextlib.suppress(Exception):
+        import gitjobs_store
+
+        gitjobs_store.after_queue_write(path, doc)
+
+
 def _write_queue(path: Path, doc: dict) -> None:
     """Atomic replace with PermissionError retries (Windows AV/reader contention, FR #1811)."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -8325,6 +8370,7 @@ def _write_queue(path: Path, doc: dict) -> None:
     for attempt in range(WRITE_REPLACE_RETRIES):
         try:
             os.replace(str(tmp), str(path))
+            _gitjobs_after_queue_write(path, doc)
             return
         except PermissionError as exc:
             last_exc = exc
@@ -8596,11 +8642,16 @@ def rebuild_offer_precompute(home: Path, rows: list[dict] | None = None) -> list
 
     Written under the digest home so !bored can walk a pre-validated order with
     zero live GitHub calls when the fingerprint still matches.
+    FR #10996: also refresh the in-memory offer preplan (JSON ingest path).
     """
     import focus_ignore as _fi
 
     src = list(rows) if rows is not None else list(load_unaccepted(home))
     ordered = _fi.sort_unaccepted_rows(home, src)
+    with contextlib.suppress(Exception):
+        import offer_preplan as _opp
+
+        _opp.rebuild_offer_preplan(home, src)
     payload = {
         "v": 1,
         "ts": _utc_now(),
@@ -8620,6 +8671,11 @@ def rebuild_offer_precompute(home: Path, rows: list[dict] | None = None) -> list
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, indent=0) + "\n", encoding="utf-8")
     tmp.replace(path)
+    # FR #10997: keep in-memory plan aligned with JSON (no GH resync for reorder).
+    with contextlib.suppress(Exception):
+        import offer_preplan as _op
+
+        _op.ingest_json_queue(home, src, source="precompute")
     return ordered
 
 
@@ -8636,11 +8692,23 @@ def load_offer_precompute(home: Path) -> dict | None:
 
 def offer_precompute_fresh(home: Path, rows: list[dict] | None = None) -> bool:
     """True when on-disk precompute matches the current unaccepted fingerprint."""
+    with contextlib.suppress(Exception):
+        import offer_preplan as _opp
+
+        if _opp.offer_preplan_fresh(home, rows):
+            return True
     doc = load_offer_precompute(home)
     if not doc:
         return False
     src = list(rows) if rows is not None else list(load_unaccepted(home))
     return str(doc.get("fingerprint") or "") == _offer_row_fingerprint(src)
+
+
+def ingest_queue_json(home: Path, doc: dict | None) -> list[dict]:
+    """FR #10996: ingest projected queue JSON and rebuild in-memory offer plan."""
+    import offer_preplan as _opp
+
+    return _opp.ingest_queue_json(home, doc)
 
 
 def claim_top(home: Path, nick: str, channel: str) -> tuple[str, dict | None]:
@@ -9055,7 +9123,14 @@ def ordered_unaccepted(home: Path, rows: list[dict] | None = None) -> list[dict]
 
     if rows is None:
         rows = load_unaccepted(home)
-    return focus_ignore.sort_unaccepted_rows(home, list(rows))
+    src = list(rows)
+    with contextlib.suppress(Exception):
+        import offer_preplan as _op
+
+        planned = _op.ordered_rows(home, src)
+        if planned is not None:
+            return planned
+    return focus_ignore.sort_unaccepted_rows(home, src)
 
 
 def _canon_task(row: dict) -> str:
@@ -15882,16 +15957,12 @@ def offer_focus_top(
     precompute_ok = offer_precompute_fresh(home, _rows_peek)
     bored_budget = 0 if precompute_ok else BORED_GITHUB_CALL_BUDGET
     budget = _GithubCallBudget(bored_budget)
-    # FR #8754: Depends-on live OPEN check is unbudgeted - prereqs are often OPEN on
-    # GitHub while absent from the local FR queue; zero !bored budget must not skip them.
-    depends_issue_open = depends_issue_open_checker(issue_open)
-    # FR #9418: unbudgeted issue dict fetch for G1 when digests are not queued.
-    depends_issue_fetch = depends_issue_fetch_checker(fetch_issue)
-    # FR #9411: CLOSED FR live check is also unbudgeted - BORED_GITHUB_CALL_BUDGET=0
-    # otherwise never fires and CLOSED ops trackers stay offerable (class of #9376).
-    fr_closed_issue_open = depends_issue_open_checker(issue_open)
-    # FR #10235: unbudgeted merged-PR twin check for FR offers (see fr_row_offerable).
-    fr_merged_twin = _fr_merged_twin_checker(merged_twin)
+    # FR #10998: stamp-only unless caller injects explicit checkers (tests / resync seams).
+    depends_issue_open, depends_issue_fetch, fr_closed_issue_open, fr_merged_twin = (
+        _offer_stamp_checkers(
+            issue_open=issue_open, fetch_issue=fetch_issue, merged_twin=merged_twin
+        )
+    )
     pr_exists = _budgeted_github(pr_exists, budget, "pr_exists")
     is_pull = _budgeted_github(is_pull, budget, "is_pull")
     issue_open = _budgeted_github(issue_open, budget, "issue_open")
@@ -16340,6 +16411,12 @@ def offer_focus_top(
             # repos when strict (operator asked to focus bobiverse - do not leak Club-Madeira
             # etc.). When strict is off, fall back to unaccepted minus ignored (FR #6208).
             order = ordered_unaccepted(home, doc["unaccepted"])
+            with contextlib.suppress(Exception):
+                import offer_preplan as _opp
+
+                order = _opp.order_rows_by_preplan(
+                    home, doc["unaccepted"], fallback_order=order
+                )
             pick = None
 
             def _key_ok(cand: dict) -> bool:
@@ -16542,13 +16619,11 @@ def offer_top(
 
     now_f = _time.time() if now is None else float(now)
     budget = _GithubCallBudget(BORED_GITHUB_CALL_BUDGET)
-    depends_issue_open = depends_issue_open_checker(issue_open)
-    # FR #9418: unbudgeted issue dict fetch for G1 when digests are not queued.
-    depends_issue_fetch = depends_issue_fetch_checker(fetch_issue)
-    # FR #9411: unbudgeted CLOSED FR check (budget 0 would otherwise never fire).
-    fr_closed_issue_open = depends_issue_open_checker(issue_open)
-    # FR #10235: unbudgeted merged-PR twin check for FR offers.
-    fr_merged_twin = _fr_merged_twin_checker(merged_twin)
+    depends_issue_open, depends_issue_fetch, fr_closed_issue_open, fr_merged_twin = (
+        _offer_stamp_checkers(
+            issue_open=issue_open, fetch_issue=fetch_issue, merged_twin=merged_twin
+        )
+    )
     pr_exists = _budgeted_github(pr_exists, budget, "pr_exists")
     is_pull = _budgeted_github(is_pull, budget, "is_pull")
     issue_open = _budgeted_github(issue_open, budget, "issue_open")
@@ -17361,6 +17436,32 @@ def _stamp_recycleseat_irc_cooldown(home: Path, nick: str, now: float) -> None:
     _save_bored_latency_heal_state(home, {"nicks": nick_ts})
 
 
+def enqueue_cloud_bored_nudge(
+    home: Path,
+    seat_nick: str,
+    *,
+    lag_s: int | None = None,
+) -> str | None:
+    """FR #10534: nudge an ear cloud shop client to reconnect / say !bored.
+
+    Tray ``!recycleseat`` does not restart IRC cloud seats; fleet privmsg nudge is
+    the bored-latency heal path for ``<machine>-cloud<N>``.
+    """
+    cloud = bobreport.parse_cloud_seat_nick(seat_nick)
+    if not cloud:
+        return "nudge_skipped:not_cloud"
+    canon = (canonical_worker_nick(seat_nick) or seat_nick or "").strip()
+    shop = worker_shop_channel(canon)
+    if not shop:
+        return "nudge_skipped:no_shop"
+    extra = ""
+    if lag_s is not None:
+        extra = f" bored-latency lag_s={int(lag_s)}"
+    cmd = f"nudge: {canon}{extra} ask !bored"
+    bobreport.enqueue_chair_fleet_privmsg(home, cmd, channel=shop)
+    return None
+
+
 def enqueue_recycleseat_shop_only(
     home: Path,
     seat_nick: str,
@@ -17371,8 +17472,13 @@ def enqueue_recycleseat_shop_only(
 
     Returns None on success, or a skip reason token (``recycle_skipped:no_machine``).
     """
-    parsed = bobreport.parse_seat_nick(seat_nick)
-    mid = (machine or (parsed[0] if parsed else "") or "").strip().lstrip("#").lower()
+    mid = (
+        machine
+        or _seat_machine_id(seat_nick)
+        or ((bobreport.parse_seat_nick(seat_nick) or (None, None))[0])
+        or ""
+    )
+    mid = str(mid or "").strip().lstrip("#").lower()
     if not mid:
         return "recycle_skipped:no_machine"
     cmd = f"!recycleseat {seat_nick} {mid}"
@@ -18718,6 +18824,15 @@ def heal_bored_latency(
         if blocked:
             lines.append(f"bored-latency {blocked} seat={canon}")
             continue
+        lag = (item.get("evidence") or {}).get("lag_s")
+        if bobreport.parse_cloud_seat_nick(canon):
+            skip = enqueue_cloud_bored_nudge(home, canon, lag_s=lag)
+            if skip:
+                lines.append(f"bored-latency {skip} seat={canon}")
+                continue
+            nick_ts[canon] = now_f
+            lines.append(f"bored-latency nudge={canon} lag_s={lag}")
+            continue
         try:
             import recycleseat as _rs
 
@@ -19999,7 +20114,7 @@ def ensure_fr_queue_body(
 
     Stamps ``row["body"]`` via ``_body_for_queue`` so Depends-on parse sees the stamp.
     Non-FR rows and rows that already have a non-blank body are unchanged (no fetch).
-    ``fetch_issue(repo, num)`` is the test seam; default uses ``fetch_github_issue_dict``.
+    ``fetch_issue(repo, num)`` is the test seam; offline paths pass None (FR #10998).
     """
     if not isinstance(row, dict) or _canon_task(row) != "FR":
         return str((row or {}).get("body") or "") if isinstance(row, dict) else ""
@@ -20019,7 +20134,9 @@ def ensure_fr_queue_body(
             row["body"] = _body_for_queue(body_hit)
             return str(row.get("body") or "")
         return existing
-    getter = fetch_issue or (lambda r, n: fetch_github_issue_dict(r, n))
+    if fetch_issue is None:
+        return existing
+    getter = fetch_issue
     issue = None
     try:
         issue = getter(repo, num)
@@ -20745,12 +20862,15 @@ def assign_row(
             except Exception:
                 pass
             # FR #9455 bob_g1_shared_gate: !assign uses the same helper as offer/stuck.
+            _dep_open, _dep_fetch, _, _ = _offer_stamp_checkers(
+                issue_open=issue_open, fetch_issue=fetch_issue
+            )
             live_dep = depends_gate_reason(
                 cand,
                 doc,
                 open_keys=open_fr_issue_keys(doc),
-                issue_open=depends_issue_open_checker(issue_open),
-                issue_fetch=depends_issue_fetch_checker(fetch_issue),
+                issue_open=_dep_open,
+                issue_fetch=_dep_fetch,
             )
             if live_dep:
                 if live_dep == DEPENDS_OPEN_REASON or str(live_dep).startswith(

@@ -1859,6 +1859,21 @@ class Client:
     def _digest_home(self) -> Path:
         return bobreport.fleet_digest_home(self.home)
 
+    def _maybe_publish_seat_work(self, nick: str, body: str) -> None:
+        """Job Start / Job End / ACK / DONE set the digest in this turn. Ear only."""
+        if getattr(self.args, "chair", False):
+            return
+        try:
+            posted = bobreport.publish_seat_work(self.home, nick, body)
+        except Exception as exc:  # noqa: BLE001
+            info(f"WARN seat-work {type(exc).__name__}")
+            return
+        if posted:
+            info(
+                f"INFO seat-work nick={posted.get('nick')} "
+                f"state={posted.get('state')} work={posted.get('work')}"
+            )
+
     def _cc_working_on(self, text: str) -> None:
         worker = bobreport.parse_worker_nick(self.original_nick)
         if not worker:
@@ -5032,30 +5047,16 @@ class Client:
         return "wait"
 
     def _assign_row_named(self, wnick, repo, task, ident, *, names_refresh=None):
-        import github_api_budget as gab
-
-        paused = not gab.GithubApiBudget(self.home).allow("assign")
+        # FR #10998 / #10009: !assign trusts stamped queue rows; no live GH checkers.
         return gitclaim.assign_row(
             self.home,
             wnick,
             repo,
             task,
             ident,
-            pr_exists=None
-            if paused
-            else gitclaim.github_pr_exists_checker(
-                home=self.home, cache=gitclaim.PR_EXISTS_SHARED_CACHE
-            ),
-            is_pull=None
-            if paused
-            else gitclaim.github_is_pull_checker(
-                home=self.home, cache=gitclaim.IS_PULL_SHARED_CACHE
-            ),
-            issue_open=None
-            if paused
-            else gitclaim.github_issue_open_checker(
-                home=self.home, cache=gitclaim.ISSUE_OPEN_SHARED_CACHE
-            ),
+            pr_exists=None,
+            is_pull=None,
+            issue_open=None,
             names_refresh=names_refresh,
         )
 
@@ -5687,15 +5688,21 @@ class Client:
                 # idle the seat either — it may still hold another accepted job.
                 if status == "already-done":
                     info(f"INFO shop-listen stray-giveup-done nick={src}")
-                elif status == "missing":
+                elif status in ("missing", "duplicate"):
                     # FR #7598: do not idle a seat that still holds a different
                     # accepted job. FR #7639: a NACK/GIVEUP of an offer that was
                     # never accepted (nothing else held) must still go idle.
+                    # Duplicate DONE is the same class: a drain-retry of an
+                    # already-finished row must not paint the seat idle while
+                    # it still holds a newer accepted job (dispatch stall).
                     _held = ""
                     with contextlib.suppress(Exception):
                         _held = bobreport.accepted_work_for_nick(self._digest_home(), src) or ""
                     if _held:
-                        info(f"INFO shop-listen missing-giveup-no-idle nick={src}")
+                        info(
+                            f"INFO shop-listen {status}-no-idle nick={src} "
+                            f"holding={_held}"
+                        )
                     else:
                         self._workers().on_done(src, target)
                 else:
@@ -5706,7 +5713,7 @@ class Client:
             info(f"WARN workers {verb} error {type(exc).__name__}")
             if (
                 verb in ("DONE", "NACK", "GIVEUP")
-                and status not in ("already-done", "missing")
+                and status not in ("already-done", "missing", "duplicate")
             ):
                 try:
                     self._workers().on_done(src, target)
@@ -5786,17 +5793,23 @@ class Client:
                                 )
                     except Exception as offer_exc:  # noqa: BLE001
                         info(f"WARN giveup-offer {type(offer_exc).__name__}")
-        elif verb == "DONE" and status in ("ok", "missing"):
+        elif verb == "DONE" and status in ("ok", "missing", "duplicate"):
             # FR #3893: same push as GIVEUP/NACK — do not wait for the seat's next !bored
             # when the queue still holds eligible work (regression of idle-after-DONE).
             # FR #4624: status=missing (ACC already dropped after issues closed / Prefer
             # ExistingPrUrl) must still push the next offer — offer_after_done itself
             # enforces FR #4089 one-open-job (busy seats get nothing).
+            # status=duplicate: drain-retry of a row already in done[]. Still push
+            # the next dispatchable job when this seat holds nothing else.
             # Other non-ok statuses (error/refused) still skip.
             if status == "missing":
                 info(
                     f"INFO git-claim done-offer after missing-acc nick={src} "
                     f"(FR #4624)"
+                )
+            elif status == "duplicate":
+                info(
+                    f"INFO git-claim done-offer after duplicate nick={src}"
                 )
             try:
                 n, job2 = gitclaim.offer_after_done(
@@ -5829,7 +5842,7 @@ class Client:
                         info(f"INFO git-claim idle-offer-after-done sent={n_idle}")
             except Exception as offer_exc:  # noqa: BLE001
                 info(f"WARN done-offer {type(offer_exc).__name__}")
-        elif verb == "DONE" and status not in ("ok", "missing"):
+        elif verb == "DONE" and status not in ("ok", "missing", "duplicate"):
             info(f"INFO git-claim done-offer skipped nick={src} status={status}")
         # Never PRIVMSG the shop channel for ACK (FR #211). DONE/GIVEUP/NACK may push one assign (FR #2811 / #3893).
         return True
@@ -5857,6 +5870,7 @@ class Client:
                 )
             except Exception as exc:  # noqa: BLE001
                 info(f"WARN nack-intake {type(exc).__name__}")
+            self._maybe_publish_seat_work(src, body)
         if not to_channel and not to_me:
             return
         if to_channel and self._maybe_channel_pong(src, target, body):
@@ -6545,6 +6559,8 @@ class Client:
                     committed = abs_end
                     # FR #8622: own PRIVMSG is not echoed; decide !startworker from this outbox locally.
                     self._maybe_local_outbox_startworker(line)
+                    _seat_body = line.split(" :", 1)[-1] if " :" in line else line
+                    self._maybe_publish_seat_work(self.live_nick or self.original_nick, _seat_body)
                     # FR #4796: pace *_console Commands slower than shop chat.
                     time.sleep(flood_s_for_outbox_line(line))
                 elif op:
@@ -6565,6 +6581,7 @@ class Client:
                     sent.append(line)
                     committed = abs_end
                     self._maybe_local_outbox_startworker(line)
+                    self._maybe_publish_seat_work(self.live_nick or self.original_nick, line)
             except Exception as exc:  # noqa: BLE001 -- FR #5157
                 preview = scrub_cred_seal_preview(str(line))
                 if len(preview) > 160:
