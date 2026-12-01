@@ -252,8 +252,9 @@ def test_fr9746_put_rejects_wrong_cli_and_case_and_missing_grok(tmp_path: Path):
 
 
 def test_fr9746_refresh_clis_exclude_copilot():
-    assert mr.REFRESH_CLIS == ("grok", "cursor", "opencode")
+    assert mr.REFRESH_CLIS == ("grok", "cursor")
     assert "copilot" not in mr.REFRESH_CLIS
+    assert "opencode" not in mr.REFRESH_CLIS
 
 
 def test_fr9746_seed_merge_preserves_operator_rows(tmp_path: Path):

@@ -2,7 +2,7 @@
 
 Public GET JSON shape (FR #8819 nested + FR #8820 stale)::
 
-    {"clis":{"Grok":{"models":{...}},"Cursor":{"models":{...}},"Opencode":{"models":{...}},"Copilot":{"models":{...}}},
+    {"clis":{"Grok Build":{"models":{...}},"Copilot":{"models":{...}}},
      "agents":[{"agent":"Plan","cli":"Grok","model":"","context":"","effort":"","stale":true?}, ...]}
 
 ``clis`` nests model -> context -> efforts from digest-home
@@ -42,12 +42,22 @@ MODELS_VALID_COMBOS_NAME = "models-valid-combos.json"
 MODELS_VALIDATE_PATH = "/bob/v1/models/validate"
 MODELS_REFRESH_PATH = "/bob/v1/models/refresh"
 
-# Catalog CLI keys (Weights / valid-combos). Grok/Cursor/Opencode are worker-launchable;
-# Copilot is catalog-only for GitHub agent-task model pick (FR #9746; not REFRESH_CLIS).
+# Valid-combos allow-list keys (digest-home models-valid-combos.json; BOB-03/04).
 VALID_CLI_KEYS = frozenset({"grok", "cursor", "opencode", "copilot"})
 
-# GET /bob/v1/models public CLI keys (Weights / FR #8819). Map from VALID_CLI_KEYS.
-CLI_PUBLIC_KEYS: tuple[str, ...] = ("Grok", "Cursor", "Opencode", "Copilot")
+# models-catalog.json ``clis`` storage (FR #11391): Grok Build + Copilot only.
+GROK_BUILD_CATALOG_KEY = "grok-build"
+CATALOG_CLI_KEYS = frozenset({GROK_BUILD_CATALOG_KEY, "copilot"})
+LEGACY_CATALOG_CLI_KEYS = frozenset({"grok", "cursor", "opencode"})
+GROK_BUILD_SOURCE_CLI_KEYS = frozenset({"grok", "cursor"})
+
+# GET /bob/v1/models public ``clis`` keys (FR #11391).
+CLI_PUBLIC_KEYS: tuple[str, ...] = ("Grok Build", "Copilot")
+CATALOG_CLI_TO_PUBLIC: dict[str, str] = {
+    GROK_BUILD_CATALOG_KEY: "Grok Build",
+    "copilot": "Copilot",
+}
+# Valid-combos lowercase -> nested GET name before Grok Build merge (internal only).
 CLI_KEY_TO_PUBLIC: dict[str, str] = {
     "grok": "Grok",
     "cursor": "Cursor",
@@ -330,28 +340,68 @@ def _normalize_cli_models_entry(raw: Any) -> dict[str, Any] | None:
     return {"models": models, "refreshed_at": refreshed_at}
 
 
+def _catalog_key_for_agent_cli(cli: Any) -> str:
+    """Map agent row ``cli`` to models-catalog storage key (FR #11391)."""
+    raw = str(cli or "").strip().lower().replace(" ", "-")
+    if raw in GROK_BUILD_SOURCE_CLI_KEYS or raw == GROK_BUILD_CATALOG_KEY:
+        return GROK_BUILD_CATALOG_KEY
+    if raw == "copilot":
+        return "copilot"
+    return raw
+
+
+def _merge_catalog_model_lists(
+    buckets: list[list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    by_id: dict[str, dict[str, Any]] = {}
+    for rows in buckets:
+        for row in rows or []:
+            if not isinstance(row, dict):
+                continue
+            mid = str(row.get("model") or "").strip()
+            if mid and mid not in by_id:
+                by_id[mid] = row
+    return list(by_id.values())
+
+
 def clis_public_from_document(doc: dict[str, Any] | None) -> dict[str, Any]:
-    """Public ``clis`` map (lowercase keys). Unknown/bad rows skipped."""
+    """Catalog ``clis`` map (lowercase storage keys). Unknown/bad rows skipped."""
     out: dict[str, Any] = {
-        k: {"models": [], "refreshed_at": None} for k in sorted(VALID_CLI_KEYS)
+        k: {"models": [], "refreshed_at": None} for k in sorted(CATALOG_CLI_KEYS)
     }
     if not isinstance(doc, dict):
         return out
     raw = doc.get("clis")
     if not isinstance(raw, dict):
         return out
+    grok_build_rows: list[dict[str, Any]] = []
+    gb_refreshed: str | None = None
     for key, entry_raw in raw.items():
         cli = str(key or "").strip().lower()
-        if cli not in VALID_CLI_KEYS:
-            continue
         entry = _normalize_cli_models_entry(entry_raw)
-        if entry is not None:
-            out[cli] = entry
+        if entry is None:
+            continue
+        refreshed_at = entry.get("refreshed_at")
+        if cli == GROK_BUILD_CATALOG_KEY:
+            grok_build_rows.extend(list(entry.get("models") or []))
+            if refreshed_at:
+                gb_refreshed = str(refreshed_at)
+        elif cli == "copilot":
+            out["copilot"] = entry
+        elif cli in LEGACY_CATALOG_CLI_KEYS:
+            grok_build_rows.extend(list(entry.get("models") or []))
+            if refreshed_at and not gb_refreshed:
+                gb_refreshed = str(refreshed_at)
+    if grok_build_rows:
+        out[GROK_BUILD_CATALOG_KEY] = {
+            "models": _merge_catalog_model_lists([grok_build_rows]),
+            "refreshed_at": gb_refreshed,
+        }
     return out
 
 
 def model_ids_for_cli(clis: dict[str, Any], cli: str) -> set[str]:
-    key = str(cli or "").strip().lower()
+    key = _catalog_key_for_agent_cli(cli)
     entry = clis.get(key) if isinstance(clis, dict) else None
     if not isinstance(entry, dict):
         return set()
@@ -446,7 +496,9 @@ def catalog_to_public_doc(
     clis_doc = (
         clis
         if clis is not None
-        else {k: {"models": [], "refreshed_at": None} for k in sorted(VALID_CLI_KEYS)}
+        else {
+            k: {"models": [], "refreshed_at": None} for k in sorted(CATALOG_CLI_KEYS)
+        }
     )
     return {
         "clis": clis_doc,
@@ -455,38 +507,47 @@ def catalog_to_public_doc(
 
 
 def empty_clis_public_doc() -> dict[str, Any]:
-    """FR #8819: every known CLI present with ``models: {}`` (no invented names)."""
+    """FR #11391: Grok Build + Copilot only; empty ``models: {}`` when unknown."""
     return {name: {"models": {}} for name in CLI_PUBLIC_KEYS}
 
 
-def valid_combos_to_clis_public(cat: "ValidCombosCatalog") -> dict[str, Any]:
-    """FR #8819 nested GET shape from BOB-03/04 allow-list.
+def _combo_rows_to_nested_models(rows: Iterable[Any]) -> dict[str, Any]:
+    models: dict[str, Any] = {}
+    for row in rows or ():
+        model = str(getattr(row, "model", "") or "").strip()
+        if not model:
+            continue
+        efforts = [str(e) for e in (getattr(row, "efforts", None) or ())]
+        contexts: dict[str, Any] = {}
+        for ctx in getattr(row, "contexts", None) or ():
+            ctx_s = str(ctx or "").strip()
+            if not ctx_s:
+                continue
+            contexts[ctx_s] = {"efforts": list(efforts)}
+        models[model] = {"contexts": contexts}
+    return models
 
-    ``clis[DisplayCli].models[model].contexts[context].efforts = [...]``.
-    Efforts are duplicated under each context (Cartesian product of the
-    stored per-model lists). Missing/unavailable catalog -> empty models.
-    """
+
+def _merge_nested_model_maps(dst: dict[str, Any], src: dict[str, Any]) -> None:
+    for model, meta in (src or {}).items():
+        if model not in dst:
+            dst[model] = meta
+
+
+def valid_combos_to_clis_public(cat: "ValidCombosCatalog") -> dict[str, Any]:
+    """FR #8819 nested GET shape; FR #11391 merges Grok+Cursor under Grok Build."""
     out = empty_clis_public_doc()
     if not cat or not cat.available:
         return out
+    grok_build_models: dict[str, Any] = {}
     for cli_key, rows in (cat.clis or {}).items():
-        pub = CLI_KEY_TO_PUBLIC.get(str(cli_key or "").strip().lower())
-        if not pub:
-            continue
-        models: dict[str, Any] = {}
-        for row in rows or ():
-            model = str(row.model or "").strip()
-            if not model:
-                continue
-            efforts = [str(e) for e in (row.efforts or ())]
-            contexts: dict[str, Any] = {}
-            for ctx in row.contexts or ():
-                ctx_s = str(ctx or "").strip()
-                if not ctx_s:
-                    continue
-                contexts[ctx_s] = {"efforts": list(efforts)}
-            models[model] = {"contexts": contexts}
-        out[pub] = {"models": models}
+        key = str(cli_key or "").strip().lower()
+        if key in GROK_BUILD_SOURCE_CLI_KEYS:
+            _merge_nested_model_maps(grok_build_models, _combo_rows_to_nested_models(rows))
+        elif key == "copilot":
+            out["Copilot"] = {"models": _combo_rows_to_nested_models(rows)}
+        # OpenCode and unknown keys are omitted from public GET clis (FR #11391).
+    out["Grok Build"] = {"models": grok_build_models}
     return out
 
 
