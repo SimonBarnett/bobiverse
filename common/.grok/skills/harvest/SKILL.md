@@ -856,9 +856,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After label webhooks, call offer_preplan.ingest_json_queue so !bored order tracks JSON before hourly resync.
 <!-- harvest-tip:intake-in_cec33a9adf3447f4 -->
 - When cutting queue.json SoT, test _load_queue_unlocked_for_offer in isolation --- full offer_focus_top still touches queue.json for legacy heals
+<!-- harvest-tip:intake-in_ff92af8fe6514c93 -->
+- Before PASS a preplan stack PR, merge origin/main in the MRB tree; a full offer_preplan.py replace that drops ingest_queue_json is FAIL.
 <!-- harvest-tip:intake-in_1b6d327d31054e4b -->
 - offer_focus_top default checkers are None; depends_issue_open_checker is heal/sweep only (FR #10998 `_offer_stamp_checkers`)
-<!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
 - When a dispatch/focus filter drops rows from ordered_unaccepted, also skip those rows inside mrb_yields_to_older_fr (and similar raw-unaccepted walks) or tip MRBs stay empty behind lock-blocked tray FRs.
