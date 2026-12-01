@@ -8,6 +8,7 @@
 | S2 | `Invoke-AircServiceControl.ps1 status` reports RUNNING; shop `STATUS` PRIVMSG succeeds (CS-03) |
 | S3 | Before cutover script runs `stop-interim-airc`, interim nssm `Airc` was RUNNING |
 | S4 | Host uses `airc-service-net.exe` (not PyInstaller tree) |
+| S5 | FR #11290: after cutover, `sc sdshow Airc` matches locked hide SDDL (IU deny; same as Install-Airc) |
 
 ## Operator steps (flamingo)
 
@@ -19,6 +20,7 @@ powershell -NoProfile -File C:\ai\airc\scripts\Invoke-AircServiceNetFlamingoCuto
 powershell -NoProfile -File C:\ai\airc\scripts\Invoke-AircServiceNetFlamingoCutover.ps1
 sc.exe qc Airc
 powershell -NoProfile -File C:\ai\airc\scripts\Invoke-AircServiceControl.ps1 status
+sc.exe sdshow Airc
 ```
 
 ## CI
