@@ -1,17 +1,12 @@
 #!/usr/bin/env python3
-"""FR #4608: assert a built jeeves PyInstaller tree embeds MRB exact-seat gitclaim.
+"""FR #4608 / #10999: assert a built jeeves PyInstaller tree embeds current gitclaim.
 
 Looks for ``PYZ-00.pyz`` under a build work dir (or a direct ``gitclaim*.pyc``),
 reads it with PyInstaller's own ``ZlibArchiveReader`` (a PYZ is NOT a zip file,
 see the follow-up to #4608), and inspects the frozen ``gitclaim`` *code object*.
 
-Source-text markers such as ``if task == "MRB":`` do not survive compilation, so
-the check is structural on bytecode of ``review_blocked_for_author``:
-
-* its docstring carries ``FR #2604 / #4606``;
-* it compares ``task`` with the constant ``"MRB"`` (``==``) and that compare comes
-  *before* the first load of ``nick_inherits_dead_seat`` (MRB continues before the
-  dead-seat inheritance, FR #2604 / #4606).
+FR #10999: ``review_blocked_for_author`` is a no-op (docstring marker + immediate
+``return False``). ``nick_inherits_dead_seat`` must not exist in the module.
 
 Exit 0 on pass, 1 on fail, 2 when no archive is present and --allow-missing.
 """
@@ -26,8 +21,8 @@ import types
 from pathlib import Path
 
 FUNC = "review_blocked_for_author"
-DOC_MARKER = "FR #2604 / #4606"
-INHERIT = "nick_inherits_dead_seat"
+DOC_MARKER = "FR #10999"
+REMOVED_FUNC = "nick_inherits_dead_seat"
 MODULE = "gitclaim"
 
 
@@ -50,32 +45,34 @@ def find_func(module_code: types.CodeType, name: str = FUNC) -> types.CodeType |
     return None
 
 
+def module_defines(module_code: types.CodeType, name: str) -> bool:
+    for co in iter_code(module_code):
+        if co.co_name == name:
+            return True
+    return False
+
+
 def problems_in_module_code(module_code: types.CodeType) -> list[str]:
-    """Return a list of reasons the frozen gitclaim lacks the fix ([] = OK)."""
+    """Return a list of reasons the frozen gitclaim is stale ([] = OK)."""
     fn = find_func(module_code)
     if fn is None:
         return [f"function {FUNC} not found"]
     out: list[str] = []
+    if module_defines(module_code, REMOVED_FUNC):
+        out.append(f"{REMOVED_FUNC} still defined (remove FR #10999)")
     doc = fn.co_consts[0] if fn.co_consts and isinstance(fn.co_consts[0], str) else ""
     if DOC_MARKER not in doc:
         out.append(f"{FUNC} docstring lacks {DOC_MARKER!r}")
     instrs = list(dis.get_instructions(fn))
-    mrb_eq: list[int] = []
-    inherit_at: list[int] = []
-    for i, ins in enumerate(instrs):
-        if ins.opname == "LOAD_CONST" and ins.argval == "MRB":
-            for nxt in instrs[i + 1 : i + 4]:
-                if nxt.opname == "COMPARE_OP" and "==" in str(nxt.argrepr):
-                    mrb_eq.append(ins.offset)
-                    break
-        if ins.argval == INHERIT and ins.opname.startswith("LOAD_"):
-            inherit_at.append(ins.offset)
-    if not mrb_eq:
-        out.append(f'{FUNC} has no task == "MRB" compare')
-    if not inherit_at:
-        out.append(f"{FUNC} never calls {INHERIT}")
-    if mrb_eq and inherit_at and min(mrb_eq) > min(inherit_at):
-        out.append(f'{FUNC}: "MRB" check comes after {INHERIT} (stale embed)')
+    if not any(ins.opname in ("RETURN_CONST", "RETURN_VALUE") for ins in instrs):
+        out.append(f"{FUNC} has no return")
+    false_returns = [
+        ins
+        for ins in instrs
+        if ins.opname == "RETURN_CONST" and ins.argval is False
+    ]
+    if not false_returns:
+        out.append(f"{FUNC} does not return False (stale self-MRB gate?)")
     return out
 
 
@@ -103,7 +100,7 @@ def check_module_code(co: types.CodeType, where: str) -> None:
     probs = problems_in_module_code(co)
     if probs:
         _fail(f"embedded gitclaim in {where} stale: " + "; ".join(probs))
-    print(f"OK FR #4608: {where} embeds gitclaim with MRB exact-seat rule")
+    print(f"OK FR #10999: {where} embeds gitclaim without chair self-MRB gates")
 
 
 def check_pyz(pyz: Path) -> None:

@@ -1,4 +1,4 @@
-"""FR #4608: packaging pin - frozen jeeves must embed FR #2604/#4606 MRB exact-seat gitclaim."""
+"""FR #4608 / #10999: packaging pin - frozen jeeves must embed current gitclaim."""
 
 from __future__ import annotations
 
@@ -17,11 +17,11 @@ ASSERT_PY = ROOT / "common" / "scripts" / "assert_jeeves_gitclaim_embed.py"
 GITCLAIM = ROOT / "common" / "scripts" / "gitclaim.py"
 
 STALE_SNIPPET = '''
+def nick_inherits_dead_seat(nick, stored, live):
+  return True
+
 def review_blocked_for_author(row, nick, live, ledger=None, *, free=None):
-    """FR #2604 / #4606 doc kept but rule missing."""
-    task = _canon_task(row)
-    if task not in ("MRB", "UAT"):
-        return False
+    """Legacy self-MRB gate."""
     for author in row_author_seats(row):
         if nick_inherits_dead_seat(nick, author, live):
             return True
@@ -43,9 +43,8 @@ def test_fr4608_build_jeeves_hidden_imports_gitclaim():
 def test_fr4608_assert_script_and_source_markers():
     assert ASSERT_PY.is_file()
     src = GITCLAIM.read_text(encoding="utf-8")
-    assert "FR #2604 / #4606" in src
-    assert 'if task == "MRB":' in src
-    assert "nick_inherits_dead_seat" in src
+    assert "FR #10999" in src
+    assert "nick_inherits_dead_seat" not in src
     assert Path(gitclaim.__file__).resolve().name.startswith("gitclaim")
 
 
@@ -56,16 +55,7 @@ def test_fr4608_bytecode_check_accepts_tip_gitclaim():
 
 def test_fr4608_bytecode_check_rejects_stale_gitclaim():
     probs = embed.problems_in_module_code(_src_code(STALE_SNIPPET))
-    assert any('"MRB" compare' in p for p in probs)
-
-
-def test_fr4608_bytecode_check_rejects_mrb_after_inherit():
-    src = STALE_SNIPPET.replace(
-        "            return True\n    return False",
-        "            return True\n        if task == \"MRB\":\n            continue\n    return False",
-    )
-    probs = embed.problems_in_module_code(_src_code(src))
-    assert any("after nick_inherits_dead_seat" in p for p in probs)
+    assert probs
 
 
 def test_fr4608_pyc_file_roundtrip(tmp_path):

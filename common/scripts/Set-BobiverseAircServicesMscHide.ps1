@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-# AIRC-HIDE-03 / FR #9131: Stack Overflow Services.msc hide SDDL for service Airc.
+# AIRC-HIDE-03 / FR #9131, redesign FR #11024: Services.msc hide SDDL for service Airc.
 [CmdletBinding()]
 param(
     [Parameter(ParameterSetName = 'SelfTest')]
@@ -8,9 +8,10 @@ param(
 
 Set-StrictMode -Version Latest
 
-# LOCKED (feature-request-airc-hide-03-sddl-msc-2026-11-22.md)
+# LOCKED (feature-request-airc-hide-03-sddl-msc-2026-11-22.md; FR #11024 supersedes SO BA/SU deny ACEs)
 function Get-BobiverseAircServicesMscHideSddl {
-    return 'D:(D;;DCLCWPDTSD;;;IU)(D;;DCLCWPDTSD;;;SU)(D;;DCLCWPDTSD;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)'
+    # IU-only deny: EnumServicesStatusEx omits without LC for interactive callers; BA/SU deny broke SYSTEM via Administrators/SERVICE (FR #11024).
+    return 'D:(D;;DCLCWPDTSD;;;IU)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)'
 }
 
 function Get-BobiverseServiceSdshowDescriptor {
@@ -66,6 +67,8 @@ function Set-BobiverseAircServicesMscHideSelfTest {
     }
     $sddl = Get-BobiverseAircServicesMscHideSddl
     Assert ($sddl -match '^D:\(D;;DCLCWPDTSD;;;IU\)') 'sddl-shape'
+    Assert ($sddl -notmatch '\(D;;[^)]*;;;BA\)') 'no-ba-deny'
+    Assert ($sddl -notmatch '\(D;;[^)]*;;;SU\)') 'no-su-deny'
     Assert ($sddl -match 'S:\(AU;FA;') 'sddl-sacl'
     Assert ($null -ne (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) 'fn-set'
     Assert ($null -ne (Get-Command Test-BobiverseAircServicesMscHideApplied -ErrorAction SilentlyContinue)) 'fn-test'

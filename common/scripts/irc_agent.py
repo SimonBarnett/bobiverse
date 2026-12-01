@@ -147,17 +147,28 @@ def assert_ear_runtime_scripts(scripts: Path, provenance: Path) -> None:
 
 
 def enforce_ear_runtime_scripts(scripts: Path, provenance: Path) -> None:
-    """Report then exit when the runtime scripts do not match the manifest.
+    """Validate runtime scripts at ear startup.
 
     FR #7548 / MRB #7554: skip when provenance is absent so Build-BobEar smoke
     (fresh dist\\bob-ear.exe before the artifact stages provenance.txt) can
     probe --help. Installed ears always ship provenance beside the scripts.
+    FR #11099: hash drift logs and keeps running (NSSM AppThrottle pause on exit 2);
+    missing or unlisted runtime scripts still exit 2.
     """
     if not Path(provenance).is_file():
         return
     try:
         assert_ear_runtime_scripts(scripts, provenance)
     except RuntimeError as exc:
+        msg = str(exc)
+        if "hash mismatch" in msg:
+            try:
+                import crash_report
+
+                crash_report.report_exception("bob-ear", RuntimeError, exc, None)
+            except Exception:
+                pass
+            return
         try:
             import crash_report
 
@@ -5423,49 +5434,13 @@ class Client:
             info(f"INFO git-claim bored ignore nick={src}")
             return
         if gate == "wait":
-            self._git_say(target, gitclaim.NAK_BORED_WAIT)
-            info(f"INFO git-claim bored nak wait nick={src}")
+            # Fresh !bored is not throttled with a NAK. Offer.
+            info(f"INFO git-claim bored wait ignored nick={src}")
+        elif gate == "busy":
+            # Fuel pause only. A fresh !bored is not NAK'd. Unfinished work is
+            # released in bored_gate and offered on the ok path.
+            info(f"INFO git-claim bored quiet busy nick={src} reason=fuel")
             return
-        if gate == "busy":
-            # A just-pinned offer (DONE push or this same !bored) is waiting for ACK.
-            # NAK busy (offered) here does not clear it and the next minute repeats.
-            _fresh = ""
-            with contextlib.suppress(Exception):
-                _fresh_row = gitclaim.fresh_pending_offer(self.home, src, now)
-                if isinstance(_fresh_row, dict):
-                    _fresh = gitclaim.seat_open_job(self.home, src, now) or "offered"
-            if _fresh:
-                info(f"INFO git-claim bored quiet fresh-offer nick={src} job={_fresh}")
-                return
-            # FR #7912: the holder's own !bored streak releases the job. A NAK loop
-            # on that holder is not a steady state.
-            _released = ""
-            try:
-                _released = gitclaim.release_holder_on_bored(self.home, src, now) or ""
-            except Exception as exc:  # noqa: BLE001
-                info(f"WARN git-claim holder-bored {type(exc).__name__}")
-            if _released:
-                info(f"INFO git-claim holder-bored release nick={src} job={_released}")
-                with contextlib.suppress(Exception):
-                    self._workers().on_done(src, target)
-            else:
-                gitclaim.note_worker_activity(self.home, src, now)
-                # FR #4415 / #10339: name seat + held/offered job (not silent busy).
-                _why = ""
-                with contextlib.suppress(Exception):
-                    _why = gitclaim.seat_open_job(self.home, src, now) or ""
-                if not _why:
-                    with contextlib.suppress(Exception):
-                        _why = gitclaim.bored_gate_busy_reason(
-                            self.home,
-                            src,
-                            now,
-                            session_started=session_started,
-                        )
-                _nak = gitclaim.format_bored_busy_nak(src, _why)
-                self._git_say(target, _nak)
-                info(f"INFO git-claim bored nak busy nick={src} why={_why or '-'}")
-                return
         self._refresh_ledger()
         # #39 gap 2: focus-ordered, one wire line "<nick>: FR|MRB|UAT owner/repo#N url".
         # Acceptance is still the seat's ACK (FR #207).
@@ -5688,15 +5663,21 @@ class Client:
                 # idle the seat either — it may still hold another accepted job.
                 if status == "already-done":
                     info(f"INFO shop-listen stray-giveup-done nick={src}")
-                elif status == "missing":
+                elif status in ("missing", "duplicate"):
                     # FR #7598: do not idle a seat that still holds a different
                     # accepted job. FR #7639: a NACK/GIVEUP of an offer that was
                     # never accepted (nothing else held) must still go idle.
+                    # Duplicate DONE is the same class: a drain-retry of an
+                    # already-finished row must not paint the seat idle while
+                    # it still holds a newer accepted job (dispatch stall).
                     _held = ""
                     with contextlib.suppress(Exception):
                         _held = bobreport.accepted_work_for_nick(self._digest_home(), src) or ""
                     if _held:
-                        info(f"INFO shop-listen missing-giveup-no-idle nick={src}")
+                        info(
+                            f"INFO shop-listen {status}-no-idle nick={src} "
+                            f"holding={_held}"
+                        )
                     else:
                         self._workers().on_done(src, target)
                 else:
@@ -5707,7 +5688,7 @@ class Client:
             info(f"WARN workers {verb} error {type(exc).__name__}")
             if (
                 verb in ("DONE", "NACK", "GIVEUP")
-                and status not in ("already-done", "missing")
+                and status not in ("already-done", "missing", "duplicate")
             ):
                 try:
                     self._workers().on_done(src, target)
@@ -5787,17 +5768,23 @@ class Client:
                                 )
                     except Exception as offer_exc:  # noqa: BLE001
                         info(f"WARN giveup-offer {type(offer_exc).__name__}")
-        elif verb == "DONE" and status in ("ok", "missing"):
+        elif verb == "DONE" and status in ("ok", "missing", "duplicate"):
             # FR #3893: same push as GIVEUP/NACK — do not wait for the seat's next !bored
             # when the queue still holds eligible work (regression of idle-after-DONE).
             # FR #4624: status=missing (ACC already dropped after issues closed / Prefer
             # ExistingPrUrl) must still push the next offer — offer_after_done itself
             # enforces FR #4089 one-open-job (busy seats get nothing).
+            # status=duplicate: drain-retry of a row already in done[]. Still push
+            # the next dispatchable job when this seat holds nothing else.
             # Other non-ok statuses (error/refused) still skip.
             if status == "missing":
                 info(
                     f"INFO git-claim done-offer after missing-acc nick={src} "
                     f"(FR #4624)"
+                )
+            elif status == "duplicate":
+                info(
+                    f"INFO git-claim done-offer after duplicate nick={src}"
                 )
             try:
                 n, job2 = gitclaim.offer_after_done(
@@ -5830,7 +5817,7 @@ class Client:
                         info(f"INFO git-claim idle-offer-after-done sent={n_idle}")
             except Exception as offer_exc:  # noqa: BLE001
                 info(f"WARN done-offer {type(offer_exc).__name__}")
-        elif verb == "DONE" and status not in ("ok", "missing"):
+        elif verb == "DONE" and status not in ("ok", "missing", "duplicate"):
             info(f"INFO git-claim done-offer skipped nick={src} status={status}")
         # Never PRIVMSG the shop channel for ACK (FR #211). DONE/GIVEUP/NACK may push one assign (FR #2811 / #3893).
         return True

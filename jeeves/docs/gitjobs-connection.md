@@ -1,9 +1,11 @@
 # gitjobs MSSQL connection (walrus)
 
 Persistence for the Jeeves SQL gitjobs theme (digest #10992). Writers upsert job
-rows that mirror `queue.json` buckets (`unaccepted`, `accepted`, `done`). The
-ircJeeves **offer path stays JSON-only** and must not load a SQL driver (FR-1
-out of scope).
+rows that mirror `queue.json` buckets (`unaccepted`, `accepted`, `done`). When
+`BOB_GITJOBS_QUEUE_SOT=sql` and gitjobs is configured, bored/assign and
+`GET /bob/v1/report` read a **JSON projection** from SQL (FR #10995), not
+`queue.json` as source of truth. The frozen `offer_preplan` path still must not
+load a SQL driver (FR-1 out of scope).
 
 ## Where it lives
 
@@ -13,8 +15,60 @@ out of scope).
 | Migrate validate (CI) | `python common/scripts/gitjobs_migrate.py --dry-run` |
 | Live apply | Walrus MSSQL via `sqlcmd` or `Invoke-Sqlcmd` against `001_schema.sql` |
 
-Database name is typically **`gitjobs`** on the walrus SQL instance used for fleet
-ops. Operators create the empty database once; the script is idempotent on objects.
+On walrus the database name is **`git`** (`gitjobs` is the **schema** inside that
+database). Operators create the empty `git` database once; `001_schema.sql` is
+idempotent on objects.
+
+## Walrus instance `WALRUS\BOB` (FR #11035)
+
+Seats and fleet services reach gitjobs with **Windows integrated security** only.
+There is no SQL login and no password in configuration.
+
+| Item | Value |
+|------|-------|
+| Host | `walrus` (`walrus.wonderland.local`) |
+| Instance | `BOB` (`WALRUS\BOB`) |
+| Database | `git` |
+| TCP port | `14333` (static; firewall allows every profile) |
+| SQL Browser | UDP `1434` — `walrus\BOB` resolves via browser when not using the port |
+| Encrypt | Trust server certificate (`TrustServerCertificate=true`) |
+
+ADO / sqlcmd (instance name):
+
+```text
+Server=walrus\BOB;Database=git;Integrated Security=true;TrustServerCertificate=true
+```
+
+Direct port when browser lookup fails:
+
+```text
+Server=walrus,14333;Database=git;Integrated Security=true;TrustServerCertificate=true
+```
+
+Equivalent env for tools (`gitjobs_conn.mssql_connection_string`):
+
+```text
+BOB_GITJOBS_SERVER=walrus\BOB
+BOB_GITJOBS_DATABASE=git
+```
+
+Or `BOB_GITJOBS_SERVER=walrus,14333` when the instance listener is pinned by port.
+
+### Who can connect (machine accounts)
+
+The seat or service process must run as a Windows principal that is `sysadmin` on
+`WALRUS\BOB` (typically a **machine account**, not an interactive user login).
+
+| Principal | Where |
+|-----------|-------|
+| `NT AUTHORITY\SYSTEM` | LocalSystem on walrus |
+| `WONDERLAND\WALRUS$` | walrus machine account |
+| `WONDERLAND\MARCHHARE$` | marchhare machine account |
+| `WONDERLAND\FLAMINGO$` | flamingo machine account |
+
+`WONDERLAND\Administrator` is not a SQL login on the instance (expected). Other
+fleet boxes need their computer account created in AD and granted access before
+seats on those machines can write SQL.
 
 ## Fleet-readable connection (no secrets in repo)
 
@@ -23,15 +77,22 @@ material stays in operator DPAPI / secret stores on walrus, never in git.
 
 | Variable | Purpose |
 |----------|---------|
-| `BOB_GITJOBS_SERVER` | SQL Server host or `host\instance` (walrus) |
-| `BOB_GITJOBS_DATABASE` | Database name (default `gitjobs`) |
+| `BOB_GITJOBS_SERVER` | SQL Server `walrus\BOB` or `walrus,14333` |
+| `BOB_GITJOBS_DATABASE` | Database name (default `git`) |
 | `BOB_GITJOBS_CONNECTION_STRING` | Optional full ADO/sqlcmd string when server+db is not enough |
-| `BOB_GITJOBS_SQLITE_PATH` | CI/tests only: sqlite file mirroring `gitjobs.Job` (not for walrus prod) |
+| `BOB_GITJOBS_TRUST_SERVER_CERTIFICATE` | Default `yes` — sets ODBC `TrustServerCertificate` (FR #11035) |
+| `BOB_GITJOBS_SQLITE_PATH` | CI/local sqlite file (same `Job` shape as MSSQL; not for walrus prod) |
+| `BOB_GITJOBS_QUEUE_SOT` | `sql` (default when gitjobs configured) projects JSON from SQL; `file` keeps legacy `queue.json` reads |
 
-**Readers:** BobCallback / hourly resync writers (FR-2+) use the connection string
+**Publisher:** `common/scripts/gitjobs_project.py` (FR #10995) builds the
+queue-shaped JSON document from SQL and writes `queue.projected.json`.
+
+**Writers:** BobCallback / hourly resync writers (FR-2+) use the connection string
 with permissions to `INSERT`/`UPDATE`/`DELETE` on `gitjobs.Job`.
 
-**Not readers:** `ircJeeves` bored/assign path, worker seats, monitor checks.
+**Not SQL writers on offer path:** worker seats, monitor checks; frozen
+`offer_preplan` stays **json-only** (no `pyodbc` / `SqlClient`; chair Python may
+project when env is set).
 
 Integrated Windows auth from walrus or a fleet jump host is the default. SQL login
 names and passwords are never documented here.

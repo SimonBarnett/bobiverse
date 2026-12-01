@@ -38,7 +38,7 @@ def test_fr2333_format_says_for_you():
         },
     )
     assert "offerable for you under focus" in line
-    assert "self_mrb=1" in line
+    assert "self_mrb" not in line
 
 
 def test_fr2333_irc_agent_clamps_on_empty_path():

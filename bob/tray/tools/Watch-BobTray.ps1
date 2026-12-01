@@ -2568,13 +2568,13 @@ $seen = @{
 }
 
 function Test-JobsWatcherUp {
-    $hits = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-        Where-Object {
+    # FR #11032: bare Get-CimInstance can exceed the 45s jobs-watcher step (flamingo ex).
+    $rows = @(Get-BobWin32ProcessRows -TimeoutSec 8)
+    return @($rows | Where-Object {
             $_.CommandLine -and
             $_.CommandLine -match 'Watch-BobJobs\.ps1' -and
             $_.CommandLine -notmatch '(?i)-Once\b'
         })
-    return $hits
 }
 
 function Test-IrcAgentUp {
@@ -5390,11 +5390,11 @@ $poll.Add_Tick({
                     $swS.Stop()
                     Write-BobTrayEngineCycleLog -Root $RepoRoot -Message ('step-end name=clear-grok-session sec={0:n2}' -f $swS.Elapsed.TotalSeconds)
                 }
-                # FR #7594: jobs-watcher / stall-alerts under Invoke-BobTrayEngineStep (same timeout/report as update-hover).
-                $jw = Invoke-BobTrayEngineStep -Name 'jobs-watcher' -Root $RepoRoot -TimeoutSec ([int]$script:BobTrayEngineStepTimeoutSec) -ArgumentList @($RepoRoot, $watchJobs) -Body {
+                # FR #7594 / #11032: jobs-watcher warm step + bounded WMI (bare CIM blew the 45s budget).
+                $jw = Invoke-BobTrayWarmEngineStep -Name 'jobs-watcher' -Root $RepoRoot -TimeoutSec ([int]$script:BobTrayEngineStepTimeoutSec) -ArgumentList @($RepoRoot, $watchJobs) -Body {
                     param($Root, $WatchJobsPath)
-                    $hits = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-                        Where-Object {
+                    $rows = @(Get-BobWin32ProcessRows -TimeoutSec 8)
+                    $hits = @($rows | Where-Object {
                             $_.CommandLine -and
                             $_.CommandLine -match 'Watch-BobJobs\.ps1' -and
                             $_.CommandLine -notmatch '(?i)-Once\b'

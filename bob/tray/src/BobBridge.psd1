@@ -50,6 +50,7 @@
         'Stop-BobWorker',
         'Export-BobTranscript',
         'Get-BobStallAlerts',
+        'Get-BobWin32ProcessRows',
     'Invoke-BobQueueIntervene',
     'Get-BobStallFrIntake',
         'Get-BobTrayHover',
