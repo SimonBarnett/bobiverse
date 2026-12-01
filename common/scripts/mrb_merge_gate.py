@@ -650,16 +650,123 @@ def assert_mrb_merge_allowed(repo: str, num: str, *, token: str | None = None) -
         raise RuntimeError(f"FR #3928 merge refused for {repo}#{num}: {reason}")
 
 
-def invoke_gh_pr_merge(repo: str, num: str, *, run: Callable[..., Any] | None = None) -> int:
-    """Run ``gh pr merge --auto --merge``. Caller must already have exit 0 from the gate."""
-    cmd = ["gh", "pr", "merge", str(num), "--repo", str(repo), "--auto", "--merge"]
+def fetch_pr_merge_snapshot(
+    repo: str,
+    num: str,
+    *,
+    run: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """Live PR merge state via ``gh pr view`` (FR #11168)."""
+    cmd = [
+        "gh",
+        "pr",
+        "view",
+        str(num),
+        "--repo",
+        str(repo),
+        "--json",
+        "state,mergedAt,autoMergeRequest",
+    ]
     if run is None:
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or "").strip()
+            raise RuntimeError(err or "gh pr view failed")
+        raw = (proc.stdout or "").strip()
+    else:
+        out = run(cmd)
+        if isinstance(out, dict) and "state" in out:
+            return out
+        proc = out
+        if int(getattr(proc, "returncode", 1)) != 0:
+            err = (getattr(proc, "stderr", None) or getattr(proc, "stdout", None) or "")
+            raise RuntimeError(str(err).strip() or "gh pr view failed")
+        raw = str(getattr(proc, "stdout", "") or "").strip()
+    if not raw:
+        return {}
+    try:
+        doc = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("gh pr view returned non-JSON") from exc
+    return doc if isinstance(doc, dict) else {}
+
+
+def classify_auto_merge_outcome(doc: dict[str, Any]) -> tuple[bool, str]:
+    """True when merge finished or auto-merge is armed on an open PR (FR #11168)."""
+    state = str(doc.get("state") or "").strip().upper()
+    merged_at = doc.get("mergedAt")
+    auto = doc.get("autoMergeRequest")
+    if merged_at or state == "MERGED":
+        return True, "merged"
+    if state == "CLOSED" and not merged_at:
+        return False, "closed_unmerged"
+    if state == "OPEN" and auto:
+        return True, "auto_merge_armed"
+    if state == "OPEN":
+        return False, "open_without_auto_merge"
+    return False, f"unexpected:{state or 'unknown'}"
+
+
+def invoke_gh_pr_merge(
+    repo: str,
+    num: str,
+    *,
+    run: Callable[..., Any] | None = None,
+    view_fn: Callable[..., dict[str, Any]] | None = None,
+) -> int:
+    """Run ``gh pr merge --auto --merge``. Caller must already have exit 0 from the gate.
+
+    FR #11168: after ``gh``, re-read PR state. ``closed`` without ``mergedAt`` is exit 1
+    even when ``gh`` returned 0 (parallel harvest tip fold can disable auto-merge and close).
+    """
+    getter = view_fn or fetch_pr_merge_snapshot
+    try:
+        before = getter(repo, num, run=run)
+    except RuntimeError as e:
+        sys.stderr.write(str(e) + "\n")
+        return 1
+    ok_b, why_b = classify_auto_merge_outcome(before)
+    if why_b == "closed_unmerged":
+        sys.stderr.write(
+            f"FR #11168: {repo}#{num} already closed unmerged; reopen before --merge\n"
+        )
+        return 1
+    if ok_b and why_b in {"merged", "auto_merge_armed"}:
+        return 0
+
+    cmd = ["gh", "pr", "merge", str(num), "--repo", str(repo), "--auto", "--merge"]
+    if run is None:
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        gh_rc = int(proc.returncode)
+        if gh_rc != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
             sys.stderr.write(err + "\n")
-        return int(proc.returncode)
-    return int(run(cmd))
+    else:
+        out = run(cmd)
+        if hasattr(out, "returncode"):
+            gh_rc = int(out.returncode)
+            if gh_rc != 0:
+                err = (getattr(out, "stderr", None) or getattr(out, "stdout", None) or "")
+                if str(err).strip():
+                    sys.stderr.write(str(err).strip() + "\n")
+        else:
+            gh_rc = int(out)
+
+    try:
+        after = getter(repo, num, run=run)
+    except RuntimeError as e:
+        sys.stderr.write(str(e) + "\n")
+        return max(gh_rc, 1) if gh_rc else 1
+    ok_a, why_a = classify_auto_merge_outcome(after)
+    if why_a == "closed_unmerged":
+        sys.stderr.write(
+            f"FR #11168: {repo}#{num} closed unmerged after gh pr merge --auto "
+            f"(gh exit {gh_rc}); comment merge-on-green pending or reopen\n"
+        )
+        return 1
+    if ok_a:
+        return 0
+    return gh_rc if gh_rc else 1
 
 
 def finish_merge(gate_code: int, repo: str, num: str, *, run: Callable[..., Any] | None = None) -> int:

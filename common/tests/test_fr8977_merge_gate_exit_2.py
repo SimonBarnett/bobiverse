@@ -16,13 +16,25 @@ def test_finish_merge_skips_gh_on_exit_2():
     assert calls == []
 
 
-def test_finish_merge_calls_gh_only_after_zero():
+def test_finish_merge_calls_gh_only_after_zero(monkeypatch):
     calls: list[list[str]] = []
+    view_n = {"n": 0}
 
     def run(cmd):
         calls.append(list(cmd))
         return 0
 
+    def fake_view(_repo, _num, *, run=None):
+        view_n["n"] += 1
+        if view_n["n"] == 1:
+            return {"state": "OPEN", "mergedAt": None, "autoMergeRequest": None}
+        return {
+            "state": "OPEN",
+            "mergedAt": None,
+            "autoMergeRequest": {"mergeMethod": "MERGE"},
+        }
+
+    monkeypatch.setattr(gate, "fetch_pr_merge_snapshot", fake_view)
     assert gate.finish_merge(0, "SimonBarnett/bobiverse", "8742", run=run) == 0
     assert calls == [["gh", "pr", "merge", "8742", "--repo", "SimonBarnett/bobiverse", "--auto", "--merge"]]
 
