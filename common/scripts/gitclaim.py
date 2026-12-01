@@ -15704,7 +15704,6 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
             ):
                 continue
             return f"accepted {row.get('task')} {row.get('repo')}{_norm_row_id(row.get('id'))}"
-    sticky_maxed: list[dict] = []
     for row in doc.get("unaccepted") or []:
         if not isinstance(row, dict):
             continue
@@ -15719,11 +15718,6 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
             return f"offered {row.get('task')} {row.get('repo')}{_norm_row_id(row.get('id'))}"
     holds = _load_seat_holds_unlocked(home, now)
     h = holds.get(key)
-    if isinstance(h, dict) and any(
-        _same(r, str(h.get("repo") or ""), str(h.get("task") or ""), str(h.get("id") or ""))
-        for r in sticky_maxed
-    ):
-        h = None
     if isinstance(h, dict):
         # FR #4564: a hold for the lost-DONE re-offer is not busy.
         h_repo = str(h.get("repo") or "")
@@ -16259,6 +16253,35 @@ def offer_focus_top(
             # in seat-holds.json is never offered a second job.
             open_job = _seat_open_job_in(home, doc, me, now_f, live)
             if open_job:
+                # FR #2309 / PR #11574: clear a sticky-max pin for other seats but
+                # never stamp a second job on this !bored (early empty return).
+                me_key = _seat_key(me)
+                for row in doc.get("unaccepted") or []:
+                    if not isinstance(row, dict):
+                        continue
+                    to = str(row.get("offered_to") or "").strip()
+                    if not to or _seat_key(to) != me_key:
+                        continue
+                    try:
+                        oc = int(row.get("offered_count") or 0)
+                    except (TypeError, ValueError):
+                        oc = 0
+                    if oc >= OFFER_STICKY_MAX:
+                        row.pop("offered_to", None)
+                        row.pop("offered_ts", None)
+                        row.pop("offered_channel", None)
+                        skip_list = [
+                            str(x).strip()
+                            for x in (row.get("sticky_skip_seats") or [])
+                            if str(x).strip()
+                        ]
+                        if me not in skip_list and me.lower() not in {
+                            (canonical_worker_nick(x) or x).strip().lower()
+                            for x in skip_list
+                        }:
+                            skip_list.append(me)
+                        row["sticky_skip_seats"] = skip_list
+                        purged = True
                 note_offer_empty_skip(home, me, f"seat-open:{open_job}")
                 with contextlib.suppress(Exception):
                     _log_queue_purge(
