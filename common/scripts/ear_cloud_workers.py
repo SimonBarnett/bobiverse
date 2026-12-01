@@ -24,6 +24,8 @@ from typing import Any, Callable
 
 ACCEPT_TYPES = frozenset({"FR", "MRB", "FIX"})
 BORED_EVERY_S = 60.0
+# After the agent process exits, say !bored once this delay has passed.
+BORED_AFTER_END_S = 1.0
 # Chair pushes the next job on DONE. !bored in that window is NAK busy (offered).
 PUSH_QUIET_S = 20.0
 AGENT_STALL_S = 20 * 60.0
@@ -1942,25 +1944,31 @@ def run_one_seat(
         has_work = False
         closed: dict[str, str] | None = None
         last_bored = 0.0
+        next_bored_at = 0.0
         released_at = 0.0
         server_error = ""
         buf = ""
 
         def _say_bored(*, force: bool = False) -> None:
-            nonlocal last_bored
+            nonlocal last_bored, next_bored_at
             sup_reason, sup_src = _seat_suppressed()
             if sup_reason:
                 log(log_line("suppressed", nick, reason=sup_reason, source=sup_src))
                 stop.set()
                 raise ConnectionError("suppressed")
-            if not force and not bored_due(
-                has_work, last_bored, time.monotonic(), released_at=released_at
+            now = time.monotonic()
+            after_end = next_bored_at > 0 and now >= next_bored_at
+            if not force and not after_end and not bored_due(
+                has_work, last_bored, now, released_at=released_at
             ):
+                return
+            if has_work and not force:
                 return
             _irc_send(sock, f"PRIVMSG {shop} :!bored")
             log(log_line("!BORED", nick))
             publish_shop_seat(nick)
-            last_bored = time.monotonic()
+            last_bored = now
+            next_bored_at = 0.0
 
         while not stop.is_set():
             try:
@@ -2420,9 +2428,8 @@ def run_one_seat(
                         if proc.poll() is None:
                             proc.terminate()
                         has_work = False
-                        # The 1s recv timeout would otherwise !bored at once.
-                        # The chair often already has the next offer pending.
-                        last_bored = time.monotonic()
+                        # Say !bored 1s after the agent process exits.
+                        next_bored_at = time.monotonic() + BORED_AFTER_END_S
                         break
                 except Exception as exc:  # noqa: BLE001 - one job must not kill the seat
                     try:
@@ -2447,12 +2454,9 @@ def run_one_seat(
                         install_root=install_root, log=log,
                     )
                     has_work = False
-                    last_bored = time.monotonic()
-                # Do not !bored here. The next offer is often already in the
-                # socket buffer (chair pending-offer). Reading it ACKs the job.
-                # An immediate !bored is NAK !BORED busy (pending-offer ...).
-                # last_bored is stamped so the 1s recv timeout also waits
-                # BORED_EVERY_S before the next idle !bored.
+                    next_bored_at = time.monotonic() + BORED_AFTER_END_S
+                # Do not !bored on this line. The recv timeout fires
+                # BORED_AFTER_END_S later, unless the next assign is already in.
     finally:
         note_cloud_connected(nick, False)
         try:
