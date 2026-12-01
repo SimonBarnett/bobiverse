@@ -970,7 +970,7 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outb
     box = outbox or "$env:BOB_OUTBOX"
     who = nick or "this seat"
     channel = shop or "the machine shop"
-    agentirc = dotnet_sdk.mrb_agentirc_dotnet_lines(kind, repo)
+    agentirc = dotnet_sdk.mrb_dotnet_extra_lines(kind, repo)
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
