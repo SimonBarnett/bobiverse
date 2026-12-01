@@ -104,3 +104,9 @@ Full operator playbook: skill `bobiverse-jeeves-repos` (`jeeves/.grok/skills/bob
 Ops-only. `!installtest <owner/repo> <version> [tag]`, `!installtest dry-run ....` Requires `install_test` in `.bobiverse/build.yml`. Chair is token-less decide + announce; msiexec/post-check run on the recipe `install_test.machine`. Failures become release-blocker issues (WP2 filer).
 
 - FR #5510: stuck-job sweep every 10 min — classify open/queue work, release silent/dead-holder accepts (30m), enqueue untracked offerable, digest stuck + !stuck; never touch needs_human/require_machine/self-MRB; no merge/close.
+
+## Harvested lessons (intake)
+
+<!-- harvest-tip:intake-in_ens_c956a0b7ef85 -->
+- Send one Jeeves command with common/scripts/Invoke-JeevesEarCommand.ps1 -Command (for example help focus). It appends one UTF-8 PRIVMSG via Add-BobiverseOutboxLine.ps1 to the local ircBob --home outbox and prints new cmd-trace rows for that verb. Pass -Trace or set JEEVES_CMD_TRACE / BOB_CHAIR_HOME. Do not hard-code a chair host. -SelfTest checks the trace-row parse only.
+<!-- harvest-lessons-eof -->
