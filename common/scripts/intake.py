@@ -924,7 +924,14 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"mrb\s+diff[- ]vs[- ]main|"
     r"diff[- ]vs[- ]main.{0,120}\b(?:mrb|pin|locked)|"
     r"net-new\s+locked|"
-    r"locked\s+bullet"
+    r"locked\s+bullet|"
+    r"mrb_merge_gate|"
+    r"mrb[-_]head[-_]closed|"
+    r"gated_auto_merge|"
+    r"evaluate_merge_gate|"
+    r"invoke_gh_pr_merge|"
+    r"assert_mrb_merge_allowed|"
+    r"no-pass-board"
     r")"
 )
 
@@ -941,6 +948,23 @@ def is_mrb_skill_playbook_lesson(text: str) -> bool:
     if is_mrb_process_routing_lesson(t):
         return True
     return bool(_MRB_SKILL_PLAYBOOK_RE.search(t))
+
+
+def partition_harvest_and_mrb_lessons(
+    lessons: list[str],
+) -> tuple[list[str], list[str]]:
+    """Split product/harvest lessons from per-line MRB playbooks (FR #11446)."""
+    harvest_lines: list[str] = []
+    mrb_lines: list[str] = []
+    for raw in lessons or []:
+        line = str(raw or "").strip()
+        if not line:
+            continue
+        if is_mrb_skill_playbook_lesson(line):
+            mrb_lines.append(line)
+        else:
+            harvest_lines.append(line)
+    return harvest_lines, mrb_lines
 
 
 def cited_bobiverse_fr_numbers(text: str) -> list[int]:
@@ -1268,6 +1292,9 @@ def filter_harvest_wrong_book_lessons(
     for raw in lessons:
         line = str(raw or "").strip()
         if not line:
+            continue
+        # FR #11446: operational MRB playbooks never append under harvest/SKILL.md.
+        if is_mrb_skill_playbook_lesson(line):
             continue
         if is_msi_copy_version_wrong_harvest_lesson(line):
             fleet_md = harvest_book_text_for_dedupe(filer, repo, fleet_path, "")
@@ -3647,6 +3674,20 @@ def file_submission(
                 tip_repo = rewrite_harvest_repo_for_skill_book(str(repo or ""), book)
                 if tip_repo != str(repo or "").strip():
                     repo = tip_repo
+                harvest_book = str(book or "").strip().lower() == "harvest"
+                mrb_reroute_lessons: list[str] = []
+                if harvest_book:
+                    kept, mrb_reroute_lessons = partition_harvest_and_mrb_lessons(
+                        lessons
+                    )
+                    if mrb_reroute_lessons and not kept:
+                        book = "bobiverse-bob-job-mrb"
+                        skill_path = SKILL_BOOK_PATHS[book]
+                        lessons = mrb_reroute_lessons
+                        mrb_reroute_lessons = []
+                        harvest_book = False
+                    elif mrb_reroute_lessons:
+                        lessons = kept
                 lesson_blob = "\n".join(lessons) + "\n" + raw_body + "\n" + title
                 pending_fr = harvest_promote_pending_open_fr(filer, repo, lesson_blob)
                 if pending_fr:
@@ -3679,10 +3720,11 @@ def file_submission(
                         rec["thin_twin_coverage"] = True
                     _save_record(home, rec)
                     return rec
-                # FR #2970 / #11074: MRB process + skill playbooks never open lesson(harvest).
+                # FR #2970 / #11074 / #11446: MRB playbooks never open lesson(harvest).
                 if is_mrb_skill_playbook_lesson(lesson_blob):
-                    book = "bobiverse-bob-job-mrb"
-                    skill_path = SKILL_BOOK_PATHS[book]
+                    if not (harvest_book and lessons):
+                        book = "bobiverse-bob-job-mrb"
+                        skill_path = SKILL_BOOK_PATHS[book]
                     if is_mrb_process_routing_lesson(lesson_blob) and mrb_process_routing_already_covered(
                         filer, repo
                     ):
@@ -3708,9 +3750,11 @@ def file_submission(
                     src_seat = str(src.get("seat") or "").strip()
                 if not src_seat:
                     src_seat = extract_seat_from_text(raw_body, title)
-                twin = find_open_harvest_lesson_twin(
-                    filer, repo, lessons, seat=src_seat, new_title=title
-                )
+                twin = None
+                if not bool((src or {}).get("mrb_reroute")):
+                    twin = find_open_harvest_lesson_twin(
+                        filer, repo, lessons, seat=src_seat, new_title=title
+                    )
                 if twin and twin.get("url"):
                     rec["url"] = twin.get("url")
                     rec["number"] = twin.get("number")
@@ -3723,9 +3767,11 @@ def file_submission(
                     return rec
                 # FR #4953: recently closed harvest-lesson PR (any seat) covering
                 # this title stem / distinctive lesson -> lesson_already_covered.
-                recent = find_recent_harvest_lesson_twin(
-                    filer, repo, lessons, new_title=title
-                )
+                recent = None
+                if not bool((src or {}).get("mrb_reroute")):
+                    recent = find_recent_harvest_lesson_twin(
+                        filer, repo, lessons, new_title=title
+                    )
                 if recent and recent.get("url"):
                     rec["url"] = recent.get("url")
                     rec["number"] = recent.get("number")
@@ -3846,6 +3892,39 @@ def file_submission(
                     rec["state"] = "filed"
                     rec["skill_book"] = book
                     rec["lesson_count"] = len(body_lessons)
+                    if mrb_reroute_lessons:
+                        reroute_src = (
+                            dict(src)
+                            if isinstance(src, dict)
+                            else {"skill_book": "bobiverse-bob-job-mrb"}
+                        )
+                        reroute_src["skill_book"] = "bobiverse-bob-job-mrb"
+                        reroute_src["mrb_reroute"] = True
+                        reroute_lesson_block = "\n".join(
+                            f"- {x}" for x in mrb_reroute_lessons
+                        )
+                        reroute_norm = dict(norm)
+                        reroute_norm["body"] = (
+                            "Session summary:\nFR #11446 MRB playbook reroute\n\n"
+                            f"Lessons:\n{reroute_lesson_block}\n"
+                        )
+                        reroute_norm["title"] = "harvest: MRB playbook reroute (FR #11446)"[
+                            :200
+                        ]
+                        reroute_norm["source"] = reroute_src
+                        reroute_norm["files"] = []
+                        reroute_rec = file_submission(
+                            home,
+                            reroute_norm,
+                            filer,
+                            intake_id=f"{iid}_mrb",
+                        )
+                        if reroute_rec.get("state") == "filed" and reroute_rec.get(
+                            "skill_book"
+                        ) == "bobiverse-bob-job-mrb":
+                            reroute_url = reroute_rec.get("url")
+                            if reroute_url:
+                                rec["mrb_reroute_url"] = reroute_url
                 except Exception as exc:
                     rec["draft_pr_error"] = f"{type(exc).__name__}: {exc}"[:500]
                     rec["state"] = "queued"
