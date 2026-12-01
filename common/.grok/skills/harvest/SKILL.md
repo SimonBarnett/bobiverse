@@ -881,8 +881,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When file_submission uses skill_file_base_for_path, call merge_missing_harvest_tip_blocks(skill_file, main_md) before overlay_open_harvest_lesson_skill_md so merged tips on main are not dropped.
 <!-- harvest-tip:intake-in_467b0db973364ace -->
 - Defer TrayEngineFailure at storm trip until after FR9471 reload; decrement engineStarts on transient exit ok
-<!-- harvest-tip:intake-in_5488c11a47f34f07 -->
-- Centralize gitjobs MSSQL ODBC in gitjobs_conn; default database git not gitjobs; store/project alias mssql_connection_string.
 <!-- harvest-tip:intake-in_875efb2a78374927 -->
 - When bob-ear.exe dies in the first two seconds with FR #7548 hash mismatch, set runtime_bobreport_py_sha256 to the installed bobreport.py hash and restart ircBob. sc continue does not clear that PAUSED state.
 <!-- harvest-lessons-eof -->
