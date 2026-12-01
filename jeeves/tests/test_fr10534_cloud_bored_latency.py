@@ -49,6 +49,7 @@ def test_fr10534_enqueue_recycleseat_resolves_cloud_machine(tmp_path: Path, monk
 def test_fr10534_heal_cloud_uses_nudge_not_recycleseat(
     tmp_path: Path, monkeypatch
 ):
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     registered_machines.save_registered(tmp_path, {"marchhare"})
     nicks: list[str] = []
 
