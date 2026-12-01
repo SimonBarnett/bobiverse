@@ -87,7 +87,8 @@ def test_fr9633_bored_gate_ok_after_sticky_offer_release(home: Path):
     assert gitclaim.bored_gate(home, ME, SHOP, now) == "ok"
 
 
-def test_fr9633_does_not_clear_accepted_row(home: Path):
+def test_fr9633_fresh_bored_reoffers_accepted_row(home: Path):
+    """FR #11102: !bored without session_started re-offers an in-flight ACK."""
     now = datetime.now(timezone.utc).timestamp()
     _queue(
         home,
@@ -106,7 +107,10 @@ def test_fr9633_does_not_clear_accepted_row(home: Path):
         ],
     )
     assert gitclaim.release_sticky_offer_on_bored(home, ME, now) == ""
-    assert gitclaim.bored_gate(home, ME, SHOP, now) == "busy"
+    assert gitclaim.bored_gate(home, ME, SHOP, now) == "ok"
+    doc = gitclaim.load_queue(home)
+    assert doc["accepted"] == []
+    assert any(str(r.get("id")) == "#9625" for r in doc.get("unaccepted") or [])
 
 
 def test_fr9633_does_not_clear_ack_missing_seat_hold(home: Path):
@@ -127,8 +131,8 @@ def test_fr9633_does_not_clear_ack_missing_seat_hold(home: Path):
     assert gitclaim.bored_gate(home, ME, SHOP, now) == "busy"
 
 
-def test_fr9633_fresh_offer_stays_busy_on_bored(home: Path):
-    """FR #8738 / #3192: within OFFER_TIMEOUT, !bored must not wipe the pin."""
+def test_fr9633_fresh_offer_released_on_bored(home: Path):
+    """FR #11102: within OFFER_TIMEOUT, !bored drops the pin and re-offers."""
     now = datetime.now(timezone.utc).timestamp()
     _queue(
         home,
@@ -150,5 +154,8 @@ def test_fr9633_fresh_offer_stays_busy_on_bored(home: Path):
         ],
     )
     assert gitclaim.release_sticky_offer_on_bored(home, ME, now) == ""
-    assert gitclaim.seat_pending_offer(home, ME, now) is not None
-    assert gitclaim.bored_gate(home, ME, SHOP, now) == "busy"
+    assert gitclaim.bored_gate(home, ME, SHOP, now) == "ok"
+    assert gitclaim.seat_pending_offer(home, ME, now) is None
+    row = gitclaim.load_queue(home)["unaccepted"][0]
+    assert row["id"] == "#9625"
+    assert not str(row.get("offered_to") or "").strip()

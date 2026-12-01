@@ -23589,11 +23589,19 @@ _HOLDER_OPEN_RX = re.compile(
 )
 
 
-def release_accepted_for_fresh_bored(home: Path, nick: str) -> int:
+def release_accepted_for_fresh_bored(
+    home: Path,
+    nick: str,
+    *,
+    session_started: float | None = None,
+) -> int:
     """Move this nick's accepted rows back to unaccepted.
 
     !bored means the previous process is gone. The unfinished ACK is not a
     GIVEUP: no cooldown, no needs_human. The normal offer path may send it again.
+
+    When ``session_started`` is set, rows ACKed in this IRC session stay accepted
+    (FR #3742 / MRB #3751) so a genuine in-flight job still NAKs busy.
     """
     me = (canonical_worker_nick(nick) or nick or "").strip().lower()
     if not me:
@@ -23613,6 +23621,11 @@ def release_accepted_for_fresh_bored(home: Path, nick: str) -> int:
                 if them != me:
                     keep.append(row)
                     continue
+                if session_started is not None:
+                    epoch = _accepted_ts_epoch(row)
+                    if epoch is not None and epoch >= float(session_started):
+                        keep.append(row)
+                        continue
                 job = dict(row)
                 for key in (
                     "nick",
@@ -23634,8 +23647,13 @@ def release_accepted_for_fresh_bored(home: Path, nick: str) -> int:
             moved = len(freed)
     except (TimeoutError, OSError, ValueError):
         return 0
-    with contextlib.suppress(Exception):
-        clear_seat_hold(home, nick, clear_pins=True)
+    if moved > 0:
+        with contextlib.suppress(Exception):
+            clear_seat_hold(home, nick, clear_pins=True)
+        with contextlib.suppress(Exception):
+            import bobreport
+
+            bobreport.clear_seat_doing(home, nick)
     return moved
 
 
@@ -23940,11 +23958,9 @@ def bored_gate(
     with contextlib.suppress(Exception):
         release_unfinished_offer_on_bored(home, nick, now)
     with contextlib.suppress(Exception):
-        release_accepted_for_fresh_bored(home, nick)
-    with contextlib.suppress(Exception):
-        import bobreport
-
-        bobreport.clear_seat_doing(home, nick)
+        release_accepted_for_fresh_bored(
+            home, nick, session_started=session_started
+        )
     # FR #4642: ack-missing hold for a job this seat already DONE'd (no later
     # re-offer) must not nak !bored forever when the follow-up DONE was lost.
     with contextlib.suppress(Exception):
@@ -23955,9 +23971,23 @@ def bored_gate(
     with contextlib.suppress(Exception):
         if release_unacked_lost_ack(home, nick):
             return "ok"
+    # FR #4089 / #4115: seat-holds and non-accepted open jobs still NAK busy.
+    _open = seat_open_job(home, nick, now)
+    if _open and not _open.startswith("accepted "):
+        return "busy"
+    if _seat_has_accepted(home, nick):
+        if release_stale_busy(
+            home, nick, now, session_started=session_started
+        ):
+            return "ok"
+        return "busy"
+    if worker_working_on(home, nick):
+        if release_stale_busy(
+            home, nick, now, session_started=session_started
+        ):
+            return "ok"
+        return "busy"
     # Fresh !bored: unfinished offer/accept was released above. Do not NAK.
-    # A leftover pin must not block the normal offer path.
-    del session_started
     return "ok"
 
 

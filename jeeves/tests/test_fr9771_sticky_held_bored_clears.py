@@ -126,8 +126,8 @@ def test_fr9771_ack_missing_hold_stays_on_bored(home: Path):
     assert gitclaim.bored_gate(home, ME, SHOP, now) == "busy"
 
 
-def test_fr9771_fresh_via_offer_hold_stays_busy(home: Path):
-    """Within offer timeout, via=offer hold stays (FR #8738 / #3192)."""
+def test_fr9771_fresh_via_offer_hold_cleared_on_bored(home: Path):
+    """FR #11102: fresh !bored releases live offered_to even with a via=offer hold pin."""
     now = datetime.now(timezone.utc).timestamp()
     _queue(
         home,
@@ -152,4 +152,5 @@ def test_fr9771_fresh_via_offer_hold_stays_busy(home: Path):
         via="offer",
     )
     assert gitclaim.release_sticky_offer_on_bored(home, ME, now) == ""
-    assert gitclaim.bored_gate(home, ME, SHOP, now) == "busy"
+    assert gitclaim.bored_gate(home, ME, SHOP, now) == "ok"
+    assert gitclaim.seat_pending_offer(home, ME, now) is None
