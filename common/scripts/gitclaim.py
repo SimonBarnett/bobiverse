@@ -2789,10 +2789,10 @@ def is_lesson_of_lesson_pr(
     # harvest-lesson tip about MRB/FIX/close of another tip or pin.
     return bool(
         re.search(
-            r"(?i)CLOSED[- ]duplicate|FAIL[- ]supersede|CLOSED\s+not[- ]useful|"
-            r"CLOSED\s+harvest\s+tip|process[- ]loop|tip[- ]?loop|"
+            r"(?i)CLOSED-duplicate|FAIL[- ]supersede|CLOSED\s+not[- ]useful|"
+            r"(?:^|\n)\s*CLOSED\s+harvest\s+tip\b|process[- ]loop|tip[- ]?loop|"
             r"light[- ]triage.{0,80}(?:PASS|CLOSED|FAIL)|"
-            r"harvest[- ]lesson\s+MRB|docs/mrb-\d+.{0,80}(?:FIX|MRB|CONFLICTING)|"
+            r"harvest[- ]lesson\s+MRB(?!\s+playbook)|docs/mrb-\d+.{0,80}(?:FIX|MRB|CONFLICTING)|"
             r"\bFIX\b.{0,120}docs/mrb|\bFIX\b.{0,120}\bmrb\d{3,}\b|"
             r"MRB\s+reassign|do not invent a second tip|"
             r"restating\s+mrb\d+|needle[- ]drift tip twin",
@@ -4242,6 +4242,7 @@ def infer_require_machine(
     line: str = "",
     repo: str = "",
     ident: str = "",
+    task: str = "",
 ) -> str:
     """Return a fleet machine id the job must run on, or '' (FR #587).
 
@@ -4299,11 +4300,14 @@ def infer_require_machine(
                     return ""
                 return fold_chair_host(mid)
         # FR #10200: live webhook / intake 502 ops titles (title only, never body).
-        for rx, mid in _REQUIRE_MACHINE_BOBIVERSE_CHAIR_HOST_TITLE_CUES:
-            if rx.search(title_blob):
-                if _is_retired_require_machine(mid):
-                    return ""
-                return fold_chair_host(mid)
+        # An MRB of a code PR whose title mentions BobCallback 502 is a review,
+        # not a chair-host outage. Do not pin it to the chair machine.
+        if str(task or "").strip().upper() != "MRB":
+            for rx, mid in _REQUIRE_MACHINE_BOBIVERSE_CHAIR_HOST_TITLE_CUES:
+                if rx.search(title_blob):
+                    if _is_retired_require_machine(mid):
+                        return ""
+                    return fold_chair_host(mid)
         return ""
     # Title + labels + assign line: bare machine / require_machine= cues (FR #1508).
     for rx, mid in _REQUIRE_MACHINE_TITLE_CUES:
@@ -4384,6 +4388,7 @@ def row_require_machine(row: dict) -> str:
             line=str(row.get("line") or ""),
             repo=str(row.get("repo") or ""),
             ident=str(row.get("id") or ""),
+            task=str(row.get("task") or ""),
         )
     if stamped:
         mid = bobreport.normalize_machine_id(stamped) or stamped
