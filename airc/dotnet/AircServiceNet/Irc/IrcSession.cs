@@ -444,7 +444,7 @@ public sealed class IrcSession
     }
 
     /// <summary>353: nick = #chan :nicks | 366: nick #chan :End (parity with Python <c>_names_channel</c>).</summary>
-    private static string NamesNumericChannel(IrcMessage msg)
+    internal static string NamesNumericChannel(IrcMessage msg)
     {
         if (msg.Args.Count >= 3
             && (msg.Args[1] == "=" || msg.Args[1] == "*" || msg.Args[1] == "@"))
