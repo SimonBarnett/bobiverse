@@ -931,7 +931,9 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"evaluate_merge_gate|"
     r"invoke_gh_pr_merge|"
     r"assert_mrb_merge_allowed|"
-    r"no-pass-board"
+    r"no-pass-board|"
+    r"re-offered\s+or\s+already[- ]merged\s+mrb|"
+    r"already[- ]merged\s+mrb"
     r")"
 )
 
@@ -1810,6 +1812,59 @@ def _advance_past_harvest_tip_block(lines: list[str], start: int) -> int:
     return i
 
 
+def _drop_harvest_tip_anchors(text: str, drop: set[str]) -> str:
+    """Remove harvest-tip blocks whose anchor id is in ``drop`` (FR #11586)."""
+    if not drop:
+        return str(text or "")
+    lines = str(text or "").splitlines(keepends=True)
+    if not lines:
+        return str(text or "")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
+        m = _HARVEST_TIP_LINE_RE.fullmatch(stripped)
+        if not m:
+            out.append(lines[i])
+            i += 1
+            continue
+        anchor = m.group(1).strip()
+        if anchor in drop:
+            i = _advance_past_harvest_tip_block(lines, i)
+            continue
+        end = _advance_past_harvest_tip_block(lines, i)
+        out.extend(lines[i:end])
+        i = end
+    return "".join(out)
+
+
+def drop_new_mrb_playbook_harvest_tips(main_md: str, head_md: str) -> str:
+    """Strip harvest-tip blocks new vs main that carry MRB playbooks (FR #11586)."""
+    before = set(harvest_tip_blocks_in_text(main_md).keys())
+    drop: set[str] = set()
+    for anchor, block in harvest_tip_blocks_in_text(head_md).items():
+        if anchor in before:
+            continue
+        bullet = _tip_block_lesson_text(block)
+        if bullet and is_mrb_skill_playbook_lesson(bullet):
+            drop.add(anchor)
+    return _drop_harvest_tip_anchors(head_md, drop)
+
+
+def harvest_skillfile_introduces_mrb_playbook(
+    skill_file_md: str, main_md: str
+) -> bool:
+    """True when a seat SkillFile would add a new MRB playbook under harvest (FR #11586)."""
+    main_ref = str(main_md or "")
+    for _anchor, block in harvest_tip_blocks_in_text(skill_file_md).items():
+        bullet = _tip_block_lesson_text(block)
+        if not bullet or not is_mrb_skill_playbook_lesson(bullet):
+            continue
+        if not lesson_covered_by_existing_md(main_ref, bullet):
+            return True
+    return False
+
+
 def dedupe_harvest_tip_blocks(text: str) -> str:
     """Drop later harvest-tip blocks with the same anchor (keep first)."""
     lines = str(text or "").splitlines(keepends=True)
@@ -2032,6 +2087,9 @@ def merge_missing_harvest_tip_blocks(
         if not anchor or anchor in have or anchor in on_main:
             continue
         bullet = _tip_block_lesson_text(block)
+        # FR #11586: never fold open-tip MRB playbooks into harvest SKILL.md.
+        if bullet and is_mrb_skill_playbook_lesson(bullet):
+            continue
         if bullet and lesson_covered_by_existing_md(main_ref, bullet):
             continue
         if bullet and lesson_covered_by_existing_md(text, bullet):
@@ -2237,6 +2295,9 @@ def merge_lesson_pr_files(
     Non-skill-tree payload paths (e.g. ``harvest/orphan.md``) are dropped from the tip.
     """
     want = _norm_repo_rel_path(skill_path)
+    harvest_canonical = _norm_repo_rel_path(
+        SKILL_BOOK_PATHS.get("harvest") or "common/.grok/skills/harvest/SKILL.md"
+    )
     out: list[dict[str, str]] = [{"path": want, "content": str(new_md or "")}]
     seen = {want}
     for item in payload_files or []:
@@ -2244,6 +2305,9 @@ def merge_lesson_pr_files(
         if not p or p in seen:
             continue
         if not is_skill_tree_path(p):
+            continue
+        # FR #11586: rerouted MRB tips must not carry harvest/SKILL.md companions.
+        if want != harvest_canonical and p == harvest_canonical:
             continue
         seen.add(p)
         out.append({"path": p, "content": str(item.get("content") or "")})
@@ -3923,6 +3987,11 @@ def file_submission(
                 # FR #9180: -SkillFile targeting the book path is the base content.
                 skill_file_base = skill_file_base_for_path(skill_path, files)
                 if skill_file_base is not None:
+                    if harvest_skillfile_introduces_mrb_playbook(
+                        skill_file_base, main_branch_md
+                    ):
+                        skill_file_base = None
+                if skill_file_base is not None:
                     # FR #11072: seat SkillFile can lag main; backfill on-main harvest-tip blocks.
                     existing_md = merge_missing_harvest_tip_blocks(
                         skill_file_base, main_branch_md
@@ -4008,6 +4077,13 @@ def file_submission(
                     covered_md=covered_md,
                     tip_anchor=str(branch or rec.get("id") or ""),
                 )
+                if harvest_book and _norm_repo_rel_path(skill_path) == (
+                    SKILL_BOOK_PATHS.get("harvest")
+                    or "common/.grok/skills/harvest/SKILL.md"
+                ).replace("\\", "/"):
+                    new_md = drop_new_mrb_playbook_harvest_tips(
+                        main_branch_md, new_md
+                    )
                 # FR #9180: SkillFile companions under .grok/skills join the tip files[].
                 # FR #9303 / SV #198: skills-visionary tips also mirror apps/mcp-catalog.
                 # FR #9329: catalog meta.json + docs/skill-sources _dag patch when readable.
