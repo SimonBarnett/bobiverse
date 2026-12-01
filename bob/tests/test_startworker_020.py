@@ -446,8 +446,8 @@ def test_tray_wiring_timer_heartbeat_helper_and_click_function_contract():
     # FR #6301: unknown placeholder uses empty reason + fuel_state=unknown
     assert "fuel_state = 'unknown'" in probe or 'fuel_state = "unknown"' in probe or "fuel_state = 'unknown'" in probe.replace('"', "'")
     assert "$unknownReason = ''" in probe or 'fuel unknown (not exhausted)' not in probe.split("function Update-BobTrayWorkerAgentsMenu")[0]
-    assert "if (-not $refreshUnknown) { return @($again) }" in probe
-    assert "return @($obj.agents)" in probe
+    assert "if (-not $refreshUnknown)" in probe and "return @($again" in probe
+    assert 'return @($obj.agents | Where-Object { [string]$_.id -ne \'auto\' })' in probe
     assert "RedirectStandardOutput" in probe and "Start-Process" in probe
     refresh = w[w.index("function Start-BobTrayWorkerAgentsRefresh"): w.index("$notify = New-Object System.Windows.Forms.NotifyIcon")]
     assert "CreateRunspace" in refresh and "BeginInvoke" in refresh
