@@ -103,11 +103,25 @@ function Sync-EarRuntimeProvenanceKeys {
 }
 
 $provMap = Get-ProvHashMap -Path $ProvenancePath
+# FR #10558: refuse unverified exe before any backup when provenance supplies hashes.
+if ($provMap['exe_sha256']) {
+    Assert-FileSha256 -Path $SourceExe -Expected $provMap['exe_sha256'] -Label 'bob-ear.exe'
+}
+if ($provMap['exe_size_bytes'] -match '^\d+$') {
+    $wantBytes = [int64]$provMap['exe_size_bytes']
+    $gotBytes = (Get-Item -LiteralPath $SourceExe).Length
+    if ($gotBytes -ne $wantBytes) {
+        throw ("FR #10558 bob-ear.exe size mismatch: got {0} expected {1}" -f $gotBytes, $wantBytes)
+    }
+}
 $launcherPlan = @()
 foreach ($spec in $launcherSpecs) {
-    $src = Join-Path $srcDir $spec.Name
-    if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { continue }
     $want = $provMap[$spec.ProvKey]
+    $src = Join-Path $srcDir $spec.Name
+    if ($want -and -not (Test-Path -LiteralPath $src -PathType Leaf)) {
+        throw ("FR #10558 missing provenance-listed companion beside source: {0}" -f $spec.Name)
+    }
+    if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { continue }
     Assert-FileSha256 -Path $src -Expected $want -Label $spec.Name
     $launcherPlan += [pscustomobject]@{
         Name    = $spec.Name
@@ -158,6 +172,17 @@ try {
         $text = ($probe | Out-String)
         if (-not (Test-BobiverseBobEarHelpSmoke -ExitCode $code -Text $text)) {
             throw "bob-ear.exe smoke failed after install (exit $code): $text"
+        }
+        $prevEap2 = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        $env:BOB_INSTALL_ROOT = $InstallRoot
+        $st = & $dest --selftest 2>&1
+        $stCode = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap2
+        $stText = ($st | Out-String)
+        if ($stCode -ne 0 -and ($stText -match 'unrecognized' -or $stText -match 'unknown')) {
+            Write-Host 'WARN bob-ear.exe lacks --selftest; FR #10558 smoke used --help only'
+        } elseif ($stCode -ne 0 -or ($stText -notmatch 'selftest ok')) {
+            throw "bob-ear.exe --selftest failed after install (exit $stCode): $stText"
         }
     }
     Write-Host ("INFO installed bob-ear.exe -> {0}" -f $dest)

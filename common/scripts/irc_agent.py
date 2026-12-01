@@ -7044,7 +7044,38 @@ def clean_crashed_priors(nick: str, home: str, *, once: bool) -> None:
         return
 
 
+def run_ear_selftest() -> None:
+    """Offline import/collect check before IRC connect (FR #10558).
+
+    Exercises modules imported inside startup functions (prior_irc, seal, yaml, ...)
+    and a dry-run prior clean with injected list/kill stubs. No sockets or mutex.
+    """
+    import prior_irc
+    import seal  # noqa: F401
+    import yaml  # noqa: F401
+    import bobiverse_build  # noqa: F401
+
+    try:
+        import cryptography  # noqa: F401
+    except ImportError as exc:
+        sys.stderr.write(f"selftest fail: cryptography missing ({exc})\n")
+        sys.exit(2)
+    prior_irc.clean_priors(
+        "Bob-selftest",
+        "",
+        list_processes=lambda: [],
+        killer=lambda _pid: None,
+        wait_s=0,
+        dry_run=True,
+        include_listens=False,
+    )
+    print("selftest ok")
+
+
 def main() -> None:
+    if "--selftest" in sys.argv:
+        run_ear_selftest()
+        return
     import signal
     # FR #6282: fail loud at startup when gitclaim/unregister_cmd lack dispatch helpers
     # (build/hotpatch mismatch), never inside a PRIVMSG/NOTICE handler.
