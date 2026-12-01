@@ -10,6 +10,24 @@ def _read() -> str:
     return CTRL.read_text(encoding="utf-8")
 
 
+def test_mrb11170_status_block_uses_qname_not_fleet_in_switch():
+    t = _read()
+    status = t[t.index("    'status' {") : t.index("    'start' {")]
+    assert "$qName" in status
+    assert "AircDotNetStatusServiceName" in status
+    start = t[t.index("    'start' {") : t.index("    'stop' {")]
+    assert "Invoke-AircServiceControlAction" in start
+    assert "AircDotNetStatusServiceName" not in start
+
+
+def test_mrb11170_control_action_dry_run_pins_fleet_service_name():
+    t = _read()
+    fn = t[t.index("function Invoke-AircServiceControlAction") : t.index("function Invoke-AircServiceControlSelfTest")]
+    assert "$ServiceName" in fn
+    assert "AircDotNetStatusServiceName" not in fn
+    assert "dry-run {0} {1}" in fn
+
+
 def test_mrb11170_fleet_actions_target_python_airc():
     t = _read()
     action = t[t.index("function Invoke-AircServiceControlAction") : t.index("function Invoke-AircServiceControlSelfTest")]
