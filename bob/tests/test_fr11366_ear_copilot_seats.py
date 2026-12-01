@@ -27,6 +27,10 @@ MACHINE = "flamingo"
 NOW = 1_700_000_000.0
 
 
+def _models_ok() -> tuple[str, str]:
+    return ("Copilot-MRB", "")
+
+
 def _allowance_ok(home: Path) -> None:
     (home / "copilot-allowance.json").write_text(
         json.dumps(
@@ -70,6 +74,7 @@ def _supervisor(
         home=home,
         digest_doc=digest,
         sleep=lambda _s: None,
+        models_fetcher=_models_ok,
     )
 
 
@@ -102,6 +107,7 @@ def test_exhausted_allowance_starts_nothing(tmp_path: Path):
         install_root=install,
         home=home,
         sleep=lambda _s: None,
+        models_fetcher=_models_ok,
     )
     assert sup.tick() == []
 
@@ -114,6 +120,7 @@ def test_digest_start_allowance_false_blocks_without_chair_file(tmp_path: Path):
         home=home,
         digest_doc={"copilot": {"start_allowance": False}},
         sleep=lambda _s: None,
+        models_fetcher=_models_ok,
     )
     assert sup.tick() == []
 
@@ -126,6 +133,7 @@ def test_busy_seat_not_drained_when_target_drops(tmp_path: Path):
         install_root=install,
         home=home,
         sleep=lambda _s: None,
+        models_fetcher=_models_ok,
     )
     sup.tick()
     ecw.note_copilot_connected("flamingo-copilot1", True)
