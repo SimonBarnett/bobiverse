@@ -12,6 +12,8 @@
   FR #7390 / #7394: when Start-Bob.ps1 / Select-BobEarLaunch.ps1 / Bobiverse-Common.ps1
   sit beside SourceExe (CI artifact), copy them into scripts\ too, verify SHA-256 against
   provenance keys when present, and roll them back with the exe on failure.
+  FR #10556: --help smoke uses Test-BobiverseBobEarHelpSmoke (PowerShell may report exit -1/2
+  when usage still printed). Use -SkipSmoke when the host exit code is a known false negative.
 #>
 [CmdletBinding()]
 param(
@@ -152,7 +154,7 @@ try {
         $code = $LASTEXITCODE
         $ErrorActionPreference = $prevEap
         $text = ($probe | Out-String)
-        if ($code -ne 0 -or ($text -notmatch 'nick' -and $text -notmatch '--host')) {
+        if (-not (Test-BobiverseBobEarHelpSmoke -ExitCode $code -Text $text)) {
             throw "bob-ear.exe smoke failed after install (exit $code): $text"
         }
     }

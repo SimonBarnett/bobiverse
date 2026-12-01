@@ -56,14 +56,10 @@ $argList += $icoArgs
 # FR #6487: ear chair path loads .bobiverse/build.yml; freeze must embed PyYAML.
 $argList += @('--hidden-import', 'yaml', '--hidden-import', '_yaml', '--hidden-import', 'bobiverse_build', '--hidden-import', 'ear_nack_intake', '--collect-all', 'yaml')
 $argList += @('--exclude-module', 'tkinter', '--exclude-module', 'numpy', '--exclude-module', 'pandas', '--exclude-module', 'matplotlib', $src)
-# PyInstaller's isolated child can fail when PowerShell captures a live pipeline; use files for both streams.
-$argText = (($argList | ForEach-Object {
-        $v = [string]$_
-        if ($v -match '[\s"]') { '"' + $v.Replace('"', '\"') + '"' } else { $v }
-    }) -join ' ')
+# FR #10556: pass argv as a string array; one joined ArgumentList breaks PyInstaller on some operator hosts.
 $logPath = Join-Path $work 'pyinstaller.stdout.log'
 $errPath = Join-Path $work 'pyinstaller.stderr.log'
-$proc = Start-Process -FilePath $Python -ArgumentList $argText -WorkingDirectory $RepoRoot -Wait -PassThru -NoNewWindow `
+$proc = Start-Process -FilePath $Python -ArgumentList $argList -WorkingDirectory $RepoRoot -Wait -PassThru -NoNewWindow `
     -RedirectStandardOutput $logPath -RedirectStandardError $errPath
 $code = $proc.ExitCode
 $log = @()
@@ -80,7 +76,7 @@ $probe = & $exe --help 2>&1
 $pcode = $LASTEXITCODE
 $ErrorActionPreference = $prevEap
 $probeText = ($probe | Out-String)
-if ($pcode -ne 0 -or ($probeText -notmatch 'nick' -and $probeText -notmatch '--host')) {
+if (-not (Test-BobiverseBobEarHelpSmoke -ExitCode $pcode -Text $probeText)) {
     throw "bob-ear.exe smoke test failed (exit $pcode): $probeText"
 }
 # FR #6487: frozen embed must carry PyYAML for BUILD recipe parse on the ear.
