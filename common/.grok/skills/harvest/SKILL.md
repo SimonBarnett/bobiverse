@@ -1017,3 +1017,4 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - The bob ear sets digest seat work the moment it sees Job Start, Job End, ACK, DONE, NACK, or GIVEUP. Work text is ASCII. The word progress is dropped. Job End sets the seat idle.
 - A named bob MSI at version N needs Pack -Version N plus Tray/Status/Watcher artifact dirs. When jeeves-mcp has no release, an operator pack throws unless GITHUB_ACTIONS=true, which stages the fixture exe (FIX #9742). Upload onto the existing tag with gh release upload --clobber; do not send !build for a full release.
 - jeeves-mcp Release JeevesAgent fires only on tag v*. After that release exists, pack bob with BOB_JEEVES_AGENT_RELEASE_TAG set and GITHUB_ACTIONS unset so FIX #9742 does not substitute the fixture.
+- Systray and Start Menu icons must be taken from the vendored jeeves-mcp JeevesAgent.exe, not a separate ico. Digest issue/PR text must be a link.

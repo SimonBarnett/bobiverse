@@ -1617,32 +1617,54 @@ function Resolve-BobiverseServiceScmScript {
     return ''
 }
 
+function Get-BobiverseAircFleetServiceControlGlobalNames {
+    <# FR #11411 / FR #11420: full call chain must be global after Import (PS 5.1: not Get-Command -Scope Global). #>
+    return @(
+        'Get-AircServiceState',
+        'Invoke-AircServiceControlAction',
+        'Get-BobiverseServiceScState',
+        'Invoke-BobiverseServiceSc',
+        'Invoke-BobiverseScExe',
+        'Invoke-BobiverseServiceScViaSystem',
+        'Test-BobiverseServiceCmdletDenied',
+        'Test-BobiverseScAccessDenied',
+        'ConvertFrom-BobiverseScQueryOutput'
+    )
+}
+
+function Test-BobiverseAircFleetServiceControlGlobalsComplete {
+    <# FR #11420: call only before dot-source inside Import (Import scope empty). WinPS: not Get-Item function:global: or Get-Command -Scope Global. #>
+    $expected = Get-BobiverseAircFleetServiceControlGlobalNames
+    $stamp = $global:BobiverseAircFleetServiceControlGlobalsPublished
+    if ($null -eq $stamp -or $stamp.Count -ne $expected.Count) { return $false }
+    foreach ($n in $expected) {
+        if ($stamp -notcontains $n) { return $false }
+        if (-not (Get-Command -Name $n -CommandType Function -ErrorAction SilentlyContinue)) {
+            return $false
+        }
+    }
+    return $true
+}
+
 function Import-BobiverseAircFleetControlPublishGlobal {
     <# FR #11411: fleet helpers dot-sourced inside Import stay function-local unless promoted. #>
     param([Parameter(Mandatory)][string[]]$Names)
     foreach ($n in $Names) {
         $cmd = Get-Command $n -CommandType Function -ErrorAction SilentlyContinue
         if (-not $cmd) { throw "Airc fleet helper missing after dot-source: $n (FR #11411)" }
-        $null = New-Item -Path "function:global:$n" -Value $cmd.ScriptBlock -Force
+        Set-Item -Path "function:global:$n" -Value $cmd.ScriptBlock -Force
     }
+    $global:BobiverseAircFleetServiceControlGlobalsPublished = (Get-BobiverseAircFleetServiceControlGlobalNames)
 }
 
 function Import-BobiverseAircFleetServiceControl {
     <# FR #9132: dot-source AIRC-HIDE-01 control + native SCM helpers once. #>
-    if (Get-Command Get-AircServiceState -CommandType Function -ErrorAction SilentlyContinue -Scope Global) { return }
+    if (Test-BobiverseAircFleetServiceControlGlobalsComplete) { return }
     $ctrl = Resolve-BobiverseAircServiceControlScript
     if (-not $ctrl) { throw 'Invoke-AircServiceControl.ps1 missing (AIRC-HIDE-04)' }
     # FR #11411: dot-source here (not via a child function) so helpers sit in this scope for publish.
     . $ctrl
-    Import-BobiverseAircFleetControlPublishGlobal @(
-        'Get-AircServiceState',
-        'Invoke-AircServiceControlAction',
-        'Get-BobiverseServiceScState',
-        'Invoke-BobiverseServiceSc',
-        'Test-BobiverseServiceCmdletDenied',
-        'Test-BobiverseScAccessDenied',
-        'ConvertFrom-BobiverseScQueryOutput'
-    )
+    Import-BobiverseAircFleetControlPublishGlobal (Get-BobiverseAircFleetServiceControlGlobalNames)
     $native = Join-Path $PSScriptRoot 'Register-BobiverseNativeOwnProcessService.ps1'
     if (Test-Path -LiteralPath $native) { . $native }
 }

@@ -142,6 +142,61 @@ def ack_line(target: int) -> str:
     return f"ACK copilot max {int(target)}"
 
 
+_COPILOT_INDEX_RE = re.compile(r"-copilot(\d+)$", re.I)
+
+
+def copilot_seat_nick(machine: str, index: int) -> str:
+    mid = re.sub(r"[^a-z0-9-]", "", (machine or "").strip().lower())
+    return f"{mid}-copilot{int(index)}"
+
+
+def copilot_index(nick: str) -> int | None:
+    m = _COPILOT_INDEX_RE.search((nick or "").strip().lower())
+    return int(m.group(1)) if m else None
+
+
+def copilot_nicks_up_to(machine: str, target: int) -> list[str]:
+    return [copilot_seat_nick(machine, i) for i in range(1, max(0, int(target)) + 1)]
+
+
+def nicks_to_spawn(machine: str, target: int, live_nicks: Iterable[str]) -> list[str]:
+    have = {(n or "").strip().lower() for n in live_nicks if (n or "").strip()}
+    return [n for n in copilot_nicks_up_to(machine, target) if n.lower() not in have]
+
+
+def active_seat_target(install_root: Path | str) -> int:
+    """Effective seat start count; absent config means off (operator must set n or ON)."""
+    stored = read_stored_count(install_root)
+    if stored is None:
+        return 0
+    return max(0, int(stored))
+
+
+def should_restart_copilot_seat(
+    nick: str,
+    machine: str,
+    target: int,
+    *,
+    drain_requested: bool,
+) -> bool:
+    if drain_requested:
+        return False
+    idx = copilot_index(nick)
+    if idx is None:
+        return True
+    mid = re.sub(r"[^a-z0-9-]", "", (machine or "").strip().lower())
+    if mid and not (nick or "").strip().lower().startswith(mid + "-copilot"):
+        return True
+    return idx <= max(0, int(target))
+
+
+def release_drains_at_or_below(install_root: Path | str, machine: str, target: int) -> None:
+    import seat_drain as sd
+
+    for nick in copilot_nicks_up_to(machine, target):
+        sd.clear_drain(install_root, nick)
+
+
 @dataclass
 class Decision:
     ok: bool

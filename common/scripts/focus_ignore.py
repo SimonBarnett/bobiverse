@@ -909,16 +909,6 @@ def copilot_handoff_allowed(home: Path) -> bool:
     return copilot_enabled(home)
 
 
-def parse_copilot_cmd(body: str) -> str | None:
-    text = (body or "").strip()
-    if not text.lower().startswith("!copilot"):
-        return None
-    rest = text[len("!copilot") :].strip()
-    if rest.lower() in ("", "on", "off"):
-        return rest.lower()
-    return "bad"
-
-
 def may_mutate(nick: str, account: str | None) -> bool:
     """Owner SERVICES ACCOUNT, or an additive allowlist (gh-Jeeves #170 style).
 
