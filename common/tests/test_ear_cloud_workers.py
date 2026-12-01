@@ -360,6 +360,33 @@ def test_repeated_offer_or_nudge_asks_for_the_same_ack():
     )
 
 
+def test_fr11026_chair_nudge_asks_bored_matches_heal_wire():
+    nick = "redqueen-cloud1"
+    heal = (
+        f":Jeeves!j@h PRIVMSG #redqueen :nudge: {nick} "
+        "bored-latency lag_s=398 ask !bored"
+    )
+    quiet = (
+        f":Jeeves!j@h PRIVMSG #redqueen :nudge: {nick} "
+        "quiet 120s with 3 offerable - ask !bored"
+    )
+    assert ecw.chair_nudge_asks_bored(heal, nick)
+    assert ecw.chair_nudge_asks_bored(quiet, nick)
+    assert not ecw.chair_nudge_asks_bored(
+        ":Jeeves!j@h PRIVMSG #redqueen :nudge: redqueen-cloud2 ask !bored", nick
+    )
+    assert not ecw.chair_nudge_asks_bored(
+        f":Jeeves!j@h PRIVMSG #redqueen :nudge: {nick} recycling seat", nick
+    )
+
+
+def test_fr11026_idle_recv_loop_honors_shop_bored_nudge():
+    src = Path(ecw.__file__).read_text(encoding="utf-8")
+    assert "chair_nudge_asks_bored" in src
+    assert 'log_line("nudge-bored"' in src
+    assert "_say_bored(force=force)" in src
+
+
 def test_exit_flush_reads_done_without_newline(tmp_path):
     """Agent wrote DONE and exited before a newline. Do not invent agent_exit."""
     repo = "SimonBarnett/bobiverse"
