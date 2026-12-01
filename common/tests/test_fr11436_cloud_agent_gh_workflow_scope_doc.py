@@ -11,7 +11,7 @@ FR_SKILL = ROOT / "bob" / ".grok" / "skills" / "bobiverse-bob-job-fr" / "SKILL.m
 
 def test_fr11436_bob_ear_md_documents_cloud_workflow_scope_playbook():
     text = EAR_DOC.read_text(encoding="utf-8")
-    assert "FR #11436" in text or "11436" in text
+    assert "## Cloud agent `gh` push and workflow files (FR #11436)" in text
     assert "cloud" in text.lower()
     assert ".github/workflows" in text
     assert "workflow scope" in text.lower() or "`workflow` scope" in text
