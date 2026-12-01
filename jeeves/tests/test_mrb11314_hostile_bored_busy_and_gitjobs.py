@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
 
 import stall_detectors as sd
 from gitjobs_migrate import validate_migration_sql
