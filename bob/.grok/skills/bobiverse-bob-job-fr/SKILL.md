@@ -164,6 +164,24 @@ gh pr list --repo owner/name --head fr-N --state all --json number,state,url,isD
 
 Never guess the PR number. Take the URL from `gh pr list` or from `gh pr create`.
 
+## Parallel seats / merge raced push (FR #11515)
+
+Sibling FR seats can share a `fr-N` branch. When the implement PR merges while another seat still pushes to the same branch, those commits never reach `main` (class PR #11512 / follow-up #11514).
+
+Before `git push` on a reused `fr-N` branch:
+
+```powershell
+python common/scripts/fr_pr_merge_race_gate.py check-push --repo owner/name --branch fr-N
+```
+
+Before `DONE FR` (after `gh pr create` or when reusing an open PR):
+
+```powershell
+python common/scripts/fr_pr_merge_race_gate.py check-done --repo owner/name --pr <N>
+```
+
+When `check-push` refuses (merged PR and no open PR on that head): cherry-pick onto a fresh branch, open a new PR; use `Refs owner/repo#N` when the originating issue already closed via a sibling merge.
+
 ## Resume a non-git or empty worktree (FR #10267)
 
 A resumed FR run (same `fr-N` branch, new run) can find the job worktree missing its `.git`, or a clean tree with no work of its own. Do not assume the earlier run's files are there, and do not open a second PR for the branch. This follows FR #10241 (PR #10266).

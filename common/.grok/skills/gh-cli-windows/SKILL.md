@@ -71,6 +71,7 @@ If it keeps happening: file intake with `gh` verbose request ids; keep this skil
   `gh api --method PUT repos/OWNER/REPO/pulls/N/merge`
 - 502 / "Merge already in progress": wait and re-check — may already be MERGED.
 - Confirm `state=MERGED` before DONE PASS.
+- **FR implementer (FR #11515):** poll `gh pr view --json state,mergedAt` before `DONE FR` (must be `OPEN`); before `git push` on a reused `fr-N` branch run `python common/scripts/fr_pr_merge_race_gate.py check-push|check-done` so a sibling merge does not strand post-merge commits on the branch.
 
 ## Other WinPS pitfalls (short)
 
