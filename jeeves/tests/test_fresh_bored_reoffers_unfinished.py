@@ -1,4 +1,4 @@
-"""A fresh !bored is a new idle process. Unfinished offers are not NAK busy."""
+"""Fresh !bored: in-window offers stay pinned (gate busy); stale stickies still clear."""
 from __future__ import annotations
 
 import time

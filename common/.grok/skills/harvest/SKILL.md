@@ -954,6 +954,28 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Self-contained dotnet publish (PublishSingleFile=false) needs hostfxr beside exe in MSI; pin Build-Msi pre-heat assert wiring in pytest
 <!-- harvest-tip:intake-in_ens_a8edc956e35c -->
 - When an open FR PR already Closes the issue with tests and evidence, verify and DONE with that URL --- do not re-implement on re-offer
+<!-- harvest-tip:intake-in_eb86800f4dee4e0b -->
+- When build-jeeves reddens after relaxing bored busy, re-pin seat_pending_offer and accepted busy before release_unfinished_offer_on_bored
+<!-- harvest-tip:intake-in_ens_0771f2d3c69b -->
+- PS integration tests from pytest: append async files with a Python thread, not Start-Job inside powershell -Command.
+<!-- harvest-tip:intake-in_ba2fb111243947dd -->
+- Hostile pin before harvest tip: test plan must note red-until-parent; merge harvest tip next
+<!-- harvest-tip:intake-in_290f831117764498 -->
+- gitjobs MSSQL sync must call _link_job_repos_mssql after job upserts; focus.json to Repo columns needs a separate FR when ircJeeves still json-only without BOB_GITJOBS_SERVER
+<!-- harvest-tip:intake-in_ens_c40f1be59b7e -->
+- After schema-5 Repo table, focus lives on Repo rows via focus_ignore.load_focus(BOB_DIGEST_HOME), not Job.FocusPriority mirrors.
+<!-- harvest-tip:intake-in_ens_4f76ff298508 -->
+- Post-merge MRB: checkout headRefOid worktree, re-run hostile pins, board PASS @ sha, DONE without merge gate.
+<!-- harvest-tip:intake-in_c43e27928f064b57 -->
+- Empty chair focus.json must hit _sync_focus_repos_mssql global InFocus clear without NOT IN
+<!-- harvest-tip:intake-in_ens_3dadf5796e23 -->
+- Install-Airc QuietExec: quote SetInstallCmd paths on WinPS 5.1 (FR #3741).
+<!-- harvest-tip:intake-in_ens_f2498769396b -->
+- Clear-BobiverseSeatDisk -Reclaim runs before capacity intake when JobWorktrees leaves FreeGB low.
+<!-- harvest-tip:intake-in_ens_45577c1b476c -->
+- Invoke-BobiverseHarvest neutralizes Closes #N in harvest tip bodies (FR #4371).
+<!-- harvest-tip:intake-in_ens_b878b82a4152 -->
+- Invoke-BobiverseHarvest Protect-HarvestBodyClosesKeywords strips Closes #N/#M (FR #4419).
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
@@ -975,3 +997,4 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - A Depends-on ref absent from unaccepted, accepted, and done is not a positive OPEN, so the child is offerable. Depends-on: none. is empty. reason=exit_1 and reason=NameError must not block a different seat. Held digests and prose Depends-on with no issue number stay gated.
 - Open stall:, CLI nonzero-exit, via-intake GIVEUP/NACK, grok-context ops, TipForm online-zero-workers, needs-human, and mrb/mrb-pass/mrb-fail issues are shop FRs. Resync enqueues them. mrb-home, fr-digest, hold, and umbrella stay gated.
 - The bob ear sets digest seat work the moment it sees Job Start, Job End, ACK, DONE, NACK, or GIVEUP. Work text is ASCII. The word progress is dropped. Job End sets the seat idle.
+- A named bob MSI at version N needs Pack -Version N plus Tray/Status/Watcher artifact dirs. When jeeves-mcp has no release, an operator pack throws unless GITHUB_ACTIONS=true, which stages the fixture exe (FIX #9742). Upload onto the existing tag with gh release upload --clobber; do not send !build for a full release.

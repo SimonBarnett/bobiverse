@@ -1227,6 +1227,72 @@ def filter_new_lessons(existing_md: str, lessons: list[str]) -> list[str]:
     return out
 
 
+_MSI_COPY_VERSION_WRONG_HARVEST_RE = re.compile(
+    r"(?i)copy-bobiverseversion.{0,160}msiproductversion"
+)
+
+
+def is_msi_copy_version_wrong_harvest_lesson(lesson: str) -> bool:
+    """True when the lesson is the FR #2948 MSI playbook that belongs in fleet-ops."""
+    key = _normalize_lesson_key(lesson)
+    if not key:
+        return False
+    if _MSI_COPY_VERSION_WRONG_HARVEST_RE.search(str(lesson or "")):
+        return True
+    return "copy-bobiverseversion" in key and "msiproductversion" in key
+
+
+def lesson_covered_on_skill_book_path(
+    filer: Any, repo: str, skill_path: str, lesson: str
+) -> bool:
+    md = harvest_book_text_for_dedupe(filer, repo, skill_path, "")
+    return lesson_covered_by_existing_md(md, lesson)
+
+
+def filter_harvest_wrong_book_lessons(
+    filer: Any,
+    repo: str,
+    book: str,
+    skill_path: str,
+    lessons: list[str],
+) -> list[str]:
+    """Drop harvest tips for playbooks owned by another skill book (FR #11343 / MRB #2963)."""
+    path_n = str(skill_path or "").replace("\\", "/")
+    harvest_path = SKILL_BOOK_PATHS.get("harvest") or "common/.grok/skills/harvest/SKILL.md"
+    if str(book or "").strip().lower() != "harvest" and path_n.replace("\\", "/") != harvest_path:
+        return list(lessons)
+    fleet_path = SKILL_BOOK_PATHS.get("bobiverse-fleet-ops") or (
+        "common/.grok/skills/bobiverse-fleet-ops/SKILL.md"
+    )
+    out: list[str] = []
+    for raw in lessons:
+        line = str(raw or "").strip()
+        if not line:
+            continue
+        if is_msi_copy_version_wrong_harvest_lesson(line):
+            fleet_md = harvest_book_text_for_dedupe(filer, repo, fleet_path, "")
+            fleet_key = _normalize_lesson_key(fleet_md)
+            if lesson_covered_on_skill_book_path(filer, repo, fleet_path, line):
+                continue
+            if "copy-bobiverseversion" in fleet_key and "fr #2948" in fleet_key:
+                continue
+        alt_book, alt_path = resolve_skill_book(
+            skill_book="harvest",
+            title="",
+            body=f"Lessons:\n- {line}\n",
+            repo=str(repo or ""),
+        )
+        if (
+            alt_book
+            and alt_book != "harvest"
+            and alt_book in SKILL_BOOK_PATHS
+            and lesson_covered_on_skill_book_path(filer, repo, alt_path, line)
+        ):
+            continue
+        out.append(line)
+    return out
+
+
 def _filer_list_open_pulls(filer: Any, repo: str) -> list[dict[str, Any]]:
     """Open PRs for repo (FakeGitHubFiler.prs or GhCliFiler.list_open_pulls)."""
     lister = getattr(filer, "list_open_pulls", None)
@@ -3702,6 +3768,11 @@ def file_submission(
                     _save_record(home, rec)
                     return rec
                 new_lessons = filter_new_lessons(covered_md, lessons)
+                # FR #11343: default-branch harvest wins over lagging seat overlay.
+                new_lessons = filter_new_lessons(main_branch_md, new_lessons)
+                new_lessons = filter_harvest_wrong_book_lessons(
+                    filer, repo, book, skill_path, new_lessons
+                )
                 if not new_lessons:
                     rec["state"] = "lesson_already_covered"
                     rec["skill_book"] = book
