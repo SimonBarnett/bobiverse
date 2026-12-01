@@ -109,3 +109,20 @@ def test_fr11324_sync_focus_sql_updates_repos(tmp_path, monkeypatch):
     assert "MERGE gitjobs.Repo" in merge_sql
     assert "InFocus = 0" in merge_sql
     assert "FocusPriority = NULL" in merge_sql
+
+
+def test_fr11324_empty_focus_clears_all_infocus(tmp_path, monkeypatch):
+    """Empty focus.json must clear every InFocus row (MRB #11331 hostile pin)."""
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    (tmp_path / "focus.json").write_text(
+        json.dumps({"v": 1, "repos": {}, "strict": False}),
+        encoding="utf-8",
+    )
+    conn = MagicMock()
+    cur = MagicMock()
+    conn.cursor.return_value = cur
+    cur.fetchone.return_value = (1,)
+    gitjobs_store._sync_focus_repos_mssql(conn)
+    clear_sql = " ".join(str(c.args[0]) for c in cur.execute.call_args_list)
+    assert "WHERE InFocus = 1" in clear_sql
+    assert "NOT IN" not in clear_sql
