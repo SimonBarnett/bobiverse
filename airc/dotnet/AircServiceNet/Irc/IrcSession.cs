@@ -242,7 +242,7 @@ public sealed class IrcSession
 
         if (string.Equals(msg.Command, "366", StringComparison.Ordinal))
         {
-            var chan = msg.Args.Count > 0 ? msg.Args[0] : "";
+            var chan = NamesNumericChannel(msg);
             if (string.Equals(chan, _channel, StringComparison.OrdinalIgnoreCase))
             {
                 _namesEndSeen = true;
@@ -441,5 +441,22 @@ public sealed class IrcSession
 
         _pendingJoinDeadlineUtc = DateTime.MinValue;
         EndReason = "nick-not-confirmed";
+    }
+
+    /// <summary>353: nick = #chan :nicks | 366: nick #chan :End (parity with Python <c>_names_channel</c>).</summary>
+    private static string NamesNumericChannel(IrcMessage msg)
+    {
+        if (msg.Args.Count >= 3
+            && (msg.Args[1] == "=" || msg.Args[1] == "*" || msg.Args[1] == "@"))
+        {
+            return msg.Args[2];
+        }
+
+        if (msg.Args.Count >= 2)
+        {
+            return msg.Args[1];
+        }
+
+        return msg.Args.Count > 0 ? msg.Args[0] : "";
     }
 }
