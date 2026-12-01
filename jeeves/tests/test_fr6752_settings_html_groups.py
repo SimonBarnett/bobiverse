@@ -28,11 +28,11 @@ def _sections(html: str) -> list[tuple[str, str, str]]:
     return [(h.strip(), d.strip(), inner) for h, d, inner in found]
 
 
-def test_fr6752_eight_headings_and_descriptions_in_settings_html():
+def test_fr6752_nine_headings_and_descriptions_in_settings_html():
     rows = js.load_appliance_groups_table(_repo())
     html = _html()
     sections = _sections(html)
-    assert len(sections) == 8
+    assert len(sections) == 9
     assert [s[0] for s in sections] == [r.title for r in rows]
     assert [s[1] for s in sections] == [r.description for r in rows]
 

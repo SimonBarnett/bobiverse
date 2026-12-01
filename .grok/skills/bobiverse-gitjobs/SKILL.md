@@ -10,7 +10,7 @@ github: https://github.com/SimonBarnett/bobiverse
 
 # gitjobs database
 
-Windows integrated security. No SQL password. Connection is `BOB_GITJOBS_SERVER` plus database `git`. The helper picks the first installed driver among ODBC 18, ODBC 17, and SQL Server.
+Windows integrated security. No SQL password. Connection is `BOB_GITJOBS_SERVER` plus database `git`. Those two are appliance settings in the Gitjobs database group on `https://bob.ntsa.uk/jeeves`. Empty server keeps the JSON files. A change needs an ircJeeves restart before the process reads it. The helper picks the first installed driver among ODBC 18, ODBC 17, and SQL Server.
 
 ## Tables
 
