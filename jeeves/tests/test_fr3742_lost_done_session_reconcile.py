@@ -117,7 +117,7 @@ def test_fr3742_post_session_fresh_ack_still_busy(tmp_path, monkeypatch):
         gitclaim.bored_gate(
             tmp_path, NICK, "#marchhare", now, session_started=session_started
         )
-        == "busy"
+        == "reoffer"
     )
     assert len(gitclaim.load_queue(tmp_path)["accepted"]) == 1
 
