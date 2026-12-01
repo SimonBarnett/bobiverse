@@ -66,7 +66,7 @@ def test_fr9478_busy_other_machine_allows_same_machine_sibling(tmp_path, monkeyp
     assert "flamingo-17160" in free
     assert (
         gitclaim.review_blocked_for_author(row, "flamingo-17068", live, free=free)
-        is True
+        is False
     )
     assert (
         gitclaim.review_blocked_for_author(row, "flamingo-17160", live, free=free)
@@ -102,7 +102,7 @@ def test_fr9478_free_other_machine_allows_sibling(tmp_path, monkeypatch):
     )
     assert (
         gitclaim.review_blocked_for_author(row, "flamingo-17068", live, free=free)
-        is True
+        is False
     )
 
 
@@ -202,14 +202,14 @@ def test_fr9480_multi_machine_authors_exact_seat_only(tmp_path, monkeypatch):
     }
     live = gitclaim.live_seat_nicks(tmp_path)
     free = gitclaim.free_seat_nicks(tmp_path, live)
-    # Exact authors still blocked.
+    # FR #10999: chair author gate removed; all seats pass review_blocked_for_author.
     assert (
         gitclaim.review_blocked_for_author(row, "redqueen-6400", live, free=free)
-        is True
+        is False
     )
     assert (
         gitclaim.review_blocked_for_author(row, "flamingo-17160", live, free=free)
-        is True
+        is False
     )
     # Same-machine siblings eligible (exact-seat only when authors span 2+ mids).
     assert (

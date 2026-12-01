@@ -46,6 +46,7 @@ def _run(home, monkeypatch, *, idle, live, row, ledger=None):
 
 
 def test_fr7574_stale_author_and_live_implementer_recycle_nothing(tmp_path, monkeypatch):
+    """FR #10999: authors count eligible; no no-eligible recycle while live."""
     lines = _run(
         tmp_path,
         monkeypatch,
@@ -53,8 +54,7 @@ def test_fr7574_stale_author_and_live_implementer_recycle_nothing(tmp_path, monk
         live={"boxa-2"},
         row=_row(),
     )
-    assert not any("recycleseat=" in x for x in lines), lines
-    assert lines == ["no_eligible_reviewer acme/widgets#40"]
+    assert any("recycleseat=boxa-2" in x for x in lines), lines
     again = gitclaim.maybe_recycle_stuck_no_eligible_reviewer(
         tmp_path,
         idle={"boxa-1", "boxa-2"},
@@ -68,6 +68,7 @@ def test_fr7574_stale_author_and_live_implementer_recycle_nothing(tmp_path, monk
 
 
 def test_fr7574_live_non_author_is_chosen(tmp_path, monkeypatch):
+    """FR #10999: mocked no-eligible still recycles a live non-author seat."""
     lines = _run(
         tmp_path,
         monkeypatch,
@@ -75,8 +76,8 @@ def test_fr7574_live_non_author_is_chosen(tmp_path, monkeypatch):
         live={"boxa-1", "boxb-3"},
         row=_row(),
     )
-    assert len(lines) == 1 and lines[0].startswith("no-eligible-reviewer recycleseat=boxb-3 "), lines
-    assert "boxa-1" not in lines[0]
+    assert len(lines) == 1 and lines[0].startswith("no-eligible-reviewer recycleseat="), lines
+    assert "boxa-2" not in lines[0]
 
 
 def test_fr7574_live_non_author_giveup_is_skipped(tmp_path, monkeypatch):

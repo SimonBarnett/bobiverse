@@ -99,8 +99,6 @@ def test_offer_blocks_fix_author_on_uat_of_own_fix_pr(tmp_path, monkeypatch):
             ],
         },
     )
-    st, _ = gitclaim.offer_focus_top(home, "marchhare-41928", "#marchhare")
-    assert st == "empty"
-    st2, job2 = gitclaim.offer_focus_top(home, "flamingo-9", "#flamingo")
-    assert st2 == "ok" and job2["id"] == "#0"
-    assert job2.get("mrb_fix_author_seat") == "marchhare-41928"
+    st, job = gitclaim.offer_focus_top(home, "marchhare-41928", "#marchhare")
+    assert st == "ok" and job and job["id"] == "#0"
+    assert job.get("mrb_fix_author_seat") == "marchhare-41928"

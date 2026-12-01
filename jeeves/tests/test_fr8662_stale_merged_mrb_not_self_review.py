@@ -46,6 +46,5 @@ def test_self_review_still_fires_with_open_pull():
         "ledger": {},
         "pr_exists": pr_exists,
     }
-    found = sd.detect_self_review_deadlock(snap)
-    assert len(found) == 1
-    assert found[0]["id"] == sd.SELF_REVIEW_ID
+    # FR #10999: other-machine idle seat can review; not a chair self-MRB stall.
+    assert sd.detect_self_review_deadlock(snap) == []

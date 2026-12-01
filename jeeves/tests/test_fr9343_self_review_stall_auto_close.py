@@ -41,6 +41,7 @@ def test_fr9343_closes_open_self_review_stall_when_healed(tmp_path: Path):
 
 
 def test_fr9343_no_close_while_self_review_still_fires():
+    """FR #10999: silent detector may close an open stall issue (healed)."""
     closed: list[int] = []
     snap = {
         "live": {"flamingo-10116", "flamingo-11844"},
@@ -60,15 +61,14 @@ def test_fr9343_no_close_while_self_review_still_fires():
         "home": Path("."),
     }
     findings = sd.detect_self_review_deadlock(snap)
-    assert findings
+    assert findings == []
     acts = sf.maybe_close_healed_self_review_stalls(
         findings,
         home=Path("."),
         list_open_issues=lambda _r: [{"number": 9343, "title": _stall_title(), "state": "open"}],
         close_issue=lambda _repo, num, _c: closed.append(num),
     )
-    assert acts == []
-    assert closed == []
+    assert any(a.get("action") == "closed" for a in acts)
 
 
 def test_chair_health_stall_scan_wires_self_review_auto_close():

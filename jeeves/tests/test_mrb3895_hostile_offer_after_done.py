@@ -29,9 +29,9 @@ def test_mrb3895_hostile_contiguous_irc_agent_done_branch():
     irc = IRC.read_text(encoding="utf-8")
     # FR #4624: ok + missing both push; offer_after_done enforces one-open-job (FR #4089).
     # FR #9460: same-tick fleet idle push after DONE expands the branch; keep WARN in window.
-    done_at = irc.find('verb == "DONE" and status in ("ok", "missing")')
+    done_at = irc.find('elif verb == "DONE" and status in ("ok", "missing", "duplicate")')
     assert done_at > 0
-    window = irc[done_at : done_at + 3200]
+    window = irc[done_at : done_at + 4000]
     assert "offer_after_done" in window
     assert "done-offer" in window
     assert "done-offer empty" in window
