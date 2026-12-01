@@ -301,6 +301,7 @@ def format_catalog_lines(
     *,
     next_versions: dict | None = None,
     footer: Iterable[str] | None = None,
+    building: dict | None = None,
 ) -> list[str]:
     """IRC list rows: name/repo/install/version/ref only; each row ≤ 400 UTF-8 bytes.
 
@@ -314,6 +315,7 @@ def format_catalog_lines(
             "build: catalog empty (edit builds-catalog.json on chair home)",
         ]
     nv = next_versions or {}
+    held = building or {}
     lines = ["build catalog:"]
     for i, e in enumerate(rows, 1):
         repo = e.repo
@@ -323,12 +325,14 @@ def format_catalog_lines(
         else:
             preview = nv.get(repo, nv.get(repo.lower(), "?"))
             ver_disp = f"next:{preview}"
+        busy = str(held.get(i) or held.get(str(i)) or "").strip()
+        busy_bit = f"  building={busy}" if busy else ""
         # Clip name/ref so the full row stays ≤ 400 bytes.
         name = e.name
         for _ in range(8):
             row = (
                 f"  {i}) {name}  {repo}  install={e.install}  "
-                f"version={ver_disp}  ref={ref}"
+                f"version={ver_disp}  ref={ref}{busy_bit}"
             )
             if len(row.encode("utf-8")) <= _IRC_ROW_MAX_BYTES:
                 break
@@ -344,7 +348,7 @@ def format_catalog_lines(
         else:
             row = _clip_utf8(
                 f"  {i}) {name}  {repo}  install={e.install}  "
-                f"version={ver_disp}  ref={ref}",
+                f"version={ver_disp}  ref={ref}{busy_bit}",
                 _IRC_ROW_MAX_BYTES,
             )
         lines.append(row)

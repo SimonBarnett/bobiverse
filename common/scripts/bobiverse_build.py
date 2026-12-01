@@ -865,9 +865,42 @@ def decide_build(
                     next_versions[repo_key] = "?"
                 else:
                     next_versions[repo_key] = resolved if resolved else "-"
+        building: dict[int, str] = {}
+        held_by_repo = {}
+        if lock is not None:
+            for held_repo, rid in lock.running():
+                held_by_repo[normalize_repo(held_repo)] = rid
+        ci_rows = None
+        if ci_status_fn is not None:
+            try:
+                import build_ci_status
+
+                ci_rows = build_ci_status.load_latest_workflow_runs()
+            except Exception:
+                ci_rows = None
+        latest_ci = {}
+        if ci_rows:
+            import build_ci_status
+
+            latest_ci = {str(r.get("name") or ""): r for r in ci_rows}
+        for i, entry in enumerate(entries, 1):
+            bits: list[str] = []
+            rid = held_by_repo.get(normalize_repo(entry.repo))
+            if rid:
+                bits.append(rid)
+            if latest_ci:
+                import build_ci_status
+
+                for wf in build_ci_status.workflows_for_entry(entry):
+                    label = build_ci_status.ci_busy_label(latest_ci.get(wf))
+                    if label and label not in bits:
+                        bits.append(label)
+            if bits:
+                building[i] = ",".join(bits)
         lines = bc.format_catalog_lines(
             entries,
             next_versions=next_versions or None,
+            building=building or None,
         )
         return BuildDecision(True, "list", lines, status_only=True)
 

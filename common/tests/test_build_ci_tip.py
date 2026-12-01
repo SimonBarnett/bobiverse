@@ -70,6 +70,38 @@ def test_status_line_names_ci_tip_and_pr():
     assert "tip=yes" in lines[1]
 
 
+def test_list_marks_chair_lock_and_ci_in_progress(monkeypatch):
+    entry = _entry()
+    lock = bb.BuildLock.__new__(bb.BuildLock)
+    lock.running = lambda: [("simonbarnett/bobiverse", "b-live")]
+    monkeypatch.setattr(
+        "build_ci_status.load_latest_workflow_runs",
+        lambda: [
+            {
+                "name": "build-jeeves",
+                "status": "in_progress",
+                "conclusion": "",
+                "sha": "abc",
+                "url": "https://example/runs/1",
+                "updated": "1",
+            }
+        ],
+    )
+    dec = bb.decide_build(
+        who=OWNER,
+        body="!build",
+        may=cc.may,
+        denied_line=cc.denied_line,
+        recipe_loader=lambda *_a, **_k: None,
+        lock=lock,
+        catalog_entries=[entry],
+        ci_status_fn=lambda _rows: [],
+    )
+    assert dec is not None and dec.ok
+    row = next(line for line in dec.pm_lines if line.startswith("  1)"))
+    assert "building=b-live,in_progress" in row
+
+
 def test_decide_build_status_appends_ci_lines():
     entry = _entry()
 

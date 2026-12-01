@@ -36,6 +36,19 @@ RECIPE_WORKFLOWS = {
 }
 
 
+_CI_BUSY = frozenset({"queued", "in_progress", "waiting", "pending", "requested"})
+
+
+def ci_busy_label(row: dict | None) -> str:
+    """Non-empty when that workflow run is still being built."""
+    if not row:
+        return ""
+    status = str(row.get("status") or "").strip().lower()
+    if status in _CI_BUSY:
+        return status
+    return ""
+
+
 def head_contains_tip(ahead: int, behind: int) -> bool:
     """tip...head: behind_by 0 means head already has the tip commit."""
     return int(behind) == 0
