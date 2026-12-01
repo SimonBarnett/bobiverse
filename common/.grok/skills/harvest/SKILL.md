@@ -894,6 +894,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Ensure-BobiverseHarvestSkillPr: is_mrb_skill_playbook_lesson routes to bobiverse-bob-job-mrb; harvest_promote_pending_fr waits for cited FR close
 <!-- harvest-tip:intake-in_d90660512d054e6e -->
 - Mutex(true,name,out createdNew) is the correct single-instance gate on Windows; same-process WaitOne(0) twins both pass.
+<!-- harvest-tip:intake-in_f74baea83ed24933 -->
+- When lifecycle composes push+hang, wire PUSH wakes to NoteActivity or 45m stall false-positives after FR-B wires the child.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
