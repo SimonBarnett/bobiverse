@@ -1,4 +1,4 @@
-#Requires -Version 4.0
+﻿#Requires -Version 4.0
 <#
 .SYNOPSIS
   Shared helpers for bobiverse Install-*.ps1 (clean reinstall, NSSM, skills, shortcuts).
@@ -736,11 +736,12 @@ function Get-BobiverseAircIdentityFromAppParameters {
 }
 
 function Get-BobiverseAircServiceNetIrcArgsFromInterim {
-    <# FR #11057: map airc.exe / Start-AircConsole nssm AppParameters to airc-service-net IRC switches. #>
+    <# FR #11057 / #11256: map airc.exe / Start-AircConsole nssm AppParameters to airc-service-net IRC switches. #>
     param([string]$AppParameters)
     $id = Get-BobiverseAircIdentityFromAppParameters -AppParameters $AppParameters
-    $home = [string]$id.ConsoleHome
-    if (-not $home) { $home = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'home' }
+    # FR #11256: never $home — automatic $HOME is read-only in Windows PowerShell 5.1.
+    $consoleHome = [string]$id.ConsoleHome
+    if (-not $consoleHome) { $consoleHome = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'home' }
     $machine = [string]$id.MachineId
     $pw = [string]$id.PasswordFile
     if (-not $pw) { $pw = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'password-file' }
@@ -749,7 +750,7 @@ function Get-BobiverseAircServiceNetIrcArgsFromInterim {
     if (-not $shop) { $shop = 'auto' }
     $log = Get-BobiverseAppParam -AppParameters $AppParameters -Name 'log-file'
     $parts = [System.Collections.Generic.List[string]]::new()
-    if ($home) { $parts.Add('--home "' + ($home -replace '"', '\"') + '"') }
+    if ($consoleHome) { $parts.Add('--home "' + ($consoleHome -replace '"', '\"') + '"') }
     if ($pw) { $parts.Add('--password-file "' + ($pw -replace '"', '\"') + '"') }
     if ($machine) { $parts.Add('--machine "' + ($machine -replace '"', '\"') + '"') }
     $parts.Add('--shop-mode ' + $shop)
