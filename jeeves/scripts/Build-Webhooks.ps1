@@ -38,17 +38,18 @@ $dist = Join-Path $work 'dist'
 $hidden = @(
     'bobcallback', 'github_db_webhook', 'gitjobs_store', 'gitjobs_http', 'gitjobs_conn', 'pyodbc',
     'bobreport', 'bobhours', 'intake', 'builds_catalog', 'models_catalog', 'models_refresh',
-    'jeeves_settings', 'webhook_queue', 'gitclaim'
+    'jeeves_settings', 'webhook_queue'
 )
-$args = @(
+# Do not splat the automatic argument variable. It drops the PyInstaller command.
+$pyArgs = @(
     '-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--console', '--name', 'webhooks',
     '--distpath', $dist, '--workpath', (Join-Path $work 'build'), '--specpath', $work,
     '--paths', $scripts
 )
-foreach ($h in $hidden) { $args += @('--hidden-import', $h) }
-$args += @('--collect-all', 'pyodbc')
-$args += $entry
-& $Python @args
+foreach ($h in $hidden) { $pyArgs += @('--hidden-import', $h) }
+$pyArgs += @('--collect-all', 'pyodbc')
+$pyArgs += $entry
+& $Python @pyArgs
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller webhooks.exe failed ($LASTEXITCODE)" }
 $exe = Join-Path $dist 'webhooks.exe'
 if (-not (Test-Path -LiteralPath $exe)) { throw 'webhooks.exe missing' }

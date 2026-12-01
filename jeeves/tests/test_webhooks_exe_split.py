@@ -11,7 +11,10 @@ def test_two_exes_two_workflows():
     install = (ROOT / "jeeves" / "scripts" / "Install-Jeeves.ps1").read_text(encoding="utf-8")
     assert "name: build-jeeves\n" in chair
     assert "name: build-webhooks-exe\n" in hooks
+    assert "$pyArgs" in build_hooks
+    assert "$args" not in build_hooks
     assert "--name', 'webhooks'" in build_hooks or "--name', 'webhooks'" in build_hooks.replace('"', "'")
+    assert "build-webhooks-exe:" in (ROOT / ".github" / "workflows" / "build-jeeves-webhooks.yml").read_text(encoding="utf-8")
     assert "webhooks.exe" in build_hooks
     assert "jeeves.exe" not in build_hooks.split("Does not build jeeves.exe")[-1]
     assert "webhooks\\webhooks.exe" in install
