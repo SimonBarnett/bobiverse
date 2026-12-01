@@ -35,6 +35,13 @@ def test_fr11055_session_announces_agpk_after_366():
     assert "InfoAgpkAnnounced" in text
 
 
+def test_fr11055_names_numeric_channel_parity_helper():
+    """366 channel is args[1] (not nick args[0]); mirrors Python _names_channel."""
+    text = _t(SESSION)
+    assert "NamesNumericChannel" in text
+    assert "msg.Args[1]" in text or "msg.Args.Count >= 2" in text
+
+
 def test_fr11055_wss_transport_uses_client_web_socket():
     assert WSS.is_file()
     assert "ClientWebSocket" in _t(WSS)
