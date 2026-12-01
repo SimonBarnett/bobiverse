@@ -52,4 +52,28 @@ public sealed class IrcLineCodec
 
         return bytes;
     }
+
+    /// <summary>IRCv3 WebSocket: one message per line, no CRLF terminator (FR #11445).</summary>
+    public static byte[] EncodeWebSocketOutgoing(string line)
+    {
+        var flat = (line ?? "").Replace("\r", "").Replace("\n", "");
+        var bytes = Encoding.UTF8.GetBytes(flat);
+        if (bytes.Length > MaxSendBytes)
+        {
+            throw new InvalidOperationException("IRC line exceeds 512 bytes");
+        }
+
+        return bytes;
+    }
+
+    public static string DecodeWebSocketMessage(ReadOnlySpan<byte> payload)
+    {
+        if (payload.IsEmpty)
+        {
+            return "";
+        }
+
+        var text = Encoding.UTF8.GetString(payload);
+        return text.Replace("\r", "").Replace("\n", "");
+    }
 }
