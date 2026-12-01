@@ -19,7 +19,8 @@ SKILL = REPO / ".grok" / "skills" / "bobiverse-gitjobs" / "SKILL.md"
 
 
 def test_fr11322_schema_version_is_five():
-    assert GITJOBS_SCHEMA_VERSION == 5
+    # Schema 5 introduced Repo. Later migrations (through Jira, version 13) stack on it.
+    assert GITJOBS_SCHEMA_VERSION == 13
 
 
 def test_fr11322_repos_migration_sql_present():
@@ -33,9 +34,10 @@ def test_fr11322_repos_migration_sql_present():
 def test_fr11322_dry_run_includes_repos_migration():
     result = dry_run_migrate(REPO)
     assert result["ok"], result.get("errors")
-    assert result["schema_version"] == 5
+    assert result["schema_version"] == 13
     assert "005_repos.sql" in result["files"]
-    assert migration_files(REPO)[-1].name == "005_repos.sql"
+    assert "013_jira.sql" in result["files"]
+    assert migration_files(REPO)[-1].name == "013_jira.sql"
 
 
 def test_fr11322_gitjobs_skill_pins_repo_parent_and_focus():
