@@ -20,6 +20,7 @@ Windows integrated security. No SQL password. Connection is `BOB_GITJOBS_SERVER`
 - `gitjobs.RepoFlag` is `(RepoId, Flag)`. The GitHub topic `priority-customer` is stored as flag `priority-customer`. That flag adds low focus (`FocusPriority` 9, label `low`) only when the repo has no stronger focus. High (1) and medium (5) stay.
 - Jobs stay in buckets `unaccepted`, `accepted`, `done`. Do not store focus as a job.
 - `gitjobs.Note` is an agent comment. `RepoId` is required. `JobId` is optional. `Author` is the seat nick. `Body` is the comment. Notes are append-only.
+- The database API is `/gitlocal` (GET/PUT/PATCH/POST/DELETE), plus `/gitlocal/work` and `/gitlocal/notes`. `POST /bob/v1/git` remains the GitHub webhook and only shallow-updates title, url, and state.
 
 ## Hourly refresh
 

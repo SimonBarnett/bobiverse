@@ -46,7 +46,7 @@ def test_fr11253_mixed_case_http_upserts_same_row_as_writer(home: Path) -> None:
     )
     code, body = gitjobs_http.handle_git_http(
         "PATCH",
-        "/git",
+        "/gitlocal",
         json.dumps(
             {
                 "bucket": "unaccepted",
@@ -58,7 +58,7 @@ def test_fr11253_mixed_case_http_upserts_same_row_as_writer(home: Path) -> None:
         ).encode(),
     )
     assert code == 200, body
-    code, body = gitjobs_http.handle_git_http("GET", "/git?bucket=unaccepted", b"")
+    code, body = gitjobs_http.handle_git_http("GET", "/gitlocal?bucket=unaccepted", b"")
     jobs = json.loads(body)["jobs"]
     assert len(jobs) == 1
     assert jobs[0]["issue_id"] == "#11253"
@@ -80,11 +80,11 @@ def test_fr11253_bare_numeric_put_matches_hash_identity(home: Path) -> None:
         "issue_id": "#10993",
         "title": "b",
     }
-    assert gitjobs_http.handle_git_http("PUT", "/git", json.dumps(row_a).encode())[0] == 200
-    code, body = gitjobs_http.handle_git_http("PUT", "/git", json.dumps(row_b).encode())
+    assert gitjobs_http.handle_git_http("PUT", "/gitlocal", json.dumps(row_a).encode())[0] == 200
+    code, body = gitjobs_http.handle_git_http("PUT", "/gitlocal", json.dumps(row_b).encode())
     assert code == 200
     jobs = json.loads(
-        gitjobs_http.handle_git_http("GET", "/git", b"")[1].decode()
+        gitjobs_http.handle_git_http("GET", "/gitlocal", b"")[1].decode()
     )["jobs"]
     assert len(jobs) == 1
     assert jobs[0]["issue_id"] == "#10993"

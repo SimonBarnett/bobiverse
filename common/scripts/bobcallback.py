@@ -627,6 +627,12 @@ def handle_git_webhook(
         )
         eid = str(env.get("id") or "")
         out = bobreport.apply_git_webhook(home, event, payload)
+        try:
+            import gitjobs_http
+
+            gitjobs_http.apply_github_shallow(payload, event)
+        except Exception:
+            pass
         if not out.ok:
             number = ""
             issue = payload.get("issue") if isinstance(payload.get("issue"), dict) else None
@@ -1196,8 +1202,8 @@ def handle_request(
             return code, payload
         if verb in ("POST", "DELETE"):
             return 405, b""
-    # /git: Jeeves mutates gitjobs (GET/PUT/PATCH/POST/DELETE). Local allow-list.
-    if route == "/git":
+    # /gitlocal: database API. /bob/v1/git stays the GitHub webhook.
+    if route == "/gitlocal" or route.startswith("/gitlocal/"):
         if verb not in ("GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"):
             return 405, b""
         allow = allow_ips if allow_ips is not None else load_allow_ips()
