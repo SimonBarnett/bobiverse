@@ -14,7 +14,7 @@ ANCHOR_BOBHOME = "<!-- harvest-tip:intake-in_ens_22f6a932622b -->"
 
 def test_mrb11402_airc_grep_lesson_before_eof():
     text = SKILL.read_text(encoding="utf-8")
-    assert not SKILL.read_bytes().startswith(b"ï»¿")
+    assert not SKILL.read_bytes().startswith(bytes.fromhex("efbbbf"))
     eof = text.index("<!-- harvest-lessons-eof -->")
     assert text.count(ANCHOR_AIRC) == 1
     start = text.index(ANCHOR_AIRC)
