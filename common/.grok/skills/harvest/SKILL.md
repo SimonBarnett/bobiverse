@@ -948,6 +948,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When !seats fill moves off startworker queue to ear supervisor, pin run_pair cloud-seat-max and should_restart in hostile tests
 <!-- harvest-tip:intake-in_ens_168e51e73998 -->
 - Airc CS-08 cutover must dot-source common hide helper and invoke hide after Invoke-AircServiceControl RUNNING, not only in Install-Airc.
+<!-- harvest-tip:intake-in_2dbde9581fdc48ad -->
+- Post-merge land PRs need MRB re-offer: verify head on main, run WSS env sync pins, board PASS @ head SHA without re-merge.
 <!-- harvest-tip:intake-in_530ecafd4b5c4a71 -->
 - Self-contained dotnet publish (PublishSingleFile=false) needs hostfxr beside exe in MSI; pin Build-Msi pre-heat assert wiring in pytest
 <!-- harvest-lessons-eof -->
