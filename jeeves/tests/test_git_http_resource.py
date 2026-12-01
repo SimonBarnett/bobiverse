@@ -39,6 +39,27 @@ def test_put_patch_delete_roundtrip(home: Path) -> None:
     saved = json.loads(body)["job"]
     assert saved["issue_id"] == "10993"
     assert saved["payload"] == {"n": 1}
+    assert saved["depends_on"] == []
+    assert saved["focus_priority"] is None
+
+    code, body = gitjobs_http.handle_git_http(
+        "PATCH",
+        "/git",
+        json.dumps(
+            {
+                **ROW,
+                "depends_on": ["#10992", "SimonBarnett/other#4"],
+                "focus_priority": 2,
+            }
+        ).encode(),
+    )
+    assert code == 200
+    patched = json.loads(body)["job"]
+    assert patched["depends_on"] == [
+        "SimonBarnett/bobiverse#10992",
+        "SimonBarnett/other#4",
+    ]
+    assert patched["focus_priority"] == 2
 
     code, body = gitjobs_http.handle_git_http(
         "PATCH", "/git", json.dumps({**ROW, "title": "schema v2"}).encode()

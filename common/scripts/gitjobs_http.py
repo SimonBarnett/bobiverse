@@ -15,7 +15,7 @@ import gitjobs_store as store
 
 GIT_PATH = "/git"
 _BUCKETS = frozenset({"unaccepted", "accepted", "done"})
-_MUTABLE = ("seq", "url", "title", "row_state", "payload")
+_MUTABLE = ("seq", "url", "title", "row_state", "payload", "depends_on", "focus_priority")
 
 
 def _json(code: int, obj: dict) -> tuple[int, bytes]:
@@ -81,14 +81,16 @@ def _row_out(rec: tuple) -> dict[str, Any]:
         "title": rec[7],
         "row_state": rec[9],
         "payload": parsed,
+        "depends_on": json.loads(rec[10]) if rec[10] else [],
+        "focus_priority": rec[11],
     }
 
 
 def _select_sql(backend: str) -> str:
     t = _table(backend)
     return (
-        f"SELECT JobId, Bucket, Repo, Task, IssueId, Seq, Url, Title, PayloadJson, RowState "
-        f"FROM {t}"
+        f"SELECT JobId, Bucket, Repo, Task, IssueId, Seq, Url, Title, PayloadJson, RowState, "
+        f"DependsJson, FocusPriority FROM {t}"
     )
 
 
@@ -132,6 +134,29 @@ def _payload_text(value: Any) -> str | None:
     return json.dumps(value, separators=(",", ":"))
 
 
+def _job_row(ident: dict, fields: dict) -> tuple:
+    src = {
+        "repo": ident["repo"],
+        "title": fields.get("title"),
+        "body": fields.get("body") or "",
+        "depends_on": fields.get("depends_on"),
+        "focus_priority": fields.get("focus_priority", fields.get("priority")),
+    }
+    return (
+        ident["bucket"],
+        ident["repo"],
+        ident["task"],
+        ident["issue_id"],
+        fields.get("seq"),
+        fields.get("url"),
+        fields.get("title"),
+        fields.get("row_state", fields.get("state")),
+        _payload_text(fields.get("payload")),
+        store._depends_json(src),
+        store._focus_priority(src),
+    )
+
+
 def handle_git_http(verb: str, path: str, body: bytes | str) -> tuple[int, bytes]:
     """Serve /git. Returns HTTP status and a JSON body."""
     method = (verb or "").upper()
@@ -158,6 +183,11 @@ def handle_git_http(verb: str, path: str, body: bytes | str) -> tuple[int, bytes
             return ident
         if method == "DELETE":
             t = _table(backend)
+            dep = "gitjobs.JobDepend" if backend == "mssql" else "JobDepend"
+            conn.execute(
+                f"DELETE FROM {dep} WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
+                (ident["bucket"], ident["repo"], ident["task"], ident["issue_id"]),
+            )
             cur = conn.execute(
                 f"DELETE FROM {t} WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
                 (ident["bucket"], ident["repo"], ident["task"], ident["issue_id"]),
@@ -173,32 +203,12 @@ def handle_git_http(verb: str, path: str, body: bytes | str) -> tuple[int, bytes
             fields = dict(current)
             if "payload" in doc:
                 fields["payload"] = doc.get("payload")
-            for key in ("seq", "url", "title", "row_state"):
+            for key in ("seq", "url", "title", "row_state", "depends_on", "focus_priority"):
                 if key in doc:
                     fields[key] = doc.get(key)
-            row = (
-                ident["bucket"],
-                ident["repo"],
-                ident["task"],
-                ident["issue_id"],
-                fields.get("seq"),
-                fields.get("url"),
-                fields.get("title"),
-                fields.get("row_state"),
-                _payload_text(fields.get("payload")),
-            )
+            row = _job_row(ident, fields)
         else:
-            row = (
-                ident["bucket"],
-                ident["repo"],
-                ident["task"],
-                ident["issue_id"],
-                doc.get("seq"),
-                doc.get("url"),
-                doc.get("title"),
-                doc.get("row_state", doc.get("state")),
-                _payload_text(doc.get("payload")),
-            )
+            row = _job_row(ident, doc)
         if backend == "sqlite":
             store._upsert_sqlite(conn, row)
         else:

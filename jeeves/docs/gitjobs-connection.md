@@ -104,10 +104,10 @@ shared password. `POST /bob/v1/git` stays the GitHub webhook.
 |------|--------|
 | GET | List rows. Query `bucket`, `repo`, `task`, `issue_id` filters. |
 | PUT, POST | Upsert one job. Body needs `bucket`, `repo`, `task`, `issue_id`. |
-| PATCH | Update `seq`, `url`, `title`, `row_state`, `payload` on an existing row. |
+| PATCH | Update `seq`, `url`, `title`, `row_state`, `payload`, `depends_on`, or `focus_priority`. |
 | DELETE | Delete that identity. |
 
-`bucket` is `unaccepted`, `accepted`, or `done`. Example:
+`bucket` is `unaccepted`, `accepted`, or `done`. `depends_on` is a list of `#N` (same repo) or `owner/repo#N` tokens, stored on the row and in `gitjobs.JobDepend`. `focus_priority` is an integer (lower is sooner), the same number as a focus-list priority. Example:
 
 ```text
 PUT /git

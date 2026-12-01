@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -93,6 +94,8 @@ def _row_tuple(bucket: str, row: dict) -> tuple | None:
     url = str(row.get("url") or "").strip() or None
     title = str(row.get("title") or "").strip() or None
     row_state = str(row.get("state") or "").strip() or None
+    depends = _depends_json(row)
+    focus = _focus_priority(row)
     return (
         bucket,
         repo,
@@ -103,6 +106,8 @@ def _row_tuple(bucket: str, row: dict) -> tuple | None:
         title,
         row_state,
         _payload_json(row),
+        depends,
+        focus,
     )
 
 
@@ -128,8 +133,22 @@ def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
             UpdatedAtUtc TEXT NOT NULL,
             UNIQUE (Bucket, Repo, Task, IssueId)
         );
+        CREATE TABLE IF NOT EXISTS JobDepend (
+            Bucket TEXT NOT NULL,
+            Repo TEXT NOT NULL,
+            Task TEXT NOT NULL,
+            IssueId TEXT NOT NULL,
+            DependsRepo TEXT NOT NULL,
+            DependsNumber INTEGER NOT NULL,
+            PRIMARY KEY (Bucket, Repo, Task, IssueId, DependsRepo, DependsNumber)
+        );
         """
     )
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(Job)").fetchall()}
+    if "DependsJson" not in cols:
+        conn.execute("ALTER TABLE Job ADD COLUMN DependsJson TEXT")
+    if "FocusPriority" not in cols:
+        conn.execute("ALTER TABLE Job ADD COLUMN FocusPriority INTEGER")
     if not conn.execute(
         "SELECT 1 FROM SchemaVersion WHERE Version = 1"
     ).fetchone():
@@ -177,6 +196,101 @@ def open_store() -> Iterator[GitjobsConn | None]:
         conn.close()
 
 
+_DEPENDS_RE = re.compile(
+    r"(?im)(?:^|\n)\s*(?:\*\*)?Depends-on(?:\*\*)?\s*:\s*([^\n]+)"
+)
+
+
+def _focus_priority(row: dict) -> int | None:
+    raw = row.get("focus_priority", row.get("priority"))
+    if raw is None or str(raw).strip() == "":
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _depends_refs(row: dict) -> list[str]:
+    """Normalized ``owner/repo#n`` tokens from depends_on and a Depends-on line."""
+    home = str(row.get("repo") or "").strip()
+    found: list[str] = []
+    raw = row.get("depends_on")
+    chunks: list[str] = []
+    if isinstance(raw, list):
+        chunks.extend(str(x) for x in raw)
+    elif isinstance(raw, str) and raw.strip():
+        chunks.append(raw)
+    blob = f"{row.get('title') or ''}\n{row.get('body') or ''}"
+    for m in _DEPENDS_RE.finditer(blob):
+        chunks.append(m.group(1))
+    seen: set[str] = set()
+    for chunk in chunks:
+        for tok in re.split(r"[,;\s]+", chunk.strip()):
+            tok = tok.strip().strip("`*")
+            if not tok or tok.lower() in {"none", "(none)"}:
+                continue
+            if tok.startswith("#") and home:
+                tok = f"{home}{tok}"
+            elif "#" not in tok and tok.isdigit() and home:
+                tok = f"{home}#{tok}"
+            if "#" not in tok:
+                continue
+            repo_part, _, num = tok.rpartition("#")
+            if not num.isdigit() or not repo_part:
+                continue
+            canon = f"{repo_part}#{int(num)}"
+            key = canon.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append(canon)
+    return found
+
+
+def _depends_json(row: dict) -> str | None:
+    refs = _depends_refs(row)
+    if not refs:
+        return None
+    return json.dumps(refs, separators=(",", ":"))
+
+
+def _replace_depends_sqlite(conn, bucket, repo, task, issue_id, depends_json) -> None:
+    conn.execute(
+        "DELETE FROM JobDepend WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
+        (bucket, repo, task, issue_id),
+    )
+    for ref in json.loads(depends_json or "[]"):
+        drepo, _, num = str(ref).rpartition("#")
+        conn.execute(
+            """
+            INSERT INTO JobDepend (Bucket, Repo, Task, IssueId, DependsRepo, DependsNumber)
+            VALUES (?,?,?,?,?,?)
+            """,
+            (bucket, repo, task, issue_id, drepo, int(num)),
+        )
+
+
+def _replace_depends_mssql(cur, bucket, repo, task, issue_id, depends_json) -> None:
+    cur.execute(
+        """
+        DELETE FROM gitjobs.JobDepend
+        WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?
+        """,
+        (bucket, repo, task, issue_id),
+    )
+    for ref in json.loads(depends_json or "[]"):
+        drepo, _, num = str(ref).rpartition("#")
+        cur.execute(
+            """
+            INSERT INTO gitjobs.JobDepend
+                (Bucket, Repo, Task, IssueId, DependsRepo, DependsNumber)
+            VALUES (?,?,?,?,?,?)
+            """,
+            (bucket, repo, task, issue_id, drepo, int(num)),
+        )
+
+
 def _upsert_sqlite(conn: sqlite3.Connection, row: tuple) -> None:
     (
         bucket,
@@ -188,6 +302,8 @@ def _upsert_sqlite(conn: sqlite3.Connection, row: tuple) -> None:
         title,
         row_state,
         payload,
+        depends_json,
+        focus_priority,
     ) = row
     now = _utc_now()
     existing = conn.execute(
@@ -200,18 +316,18 @@ def _upsert_sqlite(conn: sqlite3.Connection, row: tuple) -> None:
         conn.execute(
             """
             UPDATE Job SET Seq=?, Url=?, Title=?, RowState=?, PayloadJson=?,
-                UpdatedAtUtc=?
+                DependsJson=?, FocusPriority=?, UpdatedAtUtc=?
             WHERE JobId=?
             """,
-            (seq, url, title, row_state, payload, now, existing[0]),
+            (seq, url, title, row_state, payload, depends_json, focus_priority, now, existing[0]),
         )
     else:
         conn.execute(
             """
             INSERT INTO Job (
                 Bucket, Repo, Task, IssueId, Seq, Url, Title, RowState,
-                PayloadJson, CreatedAtUtc, UpdatedAtUtc
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                PayloadJson, DependsJson, FocusPriority, CreatedAtUtc, UpdatedAtUtc
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 bucket,
@@ -223,10 +339,13 @@ def _upsert_sqlite(conn: sqlite3.Connection, row: tuple) -> None:
                 title,
                 row_state,
                 payload,
+                depends_json,
+                focus_priority,
                 created,
                 now,
             ),
         )
+    _replace_depends_sqlite(conn, bucket, repo, task, issue_id, depends_json)
 
 
 def _delete_sqlite_orphans(conn: sqlite3.Connection, keep: set[tuple[str, str, str, str]]) -> int:
@@ -237,6 +356,10 @@ def _delete_sqlite_orphans(conn: sqlite3.Connection, keep: set[tuple[str, str, s
     for bucket, repo, task, issue_id in rows:
         key = _job_key(bucket, repo, task, issue_id)
         if key not in keep:
+            conn.execute(
+                "DELETE FROM JobDepend WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
+                (bucket, repo, task, issue_id),
+            )
             conn.execute(
                 "DELETE FROM Job WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
                 (bucket, repo, task, issue_id),
@@ -256,6 +379,8 @@ def _upsert_mssql(conn, row: tuple) -> None:
         title,
         row_state,
         payload,
+        depends_json,
+        focus_priority,
     ) = row
     cur = conn.cursor()
     cur.execute(
@@ -266,11 +391,11 @@ def _upsert_mssql(conn, row: tuple) -> None:
            AND target.Task = src.Task AND target.IssueId = src.IssueId
         WHEN MATCHED THEN
             UPDATE SET Seq=?, Url=?, Title=?, RowState=?, PayloadJson=?,
-                UpdatedAtUtc=SYSUTCDATETIME()
+                DependsJson=?, FocusPriority=?, UpdatedAtUtc=SYSUTCDATETIME()
         WHEN NOT MATCHED THEN
             INSERT (Bucket, Repo, Task, IssueId, Seq, Url, Title, RowState,
-                PayloadJson, CreatedAtUtc, UpdatedAtUtc)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+                PayloadJson, DependsJson, FocusPriority, CreatedAtUtc, UpdatedAtUtc)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                 SYSUTCDATETIME(), SYSUTCDATETIME());
         """,
         (
@@ -283,6 +408,8 @@ def _upsert_mssql(conn, row: tuple) -> None:
             title,
             row_state,
             payload,
+            depends_json,
+            focus_priority,
             bucket,
             repo,
             task,
@@ -292,8 +419,11 @@ def _upsert_mssql(conn, row: tuple) -> None:
             title,
             row_state,
             payload,
+            depends_json,
+            focus_priority,
         ),
     )
+    _replace_depends_mssql(cur, bucket, repo, task, issue_id, depends_json)
 
 
 def _delete_mssql_orphans(conn, keep: set[tuple[str, str, str, str]]) -> int:
@@ -304,6 +434,13 @@ def _delete_mssql_orphans(conn, keep: set[tuple[str, str, str, str]]) -> int:
     for bucket, repo, task, issue_id in rows:
         key = _job_key(bucket, repo, task, issue_id)
         if key not in keep:
+            cur.execute(
+                """
+                DELETE FROM gitjobs.JobDepend
+                WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?
+                """,
+                (bucket, repo, task, issue_id),
+            )
             cur.execute(
                 """
                 DELETE FROM gitjobs.Job
