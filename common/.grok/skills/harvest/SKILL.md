@@ -844,6 +844,14 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Give Cursor seats a run_dir/cursor-home USERPROFILE (seed cli-config once) like GROK_HOME --- do not share one Windows profile across parallel agent.cmd children.
 <!-- harvest-tip:intake-in_0884ff42cb674eef -->
 - Docs-only gate-decision PRs: re-run fr9858/fr9434/fr10059 and pin operator phrase in digest doc; fix stale test docstrings describing rejected rule A
+<!-- harvest-tip:intake-in_019e46866ec7418a -->
+- heal_bored_latency recycle_skipped:no_machine on marchhare-cloudN: _seat_machine_id in enqueue_recycleseat_shop_only and marchhare-cloudN stall keys in _bored_latency_stable_key
+<!-- harvest-tip:intake-in_04fb4794a48548ec -->
+- Under fuel-hold only, pass SeatNick into Get-BobTrayAutoSeatStartBlockReason for restore-after-recycle when clicked-seats.txt has the nick; empty-online still blocks all auto restore paths.
+<!-- harvest-tip:intake-in_3ea6df962a1e4ece -->
+- via-intake TipForm-restore titles are shop FR receipts: seat closes NOT_PLANNED with #9462 pointer, not a new implement PR from redqueen
+<!-- harvest-tip:intake-in_4c97705a548646c6 -->
+- gitjobs FR-1: ship SQL DDL + gitjobs_migrate.py --dry-run in CI; walrus apply stays ops sqlcmd not seat pin
 <!-- harvest-tip:intake-in_1b6d327d31054e4b -->
 - offer_focus_top default checkers are None; depends_issue_open_checker is heal/sweep only (FR #10998 `_offer_stamp_checkers`)
 <!-- harvest-lessons-eof -->
