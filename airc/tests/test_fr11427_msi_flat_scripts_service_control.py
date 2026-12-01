@@ -39,11 +39,14 @@ def test_fr11427_control_script_calls_scm_resolver_with_scripts_dir():
 
 
 def test_fr11427_import_dotsource_publishes_global_get_airc_service_state():
+    """function:global: lives in PublishGlobal (FR #11411), not inside Import-BobiverseAircFleetServiceControl."""
     t = COMMON.read_text(encoding="utf-8-sig")
+    pub_start = t.index("function Import-BobiverseAircFleetControlPublishGlobal")
+    pub_end = t.index("function Import-BobiverseAircFleetServiceControl", pub_start)
+    assert "function:global:" in t[pub_start:pub_end]
     block = _block(t, "Import-BobiverseAircFleetServiceControl", "function Get-BobiverseAircFleetServiceState")
     assert ". $ctrl" in block
     assert "Import-BobiverseAircFleetControlPublishGlobal" in block
-    assert "function:global:" in block
     assert "Get-AircServiceState" in block
 
 
