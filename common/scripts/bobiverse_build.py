@@ -819,6 +819,7 @@ def decide_build(
     catalog_entries: list | None = None,
     catalog_loader: Callable[[], list] | None = None,
     version_resolver: Callable[[str], str | None] | None = None,
+    ci_status_fn: Callable[[list], list[str]] | None = None,
 ) -> BuildDecision | None:
     """FR #8490 / #8770: numbered catalog UX; auto version; catalog yml path."""
     import builds_catalog as bc
@@ -872,13 +873,24 @@ def decide_build(
 
     if sub == "status":
         rest_s = (rest or "").strip()
+
+        def _ci_lines(selected: list) -> list[str]:
+            if ci_status_fn is None or not selected:
+                return []
+            try:
+                return [str(x) for x in (ci_status_fn(selected) or []) if str(x).strip()]
+            except Exception:
+                return []
+
         if not rest_s:
             running = lock.running() if lock else []
             if not running:
+                idle = ["build: no build running"]
+                idle.extend(_ci_lines(entries))
                 return BuildDecision(
                     True,
                     "status",
-                    ["build: no build running"],
+                    idle,
                     status_only=True,
                 )
             status_lines: list[str] = []
@@ -897,6 +909,7 @@ def decide_build(
                     f"build: running {held_repo} id={rid} "
                     f"age={age_n}s seen={seen_n}s entries={entries_bit}"
                 )
+            status_lines.extend(_ci_lines(entries))
             return BuildDecision(
                 True,
                 "status",
@@ -928,10 +941,12 @@ def decide_build(
         line = (
             f"build status: {n}) {entry.name} {repo} running={rid or 'none'}"
         )
+        one = [line]
+        one.extend(_ci_lines([entry]))
         return BuildDecision(
             True,
             "status",
-            [line],
+            one,
             [repo],
             status_only=True,
             catalog_index=n,
