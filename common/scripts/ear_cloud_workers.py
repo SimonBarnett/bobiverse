@@ -270,18 +270,59 @@ def cursor_tokens_message(exe: str, install_root: Path | str) -> str:
     return ""
 
 
+def _repo_is_bobiverse(repo: str) -> bool:
+    raw = (repo or "").strip().lower()
+    if not raw:
+        return False
+    if raw == "simonbarnett/bobiverse":
+        return True
+    return raw.split("/")[-1].strip() == "bobiverse"
+
+
+def fr_assign_github_missing(repo: str, num: str, *, token: str) -> bool:
+    """True when the GitHub issue is gone (404/410). Unknown failures return False (FR #11509)."""
+    repo_c = (repo or "").strip()
+    num_c = str(num or "").strip().lstrip("#")
+    tok = (token or "").strip()
+    if not repo_c or not num_c.isdigit() or not tok:
+        return False
+    api = f"https://api.github.com/repos/{repo_c}/issues/{num_c}"
+    req = urllib.request.Request(
+        api,
+        headers={
+            "Authorization": f"Bearer {tok}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "bobiverse-ear-cloud",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return not (200 <= int(getattr(resp, "status", 200) or 200) < 300)
+    except urllib.error.HTTPError as e:
+        code = int(getattr(e, "code", 0) or 0)
+        if code in (404, 410):
+            return True
+        return False
+    except OSError:
+        return False
+
+
 def workspace_for_repo(repo: str, install_root: Path | str | None = None) -> str:
     """Local git checkout for ``owner/name``, when one is already on disk.
 
     Fleet bob installs are ``<ai root>\\bob``, not ``<ai root>\\bobiverse``.
     An empty result must not be passed to Cursor (``Set-Location ''`` exits 1).
+
+    FR #11509: ``install_root`` (bob sparse checkout) is only the workspace for
+    ``SimonBarnett/bobiverse``, never a fallback for foreign product repos.
     """
     name = (repo or "").split("/")[-1].strip()
     if not name:
         return ""
     candidates: list[Path] = []
     root = Path(install_root) if str(install_root or "").strip() else None
-    if root is not None:
+    if root is not None and _repo_is_bobiverse(repo):
         candidates.append(root)
     candidates.append(Path(r"C:\ai") / name)
     if name == "bobiverse":
@@ -1976,6 +2017,38 @@ def run_one_seat(
                 if decide_assign(parsed) != "ack":
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _receipt(wire, "outbox")
+                    continue
+                preflight_env: dict[str, str] = {}
+                gh_preflight = apply_seat_gh(preflight_env, install_root=install_root)
+                if (
+                    parsed["task"] == "FR"
+                    and gh_preflight != "none"
+                    and fr_assign_github_missing(
+                        parsed["repo"],
+                        parsed["num"],
+                        token=preflight_env.get("GH_TOKEN", ""),
+                    )
+                ):
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    _receipt("reason=product_repo_missing", "outbox")
+                    log(
+                        log_line(
+                            "NACK",
+                            nick,
+                            task=parsed["task"],
+                            job=job,
+                            reason="product_repo_missing",
+                        )
+                    )
+                    report_agent_error(
+                        nick=nick,
+                        job=job,
+                        reason="product_repo_missing",
+                        detail="GitHub repo or issue not found",
+                        install_root=install_root,
+                        log=log,
+                    )
                     continue
                 outbox.parent.mkdir(parents=True, exist_ok=True)
                 ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
