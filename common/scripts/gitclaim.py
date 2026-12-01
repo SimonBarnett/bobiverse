@@ -8967,6 +8967,25 @@ def last_worker_activity(home: Path, nick: str) -> float | None:
 
 
 OFFER_TIMEOUT_S = 90.0
+
+
+def offer_pin_holds(row: dict, now: float) -> bool:
+    """True while this row is still one seat's job.
+
+    A missing timestamp stays held. Releasing it would let the next seat take
+    the same job. Shop-snapshot misses do not end the pin early.
+    """
+    to = str((row or {}).get("offered_to") or "").strip()
+    if not to:
+        return False
+    raw = str((row or {}).get("offered_ts") or "").strip()
+    if not raw:
+        return True
+    try:
+        age = float(now) - datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return True
+    return age < offer_timeout_s(row)
 # FR #2811 / FR #3893: giveup/done-push offers stay sticky through harvest_hold_s so a held assign is not stolen.
 GIVEUP_OFFER_EXTRA_S = 90.0
 # FR #2309: max same-nick rebroadcasts without ACK before clearing the pin.
@@ -16207,6 +16226,8 @@ def offer_focus_top(
                 ):
                     # FR #8442: grok paste / submit-verify is still in flight.
                     continue
+                if offer_pin_holds(cand, now_f):
+                    continue
                 if dead_pin or age >= offer_timeout_s(cand):
                     # FR #7966: a silent seat is a recorded refusal, not a fresh offer.
                     if not dead_pin:
@@ -19912,6 +19933,9 @@ def purge_offered_to_shop_absent(
             if not to:
                 continue
             if seat_in_shop_snapshot(home, to):
+                continue
+            # One job, one seat. A snapshot miss must not free a live pin.
+            if offer_pin_holds(cand, now_f):
                 continue
             to_c = (canonical_worker_nick(to) or to).strip()
             with contextlib.suppress(Exception):
