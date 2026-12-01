@@ -903,8 +903,9 @@ def is_mrb_process_routing_lesson(text: str) -> bool:
     return False
 
 
-# FR #11074: operational MRB playbooks (Self-MRB, embed pins, chair gate stubs) belong in
-# bobiverse-bob-job-mrb, not lesson(harvest). Distinct from FR #2970 process-routing meta.
+# FR #11074 / #11143: operational MRB playbooks (Self-MRB, embed pins, chair gate stubs,
+# diff-vs-main / LOCKED bullet pins) belong in bobiverse-bob-job-mrb, not lesson(harvest).
+# Distinct from FR #2970 process-routing meta.
 _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"(?i)(?:"
     r"self[- ]mrb|"
@@ -919,7 +920,11 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"empty[- ]offer.*self_mrb|"
     r"intervene_assign.*mrb|"
     r"\bairc(?:\s+|-)cs-07\s+mrb\b|"
-    r"\bmrb\s+airc\b"
+    r"\bmrb\s+airc\b|"
+    r"mrb\s+diff[- ]vs[- ]main|"
+    r"diff[- ]vs[- ]main.{0,120}\b(?:mrb|pin|locked)|"
+    r"net-new\s+locked|"
+    r"locked\s+bullet"
     r")"
 )
 
