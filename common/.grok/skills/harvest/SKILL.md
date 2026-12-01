@@ -804,7 +804,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_d44688999fa449d8 -->
 - When an MRB tip stacks ear-nack on already-merged offer-gate (#10921), FAIL-supersede to the clean branch PR; re-verify pytest on main before DONE PASS.
 <!-- harvest-tip:intake-in_1ccc94bfbd884efa -->
-- Walrus overlay: non_chair_overlay(require_missing_queue=False) plus narrow _missing_digest_overlay_blocked so unknown child probe does not fake ear-down
+- Walrus overlay: ircbob_ear uses _common.non_chair_overlay(require_missing_queue=False) and _missing_digest_overlay_blocked so unknown child probe does not fake ear-down
 <!-- harvest-tip:intake-in_7eaed5fcaa9b446c -->
 - Parallel fr-10902 vs #9130: on airc_scm_host add/add keep main _service_table_sentinel(cast); net merge delta is test_fr10902 subprocess pin only
 <!-- harvest-tip:intake-in_0737052bc8d04896 -->
