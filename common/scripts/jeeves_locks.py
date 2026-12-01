@@ -1,8 +1,8 @@
 """FR #1993: in-process locks + single-instance mutex for jeeves.exe (chair+HTTP).
 
-When the chair and BobCallback share one process, disk ``git-claim.lock`` must not
-serialize same-process threads for LOCK_WAIT_S. Enable the in-proc RLock before
-starting HTTP + chair. Cross-process tools still use the on-disk lock.
+When the chair and BobCallback share one process, enable the in-proc RLock before
+starting HTTP + chair so same-process threads do not wait on the disk lock alone.
+``gitclaim._lock`` still takes ``git-claim.lock`` for cross-process safety (#11604).
 """
 from __future__ import annotations
 
