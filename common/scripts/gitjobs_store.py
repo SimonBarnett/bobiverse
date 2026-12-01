@@ -51,24 +51,33 @@ def writers_configured() -> bool:
     return sqlite_path() is not None or mssql_connection_string() is not None
 
 
+def normalize_gitjobs_issue_id(ident: str | int | None) -> str:
+    """Canonical ``#N`` IssueId for gitjobs rows (FR #10994 writers, HTTP /git)."""
+    s = str(ident or "").strip()
+    if not s:
+        return ""
+    if s.startswith("#"):
+        return s
+    if s.isdigit():
+        return f"#{s}"
+    return s
+
+
+def normalize_gitjobs_task(task: str | None) -> str:
+    return str(task or "").strip().upper()
+
+
 def _job_key(bucket: str, repo: str, task: str, issue_id: str) -> tuple[str, str, str, str]:
     return (
         str(bucket or "").strip().lower(),
         str(repo or "").strip(),
-        str(task or "").strip().upper(),
-        str(issue_id or "").strip(),
+        normalize_gitjobs_task(task),
+        normalize_gitjobs_issue_id(issue_id),
     )
 
 
 def _issue_id(row: dict) -> str:
-    ident = str(row.get("id") or "").strip()
-    if not ident:
-        return ""
-    if ident.startswith("#"):
-        return ident
-    if ident.isdigit():
-        return f"#{ident}"
-    return ident
+    return normalize_gitjobs_issue_id(row.get("id"))
 
 
 def _payload_json(row: dict) -> str | None:
@@ -82,7 +91,7 @@ def _row_tuple(bucket: str, row: dict) -> tuple | None:
     if not isinstance(row, dict):
         return None
     repo = str(row.get("repo") or "").strip()
-    task = str(row.get("task") or "").strip().upper()
+    task = normalize_gitjobs_task(str(row.get("task") or ""))
     issue_id = _issue_id(row)
     if not repo or not task or not issue_id:
         return None
