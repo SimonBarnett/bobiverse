@@ -870,9 +870,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_ens_cd5dfda3206f -->
 - gitjobs prod DB is git (schema gitjobs); fleet ODBC defaults in gitjobs_conn.py with BOB_GITJOBS_SERVER=walrus\BOB or walrus,14333.
 <!-- harvest-tip:intake-in_ens_daae90fd5a81 -->
-- After scrapping chair self-MRB, drop MRB ledger-touch only (FR #10999/#11100); keep UAT ledger self-touch for FR/MRB cycle plus giveup and fr_done; workers own self-UAT.
-<!-- harvest-tip:intake-in_ens_d52ccf6c6edb -->
-- FR #11105: after scrapping chair self-MRB, drop UAT touch from _ledger_blocks too; repo UAT needs_human keys off giveup-all not touch-only.
 - After scrapping chair self-MRB, drop MRB and UAT ledger-touch refusal in _ledger_blocks (FR #10999/#11100/#11105); keep giveup and fr_done; repo UAT needs_human keys off giveup-all not touch-only; workers own self-MRB/self-UAT.
 <!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
 - non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
@@ -882,10 +879,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When file_submission uses skill_file_base_for_path, call merge_missing_harvest_tip_blocks(skill_file, main_md) before overlay_open_harvest_lesson_skill_md so merged tips on main are not dropped.
 <!-- harvest-tip:intake-in_467b0db973364ace -->
 - Defer TrayEngineFailure at storm trip until after FR9471 reload; decrement engineStarts on transient exit ok
-<!-- harvest-tip:intake-in_5488c11a47f34f07 -->
-- Centralize gitjobs MSSQL ODBC in gitjobs_conn; default database git not gitjobs; store/project alias mssql_connection_string.
 <!-- harvest-tip:intake-in_875efb2a78374927 -->
 - When bob-ear.exe dies in the first two seconds with FR #7548 hash mismatch, set runtime_bobreport_py_sha256 to the installed bobreport.py hash and restart ircBob. sc continue does not clear that PAUSED state.
+<!-- harvest-tip:intake-in_5488c11a47f34f07 -->
+- Centralize gitjobs MSSQL ODBC in gitjobs_conn; default database git not gitjobs; store/project alias mssql_connection_string.
 <!-- harvest-tip:intake-in_9e7b1e7b0543428a -->
 - After Services.msc hide, treat Get-Service cannot-find as hidden/denied and fall through to sc/SYSTEM --- never throw from Get-AircServiceState.
 <!-- harvest-tip:intake-in_a10c29884f554f60 -->
