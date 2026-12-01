@@ -3389,11 +3389,15 @@ def file_submission(
                     rec["twin_of"] = recent.get("url")
                     _save_record(home, rec)
                     return rec
-                existing_md = _filer_get_file(filer, repo, skill_path)
+                main_branch_md = _filer_get_file(filer, repo, skill_path)
+                existing_md = main_branch_md
                 # FR #9180: -SkillFile targeting the book path is the base content.
                 skill_file_base = skill_file_base_for_path(skill_path, files)
                 if skill_file_base is not None:
-                    existing_md = skill_file_base
+                    # FR #11072: seat SkillFile can lag main; backfill on-main harvest-tip blocks.
+                    existing_md = merge_missing_harvest_tip_blocks(
+                        skill_file_base, main_branch_md
+                    )
                 # FR #10791: default-branch SKILL.md lags open harvest-lesson tips.
                 existing_md = overlay_open_harvest_lesson_skill_md(
                     filer, repo, skill_path, existing_md
