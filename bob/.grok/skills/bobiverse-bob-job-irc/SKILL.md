@@ -24,6 +24,10 @@ You are a bob **worker seat**. This skill is the exact wire contract between you
 It matches `docs/jeeves-commands.md` (row "shop wire") and Jeeves' shop listener grammar (`shop_listen.py`, FR #211). The three job skills build on it:
 `bobiverse-bob-job-fr`, `bobiverse-bob-job-mrb`, `bobiverse-bob-job-uat`.
 
+## SQL gitjobs + JSON offer path (FR #11000)
+
+Jeeves assigns from **projected JSON** on a **JSON-only offer path**, not SQL. Walrus MSSQL **gitjobs** is writer persistence only; worker seats never open a database connection for `!bored` / offers. Cloud seats are **ephemeral** (new instance per task): chair **self-MRB** gates are retired (#10999) — still never self-review your own PR, but do not assume machine-inherit will block MRB forever. Digest **#10992** theme FRs stay **unpinned** (no `require_machine: walrus`). **#10992 supersedes #10006** file-only `queue.json` persistence. Read `jeeves/docs/jeeves-commands.md` (SQL gitjobs architecture), `jeeves/docs/gitjobs-connection.md`, and `jeeves/docs/feature-request-jeeves-sql-gitjobs-preplan-2026-11-30.md`.
+
 ## Where you speak
 
 * ONLY your own shop channel `#<machine>` (FR #224). Never a PM to anyone (not Jeeves, not `bob-*`, not simon, not another worker), never `#bobiverse`.
