@@ -903,6 +903,74 @@ def is_mrb_process_routing_lesson(text: str) -> bool:
     return False
 
 
+# FR #11074: operational MRB playbooks (Self-MRB, embed pins, chair gate stubs) belong in
+# bobiverse-bob-job-mrb, not lesson(harvest). Distinct from FR #2970 process-routing meta.
+_MRB_SKILL_PLAYBOOK_RE = re.compile(
+    r"(?i)(?:"
+    r"self[- ]mrb|"
+    r"\bmrb\s+skill\b|"
+    r"bobiverse-bob-job-mrb|"
+    r"review_blocked_for_author|"
+    r"nick_inherits_dead_seat|"
+    r"\bis_self_mrb\b|"
+    r"embed pin check|"
+    r"hostile\s+mrb|"
+    r"chair\s+self[- ]mrb|"
+    r"empty[- ]offer.*self_mrb|"
+    r"intervene_assign.*mrb"
+    r")"
+)
+
+_FR_CITE_RE = re.compile(
+    r"(?i)(?:\bFR\s*#|SimonBarnett/bobiverse#)(\d+)\b"
+)
+
+
+def is_mrb_skill_playbook_lesson(text: str) -> bool:
+    """True when the lesson documents MRB-seat playbooks, not harvest honesty-box meta."""
+    t = str(text or "")
+    if not t.strip():
+        return False
+    if is_mrb_process_routing_lesson(t):
+        return True
+    return bool(_MRB_SKILL_PLAYBOOK_RE.search(t))
+
+
+def cited_bobiverse_fr_numbers(text: str) -> list[int]:
+    """Return cited FR issue numbers from lesson text (deduped, stable order)."""
+    seen: set[int] = set()
+    out: list[int] = []
+    for m in _FR_CITE_RE.finditer(str(text or "")):
+        n = int(m.group(1))
+        if n in seen:
+            continue
+        seen.add(n)
+        out.append(n)
+    return out
+
+
+def harvest_promote_pending_open_fr(
+    filer: Any, repo: str, text: str, *, issue_repo: str | None = None
+) -> int | None:
+    """FR #11074: block harvest promote while a cited implementer FR is still open."""
+    getter = getattr(filer, "get_issue_state", None)
+    if not callable(getter):
+        return None
+    target = str(issue_repo or repo or "").strip()
+    if not target:
+        return None
+    for num in cited_bobiverse_fr_numbers(text):
+        try:
+            st = getter(target, num)
+        except GitHubDown:
+            continue
+        if st is None or not str(st).strip():
+            continue
+        if str(st).lower() == "open":
+            return num
+    return None
+
+
 def thin_twin_fail_supersede_already_covered(filer: Any, repo: str) -> bool:
     """True when fleet-ops / harvest / job-mrb already carry twin-close or MSI SkipCopy gates.
 
@@ -2361,7 +2429,7 @@ class FakeGitHubFiler:
         for row in self.issues:
             if str(row.get("repo") or "") == repo and int(row.get("number") or 0) == int(number):
                 return str(row.get("state") or "open")
-        return "open"
+        return ""
 
     def search_issue_by_marker(self, repo: str, marker: str) -> dict[str, Any] | None:
         if self.down:
@@ -3342,6 +3410,15 @@ def file_submission(
                 if tip_repo != str(repo or "").strip():
                     repo = tip_repo
                 lesson_blob = "\n".join(lessons) + "\n" + raw_body + "\n" + title
+                pending_fr = harvest_promote_pending_open_fr(filer, repo, lesson_blob)
+                if pending_fr:
+                    rec["state"] = "harvest_promote_pending_fr"
+                    rec["pending_fr"] = pending_fr
+                    rec["skill_book"] = book
+                    rec["lesson_count"] = len(lessons)
+                    rec["queued"] = False
+                    _save_record(home, rec)
+                    return rec
                 # FR #2991: thin FAIL-supersede already-covered twins never open lesson(harvest).
                 # Meta restatements ("already cover / close thin twins") are not product tips.
                 if is_fail_supersede_thin_twin_lesson(lesson_blob):
@@ -3353,11 +3430,13 @@ def file_submission(
                         rec["thin_twin_coverage"] = True
                     _save_record(home, rec)
                     return rec
-                # FR #2970: MRB process-routing lessons never open lesson(harvest).
-                if is_mrb_process_routing_lesson(lesson_blob):
+                # FR #2970 / #11074: MRB process + skill playbooks never open lesson(harvest).
+                if is_mrb_skill_playbook_lesson(lesson_blob):
                     book = "bobiverse-bob-job-mrb"
                     skill_path = SKILL_BOOK_PATHS[book]
-                    if mrb_process_routing_already_covered(filer, repo):
+                    if is_mrb_process_routing_lesson(lesson_blob) and mrb_process_routing_already_covered(
+                        filer, repo
+                    ):
                         rec["state"] = "lesson_already_covered"
                         rec["skill_book"] = book
                         rec["lesson_count"] = 0
