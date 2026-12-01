@@ -1562,6 +1562,56 @@ function Resolve-BobiverseAircServiceControlScript {
     return ''
 }
 
+function Resolve-BobiverseServiceScmScript {
+    <#
+      FR #9129 / FR #11397: locate Invoke-BobiverseServiceScm.ps1 (flat MSI, sparse worktree, split repo).
+      Flat install scripts live at InstallRoot\scripts; tracked common stays at InstallRoot\common\scripts
+      (not only <ai root>\common when flat scripts omit the helper).
+    #>
+    param(
+        [string]$ScriptsDir = '',
+        [string]$InstallRoot = ''
+    )
+    $candidates = [System.Collections.Generic.List[string]]::new()
+    if ($ScriptsDir) {
+        [void]$candidates.Add((Join-Path $ScriptsDir 'Invoke-BobiverseServiceScm.ps1'))
+        $installRootGuess = Split-Path -Parent $ScriptsDir
+        if ($installRootGuess) {
+            [void]$candidates.Add((Join-Path $installRootGuess 'common\scripts\Invoke-BobiverseServiceScm.ps1'))
+            [void]$candidates.Add((Join-Path $installRootGuess 'scripts\Invoke-BobiverseServiceScm.ps1'))
+            $grand = Split-Path -Parent $installRootGuess
+            if ($grand) {
+                [void]$candidates.Add((Join-Path $grand 'common\scripts\Invoke-BobiverseServiceScm.ps1'))
+            }
+        }
+    }
+    if ($PSScriptRoot) {
+        [void]$candidates.Add((Join-Path $PSScriptRoot 'Invoke-BobiverseServiceScm.ps1'))
+        [void]$candidates.Add((Join-Path $PSScriptRoot '..\common\scripts\Invoke-BobiverseServiceScm.ps1'))
+        [void]$candidates.Add((Join-Path $PSScriptRoot '..\..\common\scripts\Invoke-BobiverseServiceScm.ps1'))
+    }
+    if ($InstallRoot) {
+        [void]$candidates.Add((Join-Path $InstallRoot 'scripts\Invoke-BobiverseServiceScm.ps1'))
+        [void]$candidates.Add((Join-Path $InstallRoot 'common\scripts\Invoke-BobiverseServiceScm.ps1'))
+    }
+    try {
+        $ai = Get-BobiverseAiRoot
+        [void]$candidates.Add((Join-Path $ai 'common\scripts\Invoke-BobiverseServiceScm.ps1'))
+        [void]$candidates.Add((Join-Path $ai 'airc\scripts\Invoke-BobiverseServiceScm.ps1'))
+    } catch { }
+    $seen = @{}
+    foreach ($raw in $candidates) {
+        if (-not $raw) { continue }
+        try {
+            $p = [System.IO.Path]::GetFullPath($raw)
+            if ($seen.ContainsKey($p.ToLowerInvariant())) { continue }
+            $seen[$p.ToLowerInvariant()] = $true
+            if (Test-Path -LiteralPath $p) { return $p }
+        } catch { }
+    }
+    return ''
+}
+
 function Import-BobiverseAircFleetServiceControl {
     <# FR #9132: dot-source AIRC-HIDE-01 control + native SCM helpers once. #>
     if (Get-Command Get-AircServiceState -ErrorAction SilentlyContinue) { return }
