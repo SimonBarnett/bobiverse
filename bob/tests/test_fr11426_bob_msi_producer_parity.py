@@ -191,3 +191,32 @@ def test_fr11426_resolve_script_has_commit_pin():
     assert "headSha" in text
     assert "no successful" in text
     assert "build-bob-ear.yml" in text
+
+
+def test_fr11426_mrb_live_workflow_matches_producer_verify(tmp_path: Path):
+    """Hostile: merged workflow must be the FR #11426 file, not handoff-only pins."""
+    wf = ROOT / ".github" / "workflows" / "build-bob-msi.yml"
+    text = wf.read_text(encoding="utf-8")
+    assert "permissions:" in text and "actions: read" in text
+    assert "Resolve-BobMsiProducerArtifacts.ps1" in text
+    assert "Assert-BobMsiStageProducerParity.ps1" in text
+    assert "Build-BobEar.ps1" not in text
+    assert "Build-BobDialogs.ps1" not in text
+
+
+def test_fr11426_provenance_hash_used_when_present(tmp_path: Path):
+    sys.path.insert(0, str(ROOT / "bob" / "scripts"))
+    bmp = __import__("bob_msi_producer_parity")
+    d = tmp_path / "art"
+    d.mkdir()
+    payload = b"payload-for-provenance"
+    (d / "bob-status.exe").write_bytes(payload)
+    from_hash = __import__("hashlib").sha256(payload).hexdigest()
+    wrong = "f" * 64
+    (d / "provenance.txt").write_text(
+        "exe_name=bob-status.exe\nexe_sha256=%s\n" % wrong,
+        encoding="ascii",
+    )
+    got = bmp.expected_exe_hash(d, "bob-status.exe")
+    assert got == wrong
+    assert got != from_hash
