@@ -1605,6 +1605,88 @@ function Split-BobTrayStaleHeading {
     }
 }
 
+function Test-BobTrayDigestGithubUrl {
+    <#
+      FR #11418: only https://github.com/<owner>/<repo>/(issues|pull)/<n> may open from the tray.
+    #>
+    param([string]$Url)
+    $u = ([string]$Url).Trim()
+    if (-not $u) { return $false }
+    return $u -match '^https://github\.com/[^/]+/[^/]+/(issues|pull)/\d+/?$'
+}
+
+function Split-BobTrayDigestLinkSegments {
+    <#
+      FR #11418: parse ear digest work ``TASK owner/repo[#n](url)`` into plain + link spans.
+      Bare ``FR owner/repo#n`` resolves when no markdown link is present.
+    #>
+    param([string]$Line)
+    $line = [string]$Line
+    if (-not $line) {
+        return ,@([pscustomobject]@{ text = ''; url = '' })
+    }
+    $segs = New-Object System.Collections.Generic.List[object]
+    $i = 0
+    while ($i -lt $line.Length) {
+        $bi = $line.IndexOf('[', $i)
+        if ($bi -lt 0) { break }
+        if ($bi -gt $i) {
+            [void]$segs.Add([pscustomobject]@{ text = $line.Substring($i, $bi - $i); url = '' })
+        }
+        $ci = $line.IndexOf('](', $bi)
+        if ($ci -lt 0) {
+            $i = $bi + 1
+            continue
+        }
+        $label = $line.Substring($bi + 1, $ci - $bi - 1)
+        $pi = $line.IndexOf(')', $ci + 2)
+        if ($pi -lt 0) {
+            $i = $bi + 1
+            continue
+        }
+        $url = $line.Substring($ci + 2, $pi - $ci - 2).Trim()
+        if (Test-BobTrayDigestGithubUrl $url) {
+            [void]$segs.Add([pscustomobject]@{ text = $label; url = $url })
+        }
+        else {
+            [void]$segs.Add([pscustomobject]@{ text = $line.Substring($bi, $pi - $bi + 1); url = '' })
+        }
+        $i = $pi + 1
+    }
+    $tail = if ($i -lt $line.Length) { $line.Substring($i) } else { '' }
+    if ($tail) {
+        [void](Add-BobTrayDigestBareJobSegment -Tail $tail -Segments $segs)
+    }
+    elseif ($segs.Count -eq 0) {
+        [void](Add-BobTrayDigestBareJobSegment -Tail $line -Segments $segs)
+    }
+    if ($segs.Count -eq 0) {
+        return ,@([pscustomobject]@{ text = $line; url = '' })
+    }
+    return [object[]]($segs.ToArray())
+}
+
+function Add-BobTrayDigestBareJobSegment {
+    param([string]$Tail, $Segments)
+    $tail = [string]$Tail
+    if (-not $tail) { return }
+    $m = [regex]::Match($tail, '\b(FR|MRB|UAT|FIX)\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)\b')
+    if (-not $m.Success) {
+        [void]$Segments.Add([pscustomobject]@{ text = $tail; url = '' })
+        return
+    }
+    $before = $tail.Substring(0, $m.Index)
+    if ($before) { [void]$Segments.Add([pscustomobject]@{ text = $before; url = '' }) }
+    $task = $m.Groups[1].Value.ToUpperInvariant()
+    $repo = $m.Groups[2].Value
+    $num = $m.Groups[3].Value
+    $path = if ($task -in @('MRB', 'FIX')) { 'pull' } else { 'issues' }
+    $url = ('https://github.com/{0}/{1}/{2}' -f $repo, $path, $num)
+    [void]$Segments.Add([pscustomobject]@{ text = $m.Value; url = $url })
+    $after = $tail.Substring($m.Index + $m.Length)
+    if ($after) { [void]$Segments.Add([pscustomobject]@{ text = $after; url = '' }) }
+}
+
 function Format-BobPoolUpdatedLabel {
     <#
     .SYNOPSIS

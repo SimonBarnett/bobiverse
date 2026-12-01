@@ -18,8 +18,7 @@ Auth: **report / intake / jira / hours need no password** (v0.1.16). Nothing to 
 | GET | `/bob/v1/report` | Public fleet digest JSON (FR #9864: soft-degrade within `BOB_REPORT_BUILD_BUDGET_S`; may include `degraded` / `degraded_parts`). |
 | GET | `/bob/v1/digest` | Fast last-good / lightweight fleet JSON alias (FR #9864). IIS rewrites to backend digest (not a client 301 to report). |
 | POST | `/bob/v1/report` | TipForm / status callback (`op`: merge\|delete-worker\|worker-remove\|shop-down); **no secret; machine must be on the Jeeves roster**. **`delete-worker` / `worker-remove`:** HTTP **204** when a digest row changed (including `workers_last_good` snapshot cleanup), **200** when unchanged (FR #9145 / #9042). |
-| POST | `/bob/v1/git` | GitHub events into the Jeeves digest queue. The chair still accepts this path. New GitHub hooks use `/bob/v1/github`. |
-| POST | `/bob/v1/github` | GitHub webhook into the gitjobs database only. BobCallback creates or updates `gitjobs.Repo` and `gitjobs.Job`. It does not write the Jeeves queue. `repository` creates or renames a repo. `issues` and `pull_request` upsert an FR or MRB job. Closed moves the job to `done`. |
+| POST | `/bob/v1/git` | GitHub webhook. Existing repo hooks stay on this path. BobCallback writes `gitjobs.Repo` and `gitjobs.Job` from `repository`, `issues`, and `pull_request`, and still updates the digest queue. |
 | POST | `/bob/v1/intake` | Harvest/intake (`kind`: issue\|fr\|skill\|harvest); **`repo` required** (`owner/name`) — **open, no secret** — **not** `/bob/v1/harvest` |
 | POST/GET | `/bob/v1/jira` | Jira-style intake — **open, no secret** |
 | POST | `/bob/v1/hours` | Create a work-time entry (open or closed); needs `idempotency_key` — **open, no secret** (FR #3450) |

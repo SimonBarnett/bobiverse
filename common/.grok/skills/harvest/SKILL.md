@@ -1007,6 +1007,9 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Airc MSI flatten puts control scripts in scripts\, not airc\scripts or common\scripts. Prove SYSTEM connectivity with a SYSTEM scheduled task against the IPv4 from Dns.GetHostAddresses, not BeginConnect on the hostname.
 <!-- harvest-tip:intake-in_34b15cce349b42c1 -->
 - After FR #11363 Bob ear owns !copilot: delete focus_ignore.parse_copilot_cmd; pin with hasattr test + test_fr10063 dispatch None.
+- Copilot supervisor tick must write copilot-seats/<nick>/start-config.json (bob.ntsa.uk MCP only) before HELO; pin test_default_launch_writes_start_config_before_helo.
+<!-- harvest-tip:intake-in_2d51f172277243b6 -->
+- Airc MSI flatten puts control scripts in scripts\, not airc\scripts or common\scripts. Prove SYSTEM connectivity with a SYSTEM scheduled task against the IPv4 from Dns.GetHostAddresses, not BeginConnect on the hostname.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

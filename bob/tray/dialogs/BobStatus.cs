@@ -1,4 +1,5 @@
-// t828u: Status card as a fast compiled exe. Same content as the TipForm: Copilot pool + Grok account rows
+// t828u: Status card as a fast compiled exe. FR #11418: worker/task rows open github.com issue or pull links.
+// Same content as the TipForm: Copilot pool + Grok account rows
 // (Cursor spending-group bars removed after account unification), workers as "{irc nick}: {[kind/start_model[!]] }{doing|idle}" from the digest (FR #7147),
 // alert, version footer.
 // Non-pool fields come from <root>\run\tray-status.json (alerts/title/attention). FR #7510: pool paint
@@ -164,9 +165,10 @@ namespace BobDialogs
         readonly Font fTitle = new Font("Segoe UI Semibold", 11f), fSect = new Font("Segoe UI Semibold", 9.5f), fHead = new Font("Segoe UI Semibold", 9f),
             fText = new Font("Segoe UI", 9f), fSmall = new Font("Segoe UI", 8f);
         static readonly Color Bg = Color.FromArgb(22, 27, 34), Fg = Color.FromArgb(230, 237, 243), Muted = Color.FromArgb(139, 148, 158),
-            Track = Color.FromArgb(48, 54, 61), Red = Color.FromArgb(248, 81, 73);
+            Track = Color.FromArgb(48, 54, 61), Red = Color.FromArgb(248, 81, 73), LinkCol = Color.FromArgb(88, 166, 255);
         const TextFormatFlags Tf = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.Top;
         readonly List<KeyValuePair<Rectangle, string>> helpRects = new List<KeyValuePair<Rectangle, string>>();
+        readonly List<KeyValuePair<Rectangle, string>> linkRects = new List<KeyValuePair<Rectangle, string>>();
         readonly ToolTip tip = new ToolTip();
         string lastTip = "";
         public Rectangle CloseRect = new Rectangle(386, 8, 24, 22);
@@ -182,6 +184,35 @@ namespace BobDialogs
         void Draw(Graphics g, string s, Font f, Color c, int x, int y) { TextRenderer.DrawText(g, s, f, new Point(x, y), c, Tf); }
 
         static int TextW(Graphics g, string s, Font f) { return TextRenderer.MeasureText(g, s, f, Size.Empty, Tf).Width; }
+
+        // FR #11418: worker / task digest lines open github.com issue or pull URLs.
+        int DrawDigestTextLine(Graphics g, string line, Font f, int x, int y)
+        {
+            int cur = x;
+            int maxH = 0;
+            foreach (Common.DigestTextSegment seg in Common.ParseDigestTextSegments(line))
+            {
+                string t = seg.Text ?? "";
+                if (t.Length == 0) continue;
+                Color c = string.IsNullOrEmpty(seg.Url) ? Fg : LinkCol;
+                Draw(g, t, f, c, cur, y);
+                int w = TextW(g, t, f);
+                if (!string.IsNullOrEmpty(seg.Url))
+                    linkRects.Add(new KeyValuePair<Rectangle, string>(new Rectangle(cur, y, w, 16), seg.Url));
+                cur += w;
+                int h = TextRenderer.MeasureText(g, t, f, Size.Empty, Tf).Height;
+                if (h > maxH) maxH = h;
+            }
+            if (maxH < 16) maxH = 16;
+            return maxH;
+        }
+
+        string LinkAt(Point p)
+        {
+            foreach (KeyValuePair<Rectangle, string> kv in linkRects)
+                if (kv.Key.Contains(p)) return kv.Value;
+            return "";
+        }
 
         static GraphicsPath Round(int x, int y, int w, int h, int r)
         {
@@ -294,6 +325,7 @@ namespace BobDialogs
         public int Render(Graphics g)
         {
             helpRects.Clear();
+            linkRects.Clear();
             StatusModel m = Model;
             int y = 12;
             Draw(g, m.Title, fTitle, Fg, 14, y);
@@ -313,7 +345,11 @@ namespace BobDialogs
                 {
                     y = UsageRow(g, 32, y, r, 354);
                     if (r.Lines.Count == 0) { y += 4; continue; }
-                    foreach (string line in r.Lines) { Draw(g, line, fText, Fg, 46, y + 2); y += 16; }
+                    foreach (string line in r.Lines)
+                    {
+                        int lh = DrawDigestTextLine(g, line, fText, 46, y + 2);
+                        y += Math.Max(16, lh + 2);
+                    }
                     y += 8;
                 }
             }
@@ -368,8 +404,8 @@ namespace BobDialogs
                 foreach (string tl in m.CopilotTaskLines)
                 {
                     if (string.IsNullOrWhiteSpace(tl)) continue;
-                    Draw(g, tl.Trim(), fSmall, Fg, 46, y);
-                    y += 16;
+                    int lh = DrawDigestTextLine(g, tl.Trim(), fSmall, 46, y);
+                    y += Math.Max(16, lh + 2);
                 }
             }
             y += 6;
@@ -385,9 +421,20 @@ namespace BobDialogs
         {
             string t = "";
             foreach (KeyValuePair<Rectangle, string> kv in helpRects) if (kv.Key.Contains(e.Location)) { t = kv.Value; break; }
-            Cursor = CloseRect.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
+            bool onLink = LinkAt(e.Location).Length > 0;
+            Cursor = CloseRect.Contains(e.Location) || onLink ? Cursors.Hand : Cursors.Default;
             if (t != lastTip) { lastTip = t; if (t.Length > 0) tip.Show(t, this, e.X + 12, e.Y + 18, 30000); else tip.Hide(this); }
             base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                string url = LinkAt(e.Location);
+                if (url.Length > 0) Common.TryOpenGithubUrl(url);
+            }
+            base.OnMouseDown(e);
         }
     }
 
