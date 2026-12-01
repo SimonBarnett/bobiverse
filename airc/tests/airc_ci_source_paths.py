@@ -35,7 +35,9 @@ AIRC_CI_STATIC_PATHS = [
     "airc/scripts/Build-Airc.ps1",
     "airc/tests/airc_ci_source_paths.py",
     "airc/tests/test_fr7276_airc_build_ci.py",
+    "airc/tests/test_fr11021_airc_onedir_native_scm.py",
     "common/scripts/Bobiverse-Common.ps1",
+    "common/scripts/Pack-BobiverseRelease.ps1",
     "common/requirements-freeze.txt",
 ]
 
