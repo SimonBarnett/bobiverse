@@ -10,6 +10,7 @@ Digest: https://github.com/SimonBarnett/bobiverse/issues/11390
 | D3 | `docs/feature-request-grok-build-tray-menu-2026-12-01.md` | https://github.com/SimonBarnett/bobiverse/issues/11393 |
 | D4 | `docs/feature-request-grok-build-ear-bob-2026-12-01.md` | https://github.com/SimonBarnett/bobiverse/issues/11394 |
 | D5 | `docs/feature-request-grok-build-fleet-install-2026-12-01.md` | https://github.com/SimonBarnett/bobiverse/issues/11395 |
+| D6 | `docs/feature-request-grok-build-tray-copilot-2026-12-01.md` | https://github.com/SimonBarnett/bobiverse/issues/11403 |
 
 D5 and D2 depend on D1. D3 depends on D2. D4 depends on D2 and D5.
 

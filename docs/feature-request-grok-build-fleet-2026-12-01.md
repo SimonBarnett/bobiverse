@@ -2,7 +2,7 @@
 
 ## Outcome
 
-Every fleet machine starts work through the unified Grok Build CLI. `GET https://bob.ntsa.uk/bob/v1/models` lists that CLI plus Copilot only. The bob ear starts Bob on Grok Build. OpenCode and the tray Workers submenu are gone.
+Every fleet machine starts work through the unified Grok Build CLI. `GET https://bob.ntsa.uk/bob/v1/models` lists that CLI plus Copilot only. The bob ear starts Bob on Grok Build. OpenCode, the tray Workers submenu, and the tray digest Copilot area are gone. The ear creates Copilot seats when tokens are available (#11362).
 
 Home repo: SimonBarnett/bobiverse. Index: `docs/fr-index-grok-build-fleet-2026-12-01.md`.
 
@@ -26,6 +26,7 @@ The tray and the CLI the bob ear starts are the product. `GET|PUT /bob/v1/models
 | S7 | No Workers menu | The submenu that starts Grok, Cursor, or OpenCode is absent | Open the tray menu | That submenu is present |
 | S8 | Ear starts Bob | The ear start log names agent Bob and the Grok Build CLI | `bob/tests/` start log contains agent Bob and the Grok Build exe path | The ear still launches the Cursor CLI or `grok.exe` |
 | S9 | Fleet binary | Each digest machine starts seats with the Grok Build CLI | Per-machine command resolution recorded in `bob/tests/` or the install log | A digest machine still starts `grok.exe` or the Cursor CLI |
+| S10 | No Copilot tray area | The tray digest shows no Copilot family, bar, or task lines | `docs/mocks/grok-build-fleet/home.html` and `bob/tray/tools/Watch-BobTray.ps1` contain no Copilot fuel family row | The tray still paints Copilot pool or task lines |
 
 Open #11367 requires start model `Copilot-MRB`. S5 replaces that id with one `Copilot` row. Do not leave both ids required.
 
