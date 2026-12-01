@@ -1032,6 +1032,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Never use bob install_root as workspace for foreign FR repos; NACK product_repo_missing on GitHub 404/410 before ACK.
 <!-- harvest-tip:intake-in_ens_ee999de118a9 -->
 - When reusing fr-N branch, fetch PR state before push; if MERGED with missing commits, cherry-pick to new branch and Refs the closed issue
+<!-- harvest-tip:intake-in_ens_8c4d642defeb -->
+- gitjobs_ci: workflow_run/check_run upsert keyed by RepoId+Source+ExternalId; migrate dry-run must list 014_ci.sql at schema 14
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
