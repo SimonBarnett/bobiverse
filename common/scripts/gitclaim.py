@@ -7211,6 +7211,9 @@ def canonical_worker_nick(nick: str) -> str | None:
     cloud = bobreport.parse_cloud_seat_nick(nick)
     if cloud:
         return f"{cloud[0]}-{cloud[1]}"
+    copilot = bobreport.parse_copilot_seat_nick(nick)
+    if copilot:
+        return f"{copilot[0]}-{copilot[1]}"
     seat = bobreport.parse_seat_nick(nick)
     if seat:
         return f"{seat[0]}-{seat[1]}"
@@ -7344,7 +7347,11 @@ def _channel(target: str) -> str:
 
 
 def worker_shop_channel(nick: str) -> str | None:
-    parsed = bobreport.parse_seat_nick(nick) or bobreport.parse_cloud_seat_nick(nick)
+    parsed = (
+        bobreport.parse_seat_nick(nick)
+        or bobreport.parse_cloud_seat_nick(nick)
+        or bobreport.parse_copilot_seat_nick(nick)
+    )
     if not parsed:
         return None
     try:
@@ -19942,7 +19949,11 @@ def seat_shop_member_snapshot(
     FR #7186 / #10822: same snapshot ``assign_row`` uses after NAMES reconcile.
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
-    seat_mid = bobreport.parse_seat_nick(me)
+    seat_mid = (
+        bobreport.parse_seat_nick(me)
+        or bobreport.parse_cloud_seat_nick(me)
+        or bobreport.parse_copilot_seat_nick(me)
+    )
     if not seat_mid:
         return None, ""
     try:

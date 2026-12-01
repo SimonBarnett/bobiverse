@@ -896,6 +896,24 @@ def seat_machine_ids() -> tuple[str, ...]:
 
 
 _CLOUD_SEAT_RE = re.compile(r"^(.+)-cloud(\d+)$")
+_COPILOT_SEAT_RE = re.compile(r"^(.+)-copilot(\d+)$")
+
+
+def parse_copilot_seat_nick(nick: str) -> tuple[str, str] | None:
+    """``<machine>-copilot<N>`` ear Copilot shop seat. Not a pid and not ``bob-*``."""
+    n = (nick or "").strip().lower()
+    if not n or n.startswith("bob-") or n.startswith("w-"):
+        return None
+    match = _COPILOT_SEAT_RE.match(n)
+    if not match:
+        return None
+    mid = normalize_machine_id(match.group(1))
+    if not mid:
+        return None
+    num = int(match.group(2))
+    if num < 1:
+        return None
+    return mid, f"copilot{num}"
 
 
 def parse_cloud_seat_nick(nick: str) -> tuple[str, str] | None:
@@ -927,7 +945,7 @@ def is_shop_starve_nick(nick: str) -> bool:
     n = (nick or "").strip()
     if not n or n.lower().startswith("w-") or n.lower().startswith("bob-"):
         return False
-    if parse_cloud_seat_nick(n):
+    if parse_cloud_seat_nick(n) or parse_copilot_seat_nick(n):
         return True
     return bool(_SHOP_STARVE_PID_RE.match(n))
 
