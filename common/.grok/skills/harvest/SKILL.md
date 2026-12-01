@@ -917,10 +917,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Hostile pin: Install-FlamingoBobTipCatchUp order worker,tray,ear and exit 2 on -Install -DryRun together.
 <!-- harvest-tip:intake-in_b0f14c2f623049c9 -->
 - FR #11168: After `mrb_merge_gate.py --merge`, `invoke_gh_pr_merge` re-checks `gh pr view`: `state=CLOSED` without `mergedAt` is exit 1 even when `gh` returned 0 (class #11162). Parallel harvest tip folds onto main can disable auto-merge and close the PR; `gh pr view mergedAt` before fold/push (FR #10465) and comment `merge-on-green pending` when auto-merge refuses (FR #3948).
-<!-- harvest-tip:intake-in_1e609bab85de450e -->
-- Airc CS-07 MRB: prefer service-net in Install-AircConsole; Pack Build-AircServiceNet; CI MZ check; PyInstaller home args acceptable only on airc.exe path until .NET IRC lands.
-<!-- harvest-tip:intake-in_4564f0c658654ae9 -->
-- MRB airc .NET verb PRs: add shell auth-deny integration parity with STATUS and pytest pin Get-Process vs JOB GET regex before PASS
 <!-- harvest-tip:intake-in_4c7053876c284ccc -->
 - Install-BobEarExe provenance: hex SHA lines need a separate decimal elseif in Get-ProvHashMap or size keys never enter the map.
 <!-- harvest-tip:intake-in_a464a6dc7af44ba4 -->
