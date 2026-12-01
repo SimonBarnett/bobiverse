@@ -1,3 +1,5 @@
 # Host packages required when freezing jeeves.exe / bob-ear.exe (FR #6487 / #6553).
 # Install-BobiversePythonDeps pip -r this file; Build-*.ps1 --hidden-import yaml + --collect-all yaml.
 PyYAML>=6.0
+# gitjobs SQL inside frozen jeeves.exe. Lazy import is invisible to PyInstaller.
+pyodbc>=5.0
