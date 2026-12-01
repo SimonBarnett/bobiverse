@@ -261,9 +261,6 @@ On review:
 9. **FR #2811 giveup/hold hostile MRB (MRB #2832 / #2842 / #2850):** merge `origin/main` into the FR tip first. Hostile/docs pins: NQ skipped while `hold_assigns_while` is true; docs/mrb contiguous `**FR #2811:** while the harvest hold` window must be wide enough for `held_until_turn_end` / `post_bored`. Product/home text stays in `bobiverse-bob-worker` (+ job-irc as needed). If intake parks this MRB playbook under `harvest`, apply step 0 and move it here — do not leave a second copy in harvest (twin #2850 landed wrong-book; #2842 FAIL-superseded).
 10. **Fold into existing Harvested playbook (MRB #2824 / #2844):** when the target product skill already has a `## Harvested … playbook` (or similar) section — for example `bobiverse-jeeves-monitor` beside FR #2803 Assign — fold thin intake lessons into that section next to the related FR docs; do not open a second thin heading. Still merge `origin/main` first when behind; put hostile pins on `docs/mrb-N` after the skill merge.
 - When a seat finishes work on an intake tip or pin branch, do not file a new Harvested-lessons bullet; stamp Invoke-BobiverseHarvest source.version so overlays older than fr4780 refuse to post
-<!-- harvest-tip:intake-in_ens_24dde3b5a31b -->
-- After FR DONE on cloud, expect MRB assign to same instance; seat must GIVEUP self-MRB even when chair offers it (FR 10999)
-<!-- harvest-lessons-eof -->
 
 ## Skill / markdown diff hygiene (harvest #1616)
 
@@ -376,3 +373,5 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Hostile MRB pins (MRB #11319 / harvest tip in_7300ac3100be45f1):** orphan docs/mrb-N pins must call the same helper as production (pin `stall_detectors._live_abandoned_mrb_row` with realistic row/live fixtures --- not vacuous `detect_self_review_deadlock` with empty idle).
 <!-- harvest-tip:intake-in_ens_f07ebfa62c1a -->
 - **mrb_merge_gate exit 2 no-pass-board (MRB #11448 / harvest tip MOVED):** when `mrb_merge_gate.py` exits 2 because no `## MRB board` with `**Verdict:** PASS` is visible yet, post the PASS board with `gh pr comment`, retry the gate once, then merge or `merge-on-green pending`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_ens_24dde3b5a31b -->
+- **Cloud FR-to-MRB same instance (FR #10999 / harvest tip / MRB #11490):** after FR DONE on cloud, expect MRB assign to the same instance; seat must GIVEUP self-MRB even when the chair offers it — never DONE PASS/FAIL from the implementer (worker skill duty; chair no longer self-blocks per FR #10999).
