@@ -188,6 +188,7 @@ def test_supervisor_tick_publishes_peer_copilot_seats(tmp_path: Path, monkeypatc
         models_fetcher=lambda: ("Copilot-MRB", ""),
     )
     sup.tick()
+    sup.tick()
     peer = bobstat.read_peer(home, "flamingo") or {}
     rows = peer.get("copilot_seats") or []
     assert len(rows) == 1

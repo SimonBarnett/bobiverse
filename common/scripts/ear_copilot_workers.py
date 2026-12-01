@@ -1,6 +1,6 @@
 """FR #11366: supervise <machine>-copilot1..N on the bob ear when fuel allows.
 
-Seats HELO on the shop without !bored; addressed jobs dispatch via ear_copilot_seat (#11370).
+Idle seats say !bored; addressed jobs dispatch via ear_copilot_seat (#11370).
 """
 from __future__ import annotations
 
@@ -101,26 +101,39 @@ def _agent_row_model(doc: dict, name: str) -> str:
     return ""
 
 
+# Start a run with a model that is actually on the Copilot CLI.
+COPILOT_CLI_START_PREFER: tuple[str, ...] = (
+    "claude-sonnet-4.6",
+    "gpt-5.4",
+    "gpt-5.3-codex",
+    "claude-sonnet-4.5",
+)
+
+
 def resolve_copilot_seat_catalog_model(
     doc: dict | None,
 ) -> tuple[str, str]:
-    """Return ``(catalog_model_id, "")`` or ``("", reason)``.
-
-    ``clis.Copilot.models`` may list raw model ids while ``agents[]`` names
-    ``Copilot-MRB`` and points at one of those ids. Use that model.
-    """
+    """Model id from ``clis.Copilot`` on GET /models. That CLI starts the run."""
+    if doc is None:
+        return "", "models_unavailable"
+    clis = doc.get("clis") if isinstance(doc, dict) else None
+    has_cli = isinstance(clis, dict) and ("Copilot" in clis or "copilot" in clis)
+    if not has_cli:
+        return "", "missing Copilot CLI"
     ids = copilot_catalog_model_ids(doc)
+    if not ids:
+        return "", f"missing {PRIMARY_COPILOT_CATALOG_ID}"
     for want in COPILOT_SEAT_CATALOG_IDS:
         if want in ids:
             return want, ""
-    if isinstance(doc, dict):
-        for want in COPILOT_SEAT_CATALOG_IDS:
-            model = _agent_row_model(doc, want)
-            if model:
-                return model, ""
-    if doc is None:
-        return "", "models_unavailable"
-    return "", f"missing {PRIMARY_COPILOT_CATALOG_ID}"
+    for want in COPILOT_SEAT_CATALOG_IDS:
+        model = _agent_row_model(doc, want)
+        if model and model in ids:
+            return model, ""
+    for prefer in COPILOT_CLI_START_PREFER:
+        if prefer in ids:
+            return prefer, ""
+    return sorted(ids)[0], ""
 
 
 def fetch_copilot_seat_catalog_model(
@@ -255,8 +268,13 @@ def refresh_peer_copilot_seats(
             live_nicks=supervisor.live_nicks(),
         )
     peer = bobstat.read_peer(home_p, mid) or {"id": mid, "ok": True}
+    prev = peer.get("copilot_seats")
     peer["copilot_seats"] = rows
     bobstat.write_peer(home_p, peer)
+    # A forced fuel POST every tick (1s) flooded /report and seat-work posts
+    # came back 503, so workers[] stopped updating after Copilot was added.
+    if prev == rows:
+        return
     try:
         bobreport.publish_local_peer_fuel(home_p, mid, force=True)
     except Exception:  # noqa: BLE001

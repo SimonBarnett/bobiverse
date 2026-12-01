@@ -47,6 +47,9 @@ def test_agent_row_supplies_the_copilot_model():
         "agents": [{"agent": "Copilot-MRB", "model": "claude-sonnet-4.6"}],
     }
     assert resolve_copilot_seat_catalog_model(doc) == ("claude-sonnet-4.6", "")
+    only_cli = {"clis": {"Copilot": {"models": {"gpt-5.4": {}, "claude-haiku-4.5": {}}}}}
+    assert resolve_copilot_seat_catalog_model(only_cli) == ("gpt-5.4", "")
+    assert resolve_copilot_seat_catalog_model({"clis": {}}) == ("", "missing Copilot CLI")
 
 
 def test_phantom_unlimited_still_starts_a_seat():

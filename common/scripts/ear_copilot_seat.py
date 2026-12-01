@@ -321,7 +321,7 @@ def run_one_copilot_seat(
     get: Callable[[str], dict] | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """IRC shop client without ``!bored``; one addressed assign dispatches to Copilot."""
+    """IRC shop client. Idle seats say ``!bored``. An addressed assign dispatches to Copilot."""
     stop = stop or threading.Event()
     write = log
     ecw.write_copilot_seat_start_config(install_root, nick)
@@ -338,7 +338,19 @@ def run_one_copilot_seat(
         sock = ctx.wrap_socket(raw, server_hostname=host)
     sock.settimeout(1.0)
     helo_sent = False
+    last_bored = 0.0
     buf = ""
+
+    def _say_bored() -> None:
+        nonlocal last_bored
+        if ecw.is_copilot_busy(nick):
+            return
+        if not ecw_cloud.bored_due(False, last_bored, time.monotonic()):
+            return
+        ecw_cloud._irc_send(sock, f"PRIVMSG {shop} :!bored")
+        write(log_line("!BORED", nick))
+        last_bored = time.monotonic()
+
     try:
         for wire in ecw_cloud.register_lines(nick, irc_pass):
             ecw_cloud._irc_send(sock, wire)
@@ -353,6 +365,7 @@ def run_one_copilot_seat(
                         sd.clear_drain(install_root, nick)
                         write(log_line("drain-exit", nick))
                         return
+                    _say_bored()
                 continue
             if not chunk:
                 raise ConnectionError("irc closed")
@@ -371,6 +384,7 @@ def run_one_copilot_seat(
                     write(log_line("HELO", nick, model=model, build=build))
                     helo_sent = True
                     ecw.note_copilot_connected(nick, True)
+                    _say_bored()
                 if "PRIVMSG" not in line or not helo_sent:
                     continue
                 _prefix, _, rest = line.partition("PRIVMSG")
