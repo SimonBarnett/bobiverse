@@ -15,9 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 HARVEST = ROOT / "common" / ".grok" / "skills" / "harvest" / "SKILL.md"
 TIP_D52 = "<!-- harvest-tip:intake-in_ens_d52ccf6c6edb -->"
 LESSON = (
-    "FR #10999/#11100/#11105: _ledger_blocks does not refuse MRB/UAT on ledger touch "
-    "(audit-only); giveup + fr_done still block; repo UAT needs_human keys off giveup-all "
-    "not touch-only; workers own self-UAT."
+    "FR #11105: after scrapping chair self-MRB, drop UAT touch from _ledger_blocks too; "
+    "repo UAT needs_human keys off giveup-all not touch-only (workers still self-UAT via skills)."
 )
 
 
