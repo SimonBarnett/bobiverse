@@ -712,7 +712,6 @@ def handle_git_webhook(
                     webhook_queue.mark_done(home, eid, result={"ok": True, "announce": False})
                 _log_git_ignore("announce skipped", event=event, repo=full[:80], delivery=delivery)
                 return 204, b""
-            _announce(home, f"GIT fail event={event} err={out.err or 'error'}")
             return _git_deferred()
         if eid:
             webhook_queue.mark_done(home, eid, result={"ok": True})
@@ -723,8 +722,6 @@ def handle_git_webhook(
             repo=full[:80],
             delivery=delivery,
         )
-        with contextlib.suppress(Exception):
-            _announce(home, f"GIT fail event={event} err=processing deferred")
         return _git_deferred()
 
     if ev in {"issues", "pull_request"}:

@@ -77,7 +77,7 @@ def test_two_bored_from_holder_releases_and_next_offer_is_not_nak(tmp_path, monk
     )
     _queue(home, [_row("FR", 8000)], [_accepted(7890)])
     now = time.time()
-    assert gitclaim.bored_gate(home, ME, SHOP, now, session_started=0.0) == "busy"
+    assert gitclaim.bored_gate(home, ME, SHOP, now, session_started=0.0) == "reoffer"
     assert gitclaim.release_holder_on_bored(home, ME, now) == ""
     assert gitclaim.seat_open_job(home, ME, now).startswith("accepted MRB")
     released = gitclaim.release_holder_on_bored(home, ME, now + 1)
