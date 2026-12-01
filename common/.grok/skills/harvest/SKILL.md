@@ -968,6 +968,20 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Post-merge MRB: checkout headRefOid worktree, re-run hostile pins, board PASS @ sha, DONE without merge gate.
 <!-- harvest-tip:intake-in_c43e27928f064b57 -->
 - Empty chair focus.json must hit _sync_focus_repos_mssql global InFocus clear without NOT IN
+<!-- harvest-tip:intake-in_ens_66bbefb0d653 -->
+- MSI RunInstall: Copy-BobiverseVersion must honour -MsiProductVersion and must not clobber InstallRoot\VERSION
+<!-- harvest-tip:intake-in_ens_3dadf5796e23 -->
+- Install-Airc QuietExec: quote SetInstallCmd paths on WinPS 5.1 (FR #3741).
+<!-- harvest-tip:intake-in_ens_f2498769396b -->
+- Clear-BobiverseSeatDisk -Reclaim runs before capacity intake when JobWorktrees leaves FreeGB low.
+<!-- harvest-tip:intake-in_ens_45577c1b476c -->
+- Invoke-BobiverseHarvest neutralizes Closes #N in harvest tip bodies (FR #4371).
+<!-- harvest-tip:intake-in_ens_b878b82a4152 -->
+- Invoke-BobiverseHarvest Protect-HarvestBodyClosesKeywords strips Closes #N/#M (FR #4419).
+<!-- harvest-tip:intake-in_ens_8ce50a2cfc9f -->
+- Keep the fixture field names aligned with the live response shape
+<!-- harvest-tip:intake-in_ens_c5462ac7da96 -->
+- Pack-BobiverseRelease: -SkipAircNetworkInstallerExe requires -SkipMsi so disposable stages skip UAC installer PyInstaller.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
