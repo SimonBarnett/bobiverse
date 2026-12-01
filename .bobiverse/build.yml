@@ -1,5 +1,5 @@
 # CAST IRON: one MSI recipe ships only that product's artifacts.
-# This path is the Airc MSI. Bob is build-bob.yml. Jeeves is build-jeeves.yml.
+# This path is the Airc MSI. Bob is build-bob.yml. Jeeves is build-jeeves-msi.yml.
 # Do not put -Product all back, and do not list another product's MSI here.
 machine: walrus
 baseline: last_release_tag
