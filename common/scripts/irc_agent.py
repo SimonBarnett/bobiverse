@@ -2870,6 +2870,11 @@ class Client:
         except Exception:
             ignored = ()
         try:
+            def ci_status_fn(selected):
+                import build_ci_status
+
+                return build_ci_status.lines_for_entries(selected)
+
             dec = bobiverse_build.decide_build(
                 who=prin,
                 body=body,
@@ -2880,6 +2885,7 @@ class Client:
                 ignored=ignored,
                 catalog_entries=catalog_entries,
                 version_resolver=version_resolver,
+                ci_status_fn=ci_status_fn,
             )
         except Exception as e:
             info(f"WARN build decide failed: {type(e).__name__}: {e}")

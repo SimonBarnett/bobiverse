@@ -1,0 +1,237 @@
+"""!build status lines from gitjobs.Ci: does each component head contain tip?
+
+A head contains tip when GitHub compare tip...head reports behind_by 0
+(the tip commit is the head, or an ancestor of it).
+"""
+from __future__ import annotations
+
+import json
+import urllib.request
+from typing import Callable, Iterable
+
+# Catalog dep token -> workflow_run Name stored in gitjobs.Ci.
+DEP_WORKFLOW = {
+    "jeeves": "build-jeeves",
+    "jeeves-msi": "build-jeeves-msi",
+    "webhooks": "build-jeeves-webhooks",
+    "webhooks-exe": "build-webhooks-exe",
+    "ircd": "build-jeeves-ircd",
+    "bob-ear": "build-bob-ear",
+    "bob-tray": "build-bob-tray",
+    "bob-worker": "build-bob-worker",
+    "bob-worker-net": "build-bob-worker-net",
+    "bob-msi": "build-bob-msi",
+    "airc": "build-airc",
+    "airc-msi": "build-airc-msi",
+}
+
+# Recipe file -> CI workflows that !build for that recipe should follow.
+RECIPE_WORKFLOWS = {
+    ".bobiverse/build.yml": ("build-bob-msi", "build-jeeves-msi", "build-airc-msi"),
+    ".bobiverse/build-bob.yml": ("build-bob-msi", "build-bob-ear", "build-bob-tray", "build-bob-worker"),
+    ".bobiverse/build-jeeves-msi.yml": ("build-jeeves-msi", "build-jeeves", "build-webhooks-exe"),
+    ".bobiverse/build-webhooks.yml": ("build-jeeves-webhooks", "build-webhooks-exe"),
+    ".bobiverse/build-jeeves-ircd.yml": ("build-jeeves-ircd",),
+    ".bobiverse/build-jeeves.yml": ("build-jeeves",),
+}
+
+
+def head_contains_tip(ahead: int, behind: int) -> bool:
+    """tip...head: behind_by 0 means head already has the tip commit."""
+    return int(behind) == 0
+
+
+def workflows_for_entry(entry) -> list[str]:
+    """Workflow names for one catalog row: deps first, else the recipe map."""
+    names: list[str] = []
+    for dep in list(getattr(entry, "dep", None) or []):
+        wf = DEP_WORKFLOW.get(str(dep).strip().lower())
+        if wf and wf not in names:
+            names.append(wf)
+    if names:
+        return names
+    rel = ""
+    yml = str(getattr(entry, "yml", "") or "")
+    if ":" in yml:
+        rel = yml.split(":", 1)[1].strip().replace("\\", "/")
+    elif yml.endswith(".yml"):
+        rel = yml
+    for key, wfs in RECIPE_WORKFLOWS.items():
+        if rel.endswith(key):
+            return list(wfs)
+    return []
+
+
+def _latest_by_name(rows: Iterable[dict]) -> dict[str, dict]:
+    latest: dict[str, dict] = {}
+    for row in rows:
+        name = str(row.get("name") or "")
+        if not name:
+            continue
+        prev = latest.get(name)
+        if prev is None or str(row.get("updated") or "") >= str(prev.get("updated") or ""):
+            latest[name] = row
+    return latest
+
+
+def load_latest_workflow_runs() -> list[dict]:
+    """Latest workflow_run per name from gitjobs.Ci. Empty when SQL is closed."""
+    try:
+        import gitjobs_store
+    except ImportError:
+        return []
+    if not gitjobs_store.writers_configured():
+        return []
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return []
+        table = "gitjobs.Ci" if gj.backend == "mssql" else "Ci"
+        try:
+            cur = gj.raw.execute(
+                f"SELECT Name, Status, Conclusion, HeadSha, HtmlUrl, UpdatedAtUtc "
+                f"FROM {table} WHERE Source=?",
+                ("workflow_run",),
+            )
+            fetched = cur.fetchall()
+        except Exception:
+            return []
+    rows = []
+    for name, status, conclusion, sha, url, updated in fetched:
+        rows.append(
+            {
+                "name": str(name or ""),
+                "status": str(status or ""),
+                "conclusion": str(conclusion or ""),
+                "sha": str(sha or ""),
+                "url": str(url or ""),
+                "updated": str(updated or ""),
+            }
+        )
+    return list(_latest_by_name(rows).values())
+
+
+def _http_json(url: str, timeout: float = 8.0) -> dict | list | None:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "bobiverse-build-ci-status",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+def github_tip_sha(repo: str, ref: str = "main") -> str:
+    data = _http_json(f"https://api.github.com/repos/{repo}/commits/{ref or 'main'}")
+    if isinstance(data, dict):
+        return str(data.get("sha") or "")
+    return ""
+
+
+def github_compare(repo: str, tip: str, head: str) -> tuple[int, int] | None:
+    if not tip or not head:
+        return None
+    if tip == head:
+        return (0, 0)
+    data = _http_json(f"https://api.github.com/repos/{repo}/compare/{tip}...{head}")
+    if not isinstance(data, dict) or "behind_by" not in data:
+        return None
+    return (int(data.get("ahead_by") or 0), int(data.get("behind_by") or 0))
+
+
+def github_pr_url(repo: str, sha: str) -> str:
+    data = _http_json(f"https://api.github.com/repos/{repo}/commits/{sha}/pulls")
+    if isinstance(data, list) and data:
+        first = data[0]
+        if isinstance(first, dict):
+            return str(first.get("html_url") or "")
+    return ""
+
+
+def format_component_line(
+    *,
+    index: int,
+    component: str,
+    row: dict | None,
+    contains: bool | None,
+    pr_url: str = "",
+) -> str:
+    if not row:
+        return f"build ci: {index}) {component} ci=none tip=unknown"
+    state = row.get("conclusion") or row.get("status") or "unknown"
+    sha = str(row.get("sha") or "")[:12]
+    tip = "yes" if contains is True else "no" if contains is False else "unknown"
+    bits = f"build ci: {index}) {component} ci={state} sha={sha} tip={tip}"
+    if pr_url:
+        bits += f" pr={pr_url}"
+    url = str(row.get("url") or "")
+    if url:
+        bits += f" run={url}"
+    return bits
+
+
+def lines_for_entries(
+    entries: Iterable,
+    *,
+    runs: list[dict] | None = None,
+    tip_sha: Callable[[str, str], str] | None = None,
+    compare: Callable[[str, str, str], tuple[int, int] | None] | None = None,
+    pr_url: Callable[[str, str], str] | None = None,
+) -> list[str]:
+    """One IRC line per catalog component. Missing CI is tip=unknown."""
+    rows = list(entries)
+    latest = _latest_by_name(runs if runs is not None else load_latest_workflow_runs())
+    tip_fn = tip_sha or github_tip_sha
+    cmp_fn = compare or github_compare
+    pr_fn = pr_url or github_pr_url
+    tips: dict[tuple[str, str], str] = {}
+    contains_cache: dict[tuple[str, str, str], bool | None] = {}
+    pr_cache: dict[tuple[str, str], str] = {}
+    lines: list[str] = []
+    for i, entry in enumerate(rows, 1):
+        repo = str(getattr(entry, "repo", "") or "")
+        ref = str(getattr(entry, "ref", "") or "main") or "main"
+        for wf in workflows_for_entry(entry):
+            row = latest.get(wf)
+            contains: bool | None = None
+            pr = ""
+            if row and repo and row.get("sha"):
+                key = (repo, ref)
+                if key not in tips:
+                    try:
+                        tips[key] = tip_fn(repo, ref) or ""
+                    except Exception:
+                        tips[key] = ""
+                tip = tips[key]
+                ckey = (repo, tip, row["sha"])
+                if ckey not in contains_cache:
+                    try:
+                        compared = cmp_fn(repo, tip, row["sha"]) if tip else None
+                    except Exception:
+                        compared = None
+                    if compared is None:
+                        contains_cache[ckey] = None
+                    else:
+                        contains_cache[ckey] = head_contains_tip(*compared)
+                contains = contains_cache[ckey]
+                pkey = (repo, row["sha"])
+                if pkey not in pr_cache:
+                    try:
+                        pr_cache[pkey] = pr_fn(repo, row["sha"]) or ""
+                    except Exception:
+                        pr_cache[pkey] = ""
+                pr = pr_cache[pkey]
+            lines.append(
+                format_component_line(
+                    index=i,
+                    component=wf,
+                    row=row,
+                    contains=contains,
+                    pr_url=pr,
+                )
+            )
+    return lines
