@@ -13,6 +13,8 @@ def agent_menu_labels() -> list[str]:
     text = TRAY.read_text(encoding="utf-8")
     start = text.find("$miAgents = New-Object System.Windows.Forms.ToolStripMenuItem('Agents')")
     end = text.find("$miWorkers = New-Object", start)
+    if end < 0:
+        end = text.find("$miExitMenu = New-Object", start)
     assert start >= 0 and end > start, "Agents menu block missing"
     block = text[start:end]
     labels = []
