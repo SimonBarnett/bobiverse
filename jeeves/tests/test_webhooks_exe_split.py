@@ -19,3 +19,10 @@ def test_two_exes_two_workflows():
     entry = (ROOT / "common" / "scripts" / "webhooks_main.py").read_text(encoding="utf-8")
     assert "Not the IRC chair" in entry
     assert "irc_agent" not in entry
+
+
+def test_freeze_lists_pyodbc_for_webhooks():
+    freeze = (ROOT / "common" / "requirements-freeze.txt").read_text(encoding="utf-8")
+    build_hooks = (ROOT / "jeeves" / "scripts" / "Build-Webhooks.ps1").read_text(encoding="utf-8")
+    assert "pyodbc>=" in freeze
+    assert "'pyodbc'" in build_hooks or '"pyodbc"' in build_hooks
