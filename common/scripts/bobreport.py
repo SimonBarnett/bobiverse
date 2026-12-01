@@ -1448,6 +1448,10 @@ _JOB_END_RE = re.compile(
 )
 
 
+_SHOP_TASKS = ("MRB", "FR", "UAT", "FIX")
+_REPO_NUM_RE = re.compile(r"(?i)^([^/\s]+/[^#\s]+)#([A-Za-z0-9][A-Za-z0-9-]{0,40})$")
+
+
 def _seat_machine_id(nick: str) -> str:
     n = (nick or "").strip()
     cloud = parse_cloud_seat_nick(n)
@@ -1459,46 +1463,86 @@ def _seat_machine_id(nick: str) -> str:
     return ""
 
 
+def shop_task_work(task: str, repo: str, number: str) -> str:
+    """``TASK owner/repo[#n](https://github.com/... )``. MRB and FIX link to pulls."""
+    task_u = (task or "").strip().upper()
+    if task_u not in _SHOP_TASKS:
+        task_u = ""
+    repo_s = (repo or "").strip()
+    num = str(number or "").strip().lstrip("#")
+    if not repo_s or not num:
+        return ""
+    path = "pull" if task_u in ("MRB", "FIX") else "issues"
+    url = f"https://github.com/{repo_s}/{path}/{num}"
+    label = f"{task_u} {repo_s}[#{num}]({url})".strip()
+    return clean_worker_work(label)
+
+
+def _linked_shop_work(token: str) -> str:
+    """Turn ``FR owner/repo#n`` or ``owner/repo#n`` into a GitHub-linked work string."""
+    text = " ".join((token or "").split())
+    task = ""
+    rest = text
+    parts = text.split(None, 1)
+    if len(parts) == 2 and parts[0].upper() in _SHOP_TASKS:
+        task = parts[0].upper()
+        rest = parts[1]
+    m = _REPO_NUM_RE.match(rest)
+    if not m:
+        return clean_worker_work(text)
+    return shop_task_work(task, m.group(1), m.group(2)) or clean_worker_work(text)
+
+
+def _seat_work_fields(nick: str) -> dict:
+    """Cloud shop seats are Cursor. Never leave a stale grok kind on them."""
+    fields = {"clear_progress": True, "stamp_work_since": True}
+    if parse_cloud_seat_nick(nick):
+        fields["kind"] = "cursor"
+        fields["agent"] = "cursor"
+    return fields
+
+
 def job_mark_worker_payload(body: str, speaker: str = "") -> dict | None:
     """Job Start / Job End lines the ear turns into an immediate worker-work post.
 
-    Start stores the repo/# ref. End sets the seat idle. The words progress and
-    any non-English characters never land in work.
+    Doing rows store ``TASK owner/repo[#n](github url)``. Idle rows store an empty
+    work string. ``work_since`` is the start or stop timestamp. The tray's only
+    age math is now minus that timestamp. The word progress never lands in work.
     """
     text = " ".join((body or "").strip().split())
     start = _JOB_START_RE.match(text)
     if start:
         nick = start.group(1).strip()
-        work = clean_worker_work(start.group(2))
+        work = _linked_shop_work(start.group(2))
         mid = _seat_machine_id(nick)
         if not mid or not work or not is_worker_nick(nick):
             return None
-        return {
+        row = {
             "op": "worker-work",
             "machine": mid,
             "nick": nick,
             "state": "doing",
             "work": work,
             "working_on": work,
-            "clear_progress": True,
-            "stamp_work_since": True,
         }
+        row.update(_seat_work_fields(nick))
+        return row
     end = _JOB_END_RE.match(text)
     if end:
         nick = end.group(1).strip()
         mid = _seat_machine_id(nick)
         if not mid or not is_worker_nick(nick):
             return None
-        return {
+        row = {
             "op": "worker-work",
             "machine": mid,
             "nick": nick,
             "state": "idle",
             "work": "",
             "working_on": "",
-            "clear_progress": True,
-            "stamp_work_since": True,
         }
+        row.update(_seat_work_fields(nick))
+        return row
     who = (speaker or "").strip()
     if not who:
         return None
@@ -1514,30 +1558,30 @@ def job_mark_worker_payload(body: str, speaker: str = "") -> dict | None:
         return None
     verb = str(parsed.verb or "").upper()
     if verb == "ACK":
-        work = clean_worker_work(f"{parsed.repo}{parsed.id}")
+        work = shop_task_work(parsed.task, parsed.repo, str(parsed.id or "").lstrip("#"))
         if not work:
             return None
-        return {
+        row = {
             "op": "worker-work",
             "machine": mid,
             "nick": who,
             "state": "doing",
             "work": work,
             "working_on": work,
-            "clear_progress": True,
-            "stamp_work_since": True,
         }
+        row.update(_seat_work_fields(who))
+        return row
     if verb in ("DONE", "NACK", "GIVEUP"):
-        return {
+        row = {
             "op": "worker-work",
             "machine": mid,
             "nick": who,
             "state": "idle",
             "work": "",
             "working_on": "",
-            "clear_progress": True,
-            "stamp_work_since": True,
         }
+        row.update(_seat_work_fields(who))
+        return row
     return None
 
 

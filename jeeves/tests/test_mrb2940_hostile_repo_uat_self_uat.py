@@ -23,8 +23,8 @@ def test_mrb2940_gitclaim_pins_self_uat_helpers():
     assert "ledger_why_is_self_uat" in text
     assert "self_uat_escalated" in text
     assert '"self_uat"' in text or "self_uat =" in text
-    # Escape removed: ledger_blocks must not lift all-blocked self-UAT.
-    assert "repo UAT self-UAT (FR or MRB cycle touch) is never escaped" in text
+    # FR #11105: chair must not refuse MRB/UAT on durable touch roles.
+    assert "FR #11105" in text
 
 
 def test_mrb2940_docs_uat_paragraph():

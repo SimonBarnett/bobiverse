@@ -868,7 +868,7 @@ function Stage-Product([string]$Name) {
         Write-Host ("INFO bob staged TipForm tray from {0} pin={1}" -f $traySrc, ((Get-Content (Join-Path $traySrc 'PIN.txt') -TotalCount 1).Trim()))
     }
     if ($Name -eq 'airc') {
-        # FR #2397: one-file airc.exe (console service; no system Python on target)
+        # FR #2397 / FR #11021: PyInstaller onedir airc.exe (+ _internal) for native SCM OWN_PROCESS
         $aircExeDir = Join-Path $stage 'airc'
         New-Item -ItemType Directory -Force -Path $aircExeDir | Out-Null
         if ($SkipAircExe) {
@@ -878,8 +878,14 @@ function Stage-Product([string]$Name) {
             if (-not (Test-Path -LiteralPath $buildAirc)) { throw "missing Build-Airc.ps1 (FR #2397): $buildAirc" }
             $aexe = (& $buildAirc -RepoRoot $RepoRoot -OutDir $OutDir | Select-Object -Last 1)
             if (-not $aexe -or -not (Test-Path -LiteralPath $aexe)) { throw 'Build-Airc.ps1 did not produce airc.exe' }
-            Copy-Item -LiteralPath $aexe -Destination (Join-Path $aircExeDir 'airc.exe') -Force
-            Write-Host 'INFO airc staged airc\airc.exe'
+            $onedirRoot = Split-Path -Parent $aexe
+            foreach ($item in @(Get-ChildItem -LiteralPath $onedirRoot -Force -ErrorAction Stop)) {
+                Copy-Item -LiteralPath $item.FullName -Destination $aircExeDir -Recurse -Force
+            }
+            if (-not (Test-Path -LiteralPath (Join-Path $aircExeDir 'airc.exe'))) {
+                throw 'Build-Airc onedir did not stage airc\airc.exe (FR #11021)'
+            }
+            Write-Host ("INFO airc staged onedir from {0} -> airc\airc.exe" -f $onedirRoot)
         }
         # FR #5283 / #5905 / #5946: service-owned Priority Web SDK worker (not PriorityClient.exe).
         # Pack must include run-repprep + run-formprep + run-formwalk mjs + node_modules/priority-web-sdk so

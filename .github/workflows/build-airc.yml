@@ -14,8 +14,10 @@ on:
       - airc/scripts/Build-Airc.ps1
       - airc/tests/airc_ci_source_paths.py
       - airc/tests/test_fr7276_airc_build_ci.py
+      - airc/tests/test_fr11021_airc_onedir_native_scm.py
       - common/requirements-freeze.txt
       - common/scripts/Bobiverse-Common.ps1
+      - common/scripts/Pack-BobiverseRelease.ps1
       - common/scripts/account_map.py
       - common/scripts/bob_public_base.py
       - common/scripts/chair_oper.py
@@ -32,8 +34,10 @@ on:
       - airc/scripts/Build-Airc.ps1
       - airc/tests/airc_ci_source_paths.py
       - airc/tests/test_fr7276_airc_build_ci.py
+      - airc/tests/test_fr11021_airc_onedir_native_scm.py
       - common/requirements-freeze.txt
       - common/scripts/Bobiverse-Common.ps1
+      - common/scripts/Pack-BobiverseRelease.ps1
       - common/scripts/account_map.py
       - common/scripts/bob_public_base.py
       - common/scripts/chair_oper.py
@@ -81,8 +85,8 @@ jobs:
           $py = (Get-Command python).Source
           & "$root\airc\scripts\Build-Airc.ps1" -RepoRoot $root -OutDir $out -Python $py
           if ($LASTEXITCODE -ne 0) { throw "Build-Airc.ps1 exit $LASTEXITCODE" }
-          $exe = Join-Path $out "airc-build\dist\airc.exe"
-          if (-not (Test-Path -LiteralPath $exe)) { throw "missing airc.exe" }
+          $exe = Join-Path $out "airc-build\dist\airc\airc.exe"
+          if (-not (Test-Path -LiteralPath $exe)) { throw "missing airc.exe (onedir FR #11021)" }
           # Workflow-level --help smoke (Build-Airc also smokes --selftest/--help).
           $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
           $help = & $exe --help 2>&1
@@ -98,7 +102,10 @@ jobs:
           $runId = [string]$env:GITHUB_RUN_ID
           $stage = Join-Path $env:RUNNER_TEMP "airc-artifact"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item -LiteralPath $exe -Destination (Join-Path $stage "airc.exe")
+          $onedirRoot = Split-Path -Parent $exe
+          foreach ($item in @(Get-ChildItem -LiteralPath $onedirRoot -Force)) {
+            Copy-Item -LiteralPath $item.FullName -Destination $stage -Recurse -Force
+          }
           Set-Content -Encoding ascii (Join-Path $stage "airc.exe.sha256") "$hash  airc.exe"
           $manifest = [ordered]@{
             source_commit   = $env:WORKFLOW_COMMIT

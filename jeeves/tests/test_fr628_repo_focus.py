@@ -315,14 +315,14 @@ def test_ledger_blocks_fr_implementer_and_mrb_reviewer_for_uat_family(_home):
     gitclaim.ledger_touch(_home, "ionos-11", "o/a", "FR", ["o/a#269"])        # implemented FR #269
     gitclaim.ledger_touch(_home, "ionos-12", "o/a", "MRB", ["o/a#623", "o/a#269"])   # reviewed PR #623 closing #269
     led = gitclaim.ledger_load(_home)
-    # FR #2939: repo-level UAT blocks FR implementers AND MRB reviewers (worker self-UAT).
+    # FR #11105: touch is audit-only; chair does not refuse MRB/UAT on cycle roles.
     uat = _uat(0, refs=["#269"], merged_prs=["#623"])
-    assert "no self-UAT" in gitclaim.ledger_blocks(led, uat, "ionos-11")
-    assert "no self-UAT" in gitclaim.ledger_blocks(led, uat, "ionos-12")
+    assert gitclaim.ledger_blocks(led, uat, "ionos-11") == ""
+    assert gitclaim.ledger_blocks(led, uat, "ionos-12") == ""
     assert gitclaim.ledger_blocks(led, uat, "ionos-13") == ""
     mrb = _row("o/a", "MRB", 623, 1, refs=["#269"])
-    assert gitclaim.ledger_blocks(led, mrb, "ionos-11")          # implementer can't review own PR
-    assert gitclaim.ledger_blocks(led, mrb, "ionos-12") == ""     # reviewer may re-review
+    assert gitclaim.ledger_blocks(led, mrb, "ionos-11") == ""
+    assert gitclaim.ledger_blocks(led, mrb, "ionos-12") == ""
 
 
 def test_done_fr_with_pr_url_records_implementer_for_pr_family(_home):
@@ -352,21 +352,47 @@ def test_done_existing_pr_and_uat_giveup_do_not_block_mrb_of_the_pr(_home):
     assert gitclaim.ledger_blocks(gitclaim.ledger_load(_home), _row("o/a", "MRB", 701, 3, refs=["#700"]), "ionos-11")   # same kind still blocks
     gitclaim.ledger_refresh_authors(_home, [mrb], lambda repo, num: {"ionos-12"} if num == "660" else set())
     led = gitclaim.ledger_load(_home)
-    assert gitclaim.ledger_blocks(led, mrb, "ionos-12")                              # the real author is blocked
+    assert led["touch"]["o/a#660"]["ionos-12"] == ["FR"]
+    assert gitclaim.ledger_blocks(led, mrb, "ionos-12") == ""
     assert gitclaim.ledger_blocks(led, mrb, "ionos-11") == ""
 
 
+def test_populated_ledger_offer_and_assign_mrb_after_fr_touch_uat_still_blocked(_home):
+    """FR #11100 / #11105: FR touch must not block MRB or repo UAT offer/!assign."""
+    gitclaim.ledger_touch(_home, "ionos-11", "o/a", "FR", ["o/a#100", "o/a#101"])
+    _queue(_home, [
+        _row("o/a", "MRB", 100, 1, refs=["#100"]),
+        _uat(0, refs=["#100", "#101"], merged_prs=["#100"]),
+    ])
+    fi.handle_focus_cmd(_home, "1 o/a")
+    st, job = gitclaim.offer_focus_top(_home, "ionos-11", "#ionos")
+    assert st == "ok" and (job["task"], job["id"]) == ("MRB", "#100")
+    gitclaim.clear_seat_hold(_home, "ionos-11", clear_pins=True)
+    st_a, job_a = gitclaim.assign_row(_home, "ionos-11", "o/a", "MRB", "#100")
+    assert st_a == "ok" and job_a["id"] == "#100"
+    doc = gitclaim._load_queue_unlocked(_home)
+    for r in doc.get("unaccepted") or []:
+        if r.get("id") == "#100":
+            for k in ("offered_to", "offered_ts", "offered_channel", "offered_via"):
+                r.pop(k, None)
+    gitclaim._write_queue(gitclaim.queue_path(_home), doc)
+    with gitclaim._lock(_home):
+        gitclaim._clear_job_seat_holds_unlocked(_home, "o/a", "MRB", "#100")
+    gitclaim.clear_seat_hold(_home, "ionos-11", clear_pins=True)
+    st_u, why_u = gitclaim.assign_row(_home, "ionos-11", "o/a", "UAT", "#0")
+    assert st_u == "ok", why_u
+
+
 def test_offer_and_assign_honour_ledger_even_without_row_stamps(_home):
-    # FR #818: UAT is only #0 + repo_uat; ledger still blocks the implementer seat.
+    # FR #11105: giveup + fr_done stay; touch no longer blocks assign.
     gitclaim.ledger_touch(_home, "ionos-11", "o/a", "FR", ["o/a#611", "o/a#626"])
     _queue(_home, [_uat(0, refs=["#611", "#626"]), _row("o/a", "FR", 8, 9)])
     fi.handle_focus_cmd(_home, "1 o/a")
     st, job = gitclaim.offer_focus_top(_home, "ionos-11", "#ionos")
-    assert (job["task"], job["id"]) == ("FR", "#8")
+    assert (job["task"], job["id"]) == ("UAT", "#0")
     gitclaim.clear_seat_hold(_home, "ionos-11", clear_pins=True)  # FR #4089: free the seat first
     st, why = gitclaim.assign_row(_home, "ionos-11", "o/a", "UAT", "#0")
-    assert st == "refused" and ("no self-UAT" in why or "implemented" in why.lower() or "self" in why.lower())
-    assert gitclaim.assign_row(_home, "ionos-12", "o/a", "UAT", "#0")[0] == "ok"
+    assert st == "ok", why
 
 def test_ledger_refresh_from_pr_commit_authors(_home):
     rows = [_row("o/a", "MRB", 12, 1, refs=["#7"]), _uat(30, refs=["#31"])]
@@ -379,7 +405,8 @@ def test_ledger_refresh_from_pr_commit_authors(_home):
     assert gitclaim.ledger_refresh_authors(_home, rows, fetch) == 3 - 1     # #31 unknown -> retried later
     led = gitclaim.ledger_load(_home)
     assert led["touch"]["o/a#12"]["ionos-11"] == ["FR"] and led["touch"]["o/a#7"]["ionos-11"] == ["FR"]
-    assert gitclaim.ledger_blocks(led, rows[0], "ionos-11") and not gitclaim.ledger_blocks(led, rows[0], "ionos-12")
+    assert gitclaim.ledger_blocks(led, rows[0], "ionos-11") == ""
+    assert gitclaim.ledger_blocks(led, rows[0], "ionos-12") == ""
     calls.clear()
     gitclaim.ledger_refresh_authors(_home, rows, fetch)
     assert calls == ["31"] or calls == ["7", "31"] or "12" not in calls    # cached keys are not re-fetched
@@ -480,27 +507,24 @@ def _repo_uat_row(**kw):
 
 def test_repo_uat_goes_to_a_seat_that_implemented_none_of_the_merged_prs(_home, monkeypatch):
     gitclaim.ledger_touch(_home, "ionos-11", "o/a", "FR", ["o/a#10"])
-    gitclaim.ledger_touch(_home, "ionos-12", "o/a", "MRB", ["o/a#10"])  # FR #2939: MRB also self-UAT
+    gitclaim.ledger_touch(_home, "ionos-12", "o/a", "MRB", ["o/a#10"])
     monkeypatch.setattr(gitclaim, "live_seat_nicks", lambda h: {"ionos-11", "ionos-12", "ionos-13"})
     _queue(_home, [_repo_uat_row()])
     fi.handle_focus_cmd(_home, "1 o/a")
-    assert gitclaim.offer_focus_top(_home, "ionos-11", "#ionos")[0] == "empty"
-    assert gitclaim.offer_focus_top(_home, "ionos-12", "#ionos")[0] == "empty"
     st, job = gitclaim.offer_focus_top(_home, "ionos-13", "#ionos")
     assert st == "ok" and (job["task"], job["id"]) == ("UAT", "#0")
 
 
 def test_repo_uat_fallback_when_every_live_seat_implemented_something(_home, monkeypatch):
-    """FR #2939: all self-UAT → escalate (needs_human), do not offer a seat that will refuse."""
+    """FR #11105: touch-only involvement does not escalate; workers GIVEUP self-UAT."""
     gitclaim.ledger_touch(_home, "ionos-11", "o/a", "FR", ["o/a#10"])
     gitclaim.ledger_touch(_home, "ionos-12", "o/a", "FR", ["o/a#11"])
     monkeypatch.setattr(gitclaim, "live_seat_nicks", lambda h: {"ionos-11", "ionos-12"})
     _queue(_home, [_repo_uat_row()])
     fi.handle_focus_cmd(_home, "1 o/a")
-    assert gitclaim.offer_focus_top(_home, "ionos-11", "#ionos")[0] == "empty"
-    assert gitclaim.offer_focus_top(_home, "ionos-12", "#ionos")[0] == "empty"
+    assert gitclaim.offer_focus_top(_home, "ionos-11", "#ionos")[0] == "ok"
     rows = [r for r in gitclaim.load_unaccepted(_home) if r.get("task") == "UAT"]
-    assert rows and rows[0].get("needs_human") is True and rows[0].get("self_uat_escalated") is True
+    assert rows and not rows[0].get("self_uat_escalated")
     # ... and a seat that already gave the repo UAT up never gets it back
     gitclaim.ledger_giveup(_home, "ionos-12", "o/a", "UAT", "#0")
     assert gitclaim.offer_focus_top(_home, "ionos-12", "#ionos")[0] == "empty"
@@ -512,7 +536,7 @@ def test_repo_uat_pr_authors_are_not_smeared_across_merged_prs(_home):
     led = gitclaim.ledger_load(_home)
     assert led["touch"]["o/a#10"]["ionos-11"] == ["FR"]
     assert "ionos-11" not in led["touch"].get("o/a#11", {})              # wrote PR 10 only
-    assert gitclaim.ledger_blocks(led, row, "ionos-11")
+    assert not gitclaim.ledger_blocks(led, row, "ionos-11")
     assert not gitclaim.ledger_blocks(led, _row("o/a", "MRB", 11, 2), "ionos-11")
 
 def test_resync_made_mrb_rows_carry_a_real_pull_url_and_are_offerable(_home):

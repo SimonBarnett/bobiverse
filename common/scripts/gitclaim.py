@@ -3779,6 +3779,9 @@ def issue_blocks_repo_uat(
     (operator 2026-10-04: label is a hallucination). Kept as a non-blocking
     open-issue class for UAT clearance only.
 
+    ``needs-human`` shop tickets are offerable (``!assign`` / FR #4336) but must
+    not hold repo UAT (same class as ``mrb-home`` / verdict boards).
+
     FR #1682 / #1684: skill / harvest: / skill: receipts are offerable
     promote jobs but must not hold repo UAT (honesty-box backlog is not product work).
 
@@ -3792,6 +3795,8 @@ def issue_blocks_repo_uat(
         return False
     labs = {str(x).strip().lower() for x in (labels or []) if str(x).strip()}
     if "needs-mrb1" in labs:
+        return False
+    if "needs-human" in labs:
         return False
     # Ordinary product FRs - including via-intake - block UAT even if the title
     # starts with the word Harvest/Skill (FR #2971).
@@ -18991,7 +18996,9 @@ def ledger_why_is_self_uat(why: str) -> bool:
 def repo_uat_no_eligible_live_seat(
     ledger: dict, row: dict, live
 ) -> bool:
-    """FR #2939: True when every live seat is giveup- or self-UAT-blocked for repo UAT."""
+    """FR #2939 / #11105: True when every live seat is blocked for repo UAT (giveup / fr_done).
+
+    Cycle ledger ``touch`` is audit-only and does not make a seat ineligible."""
     if not is_repo_uat(row):
         return False
     seats = {s for s in (live or set()) if str(s or "").strip()}
@@ -19096,10 +19103,8 @@ def maybe_escalate_repo_uat_all_self_uat(
 def ledger_blocks(ledger: dict, row: dict, nick: str, live=None) -> str:
     """See ``_ledger_blocks``.
 
-    FR #2939: repo UAT self-UAT (FR or MRB cycle touch) is never escaped. The old
-    all-blocked escape (#1407 / #1416) offered a seat that then GIVEUP'd per the
-    worker skill. When every live seat is self-UAT / giveup blocked, call
-    ``maybe_escalate_repo_uat_all_self_uat`` (offer / empty-offer paths) instead.
+    FR #11105: durable ``touch`` roles no longer refuse MRB/UAT offers (FR #10999).
+    Self-MRB / self-UAT is enforced by worker skills, not chair ledger gates.
     ``live`` remains in the signature for call-site compatibility.
     """
     _ = live  # retained for API compatibility / escalate callers
@@ -19109,10 +19114,10 @@ def ledger_blocks(ledger: dict, row: dict, nick: str, live=None) -> str:
 def _ledger_blocks(ledger: dict, row: dict, nick: str) -> str:
     """Why this seat must not get this row ('' = ok), from the durable ledger.
 
-    * a seat that gave up the row (or its linked PR/issue) in the same MRB/UAT/FR family never gets it again;
-    * UAT: blocked for the FR implementer and the MRB reviewer of any linked issue/PR;
-    * MRB: blocked for the FR implementer of any linked issue/PR.
-    * repo-level UAT (FR #2939): same as UAT - FR *or* MRB cycle touch is self-UAT.
+    * ``fr_done`` hold still suppresses duplicate FR offers while a PR waits merge;
+    * durable ``giveup`` still blocks re-offer of the same row/kind (and linked-row
+      giveup for MRB/UAT when not repo-level UAT);
+    * MRB/UAT are **not** blocked by ledger ``touch`` (FR #11105 / FR #10999 / #11100).
     """
     me = _canon_ledger_nick(nick)
     if not me:
@@ -19134,15 +19139,6 @@ def _ledger_blocks(ledger: dict, row: dict, nick: str) -> str:
         # linked issue as "self-UAT" can still review the PR); only the row's own key blocks any kind.
         if not repo_level and task in ("MRB", "UAT") and task in tl:
             return f"{nick} already gave up linked {k}"
-    if task in ("MRB", "UAT"):
-        # UAT (including repo-level #0): FR implementer OR MRB reviewer (FR #2939).
-        # MRB rows: FR implementer only.
-        bad = {"FR", "MRB"} if task == "UAT" else {"FR"}
-        tc = ledger.get("touch") or {}
-        for k in keys:
-            roles = (tc.get(k) or {}).get(me) or []
-            if bad & set(roles):
-                return f"{nick} implemented/reviewed {k} (no self-{task})"
     return ""
 
 
@@ -23593,6 +23589,56 @@ _HOLDER_OPEN_RX = re.compile(
 )
 
 
+def release_accepted_for_fresh_bored(home: Path, nick: str) -> int:
+    """Move this nick's accepted rows back to unaccepted.
+
+    !bored means the previous process is gone. The unfinished ACK is not a
+    GIVEUP: no cooldown, no needs_human. The normal offer path may send it again.
+    """
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    if not me:
+        return 0
+    moved = 0
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            keep: list[dict] = []
+            freed: list[dict] = []
+            for row in list(doc.get("accepted") or []):
+                if not isinstance(row, dict):
+                    keep.append(row)
+                    continue
+                holder = str(row.get("nick") or row.get("accepted_by") or "").strip()
+                them = (canonical_worker_nick(holder) or holder).strip().lower()
+                if them != me:
+                    keep.append(row)
+                    continue
+                job = dict(row)
+                for key in (
+                    "nick",
+                    "accepted_by",
+                    "accepted_ts",
+                    "offered_to",
+                    "offered_ts",
+                    "offered_channel",
+                    "offered_via",
+                    "offered_count",
+                ):
+                    job.pop(key, None)
+                freed.append(job)
+            if not freed:
+                return 0
+            doc["accepted"] = keep
+            doc["unaccepted"] = freed + list(doc.get("unaccepted") or [])
+            _write_queue(queue_path(home), doc)
+            moved = len(freed)
+    except (TimeoutError, OSError, ValueError):
+        return 0
+    with contextlib.suppress(Exception):
+        clear_seat_hold(home, nick, clear_pins=True)
+    return moved
+
+
 def release_unfinished_offer_on_bored(
     home: Path, nick: str, now: float | None = None
 ) -> str:
@@ -23877,10 +23923,10 @@ def bored_gate(
     shop = worker_shop_channel(nick)
     if shop is None or _channel(channel) != shop:
         return "ignore"
-    last = last_worker_activity(home, nick)
-    if last is not None and (float(now) - last) < IDLE_S:
-        return "wait"
+    # !bored is a new seat process. Do not NAK "wait" from the previous
+    # process's activity stamp.
     # FR #4181: out-of-fuel mark blocks !bored offers until clear_seat_out_of_fuel.
+    # The chair stays quiet. It does not NAK !bored.
     if seat_is_out_of_fuel(home, nick, now):
         return "busy"
     if seat_fuel_pause_reason(home, nick, now):
@@ -23893,8 +23939,12 @@ def bored_gate(
     # is not busy: drop the pin so the normal offer path sends that job again.
     with contextlib.suppress(Exception):
         release_unfinished_offer_on_bored(home, nick, now)
-    if seat_pending_offer(home, nick, now):
-        return "busy"
+    with contextlib.suppress(Exception):
+        release_accepted_for_fresh_bored(home, nick)
+    with contextlib.suppress(Exception):
+        import bobreport
+
+        bobreport.clear_seat_doing(home, nick)
     # FR #4642: ack-missing hold for a job this seat already DONE'd (no later
     # re-offer) must not nak !bored forever when the follow-up DONE was lost.
     with contextlib.suppress(Exception):
@@ -23905,21 +23955,9 @@ def bored_gate(
     with contextlib.suppress(Exception):
         if release_unacked_lost_ack(home, nick):
             return "ok"
-    # FR #4089: an offer pinned to this seat (any age) or remembered in seat-holds.json
-    # keeps it busy; accepted rows still go through release_stale_busy below.
-    _open = seat_open_job(home, nick, now)
-    if _open and not _open.startswith("accepted "):
-        return "busy"
-    # FR #3192: accepted row is busy even before digest on_ack paints working_on
-    # (stale !bored after slow GH work must NAK-busy, not stamp a second offer).
-    if _seat_has_accepted(home, nick):
-        if release_stale_busy(home, nick, now, session_started=session_started):
-            return "ok"
-        return "busy"
-    if worker_working_on(home, nick):
-        if release_stale_busy(home, nick, now, session_started=session_started):
-            return "ok"
-        return "busy"
+    # Fresh !bored: unfinished offer/accept was released above. Do not NAK.
+    # A leftover pin must not block the normal offer path.
+    del session_started
     return "ok"
 
 
