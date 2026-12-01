@@ -4,9 +4,6 @@ namespace Bobiverse.AircServiceNet.Irc;
 
 public static partial class StatusVerb
 {
-    [GeneratedRegex(@"(?i)^id=([0-9a-f]{8})\s+(.*)$", RegexOptions.Compiled)]
-    private static partial Regex LeadingId();
-
     [GeneratedRegex(@"(?i)^status\b", RegexOptions.Compiled)]
     private static partial Regex StatusHead();
 
@@ -20,12 +17,7 @@ public static partial class StatusVerb
             return false;
         }
 
-        var m = LeadingId().Match(raw);
-        if (m.Success)
-        {
-            jobId = (m.Groups[1].Value ?? "").ToLowerInvariant();
-            raw = (m.Groups[2].Value ?? "").Trim();
-        }
+        OperatorJobId.Split(raw, out jobId, out raw);
 
         if (!StatusHead().IsMatch(raw))
         {
@@ -35,7 +27,7 @@ public static partial class StatusVerb
         isStatus = true;
         if (string.IsNullOrEmpty(jobId))
         {
-            jobId = Guid.NewGuid().ToString("N")[..8];
+            jobId = OperatorJobId.EnsureJobId("");
         }
 
         return true;
@@ -50,11 +42,6 @@ public static partial class StatusVerb
         return $"out id={jobId} seq=1 {line}\r\nDONE id={jobId} exit=0";
     }
 
-    public static string FormatDenyReply(string jobId, string reason)
-    {
-        reason = string.IsNullOrWhiteSpace(reason) ? "not-op" : reason.Trim();
-        return string.IsNullOrEmpty(jobId)
-            ? $"DONE exit=126 {reason}"
-            : $"DONE id={jobId} exit=126 {reason}";
-    }
+    public static string FormatDenyReply(string jobId, string reason) =>
+        ControlVerbReplies.FormatAuthDeny(jobId, reason);
 }
