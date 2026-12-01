@@ -30,6 +30,8 @@ param(
     [switch]$SkipJeevesExe,
     # Tests only (needs -SkipMsi): skip airc.exe (FR #2397 PyInstaller).
     [switch]$SkipAircExe,
+    # Tests only (needs -SkipMsi): skip airc-service-net.exe (FR #11049 / #11052 .NET SCM host).
+    [switch]$SkipAircServiceNetExe,
     # Tests only (needs -SkipMsi): skip airc-network-installer.exe (FR #3991 PyInstaller + UAC).
     [switch]$SkipAircNetworkInstallerExe,
     # Tests only (needs -SkipMsi): skip Watch-AgentHealth.exe compile (FR #6603 stage gates).
@@ -89,6 +91,7 @@ if ($SkipPriorityExe -and -not $SkipMsi) { throw '-SkipPriorityExe is only allow
 if ($SkipJeevesAgentExe -and -not $SkipMsi) { throw '-SkipJeevesAgentExe is only allowed together with -SkipMsi (an MSI without JeevesAgent.exe must never ship; FR #9689)' }
 if ($SkipJeevesExe -and -not $SkipMsi) { throw '-SkipJeevesExe is only allowed together with -SkipMsi (an MSI without jeeves.exe must never ship; FR #2301)' }
 if ($SkipAircExe -and -not $SkipMsi) { throw '-SkipAircExe is only allowed together with -SkipMsi (an MSI without airc.exe must never ship; FR #2397)' }
+if ($SkipAircServiceNetExe -and -not $SkipMsi) { throw '-SkipAircServiceNetExe is only allowed together with -SkipMsi (an MSI without airc-service-net.exe must never ship; FR #11052)' }
 if ($SkipAircNetworkInstallerExe -and -not $SkipMsi) { throw '-SkipAircNetworkInstallerExe is only allowed together with -SkipMsi (an MSI without airc-network-installer.exe must never ship; FR #3991)' }
 if ($SkipWatcherExe -and -not $SkipMsi) { throw '-SkipWatcherExe is only allowed together with -SkipMsi (an MSI without Watch-AgentHealth.exe must never ship; FR #6603)' }
 if (-not $TrayArtifactDir -and $env:BOB_TRAY_ARTIFACT) { $TrayArtifactDir = $env:BOB_TRAY_ARTIFACT }
@@ -886,6 +889,28 @@ function Stage-Product([string]$Name) {
                 throw 'Build-Airc onedir did not stage airc\airc.exe (FR #11021)'
             }
             Write-Host ("INFO airc staged onedir from {0} -> airc\airc.exe" -f $onedirRoot)
+        }
+        # FR #11052 AIRC-CS-07: .NET OWN_PROCESS SCM host in MSI (not PyInstaller for ImagePath).
+        if ($SkipAircServiceNetExe) {
+            Write-Host 'WARN airc pack: -SkipAircServiceNetExe (test stage; no airc-service-net.exe)'
+        } else {
+            $buildSvcNet = (Get-BobiverseRepoPath -Root $RepoRoot -Rel 'scripts\Build-AircServiceNet.ps1')
+            if (-not (Test-Path -LiteralPath $buildSvcNet)) {
+                throw "missing Build-AircServiceNet.ps1 (FR #11052): $buildSvcNet"
+            }
+            $packCommit = ''
+            $prevGitEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            $rev = & git -C $RepoRoot rev-parse HEAD 2>$null
+            if ($LASTEXITCODE -eq 0 -and $rev) { $packCommit = ([string]$rev).Trim() }
+            $ErrorActionPreference = $prevGitEap
+            $svcNetExe = (& $buildSvcNet -RepoRoot $RepoRoot -OutDir $OutDir -SourceCommit $packCommit | Select-Object -Last 1)
+            if (-not $svcNetExe -or -not (Test-Path -LiteralPath $svcNetExe)) {
+                throw 'Build-AircServiceNet.ps1 did not produce airc-service-net.exe'
+            }
+            $svcDest = Join-Path $aircExeDir 'airc-service-net.exe'
+            Copy-Item -LiteralPath $svcNetExe -Destination $svcDest -Force
+            Write-Host ("INFO airc staged airc-service-net.exe -> airc\airc-service-net.exe (FR #11052)")
         }
         # FR #5283 / #5905 / #5946: service-owned Priority Web SDK worker (not PriorityClient.exe).
         # Pack must include run-repprep + run-formprep + run-formwalk mjs + node_modules/priority-web-sdk so

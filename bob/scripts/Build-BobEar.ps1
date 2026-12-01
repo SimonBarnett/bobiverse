@@ -2,6 +2,7 @@
 <#
 .SYNOPSIS
   Compile common/bob scripts\irc_agent.py into bob-ear.exe (PyInstaller, one file). Called by Pack-BobiverseRelease.ps1 for the bob MSI (FR #1481).
+  FR #10558: freeze prior_irc/seal; --selftest smoke after --help.
 .DESCRIPTION
   Same toolchain as bob-worker.exe: Python + PyInstaller on the BUILD machine only; the target box runs the frozen
   exe without a system Python dependency for the ear process. Console subsystem so NSSM/Start-Bob can capture stdout.
@@ -44,6 +45,10 @@ if (-not $pyiOk) { throw "PyInstaller missing for $Python (pip install pyinstall
 if ($LASTEXITCODE -ne 0) {
     throw "FR #6487/#6553: PyYAML required on freeze host (pip install -r common/requirements-freeze.txt or Install-BobiversePythonDeps)"
 }
+& $Python -c "import cryptography" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    throw "FR #10558: cryptography required on freeze host (pip install cryptography)"
+}
 
 $work = Join-Path $OutDir 'ear-build'
 if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
@@ -54,16 +59,18 @@ $argList = @('-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--cons
 $argList += $pathArgs
 $argList += $icoArgs
 # FR #6487: ear chair path loads .bobiverse/build.yml; freeze must embed PyYAML.
-$argList += @('--hidden-import', 'yaml', '--hidden-import', '_yaml', '--hidden-import', 'bobiverse_build', '--hidden-import', 'ear_nack_intake', '--collect-all', 'yaml')
+# FR #10558: modules imported inside startup functions must be frozen explicitly.
+$argList += @(
+    '--hidden-import', 'yaml', '--hidden-import', '_yaml',
+    '--hidden-import', 'bobiverse_build', '--hidden-import', 'ear_nack_intake',
+    '--hidden-import', 'prior_irc', '--hidden-import', 'seal',
+    '--collect-all', 'yaml'
+)
 $argList += @('--exclude-module', 'tkinter', '--exclude-module', 'numpy', '--exclude-module', 'pandas', '--exclude-module', 'matplotlib', $src)
-# PyInstaller's isolated child can fail when PowerShell captures a live pipeline; use files for both streams.
-$argText = (($argList | ForEach-Object {
-        $v = [string]$_
-        if ($v -match '[\s"]') { '"' + $v.Replace('"', '\"') + '"' } else { $v }
-    }) -join ' ')
+# FR #10556: pass argv as a string array; one joined ArgumentList breaks PyInstaller on some operator hosts.
 $logPath = Join-Path $work 'pyinstaller.stdout.log'
 $errPath = Join-Path $work 'pyinstaller.stderr.log'
-$proc = Start-Process -FilePath $Python -ArgumentList $argText -WorkingDirectory $RepoRoot -Wait -PassThru -NoNewWindow `
+$proc = Start-Process -FilePath $Python -ArgumentList $argList -WorkingDirectory $RepoRoot -Wait -PassThru -NoNewWindow `
     -RedirectStandardOutput $logPath -RedirectStandardError $errPath
 $code = $proc.ExitCode
 $log = @()
@@ -80,8 +87,17 @@ $probe = & $exe --help 2>&1
 $pcode = $LASTEXITCODE
 $ErrorActionPreference = $prevEap
 $probeText = ($probe | Out-String)
-if ($pcode -ne 0 -or ($probeText -notmatch 'nick' -and $probeText -notmatch '--host')) {
+if (-not (Test-BobiverseBobEarHelpSmoke -ExitCode $pcode -Text $probeText)) {
     throw "bob-ear.exe smoke test failed (exit $pcode): $probeText"
+}
+# FR #10558: reach startup imports (prior_irc/seal) inside the one-file archive.
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+$stProbe = & $exe --selftest 2>&1
+$stCode = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+$stText = ($stProbe | Out-String)
+if ($stCode -ne 0 -or ($stText -notmatch 'selftest ok')) {
+    throw "bob-ear.exe --selftest failed (exit $stCode): $stText"
 }
 # FR #6487: frozen embed must carry PyYAML for BUILD recipe parse on the ear.
 $assertYaml = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'common\scripts\assert_jeeves_yaml_embed.py'

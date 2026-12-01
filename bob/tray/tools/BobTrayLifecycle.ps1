@@ -282,60 +282,118 @@ function Get-BobTrayPriorProcessHits {
       Get-CimInstance Win32_Process (same CIM class that stalls prior-clean on
       marchhare). Use EnumerationOptions.Timeout, then non-CIM Get-Process
       bob-tray fallback so ForceNew can still kill a stuck TipForm.
+      FR #10559: exclude $PID and ancestor chain; match only host-shaped tray
+      processes (not unrelated shells that mention tray script names).
     #>
     param(
         [int]$TimeoutSec = 8,
         [int]$ExcludePid = 0,
-        [string]$InstallRoot = ''
+        [string]$InstallRoot = '',
+        [object[]]$Procs = @()
     )
     if ($ExcludePid -le 0) { $ExcludePid = $PID }
     $toolsPrefix = ''
     if ($InstallRoot) {
         try { $toolsPrefix = [IO.Path]::GetFullPath((Join-Path $InstallRoot 'tools')) } catch { $toolsPrefix = Join-Path $InstallRoot 'tools' }
     }
-    function Test-BobTrayPriorCmd {
+    function Test-BobTrayPriorHostShape {
         param([string]$Cmd, [string]$Name, [string]$Exe)
-        if ($Cmd -and (
-                $Cmd -match 'Watch-BobTray\.ps1' -or
-                $Cmd -match '_Watch-BobTray-[^\s"]+\.ps1' -or
-                ($Cmd -match 'Start-BobTray\.ps1') -or
-                ($Cmd -match '(?i)bob-tray\.exe')
-            )) { return $true }
-        if ($Name -eq 'bob-tray.exe') {
+        $n = [string]$Name
+        if ($n -ieq 'bob-tray.exe') {
             if (-not $toolsPrefix) { return $true }
             if (-not $Exe) { return $true }
             return $Exe.StartsWith($toolsPrefix, [StringComparison]::OrdinalIgnoreCase)
         }
+        if (-not $Cmd) { return $false }
+        if ($Cmd -match '(?i)(^|[\\/])bob-tray\.exe(\s|$|")') { return $true }
+        if ($Cmd -match '(?i)\b(powershell|pwsh)\b' -and $Cmd -match '(?i)(-File|-f)\s+("([^"]+)"|[^\s]+)') {
+            $fileArg = $Matches[3]
+            if (-not $fileArg) { $fileArg = $Matches[2] }
+            $fileArg = $fileArg.Trim().Trim('"').TrimEnd()
+            if ($fileArg -match 'Watch-BobTray\.ps1\s*$') { return $true }
+            if ($fileArg -match '_Watch-BobTray-.+\.ps1\s*$') { return $true }
+            if ($fileArg -match 'Start-BobTray\.ps1\s*$') { return $true }
+        }
+        # conhost.exe hosts hidden powershell -File Start-BobTray.ps1 (Start-BobTrayInteractive).
+        if ($n -ieq 'conhost.exe' -and $Cmd -match '(?i)(-File|-f)\s+("([^"]+)"|[^\s]+)') {
+            $fileArg = $Matches[3]
+            if (-not $fileArg) { $fileArg = $Matches[2] }
+            $fileArg = $fileArg.Trim().Trim('"').TrimEnd()
+            if ($fileArg -match 'Start-BobTray\.ps1\s*$') { return $true }
+        }
         return $false
     }
-    $hits = New-Object System.Collections.Generic.List[object]
-    try {
-        $scope = New-Object System.Management.ManagementScope
-        $query = New-Object System.Management.ObjectQuery 'SELECT ProcessId, Name, CommandLine, ExecutablePath FROM Win32_Process'
-        $opt = New-Object System.Management.EnumerationOptions
-        $opt.Timeout = [TimeSpan]::FromSeconds([Math]::Max(1, $TimeoutSec))
-        $opt.ReturnImmediately = $false
-        $searcher = New-Object System.Management.ManagementObjectSearcher($scope, $query, $opt)
-        foreach ($mo in @($searcher.Get())) {
-            $procId = 0
-            try { $procId = [int]$mo['ProcessId'] } catch { continue }
-            if ($procId -eq $ExcludePid) { continue }
-            $cmd = [string]$mo['CommandLine']
-            $name = [string]$mo['Name']
-            $exe = [string]$mo['ExecutablePath']
-            if (Test-BobTrayPriorCmd -Cmd $cmd -Name $name -Exe $exe) {
-                $hits.Add([pscustomobject]@{ ProcessId = $procId; Name = $name; CommandLine = $cmd; ExecutablePath = $exe; Source = 'wmi-timed' })
-            }
+    function Get-BobTrayAncestorExcludeSet {
+        param([object[]]$Rows, [int]$RootPid, [int]$MaxDepth = 64)
+        $exclude = New-Object 'System.Collections.Generic.HashSet[int]'
+        [void]$exclude.Add($RootPid)
+        if (-not $Rows -or $Rows.Count -eq 0) { return $exclude }
+        $byPid = @{}
+        foreach ($r in $Rows) {
+            $rowPid = 0
+            try { $rowPid = [int]$r.ProcessId } catch { continue }
+            if ($rowPid -le 0) { continue }
+            $pp = 0
+            try { $pp = [int]$r.ParentProcessId } catch { $pp = 0 }
+            $byPid[$rowPid] = $pp
         }
-    } catch { }
-    if ($hits.Count -gt 0) { return @($hits.ToArray()) }
+        $cur = $RootPid
+        $depth = 0
+        while ($depth -lt $MaxDepth) {
+            if (-not $byPid.ContainsKey($cur)) { break }
+            $parent = $byPid[$cur]
+            if ($parent -le 0 -or $exclude.Contains($parent)) { break }
+            [void]$exclude.Add($parent)
+            $cur = $parent
+            $depth++
+        }
+        return $exclude
+    }
+    $hits = New-Object System.Collections.Generic.List[object]
+    $snapshot = @()
+    if ($Procs -and $Procs.Count -gt 0) {
+        $snapshot = @($Procs)
+    } else {
+        try {
+            $scope = New-Object System.Management.ManagementScope
+            $query = New-Object System.Management.ObjectQuery 'SELECT ProcessId, ParentProcessId, Name, CommandLine, ExecutablePath FROM Win32_Process'
+            $opt = New-Object System.Management.EnumerationOptions
+            $opt.Timeout = [TimeSpan]::FromSeconds([Math]::Max(1, $TimeoutSec))
+            $opt.ReturnImmediately = $false
+            $searcher = New-Object System.Management.ManagementObjectSearcher($scope, $query, $opt)
+            foreach ($mo in @($searcher.Get())) {
+                $snapshot += [pscustomobject]@{
+                    ProcessId       = [int]$mo['ProcessId']
+                    ParentProcessId = [int]$mo['ParentProcessId']
+                    Name            = [string]$mo['Name']
+                    CommandLine     = [string]$mo['CommandLine']
+                    ExecutablePath  = [string]$mo['ExecutablePath']
+                }
+            }
+        } catch { $snapshot = @() }
+    }
+    $exclude = Get-BobTrayAncestorExcludeSet -Rows $snapshot -RootPid $ExcludePid
+    foreach ($row in $snapshot) {
+        $procId = 0
+        try { $procId = [int]$row.ProcessId } catch { continue }
+        if ($exclude.Contains($procId)) { continue }
+        $cmd = [string]$row.CommandLine
+        $name = [string]$row.Name
+        $exe = [string]$row.ExecutablePath
+        if (Test-BobTrayPriorHostShape -Cmd $cmd -Name $name -Exe $exe) {
+            $src = if ($Procs -and $Procs.Count -gt 0) { 'synthetic' } else { 'wmi-timed' }
+            $hits.Add([pscustomobject]@{ ProcessId = $procId; Name = $name; CommandLine = $cmd; ExecutablePath = $exe; Source = $src })
+        }
+    }
+    if ($hits.Count -gt 0 -or ($Procs -and $Procs.Count -gt 0)) { return @($hits.ToArray()) }
     # Non-CIM fallback: Name only (no CommandLine). Enough to unblock ForceNew when WMI hangs/times out empty.
     try {
         foreach ($p in @(Get-Process -Name 'bob-tray' -ErrorAction SilentlyContinue)) {
-            if ([int]$p.Id -eq $ExcludePid) { continue }
+            if ($exclude.Contains([int]$p.Id)) { continue }
             # WinPS 5.1: try/catch is not a valid hashtable-value expression (blocks ForceNew after #9528).
             $exePath = ''
             try { $exePath = [string]$p.Path } catch { $exePath = '' }
+            if ($toolsPrefix -and $exePath -and -not $exePath.StartsWith($toolsPrefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
             $hits.Add([pscustomobject]@{
                     ProcessId      = [int]$p.Id
                     Name           = 'bob-tray.exe'

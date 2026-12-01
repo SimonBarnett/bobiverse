@@ -1531,13 +1531,12 @@ namespace BobDialogs
             if ((DateTime.Now - engineWindow).TotalMinutes > 5) { engineWindow = DateTime.Now; engineStarts = 0; }
             if (++engineStarts > 3)
             {
-                // FR #7564 / #7505: stop relaunching and report once per storm window.
+                // FR #7564 / #7505: stop relaunching; FR #11076 defers dead intake until after forced reload.
                 if (stale || exited || statusStale)
                 {
-                    TrayEngineFailure.Report(root, failKind, machine, snapFile, lastEngineExitCode, failDetail);
-                    engineFailureArmed = true;
                     TrayLifecycle.Write("engine-restart-storm", "age", ageS.ToString("0.0"), "max", EngineAliveStamp.MaxAgeSeconds.ToString("0"), "pid", SafeEnginePid());
                     TrayLifecycle.Write("engine-relaunch", "result", "storm-limit", "via", "bob-tray-watchdog");
+                    bool stormRecovered = false;
                     if (engineStarts == 4)
                     {
                         try
@@ -1563,8 +1562,14 @@ namespace BobDialogs
                         {
                             TrayLifecycle.Write("engine-relaunch", "result", "storm-forced-reload", "via", "FR#9471");
                             ReloadEngine();
+                            try { stormRecovered = engine != null && !engine.HasExited; } catch { stormRecovered = false; }
                         }
                         catch { }
+                    }
+                    if (!stormRecovered)
+                    {
+                        TrayEngineFailure.Report(root, failKind, machine, snapFile, lastEngineExitCode, failDetail);
+                        engineFailureArmed = true;
                     }
                 }
                 return;       // no restart storm
@@ -1596,6 +1601,8 @@ namespace BobDialogs
             else if (exited)
             {
                 // FR #10457: transient engine exit with successful same-tick relaunch (ForceNew class).
+                // FR #11076: do not let rapid transient exits burn the in-memory storm latch.
+                if (engineStarts > 0) engineStarts--;
             }
             else
             {

@@ -423,6 +423,47 @@ def _bored_latency_stable_key(nick: str) -> str:
     return n
 
 
+def _machine_digest_ent(snap: dict[str, Any], machine_id: str) -> dict[str, Any] | None:
+    machines = snap.get("machines")
+    if not isinstance(machines, dict):
+        return None
+    mid = (machine_id or "").strip().lower()
+    if not mid:
+        return None
+    ent = machines.get(mid) or machines.get(machine_id)
+    if isinstance(ent, dict):
+        return ent
+    for key, val in machines.items():
+        if str(key).strip().lower() == mid and isinstance(val, dict):
+            return val
+    return None
+
+
+def _cloud_bored_latency_suppressed(snap: dict[str, Any], nick: str) -> bool:
+    """FR #11145: cloud shop nicks with seats off must not file bored-latency.
+
+    Ear-side suppress (FR #10573 / #10654) stamps ``seat_target=0`` and clears
+    cloud workers on the fleet digest. Stale idle cloud nicks can linger in IRC
+    snapshots until the next report; they are not expected to say ``!bored``.
+    """
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    if not cloud:
+        return False
+    mid, _slot = cloud
+    ent = _machine_digest_ent(snap, mid)
+    if not ent:
+        return False
+    try:
+        st = ent.get("seat_target")
+        if st is not None and int(st) == 0:
+            return True
+    except (TypeError, ValueError):
+        pass
+    if ent.get("empty_online_disabled"):
+        return True
+    return False
+
+
 def _has_live_offer(snap: dict[str, Any], nick: str, now: float) -> bool:
     me = (gitclaim.canonical_worker_nick(nick) or nick or "").strip().lower()
     for row in snap.get("unaccepted") or []:
@@ -451,6 +492,8 @@ def detect_bored_latency(snap: dict[str, Any]) -> list[dict[str, Any]]:
         if not nick:
             continue
         if nick in busy or nick.lower() in busy or _has_live_offer(snap, nick, now):
+            continue
+        if _cloud_bored_latency_suppressed(snap, nick):
             continue
         # FR #8494: out-of-fuel hold is a fuel pause, not bored-latency hung idle.
         try:

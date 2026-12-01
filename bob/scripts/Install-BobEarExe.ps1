@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
   FR #1481 / #7390 / #7394: install or replace scripts\bob-ear.exe (+ ear launchers) with rollback on failure.
@@ -9,9 +9,13 @@
   FR #7584: copy companion artifact files before smoke; never smoke the exe alone.
   FR #7300 / mrb-7311-fix: optional -ProvenancePath copies CI provenance.txt next to the
   exe so Select-BobEarLaunch source= reads the ear component (never install-root MANIFEST).
+  FR #10552: after a successful install, Sync-BobInstallRootIdentityFromEar aligns
+  install-root MANIFEST/provenance with scripts\provenance.txt source_commit.
   FR #7390 / #7394: when Start-Bob.ps1 / Select-BobEarLaunch.ps1 / Bobiverse-Common.ps1
   sit beside SourceExe (CI artifact), copy them into scripts\ too, verify SHA-256 against
   provenance keys when present, and roll them back with the exe on failure.
+  FR #10556: --help smoke uses Test-BobiverseBobEarHelpSmoke (PowerShell may report exit -1/2
+  when usage still printed). Use -SkipSmoke when the host exit code is a known false negative.
 #>
 [CmdletBinding()]
 param(
@@ -59,8 +63,11 @@ function Get-ProvHashMap {
     if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $map }
     Get-Content -LiteralPath $Path -ErrorAction SilentlyContinue | ForEach-Object {
         $line = [string]$_
+        # FR #11165: provenance also carries decimal values (e.g. exe_size_bytes).
         if ($line -match '^\s*([A-Za-z0-9_]+)\s*=\s*([0-9a-fA-F]{64})\s*$') {
             $map[$Matches[1]] = $Matches[2].ToLowerInvariant()
+        } elseif ($line -match '^\s*([A-Za-z0-9_]+)\s*=\s*(\d+)\s*$') {
+            $map[$Matches[1]] = $Matches[2]
         }
     }
     return $map
@@ -99,11 +106,25 @@ function Sync-EarRuntimeProvenanceKeys {
 }
 
 $provMap = Get-ProvHashMap -Path $ProvenancePath
+# FR #10558: refuse unverified exe before any backup when provenance supplies hashes.
+if ($provMap['exe_sha256']) {
+    Assert-FileSha256 -Path $SourceExe -Expected $provMap['exe_sha256'] -Label 'bob-ear.exe'
+}
+if ($provMap['exe_size_bytes'] -match '^\d+$') {
+    $wantBytes = [int64]$provMap['exe_size_bytes']
+    $gotBytes = (Get-Item -LiteralPath $SourceExe).Length
+    if ($gotBytes -ne $wantBytes) {
+        throw ("FR #10558 bob-ear.exe size mismatch: got {0} expected {1}" -f $gotBytes, $wantBytes)
+    }
+}
 $launcherPlan = @()
 foreach ($spec in $launcherSpecs) {
-    $src = Join-Path $srcDir $spec.Name
-    if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { continue }
     $want = $provMap[$spec.ProvKey]
+    $src = Join-Path $srcDir $spec.Name
+    if ($want -and -not (Test-Path -LiteralPath $src -PathType Leaf)) {
+        throw ("FR #10558 missing provenance-listed companion beside source: {0}" -f $spec.Name)
+    }
+    if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { continue }
     Assert-FileSha256 -Path $src -Expected $want -Label $spec.Name
     $launcherPlan += [pscustomobject]@{
         Name    = $spec.Name
@@ -152,13 +173,42 @@ try {
         $code = $LASTEXITCODE
         $ErrorActionPreference = $prevEap
         $text = ($probe | Out-String)
-        if ($code -ne 0 -or ($text -notmatch 'nick' -and $text -notmatch '--host')) {
+        if (-not (Test-BobiverseBobEarHelpSmoke -ExitCode $code -Text $text)) {
             throw "bob-ear.exe smoke failed after install (exit $code): $text"
+        }
+        $prevEap2 = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        $env:BOB_INSTALL_ROOT = $InstallRoot
+        $st = & $dest --selftest 2>&1
+        $stCode = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap2
+        $stText = ($st | Out-String)
+        if ($stCode -ne 0 -and ($stText -match 'unrecognized' -or $stText -match 'unknown')) {
+            Write-Host 'WARN bob-ear.exe lacks --selftest; FR #10558 smoke used --help only'
+        } elseif ($stCode -ne 0 -or ($stText -notmatch 'selftest ok')) {
+            throw "bob-ear.exe --selftest failed after install (exit $stCode): $stText"
         }
     }
     Write-Host ("INFO installed bob-ear.exe -> {0}" -f $dest)
     if ($wroteProv) { Write-Host ("INFO installed ear provenance -> {0}" -f $provDest) }
     Sync-EarRuntimeProvenanceKeys -ScriptsDir $scripts
+    $earCommit = ''
+    if (Test-Path -LiteralPath $provDest) {
+        foreach ($line in Get-Content -LiteralPath $provDest -ErrorAction SilentlyContinue) {
+            if ([string]$line -match '^\s*source_commit\s*=\s*([0-9a-fA-F]{7,40})\s*$') {
+                $earCommit = $Matches[1]
+                break
+            }
+        }
+    }
+    if ($earCommit) {
+        $syncRoot = Join-Path $PSScriptRoot 'Sync-BobInstallRootIdentityFromEar.ps1'
+        if (-not (Test-Path -LiteralPath $syncRoot)) {
+            $syncRoot = Join-Path $InstallRoot 'scripts\Sync-BobInstallRootIdentityFromEar.ps1'
+        }
+        if (Test-Path -LiteralPath $syncRoot) {
+            & $syncRoot -InstallRoot $InstallRoot -Commit $earCommit -Builder 'Install-BobEarExe.ps1' | Out-Null
+        }
+    }
     return $dest
 } catch {
     if ($hadPrev -and (Test-Path -LiteralPath $bak)) {

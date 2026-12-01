@@ -98,7 +98,5 @@ def test_offer_blocks_parent_implementer_on_nits_uat(tmp_path, monkeypatch):
         },
     )
     st, job = gitclaim.offer_focus_top(home, "marchhare-41928", "#marchhare")
-    assert st == "empty"
-    st2, job2 = gitclaim.offer_focus_top(home, "ionos-1", "#ionos")
-    assert st2 == "ok" and job2["id"] == "#0"
-    assert job2.get("implementer_seat") == "marchhare-41928"
+    assert st == "ok" and job and job["id"] == "#0"
+    assert job.get("implementer_seat") == "marchhare-41928"

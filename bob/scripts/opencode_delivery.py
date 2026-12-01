@@ -32,6 +32,14 @@ def opencode_typed_delivery(
     if not ref:
         ref = re.sub(r"(?i)^\s*(?:FR|MRB|UAT|FIX)\s+", "", key).strip() or key
     ob = (outbox or "$env:BOB_OUTBOX").strip()
+    if kind == "MRB" and str(pr_state or "").upper() == "CLOSED":
+        # FR #11169: overlay duplicate / chair batch-close while the seat still runs.
+        return (
+            "This MRB pull request is already CLOSED (unmerged). "
+            "Do not post an MRB PASS board. Do not run mrb_merge_gate.py or gh pr merge. "
+            "Do not commit. Do not git push. Do not open a pull request. "
+            f"Append GIVEUP MRB {ref} mrb-head-closed to $env:BOB_OUTBOX ({ob})."
+        )
     if kind == "MRB" and str(pr_state or "").upper() == "MERGED":
         # FR #8307: a re-offered or already-merged MRB must not be given FR steps
         # (commit on fr-<issue>, git push, gh pr create).

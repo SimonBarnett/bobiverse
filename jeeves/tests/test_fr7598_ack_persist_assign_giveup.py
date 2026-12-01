@@ -174,10 +174,10 @@ def test_fr7598_irc_agent_skips_on_done_for_missing_giveup():
     root = Path(__file__).resolve().parents[2]
     src = (root / "common" / "scripts" / "irc_agent.py").read_text(encoding="utf-8")
     # FR #7598 branch sits with the FR #6857 already-done guard.
-    assert "missing-giveup-no-idle" in src
-    assert 'status == "missing"' in src
+    assert "done-offer skipped" in src
     start = src.index("elif verb in (\"DONE\", \"NACK\", \"GIVEUP\"):")
     chunk = src[start : start + 1600]
     assert "already-done" in chunk
-    assert 'status == "missing"' in chunk
+    assert '"missing"' in chunk and '"duplicate"' in chunk
+    assert "no-idle" in chunk
     assert "on_done" in chunk
