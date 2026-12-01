@@ -25,17 +25,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 # Only allowlisted hotpatches load from InstallRoot\\scripts (bobreport,
-# opencode_fuel FR #6263, startworker FR #8613). Putting that directory on
-# sys.path also shadowed gitclaim and every other ear import with whatever old
-# file was still on disk (reader AttributeError on shop_line_resets_bored_clock).
-# Other modules stay in the frozen embed. startworker is NOT in
-# EAR_RUNTIME_DISK_SCRIPTS so tip hotpatch works without an ear rebuild.
-FROZEN_SCRIPT_OVERLAY = ("bobreport", "opencode_fuel", "startworker")
+# opencode_fuel FR #6263, startworker FR #8613, ear_cloud_workers FR #10665).
+# Putting that directory on sys.path also shadowed gitclaim and every other
+# ear import with whatever old file was still on disk (reader AttributeError on
+# shop_line_resets_bored_clock). Other modules stay in the frozen embed.
+# startworker / ear_cloud_workers are NOT in EAR_RUNTIME_DISK_SCRIPTS so tip
+# hotpatch works without an ear rebuild or provenance match.
+FROZEN_SCRIPT_OVERLAY = ("bobreport", "opencode_fuel", "startworker", "ear_cloud_workers")
 # FR #7548: these files ship in the ear artifact and must match provenance.
 EAR_RUNTIME_DISK_SCRIPTS = ("bobreport.py", "opencode_fuel.py")
 BOBREPORT_OVERLAY_MARKER = "def opencode_install_root"
 OPENCODE_FUEL_OVERLAY_MARKER = "GO_ZEN_USAGE_USER_AGENT"  # FR #6263
 STARTWORKER_OVERLAY_MARKER = "OPENCODE_SLOTS"  # FR #8613 / #8610 tip grammar
+EAR_CLOUD_WORKERS_OVERLAY_MARKER = "cloud_seats_suppressed_detail"  # FR #10665
 
 # FR #6282: frozen/disk gitclaim must expose shop claim helpers. Fail at startup
 # when a build/hotpatch mismatch would otherwise AttributeError inside the reader.
@@ -103,6 +105,8 @@ class _InstallScriptOverlay:
         if fullname == "opencode_fuel" and OPENCODE_FUEL_OVERLAY_MARKER not in text:
             return None
         if fullname == "startworker" and STARTWORKER_OVERLAY_MARKER not in text:
+            return None
+        if fullname == "ear_cloud_workers" and EAR_CLOUD_WORKERS_OVERLAY_MARKER not in text:
             return None
         import importlib.util
 
@@ -1854,6 +1858,21 @@ class Client:
 
     def _digest_home(self) -> Path:
         return bobreport.fleet_digest_home(self.home)
+
+    def _maybe_publish_seat_work(self, nick: str, body: str) -> None:
+        """Job Start / Job End / ACK / DONE set the digest in this turn. Ear only."""
+        if getattr(self.args, "chair", False):
+            return
+        try:
+            posted = bobreport.publish_seat_work(self.home, nick, body)
+        except Exception as exc:  # noqa: BLE001
+            info(f"WARN seat-work {type(exc).__name__}")
+            return
+        if posted:
+            info(
+                f"INFO seat-work nick={posted.get('nick')} "
+                f"state={posted.get('state')} work={posted.get('work')}"
+            )
 
     def _cc_working_on(self, text: str) -> None:
         worker = bobreport.parse_worker_nick(self.original_nick)
@@ -5028,30 +5047,16 @@ class Client:
         return "wait"
 
     def _assign_row_named(self, wnick, repo, task, ident, *, names_refresh=None):
-        import github_api_budget as gab
-
-        paused = not gab.GithubApiBudget(self.home).allow("assign")
+        # FR #10998 / #10009: !assign trusts stamped queue rows; no live GH checkers.
         return gitclaim.assign_row(
             self.home,
             wnick,
             repo,
             task,
             ident,
-            pr_exists=None
-            if paused
-            else gitclaim.github_pr_exists_checker(
-                home=self.home, cache=gitclaim.PR_EXISTS_SHARED_CACHE
-            ),
-            is_pull=None
-            if paused
-            else gitclaim.github_is_pull_checker(
-                home=self.home, cache=gitclaim.IS_PULL_SHARED_CACHE
-            ),
-            issue_open=None
-            if paused
-            else gitclaim.github_issue_open_checker(
-                home=self.home, cache=gitclaim.ISSUE_OPEN_SHARED_CACHE
-            ),
+            pr_exists=None,
+            is_pull=None,
+            issue_open=None,
             names_refresh=names_refresh,
         )
 
@@ -5843,6 +5848,17 @@ class Client:
                 inbound_transcript.append_inbound(self.home, target, src, body)
             except Exception:
                 pass
+        # Seat NACK: the ear files an intake issue with the seat log. The chair does not.
+        if to_channel and not getattr(self.args, "chair", False):
+            try:
+                import ear_nack_intake
+
+                ear_nack_intake.maybe_file_nack(
+                    self.home, src, target, body, log=info
+                )
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN nack-intake {type(exc).__name__}")
+            self._maybe_publish_seat_work(src, body)
         if not to_channel and not to_me:
             return
         if to_channel and self._maybe_channel_pong(src, target, body):
@@ -6531,6 +6547,8 @@ class Client:
                     committed = abs_end
                     # FR #8622: own PRIVMSG is not echoed; decide !startworker from this outbox locally.
                     self._maybe_local_outbox_startworker(line)
+                    _seat_body = line.split(" :", 1)[-1] if " :" in line else line
+                    self._maybe_publish_seat_work(self.live_nick or self.original_nick, _seat_body)
                     # FR #4796: pace *_console Commands slower than shop chat.
                     time.sleep(flood_s_for_outbox_line(line))
                 elif op:
@@ -6551,6 +6569,7 @@ class Client:
                     sent.append(line)
                     committed = abs_end
                     self._maybe_local_outbox_startworker(line)
+                    self._maybe_publish_seat_work(self.live_nick or self.original_nick, line)
             except Exception as exc:  # noqa: BLE001 -- FR #5157
                 preview = scrub_cred_seal_preview(str(line))
                 if len(preview) > 160:

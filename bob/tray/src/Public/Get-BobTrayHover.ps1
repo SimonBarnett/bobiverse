@@ -3058,30 +3058,33 @@ function Resolve-BobTrayLivePeriod {
 }
 
 function Format-BobTrayWorkerLine {
-    # "{irc nick}: {[kind/start_model[!]] }{work|offered:<work>|idle}[ · progress Xm]" - FR #663 / #7147 / #8155.
+    # "{irc nick}: {[kind/start_model[!]] }{work|offered:<work>|idle}[ Nm]" from work_since.
     param($Worker)
     if (-not $Worker) { return $null }
     $nick = ([string]$Worker.nick).Trim()
     if (-not $nick) { return $null }
     $state = ([string]$Worker.state).Trim().ToLowerInvariant()
+    $sinceMins = $null
+    if ($Worker.PSObject.Properties.Name -contains 'work_since' -and $Worker.work_since) {
+        try {
+            $t = [datetime]::Parse([string]$Worker.work_since, $null, [Globalization.DateTimeStyles]::RoundtripKind)
+            if ($t.Kind -eq [DateTimeKind]::Unspecified) { $t = [datetime]::SpecifyKind($t, [DateTimeKind]::Utc) }
+            $delta = [datetime]::UtcNow - $t.ToUniversalTime()
+            $mins = [int][Math]::Floor($delta.TotalMinutes)
+            if ($mins -lt 0) { $mins = 0 }
+            $sinceMins = $mins
+        } catch { $sinceMins = $null }
+    }
     $text = 'idle'
     if ($state -eq 'doing') {
         $w = ([string]$Worker.work) -replace '[\r\n\t]+', ' '
         $w = $w.Trim()
         if (-not $w) { $w = 'working' }
         $text = $w
-        # FR #8155: show last_progress age only (updated stays the state-change clock).
-        if ($Worker.PSObject.Properties.Name -contains 'last_progress' -and $Worker.last_progress) {
-            $age = Get-BobJobAge ([string]$Worker.last_progress)
-            if ($age -and $age -ne '?') {
-                $phase = ''
-                if ($Worker.PSObject.Properties.Name -contains 'progress_phase') {
-                    $phase = ([string]$Worker.progress_phase).Trim()
-                }
-                if ($phase) { $text = ('{0} · progress {1} ({2})' -f $text, $age, $phase) }
-                else { $text = ('{0} · progress {1}' -f $text, $age) }
-            }
-        }
+        if ($null -ne $sinceMins) { $text = ('{0} {1}m' -f $text, $sinceMins) }
+    }
+    elseif ($state -eq 'idle' -and $null -ne $sinceMins) {
+        $text = ('idle {0}m' -f $sinceMins)
     }
     elseif ($state -eq 'offered') {
         $w = ([string]$Worker.work) -replace '[\r\n\t]+', ' '

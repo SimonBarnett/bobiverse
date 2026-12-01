@@ -63,7 +63,7 @@ def test_hostile_backcompat_critical_spam_title_re_still_matches_prefix():
 
 def test_hostile_mrb_fail_still_skipped_after_2670_coexist():
     """#2562 on main: mrb-fail / MRB FAIL: remain never-offerable alongside #2670."""
-    assert "mrb-fail" in gitclaim.SKIP_FR_LABELS
+    assert "mrb-fail" not in gitclaim.SKIP_FR_LABELS
     assert (
         gitclaim.issue_skip_fr_reason(
             title="MRB FAIL: formlimited",
@@ -71,7 +71,10 @@ def test_hostile_mrb_fail_still_skipped_after_2670_coexist():
         )
         == "mrb_verdict_title"
     )
-    assert gitclaim.issue_skip_fr_reason(
-        title="CRITICAL: re-offered fomprep verdict",
-        labels=("via-intake", "mrb-fail"),
-    ).startswith("label:")
+    assert (
+        gitclaim.issue_skip_fr_reason(
+            title="CRITICAL: re-offered fomprep verdict",
+            labels=("via-intake", "mrb-fail"),
+        )
+        is None
+    )

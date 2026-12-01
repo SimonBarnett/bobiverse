@@ -115,16 +115,17 @@ CHECKS = (
 
 
 def healed_bored_nicks(lines: list[str] | None) -> set[str]:
-    """Nicks that got ``!recycleseat`` this scan (``bored-latency recycleseat=nick``)."""
+    """Nicks bored-latency heal touched (``recycleseat=`` or cloud ``nudge=``)."""
     out: set[str] = set()
     for line in lines or []:
         text = str(line or "")
-        marker = "recycleseat="
-        if marker not in text:
-            continue
-        nick = text.split(marker, 1)[1].split()[0].strip().lower()
-        if nick:
-            out.add(nick)
+        for marker in ("recycleseat=", "nudge="):
+            if marker not in text:
+                continue
+            nick = text.split(marker, 1)[1].split()[0].strip().lower()
+            if nick:
+                out.add(nick)
+                break
     return out
 
 
@@ -619,6 +620,14 @@ class ChairJobs:
             ensure_resync_repos_file(self.digest_home)
         except Exception as exc:  # noqa: BLE001
             self.log(f"WARN ensure_resync_repos_file: {type(exc).__name__}: {exc}")
+        # FR #10996: memory offer plan from queue JSON before any !bored.
+        try:
+            import gitclaim
+
+            doc = gitclaim.load_queue(self.home)
+            gitclaim.ingest_queue_json(self.home, doc)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"WARN offer_preplan_ingest: {type(exc).__name__}: {exc}")
         t0 = clock()
         self.next_probe = t0 + FIRST_PROBE_DELAY_S
         self.next_resync = t0 + FIRST_RESYNC_DELAY_S
@@ -1341,6 +1350,11 @@ class ChairJobs:
         import gitclaim
 
         doc = gitclaim.load_queue(self.digest_home)
+        with contextlib.suppress(Exception):
+            pin_healed = gitclaim.heal_sticky_auto_pin_mismatch(self.digest_home)
+            if pin_healed:
+                self.log("INFO stall-heal " + "; ".join(pin_healed))
+                doc = gitclaim.load_queue(self.digest_home)
         live = gitclaim.live_seat_nicks(self.digest_home)
         idle = gitclaim.free_seat_nicks(self.digest_home, live)
         res = self.last_resync if isinstance(self.last_resync, dict) else {}
@@ -1368,6 +1382,14 @@ class ChairJobs:
             )
         if healed:
             self.log("INFO stall-heal " + "; ".join(healed))
+        # FR #8799: drop stamped-closed FR sticky pins before sticky-auto-pin detect.
+        with contextlib.suppress(Exception):
+            sticky_healed = gitclaim.heal_sticky_auto_pin_closed_fr(
+                self.digest_home, log=self.log
+            )
+            if sticky_healed:
+                self.log("INFO stall-heal sticky-closed " + "; ".join(sticky_healed))
+                doc = gitclaim.load_queue(self.digest_home)
         # FR #7334 / #7574 / #7616 / #7631: live eligible idle seat after 5 minutes stuck.
         with contextlib.suppress(Exception):
             recycled = gitclaim.maybe_recycle_stuck_no_eligible_reviewer(
@@ -1415,6 +1437,22 @@ class ChairJobs:
             )
         if bored_healed:
             self.log("INFO stall-heal " + "; ".join(bored_healed))
+        sticky_healed: list[str] = []
+        with contextlib.suppress(Exception):
+            sticky_healed = gitclaim.heal_sticky_auto_pin_stale_stamp(self.digest_home)
+        if sticky_healed:
+            self.log("INFO stall-heal " + "; ".join(sticky_healed))
+            doc = gitclaim.load_queue(self.digest_home)
+        pr_exists = gitclaim.github_pr_exists_checker(home=self.digest_home)
+        # FR #9583: drop merged/closed MRB rows before stall detect (PR #9569 class).
+        if pr_exists is not None:
+            with contextlib.suppress(Exception):
+                purged = gitclaim.purge_dead_mrb_rows(
+                    self.digest_home, pr_exists=pr_exists
+                )
+                if purged:
+                    self.log(f"INFO stall-heal purge_dead_mrb x{purged}")
+                    doc = gitclaim.load_queue(self.digest_home)
         snap = {
             "home": self.digest_home,
             "now": self.clock(),
@@ -1422,6 +1460,8 @@ class ChairJobs:
             "idle": idle,
             "unaccepted": list(doc.get("unaccepted") or []),
             "accepted": list(doc.get("accepted") or []),
+            "queue_doc": doc,
+            "pr_exists": pr_exists,
             "ledger": gitclaim.ledger_load(self.digest_home),
             "resync_fail_streak": self.resync_fail_streak,
             "last_resync_status": status,
@@ -1436,6 +1476,18 @@ class ChairJobs:
         }
         findings = stall_detectors.detect_all(snap)
         findings = drop_healed_bored_findings(findings, bored_healed)
+        # FR #9343: close stale stall:self-review-deadlock receipts when healed.
+        with contextlib.suppress(Exception):
+            import fr_digest_auto_close as fdac
+
+            closed_sr = stall_filer.maybe_close_healed_self_review_stalls(
+                findings,
+                home=self.home,
+                list_open_issues=fdac.default_list_open_issues,
+                close_issue=fdac.default_close_issue,
+            )
+            for act in closed_sr:
+                self.log(f"INFO stall-close {act}")
         # FR #6439: HTTPS stall callbacks + daily heartbeat (same wake URL as close).
         with contextlib.suppress(Exception):
             import stall_callbacks

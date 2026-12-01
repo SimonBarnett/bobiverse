@@ -683,6 +683,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Gate cloud seat outbox DONE/NACK/GIVEUP on task+repo#issue; redact shop relay like shop_chunks.
 <!-- harvest-tip:intake-in_2014ce37b7b74d56 -->
 - Flamingo seats-off: prefer `home\no-update.guard` + bridge `seat_target=0` + `empty-online.disabled`; `Get-BobiverseNoUpdateReason` suppresses Sync/Update for those files (FR #10581) as well as Machine `BOBIVERSE_NO_UPDATE=1`
+<!-- harvest-tip:fr-10650 -->
+- Flamingo local ear tip when gh download is rate-limited: checkout origin/main at the target short SHA, run `bob\scripts\Build-BobEar.ps1`, swap with `Install-BobEarExe.ps1` and `_hotpatch_<ts>-<machine>-ear-tip-<sha>` backup; keep bridge `seat_target=0`, `empty-online.disabled`, and `run\cloud-seats.disabled` through the cutover; refresh ear-pin hash; pause BobEarPinEnforce only while smoke-testing suppress (FR #10573 / #10668). After `ircBob` is Running, run `bob\scripts\flamingo\Ensure-FlamingoSeatsOff.ps1` so flamingo-cloud* stays off.
+<!-- harvest-tip:fr-10651 -->
+- After a #10650 local ear freeze: never swap exe-only. Stage `common\scripts\bobreport.py` and `opencode_fuel.py` at the build tip beside `bob-ear.exe`, write `provenance.txt` with `runtime_bobreport_py_sha256` and `runtime_opencode_fuel_py_sha256` (FR #7548), and install with `Install-BobEarExe.ps1 -ProvenancePath` so `assert_ear_runtime_scripts` passes at start. On flamingo suppress boxes disable **BobEarPinEnforce** until the live pin hash matches the new exe (monitor otherwise rolls back to the prior pin). Keep seats-off markers and file intake with `exe_sha256` plus provenance keys.
+<!-- harvest-tip:fr-10658 -->
+- Flamingo ear still `!BORED` after a #10650 freeze: the sparse install tree under `BOBIVERSE_NO_UPDATE=1` can lag `origin/main` so `Build-BobEar.ps1` from `C:\AI\bob` may freeze an exe without merged #10573 cloud suppress. Rebuild from a **clean** full worktree at the intended tip (`git worktree add` / job tree, not the install checkout), swap with `Install-BobEarExe.ps1 -ProvenancePath`, refresh pin hash, keep `seat_target=0` + `empty-online.disabled` + `BOB_CLOUD_DISABLED=1`. Smoke: ear stdout must log `INFO cloud-worker step=suppressed reason=seat_target=0` (no `run_pair` / cloud `!bored`). A same-tip local bake that still reaches `run_pair` is a separate defect (#10665).
 <!-- harvest-tip:intake-in_35dca426746840ef -->
 - Comment-only duplicate-close FRs: close the receipt issue and DONE with merged PR covering canonical issue (#10613 for #10573).
 <!-- harvest-tip:intake-in_08aca622a69349d7 -->
@@ -721,8 +727,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When default-branch SKILL lags open harvest-lesson tips, intake overlay_open_harvest_lesson_skill_md merges missing harvest-tip anchors from sibling open PR heads before apply_lessons_to_skill_md
 <!-- harvest-tip:intake-in_ens_9df84ca8b59e -->
 - When cloud_seats_suppressed already honours env pin, still guard _bridge_file_seat_target_detail so guard-order regressions cannot resurrect seat_target=0 kills.
-<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
-- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_e749f009f8e840e9 -->
 - When mergeStateStatus is DIRTY, fold main before PASS; reconcile Bobiverse-Common function inserts keep-both; hostile string windows must span full def not fixed char count
 <!-- harvest-tip:intake-in_13c8da666d89474c -->
@@ -791,6 +795,67 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - SCM SERVICE_TABLE_ENTRY sentinel row: never assign None to WINFUNCTYPE fields --- leave calloc row 1 alone.
 <!-- harvest-tip:intake-in_f7d3a371fa694f31 -->
 - After DONE|GIVEUP, apply same_closed_job to full assign lines, not only NAK busy restarts
+<!-- harvest-tip:intake-in_ens_784efe02f6a6 -->
+- When ops registers BobEarPinEnforce on flamingo, productize Enforce-BobEarPin + Register task and retire the hand-rolled schtask after #10601 guards land.
+<!-- harvest-tip:intake-in_f7d3a371fa694f31 -->
+- After DONE|GIVEUP, apply same_closed_job to full assign lines, not only NAK busy restarts
+<!-- harvest-tip:intake-in_2dc9ed31bcb94967 -->
+- After merging main into an open startworker seats-off PR, re-run test_fr10685 and test_fr10670---empty-online suppress fixtures must set explicit bridge seat_target>0 when env pin is absent.
+<!-- harvest-tip:intake-in_f277c33863ef4dae -->
+- Flamingo local ear freeze: Build-BobEar at tip when gh rate-limited; Keep seats-off markers through swap; Ensure-FlamingoSeatsOff after ircBob restart.
+<!-- harvest-tip:intake-in_d44688999fa449d8 -->
+- When an MRB tip stacks ear-nack on already-merged offer-gate (#10921), FAIL-supersede to the clean branch PR; re-verify pytest on main before DONE PASS.
+<!-- harvest-tip:intake-in_1ccc94bfbd884efa -->
+- Walrus overlay: ircbob_ear uses _common.non_chair_overlay(require_missing_queue=False) and _missing_digest_overlay_blocked so unknown child probe does not fake ear-down
+<!-- harvest-tip:intake-in_7eaed5fcaa9b446c -->
+- Parallel fr-10902 vs #9130: on airc_scm_host add/add keep main _service_table_sentinel(cast); net merge delta is test_fr10902 subprocess pin only
+<!-- harvest-tip:intake-in_0737052bc8d04896 -->
+- When MRB adds a second Lessons:-bullet ellipsis case, wire both empty-file (~3490) and multi-lesson (~3212) paths.
+- When MRB adds a second Lessons:-bullet ellipsis case, wire both empty skill-source (~3515) and multi-lesson Lessons: (~3231) paths in intake.py.
+<!-- harvest-tip:intake-in_0fc46db1b49a4669 -->
+- docs-only intake receipts: pin operator playbook in harvest + bob-ear.md with contiguous hostile window test; live Build-BobEar stays on fleet box.
+<!-- harvest-tip:intake-in_172eeda92d0e45e5 -->
+- After #10650 local ear freeze: stage bobreport.py and opencode_fuel.py, write provenance runtime SHA keys, Install-BobEarExe -ProvenancePath; pause BobEarPinEnforce until pin matches.
+<!-- harvest-tip:intake-in_6aad001b8e55484c -->
+- When #10639 fuel-hold meets #10622 empty-online queue policy: refuse fuel-hold auto in queue via Get-BobTrayAutoSeatStartBlockReason without Write-BobTrayUnrequestedSeatStartIntake; keep Remove-BobTrayAutoStartWorkerReqsWhenDisabled + Test-BobTrayQueueBlocksEmptyOnlineAuto for empty-online.
+<!-- harvest-tip:intake-in_8a28486a457c4237 -->
+- When overlay_open_harvest_lesson_skill_md bundles sibling tips into SKILL.md, build lesson PR body from every new harvest-tip anchor vs main, not only the intake receipt line.
+<!-- harvest-tip:intake-in_8ad35656471e49db -->
+- After #10731 cloud-only, pin resolve_bob_cloud_disabled ordering in fr10573; keep empty_online_disabled module-level only
+<!-- harvest-tip:intake-in_a0555f0094e14bab -->
+- LocalSystem ear must read install config/seat_target and run/seat_target.0 not only user-bridge when NSSM pin>0
+<!-- harvest-tip:intake-in_bbfdf61e35254135 -->
+- Dynamic-import ear modules still need explicit build-bob-ear path pins when absent from frozen-graph CI sync
+<!-- harvest-tip:intake-in_ens_763b05af198d -->
+- After widening skip_fr, MRB FAIL: title skip still blocks claim_from_payload; label-only mrb-fail rows enqueue
+<!-- harvest-tip:intake-in_89b678dd7561426d -->
+- When product offer policy moves to code (10972), grep harvest SKILL for stale stay-unoffered tails on adjacent bullets.
+<!-- harvest-tip:intake-in_ec69557125e04658 -->
+- When stall waiting tips are already merged pulls, pass pr_exists into detect_self_review_deadlock or resync purges before filing.
+<!-- harvest-tip:intake-in_4ad3477347a94f88 -->
+- When a stall receipt evidence.row issue is closed, auto-close the bobiverse stall via ticket_closure reconcile, not only when seats still give up on live queue rows.
+<!-- harvest-tip:intake-in_ens_918f8c32f4c2 -->
+- When detect_self_review_deadlock fires false stalls on stale author_seats, enrich MRB rows and use _mrb_idle_block_reason like offer before idle-block checks.
+<!-- harvest-tip:intake-in_ens_6068d040da4c -->
+- Check row_require_machine before bobiverse machine GIVEUP; body require_machine: alone does not pin; jeeves.exe: title pins walrus
+<!-- harvest-tip:intake-in_f7ee15af68c6493d -->
+- #10059 blocks ordinary OPEN depends; unheld fr-digest uses ok-fr-digest (BOB-G1)
+<!-- harvest-tip:intake-in_0b79506d920a4733 -->
+- In embedded WinPS launchers, reuse coerced capture blobs (outStr) for -match gates instead of raw stderr+stdout + joins
+<!-- harvest-tip:intake-in_584312a6c5584837 -->
+- Give Cursor seats a run_dir/cursor-home USERPROFILE (seed cli-config once) like GROK_HOME --- do not share one Windows profile across parallel agent.cmd children.
+<!-- harvest-tip:intake-in_0884ff42cb674eef -->
+- Docs-only gate-decision PRs: re-run fr9858/fr9434/fr10059 and pin operator phrase in digest doc; fix stale test docstrings describing rejected rule A
+<!-- harvest-tip:intake-in_019e46866ec7418a -->
+- heal_bored_latency recycle_skipped:no_machine on marchhare-cloudN: _seat_machine_id in enqueue_recycleseat_shop_only and marchhare-cloudN stall keys in _bored_latency_stable_key
+<!-- harvest-tip:intake-in_04fb4794a48548ec -->
+- Under fuel-hold only, pass SeatNick into Get-BobTrayAutoSeatStartBlockReason for restore-after-recycle when clicked-seats.txt has the nick; empty-online still blocks all auto restore paths.
+<!-- harvest-tip:intake-in_3ea6df962a1e4ece -->
+- via-intake TipForm-restore titles are shop FR receipts: seat closes NOT_PLANNED with #9462 pointer, not a new implement PR from redqueen
+<!-- harvest-tip:intake-in_4c97705a548646c6 -->
+- gitjobs FR-1: ship SQL DDL + gitjobs_migrate.py --dry-run in CI; walrus apply stays ops sqlcmd not seat pin
+<!-- harvest-tip:intake-in_1b6d327d31054e4b -->
+- offer_focus_top default checkers are None; depends_issue_open_checker is heal/sweep only (FR #10998 `_offer_stamp_checkers`)
 <!-- harvest-lessons-eof -->
 - When fr-digest gains hold via labeled webhook, clear_offers_for_held_digest_children immediately (unaccepted sticky + accepted soft-release) and queue a stand_down notice for #bobiverse.
 - Digest batch filing: capture $r = Report-BobiverseIntakeIssue; use $r.number (or ISSUE_NUMBER= host line), never $Matches on prose URLs (FR #9837).
@@ -814,4 +879,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - MRB: when pytest tmp_path lives under job worktrees, assert against the synthetic job Path object (and fixture marker), never the literal substring 'worktrees'.
 - Public skill-dag MCP lists list_catalog+get_skill only; job briefs must not require resolve unless the MCP lists it. Link Closes to the open twin (#10268) not only the closed duplicate receipt.
 - A required build failure (build-jeeves) on an MRB PASS that is only in done awaiting merge must enqueue a FIX. Soft-only pytest-ascii-bom does not. A GIVEUP must be offered to a different idle seat, not back to the giver.
-- A Depends-on ref absent from unaccepted, accepted, and done is not a positive OPEN, so the child is offerable. Depends-on: none. is empty. reason=exit_1 and reason=NameError must not block a different seat. Held digests, prose Depends-on with no issue number, and a needs-human label stay gated.
+- An MRB PASS already in done whose pull is still open and red on pytest-ascii-bom must enqueue a FIX. The soft-allow skip applies only when that pull is not stuck open.
+- A seat NACK on its shop is filed by the bob ear through POST /bob/v1/intake. The body includes the NACK line and a redacted tail of that seat log. The ear does not call gh. The chair does not file it.
+- A Depends-on ref absent from unaccepted, accepted, and done is not a positive OPEN, so the child is offerable. Depends-on: none. is empty. reason=exit_1 and reason=NameError must not block a different seat. Held digests and prose Depends-on with no issue number stay gated.
+- Open stall:, CLI nonzero-exit, via-intake GIVEUP/NACK, grok-context ops, TipForm online-zero-workers, needs-human, and mrb/mrb-pass/mrb-fail issues are shop FRs. Resync enqueues them. mrb-home, fr-digest, hold, and umbrella stay gated.
+- The bob ear sets digest seat work the moment it sees Job Start, Job End, ACK, DONE, NACK, or GIVEUP. Work text is ASCII. The word progress is dropped. Job End sets the seat idle.

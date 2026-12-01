@@ -60,7 +60,7 @@ def test_fr5756_mrb_deadlock_shop_only_never_bobiverse(tmp_path, monkeypatch):
             "v": 1,
             "unaccepted": [
                 _mrb_row(
-                    repo="SimonBarnett/agentic_fomprep",
+                    repo="SimonBarnett/bobiverse",
                     num=241,
                     author=nick,
                 )
@@ -141,7 +141,7 @@ def test_fr5756_shared_cooldown_across_heal_paths(tmp_path, monkeypatch):
             "v": 1,
             "unaccepted": [
                 _mrb_row(
-                    repo="SimonBarnett/agentic_fomprep",
+                    repo="SimonBarnett/bobiverse",
                     num=99,
                     author=nick,
                 )

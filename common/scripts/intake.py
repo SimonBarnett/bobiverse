@@ -528,18 +528,60 @@ def is_session_summary_harvest_receipt(body: str) -> bool:
     return bool(_SESSION_SUMMARY_RE.search(str(body or "")))
 
 
+def extract_harvest_lesson_footer(body: str) -> str:
+    """Text after the last ``lesson:`` footer (Invoke-BobiverseHarvest / intake what-fix rows)."""
+    text = str(body or "")
+    matches = list(
+        re.finditer(r"(?is)(?<![\w-])lesson:\s*(?P<text>.+?)(?:\n|$)", text)
+    )
+    if not matches:
+        return ""
+    raw = matches[-1].group("text").strip()
+    raw = re.sub(r"\s*---.*", "", raw).strip()
+    return raw
+
+
+def _finalize_plain_harvest_lesson_line(line: str) -> str:
+    line = neutralize_harvest_closes(unescape_harvest_lesson_text(str(line or "").strip()))
+    if len(line) > 240:
+        line = line[:237].rstrip() + "..."
+    return line or "harvest lesson"
+
+
 def plain_harvest_lesson_line(title: str, body: str) -> str:
     """One lesson sentence from a harvest/skill body that has no Lessons: list."""
+    lessons = extract_harvest_lessons(body)
+    if lessons:
+        return _finalize_plain_harvest_lesson_line(lessons[0])
+    footer = extract_harvest_lesson_footer(body)
+    if footer:
+        return _finalize_plain_harvest_lesson_line(footer)
     text = str(body or "")
     text = re.sub(r"(?is)\n---\s*\n_via-intake[\s\S]*\Z", "", text)
     text = re.sub(r"(?im)^(?:what|where|evidence|fix):\s*", "", text)
     line = " ".join(text.split())
     if not line:
         line = " ".join(str(title or "harvest lesson").split())
-    line = neutralize_harvest_closes(unescape_harvest_lesson_text(line))
-    if len(line) > 240:
-        line = line[:237].rstrip() + "..."
-    return line or "harvest lesson"
+    return _finalize_plain_harvest_lesson_line(line)
+
+
+def harvest_lesson_line_ends_with_ellipsis(line: str) -> bool:
+    """True when a lesson ends with literal ASCII ellipsis (FR #10763)."""
+    s = str(line or "").rstrip()
+    return len(s) >= 4 and s.endswith("...")
+
+
+def harvest_lessons_have_truncation_ellipsis(lessons: list[str]) -> bool:
+    """True when any Lessons: bullet ends with literal ASCII ellipsis."""
+    return any(harvest_lesson_line_ends_with_ellipsis(x) for x in (lessons or []))
+
+
+def skill_source_lesson_line(title: str, body: str) -> str:
+    """Full lesson text for docs/skill-sources/ (never truncated)."""
+    lessons = extract_harvest_lessons(body)
+    if lessons:
+        return lessons[0]
+    return plain_harvest_lesson_line(title, body)
 
 
 def skill_source_lesson_file(book: str, intake_id: str, line: str) -> dict[str, str]:
@@ -1499,6 +1541,25 @@ def harvest_tip_blocks_in_text(text: str) -> dict[str, str]:
             break
         blocks[anchor] = "".join(chunk).rstrip() + "\n"
     return blocks
+
+
+def harvest_lessons_added_by_tip_anchors(before_md: str, after_md: str) -> list[str]:
+    """Lesson bullets for harvest-tip anchors new in after vs before (FR #10943).
+
+    Overlay promote folds open sibling tips into the SKILL.md patch; the intake
+    PR body must list every new anchor bullet, not only the current receipt line.
+    """
+    before_keys = set(harvest_tip_blocks_in_text(before_md).keys())
+    out: list[str] = []
+    for anchor, block in harvest_tip_blocks_in_text(after_md).items():
+        if anchor in before_keys:
+            continue
+        for line in block.splitlines():
+            s = line.strip()
+            if s.startswith("- "):
+                out.append(unescape_harvest_lesson_text(s[2:].strip()))
+                break
+    return out
 
 
 def merge_missing_harvest_tip_blocks(base: str, overlay: str) -> str:
@@ -3192,6 +3253,11 @@ def file_submission(
             files = list(norm.get("files") or [])
             lessons = extract_harvest_lessons(raw_body)
             if kind in ("harvest", "skill") and lessons:
+                if harvest_lessons_have_truncation_ellipsis(lessons):
+                    rec["state"] = "lesson_truncated_ellipsis"
+                    rec["queued"] = False
+                    _save_record(home, rec)
+                    return rec
                 # FR #4288 / #1812: ExistingPrUrl in title/body wins over tip filing.
                 existing_early = extract_existing_pr_ref(repo, title, body)
                 if existing_early is not None:
@@ -3357,12 +3423,13 @@ def file_submission(
                 # FR #9915: unique tip_anchor so parallel tips differ before union merge.
                 # Worker intake bullets append to lessons.md, not the operating manual.
                 append_path = lesson_append_path(skill_path)
+                main_md_for_body = _filer_get_file(filer, repo, append_path)
                 if append_path != str(skill_path or "").replace("\\", "/"):
                     append_base = overlay_open_harvest_lesson_skill_md(
                         filer,
                         repo,
                         append_path,
-                        _filer_get_file(filer, repo, append_path),
+                        main_md_for_body,
                     )
                 else:
                     append_base = existing_md
@@ -3382,11 +3449,15 @@ def file_submission(
                     repo, skill_path, lesson_files, filer=filer
                 )
                 harvest_lesson_tip.assert_lesson_files_allowlist(lesson_files)
-                lesson_title = build_lesson_pr_title(book, new_lessons)
+                pr_lessons = harvest_lessons_added_by_tip_anchors(
+                    main_md_for_body, new_md
+                )
+                body_lessons = pr_lessons if pr_lessons else new_lessons
+                lesson_title = build_lesson_pr_title(book, body_lessons)
                 lesson_body = build_lesson_pr_body(
                     book=book,
                     path=append_path,
-                    lessons=new_lessons,
+                    lessons=body_lessons,
                     original_body=body,
                 )
                 lesson_labels = ["via-intake", "harvest-lesson"]
@@ -3406,7 +3477,7 @@ def file_submission(
                     rec["branch"] = out.get("branch")
                     rec["state"] = "filed"
                     rec["skill_book"] = book
-                    rec["lesson_count"] = len(new_lessons)
+                    rec["lesson_count"] = len(body_lessons)
                 except Exception as exc:
                     rec["draft_pr_error"] = f"{type(exc).__name__}: {exc}"[:500]
                     rec["state"] = "queued"
@@ -3465,7 +3536,12 @@ def file_submission(
                             body=raw_body,
                             repo=str(repo or ""),
                         )
-                        line = plain_harvest_lesson_line(title, raw_body)
+                        line = skill_source_lesson_line(title, raw_body)
+                        if harvest_lesson_line_ends_with_ellipsis(line):
+                            rec["state"] = "lesson_truncated_ellipsis"
+                            rec["queued"] = False
+                            _save_record(home, rec)
+                            return rec
                         lesson_files = [skill_source_lesson_file(book, iid, line)]
                         harvest_lesson_tip.assert_lesson_files_allowlist(lesson_files)
                         lesson_title = build_lesson_pr_title(book, [line])

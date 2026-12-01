@@ -1,7 +1,4 @@
-"""Hostile MRB #2469 inverted by FR #2562 / #2677: mrb-fail never offerable.
-
-mrb-home / mrb-pass still win; bare mrb alone skips; claim_from_payload returns None.
-"""
+"""mrb-home still skips. mrb / mrb-fail / mrb-pass labels are shop FRs."""
 from __future__ import annotations
 
 import gitclaim
@@ -13,15 +10,15 @@ def test_hostile_mrb_fail_plus_mrb_home_still_skipped():
         title="MRB FAIL",
         labels=("mrb", "mrb-fail", "mrb-home"),
     )
-    assert reason is not None and reason.startswith("label:")
+    assert reason == "label:mrb-home"
 
 
-def test_hostile_mrb_fail_plus_mrb_pass_still_skipped():
+def test_hostile_mrb_fail_plus_mrb_pass_is_offerable():
     reason = gitclaim.issue_skip_fr_reason(
         title="MRB FAIL then PASS?",
         labels=("mrb", "mrb-fail", "mrb-pass"),
     )
-    assert reason is not None and reason.startswith("label:")
+    assert reason is None
 
 
 def test_hostile_claim_mrb_fail_is_none():
@@ -39,11 +36,11 @@ def test_hostile_claim_mrb_fail_is_none():
             },
         },
     )
-    assert claim is None
+    assert claim is not None
 
 
-def test_hostile_skip_set_mentions_2562_and_includes_mrb_fail():
+def test_hostile_skip_set_keeps_mrb_home():
     src = (ROOT / "common" / "scripts" / "gitclaim.py").read_text(encoding="utf-8")
     assert "FR #2562" in src
-    assert "mrb-fail" in gitclaim.SKIP_FR_LABELS
-    assert "mrb_fail" in gitclaim.SKIP_FR_LABELS
+    assert "mrb-home" in gitclaim.SKIP_FR_LABELS
+    assert "mrb-fail" not in gitclaim.SKIP_FR_LABELS

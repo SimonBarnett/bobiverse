@@ -92,6 +92,27 @@ function Ensure-BobiverseSeatsOffInstall {
             [void]$actions.Add("created:$($m.Rel)")
         }
     }
+    $configDir = Join-Path $InstallRoot 'config'
+    if (Test-Path -LiteralPath $configDir -PathType Container) {
+        $stFile = Join-Path $configDir 'seat_target'
+        if ($WhatIf) {
+            if (-not (Test-Path -LiteralPath $stFile -PathType Leaf)) { [void]$actions.Add('would-create:config\seat_target') }
+        } elseif (-not (Test-Path -LiteralPath $stFile -PathType Leaf) -or ((Get-Content -LiteralPath $stFile -Raw).Trim() -ne '0')) {
+            [IO.File]::WriteAllText($stFile, '0', [Text.UTF8Encoding]::new($false))
+            [void]$actions.Add('seat_target=0:config\seat_target')
+        }
+    }
+    $runMarker = Join-Path $InstallRoot 'run\seat_target.0'
+    $runParent = Split-Path -Parent $runMarker
+    if ($runParent -and -not (Test-Path -LiteralPath $runParent)) {
+        if (-not $WhatIf) { New-Item -ItemType Directory -Force -Path $runParent | Out-Null }
+    }
+    if ($WhatIf) {
+        if (-not (Test-Path -LiteralPath $runMarker -PathType Leaf)) { [void]$actions.Add('would-create:run\seat_target.0') }
+    } elseif (-not (Test-Path -LiteralPath $runMarker -PathType Leaf)) {
+        [IO.File]::WriteAllText($runMarker, "seats-off`n", [Text.UTF8Encoding]::new($false))
+        [void]$actions.Add('created:run\seat_target.0')
+    }
     foreach ($cfg in (Get-BobiverseBridgeConfigCandidates -ExtraPaths $ExtraConfigPaths)) {
         $leaf = $cfg
         try { $leaf = $cfg.Replace($InstallRoot, '').TrimStart('\') } catch { $leaf = (Split-Path -Leaf $cfg) }
@@ -200,6 +221,15 @@ function Set-BobiverseSeatsOffEarLatch {
         if (Test-Path -LiteralPath $marker -PathType Leaf) {
             $reason = (Split-Path $marker -Leaf)
             break
+        }
+    }
+    if (-not $reason) {
+        $stMarker = Join-Path $InstallRoot 'run\seat_target.0'
+        $stFile = Join-Path $InstallRoot 'config\seat_target'
+        if ((Test-Path -LiteralPath $stMarker -PathType Leaf) -or (
+                (Test-Path -LiteralPath $stFile -PathType Leaf) -and ((Get-Content -LiteralPath $stFile -Raw).Trim() -eq '0')
+            )) {
+            $reason = 'seat_target=0'
         }
     }
     if (-not $reason) { return $false }

@@ -48,8 +48,12 @@ def test_fr9346_source_pins_fail_closed_shared_guard():
     assert "fail-closed" in start.lower() or "fail closed" in start.lower() or "not manual" in start.lower()
     # Start-BobTrayWorkerExe still central-refuses via the shared gate.
     assert "Test-BobTrayEmptyOnlineBlocksAutoStart" in watch
-    # Recycle refusal mirrors the shared gate (not only Start-BobTrayWorkerExe).
-    assert "Test-BobTrayEmptyOnlineBlocksAutoStart" in recycle or "EmptyOnline" in recycle
+    # Recycle refusal mirrors the shared gate (FR #10639: Get-BobTrayAutoSeatStartBlockReason).
+    assert (
+        "Get-BobTrayAutoSeatStartBlockReason" in recycle
+        or "Test-BobTrayEmptyOnlineBlocksAutoStart" in recycle
+        or "EmptyOnline" in recycle
+    )
     # TipForm C# shares the same contract (manual TipForm triggers stay allowed).
     assert "EmptyOnlineDisabled" in cs or "empty-online.disabled" in cs
     assert "EmptyOnlineBlocksAutoStart" in cs or "SeatStartTriggerIsManual" in cs

@@ -181,7 +181,7 @@ def prime_cloud_seat_config(env: dict[str, str], install_root: Path | str | None
 
 
 def bind_cursor_cloud_api_key(env: dict[str, str], install_root: Path | str | None) -> str:
-    """Load ``config/cursor.api.key`` into the cloud-seat child.
+    """Load ``config/cursor.api.key`` into the cloud-seat child (FR #10604).
 
     LocalSystem cannot see the desktop CLI login, so ``session=direct`` exits 1.
     An inherited ``CURSOR_API_KEY`` is dropped first; the install file is the source
@@ -617,7 +617,10 @@ def start_agent_process(
     env: dict[str, str],
     seat_dir: Path,
 ) -> subprocess.Popen | SessionAgent:
-    """Run agent.cmd. Under LocalSystem with BOB_CLOUD_USER, launch via schtasks /IT."""
+    """Run agent.cmd. With ``CURSOR_API_KEY``, direct Popen only (FR #10604).
+
+    Otherwise under LocalSystem with ``BOB_CLOUD_USER``, launch via schtasks /IT.
+    """
     user = (env.get("BOB_CLOUD_USER") or interactive_user() or "").strip()
     me = (os.environ.get("USERNAME") or "").strip().lower()
     use_session = bool(user) and me != user.lower() and not str(env.get("CURSOR_API_KEY") or "").strip()
@@ -626,6 +629,7 @@ def start_agent_process(
             argv,
             cwd=cwd or None,
             env=env,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -960,10 +964,13 @@ def read_new_outbox(path: Path | str, offset: int, flush: bool = False) -> tuple
 
 def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outbox: str = "", nick: str = "") -> str:
     """Program already ACK'd. This nick finishes only its own job."""
+    import dotnet_sdk
+
     kind = (task or "FR").upper()
     box = outbox or "$env:BOB_OUTBOX"
     who = nick or "this seat"
     channel = shop or "the machine shop"
+    agentirc = dotnet_sdk.mrb_agentirc_dotnet_lines(kind, repo)
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
@@ -992,6 +999,7 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outb
         "For FR/FIX: create the PR yourself, put Closes {repo}#{num} on it, then append DONE. "
         "Do not stop at 'say if you want a PR'.\n"
         "The program posts !bored. Do not post it yourself."
+        + (f"\n{agentirc}" if agentirc else "")
     )
 
 
@@ -1332,6 +1340,85 @@ def cloud_seats_disabled(install_root: Path | str) -> bool:
     return (root / "run" / "cloud-seats.disabled").is_file()
 
 
+def install_seat_target_zero_detail(install_root: Path | str) -> tuple[bool, str]:
+    """FR #10654: install seat_target=0 markers beat stale NSSM pins (ircBob LocalSystem)."""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    if (root / "run" / "seat_target.0").is_file():
+        return True, "run/seat_target.0"
+    st_file = root / "config" / "seat_target"
+    if st_file.is_file():
+        try:
+            line = st_file.read_text(encoding="utf-8").strip().splitlines()[0].strip()
+            if int(line) == 0:
+                return True, "config/seat_target"
+        except (OSError, ValueError, IndexError):
+            pass
+    return False, ""
+
+
+def publish_cloud_suppress_digest(
+    ear: Any,
+    machine: str,
+    install_root: Path | str,
+    suppress_reason: str,
+    log: Callable[[str], None] | None = None,
+) -> None:
+    """FR #10654: drop cloud nicks from local digest when seats-off suppress fires."""
+    write = log or (lambda _line: None)
+    try:
+        import bobreport
+    except Exception:
+        return
+    home: Path | None = None
+    try:
+        raw_home = getattr(ear, "home", None)
+        if raw_home:
+            home = Path(str(raw_home))
+        if home is None or not home.is_dir():
+            dh = getattr(ear, "_digest_home", None)
+            if callable(dh):
+                home = Path(dh())
+    except Exception:
+        return
+    if home is None or not home.is_dir():
+        return
+    mid = bobreport.normalize_machine_id(machine) or machine
+    briefer = str(getattr(ear, "live_nick", "") or getattr(ear, "original_nick", "") or "")
+    try:
+        import bobtalk
+
+        state = getattr(ear, "_fleet_moot_state", None)
+        if callable(state):
+            briefer = bobtalk.briefer_nick(state()) or briefer
+    except Exception:
+        pass
+    for nick in cloud_nicks(machine):
+        try:
+            bobreport.apply_callback(
+                home,
+                {"op": "worker-remove", "machine": mid, "nick": nick},
+                briefer,
+            )
+        except Exception as exc:  # noqa: BLE001
+            write(log_line("digest-purge", nick, reason=type(exc).__name__))
+    merge: dict[str, Any] = {"op": "merge", "machine": mid, "seat_target": 0}
+    if empty_online_disabled(install_root):
+        merge["empty_online_disabled"] = True
+    try:
+        out = bobreport.apply_callback(home, merge, briefer)
+        if out.ok:
+            write(
+                log_line(
+                    "digest-suppress",
+                    mid,
+                    reason=suppress_reason,
+                    changed=str(bool(out.changed)).lower(),
+                )
+            )
+    except Exception as exc:  # noqa: BLE001
+        write(log_line("digest-suppress", mid, reason=type(exc).__name__))
+
+
 def legacy_cloud_scheduled_task_names(machine: str) -> tuple[str, ...]:
     """Ops schtasks from pre-#10595 cloud seats (FR #10601)."""
     mid = (machine or "").strip().lower()
@@ -1395,14 +1482,9 @@ def cloud_seats_suppressed_detail(
     if file_target is not None and int(file_target) == 0:
         return "seat_target=0", file_src or "bridge"
 
-    st_file = root / "config" / "seat_target"
-    if st_file.is_file():
-        try:
-            line = st_file.read_text(encoding="utf-8").strip().splitlines()[0].strip()
-            if int(line) == 0:
-                return "seat_target=0", "config/seat_target"
-        except (OSError, ValueError, IndexError):
-            pass
+    install_zero, install_src = install_seat_target_zero_detail(root)
+    if install_zero:
+        return "seat_target=0", install_src
 
     env_pin = _env_seat_target_pin(e)
     if empty_online_disabled(root):
@@ -1621,6 +1703,20 @@ def outbox_has_ack(path: Path | str, task: str, repo: str, num: str) -> bool:
     return False
 
 
+def _publish_cloud_seat_work(install_root: Path | str, nick: str, body: str, log: Callable[[str], None]) -> None:
+    """Job Start, Job End, ACK, and DONE update the digest before the next shop line."""
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    try:
+        import bobreport
+
+        posted = bobreport.publish_seat_work(root / "home", nick, body)
+    except Exception as exc:  # noqa: BLE001
+        log(log_line("seat-work", nick, reason=type(exc).__name__))
+        return
+    if posted:
+        log(log_line("seat-work", nick, state=posted.get("state"), work=str(posted.get("work") or "")[:80]))
+
+
 def report_agent_error(
     *,
     nick: str,
@@ -1763,18 +1859,19 @@ def run_one_seat(
                     continue
                 parsed = parse_assign(trailing.strip(), nick)
                 restart = None if parsed else parse_busy_accepted(trailing.strip(), nick)
-                if restart and same_closed_job(closed, restart):
+                offer = parsed or restart
+                if offer and same_closed_job(closed, offer):
                     finish = (closed or {}).get("line") or ""
                     if finish:
                         _irc_send(sock, f"PRIVMSG {shop} :{finish}")
                         log(log_line(
-                            "resend", nick, task=restart["task"],
-                            job=f"{restart['repo']}#{restart['num']}", text=finish[:120],
+                            "resend", nick, task=offer["task"],
+                            job=f"{offer['repo']}#{offer['num']}", text=finish[:120],
                         ))
                     else:
                         log(log_line(
-                            "ignore", nick, task=restart["task"],
-                            job=f"{restart['repo']}#{restart['num']}", reason="closed",
+                            "ignore", nick, task=offer["task"],
+                            job=f"{offer['repo']}#{offer['num']}", reason="closed",
                         ))
                     continue
                 if restart and not has_work:
@@ -1815,6 +1912,7 @@ def run_one_seat(
                 outbox.parent.mkdir(parents=True, exist_ok=True)
                 ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
                 _receipt(ack_wire, "outbox")
+                _publish_cloud_seat_work(install_root, nick, ack_wire, log)
                 if not outbox_has_ack(outbox, parsed["task"], parsed["repo"], parsed["num"]):
                     log(log_line("cloud-agent-failure", nick, job=job, reason="no_outbox_ack"))
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
@@ -2007,6 +2105,7 @@ def run_one_seat(
                                     log(log_line(
                                         "resend-ack", nick, task=parsed["task"], job=job, text=ack_wire,
                                     ))
+                                    _publish_cloud_seat_work(install_root, nick, ack_wire, log)
                         code = proc.poll()
                         fresh, out_off = read_new_outbox(outbox, out_off)
                         for line in fresh:
@@ -2020,6 +2119,7 @@ def run_one_seat(
                                 continue
                             _irc_send(sock, f"PRIVMSG {shop} :{payload}")
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
+                            _publish_cloud_seat_work(install_root, nick, payload, log)
                             if job_terminal(payload, parsed["task"], parsed["repo"], parsed["num"]):
                                 finished = True
                                 closed = {
@@ -2070,6 +2170,7 @@ def run_one_seat(
                                 continue
                             _irc_send(sock, f"PRIVMSG {shop} :{payload}")
                             log(log_line("outbox", nick, task=parsed["task"], job=job, text=payload[:120]))
+                            _publish_cloud_seat_work(install_root, nick, payload, log)
                             if job_terminal(payload, parsed["task"], parsed["repo"], parsed["num"]):
                                 finished = True
                                 closed = {
@@ -2273,6 +2374,10 @@ def start_from_ear(ear: Any) -> None:
                 _log(log_line("suppressed", nick, reason=reason, source=source))
             except Exception:
                 pass
+        try:
+            publish_cloud_suppress_digest(ear, machine, install_root, reason, _log)
+        except Exception:
+            pass
         return
     try:
         # Flamingo LocalSystem cloud seats need bob-cloud-* /IT tasks (BOB_CLOUD_USER).

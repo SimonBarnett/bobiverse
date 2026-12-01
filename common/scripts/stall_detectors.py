@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import bobreport
 import gitclaim
 
 SELF_REVIEW_ID = "self-review-deadlock"
@@ -62,17 +63,28 @@ def _author_nicks(row: dict) -> list[str]:
     return found
 
 
+def _stall_queue_doc(snap: dict[str, Any]) -> dict[str, Any]:
+    """Queue doc for offer-time MRB enrich (FR #9611 / #5939)."""
+    home = snap.get("home")
+    if home:
+        try:
+            return gitclaim._load_queue_unlocked(
+                gitclaim.queue_path(Path(home))
+            )
+        except Exception:
+            pass
+    return {
+        "unaccepted": list(snap.get("unaccepted") or []),
+        "accepted": list(snap.get("accepted") or []),
+        "done": list(snap.get("done") or []),
+    }
+
+
 def _idle_blocked(row: dict, nick: str, live: set[str], idle: set[str], ledger: dict) -> bool:
-    me = (gitclaim.canonical_worker_nick(nick) or nick or "").strip()
-    if not me:
-        return True
-    if gitclaim.row_gave_up_by(row, me, live=live):
-        return True
-    authors = _author_nicks(row)
-    if me.lower() in {a.lower() for a in authors}:
-        return True
     return bool(
-        gitclaim.review_blocked_for_author(row, me, live, ledger=ledger, free=idle)
+        gitclaim._mrb_idle_block_reason(
+            row, nick, live, ledger, free=idle
+        )
     )
 
 
@@ -96,17 +108,28 @@ def detect_self_review_deadlock(snap: dict[str, Any]) -> list[dict[str, Any]]:
     """Idle seats exist, every waiting offerable MRB is blocked for every idle seat."""
     if snap.get("deadlock_healed"):
         return []
+    pr_exists = snap.get("pr_exists")
     idle = {gitclaim.canonical_worker_nick(n) or n for n in (snap.get("idle") or [])}
     idle = {n for n in idle if n}
     live = {gitclaim.canonical_worker_nick(n) or n for n in (snap.get("live") or [])}
     live = {n for n in live if n} or set(idle)
     if not idle:
         return []
+    doc = snap.get("queue_doc")
+    if doc is None:
+        doc = _stall_queue_doc(snap)
+    home_p = Path(snap["home"]) if snap.get("home") else None
     waiting = []
-    for row in snap.get("unaccepted") or []:
-        if gitclaim._canon_task(row) != "MRB":
-            continue
-        if not gitclaim.mrb_row_offerable(row):
+    for raw in snap.get("unaccepted") or []:
+        row = gitclaim.enrich_mrb_author_fields(doc, dict(raw))
+        if not gitclaim.mrb_row_still_waiting_review(
+            row,
+            doc=doc,
+            home=home_p,
+            pr_exists=snap.get("pr_exists"),
+            open_pulls=snap.get("open_pulls"),
+            fetched_repos=snap.get("fetched_repos"),
+        ):
             continue
         # FR #6106 / #6112 / #4917: harvest-lesson / docs-mrb wait for another
         # seat. Drop them so a mixed product+tip queue cannot file.
@@ -272,6 +295,10 @@ def stamp_needs_human_for_all_gave_up(
 def detect_sticky_auto_pin(snap: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for row in snap.get("unaccepted") or []:
+        # FR #8799: stamped-closed rows are purged/healed before filing; never
+        # file sticky-auto-pin for a closed GitHub row (class of #8750:redqueen).
+        if str(row.get("state") or "").strip().lower() == "closed":
+            continue
         stamped = str(row.get("require_machine") or "").strip().lower()
         if not stamped:
             continue
@@ -289,6 +316,10 @@ def detect_sticky_auto_pin(snap: dict[str, Any]) -> list[dict[str, Any]]:
         )
         inferred = (inferred or "").strip().lower()
         if inferred == stamped:
+            continue
+        # FR #4512 / #9256: bobiverse/harvest rows re-infer away bare stamps;
+        # row_require_machine is already empty — do not file stall receipts.
+        if gitclaim.row_reinfer_clearable_sticky_pin(row):
             continue
         rid = _row_id(row)
         out.append(
@@ -365,7 +396,18 @@ def _bored_latency_stable_key(nick: str) -> str:
     machine; later PIDs comment on it via FR #4963 / stall_filer). Falls back to the
     nick when the machine cannot be parsed. Trailing ``-<digits>`` is stripped so
     hyphenated machine ids (e.g. ``ce-priority-dev1-12345``) stay stable.
+
+    FR #10533 / #10534: ``<machine>-cloud<N>`` shop nicks are stable logical slots;
+    key each slot (``marchhare-cloud2``) instead of folding to the host machine id.
     """
+    try:
+        import bobreport as _br
+
+        if _br.parse_cloud_seat_nick(nick):
+            canon = gitclaim.canonical_worker_nick(nick) or nick
+            return (canon or nick or "").strip().lower()
+    except Exception:
+        pass
     mid = ""
     try:
         mid = gitclaim._seat_machine_id(nick) or ""

@@ -845,6 +845,32 @@ def _maybe_reconcile_fr_digests(repos: set[str]) -> list[dict[str, Any]]:
     return out
 
 
+def _maybe_close_stall_receipts(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """FR #9060: close bobiverse stall receipts whose subject row issue just closed."""
+    if str(row.get("kind") or "").strip().lower() != "issue":
+        return []
+    try:
+        _ensure_common_scripts_path()
+        import stall_receipt_resolved as srr
+
+        return srr.on_issue_closed_event(row)
+    except Exception as exc:  # noqa: BLE001
+        _log(f"WARN stall-receipt auto-close: {type(exc).__name__}")
+        return []
+
+
+def _maybe_reconcile_stall_receipts() -> list[dict[str, Any]]:
+    """FR #9060: close stale stall receipts whose subject issues already closed."""
+    try:
+        _ensure_common_scripts_path()
+        import stall_receipt_resolved as srr
+
+        return srr.reconcile_open_stalls()
+    except Exception as exc:  # noqa: BLE001
+        _log(f"WARN stall-receipt reconcile: {type(exc).__name__}")
+        return []
+
+
 def ingest_github_webhook(
     home: Path | str,
     event: str,
@@ -902,6 +928,7 @@ def ingest_github_webhook(
     pending[key] = row
     # FR #9552: last-child close of an fr-digest (best-effort; never blocks wake).
     digest_close = _maybe_auto_close_fr_digest(row)
+    stall_close = _maybe_close_stall_receipts(row)
     woke_n, skip_n, last_wake_at = _drain_pending_wakes(
         ops, seen=seen, pending=pending, now=now, last_wake_at=last_wake_at
     )
@@ -925,6 +952,8 @@ def ingest_github_webhook(
     }
     if digest_close:
         out["fr_digest_auto_close"] = digest_close
+    if stall_close:
+        out["stall_receipt_auto_close"] = stall_close
     return out
 
 
@@ -1031,6 +1060,7 @@ def check(args):
         events = [ev for ev in events if _event_ticket_id(ev) in waiting]
     closed = []
     digest_close_results: list[dict[str, Any]] = []
+    stall_close_results: list[dict[str, Any]] = []
     for ev in events:
         if _already_handled(seen, pending, ev):
             continue
@@ -1045,9 +1075,13 @@ def check(args):
         pending[key] = row
         # FR #9552: child close -> maybe close fr-digest parent.
         digest_close_results.extend(_maybe_auto_close_fr_digest(row))
+        stall_close_results.extend(_maybe_close_stall_receipts(row))
     # FR #9552: reconcile open digests (covers children closed without Depends-on body).
     if poll_outcome in {"ok", "fixture", "partial"} and focused:
         digest_close_results.extend(_maybe_reconcile_fr_digests(focused))
+    # FR #9060: reconcile stale stall receipts (subject already closed on GitHub).
+    if poll_outcome in {"ok", "fixture", "partial"}:
+        stall_close_results.extend(_maybe_reconcile_stall_receipts())
     last_wake_at = state.get("last_wake_at")
     woke_n, skip_n, last_wake_at = _drain_pending_wakes(
         ops, seen=seen, pending=pending, now=now, last_wake_at=last_wake_at
@@ -1106,6 +1140,8 @@ def check(args):
     }
     if digest_close_results:
         payload["fr_digest_auto_close"] = digest_close_results
+    if stall_close_results:
+        payload["stall_receipt_auto_close"] = stall_close_results
     return (
         payload,
         EXIT_OK if ok else EXIT_FINDING,
