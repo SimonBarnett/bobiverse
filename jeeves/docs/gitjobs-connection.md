@@ -111,7 +111,7 @@ shared password. `POST /bob/v1/git` stays the GitHub webhook.
 
 ```text
 PUT /git
-{"bucket":"unaccepted","repo":"SimonBarnett/bobiverse","task":"FR","issue_id":"10993","title":"schema"}
+{"bucket":"unaccepted","repo":"SimonBarnett/bobiverse","task":"FR","issue_id":"#10993","title":"schema"}
 ```
 
 Integrated Windows auth from walrus or a fleet jump host is the default. SQL login

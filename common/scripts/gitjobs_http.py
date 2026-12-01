@@ -48,11 +48,11 @@ def _body_obj(body: bytes | str) -> dict | tuple[int, bytes]:
 
 
 def _identity(src: dict) -> dict | tuple[int, bytes]:
-    bucket = str(src.get("bucket") or "").strip()
+    bucket = str(src.get("bucket") or "").strip().lower()
     repo = str(src.get("repo") or "").strip()
-    task = str(src.get("task") or "").strip()
+    task = store.normalize_gitjobs_task(str(src.get("task") or ""))
     issue = src.get("issue_id", src.get("issue", src.get("number")))
-    issue_id = "" if issue is None else str(issue).strip()
+    issue_id = store.normalize_gitjobs_issue_id(issue)
     if bucket not in _BUCKETS:
         return _json(400, {"error": "bad_bucket"})
     if not repo or not task or not issue_id:

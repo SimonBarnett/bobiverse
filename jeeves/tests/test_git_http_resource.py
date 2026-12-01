@@ -19,7 +19,7 @@ ROW = {
     "bucket": "unaccepted",
     "repo": "SimonBarnett/bobiverse",
     "task": "FR",
-    "issue_id": "10993",
+    "issue_id": "#10993",
     "title": "schema",
     "payload": {"n": 1},
 }
@@ -37,7 +37,7 @@ def test_put_patch_delete_roundtrip(home: Path) -> None:
     code, body = gitjobs_http.handle_git_http("PUT", "/git", json.dumps(ROW).encode())
     assert code == 200
     saved = json.loads(body)["job"]
-    assert saved["issue_id"] == "10993"
+    assert saved["issue_id"] == "#10993"
     assert saved["payload"] == {"n": 1}
     assert saved["depends_on"] == []
     assert saved["focus_priority"] is None
@@ -85,7 +85,7 @@ def test_patch_updates_row_after_webhook_sync(home: Path) -> None:
                 {
                     "repo": "SimonBarnett/bobiverse",
                     "task": "FR",
-                    "id": "#10994",
+                    "id": "10994",
                     "title": "before",
                 }
             ]
@@ -98,8 +98,8 @@ def test_patch_updates_row_after_webhook_sync(home: Path) -> None:
             {
                 "bucket": "unaccepted",
                 "repo": "SimonBarnett/bobiverse",
-                "task": "FR",
-                "issue_id": "#10994",
+                "task": "fr",
+                "issue_id": "10994",
                 "title": "after webhook",
             }
         ).encode(),
