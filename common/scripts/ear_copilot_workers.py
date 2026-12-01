@@ -1,6 +1,6 @@
 """FR #11366: supervise <machine>-copilot1..N on the bob ear when fuel allows.
 
-Seats HELO on the shop without !bored and refuse work until dispatch (#11370).
+Seats HELO on the shop without !bored; addressed jobs dispatch via ear_copilot_seat (#11370).
 """
 from __future__ import annotations
 
@@ -226,7 +226,7 @@ class CopilotSupervisor:
         self.install_root = Path(install_root)
         self.home = Path(home)
         self._digest = digest_doc
-        self._launch = launch_seat or _default_launch_seat
+        self._launch = launch_seat or _stub_launch_seat
         self._sleep = sleep or time.sleep
         self._log = log or (lambda _line: None)
         self._models_env = dict(models_env or os.environ)
@@ -309,7 +309,8 @@ class CopilotSupervisor:
         self._stop.set()
 
 
-def _default_launch_seat(**kwargs: Any) -> threading.Thread:
+def _stub_launch_seat(**kwargs: Any) -> threading.Thread:
+    """Hermetic default when no production launcher is wired (tests)."""
     nick = str(kwargs.get("nick") or "")
     model = str(kwargs.get("model") or "").strip()
     stop: threading.Event = kwargs.get("stop") or threading.Event()
@@ -363,11 +364,16 @@ def get_supervisor(
                     doc = bobreport.load_digest(getattr(ear, "home", None))
                 except Exception:
                     doc = None
+            prod_launch = launch_seat
+            if prod_launch is None:
+                import ear_copilot_seat as ecs
+
+                prod_launch = lambda **kw: ecs.launch_copilot_seat_from_ear(ear, **kw)
             _SUPERVISOR = CopilotSupervisor(
                 machine=machine,
                 install_root=ear._install_root(),
                 home=getattr(ear, "home", None) or ear._install_root(),
-                launch_seat=launch_seat,
+                launch_seat=prod_launch,
                 digest_doc=doc if isinstance(doc, dict) else None,
                 log=lambda line: _ear_log(ear, line),
             )

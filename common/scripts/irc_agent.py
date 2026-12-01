@@ -38,6 +38,7 @@ FROZEN_SCRIPT_OVERLAY = (
     "startworker",
     "ear_cloud_workers",
     "ear_copilot_workers",
+    "ear_copilot_seat",
     "bob_seats",
     "bob_copilot",
 )
@@ -50,6 +51,7 @@ EAR_CLOUD_WORKERS_OVERLAY_MARKER = "cloud_seats_suppressed_detail"  # FR #10665
 BOB_SEATS_OVERLAY_MARKER = "apply_shrink"  # FR #11068 / #11070
 BOB_COPILOT_OVERLAY_MARKER = "sync_chair_copilot_flag"  # FR #11363
 EAR_COPILOT_WORKERS_OVERLAY_MARKER = "CopilotSupervisor"  # FR #11366
+EAR_COPILOT_SEAT_OVERLAY_MARKER = "dispatch_copilot_job"  # FR #11370
 
 # FR #6282: frozen/disk gitclaim must expose shop claim helpers. Fail at startup
 # when a build/hotpatch mismatch would otherwise AttributeError inside the reader.
@@ -125,6 +127,8 @@ class _InstallScriptOverlay:
         if fullname == "bob_copilot" and BOB_COPILOT_OVERLAY_MARKER not in text:
             return None
         if fullname == "ear_copilot_workers" and EAR_COPILOT_WORKERS_OVERLAY_MARKER not in text:
+            return None
+        if fullname == "ear_copilot_seat" and EAR_COPILOT_SEAT_OVERLAY_MARKER not in text:
             return None
         import importlib.util
 
