@@ -48,6 +48,7 @@ $rules = @(
     @{ Name = 'BobReportWebhook'; Match = '^bob/v1/report$'; Url = "$Backend/bob/v1/report" },
     @{ Name = 'BobDigestWebhook'; Match = '^bob/v1/digest$'; Url = "$Backend/bob/v1/digest" },
     @{ Name = 'BobGitWebhook'; Match = '^bob/v1/git$'; Url = "$Backend/bob/v1/git" },
+    @{ Name = 'BobGithubDbWebhook'; Match = '^bob/v1/github$'; Url = "$Backend/bob/v1/github" },
     @{ Name = 'BobGitcustWebhook'; Match = '^bob/v1/gitcust$'; Url = "$Backend/bob/v1/gitcust" },
     @{ Name = 'BobIntakeWebhook'; Match = '^bob/v1/intake'; Url = "$Backend/bob/v1/intake" },
     @{ Name = 'BobJiraWebhook'; Match = '^bob/v1/jira'; Url = "$Backend/bob/v1/jira" },
@@ -74,6 +75,10 @@ $rewriteXml = @"
         <rule name="BobGitWebhook" stopProcessing="true">
           <match url="^bob/v1/git$" ignoreCase="true" />
           <action type="Rewrite" url="$Backend/bob/v1/git" />
+        </rule>
+        <rule name="BobGithubDbWebhook" stopProcessing="true">
+          <match url="^bob/v1/github$" ignoreCase="true" />
+          <action type="Rewrite" url="$Backend/bob/v1/github" />
         </rule>
         <rule name="BobGitcustWebhook" stopProcessing="true">
           <match url="^bob/v1/gitcust$" ignoreCase="true" />
@@ -346,6 +351,14 @@ function Get-BobOwnedRuleXml {
         </rule>
 "@
         }
+        'BobGithubDbWebhook' {
+            return @"
+        <rule name="BobGithubDbWebhook" stopProcessing="true">
+          <match url="^bob/v1/github$" ignoreCase="true" />
+          <action type="Rewrite" url="$BackendUrl/bob/v1/github" />
+        </rule>
+"@
+        }
         'BobGitcustWebhook' {
             return @"
         <rule name="BobGitcustWebhook" stopProcessing="true">
@@ -480,6 +493,7 @@ $script:BobOwnedRuleNames = @(
     'BobReportWebhook',
     'BobDigestWebhook',
     'BobGitWebhook',
+    'BobGithubDbWebhook',
     'BobGitcustWebhook',
     'BobIntakeWebhook',
     'BobJiraWebhook',

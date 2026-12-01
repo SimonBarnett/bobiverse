@@ -142,6 +142,44 @@ def _inbound() -> list[DocEntry]:
             html_rel="docs/webhooks/git.html",
         ),
         DocEntry(
+            slug="github-db",
+            title="GitHub database webhook",
+            method="POST",
+            path=bobcallback.GITHUB_DB_PATH,
+            direction="in",
+            purpose=(
+                "GitHub delivery into the gitjobs database. BobCallback creates or updates "
+                "the repo and issue or pull-request job. It does not write the Jeeves queue."
+            ),
+            callers="GitHub repository webhooks (allow-listed owners).",
+            auth=(
+                "Same optional HMAC and owner allow-list as POST /bob/v1/git. "
+                "The handler does not import Jeeves queue code."
+            ),
+            request_schema=(
+                "GitHub webhook JSON. repository creates or renames a repo. "
+                "issues and pull_request create or update a job."
+            ),
+            response_schema=(
+                '200 JSON {ok, repo, task, issue_id, bucket}; 204 on ping; '
+                '503 {"ok":false,"error":"gitjobs_unconfigured"} when SQL is closed.'
+            ),
+            example_request=(
+                "POST https://bob.ntsa.uk/bob/v1/github\n"
+                "Content-Type: application/json\n"
+                "X-GitHub-Event: issues\n\n"
+                '{"action":"opened","repository":{"full_name":"SimonBarnett/example"},'
+                '"issue":{"number":1,"title":"example","state":"open"}}'
+            ),
+            status_codes="200 written; 204 ping; 400 malformed; 401 signature; 403 owner; 413; 429; 503 database closed.",
+            retry_idempotency="GitHub may redeliver. Upsert is by repo, task, and issue number.",
+            rate_limits=f"{bobcallback.GIT_RATE_PER_MIN}/min per repository.",
+            reachability="Public Cloudflare, rewritten by BobGithubDbWebhook to BobCallback :7700.",
+            source="common/scripts/github_db_webhook.py",
+            fr="gitjobs database webhook",
+            html_rel="docs/webhooks/github.html",
+        ),
+        DocEntry(
             slug="gitcust-get",
             title="Priority customer catalog",
             method="GET",
