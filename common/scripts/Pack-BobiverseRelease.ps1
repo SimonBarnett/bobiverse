@@ -908,9 +908,24 @@ function Stage-Product([string]$Name) {
             if (-not $svcNetExe -or -not (Test-Path -LiteralPath $svcNetExe)) {
                 throw 'Build-AircServiceNet.ps1 did not produce airc-service-net.exe'
             }
-            $svcDest = Join-Path $aircExeDir 'airc-service-net.exe'
-            Copy-Item -LiteralPath $svcNetExe -Destination $svcDest -Force
-            Write-Host ("INFO airc staged airc-service-net.exe -> airc\airc-service-net.exe (FR #11052)")
+            $svcPublishDir = Split-Path -Parent $svcNetExe
+            if (-not (Test-Path -LiteralPath $svcPublishDir -PathType Container)) {
+                throw "airc pack: airc-service-net publish dir missing (FR #11294): $svcPublishDir"
+            }
+            $svcPublishFiles = @(Get-ChildItem -LiteralPath $svcPublishDir -File)
+            if ($svcPublishFiles.Count -lt 1) {
+                throw 'airc pack: airc-service-net publish directory is empty (FR #11294)'
+            }
+            foreach ($pf in $svcPublishFiles) {
+                Copy-Item -LiteralPath $pf.FullName -Destination $aircExeDir -Force
+            }
+            if (-not (Test-Path -LiteralPath (Join-Path $aircExeDir 'airc-service-net.exe'))) {
+                throw 'airc pack: staged airc\airc-service-net.exe missing after publish copy (FR #11294)'
+            }
+            if (-not (Test-Path -LiteralPath (Join-Path $aircExeDir 'hostfxr.dll'))) {
+                throw 'airc pack: staged airc\hostfxr.dll missing after publish copy (FR #11294)'
+            }
+            Write-Host ("INFO airc staged airc-service-net publish ({0} files) -> airc\ (FR #11052/#11294)" -f $svcPublishFiles.Count)
         }
         # FR #5283 / #5905 / #5946: service-owned Priority Web SDK worker (not PriorityClient.exe).
         # Pack must include run-repprep + run-formprep + run-formwalk mjs + node_modules/priority-web-sdk so
@@ -1047,6 +1062,21 @@ function Stage-Product([string]$Name) {
     return $stage
 }
 
+function Assert-BobiverseAircStageBeforeHeat {
+    param([Parameter(Mandatory)][string]$Stage)
+    # FR #11294: self-contained service-net host needs full publish beside the exe; Install-Airc
+    # applies hide SDDL via Set-BobiverseAircServicesMscHide during MSI install.
+    if ($SkipAircServiceNetExe) { return }
+    $hostfxr = Join-Path $Stage 'airc\hostfxr.dll'
+    if (-not (Test-Path -LiteralPath $hostfxr -PathType Leaf)) {
+        throw 'airc pack requires airc\hostfxr.dll from airc-service-net publish before heat (FR #11294)'
+    }
+    $hide = Join-Path $Stage 'scripts\Set-BobiverseAircServicesMscHide.ps1'
+    if (-not (Test-Path -LiteralPath $hide -PathType Leaf)) {
+        throw 'airc pack requires scripts\Set-BobiverseAircServicesMscHide.ps1 before heat (FR #11294 / FR #9131)'
+    }
+}
+
 function Assert-BobiverseHeatStagePath {
     param(
         # FR #9843: accept object so Hashtable leaks are rejected before [string] join.
@@ -1135,6 +1165,7 @@ function Build-Msi([string]$Name, [string]$Stage) {
     }
     $cg = "Bobiverse$($Name)Files"
     $harvested = Join-Path $wixWork 'HarvestedFiles.wxs'
+    if ($Name -eq 'airc') { Assert-BobiverseAircStageBeforeHeat -Stage $Stage }
     Assert-BobiverseHeatStagePath -Stage $Stage
     & $heat dir $Stage -cg $cg -gg -sfrag -srd -sreg -scom -dr INSTALLDIR -var var.StageDir -out $harvested
     if ($LASTEXITCODE -ne 0) { throw "heat failed $LASTEXITCODE" }
