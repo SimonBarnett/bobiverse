@@ -60,10 +60,7 @@ function Find-ProducerRun {
             [string]$_.conclusion -eq 'success'
         })
     if ($candidates.Count -lt 1) {
-        throw (
-            "FR #11426 no successful $WorkflowFile run for commit $WantSha; "
-            + "dispatch the producer on a ref still at that SHA"
-        )
+        throw "FR #11426 no successful $WorkflowFile run for commit $WantSha; dispatch the producer on a ref still at that SHA"
     }
     $pick = $candidates | Sort-Object -Property createdAt -Descending | Select-Object -First 1
     return [string]$pick.databaseId
