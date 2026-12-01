@@ -397,17 +397,17 @@ def _bored_latency_stable_key(nick: str) -> str:
     nick when the machine cannot be parsed. Trailing ``-<digits>`` is stripped so
     hyphenated machine ids (e.g. ``ce-priority-dev1-12345``) stay stable.
 
-    FR #10533: Cursor cloud shop nicks ``<machine>-cloud<N>`` are two stable slots
-    on one host; key each slot separately (not the folded machine id).
+    FR #10533 / #10534: ``<machine>-cloud<N>`` shop nicks are stable logical slots;
+    key each slot (``marchhare-cloud2``) instead of folding to the host machine id.
     """
-    cloud = bobreport.parse_cloud_seat_nick(nick)
-    if cloud:
-        try:
-            mid = bobreport.fold_machine_id(cloud[0])
-        except Exception:
-            mid = str(cloud[0] or "").strip().lower()
-        if mid:
-            return f"{mid}-{cloud[1]}"
+    try:
+        import bobreport as _br
+
+        if _br.parse_cloud_seat_nick(nick):
+            canon = gitclaim.canonical_worker_nick(nick) or nick
+            return (canon or nick or "").strip().lower()
+    except Exception:
+        pass
     mid = ""
     try:
         mid = gitclaim._seat_machine_id(nick) or ""

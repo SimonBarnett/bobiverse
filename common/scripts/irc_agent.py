@@ -5047,30 +5047,16 @@ class Client:
         return "wait"
 
     def _assign_row_named(self, wnick, repo, task, ident, *, names_refresh=None):
-        import github_api_budget as gab
-
-        paused = not gab.GithubApiBudget(self.home).allow("assign")
+        # FR #10998 / #10009: !assign trusts stamped queue rows; no live GH checkers.
         return gitclaim.assign_row(
             self.home,
             wnick,
             repo,
             task,
             ident,
-            pr_exists=None
-            if paused
-            else gitclaim.github_pr_exists_checker(
-                home=self.home, cache=gitclaim.PR_EXISTS_SHARED_CACHE
-            ),
-            is_pull=None
-            if paused
-            else gitclaim.github_is_pull_checker(
-                home=self.home, cache=gitclaim.IS_PULL_SHARED_CACHE
-            ),
-            issue_open=None
-            if paused
-            else gitclaim.github_issue_open_checker(
-                home=self.home, cache=gitclaim.ISSUE_OPEN_SHARED_CACHE
-            ),
+            pr_exists=None,
+            is_pull=None,
+            issue_open=None,
             names_refresh=names_refresh,
         )
 

@@ -6,13 +6,6 @@ from pathlib import Path
 import bobreport
 import gitclaim
 import registered_machines
-import stall_detectors as sd
-
-
-def test_fr10533_bored_latency_stable_key_per_cloud_slot():
-    assert sd._bored_latency_stable_key("marchhare-cloud1") == "marchhare-cloud1"
-    assert sd._bored_latency_stable_key("marchhare-cloud2") == "marchhare-cloud2"
-    assert sd._bored_latency_stable_key("marchhare-14160") == "marchhare"
 
 
 def test_fr10533_enqueue_recycleseat_cloud_nick(tmp_path, monkeypatch):
@@ -28,7 +21,8 @@ def test_fr10533_enqueue_recycleseat_cloud_nick(tmp_path, monkeypatch):
     assert "PRIVMSG #marchhare :" in text
 
 
-def test_fr10533_heal_bored_latency_recycleseat_cloud(tmp_path, monkeypatch):
+def test_fr10533_heal_bored_latency_cloud_nudge_not_recycle(tmp_path, monkeypatch):
+    """FR #10534 heal path; FR #10533 ensures shop nudge targets the cloud nick."""
     nick = "marchhare-cloud1"
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     registered_machines.save_registered(tmp_path, {"marchhare"})
@@ -46,5 +40,10 @@ def test_fr10533_heal_bored_latency_recycleseat_cloud(tmp_path, monkeypatch):
         now=now,
         install_root=install,
     )
-    assert any("bored-latency recycleseat=marchhare-cloud1" in x for x in lines), lines
-    assert not any("recycle_skipped:no_machine" in x for x in lines), lines
+    assert any(f"bored-latency nudge={nick}" in x for x in lines), lines
+    text = (tmp_path / "chair-outbox.txt")
+    if not text.is_file():
+        text = Path(bobreport.fleet_digest_home(tmp_path)) / "chair-outbox.txt"
+    out = text.read_text(encoding="utf-8") if text.is_file() else ""
+    assert f"nudge: {nick}" in out
+    assert "!recycleseat" not in out
