@@ -24,11 +24,33 @@ $ServiceName = 'Airc'
 # FR #11049 / AIRC-CS-01: default .NET OWN_PROCESS SCM name (ServiceCli.DefaultServiceName).
 $AircDotNetStatusServiceName = 'AircNet'
 
-$scm = Join-Path $PSScriptRoot 'Invoke-BobiverseServiceScm.ps1'
-if (-not (Test-Path -LiteralPath $scm)) {
-    $scm = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'common\scripts\Invoke-BobiverseServiceScm.ps1'
+$commonBoot = Join-Path $PSScriptRoot 'Bobiverse-Common.ps1'
+if (-not (Test-Path -LiteralPath $commonBoot)) {
+    $installGuess = Split-Path -Parent $PSScriptRoot
+    if ($installGuess) {
+        $commonBoot = Join-Path $installGuess 'common\scripts\Bobiverse-Common.ps1'
+        if (-not (Test-Path -LiteralPath $commonBoot)) {
+            $commonBoot = Join-Path (Split-Path -Parent $installGuess) 'common\scripts\Bobiverse-Common.ps1'
+        }
+    }
 }
-if (-not (Test-Path -LiteralPath $scm)) { throw "missing Invoke-BobiverseServiceScm.ps1 ($scm)" }
+if (Test-Path -LiteralPath $commonBoot) { . $commonBoot }
+$scm = ''
+if (Get-Command Resolve-BobiverseServiceScmScript -ErrorAction SilentlyContinue) {
+    $scm = Resolve-BobiverseServiceScmScript -ScriptsDir $PSScriptRoot
+}
+if (-not $scm) {
+    $scm = Join-Path $PSScriptRoot 'Invoke-BobiverseServiceScm.ps1'
+    if (-not (Test-Path -LiteralPath $scm)) {
+        $scm = Join-Path (Split-Path -Parent $PSScriptRoot) 'common\scripts\Invoke-BobiverseServiceScm.ps1'
+    }
+    if (-not (Test-Path -LiteralPath $scm)) {
+        $scm = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'common\scripts\Invoke-BobiverseServiceScm.ps1'
+    }
+}
+if (-not $scm -or -not (Test-Path -LiteralPath $scm)) {
+    throw "missing Invoke-BobiverseServiceScm.ps1 ($scm)"
+}
 $runSelfTest = [bool]$SelfTest
 . $scm
 $SelfTest = $runSelfTest

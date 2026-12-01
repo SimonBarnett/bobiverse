@@ -27,8 +27,12 @@ $ErrorActionPreference = 'Stop'
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 # Sparse / checkout tree: common lives beside airc/, not under airc/ (match Start-AircConsole.ps1).
-$bobRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
-$commonDir = Join-Path $bobRoot 'common\scripts'
+$installRootGuess = Split-Path -Parent $scriptDir
+$commonDir = Join-Path $installRootGuess 'common\scripts'
+if (-not (Test-Path -LiteralPath $commonDir)) {
+    $bobRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
+    $commonDir = Join-Path $bobRoot 'common\scripts'
+}
 
 function Invoke-AircServiceNetCutoverSelfTest {
     $t = Get-Content -LiteralPath $PSCommandPath -Raw -Encoding UTF8
@@ -63,6 +67,9 @@ if (-not (Test-Path -LiteralPath $nativeReg)) {
 }
 if (Test-Path -LiteralPath $nativeReg) { . $nativeReg }
 $scmHelper = Join-Path $scriptDir 'Invoke-BobiverseServiceScm.ps1'
+if (-not (Test-Path -LiteralPath $scmHelper) -and (Get-Command Resolve-BobiverseServiceScmScript -ErrorAction SilentlyContinue)) {
+    $scmHelper = Resolve-BobiverseServiceScmScript -ScriptsDir $scriptDir -InstallRoot $installRootGuess
+}
 if (-not (Test-Path -LiteralPath $scmHelper)) {
     $scmHelper = Join-Path $commonDir 'Invoke-BobiverseServiceScm.ps1'
 }
