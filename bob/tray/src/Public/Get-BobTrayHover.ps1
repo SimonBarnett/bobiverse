@@ -3174,8 +3174,12 @@ function Format-BobTrayWorkerLine {
     $md = [regex]::Match($job, 'https://github\.com/([^/\s]+)/([^/\s]+)/(?:issues|pull)/(\d+)')
     if ($md.Success) { $jobRef = '{0}/{1}#{2}' -f $md.Groups[1].Value, $md.Groups[2].Value, $md.Groups[3].Value }
     else {
-        $bare = [regex]::Match($job, '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)')
-        if ($bare.Success) { $jobRef = '{0}#{1}' -f $bare.Groups[1].Value, $bare.Groups[2].Value }
+        $tasked = [regex]::Match($job, '(?i)(?:MRB|FR|FIX|UAT)\s+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)')
+        if ($tasked.Success) { $jobRef = '{0}#{1}' -f $tasked.Groups[1].Value, $tasked.Groups[2].Value }
+        else {
+            $bare = [regex]::Match($job, '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)')
+            if ($bare.Success) { $jobRef = '{0}#{1}' -f $bare.Groups[1].Value, $bare.Groups[2].Value }
+        }
     }
     if (-not $jobRef) {
         $short = [regex]::Match($job, '(?i)^([A-Za-z0-9_.-]+)\s+(?:MRB|FR|FIX|UAT)\s+#(\d+)')
@@ -3190,6 +3194,17 @@ function Format-BobTrayWorkerLine {
         $age = $(if ($h -gt 0) { '{0} h {1} mn' -f $h, $m } else { '{0} mn' -f $m })
         if ($state -eq 'idle') { $text = ('idle {0}' -f $age) }
         else { $text = ('{0} {1}' -f $text, $age) }
+    }
+    # FR #8155: progress heartbeat suffix (job-ref line stays the state clock above).
+    if ($state -eq 'doing' -and $Worker.PSObject.Properties.Name -contains 'last_progress' -and $Worker.last_progress) {
+        $progAge = Get-BobJobAge ([string]$Worker.last_progress)
+        if ($progAge -and $progAge -ne '?') {
+            $phase = ''
+            if ($Worker.PSObject.Properties.Name -contains 'progress_phase') {
+                $phase = ([string]$Worker.progress_phase).Trim()
+            }
+            $text = ('{0} · progress {1}{2}' -f $text, $progAge, $(if ($phase) { ' ' + $phase } else { '' }))
+        }
     }
     return ('{0}: {1}' -f $nick, $text)
 }

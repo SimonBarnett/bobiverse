@@ -60,7 +60,7 @@ def test_fr7147_worker_line_includes_cli_start_model_and_mismatch(tmp_path):
     out = _run(
         """
 Format-BobTrayWorkerLine ([pscustomobject]@{nick='redqueen-101';state='idle';work='';kind='grok';start_model='EXAMPLE_GROK_MIN';model_mismatch=$false})
-Format-BobTrayWorkerLine ([pscustomobject]@{nick='redqueen-102';state='doing';work='FR o/r#7';kind='grok';start_model='EXAMPLE_GROK_MAX';model_mismatch=$true})
+Format-BobTrayWorkerLine ([pscustomobject]@{nick='redqueen-102';state='doing';work='FR SimonBarnett/bobiverse#7';kind='grok';start_model='EXAMPLE_GROK_MAX';model_mismatch=$true})
 Format-BobTrayWorkerLine ([pscustomobject]@{nick='redqueen-103';state='idle';work=''})
 Format-BobTrayStatusWorkerLine -Nick 'redqueen-201' -State 'idle' -Work '' -Kind 'cursor' -StartModel 'EXAMPLE_CUR_MIN' -ModelMismatch:$false
 Format-BobTrayStatusWorkerLine -Nick 'redqueen-202' -State 'offered' -Work 'bobiverse FR #1' -Kind 'opencode' -StartModel 'EXAMPLE_OC_MIN' -ModelMismatch:$true
@@ -69,10 +69,10 @@ Format-BobTrayStatusWorkerLine -Nick 'redqueen-202' -State 'offered' -Work 'bobi
     )
     assert out == [
         "redqueen-101: idle",
-        "redqueen-102: FR o/r#7",
+        "redqueen-102: SimonBarnett/bobiverse#7",
         "redqueen-103: idle",
         "redqueen-201: idle",
-        "redqueen-202: offered: bobiverse FR #1",
+        "redqueen-202: SimonBarnett/bobiverse#1",
     ]
     assert "EXAMPLE_GROK" not in "\n".join(out)
     assert "w-mh" not in "\n".join(out)
@@ -122,5 +122,5 @@ Get-BobTrayDigestWorkerLinesForMachine -Digest $doc -MachineId 'redqueen'
 """,
         tmp_path,
     )
-    assert any("EXAMPLE_GROK_MAX!" in line and "redqueen-4242" in line for line in out)
-    assert any("[grok/EXAMPLE_GROK_MAX!]" in line for line in out)
+    assert any("SimonBarnett/bobiverse#7147" in line and "redqueen-4242" in line for line in out)
+    assert not any("EXAMPLE_GROK" in line for line in out)
