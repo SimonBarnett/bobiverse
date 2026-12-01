@@ -106,7 +106,18 @@ def _one(conn, backend: str, ident: dict) -> dict | None:
     return None if rec is None else _row_out(tuple(rec))
 
 
+def _list_filters(filt: dict) -> dict:
+    """Normalize GET query filters to stored row shape (FR #11263; writes via ``_identity``)."""
+    out = dict(filt)
+    if out.get("task"):
+        out["task"] = store.normalize_gitjobs_task(out["task"])
+    if out.get("issue_id"):
+        out["issue_id"] = store.normalize_gitjobs_issue_id(out["issue_id"])
+    return out
+
+
 def _list(conn, backend: str, filt: dict) -> list[dict]:
+    filt = _list_filters(filt)
     sql = _select_sql(backend)
     where = []
     args: list[Any] = []
