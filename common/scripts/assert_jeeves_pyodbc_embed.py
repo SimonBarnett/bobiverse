@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Assert a built jeeves PyInstaller tree embeds pyodbc.
 
-Looks for PYZ-00.pyz under the build work dir. Exit 0 when pyodbc is in the
-archive TOC, 1 when it is missing.
+Scans PYZ-00.pyz and, when pyodbc is not in the PYZ TOC, one-file *.exe
+CArchiveReader TOCs under the work dir (webhooks.exe layout). Exit 0 when
+pyodbc is present, 1 when it is missing.
 """
 from __future__ import annotations
 
 import argparse
-import sys
 from pathlib import Path
 
 
