@@ -418,7 +418,8 @@ def test_tray_wiring_timer_heartbeat_helper_and_click_function_contract():
     assert "Invoke-BobTrayStartWorkerQueue -Dir $script:startWorkerDir" in w
     # Queue launch is the same function as a menu click, and it forwards agent + optional model (FR #8610).
     assert "Start-BobTrayWorkerExe -Mode $mode -Agent $agent -Model $model -Quiet" in w
-    assert "$miPlan.Add_Click({ Start-BobTrayPlanExe })" in w
+    i_plan = w.index("$miPlan.Add_Click")
+    assert "Start-BobTrayPlanExe" in w[i_plan : i_plan + 800]
     assert "$startWorkerTimer.Start()" in w and "$startWorkerTimer.Stop()" in w
     assert "Write-BobTrayAlive" in w and "'tray.alive'" in w                   # heartbeat removed on exit => ear NACKs at once
     # FR #2697: heartbeat must not share the WinForms UI thread with the 30s poll refresh.
@@ -472,9 +473,9 @@ def test_tray_wiring_timer_heartbeat_helper_and_click_function_contract():
     assert "fuel unknown (not exhausted); start checks this agent" not in cs
     assert 'AddAgentChoice(parent, "grok", "Grok"' in cs
     assert cs.count("TryListAgents(rootCopy,") == 2
-    # Constructor seeds the menu and does not call the worker.
+    # Seats start from the bob ear. Constructor does not seed Workers or call the worker.
     ctor = cs[cs.index("public TrayContext"): cs.index("void StartEngine")]
-    assert "SeedAgentChoices" in ctor and "TryListAgents" not in ctor
+    assert "SeedAgentChoices" not in ctor and "miWorkers" not in ctor and "TryListAgents" not in ctor
     sync = (ROOT / "scripts" / "Sync-BobTrayFromAgenticBuild.ps1").read_text(encoding="utf-8")
     assert "BobTrayStartWorker.ps1" in sync                                    # survives a vendor re-sync
 

@@ -1,4 +1,4 @@
-"""FR #8713 / BOB-06: tray menu tree Status/Agents/Workers/Weights/About/Exit."""
+"""FR #8713 / BOB-06: tray menu tree Status/Agents/Weights/About/Exit (Workers dropped; ear starts seats)."""
 from __future__ import annotations
 
 from repo_layout import ROOT
@@ -13,7 +13,7 @@ def test_evidence():
     text = EVIDENCE.read_text(encoding="utf-8")
     assert "BOB-06" in text
     assert "Agents" in text
-    assert "Workers" in text
+    assert "Agents" in text
     assert "Weights" in text
 
 
@@ -23,6 +23,7 @@ def test_bob_tray_menu_tree_structure():
     for label in ("Status", "Agents", "Weights", "About", "Exit"):
         assert label in mock
         assert f'"{label}"' in src or f"'{label}'" in src
+    assert "Workers" not in mock
     # Agents children Plan/Priority/Jeeves — Plan not flat top-level Item helper
     stripped = src.replace('ToolStripMenuItem("Plan")', '')
     assert 'Item("Plan"' not in stripped
