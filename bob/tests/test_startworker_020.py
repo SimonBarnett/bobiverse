@@ -450,17 +450,12 @@ def test_tray_wiring_timer_heartbeat_helper_and_click_function_contract():
     assert "RedirectStandardOutput" in probe and "Start-Process" in probe
     refresh = w[w.index("function Start-BobTrayWorkerAgentsRefresh"): w.index("$notify = New-Object System.Windows.Forms.NotifyIcon")]
     assert "CreateRunspace" in refresh and "BeginInvoke" in refresh
-    # Engine mode must not call --list-agents while the script is still starting.
-    assert "Do not call --list-agents here" in w
-    # FR #8713 / BOB-06: worker seed lives under Workers (was Agents).
-    assert w.count("Update-BobTrayWorkerAgentsMenu $miWorkers") == 1
-    opening = w[w.index("$miWorkers.Add_DropDownOpening"): w.index("$miWeights = $menu.Items.Add('Weights')")]
-    assert "Test-BobTrayEngineMode) { return }" in opening
-    assert "Start-BobTrayWorkerAgentsRefresh $miWorkers" in opening
-    assert "Get-BobTrayWorkerAgentChoices" not in opening
+    # Seats start from the bob ear. The systray has no Workers submenu.
+    assert "ToolStripMenuItem('Workers')" not in w
+    assert "Update-BobTrayWorkerAgentsMenu $miWorkers" not in w
     cs = (ROOT / "bob" / "tray" / "dialogs" / "BobTray.cs").read_text(encoding="utf-8-sig")
     assert 'new ToolStripMenuItem("Agents")' in cs
-    assert 'new ToolStripMenuItem("Workers")' in cs
+    assert 'new ToolStripMenuItem("Workers")' not in cs
     assert 'new ToolStripMenuItem("Plan")' in cs
     stripped = cs.replace('ToolStripMenuItem("Plan")', '')
     assert 'Item("Plan"' not in stripped

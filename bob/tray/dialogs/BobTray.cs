@@ -1189,11 +1189,7 @@ namespace BobDialogs
             miAgents.DropDownItems.Add(miJeeves);
             MenuItems.Add("Jeeves");
             menu.Items.Add(miAgents);
-            ToolStripMenuItem miWorkers = new ToolStripMenuItem("Workers");
-            MenuItems.Add("Workers");
-            SeedAgentChoices(miWorkers, true);
-            miWorkers.DropDownOpening += delegate { BeginRefreshAgentChoices(miWorkers); };
-            menu.Items.Add(miWorkers);
+            // Seats start from the bob ear service. No Workers submenu.
             Item("Weights", delegate { ShowWeights(); });
             Item("About", delegate { Acknowledge(); ShowAbout(); });
             // FR #9261 / BOB-TRAY-UI-01: no top-level Seats: or Open log (About Show logs opens the tray log).

@@ -5069,21 +5069,7 @@ if ($butler -and (Test-Path -LiteralPath $butler)) {
 [void]$miAgents.DropDownItems.Add($miPlan)
 [void]$miAgents.DropDownItems.Add($miPriority)
 [void]$miAgents.DropDownItems.Add($miJeeves)
-$miWorkers = New-Object System.Windows.Forms.ToolStripMenuItem('Workers')
-[void]$menu.Items.Add($miWorkers)
-# Do not call --list-agents here. Engine mode never shows this menu; a fuel read can take 90s.
-# FR #9262 / BOB-TRAY-UI-02: Workers seed has no Automatic/auto row.
-Update-BobTrayWorkerAgentsMenu $miWorkers @(
-    [ordered]@{ id = 'grok'; label = 'Grok'; available = $true; installed = $true; reason = '' }
-    [ordered]@{ id = 'cursor'; label = 'Cursor'; available = $true; installed = $true; reason = '' }
-    [ordered]@{ id = 'opencode'; label = 'Open Code'; available = $true; installed = $true; reason = '' }
-)
-$miWorkers.Add_DropDownOpening({
-        if (Get-Command Test-BobTrayEngineMode -ErrorAction SilentlyContinue) {
-            if (Test-BobTrayEngineMode) { return }
-        }
-        Start-BobTrayWorkerAgentsRefresh $miWorkers
-    })
+# Seats start from the bob ear service. No Workers submenu.
 $miWeights = $menu.Items.Add('Weights')
 $miAbout = $menu.Items.Add('About')
 # FR #9261 / BOB-TRAY-UI-01: no top-level Open log (About Show logs opens the tray log).

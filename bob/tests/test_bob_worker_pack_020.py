@@ -80,12 +80,11 @@ def _fn(text: str, name: str) -> str:
 def test_tray_agents_menu_lists_choices_and_plan_stays_one_click():
     t = _tray()
     block = t[t.index("$miStatus = $menu.Items.Add('Status')"): t.index("$notify.ContextMenuStrip = $menu")]
-    # FR #8713 / BOB-06: Agents submenu; Plan under Agents; Workers hold CLI seed.
+    # Agents submenu stays. Seats start from the bob ear, so Workers is not on the menu.
     assert "ToolStripMenuItem('Agents')" in block or "$menu.Items.Add('Agents')" in block
     assert "ToolStripMenuItem('Plan')" in block or "DropDownItems.Add($miPlan)" in block
-    assert "ToolStripMenuItem('Workers')" in block or "$menu.Items.Add('Workers')" in block
-    assert "Update-BobTrayWorkerAgentsMenu" in block
-    assert "DropDownOpening" in block
+    assert "ToolStripMenuItem('Workers')" not in block
+    assert "$menu.Items.Add('Workers')" not in block
     assert "$miPlan.Add_Click({" in t
     assert "Start-BobTrayPlanExe" in t
     assert "Get-BobTrayWorkerAgentChoices" in t

@@ -40,13 +40,8 @@ def test_apply_agent_list_fallback_omits_auto():
 
 def test_watch_workers_seed_omits_automatic():
     ps = WATCH.read_text(encoding="utf-8-sig")
-    a = ps.find("Update-BobTrayWorkerAgentsMenu $miWorkers @(")
-    assert a > 0
-    b = ps.find(")", a)
-    seed = ps[a:b]
-    assert "id = 'auto'" not in seed
-    assert "Automatic" not in seed
-    assert "id = 'grok'" in seed
+    assert "Update-BobTrayWorkerAgentsMenu $miWorkers" not in ps
+    assert "ToolStripMenuItem('Workers')" not in ps
 
 
 def test_get_worker_agent_choices_fallback_omits_auto():
