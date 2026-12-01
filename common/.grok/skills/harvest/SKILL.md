@@ -917,6 +917,14 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Hostile pin: Install-FlamingoBobTipCatchUp order worker,tray,ear and exit 2 on -Install -DryRun together.
 <!-- harvest-tip:intake-in_b0f14c2f623049c9 -->
 - FR #11168: After `mrb_merge_gate.py --merge`, `invoke_gh_pr_merge` re-checks `gh pr view`: `state=CLOSED` without `mergedAt` is exit 1 even when `gh` returned 0 (class #11162). Parallel harvest tip folds onto main can disable auto-merge and close the PR; `gh pr view mergedAt` before fold/push (FR #10465) and comment `merge-on-green pending` when auto-merge refuses (FR #3948).
+<!-- harvest-tip:intake-in_1e609bab85de450e -->
+- Airc CS-07 MRB: prefer service-net in Install-AircConsole; Pack Build-AircServiceNet; CI MZ check; PyInstaller home args acceptable only on airc.exe path until .NET IRC lands.
+<!-- harvest-tip:intake-in_4564f0c658654ae9 -->
+- MRB airc .NET verb PRs: add shell auth-deny integration parity with STATUS and pytest pin Get-Process vs JOB GET regex before PASS
+<!-- harvest-tip:intake-in_4c7053876c284ccc -->
+- Install-BobEarExe provenance: hex SHA lines need a separate decimal elseif in Get-ProvHashMap or size keys never enter the map.
+<!-- harvest-tip:intake-in_a464a6dc7af44ba4 -->
+- When overlay duplicate closes an MRB pull while the seat still holds ACK, worker FINISH and mrb_merge_gate refuse PASS/merge; wire GIVEUP mrb-head-closed.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
