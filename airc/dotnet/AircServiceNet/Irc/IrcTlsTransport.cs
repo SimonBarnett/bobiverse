@@ -11,8 +11,11 @@ public sealed class IrcTlsTransport : IIrcTransport
     private readonly IrcLineCodec _codec = new();
     private TcpClient? _tcp;
     private SslStream? _ssl;
+    private volatile bool _connected;
     private readonly byte[] _readBuf = new byte[4096];
     private RemoteCertificateValidationCallback? _testValidator;
+
+    public bool IsConnected => _connected;
 
     public IrcTlsTransport()
     {
@@ -35,57 +38,78 @@ public sealed class IrcTlsTransport : IIrcTransport
             throw new ArgumentException("tls transport required", nameof(target));
         }
 
-        var host = target.HostOrUrl;
-        var port = target.Port;
-        _tcp = new TcpClient();
-        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        connectCts.CancelAfter(connectTimeout);
-        await _tcp.ConnectAsync(host, port, connectCts.Token).ConfigureAwait(false);
-
-        var net = _tcp.GetStream();
-        _ssl = new SslStream(net, leaveInnerStreamOpen: false);
-
-        var opts = new SslClientAuthenticationOptions
+        _connected = false;
+        try
         {
-            TargetHost = host,
-            EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls12
-                | System.Security.Authentication.SslProtocols.Tls13,
-        };
+            var host = target.HostOrUrl;
+            var port = target.Port;
+            _tcp = new TcpClient();
+            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            connectCts.CancelAfter(connectTimeout);
+            await _tcp.ConnectAsync(host, port, connectCts.Token).ConfigureAwait(false);
 
-        using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        tlsCts.CancelAfter(tlsTimeout);
+            var net = _tcp.GetStream();
+            _ssl = new SslStream(net, leaveInnerStreamOpen: false);
 
-        if (_testValidator is not null)
-        {
-            await _ssl.AuthenticateAsClientAsync(
-                new SslClientAuthenticationOptions
-                {
-                    TargetHost = host,
-                    RemoteCertificateValidationCallback = _testValidator,
-                },
-                tlsCts.Token).ConfigureAwait(false);
+            var opts = new SslClientAuthenticationOptions
+            {
+                TargetHost = host,
+                EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls12
+                    | System.Security.Authentication.SslProtocols.Tls13,
+            };
+
+            using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            tlsCts.CancelAfter(tlsTimeout);
+
+            if (_testValidator is not null)
+            {
+                await _ssl.AuthenticateAsClientAsync(
+                    new SslClientAuthenticationOptions
+                    {
+                        TargetHost = host,
+                        RemoteCertificateValidationCallback = _testValidator,
+                    },
+                    tlsCts.Token).ConfigureAwait(false);
+            }
+            else if (tlsInsecure)
+            {
+                await _ssl.AuthenticateAsClientAsync(
+                    new SslClientAuthenticationOptions
+                    {
+                        TargetHost = host,
+                        RemoteCertificateValidationCallback = static (_, _, _, _) => true,
+                    },
+                    tlsCts.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                await _ssl.AuthenticateAsClientAsync(opts, tlsCts.Token).ConfigureAwait(false);
+            }
+
+            _connected = true;
         }
-        else if (tlsInsecure)
+        catch
         {
-            await _ssl.AuthenticateAsClientAsync(
-                new SslClientAuthenticationOptions
-                {
-                    TargetHost = host,
-                    RemoteCertificateValidationCallback = static (_, _, _, _) => true,
-                },
-                tlsCts.Token).ConfigureAwait(false);
-        }
-        else
-        {
-            await _ssl.AuthenticateAsClientAsync(opts, tlsCts.Token).ConfigureAwait(false);
+            await DisposeAsync().ConfigureAwait(false);
+            throw;
         }
     }
 
-    public async Task WriteLineAsync(string line, CancellationToken ct)
+    public Task WriteLineAsync(string line, CancellationToken ct)
     {
-        if (_ssl is null)
+        if (!_connected || _ssl is null)
         {
-            throw new InvalidOperationException("not connected");
+            return Task.CompletedTask;
+        }
+
+        return WriteLineCoreAsync(line, ct);
+    }
+
+    private async Task WriteLineCoreAsync(string line, CancellationToken ct)
+    {
+        if (!_connected || _ssl is null)
+        {
+            return;
         }
 
         var bytes = IrcLineCodec.EncodeOutgoing(line);
@@ -136,6 +160,7 @@ public sealed class IrcTlsTransport : IIrcTransport
 
     public async ValueTask DisposeAsync()
     {
+        _connected = false;
         if (_ssl is not null)
         {
             await _ssl.DisposeAsync().ConfigureAwait(false);

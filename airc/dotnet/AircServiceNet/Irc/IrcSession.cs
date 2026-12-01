@@ -102,6 +102,9 @@ public sealed class IrcSession
         catch (IOException)
         {
         }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     private async Task SendHandshakeAsync(CancellationToken ct)

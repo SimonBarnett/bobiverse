@@ -78,12 +78,22 @@ public sealed class IrcConnectionWorker
             }
             catch (Exception ex)
             {
-                _log.InfoException(ex);
+                if (!IsBenignTransportCandidateFailure(ex))
+                {
+                    _log.InfoException(ex);
+                }
             }
         }
 
         return false;
     }
+
+    private static bool IsBenignTransportCandidateFailure(Exception ex) =>
+        ex is InvalidOperationException ioe
+        && string.Equals(ioe.Message, "not connected", StringComparison.Ordinal);
+
+    internal static bool IsBenignTransportCandidateFailureForTests(Exception ex) =>
+        IsBenignTransportCandidateFailure(ex);
 
     private static TimeSpan BackoffBeforeRegistration(int failures)
     {
