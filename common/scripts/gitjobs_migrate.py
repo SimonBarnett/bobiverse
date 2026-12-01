@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-GITJOBS_SCHEMA_VERSION = 1
+GITJOBS_SCHEMA_VERSION = 4
 
 _SECRET_MARKERS = re.compile(
     r"(?i)(password\s*=|pwd\s*=|connectionstring\s*=.*(?:pwd|password)|-----BEGIN)"
@@ -67,13 +67,23 @@ def split_tsql_batches(text: str) -> list[str]:
 
 
 def validate_migration_sql(text: str) -> list[str]:
-    """Return human-readable validation errors (empty list = ok)."""
+    """Return human-readable validation errors (empty list = ok).
+
+    ``001_schema.sql`` must create the schema and name every job bucket.
+    Later files are incremental alters and only have to be non-empty SQL
+    with no credential markers.
+    """
     errs: list[str] = []
     if not text.strip():
         return ["migration SQL is empty"]
     if _SECRET_MARKERS.search(text):
         errs.append("migration SQL must not contain credential markers")
     low = text.lower()
+    creates_schema = "create schema" in low
+    if not creates_schema:
+        if "go" not in low and not low.strip().endswith(";"):
+            errs.append("incremental migration needs a statement")
+        return errs
     for frag in _REQUIRED_FRAGMENTS:
         key = frag.lower()
         if key not in low and key.replace("[", "").replace("]", "") not in low:

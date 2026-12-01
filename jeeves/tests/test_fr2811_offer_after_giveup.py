@@ -166,6 +166,7 @@ def test_nack_offers_same_as_giveup(home):
 
 
 def test_self_mrb_alternative_excluded(home):
+    """FR #10999 removed the chair self-review block; GIVEUP offers the author's MRB."""
     nick = "marchhare-1"
     channel = "#marchhare"
     _digest_idle(home, nick)
@@ -197,8 +198,8 @@ def test_self_mrb_alternative_excluded(home):
     n, _job = gitclaim.offer_after_giveup(
         home, nick, channel, say=lambda ch, t: said.append((ch, t)), now=1000.0
     )
-    assert n == 0
-    assert said == []
+    assert n == 1
+    assert said and "bobiverse#2" in said[0][1].lower()
 
 
 def test_focus_respected_on_giveup_offer(home):

@@ -35,6 +35,7 @@ def test_mrb6594_uat_param_covers_pinned_and_unpinned():
     assert '@pytest.mark.parametrize("pinned", [True, False])' in src
     i = src.find("def test_fr2339_uat_sibling_ignores_pinned_out_other_machine")
     window = src[i : i + 2200]
-    assert "sibling_blocked is False" in window
-    assert "sibling_blocked is True" in window
-    assert 'status == "empty"' in window
+    assert "review_blocked_for_author" in window
+    assert 'row_blocked_for_machine(row, "marchhare-40208") is True' in window
+    assert 'row_blocked_for_machine(row, "marchhare-40208") is False' in window
+    assert 'status == "ok"' in window

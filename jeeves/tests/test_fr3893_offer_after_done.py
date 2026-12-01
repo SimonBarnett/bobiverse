@@ -109,7 +109,7 @@ def test_fr3893_done_offers_immediate_next(home):
 
 
 def test_fr3893_done_skips_self_authored_head(home):
-    """Self-authored MRB at head must not block; next eligible row is offered."""
+    """FR #10999 removed the chair self-review block; DONE offers the author's MRB."""
     nick = "win-mpre8vi4u6u-1"
     channel = "#win-mpre8vi4u6u"
     _digest_idle(home, nick)
@@ -143,12 +143,11 @@ def test_fr3893_done_skips_self_authored_head(home):
         home, nick, channel, say=lambda ch, t: said.append((ch, t)), now=1000.0
     )
     assert n == 1 and isinstance(job, dict)
-    assert "bobiverse#3" in said[0][1].lower()
-    assert "#2" not in said[0][1]
+    assert "bobiverse#2" in said[0][1].lower()
 
 
 def test_fr3893_done_only_self_authored_logs_empty_detail(home):
-    """Only ineligible (self-authored) rows left -> no assign; empty detail names self_mrb."""
+    """FR #10999 removed the chair self-review block; the only MRB is still offered."""
     nick = "win-mpre8vi4u6u-1"
     channel = "#win-mpre8vi4u6u"
     _digest_idle(home, nick)
@@ -180,12 +179,8 @@ def test_fr3893_done_only_self_authored_logs_empty_detail(home):
     n, job = gitclaim.offer_after_done(
         home, nick, channel, say=lambda ch, t: said.append((ch, t)), now=1000.0
     )
-    assert n == 0 and job is None
-    assert said == []
-    stats = gitclaim.summarize_empty_offer(home, nick)
-    detail = gitclaim.format_empty_offer_detail(nick, stats)
-    assert "self_mrb=" in detail or "nothing queued" in detail or "offerable" in detail
-    assert str(stats.get("unaccepted") or 0) == "1" or int(stats.get("unaccepted") or 0) >= 1
+    assert n == 1 and isinstance(job, dict)
+    assert said and "bobiverse#2" in said[0][1].lower()
 
 
 def test_fr3893_source_gates_irc_agent_done_offer():

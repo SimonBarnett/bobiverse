@@ -77,20 +77,17 @@ def test_fr5163_cross_giveup_heal_then_offer(tmp_path, monkeypatch):
     }
     gitclaim._write_queue(gitclaim.queue_path(tmp_path), doc)
 
-    # Before heal: both seats see 0 offerable
+    # FR #10999 removed the chair self-review block. Flamingo is offered its own MRB.
     st_a, job_a = gitclaim.offer_focus_top(
         tmp_path, a, "#flamingo", pr_exists=lambda *a, **k: True
     )
     assert st_a == "ok", (st_a, job_a)
-    # flamingo is author of 5294; after heal can take 5289 (cleared own give-up)
-    assert job_a.get("id") in ("#5289", "#5294")
     assert job_a.get("offered_to") == a
-    # Must not be self-MRB of 5294
-    assert job_a.get("id") == "#5289"
+    assert job_a.get("id") == "#5294"
 
 
 def test_fr5163_author_only_queues_recycleseat(tmp_path, monkeypatch):
-    """FR #5889: author-only flags MRBs; does not queue !recycleseat."""
+    """FR #10999: author seats are eligible, so author-only heal does not flag."""
     a, b = _two_idle(tmp_path, monkeypatch)
     both = f"{a},{b}"
     doc = {
@@ -118,13 +115,11 @@ def test_fr5163_author_only_queues_recycleseat(tmp_path, monkeypatch):
     lines = gitclaim.heal_mrb_reviewer_deadlock(
         tmp_path, install_root=install, now=1_000_000.0
     )
-    assert lines, "expected heal lines"
-    assert any("author_only" in x and "flag" in x.lower() for x in lines), lines
-    assert not any("recycleseat=" in x for x in lines), lines
+    assert lines == []
     qdir = recycleseat.queue_dir(install)
     assert list(qdir.glob("req-*.json")) == []
     saved = json.loads(gitclaim.queue_path(tmp_path).read_text(encoding="utf-8"))
-    assert all(r.get("author_only_deadlock") for r in saved["unaccepted"])
+    assert not any(r.get("author_only_deadlock") for r in saved["unaccepted"])
 
     # Signature cooldown: second heal within window is a no-op
     lines2 = gitclaim.heal_mrb_reviewer_deadlock(

@@ -367,7 +367,7 @@ try {
     }
   } catch {}
   Write-Output ("copilot_state={0}" -f $(if ($fuelState) { $fuelState } else { 'unknown' }))
-  # FR #9884: hard pause on digest soft/hard exhaust — zero CCA POSTs, no fail-loop burn.
+  # FR #9884: hard pause on digest soft/hard exhaust - zero CCA POSTs, no fail-loop burn.
   if ($copilotBlock) {
     $fuelGate = Invoke-RefillFuelGate -Copilot $copilotBlock
     if ($fuelGate.Blocked) {

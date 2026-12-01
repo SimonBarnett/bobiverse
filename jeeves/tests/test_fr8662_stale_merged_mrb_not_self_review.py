@@ -46,5 +46,8 @@ def test_self_review_still_fires_with_open_pull():
         "ledger": {},
         "pr_exists": pr_exists,
     }
-    # FR #10999: other-machine idle seat can review; not a chair self-MRB stall.
-    assert sd.detect_self_review_deadlock(snap) == []
+    # Open pull: flamingo gave up, so the only seat that has not given up is the
+    # author. Dispatch may self-offer (FR #10999); this stall monitor still files.
+    found = sd.detect_self_review_deadlock(snap)
+    assert len(found) == 1
+    assert found[0]["id"] == "self-review-deadlock"

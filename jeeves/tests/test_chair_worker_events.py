@@ -143,7 +143,8 @@ def test_ack_sets_doing_and_done_sets_idle(chair):
     assert w["state"] == "doing" and w["work"] == "r FR #5"
     say(chair, SEAT, "#marchhare", "DONE FR o/r#5 https://github.com/o/r/pull/5")
     w = listed(chair)[0]
-    assert w["state"] == "idle" and w["work"] == ""
+    # DONE with a pull URL offers the follow-up MRB in the same turn.
+    assert w["state"] == "offered" and "MRB" in w["work"]
 
 
 def test_ack_from_unlisted_seat_adds_it(chair):
@@ -256,7 +257,8 @@ def test_assign_sets_doing_with_short_status_before_ack(chair):
     say(chair, SEAT, "#marchhare", "ACK FR o/r#68 long title that must not be in the status")
     assert listed(chair)[0]["work"] == "r FR #68"
     say(chair, SEAT, "#marchhare", "DONE FR o/r#68 https://github.com/o/r/pull/68")
-    assert listed(chair)[0]["state"] == "idle"
+    assert listed(chair)[0]["state"] == "offered"
+    assert "MRB" in listed(chair)[0]["work"]
 
 
 @pytest.mark.parametrize("verb", ["NACK", "GIVEUP"])

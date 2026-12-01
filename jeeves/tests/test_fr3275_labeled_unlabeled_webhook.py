@@ -121,6 +121,7 @@ def test_labeled_unlabeled_burst_zero_rest_updates_queue_labels(tmp_path: Path):
 
 
 def test_labeled_needs_human_removes_fr_unlabeled_requeues(tmp_path: Path):
+    """needs-human shop tickets stay queued (not dropped). Unlabel keeps the FR."""
     _seed_fr(tmp_path, 40, labels=["feature-request"], title="gate me")
 
     out = bobreport.apply_git_webhook(
@@ -129,8 +130,10 @@ def test_labeled_needs_human_removes_fr_unlabeled_requeues(tmp_path: Path):
         _issue_payload("labeled", 40, labels=["feature-request", "needs-human"], title="gate me"),
     )
     assert out.ok, out.err
-    ids = {(r["task"], r["id"]) for r in gitclaim.load_unaccepted(tmp_path)}
-    assert ("FR", "#40") not in ids
+    rows = [r for r in gitclaim.load_unaccepted(tmp_path) if r["id"] == "#40" and r["task"] == "FR"]
+    assert len(rows) == 1
+    assert "needs-human" in {str(x).lower() for x in (rows[0].get("labels") or [])}
+    assert "feature-request" in {str(x).lower() for x in (rows[0].get("labels") or [])}
 
     out2 = bobreport.apply_git_webhook(
         tmp_path,

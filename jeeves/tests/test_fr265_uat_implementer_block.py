@@ -70,7 +70,7 @@ def test_row_author_seats_collects_implementer_and_mrb(tmp_path, monkeypatch):
 
 
 def test_uat_blocks_implementer_even_when_mrb_author_differs(tmp_path, monkeypatch):
-    """If MRB reviewer != FR implementer, both must be blocked while another machine is live."""
+    """FR #10999 removed the chair self-review block; implementer and MRB author are offered UAT."""
     _pin_flamingo_system(monkeypatch, tmp_path)
     home = tmp_path
     registered_machines.save_registered(home, {"marchhare", "ionos", "flamingo"})
@@ -95,9 +95,8 @@ def test_uat_blocks_implementer_even_when_mrb_author_differs(tmp_path, monkeypat
             _row("o/r", "FR", 99, 2),
         ],
     )
-    # Implementer must not get UAT
     st, job = gitclaim.offer_focus_top(home, "marchhare-1", "#marchhare")
-    assert st == "ok" and job["id"] == "#99"
+    assert st == "ok" and job["id"] == "#0"
     # MRB author must not get UAT
     _queue(
         home,
@@ -116,8 +115,12 @@ def test_uat_blocks_implementer_even_when_mrb_author_differs(tmp_path, monkeypat
         ],
     )
     st2, job2 = gitclaim.offer_focus_top(home, "ionos-2", "#ionos")
-    assert st2 == "empty"
-    # Third machine may take it
+    assert st2 == "ok" and job2["id"] == "#0"
+    doc = gitclaim._load_queue_unlocked(home)
+    for r in doc.get("unaccepted") or []:
+        r.pop("offered_to", None)
+        r.pop("offered_ts", None)
+    gitclaim._write_queue(gitclaim.queue_path(home), doc)
     st3, job3 = gitclaim.offer_focus_top(home, "flamingo-9", "#flamingo")
     assert st3 == "ok" and job3["id"] == "#0" and job3.get("repo_uat") is True
 
@@ -256,7 +259,7 @@ def test_merged_pr_copies_both_seats_onto_uat(tmp_path, monkeypatch):
 
 
 def test_uat_blocks_same_machine_sibling_of_implementer(tmp_path, monkeypatch):
-    """PASS-nits MRB #619: marchhare-2 must not UAT when implementer is marchhare-1 and another machine is live."""
+    """FR #10999 removed the chair sibling block; marchhare-2 is offered repo UAT."""
     _pin_flamingo_system(monkeypatch, tmp_path)
     home = tmp_path
     registered_machines.save_registered(home, {"marchhare", "ionos", "flamingo"})
@@ -281,7 +284,12 @@ def test_uat_blocks_same_machine_sibling_of_implementer(tmp_path, monkeypatch):
         ],
     )
     st, job = gitclaim.offer_focus_top(home, "marchhare-2", "#marchhare")
-    assert st == "empty"
+    assert st == "ok" and job["id"] == "#0"
+    doc = gitclaim._load_queue_unlocked(home)
+    for r in doc.get("unaccepted") or []:
+        r.pop("offered_to", None)
+        r.pop("offered_ts", None)
+    gitclaim._write_queue(gitclaim.queue_path(home), doc)
     st2, job2 = gitclaim.offer_focus_top(home, "flamingo-9", "#flamingo")
     assert st2 == "ok" and job2["id"] == "#0" and job2.get("repo_uat") is True
 

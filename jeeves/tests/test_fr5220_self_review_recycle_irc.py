@@ -17,7 +17,7 @@ from test_fr5163_mrb_reviewer_deadlock import _mrb_row
 
 
 def test_author_only_flamingo_enqueues_recycleseat_irc(tmp_path, monkeypatch):
-    # FR #5889 supersedes author-only !recycleseat: flag MRBs, do not recycle authors.
+    # FR #10999: author is eligible, so author-only heal does not flag or !recycleseat.
     nick = "flamingo-48304"
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     registered_machines.save_registered(tmp_path, {"flamingo"})
@@ -45,8 +45,7 @@ def test_author_only_flamingo_enqueues_recycleseat_irc(tmp_path, monkeypatch):
     lines = gitclaim.heal_mrb_reviewer_deadlock(
         tmp_path, install_root=install, now=1_700_000.0
     )
-    assert any("author_only" in x and "flag" in x.lower() for x in lines), lines
-    assert not any("recycleseat=" in x for x in lines), lines
+    assert lines == []
     outbox = tmp_path / "chair-outbox.txt"
     if not outbox.is_file():
         outbox = Path(bobreport.fleet_digest_home(tmp_path)) / "chair-outbox.txt"
