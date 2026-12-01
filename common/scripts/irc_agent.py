@@ -5610,7 +5610,7 @@ class Client:
                     self._workers().on_ack(src, target, shop_listen.activity_description(job))
                 except Exception as exc:  # noqa: BLE001
                     info(f"WARN workers ack error {type(exc).__name__}")
-            self._git_say(target, f"{src}: accepted {line}")
+            # Seat ACK is the acceptance. Do not answer in the shop channel.
             info(f"INFO git-claim ack accepted {line} nick={src}")
             return
         # FR #9254: twin ACK while seat already accepted elsewhere — refuse, keep first.
