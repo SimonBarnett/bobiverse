@@ -848,10 +848,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - heal_bored_latency recycle_skipped:no_machine on marchhare-cloudN: _seat_machine_id in enqueue_recycleseat_shop_only and marchhare-cloudN stall keys in _bored_latency_stable_key
 <!-- harvest-tip:intake-in_04fb4794a48548ec -->
 - Under fuel-hold only, pass SeatNick into Get-BobTrayAutoSeatStartBlockReason for restore-after-recycle when clicked-seats.txt has the nick; empty-online still blocks all auto restore paths.
-<!-- harvest-tip:intake-in_1b6d327d31054e4b -->
-- offer_focus_top default checkers are None; depends_issue_open_checker is heal/sweep only
-<!-- harvest-tip:intake-in_3ea6df962a1e4ece -->
-- via-intake TipForm-restore titles are shop FR receipts: seat closes NOT_PLANNED with #9462 pointer, not a new implement PR from redqueen
 <!-- harvest-tip:intake-in_3ea6df962a1e4ece -->
 - via-intake TipForm-restore titles are shop FR receipts: seat closes NOT_PLANNED with #9462 pointer, not a new implement PR from redqueen
 <!-- harvest-tip:intake-in_4c97705a548646c6 -->
