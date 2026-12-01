@@ -41,6 +41,10 @@ def test_fr11090_vision_locked_and_unknown():
     text = VISION.read_text(encoding="utf-8")
     locked = text[text.index("## LOCKED") : text.index("## UNKNOWN")]
     assert "nick_inherits_dead_seat" not in locked
+    assert (
+        "FR #10999: chair does not self-block MRB/UAT authors or recycle PID inherit"
+        in locked
+    )
     unk = text[text.index("## UNKNOWN") :]
     assert "UAT dead-author inherit" not in unk
     assert "ledger_blocks" in unk or "worker UAT skill" in unk
