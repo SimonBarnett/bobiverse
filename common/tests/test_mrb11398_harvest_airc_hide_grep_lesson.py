@@ -20,3 +20,11 @@ def test_mrb11398_airc_hide_resolver_grep_lesson_before_eof():
     assert text.index(TIP) < eof
     assert text.index(NEEDLE) < eof
     assert TIP in text[text.index(TIP) : text.index(NEEDLE)]
+
+
+def test_mrb11398_lesson_cited_fr11382_module_exists():
+    """Lesson tells seats to grep test_fr11382 alongside the resolver symbol."""
+    path = REPO / "common" / "tests" / "test_fr11382_resolve_airc_control_flat_scripts.py"
+    assert path.is_file()
+    body = path.read_text(encoding="utf-8")
+    assert "Resolve-BobiverseAircServiceControlScript" in body
