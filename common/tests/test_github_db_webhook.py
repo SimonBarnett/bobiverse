@@ -97,6 +97,19 @@ def test_repository_rename(tmp_path, monkeypatch):
     assert conn.execute("SELECT Name FROM Repo").fetchone()[0] == "SimonBarnett/new"
 
 
+def test_repository_event_on_git_path_writes_repo(tmp_path, monkeypatch):
+    db = tmp_path / "git.sqlite"
+    _env(monkeypatch, db)
+    code, body = _post(
+        tmp_path,
+        {"action": "created", "repository": {"full_name": "SimonBarnett/example"}},
+        event="repository",
+    )
+    assert code == 204, body
+    conn = sqlite3.connect(db)
+    assert conn.execute("SELECT Name FROM Repo").fetchone()[0] == "SimonBarnett/example"
+
+
 def test_unconfigured_git_hook_stays_204(tmp_path, monkeypatch):
     monkeypatch.delenv("BOB_GITJOBS_SQLITE_PATH", raising=False)
     monkeypatch.delenv("BOB_GITJOBS_SERVER", raising=False)
