@@ -15,10 +15,10 @@ NEEDLE = (
 def test_mrb11220_lesson_contiguous_in_job_mrb():
     text = SKILL.read_text(encoding="utf-8")
     start = text.index("**Stall detector vs offer path")
-    window = text[start : start + 520]
+    window = text[start : start + 900]
     assert NEEDLE in window
     assert "FR #10999" in window
-    assert "harvest tip #11220 MOVED" in window
+    assert "harvest tips #11220 and #11224 MOVED" in window
     assert "Do not park this playbook under `common/.grok/skills/harvest`" in window
 
 
