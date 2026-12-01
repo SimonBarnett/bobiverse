@@ -86,7 +86,7 @@ def test_idle_digest_under_90s_stays_accepted(tmp_path, monkeypatch):
     assert not gitclaim.release_stale_busy(tmp_path, NICK, now)
     assert len(gitclaim.load_queue(tmp_path)["accepted"]) == 1
     assert (
-        gitclaim.bored_gate(tmp_path, NICK, "#redqueen", now) == "busy"
+        gitclaim.bored_gate(tmp_path, NICK, "#redqueen", now) == "reoffer"
     )
 
 

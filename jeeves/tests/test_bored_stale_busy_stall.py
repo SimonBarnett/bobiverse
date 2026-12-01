@@ -102,7 +102,7 @@ def test_recent_accepted_row_requeued_not_busy(tmp_path, monkeypatch):
             }
         ],
     )
-    assert _gate(tmp_path, now) == "busy"
+    assert _gate(tmp_path, now) == "reoffer"
     doc = gitclaim.load_queue(tmp_path)
     assert len(doc["accepted"]) == 1
     assert str(doc["accepted"][0].get("id")) == "#7"

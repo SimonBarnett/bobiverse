@@ -72,12 +72,12 @@ def test_accepted_unfinished_returns_to_queue(tmp_path, monkeypatch):
     assert doc["accepted"][0].get("nick") == "marchhare-1"
 
 
-def test_irc_agent_does_not_nak_bored():
+def test_irc_agent_nacks_bored_with_reason():
     src = (
         __import__("pathlib").Path(__file__).resolve().parents[2]
         / "common"
         / "scripts"
         / "irc_agent.py"
     ).read_text(encoding="utf-8")
-    assert "NAK_BORED_BUSY" not in src
-    assert "NAK_BORED_WAIT" not in src
+    assert "format_bored_busy_nak" in src
+    assert "maybe_file_bored_nak" in src

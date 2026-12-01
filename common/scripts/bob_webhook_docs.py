@@ -142,6 +142,85 @@ def _inbound() -> list[DocEntry]:
             html_rel="docs/webhooks/git.html",
         ),
         DocEntry(
+            slug="gitlocal",
+            title="Gitjobs rows",
+            method="GET|HEAD|PUT|PATCH|POST|DELETE",
+            path="/gitlocal",
+            direction="in",
+            purpose=(
+                "Read and write gitjobs rows. Identity is bucket, repo, task, and issue id. "
+                "PATCH with a GitHub payload updates title, url, and state only."
+            ),
+            callers="Chair and operators on the report allow-list. Not a GitHub webhook.",
+            auth="Report IP allow-list. No shared password.",
+            request_schema=(
+                "GET query or JSON body: bucket, repo, task, issue_id. "
+                "PUT/POST store the row. PATCH may send those fields or a repository payload."
+            ),
+            response_schema='JSON {"jobs":[...]} on GET. Write returns {"ok":true,"job":{...}}.',
+            example_request="GET https://bob.ntsa.uk/gitlocal?repo=SimonBarnett/bobiverse&bucket=unaccepted",
+            status_codes="200; 400 missing identity; 403 allow-list; 404; 405; 503 gitjobs_unconfigured.",
+            retry_idempotency="GET and HEAD are safe. Writes upsert the same identity.",
+            rate_limits="Proxy only.",
+            reachability=(
+                "Documented at https://bob.ntsa.uk/docs/webhooks/gitlocal.html. "
+                "BobWebhooks serves /gitlocal. Peers outside the report allow-list receive 403."
+            ),
+            source="common/scripts/gitjobs_http.py, bobcallback.py",
+            fr="gitjobs",
+            html_rel="docs/webhooks/gitlocal.html",
+        ),
+        DocEntry(
+            slug="gitlocal-work",
+            title="Sorted work to hand out",
+            method="GET|HEAD",
+            path="/gitlocal/work",
+            direction="in",
+            purpose=(
+                "Sorted hand-out list for the next !bored job: repo focus, then MRB, UAT, FR, FIX, "
+                "then issue number. Rows whose depends-on target is still unaccepted or accepted are omitted."
+            ),
+            callers="Jeeves chair when choosing new work.",
+            auth="Report IP allow-list. No shared password.",
+            request_schema="No body. Optional query repo, task, include_blocked.",
+            response_schema='JSON {"work":[{repo, task, issue_id, url, title, focus_priority, blocked}]}.',
+            example_request="GET https://bob.ntsa.uk/gitlocal/work",
+            status_codes="200; 403 allow-list; 405 on writes; 503 gitjobs_unconfigured.",
+            retry_idempotency="Safe GET.",
+            rate_limits="Proxy only.",
+            reachability=(
+                "Documented at https://bob.ntsa.uk/docs/webhooks/gitlocal.html. "
+                "BobWebhooks serves /gitlocal/work."
+            ),
+            source="common/scripts/gitjobs_http.py",
+            fr="gitjobs",
+            html_rel="docs/webhooks/gitlocal.html",
+        ),
+        DocEntry(
+            slug="gitlocal-notes",
+            title="Job notes",
+            method="GET|HEAD|POST|PATCH|DELETE",
+            path="/gitlocal/notes",
+            direction="in",
+            purpose="Agent comments on a repo or job. Notes are append-only in the table; this route also patches and deletes one note.",
+            callers="Seats and operators on the report allow-list.",
+            auth="Report IP allow-list. No shared password.",
+            request_schema="POST JSON: repo, author, body. PATCH/DELETE need note_id. Repo must already exist.",
+            response_schema='JSON {"notes":[...]} or {"ok":true,"note":{...}}.',
+            example_request=(
+                "POST https://bob.ntsa.uk/gitlocal/notes\n"
+                "Content-Type: application/json\n\n"
+                '{"repo":"SimonBarnett/bobiverse","author":"seat","body":"note"}'
+            ),
+            status_codes="200; 400 missing_note; 403 allow-list; 404; 503 gitjobs_unconfigured.",
+            retry_idempotency="POST appends a new note. PATCH and DELETE address one note_id.",
+            rate_limits="Proxy only.",
+            reachability="Documented at https://bob.ntsa.uk/docs/webhooks/gitlocal.html.",
+            source="common/scripts/gitjobs_http.py",
+            fr="gitjobs",
+            html_rel="docs/webhooks/gitlocal.html",
+        ),
+        DocEntry(
             slug="gitcust-get",
             title="Priority customer catalog",
             method="GET",

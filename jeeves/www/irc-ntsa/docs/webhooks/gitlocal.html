@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Gitlocal gitjobs API — bob.ntsa.uk</title>
+<link rel="icon" href="/favicon.ico" type="image/x-icon"/>
+<style>
+body{font-family:system-ui,Segoe UI,sans-serif;margin:2rem;max-width:52rem;line-height:1.45;color:#122}
+header{margin-bottom:1.5rem;display:flex;flex-wrap:wrap;align-items:center;gap:.75rem 1rem}
+h1{font-size:1.6rem;margin:0 0 .4rem;flex:1 1 100%}
+h2{font-size:1.2rem;margin-top:1.6rem;border-bottom:1px solid #ccd;padding-bottom:.2rem}
+a{color:#0645ad}
+.meta{color:#456;font-size:.95rem}
+pre{background:#f4f6f8;padding:.8rem;overflow:auto;border:1px solid #dde}
+table{border-collapse:collapse;width:100%}
+td,th{border:1px solid #ccd;padding:.4rem .55rem;text-align:left;vertical-align:top}
+.nav{margin:.8rem 0 1.2rem}
+.badge{display:inline-block;background:#e8eef7;border:1px solid #b9c7dd;border-radius:4px;padding:0 .35rem;font-size:.85rem}
+a.brand{display:inline-flex;align-items:center;gap:.55rem;text-decoration:none;color:inherit}
+a.brand:focus{outline:2px solid #0645ad;outline-offset:2px}
+.brand-logo{display:block;flex:0 0 auto}
+.brand-text{display:flex;flex-direction:column;line-height:1.2;font-size:.92rem}
+.brand-text strong{font-size:1rem}
+@media (max-width:400px){header{gap:.5rem}.brand-text{font-size:.85rem}}
+</style>
+</head>
+<body>
+<header>
+<a class="brand" href="/"><img class="brand-logo" src="/jeeves/assets/ntsa-gut-logo.png" alt="NTSA" width="36" height="36"/><span class="brand-text"><strong>bob.ntsa.uk</strong><span>Webhooks</span></span></a> <span class="meta">· <a href="index.html">Webhooks</a> · Gitlocal gitjobs API</span>
+<h1>Gitlocal gitjobs API</h1>
+</header>
+<p class="nav"><a href="index.html">Webhooks &amp; API index</a></p>
+<section id="gitlocal">
+<h2>Gitjobs rows <span class="badge">GET|HEAD|PUT|PATCH|POST|DELETE /gitlocal</span></h2>
+<p><strong>Direction:</strong> in · <strong>Purpose:</strong> Read and write gitjobs rows. Identity is bucket, repo, task, and issue id. PATCH with a GitHub payload updates title, url, and state only.</p>
+<p><strong>Who calls it:</strong> Chair and operators on the report allow-list. Not a GitHub webhook.</p>
+<p><strong>Auth (named only):</strong> Report IP allow-list. No shared password.</p>
+<p><strong>Request schema:</strong> GET query or JSON body: bucket, repo, task, issue_id. PUT/POST store the row. PATCH may send those fields or a repository payload.</p>
+<p><strong>Response schema:</strong> JSON {&quot;jobs&quot;:[...]} on GET. Write returns {&quot;ok&quot;:true,&quot;job&quot;:{...}}.</p>
+<p><strong>Status codes:</strong> 200; 400 missing identity; 403 allow-list; 404; 405; 503 gitjobs_unconfigured.</p>
+<p><strong>Retry / idempotency:</strong> GET and HEAD are safe. Writes upsert the same identity.</p>
+<p><strong>Rate limits:</strong> Proxy only.</p>
+<p><strong>Reachability:</strong> Documented at https://bob.ntsa.uk/docs/webhooks/gitlocal.html. BobWebhooks serves /gitlocal. Peers outside the report allow-list receive 403.</p>
+<p><strong>Source:</strong> <code>common/scripts/gitjobs_http.py, bobcallback.py</code> · <strong>Related:</strong> gitjobs</p>
+<p><strong>Redacted example</strong></p>
+<pre>GET https://bob.ntsa.uk/gitlocal?repo=SimonBarnett/bobiverse&amp;bucket=unaccepted</pre>
+</section>
+
+<section id="gitlocal-work">
+<h2>Sorted work to hand out <span class="badge">GET|HEAD /gitlocal/work</span></h2>
+<p><strong>Direction:</strong> in · <strong>Purpose:</strong> Sorted hand-out list for the next !bored job: repo focus, then MRB, UAT, FR, FIX, then issue number. Rows whose depends-on target is still unaccepted or accepted are omitted.</p>
+<p><strong>Who calls it:</strong> Jeeves chair when choosing new work.</p>
+<p><strong>Auth (named only):</strong> Report IP allow-list. No shared password.</p>
+<p><strong>Request schema:</strong> No body. Optional query repo, task, include_blocked.</p>
+<p><strong>Response schema:</strong> JSON {&quot;work&quot;:[{repo, task, issue_id, url, title, focus_priority, blocked}]}.</p>
+<p><strong>Status codes:</strong> 200; 403 allow-list; 405 on writes; 503 gitjobs_unconfigured.</p>
+<p><strong>Retry / idempotency:</strong> Safe GET.</p>
+<p><strong>Rate limits:</strong> Proxy only.</p>
+<p><strong>Reachability:</strong> Documented at https://bob.ntsa.uk/docs/webhooks/gitlocal.html. BobWebhooks serves /gitlocal/work.</p>
+<p><strong>Source:</strong> <code>common/scripts/gitjobs_http.py</code> · <strong>Related:</strong> gitjobs</p>
+<p><strong>Redacted example</strong></p>
+<pre>GET https://bob.ntsa.uk/gitlocal/work</pre>
+</section>
+
+<section id="gitlocal-notes">
+<h2>Job notes <span class="badge">GET|HEAD|POST|PATCH|DELETE /gitlocal/notes</span></h2>
+<p><strong>Direction:</strong> in · <strong>Purpose:</strong> Agent comments on a repo or job. Notes are append-only in the table; this route also patches and deletes one note.</p>
+<p><strong>Who calls it:</strong> Seats and operators on the report allow-list.</p>
+<p><strong>Auth (named only):</strong> Report IP allow-list. No shared password.</p>
+<p><strong>Request schema:</strong> POST JSON: repo, author, body. PATCH/DELETE need note_id. Repo must already exist.</p>
+<p><strong>Response schema:</strong> JSON {&quot;notes&quot;:[...]} or {&quot;ok&quot;:true,&quot;note&quot;:{...}}.</p>
+<p><strong>Status codes:</strong> 200; 400 missing_note; 403 allow-list; 404; 503 gitjobs_unconfigured.</p>
+<p><strong>Retry / idempotency:</strong> POST appends a new note. PATCH and DELETE address one note_id.</p>
+<p><strong>Rate limits:</strong> Proxy only.</p>
+<p><strong>Reachability:</strong> Documented at https://bob.ntsa.uk/docs/webhooks/gitlocal.html.</p>
+<p><strong>Source:</strong> <code>common/scripts/gitjobs_http.py</code> · <strong>Related:</strong> gitjobs</p>
+<p><strong>Redacted example</strong></p>
+<pre>POST https://bob.ntsa.uk/gitlocal/notes
+Content-Type: application/json
+
+{&quot;repo&quot;:&quot;SimonBarnett/bobiverse&quot;,&quot;author&quot;:&quot;seat&quot;,&quot;body&quot;:&quot;note&quot;}</pre>
+</section>
+
+<footer class="meta" style="margin-top:2.5rem">FR #6453 · static read-only docs · no secrets</footer>
+</body>
+</html>
