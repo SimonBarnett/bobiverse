@@ -130,6 +130,15 @@ Some cloud boxes ship only a legacy **.NET runtime** (e.g. 2.1) without an 8.x *
 3. **When SDK is absent (cloud MRB):** do **not** FAIL solely because seat `dotnet test` cannot run. Run the **pytest CI pins** from `dotnet_sdk.AGENTIRC_MRB_PYTEST_FALLBACK` (includes `bob/tests/test_fr9973_agentirc_scaffold_ci.py` through `test_mrb10515_agentirc_listen_hostile.py`) and say on the board that seat dotnet was skipped. CI still owns full `dotnet test`.
 4. **Fleet install:** `common/scripts/Install-BootstrapTools.ps1` optional `Microsoft.DotNet.SDK.8` (`Test-DotNetSdkPresent`), or `winget install Microsoft.DotNet.SDK.8` on the cloud worker host.
 
+## jeeves-mcp / .NET 8 SDK on cloud seats (FR #11226)
+
+Cloud worker MRB on **SimonBarnett/jeeves-mcp** hits the same runtime-without-SDK class as AgentIrc (seat `dotnet test` on `launcher/*.Tests` fails; `.github/workflows/test-jeeves-agent.yml` stays green).
+
+1. **Probe:** same as FR #10716 (`dotnet_sdk.has_dotnet_sdk(8)`); cloud `job_prompt` appends the jeeves-mcp block when the assign is `MRB SimonBarnett/jeeves-mcp#N`.
+2. **When SDK is present:** run `dotnet test` on the three launcher test csprojs plus `dotnet run --project launcher/JeevesAgent.csproj -- --self-test-lifecycle`, and targeted pytest pins from `dotnet_sdk.JEEVES_MCP_MRB_PYTEST_FALLBACK`.
+3. **When SDK is absent (cloud MRB):** do **not** FAIL solely because seat `dotnet test` cannot run. Run **only** the pytest pins from `JEEVES_MCP_MRB_PYTEST_FALLBACK` (`tests/test_fr5_monitor_skills.py` through `tests/test_mrb19_hostile_monitor_start_legacy_contiguous.py`) and state on the board that seat dotnet was skipped. CI owns full launcher `dotnet test`.
+4. **Fleet install:** same optional `Microsoft.DotNet.SDK.8` via `Install-BootstrapTools.ps1` or winget.
+
 ## Pytest / sparse worktrees (FR #963)
 
 Skill-intake consolidation: when a worker takes an FR from skill intake (label:skill / harvest), it must close all open issues for that skill book (every harvest/skill issue targeting the same book), open one consolidated PR for them, and cite every issue it closes (Closes #N for each); no per-issue PRs for the same skill book; the worker closes the issues itself as part of DONE.
