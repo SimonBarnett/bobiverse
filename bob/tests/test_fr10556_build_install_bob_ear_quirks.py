@@ -1,6 +1,8 @@
 """FR #10556: Build-BobEar Start-Process argv + Install-BobEarExe --help smoke exit quirks."""
 from __future__ import annotations
 
+import re
+
 from repo_layout import ROOT
 
 BUILD = ROOT / "bob" / "scripts" / "Build-BobEar.ps1"
@@ -28,7 +30,7 @@ def test_fr10556_common_help_smoke_accepts_ps_native_exit_quirks():
     text = COMMON.read_text(encoding="utf-8-sig")
     assert "function Test-BobiverseBobEarHelpSmoke" in text
     assert "10556" in text
-    assert "$ExitCode -in 0, -1, 2" in text.replace(" ", "")
+    assert re.search(r"\$ExitCode\s+-in\s+0,\s*-1,\s*2", text)
 
 
 def test_fr10556_bob_ear_doc_mentions_smoke_quirks():
