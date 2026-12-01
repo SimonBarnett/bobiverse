@@ -5632,9 +5632,39 @@ class Client:
         if not chair:
             info(f"INFO git-claim bored ear-noop nick={src} (Jeeves assigns; gh-Jeeves#106)")
             return
+        # The hand-out list is already in memory. Say the next job before any
+        # queue lock, heal, or HTTP. The stamp runs after the shop line.
+        if gitclaim.gitlocal_offer_enabled():
+            job = gitclaim.take_ready_job(src)
+            if isinstance(job, dict):
+                line = gitclaim.format_assign_line(src, job)
+                self._git_say(target, line)
+                info(f"INFO git-claim bored ready {line} nick={src}")
+                threading.Thread(
+                    target=self._stamp_ready_offer,
+                    args=(src, target, job),
+                    name="ready-offer-stamp",
+                    daemon=True,
+                ).start()
+            else:
+                self._git_say(target, gitclaim.format_nothing_queued(src))
+                info(f"INFO git-claim bored ready-empty nick={src}")
+            return
         # FR #11620: one shop reply without waiting on git-claim.lock or GitHub.
         with gitclaim.bored_reader_try_lock():
             self._git_bored_chair(src, target, now)
+
+    def _stamp_ready_offer(self, src: str, target: str, job: dict) -> None:
+        try:
+            gitclaim.pin_ready_offer(self.home, src, target, job)
+        except Exception as exc:  # noqa: BLE001
+            info(f"WARN ready-offer stamp {type(exc).__name__}")
+        with contextlib.suppress(Exception):
+            gitclaim.announce_fleet_work(self._digest_home(), "OFFER", src, job)
+        try:
+            self._workers().on_offer(src, target, shop_listen.activity_description(job))
+        except Exception as exc:  # noqa: BLE001
+            info(f"WARN workers offer error {type(exc).__name__}")
 
     def _git_bored_chair(self, src: str, target: str, now: float) -> None:
         # FR #1714 / #1508: heal orphan digest doing BEFORE busy gate — otherwise
@@ -7084,6 +7114,14 @@ class Client:
         self._irc_session_started = time.time()
         if getattr(self.args, "chair", False):
             self._privs().announce()      # created here, before the reader/outbox threads exist
+            if not getattr(self, "_ready_work_started", False):
+                self._ready_work_started = True
+                threading.Thread(
+                    target=gitclaim.ready_work_loop,
+                    args=(self.stop,),
+                    name="ready-work",
+                    daemon=True,
+                ).start()
             # FR #3867: digest working_on may still name a job whose ACK was lost in the
             # restart window — promote matching unaccepted rows to accepted before !bored.
             try:

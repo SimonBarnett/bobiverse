@@ -23720,6 +23720,115 @@ def fetch_gitlocal_work() -> list[dict]:
     return [row for row in work if isinstance(row, dict)]
 
 
+_ready_lock = threading.Lock()
+_ready_rows: list[dict] = []
+
+
+def _ready_job(row: dict) -> dict | None:
+    repo = str(row.get("repo") or "").strip()
+    task = str(row.get("task") or "FR").strip().upper()
+    issue = str(row.get("issue_id") or row.get("id") or "").strip().lstrip("#")
+    if not repo or not issue:
+        return None
+    return {
+        "repo": repo,
+        "task": task,
+        "id": "#" + issue,
+        "url": str(row.get("url") or ""),
+        "title": str(row.get("title") or ""),
+        "offered_to": str(row.get("offered_to") or ""),
+    }
+
+
+def _ready_key(row: dict) -> tuple[str, str, str]:
+    return (
+        str(row.get("repo") or "").lower(),
+        str(row.get("task") or "").upper(),
+        str(row.get("id") or "").lstrip("#"),
+    )
+
+
+def refresh_ready_work() -> int:
+    """Reload the hand-out list off the IRC reader. Keeps pins already handed."""
+    try:
+        fetched = fetch_gitlocal_work()
+    except Exception:
+        return -1
+    cleaned = [job for job in (_ready_job(row) for row in fetched) if job]
+    with _ready_lock:
+        held = {_ready_key(row): str(row.get("offered_to") or "") for row in _ready_rows}
+        for job in cleaned:
+            prior = held.get(_ready_key(job)) or ""
+            if prior:
+                job["offered_to"] = prior
+        _ready_rows[:] = cleaned
+    return len(cleaned)
+
+
+def take_ready_job(nick: str) -> dict | None:
+    """Next precomputed job for this nick. Same nick keeps the job it was handed."""
+    me = (nick or "").strip()
+    if not me:
+        return None
+    with _ready_lock:
+        for row in _ready_rows:
+            if str(row.get("offered_to") or "").lower() == me.lower():
+                return dict(row)
+        for row in _ready_rows:
+            if str(row.get("offered_to") or "").strip():
+                continue
+            row["offered_to"] = me
+            return dict(row)
+    return None
+
+
+def ready_work_loop(stop: threading.Event, every: float = 2.0) -> None:
+    """Keep /gitlocal/work in memory so !bored does not wait on HTTP."""
+    while not stop.is_set():
+        refresh_ready_work()
+        stop.wait(every)
+
+
+def pin_ready_offer(home: Path, nick: str, channel: str, job: dict) -> None:
+    """Stamp offered_to after the shop line has already been sent."""
+    repo = str(job.get("repo") or "")
+    task = str(job.get("task") or "").upper()
+    ident = str(job.get("id") or "")
+    issue = ident.lstrip("#")
+    if not repo or not issue:
+        return
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    with _lock(home):
+        doc = _load_queue_unlocked(home)
+        found = None
+        for cand in doc.get("unaccepted") or []:
+            if not isinstance(cand, dict):
+                continue
+            if (
+                canonical_queue_repo(str(cand.get("repo") or ""))
+                == canonical_queue_repo(repo)
+                and str(cand.get("task") or "").strip().upper() == task
+                and str(cand.get("id") or "").lstrip("#") == issue
+            ):
+                found = cand
+                break
+        if found is None:
+            found = {
+                "repo": repo,
+                "task": task,
+                "id": ident if ident.startswith("#") else "#" + issue,
+                "url": str(job.get("url") or ""),
+                "title": str(job.get("title") or ""),
+                "state": "open",
+            }
+            doc.setdefault("unaccepted", []).append(found)
+        found["offered_to"] = nick
+        found["offered_channel"] = channel
+        if now:
+            found["offered_ts"] = now
+        _write_queue(queue_path(home), doc)
+
+
 def prepare_gitlocal_offer_key(home: Path) -> tuple[str, str, str] | None:
     """First /gitlocal/work row, mirrored into unaccepted so ACK can stamp it.
 
