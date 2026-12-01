@@ -75,6 +75,29 @@ function Assert-FileSha256 {
     }
 }
 
+function Sync-EarRuntimeProvenanceKeys {
+    param([string]$ScriptsDir)
+    # FR #11099: provenance runtime_* keys follow bobreport/opencode_fuel installed here.
+    $py = $env:BOBIVERSE_PYTHON
+    if (-not $py) {
+        $cmd = Get-Command python.exe -ErrorAction SilentlyContinue
+        if ($cmd) { $py = $cmd.Source }
+    }
+    $provPy = Join-Path $PSScriptRoot '..\..\common\scripts\ear_runtime_provenance.py'
+    if (-not $py -or -not (Test-Path -LiteralPath $provPy -PathType Leaf)) { return }
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & $py $provPy --scripts $ScriptsDir 2>&1 | Out-String
+        $line = ($out -split "`n" | Where-Object { $_ -match 'ear_runtime_provenance:' } | Select-Object -First 1)
+        if ($line) { Write-Host ("INFO {0}" -f $line.Trim()) }
+    } catch {
+        Write-Host ("WARN ear-runtime-provenance-sync: {0}" -f $_.Exception.Message)
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 $provMap = Get-ProvHashMap -Path $ProvenancePath
 $launcherPlan = @()
 foreach ($spec in $launcherSpecs) {
@@ -135,6 +158,7 @@ try {
     }
     Write-Host ("INFO installed bob-ear.exe -> {0}" -f $dest)
     if ($wroteProv) { Write-Host ("INFO installed ear provenance -> {0}" -f $provDest) }
+    Sync-EarRuntimeProvenanceKeys -ScriptsDir $scripts
     return $dest
 } catch {
     if ($hadPrev -and (Test-Path -LiteralPath $bak)) {
