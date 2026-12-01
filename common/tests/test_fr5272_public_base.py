@@ -15,7 +15,7 @@ def test_default_public_base_is_bob():
     assert bpb.public_base({}) == "https://bob.ntsa.uk"
     assert bpb.default_digest_url({}) == "https://bob.ntsa.uk/bob/v1/report"
     assert bpb.default_intake_url({}) == "https://bob.ntsa.uk/bob/v1/intake"
-    assert bpb.default_git_hook_url({}) == "https://bob.ntsa.uk/bob/v1/github"
+    assert bpb.default_git_hook_url({}) == "https://bob.ntsa.uk/bob/v1/git"
 
 
 def test_public_base_env_override(monkeypatch):
@@ -37,7 +37,7 @@ def test_module_defaults_use_bob_host():
     assert bobreport.DEFAULT_DIGEST_URL == "https://bob.ntsa.uk/bob/v1/report"
     assert crash_report.DEFAULT_INTAKE == "https://bob.ntsa.uk/bob/v1/intake"
     assert ch.PUBLIC_BASE == "https://bob.ntsa.uk"
-    assert cd.GIT_HOOK_URL == "https://bob.ntsa.uk/bob/v1/github"
+    assert cd.GIT_HOOK_URL == "https://bob.ntsa.uk/bob/v1/git"
 
 
 def test_irc_host_defaults_remain_irc():
