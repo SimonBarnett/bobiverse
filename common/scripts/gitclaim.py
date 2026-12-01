@@ -23675,18 +23675,19 @@ def _seat_has_accepted(home: Path, nick: str) -> bool:
 
 
 def gitlocal_offer_enabled() -> bool:
-    """True when !bored must take the next new job from GET /gitlocal/work."""
-    return bool(
-        os.environ.get("BOB_GITJOBS_SERVER")
-        or os.environ.get("BOB_GITLOCAL_URL")
-        or os.environ.get("BOB_GITJOBS_CONNECTION_STRING")
-    )
+    """True when !bored must take the next new job from GET /gitlocal/work.
+
+    The hand-out list is that endpoint. The claim queue is only the stamp
+    mirror (offered_to / ACK). Set BOB_GITLOCAL_OFF=1 to use the claim queue.
+    """
+    off = (os.environ.get("BOB_GITLOCAL_OFF") or "").strip().lower()
+    return off not in ("1", "true", "yes", "on")
 
 
 def gitlocal_work_url() -> str:
     return (
         os.environ.get("BOB_GITLOCAL_URL")
-        or "http://127.0.0.1:7700/bob/v1/gitlocal/work"
+        or "http://127.0.0.1:7700/gitlocal/work"
     ).strip()
 
 
