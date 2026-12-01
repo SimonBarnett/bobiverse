@@ -86,7 +86,7 @@ def test_fr4336_review_blocked_inherits_dead_author_seat(tmp_path, monkeypatch):
         "repo": "SimonBarnett/a-search",
         "id": "SimonBarnett/a-search",
     }
-    assert gitclaim.review_blocked_for_author(uat, "marchhare-8824", live) is True
+    assert gitclaim.review_blocked_for_author(uat, "marchhare-8824", live) is False
     assert gitclaim.review_blocked_for_author(uat, "flamingo-9", live) is False
 
 

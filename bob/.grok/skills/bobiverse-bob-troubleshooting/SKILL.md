@@ -68,8 +68,21 @@ Start with `bobiverse-fleet-ops` (health checks, hotpatch rules, known-failure t
 
 | Ear joins then leaves every ~60s; log shows AttributeError on gitclaim.shop_line_resets_bored_clock or unlogged TypeError in git-claim | **FR #6282:** handler exception escaped Client.reader and set dead. PRIVMSG dispatch uses _call_handler (full traceback, session stays up); assert_ear_gitclaim_contract fails loud at ear startup on build/hotpatch mismatch; keep gitclaim out of FROZEN_SCRIPT_OVERLAY. Rebuild/hotpatch bob-ear.exe with matching gitclaim. Offline pin: bob/tests/test_fr6282_gitclaim_handler_isolation.py. |
 
+| Cloud seat `session=direct` then `exit_1` in seconds | LocalSystem cannot see the desktop Cursor login. `agent login` stores a DPAPI session, not `config/cursor.api.key`. The ear used to pop `CURSOR_API_KEY` and never load that file. After PR #10700 the route log says `session=api-key` when the file is present. Rebuild `bob-ear.exe` (path filter omits `ear_cloud_workers.py`, so dispatch `build-bob-ear` — FR #10707) and install the exe with `provenance.txt` and the companion scripts. |
+| Cloud seats log `models_empty` and never ACK | The service profile has no `cli-config.json`, fleet `/bob/v1/models` is down, and `workerStartModels.cursor` is empty. Write the interactive CLI model id into the LocalSystem `tray-models.json` and restart `ircBob`. Durable read of the `agent.cmd` user's cli-config is PR #10703. |
+| `agent.log` stays on `launch` while the seat looks idle | Cursor stdout lines that match the secret filter are stored as `redacted`. Confirm work from the cloud worktree mtime and the `node.exe` CPU, not from the agent log. |
+| Public `bob.ntsa.uk` `/bob/v1/report`, `/models`, or `/intake` returns 502 | `BobWebhooks` on the chair host is Stopped, so nothing listens on `127.0.0.1:7700`. IIS still proxies there. `ircJeeves` on `127.0.0.1:7701` does not serve those public routes. Start only `BobWebhooks` (`--http-only --bind 127.0.0.1 --port 7700`). Do not stop or restart the chair to repair webhooks. Chair work must not stop `BobWebhooks`. GET `/bob/v1/intake` returning 405 means the listener is up. |
+
 Finish every session with the harvest step.
 
 - tray: FR #7508 EngineAliveStamp leftover must become stale after ColdStartGraceSeconds (60); StartEngine must log engine-launch miss/fail; Reload must ignore snap mtime before engineStartedUtc and tip Bob: engine down. Do not park under harvest/SKILL.md (moved from harvest tip #7516).
 - tray: FR #4142 headless engine UI-thread spin --- skip TipForm/Update-Hover UI and NotifyIcon flash/pulse when BOB_TRAY_ENGINE=1; poll re-entrancy Stop/Start + tick-slow logs (>2s); Write-BobIrcStatus on ThreadPool digest timer; engine.alive watchdog (#4136) remains the band-aid for hung ticks
 - tray: FR #9178 TipForm tip/menu off-screen after explorer recycle --- drop stale iconRect outside WorkingArea; TipOnScreenCheck + TipRelocateCursor; MenuForceShowAtCursor; Write-BobTrayUiDiag on MouseDown/MenuOpened/after-tip-show
+
+## Harvested lessons (intake)
+
+<!-- harvest-tip:intake-in_ea6e333c0296431d -->
+- status-vs-alive is report-only: never KillEngineTree when writerReason is status-vs-alive and engine.alive is healthy.
+<!-- harvest-tip:intake-in_d6310de95819409d -->
+- status-vs-alive is report-only; orphan engine kill must match ParentProcessId to bob-tray.exe not machine-wide Watch-BobTray sweep
+<!-- harvest-lessons-eof -->

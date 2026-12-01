@@ -788,6 +788,12 @@ Books: bobiverse-jeeves. Refs: SimonBarnett/bobiverse#5096 SimonBarnett/bobivers
 
 For `SimonBarnett/bobiverse`, `infer_require_machine` ignores dedicated body `require_machine:` / `=` lines (and other title/body text cues). Pins require `needs-<machine>` / `require_machine:<machine>` labels, hard issue pins, or operator `!pin`. Body lines remain as ops notes. Supersedes earlier FR #4512 wording that dedicated body lines still pinned bobiverse (see also lines that document soft-cue vs dedicated-line for bobiverse).
 
+## 2026-11-28 FR #10227 redqueen GIVEUP receipt for #10119 (intake in_6387992aa94b4a9d)
+
+redqueen GIVEUP on FR #10119 cited body `require_machine: ionos`; bobiverse body lines do not pin (FR #9637). The live #10119 title `jeeves.exe:` pins walrus (FR #10327, PR #10336). False GIVEUP `require_machine=ionos` stamped an operator pin (FR #8768). Worker skill: check effective pin before machine GIVEUP; close #10119 as duplicate of #1993 (WP shipped); tests in `jeeves/tests/test_fr10327_jeeves_exe_title_pins.py`.
+
+Books: bobiverse-bob-job-fr. Refs: SimonBarnett/bobiverse#10227 #10119 #1993 #10327
+
 ## 2026-11-28 - harvest #10103 (build-bob-tray sparse VERSION)
 
 Sparse GHA checkout for tray/status CI must include `common/VERSION` when scripts call `Get-BobiverseRepoPath`; without it `Test-BobiverseSplitRepo` is false and `Build-BobDialogs.ps1` looked under legacy flat `dialogs` paths.
@@ -815,4 +821,16 @@ Books: bobiverse-jeeves-monitor, inbound_transcript. Refs: SimonBarnett/bobivers
 While `GET /bob/v1/report` returns 502, `intervene_assign` exits OK with `skipped: report_gateway_down` (no stale local-queue `!assign`); optional `BOB_MONITOR_SKIP_OPENCODE_SEATS` and `skip_opencode_seats` avoid OpenCode seats when partial queue data remains. Walrus still heals BobCallback/IIS; twin #9246 same title.
 
 Books: bobiverse-jeeves-monitor, intervene_assign. Refs: SimonBarnett/bobiverse#10107 SimonBarnett/bobiverse#10106
+
+## 2026-11-30 - wrong-book conflict-fix MRB lesson (FR #10888 / harvest in_f0488)
+
+Conflict-fix MRB when PR already merged: re-verify origin/main, hostile-run scoped-prepare pins, board cites fix-head SHA plus parent merge on main, DONE PASS without merge gate. Landed wrong-book on priority-mcp harvest-agent-skills PR #984; durable home bobiverse-bob-job-mrb.
+
+Books: bobiverse-bob-job-mrb. Refs: SimonBarnett/bobiverse#10888
+
+## 2026-12-01 FR #11193 harvest cite IrcSessionNamesChannelArgsTests
+
+Closed harvest bundle PR #11188 cited nonexistent `WssAgpkSessionTests` for IRC 353/366 channel arg indexing. On main pin `IrcSessionNamesChannelArgsTests` (or `IrcSessionShellJobsUpdateTests` bootstrap); reserve `WssAgpkSessionTests` for FR #11055 tip.
+
+Books: bobiverse-airc. Refs: SimonBarnett/bobiverse#11193
 

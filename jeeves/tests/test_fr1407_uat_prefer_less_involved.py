@@ -67,7 +67,7 @@ def _uat_row(**extra):
 
 
 def test_all_fr_touched_seats_stay_blocked_no_escape(tmp_path, monkeypatch):
-    """FR #2939: former #1407 escape must not lift any self-UAT seat."""
+    """FR #11105: touch does not chair-block; prefer-less-involved is worker-side."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     _digest_two_machines(tmp_path)
     uat = _uat_row()
@@ -86,10 +86,9 @@ def test_all_fr_touched_seats_stay_blocked_no_escape(tmp_path, monkeypatch):
 
     led = gitclaim.ledger_load(tmp_path)
     live = gitclaim.live_seat_nicks(tmp_path)
-    assert gitclaim.repo_uat_no_eligible_live_seat(led, uat, live)
+    assert not gitclaim.repo_uat_no_eligible_live_seat(led, uat, live)
     for nick in ("marchhare-41928", "win-mpre8vi4u6u-15656"):
-        why = gitclaim.ledger_blocks(led, uat, nick, live)
-        assert why and gitclaim.ledger_why_is_self_uat(why)
+        assert gitclaim.ledger_blocks(led, uat, nick, live) == ""
 
 
 def test_sibling_ignores_giveup_and_implementer_others(tmp_path, monkeypatch):
@@ -113,7 +112,7 @@ def test_sibling_ignores_giveup_and_implementer_others(tmp_path, monkeypatch):
     led = gitclaim.ledger_load(tmp_path)
     live = gitclaim.live_seat_nicks(tmp_path)
 
-    assert gitclaim.review_blocked_for_author(uat, "win-mpre8vi4u6u-20596", live, ledger=led)
+    assert not gitclaim.review_blocked_for_author(uat, "win-mpre8vi4u6u-20596", live, ledger=led)
     assert not gitclaim.review_blocked_for_author(
         uat, "win-mpre8vi4u6u-15656", live, ledger=led
     )
@@ -122,7 +121,7 @@ def test_sibling_ignores_giveup_and_implementer_others(tmp_path, monkeypatch):
 
 
 def test_equal_fr_counts_stay_blocked(tmp_path, monkeypatch):
-    """FR #2939: equal involvement still self-UAT — escalate, do not escape."""
+    """FR #11105: equal FR touches do not ledger-refuse repo UAT."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     _digest_two_machines(tmp_path)
     uat = _uat_row()
@@ -133,6 +132,6 @@ def test_equal_fr_counts_stay_blocked(tmp_path, monkeypatch):
         )
     led = gitclaim.ledger_load(tmp_path)
     live = gitclaim.live_seat_nicks(tmp_path)
-    assert gitclaim.ledger_blocks(led, uat, "marchhare-41928", live)
-    assert gitclaim.ledger_blocks(led, uat, "win-mpre8vi4u6u-15656", live)
-    assert gitclaim.repo_uat_no_eligible_live_seat(led, uat, live)
+    assert gitclaim.ledger_blocks(led, uat, "marchhare-41928", live) == ""
+    assert gitclaim.ledger_blocks(led, uat, "win-mpre8vi4u6u-15656", live) == ""
+    assert not gitclaim.repo_uat_no_eligible_live_seat(led, uat, live)

@@ -121,6 +121,13 @@ try {
         throw "post-install provenance exe_sha256 mismatch prov=$liveProvSha exe=$gotLive"
     }
     Write-Host "INFO worker hotpatch ok sha=$sha8 backup=$BackupDir"
+    $syncRoot = Join-Path $PSScriptRoot 'Sync-BobInstallRootIdentityFromEar.ps1'
+    if (-not (Test-Path -LiteralPath $syncRoot)) {
+        $syncRoot = Join-Path $InstallRoot 'scripts\Sync-BobInstallRootIdentityFromEar.ps1'
+    }
+    if (Test-Path -LiteralPath $syncRoot) {
+        & $syncRoot -InstallRoot $InstallRoot -Builder 'Install-BobWorkerHotpatch.ps1' | Out-Null
+    }
     Write-Output $BackupDir
 }
 catch {

@@ -65,11 +65,12 @@ def test_unheld_open_digest_does_not_block_fr_fix_or_mrb():
         assert why is None, (task, why)
 
 
-def test_fr10059_unknown_without_checker_fails_closed():
+def test_absent_closed_parent_is_not_unknown():
+    """A depend missing from every queue bucket is not a positive OPEN."""
     child = _row(9810, "Depends-on: #9798\n")
     doc = {"unaccepted": [child], "accepted": [], "done": []}
     why = gitclaim.depends_gate_reason(child, doc, open_keys=set(), issue_open=None)
-    assert why == gitclaim.DEPENDS_UNRESOLVED_REASON
+    assert why is None
 
 
 def test_fr10059_closed_parent_clears():

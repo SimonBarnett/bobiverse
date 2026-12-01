@@ -33,11 +33,9 @@ def test_mrb2607_review_blocked_mrb_exact_seat_only():
     t = _read(GITCLAIM)
     body = t[t.find("def review_blocked_for_author") :]
     body = body[: body.find("\ndef ", 1)]
-    assert "FR #2604" in body
-    assert 'task == "MRB"' in body
-    assert "continue" in body
-    # UAT sibling block must remain in the same function.
-    assert "UAT" in body and "sibling" in body.lower()
+    assert "FR #10999" in body
+    assert "return False" in body
+    assert "nick_inherits_dead_seat" not in t
 
 
 def test_mrb2607_resync_skips_draft_returns_skipped_draft():

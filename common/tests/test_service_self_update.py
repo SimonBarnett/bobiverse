@@ -32,6 +32,49 @@ _PROV_INSTALLED = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 _PROV_CANDIDATE = "cccccccccccccccccccccccccccccccccccccccc"
 
 
+def _is_windows_admin() -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+admin_win = pytest.mark.skipif(not _is_windows_admin(), reason="needs elevated session for Check plan write")
+
+
+def _release_divergent(
+    tag_ver: str = "2.0.1",
+    msi_ver: str = "2.0.365",
+    product: str = "bob",
+    local_dir: Path | None = None,
+    commit: str | None = _PROV_CANDIDATE,
+) -> dict:
+    """FR #10554: release tag v2.0.1 with bob-2.0.365.msi-style assets."""
+    tag_name = f"v{tag_ver}"
+    msi_name = f"{product}-{msi_ver}.msi"
+    sha_name = msi_name + ".sha256"
+    if local_dir is not None:
+        assets = [
+            {"name": msi_name, "browser_download_url": str(local_dir / msi_name)},
+            {"name": sha_name, "browser_download_url": str(local_dir / sha_name)},
+        ]
+    else:
+        base = f"https://github.com/{REPO}/releases/download/{tag_name}"
+        assets = [
+            {"name": msi_name, "browser_download_url": f"{base}/{msi_name}"},
+            {"name": sha_name, "browser_download_url": f"{base}/{sha_name}"},
+        ]
+    body: dict = {"tag_name": tag_name, "assets": assets}
+    if commit:
+        body["commit"] = commit
+        body["target_commitish"] = commit
+    return body
+
+
 def _release(ver: str, product: str = "bob", sha: bool = True, commit: str | None = _PROV_CANDIDATE) -> dict:
     base = f"https://github.com/{REPO}/releases/download/v{ver}"
     assets = [{"name": f"{product}-{ver}.msi", "browser_download_url": f"{base}/{product}-{ver}.msi"}]
@@ -100,6 +143,190 @@ def test_newer_release_is_detected(env):
     p, log = env("-DryRun", release=_release("0.1.17"))
     assert p.returncode == 0
     assert "would-update local=0.1.16 latest=0.1.17" in log
+
+
+@win
+def test_fr10554_divergent_release_tag_would_update(env):
+    """FR #10554: v2.0.1 release with bob-2.0.365.msi must not asset-tag-mismatch."""
+    (env.root / "VERSION").write_text("2.0.0\n", encoding="utf-8")
+    assets = env.tmp / "rel-10554"
+    assets.mkdir()
+    data = b"pretend bob-2.0.365 msi"
+    msi = assets / "bob-2.0.365.msi"
+    msi.write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    (assets / "bob-2.0.365.msi.sha256").write_text(f"{digest}  bob-2.0.365.msi\n", encoding="ascii")
+    rel = _release_divergent(local_dir=assets)
+    p, log = env("-DryRun", "-AllowLocalAssets", release=rel)
+    assert p.returncode == 0, log
+    assert "asset-tag-mismatch" not in log
+    assert "would-update local=2.0.0 latest=2.0.365" in log
+    assert "release-tag-differs" in log
+
+
+@win
+def test_fr10554_divergent_release_current_when_msi_installed(env):
+    (env.root / "VERSION").write_text("2.0.365\n", encoding="utf-8")
+    assets = env.tmp / "rel-10554-cur"
+    assets.mkdir()
+    data = b"msi"
+    msi = assets / "bob-2.0.365.msi"
+    msi.write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    (assets / "bob-2.0.365.msi.sha256").write_text(f"{digest}  bob-2.0.365.msi\n", encoding="ascii")
+    p, log = env("-DryRun", "-AllowLocalAssets", release=_release_divergent(local_dir=assets))
+    assert p.returncode == 0, log
+    assert "result=current" in log and "would-update" not in log
+
+
+@win
+@pytest.mark.parametrize("pin", ["2.0.1", "2.0.365"])
+def test_fr10554_target_pin_accepts_tag_or_msi(env, pin):
+    (env.root / "VERSION").write_text("2.0.0\n", encoding="utf-8")
+    assets = env.tmp / f"rel-pin-{pin}"
+    assets.mkdir()
+    data = b"msi-pin"
+    (assets / "bob-2.0.365.msi").write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    (assets / "bob-2.0.365.msi.sha256").write_text(f"{digest}  bob-2.0.365.msi\n", encoding="ascii")
+    p, log = env("-DryRun", "-AllowLocalAssets", "-TargetVersion", pin, release=_release_divergent(local_dir=assets))
+    assert p.returncode == 0, log
+    assert "target-version-mismatch" not in log
+    assert "would-update local=2.0.0 latest=2.0.365" in log
+
+
+@win
+def test_fr10554_target_pin_mismatch(env):
+    (env.root / "VERSION").write_text("2.0.0\n", encoding="utf-8")
+    assets = env.tmp / "rel-pin-bad"
+    assets.mkdir()
+    data = b"x"
+    (assets / "bob-2.0.365.msi").write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    (assets / "bob-2.0.365.msi.sha256").write_text(f"{digest}  bob-2.0.365.msi\n", encoding="ascii")
+    p, log = env("-DryRun", "-AllowLocalAssets", "-TargetVersion", "0.1.99", release=_release_divergent(local_dir=assets))
+    assert p.returncode == 0, log
+    assert "target-version-mismatch" in log
+    assert "would-update" not in log
+
+
+@win
+@admin_win
+def test_fr10554_check_writes_plan_with_release_tag(env):
+    (env.root / "VERSION").write_text("2.0.0\n", encoding="utf-8")
+    assets = env.tmp / "rel-plan"
+    assets.mkdir()
+    data = b"plan-msi-bytes"
+    (assets / "bob-2.0.365.msi").write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    (assets / "bob-2.0.365.msi.sha256").write_text(f"{digest}  bob-2.0.365.msi\n", encoding="ascii")
+    rel = _release_divergent(local_dir=assets)
+    p, log = env("-AllowLocalAssets", "-NoSpawn", release=rel)
+    assert p.returncode == 0, log
+    assert "scheduled-nospawn" in log, log
+    plan_path = env.state / "plan.json"
+    assert plan_path.is_file(), log
+    doc = json.loads(plan_path.read_text(encoding="utf-8-sig"))
+    assert doc["tag"] == "v2.0.365"
+    assert doc["version"] == "2.0.365"
+    assert doc["releaseTag"] == "v2.0.1"
+    assert doc["msiName"] == "bob-2.0.365.msi"
+    st = json.loads((env.state / "state.json").read_text(encoding="utf-8-sig"))
+    assert st.get("pending", {}).get("tag") == "v2.0.365"
+    assert st.get("lastResult") == "scheduled"
+
+
+@win
+@admin_win
+def test_fr10554_verify_only_with_divergent_plan(env):
+    (env.root / "VERSION").write_text("2.0.0\n", encoding="utf-8")
+    assets = env.tmp / "rel-verify"
+    assets.mkdir()
+    data = b"verify-msi"
+    msi = assets / "bob-2.0.365.msi"
+    msi.write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    sha = assets / "bob-2.0.365.msi.sha256"
+    sha.write_text(f"{digest}  bob-2.0.365.msi\n", encoding="ascii")
+    env.state.mkdir(exist_ok=True)
+    plan = env.state / "plan.json"
+    plan.write_text(
+        json.dumps(
+            {
+                "product": "bob",
+                "tag": "v2.0.365",
+                "version": "2.0.365",
+                "msiName": msi.name,
+                "msiUrl": str(msi),
+                "shaUrl": str(sha),
+                "releaseTag": "v2.0.1",
+            }
+        ),
+        encoding="utf-8",
+    )
+    p, log = env("-AllowLocalAssets", "-DelaySeconds", "0", "-VerifyOnly", "-PlanFile", str(plan), mode="Apply")
+    assert p.returncode == 0, log
+    assert "sha256-verified" in log
+    assert "verify-only done" in log
+    assert (env.root / "VERSION").read_text().strip() == "2.0.0"
+
+
+@win
+def test_fr10554_apply_repairs_urls_with_release_tag(env):
+    """Plan repair must use releaseTag, not MSI-derived plan.tag, for download paths."""
+    data = b"repair-msi"
+    digest = hashlib.sha256(data).hexdigest()
+    env.state.mkdir(exist_ok=True)
+    plan = env.state / "plan.json"
+    plan.write_text(
+        json.dumps(
+            {
+                "product": "bob",
+                "tag": "v2.0.365",
+                "version": "2.0.365",
+                "msiName": "bob-2.0.365.msi",
+                "msiUrl": f"https://api.github.com/repos/{REPO}/releases/assets/99",
+                "shaUrl": f"https://api.github.com/repos/{REPO}/releases/assets/100",
+                "releaseTag": "v2.0.1",
+            }
+        ),
+        encoding="utf-8",
+    )
+    p, log = env("-DelaySeconds", "0", "-VerifyOnly", "-PlanFile", str(plan), mode="Apply")
+    assert p.returncode == 0, log
+    assert "apply-repair-url" in log, log
+    assert "/releases/download/v2.0.1/bob-2.0.365.msi" in log
+
+
+@win
+def test_fr10554_legacy_plan_repairs_with_plan_tag(env):
+    data = b"x"
+    env.state.mkdir(exist_ok=True)
+    plan = env.state / "plan.json"
+    plan.write_text(
+        json.dumps(
+            {
+                "product": "bob",
+                "tag": "v0.1.17",
+                "version": "0.1.17",
+                "msiName": "bob-0.1.17.msi",
+                "msiUrl": f"https://api.github.com/repos/{REPO}/releases/assets/7",
+                "shaUrl": f"https://api.github.com/repos/{REPO}/releases/assets/8",
+            }
+        ),
+        encoding="utf-8",
+    )
+    p, log = env("-DelaySeconds", "0", "-VerifyOnly", "-PlanFile", str(plan), mode="Apply")
+    assert p.returncode == 0, log
+    assert "apply-repair-url" in log
+    assert "/releases/download/v0.1.17/bob-0.1.17.msi" in log
+
+
+def test_fr10554_asset_tag_mismatch_gate_removed():
+    t = _t("Update-BobiverseService.ps1")
+    assert "asset-tag-mismatch" not in t
+    assert "release-tag-differs" in t
+    assert "releaseTag" in t
 
 
 @win

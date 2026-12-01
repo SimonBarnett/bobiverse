@@ -357,3 +357,6 @@ Generalised from 81 harvested lessons that never reached this book (audit for FR
 - FIX #8311 tip-region: keep thin harvest SKILL.md pointer; fold new main tip bullets into lessons.md --- never paste the full archive back into SKILL.md
 
 - A merge to main does not update bob.ntsa.uk/mcp. Fast-forward the catalog host skill checkout with git pull --ff-only origin main, then re-read get_skill. get_skill still returns only SKILL.md.
+<!-- harvest-tip:intake-in_15ada303df7b40b2 -->
+- When Get-BobiverseJobWorktreeBase already redirects low-full C but job_worktree_base omitted FR 9692/8493/6257, align Python opencode_seat_contract.job_worktree_base with PS and pin cross-volume redirects via assume_free_gb tests (FR #11096).
+

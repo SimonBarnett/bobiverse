@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "verb": "prepare",
+  "kind": "form",
+  "name": "Z_FORM_STUB",
+  "walkOk": true,
+  "preparedClaim": true,
+  "errors": []
+}

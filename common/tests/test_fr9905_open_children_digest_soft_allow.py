@@ -44,6 +44,32 @@ def _issue(
     return row
 
 
+def test_closed_digest_missing_from_open_list_still_soft_allows(monkeypatch):
+    """A closed fr-digest is not in the open list. Fetch it and soft-allow."""
+    open_rows = [
+        _issue(9132, "Depends-on: #9128\n", title="FR-A"),
+        _issue(9133, "Depends-on: #9128, #9132\n", title="FR-B"),
+    ]
+    digest = _issue(
+        9128,
+        "Kind: fr-digest\n",
+        title="Digest: AIRC-HIDE",
+        labels=["fr-digest"],
+        state="closed",
+    )
+
+    def _fetch(repo, num):
+        return digest if int(num) == 9128 else None
+
+    monkeypatch.setattr(ocg, "fetch_issue_dict", _fetch)
+    code, lines = ocg.gate_open_children(
+        REPO, 9132, fetch_issues=lambda repo: list(open_rows)
+    )
+    text = "\n".join(lines)
+    assert code == 0, text
+    assert "soft-allow" in text.lower()
+
+
 def test_fr9905_soft_allow_when_children_share_digest_depends_on():
     """PR Closes FR-A (#9857) while FR-B/C Depend-on digest + FR-A => exit 0."""
     issues = [

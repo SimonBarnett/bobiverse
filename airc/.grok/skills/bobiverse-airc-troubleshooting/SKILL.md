@@ -1,7 +1,7 @@
 ---
 name: bobiverse-airc-troubleshooting
 description: >
-  Debug playbook for the Airc console - NickServ GUID/SASL 904, Default-profile home, lobby vs shop, AircConsole leftover, NSSM re-point, slow remote shell / needs_human latency profiling. Use when {machine}_console is missing or misbehaving.
+  Debug playbook for the Airc console - NickServ GUID/SASL 904, Default-profile home, lobby vs shop, AircConsole leftover, Services.msc hide + Invoke-AircServiceControl (not Get-Service alone), legacy NSSM AppParameters re-point, slow remote shell / needs_human latency profiling. Use when {machine}_console is missing or misbehaving.
 ---
 
 # bobiverse-airc-troubleshooting
@@ -22,6 +22,7 @@ Start with `bobiverse-fleet-ops`. Airc-specific lessons:
 
 | Symptom | Diagnosis / fix |
 |---|---|
+| **Airc missing from Services.msc** / admin `Get-Service Airc` Access Denied (FR #9133 / AIRC-HIDE) | Expected after SO hide SDDL (FR #9131): [Stack Overflow hide pattern](https://stackoverflow.com/questions/25736268/how-to-register-a-windows-service-but-avoid-it-being-listed-in-the-services-cons). Service may still be **Running** under native **`airc.exe`** (no **`nssm.exe`** host — FR #9130). Status: `powershell -NoProfile -File <ai root>\airc\scripts\Invoke-AircServiceControl.ps1 status` or fleet `Get-BobiverseAircFleetServiceState`. Start/stop: same helper or `Restart-BobService.ps1 -Service Airc` — not MMC. **Task Manager** listing `airc.exe` is OK; hiding the process entirely is **out of scope**. |
 | NETWORK / NETWORK diag times out or no inventory | Offer `DCCLISTEN` with the **same** `id=` as `NETWORK` / `NETWORK diag` (FR #5301 / FR #5003). Without it the console uses IRC CONT pages (FR #5519: service must wire `*_log_send` / `*_log_emit` or CONT/DONE never leave the process). Auth is UPDATE-class (`update=off` -> `DONE exit=126 update-disabled`). Worker is isolated (FR #5298); inventory fields `hostname`, `ips[]`, `ou` (FR-B #5299). Never put domain secrets on IRC or in the DCC body. |
 | LEGION {target} times out or no log | Offer `DCCLISTEN` with the **same** `id=` as `LEGION` (FR #5311 / FR #5312). Without it the console uses IRC CONT. Auth is UPDATE-class (`update=off` -> `DONE exit=126 update-disabled`). Default identity is LocalSystem / computer account (FR #5594). `system-access-denied` means the source `HOST$` is not a local Administrator on the target. CredMan `PriorityAirc/LegionAdmin` only with `AIRC_LEGION_USE_CREDMAN=1` (never on IRC). Worker imports `airc_network_installer` (FR #3991/#5309); WhatIf is dry-run. Never put domain secrets on IRC. |
 | CRED persist / Priority CredMan missing on firewalled box (FR #5802 / FR #5812 / FR #5825) | Prefer `CRED persist target=<CredManTarget> via=https url=https://bob.ntsa.uk/...` when a one-time HTTPS drop is hosted. When only 80/443/993 are open and no drop host exists, use `via=irc`: console replies `CRED-HELLO`, then drive seal+send with `Send-AircCred.ps1` / `airc_cred_send.py` (FR #5825; CredMan source or SecureString --- never `--password` argv). DCC-only stage cannot write CredMan. Reply reports `cred-persisted target=` + `account=` only. Failures: `cred-url-rejected`, `firewall-or-unreachable`, `cred-rejected-auth`, `cred-expired`, `cred-replay`, `cred-target-not-allowlisted`, `cred-bad-payload`, `cred-write-failed:...`. Never put the password on IRC. |

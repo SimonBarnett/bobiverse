@@ -12,6 +12,8 @@ config/ircd.yaml
 **/connect.password
 __pycache__/
 *.pyc
+airc/dotnet/**/bin/
+airc/dotnet/**/obj/
 # Windows-path test fixtures created on non-Windows hosts.
 /[A-Za-z]:*/
 .wixpdb

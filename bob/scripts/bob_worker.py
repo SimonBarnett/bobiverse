@@ -3703,6 +3703,12 @@ def describe_agent_child_launch(
         session_id=session_id, install_root=install_root,
     )
     env = seat_env_extra(rd, machine, nick)
+    if kind_l == "cursor":
+        try:
+            ch = prepare_seat_cursor_home(rd, env=env)
+            env = apply_cursor_seat_profile_env(env, ch)
+        except Exception:
+            pass
     try:
         import worker_start_model as wsm
 
@@ -3989,6 +3995,49 @@ def maintenance_state_path() -> Path:
 
 
 AGENT_GROK_HOME_DIR = "grok-home"
+AGENT_CURSOR_HOME_DIR = "cursor-home"
+
+
+def prepare_seat_cursor_home(
+    run_dir: str | Path,
+    env: dict | None = None,
+) -> Path:
+    """FR #10323: per-seat USERPROFILE so parallel Cursor seats do not EPERM cli-config.json.
+
+    Seeds ``cli-config.json`` from the machine profile once when the seat home is new.
+    Never logs auth fields.
+    """
+    run = Path(run_dir)
+    home = run / AGENT_CURSOR_HOME_DIR
+    home.mkdir(parents=True, exist_ok=True)
+    cursor_dir = home / ".cursor"
+    cursor_dir.mkdir(parents=True, exist_ok=True)
+    dest_cfg = cursor_dir / "cli-config.json"
+    if not dest_cfg.is_file():
+        try:
+            import worker_start_model as wsm
+
+            for prof in wsm.cursor_cli_config_homes(env or os.environ):
+                src = Path(prof) / ".cursor" / "cli-config.json"
+                if src.is_file():
+                    shutil.copy2(src, dest_cfg)
+                    break
+        except Exception:
+            pass
+    for rel in ("AppData/Local", "AppData/Roaming"):
+        (home / rel).mkdir(parents=True, exist_ok=True)
+    return home
+
+
+def apply_cursor_seat_profile_env(env: dict, cursor_home: str | Path) -> dict:
+    """Point Windows profile env vars at the seat-local Cursor home (FR #10323)."""
+    out = dict(env or {})
+    home = Path(cursor_home)
+    out["USERPROFILE"] = str(home)
+    out["HOME"] = str(home)
+    out["LOCALAPPDATA"] = str(home / "AppData" / "Local")
+    out["APPDATA"] = str(home / "AppData" / "Roaming")
+    return out
 
 
 def agent_grok_home(*, run_dir: Path | str | None = None, env: Optional[dict] = None) -> Path:
@@ -7298,7 +7347,7 @@ def build_launch(kind: str, mode: str, cwd: str, prompt: str, exe: str, run_dir:
             r"                elseif ($snip -match 'EPIPE|broken pipe' -or $stderr -match 'EPIPE|broken pipe') { $teClass = 'epipe' }",
             # FR #8247: external_directory auto-reject (do not widen %TEMP% allow).
             r"                elseif ($snip -match 'external_directory' -or $stderr -match 'external_directory') { $teClass = 'external-directory' }",
-            r"            } elseif (($stderr + [Environment]::NewLine + $stdout) -match '(?i)permission requested:\s*external_directory|external_directory[^\r\n]*auto-reject') {",
+            r"            } elseif ($outStr -match '(?i)permission requested:\s*external_directory|external_directory[^\r\n]*auto-reject') {",
             r"                $teStatus = 'error'",
             r"                $teClass = 'external-directory'",
             r"                $teErr = 'exit 0: external_directory auto-reject'",
@@ -7335,7 +7384,10 @@ def build_launch(kind: str, mode: str, cwd: str, prompt: str, exe: str, run_dir:
             r"        return",
             r"    }",
             r"    # FR #8645: a stop-closed kill can surface node EPIPE. Do not retry or switch model.",
-            r"    $epipeHit = ($exitCode -ne 0 -and -not $hitLimit -and -not $timedOut -and -not $script:ocStopClosed -and (([string]$stderr + [Environment]::NewLine + [string]$stdout) -match 'EPIPE|broken pipe'))",
+            # FR #10169: use normalized $outStr — ad-hoc stderr+stdout + can throw op_Addition on PS 5.1.
+            r"    $epipeExit = $false",
+            r"    if ($null -ne $exitCode -and ([string]$exitCode).Trim() -ne '') { try { $epipeExit = ([int]$exitCode -ne 0) } catch { $epipeExit = $true } }",
+            r"    $epipeHit = ($epipeExit -and -not $hitLimit -and -not $timedOut -and -not $script:ocStopClosed -and ($outStr -match '(?i)EPIPE|broken pipe'))",
             r"    if ($epipeHit -and [int]$script:ocEpipeTries -lt 1) {",
             r"        $wtOk = (-not $ocDir) -or (Test-Path -LiteralPath $ocDir -PathType Container)",
             r"        if ($wtOk) {",
@@ -15325,6 +15377,18 @@ def opencode_job_finish_steps(
     # carry no PASS/FAIL, so that boilerplate must not appear on those prompts.
     if job_task_kind(key) not in ("MRB", "FIX"):
         sha_line = ""
+    elif str(pr_state or "").upper() == "CLOSED":
+        head_bit = (
+            f"Last tip SHA was {reviewed} (source={sha_source or 'gh'}). "
+            if reviewed
+            else ""
+        )
+        sha_line = (
+            "FR #11169: PR is already CLOSED (unmerged). "
+            + head_bit
+            + "Do not post MRB PASS or run mrb_merge_gate. "
+            f"Append GIVEUP for {key} with reason mrb-head-closed; never DONE PASS/FAIL on a closed head. "
+        )
     elif reviewed and str(pr_state or "").upper() == "MERGED":
         sha_line = (
             f"FR #8286: PR is already MERGED; tip SHA is {reviewed} (source={sha_source or 'gh'}). "

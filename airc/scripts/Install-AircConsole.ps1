@@ -116,6 +116,14 @@ $commonPs1 = if ($scriptDirEarly) { Join-Path $scriptDirEarly 'Bobiverse-Common.
 if ($commonPs1 -and (Test-Path -LiteralPath $commonPs1) -and -not (Get-Command Get-BobiverseServiceAppParameters -ErrorAction SilentlyContinue)) {
     . $commonPs1
 }
+$nativeRegPs1 = if ($scriptDirEarly) { Join-Path $scriptDirEarly 'Register-BobiverseNativeOwnProcessService.ps1' } else { '' }
+if (-not ($nativeRegPs1 -and (Test-Path -LiteralPath $nativeRegPs1)) -and $scriptDirEarly) {
+    $repoRootGuess = Split-Path -Parent (Split-Path -Parent $scriptDirEarly)
+    $nativeRegPs1 = Join-Path $repoRootGuess 'common\scripts\Register-BobiverseNativeOwnProcessService.ps1'
+}
+if ($nativeRegPs1 -and (Test-Path -LiteralPath $nativeRegPs1) -and -not (Get-Command Register-BobiverseNativeOwnProcessService -ErrorAction SilentlyContinue)) {
+    . $nativeRegPs1
+}
 
 # FR #1552: capture existing service AppParameters BEFORE tear-down so upgrade/reinstall
 # keeps ConsoleHome / MachineId / PasswordFile (never default to the invoking profile).
@@ -226,11 +234,20 @@ if (-not $resolvedNssm) {
         $resolvedNssm = Resolve-AircConsoleNssmPath -Preferred $Nssm -ScriptDir $scriptDir
     }
 }
+$packRootNssm = Split-Path -Parent $scriptDir
+$aircExeForNative = Join-Path $packRootNssm 'airc\airc.exe'
+$willUseNativeAircExe = Test-Path -LiteralPath $aircExeForNative
 if (-not $resolvedNssm) {
-    throw 'nssm missing: unpack third_party\nssm\win64\nssm.exe from the release zip (issue #266), or pass -Nssm, or install to <ai root>\ergo\nssm.exe'
+    if ($willUseNativeAircExe) {
+        Write-Host 'INFO FR #9130 native SCM install path; nssm not required at runtime'
+        $Nssm = ''
+    } else {
+        throw 'nssm missing: unpack third_party\nssm\win64\nssm.exe from the release zip (issue #266), or pass -Nssm, or install to <ai root>\ergo\nssm.exe'
+    }
+} else {
+    $Nssm = $resolvedNssm
+    Write-Host "INFO using nssm: $Nssm"
 }
-$Nssm = $resolvedNssm
-Write-Host "INFO using nssm: $Nssm"
 if (-not (Test-Path -LiteralPath $Launcher)) { throw "launcher missing: $Launcher" }
 $Launcher = (Resolve-Path -LiteralPath $Launcher).Path
 if ($Launcher -match '^[A-Za-z]:\\' ) {
@@ -602,7 +619,7 @@ function Invoke-AircNssm {
 
 function Remove-AircConsoleService {
     param(
-        [Parameter(Mandatory)][string]$Exe,
+        [string]$Exe,
         [Parameter(Mandatory)][string]$Name
     )
     $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
@@ -611,20 +628,30 @@ function Remove-AircConsoleService {
         return
     }
     Write-Host "INFO removing existing $Name (status=$($svc.Status))"
-    $null = Invoke-AircNssm -Exe $Exe -NssmArgs @('stop', $Name)
-    Start-Sleep -Seconds 2
-    # confirm = non-interactive remove
-    $rm = Invoke-AircNssm -Exe $Exe -NssmArgs @('remove', $Name, 'confirm')
-    Start-Sleep -Seconds 1
-    $left = Get-Service -Name $Name -ErrorAction SilentlyContinue
-    if ($left) {
-        # Fallback when nssm remove is sticky
-        sc.exe delete $Name 2>&1 | Out-Null
+    $nssmHosted = $false
+    if (Get-Command Test-BobiverseServiceHostedByNssm -ErrorAction SilentlyContinue) {
+        $nssmHosted = Test-BobiverseServiceHostedByNssm -Name $Name
+    }
+    if ($nssmHosted -and $Exe -and (Test-Path -LiteralPath $Exe)) {
+        $null = Invoke-AircNssm -Exe $Exe -NssmArgs @('stop', $Name)
+        Start-Sleep -Seconds 2
+        $rm = Invoke-AircNssm -Exe $Exe -NssmArgs @('remove', $Name, 'confirm')
         Start-Sleep -Seconds 1
         $left = Get-Service -Name $Name -ErrorAction SilentlyContinue
-    }
-    if ($left) {
-        throw ("failed to remove existing service {0}; nssm exit={1} out={2}" -f $Name, $rm.ExitCode, ($rm.Output -join ' '))
+        if ($left) {
+            sc.exe delete $Name 2>&1 | Out-Null
+            Start-Sleep -Seconds 1
+            $left = Get-Service -Name $Name -ErrorAction SilentlyContinue
+        }
+        if ($left) {
+            throw ("failed to remove existing service {0}; nssm exit={1} out={2}" -f $Name, $rm.ExitCode, ($rm.Output -join ' '))
+        }
+    } elseif (Get-Command Remove-BobiverseServiceScOnly -ErrorAction SilentlyContinue) {
+        Remove-BobiverseServiceScOnly -Name $Name
+    } else {
+        $null = & sc.exe stop $Name 2>&1
+        Start-Sleep -Seconds 2
+        $null = & sc.exe delete $Name 2>&1
     }
     Write-Host "INFO removed $Name"
 }
@@ -635,15 +662,23 @@ Write-Host "INFO Installing $ServiceName"
 
 # FR #3639: no --operators-file / -OperatorsFile in AppParameters (prior OperatorsFile is not carried).
 
-# FR #2397: prefer one-file airc.exe (no system Python). Legacy: powershell + Start-AircConsole.ps1.
+# FR #11052: prefer airc-service-net.exe for native SCM. FR #2397: else PyInstaller airc.exe. Legacy: powershell.
+$aircServiceNetExe = Join-Path $packRoot 'airc\airc-service-net.exe'
+$useAircServiceNet = Test-Path -LiteralPath $aircServiceNetExe
 $aircExe = Join-Path $packRoot 'airc\airc.exe'
-$useAircExe = Test-Path -LiteralPath $aircExe
-if ($useAircExe) {
+$useAircExe = (-not $useAircServiceNet) -and (Test-Path -LiteralPath $aircExe)
+$useAircNativeScm = $useAircServiceNet -or $useAircExe
+$scmNativeBinary = ''
+$scmNativeArguments = ''
+if ($useAircServiceNet) {
+    $aircServiceNetExe = (Resolve-Path -LiteralPath $aircServiceNetExe).Path
+    $scmNativeBinary = $aircServiceNetExe
+    $scmNativeArguments = "--service --service-name `"$ServiceName`""
+    $appTarget = $aircServiceNetExe
+    $appDirectory = $packRoot
+    Write-Host 'INFO Airc SCM host=airc-service-net.exe (FR #11052 / digest #11047 CS-07)'
+} elseif ($useAircExe) {
     $aircExe = (Resolve-Path -LiteralPath $aircExe).Path
-    $inst = Invoke-AircNssm -Exe $Nssm -NssmArgs @('install', $ServiceName, $aircExe)
-    if ($inst.ExitCode -ne 0) {
-        throw ("nssm install failed: {0} ({1})" -f $inst.ExitCode, ($inst.Output -join ' '))
-    }
     # FR #3834: bake shop-mode=auto so upgrades never inherit a forced registered JOIN.
     $appParams = "--home `"$ConsoleHome`" --password-file `"$PasswordFile`" --sasl --shop-mode auto"
     if ($MachineId) { $appParams += " --machine `"$MachineId`"" }
@@ -680,8 +715,11 @@ if ($useAircExe) {
     Write-Host ("INFO FR #3287/#5295 AppParameters capabilities shell={0} jobs={1} update={2} extension={3} require_account={4} accounts={5}" -f $(if ($ShellMode) { $ShellMode } else { '-' }), $(if ($Jobs) { $Jobs } else { '-' }), $(if ($UpdateCap) { $UpdateCap } else { '-' }), $(if ($ExtensionCap) { $ExtensionCap } else { '-' }), [int][bool]$RequireAccount, $Accounts.Count)
     $appTarget = $aircExe
     $appDirectory = $packRoot
-    Write-Host "INFO Airc Application=airc.exe (FR #2397 cutover)"
+    Write-Host "INFO Airc Application=airc.exe (FR #2397 / #9130 native SCM)"
 } else {
+    if (-not $Nssm) {
+        throw 'nssm missing: legacy Start-AircConsole path requires nssm.exe (issue #266)'
+    }
     $inst = Invoke-AircNssm -Exe $Nssm -NssmArgs @('install', $ServiceName, 'powershell.exe')
     if ($inst.ExitCode -ne 0) {
         throw ("nssm install failed: {0} ({1})" -f $inst.ExitCode, ($inst.Output -join ' '))
@@ -749,38 +787,51 @@ if (-not $dnMachine) {
 if (-not $dnMachine) { $dnMachine = 'local' }
 $displayName = "airc console (#${dnMachine} IRC shell)"
 $description = "FR #253: nick console on #${dnMachine}; auth PRIVMSG -> shell; silent in channel."
-$setPairs = @(
-    @('Application', $appTarget),
-    @('AppDirectory', $appDirectory),
-    @('AppParameters', $appParams),
-    @('DisplayName', $displayName),
-    @('Description', $description),
-    @('Start', 'SERVICE_AUTO_START'),
-    @('AppExit', 'Default', 'Restart'),
-    @('AppRestartDelay', '5000'),
-    @('AppThrottle', '1500'),
-    @('ObjectName', 'LocalSystem')
-)
 # Fleet id is passed via AppParameters -MachineId (LocalSystem has no user env).
-# Do not set AppEnvironmentExtra here - NSSM MULTI_SZ quoting is fragile on WinPS 5.1.
 $logDir = Join-Path $packRoot 'logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir 'airc-console.log'
-$setPairs += @(
-    @('AppStdout', $log),
-    @('AppStderr', $log),
-    @('AppStdoutCreationDisposition', '4'),
-    @('AppStderrCreationDisposition', '4'),
-    @('AppRotateFiles', '1'),
-    @('AppRotateBytes', '1048576')
-)
 Write-Host "INFO service DisplayName=$displayName"
 Write-Host "INFO service log=$log"
-foreach ($pair in $setPairs) {
-    $argsN = @('set', $ServiceName) + $pair
-    $r = Invoke-AircNssm -Exe $Nssm -NssmArgs $argsN
-    if ($r.ExitCode -ne 0) {
-        throw ("nssm set failed ({0}): {1}" -f ($pair -join ' '), ($r.Output -join ' '))
+if ($useAircNativeScm) {
+    if (-not (Get-Command Register-BobiverseNativeOwnProcessService -ErrorAction SilentlyContinue)) {
+        throw 'FR #9130 Register-BobiverseNativeOwnProcessService.ps1 missing beside installer'
+    }
+    if ($useAircServiceNet) {
+        $nativeArgs = $scmNativeArguments
+        $nativeBin = $scmNativeBinary
+    } else {
+        $nativeBin = $aircExe
+        $nativeArgs = $appParams + " --log-file `"$log`""
+    }
+    Register-BobiverseNativeOwnProcessService -Name $ServiceName -BinaryPath $nativeBin -Arguments $nativeArgs `
+        -DisplayName $displayName -Description $description -FailureRestartDelaysMs @(5000, 5000, 10000)
+    Write-Host "INFO FR #9130 failure actions restart/5000/restart/5000/restart/10000 (NSSM AppRestartDelay parity)"
+} else {
+    $setPairs = @(
+        @('Application', $appTarget),
+        @('AppDirectory', $appDirectory),
+        @('AppParameters', $appParams),
+        @('DisplayName', $displayName),
+        @('Description', $description),
+        @('Start', 'SERVICE_AUTO_START'),
+        @('AppExit', 'Default', 'Restart'),
+        @('AppRestartDelay', '5000'),
+        @('AppThrottle', '1500'),
+        @('ObjectName', 'LocalSystem'),
+        @('AppStdout', $log),
+        @('AppStderr', $log),
+        @('AppStdoutCreationDisposition', '4'),
+        @('AppStderrCreationDisposition', '4'),
+        @('AppRotateFiles', '1'),
+        @('AppRotateBytes', '1048576')
+    )
+    foreach ($pair in $setPairs) {
+        $argsN = @('set', $ServiceName) + $pair
+        $r = Invoke-AircNssm -Exe $Nssm -NssmArgs $argsN
+        if ($r.ExitCode -ne 0) {
+            throw ("nssm set failed ({0}): {1}" -f ($pair -join ' '), ($r.Output -join ' '))
+        }
     }
 }
 
@@ -807,32 +858,59 @@ if (Get-Command Protect-BobiverseSecretPath -ErrorAction SilentlyContinue) {
 }
 Remove-AircDefaultProfileSecrets
 
-$appGet = Invoke-AircNssm -Exe $Nssm -NssmArgs @('get', $ServiceName, 'Application')
-$parGet = Invoke-AircNssm -Exe $Nssm -NssmArgs @('get', $ServiceName, 'AppParameters')
-Write-Host ("Application=" + ($appGet.Output -join ' ').Trim())
-Write-Host ("AppParameters=" + ($parGet.Output -join ' ').Trim())
+if ($useAircNativeScm) {
+    $imgPath = Get-BobiverseNativeServiceImagePath -Name $ServiceName
+    Write-Host ("ImagePath=" + $imgPath)
+    if ($imgPath -match '(?i)nssm\.exe') { throw 'FR #9130 post-install verify: service still nssm-hosted' }
+    if ($useAircServiceNet) {
+        if ($imgPath -notmatch '(?i)airc-service-net\.exe') {
+            throw 'FR #11052 post-install verify: ImagePath missing airc-service-net.exe'
+        }
+    } elseif ($imgPath -notmatch '(?i)airc\.exe') {
+        throw 'FR #9130 post-install verify: ImagePath missing airc.exe'
+    }
+} else {
+    $appGet = Invoke-AircNssm -Exe $Nssm -NssmArgs @('get', $ServiceName, 'Application')
+    $parGet = Invoke-AircNssm -Exe $Nssm -NssmArgs @('get', $ServiceName, 'AppParameters')
+    Write-Host ("Application=" + ($appGet.Output -join ' ').Trim())
+    Write-Host ("AppParameters=" + ($parGet.Output -join ' ').Trim())
+}
 
 if ($NoStart) {
     Write-Host 'INFO Install done; -NoStart set - not starting service.'
 } else {
     # #277 unattended end state: service Running.
     Write-Host "INFO starting $ServiceName"
-    $prevEa = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        Start-Service -Name $ServiceName -ErrorAction Continue
-    } finally {
-        $ErrorActionPreference = $prevEa
+    $ctrlPs1 = Join-Path $scriptDir 'Invoke-AircServiceControl.ps1'
+    $started = $false
+    if ($useAircNativeScm -and (Test-Path -LiteralPath $ctrlPs1)) {
+        & $ctrlPs1 -Action start
+        if ($LASTEXITCODE -eq 0) { $started = $true }
+    }
+    if (-not $started) {
+        $prevEa = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            Start-Service -Name $ServiceName -ErrorAction Continue
+        } finally {
+            $ErrorActionPreference = $prevEa
+        }
     }
     $deadline = (Get-Date).AddSeconds(45)
+    $running = $false
     do {
-        $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-        if ($svc -and $svc.Status -eq 'Running') { break }
+        if ($useAircNativeScm -and (Test-Path -LiteralPath $ctrlPs1)) {
+            $st = & $ctrlPs1 -Action status
+            if ($LASTEXITCODE -eq 0 -and "$st" -match 'RUNNING') { $running = $true; break }
+        } else {
+            $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+            if ($svc -and $svc.Status -eq 'Running') { $running = $true; break }
+        }
         Start-Sleep -Seconds 2
     } while ((Get-Date) -lt $deadline)
-    if (-not $svc -or $svc.Status -ne 'Running') {
+    if (-not $running) {
         $logHint = Join-Path $packRoot 'logs\airc-console.log'
-        throw ("$ServiceName failed to reach Running (status=$($svc.Status)). Check $logHint")
+        throw ("$ServiceName failed to reach Running. Check $logHint")
     }
     Write-Host "INFO $ServiceName Running"
 }

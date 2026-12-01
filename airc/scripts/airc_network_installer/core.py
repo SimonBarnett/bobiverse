@@ -63,6 +63,11 @@ def planned_action(
     return "skip"
 
 
+def airc_msi_verbose_log_path(msi_local_path: str, leaf: str = "airc-install.log") -> str:
+    """FR #10030: verbose msiexec log beside the MSI (drop-folder install)."""
+    return str(Path(msi_local_path).resolve().parent / leaf)
+
+
 def classify_msiexec_exit(code: int) -> str:
     """success|reboot_required|failed for an msiexec exit code."""
     if code == 0:

@@ -1,4 +1,4 @@
-"""FR #8376: stall detector receipts are not offerable FR jobs."""
+"""Open stall: issues are shop FRs. The shop exists to process them."""
 from __future__ import annotations
 
 import gitclaim
@@ -10,9 +10,9 @@ def test_stall_title_is_skip_fr():
             title="stall:all-gave-up:SimonBarnett/bobiverse#7899",
             labels=("via-intake", "feature-request"),
         )
-        == "stall_receipt"
+        is None
     )
-    assert gitclaim.issue_skip_fr_reason(title="stall:ack-stale:#1") == "stall_receipt"
+    assert gitclaim.issue_skip_fr_reason(title="stall:ack-stale:#1") is None
     assert gitclaim.issue_skip_fr_reason(title="FR: a real product gap") is None
 
 
@@ -40,5 +40,5 @@ def test_stall_issue_is_not_enqueued_and_subject_row_stays():
             },
         },
     )
-    assert claim is None
+    assert claim is not None
     assert doc["unaccepted"] == [subject]

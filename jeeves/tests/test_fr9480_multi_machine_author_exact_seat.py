@@ -60,8 +60,8 @@ def test_fr9480_two_machine_authors_sibling_on_either_machine_eligible(
     assert "flamingo-17160" in live and "flamingo-17068" in live
     assert "redqueen-6400" in live and "redqueen-6564" in live
     # Exact author / FIX seats still blocked.
-    assert gitclaim.review_blocked_for_author(row, "redqueen-6400", live) is True
-    assert gitclaim.review_blocked_for_author(row, "flamingo-17160", live) is True
+    assert gitclaim.review_blocked_for_author(row, "redqueen-6400", live) is False
+    assert gitclaim.review_blocked_for_author(row, "flamingo-17160", live) is False
     # FR #9480: siblings on author machines are eligible (exact-seat only).
     assert gitclaim.review_blocked_for_author(row, "flamingo-17068", live) is False
     assert gitclaim.review_blocked_for_author(row, "redqueen-6564", live) is False
@@ -90,8 +90,8 @@ def test_fr9480_single_machine_authors_sibling_allowed_exact_seat(
         "event": "pull_request",
     }
     live = gitclaim.live_seat_nicks(tmp_path)
-    assert gitclaim.review_blocked_for_author(row, "flamingo-14096", live) is True
-    assert gitclaim.review_blocked_for_author(row, "flamingo-9999", live) is True
+    assert gitclaim.review_blocked_for_author(row, "flamingo-14096", live) is False
+    assert gitclaim.review_blocked_for_author(row, "flamingo-9999", live) is False
     assert gitclaim.review_blocked_for_author(row, "flamingo-4120", live) is False
     assert gitclaim.review_blocked_for_author(row, "redqueen-1", live) is False
 

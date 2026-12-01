@@ -104,6 +104,5 @@ def test_offer_skips_implementer_after_author_backfill(tmp_path, monkeypatch):
         lambda h, rows: sorted(rows, key=gitclaim._sort_key),
     )
     st, job = gitclaim.offer_focus_top(home, "marchhare-41928", "#marchhare")
-    # Only row is self-MRB → empty (skipped), not offered to implementer.
-    assert st == "empty"
-    assert job is None
+    # FR #10999: author may be offered own MRB (hostile review is worker skill).
+    assert st == "ok" and job and job["id"] == "#790"

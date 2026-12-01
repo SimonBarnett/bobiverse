@@ -49,7 +49,8 @@ def test_mrb2736_report_passes_short_lock_wait_and_shared_cache():
     assert "PR_EXISTS_SHARED_CACHE" not in src
     agent_src = (REPO / "common" / "scripts" / "irc_agent.py").read_text(encoding="utf-8")
     assign_body = agent_src.split("def _assign_row_named", 1)[1].split("def _finish_assign_result", 1)[0]
-    assert "PR_EXISTS_SHARED_CACHE" in assign_body
+    # FR #10009: assign trusts stamped queue; shared PR cache removed from assign path.
+    assert "PR_EXISTS_SHARED_CACHE" not in assign_body
 
 
 def test_mrb2736_product_tests_pin_lock_free_and_row_survive():

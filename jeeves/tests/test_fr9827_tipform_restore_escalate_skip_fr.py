@@ -1,8 +1,6 @@
-"""FR #9827: TipForm-restore / online_zero_workers escalate receipts are not FR work.
+"""Open TipForm-restore / online_zero_workers issues are shop FRs.
 
-Class of #9824 / #9378 / #9103: via-intake ops filings for online shops with
-workers=[] stay visible on GitHub but must not be offered or !assign'ed.
-Real product FRs like #9462 (feature-request) stay offerable.
+Class of #9824 / #9378 / #9103 stays on the queue so a seat can process it.
 """
 from __future__ import annotations
 
@@ -26,23 +24,23 @@ def test_tipform_restore_title_is_skip_fr():
         labels=("via-intake",),
         state="open",
     )
-    assert why == "tipform_restore_escalate"
+    assert why is None
 
 
-def test_online_zero_workers_title_shapes_skip_without_feature_request():
+def test_online_zero_workers_title_shapes_are_offerable():
     assert (
         gitclaim.issue_skip_fr_reason(
             title="marchhare online with zero worker seats while offerable>0",
             labels=("via-intake",),
         )
-        == "tipform_restore_escalate"
+        is None
     )
     assert (
         gitclaim.issue_skip_fr_reason(
             title="marchhare online with zero workers (weekly~5%) blocks GATE assign",
             labels=("via-intake",),
         )
-        == "tipform_restore_escalate"
+        is None
     )
     assert (
         gitclaim.issue_skip_fr_reason(
@@ -50,18 +48,17 @@ def test_online_zero_workers_title_shapes_skip_without_feature_request():
             body="monitor snapshot, not a product FR",
             labels=("via-intake",),
         )
-        == "tipform_restore_escalate"
+        is None
     )
 
 
-def test_stall_online_zero_workers_still_stall_receipt():
-    # Existing FR #8376 ^stall: path — fingerprint titles stay stall_receipt.
+def test_stall_online_zero_workers_is_offerable():
     assert (
         gitclaim.issue_skip_fr_reason(
             title="stall:online-zero-workers:redqueen",
             labels=("via-intake",),
         )
-        == "stall_receipt"
+        is None
     )
 
 
@@ -88,7 +85,7 @@ def test_via_intake_body_cues_skip_without_feature_request():
         labels=("via-intake",),
         state="open",
     )
-    assert why == "tipform_restore_escalate"
+    assert why is None
 
 
 def test_feature_request_blocks_body_only_tipform_skip():
@@ -149,10 +146,9 @@ def test_offer_skips_tipform_restore_escalate(tmp_path, monkeypatch):
         is_pull=lambda *_a, **_k: False,
         pr_exists=lambda *_a, **_k: False,
     )
-    assert st == "empty"
-    assert job is None
-    doc = gitclaim.load_queue(home)
-    assert doc["unaccepted"] == []
+    assert st == "ok"
+    assert job is not None
+    assert job["id"] == "#9824"
 
 def test_assign_refuses_tipform_restore_escalate(tmp_path, monkeypatch):
     home = _home(tmp_path, monkeypatch)
@@ -184,6 +180,5 @@ def test_assign_refuses_tipform_restore_escalate(tmp_path, monkeypatch):
         is_pull=lambda *_a, **_k: False,
         pr_exists=lambda *_a, **_k: False,
     )
-    assert st == "refused"
-    assert "tipform_restore_escalate" in str(why).lower()
+    assert st == "ok"
 

@@ -279,7 +279,22 @@ class EarCursorCloudPair:
         if not is_cloud_shop_nick(nick, self.machine_id):
             return
         self._log(format_debug_log("bored", nick))
-        self._send_shop(nick, "!BORED")
+        self._send_shop(nick, "!bored")
+
+    def handle_bored_nudge(self, body: str) -> bool:
+        """FR #11026: chair bored-latency / quiet-idle nudge -> immediate !bored."""
+        text = (body or "").strip()
+        nudge = re.search(r"(?i)\bnudge:\s*(\S+)", text)
+        if not nudge or not re.search(r"(?i)ask\s+!bored", text):
+            return False
+        dst = nudge.group(1)
+        if not is_cloud_shop_nick(dst, self.machine_id):
+            return False
+        seat = self.state.seats.get(dst)
+        if seat is None or not seat.connected:
+            return False
+        self.emit_bored(dst)
+        return True
 
 
 def cloud_pair_enabled() -> bool:
@@ -320,6 +335,24 @@ def attach_to_client(client) -> EarCursorCloudPair | None:
     if not mid:
         return None
 
+    install_root = (
+        getattr(client.args, "install_root", None) or os.environ.get("BOB_INSTALL_ROOT") or ""
+    )
+    import ear_cloud_workers as ecw
+
+    root = install_root or r"C:\ai\bob"
+    reason, source = ecw.cloud_seats_suppressed_detail(root, dict(os.environ))
+    if reason:
+        import irc_agent as ia
+
+        note = lambda msg: ia.info(f"INFO cloud-pair {msg}")
+        note(format_debug_log("suppressed", "-", repo_issue=f"reason={reason} source={source}"))
+        try:
+            ecw.disable_cloud_scheduled_tasks(mid, note)
+        except Exception:
+            pass
+        return None
+
     shop = client._shop_channel() or bobreport.shop_channel(mid)
 
     def send_as(nick: str, text: str) -> None:
@@ -334,7 +367,7 @@ def attach_to_client(client) -> EarCursorCloudPair | None:
         log=log_line,
         send_shop_line=send_as,
         read_models=default_read_models,
-        install_root=getattr(client.args, "install_root", None) or os.environ.get("BOB_INSTALL_ROOT"),
+        install_root=install_root or None,
     )
     if pair.start():
         client._cursor_cloud_pair = pair  # type: ignore[attr-defined]
@@ -348,4 +381,6 @@ def maybe_handle_shop_privmsg(client, src: str, body: str) -> bool:
         return False
     if src.lower() not in ("jeeves", "gh-jeeves"):
         return False
+    if pair.handle_bored_nudge(body):
+        return True
     return pair.handle_shop_assign(body)

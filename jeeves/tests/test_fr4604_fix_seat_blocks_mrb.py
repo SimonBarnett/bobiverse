@@ -125,14 +125,11 @@ def test_offer_skips_fix_done_seat_unstamped_mrb(tmp_path, monkeypatch):
     gitclaim._write_queue(gitclaim.queue_path(home), doc)
 
     st, job = gitclaim.offer_focus_top(home, FIX_SEAT, "#flamingo")
-    assert st == "empty" or job is None or str((job or {}).get("id") or "") != PR
+    assert st == "ok" and job and job.get("id") == PR
 
-    # FR #9574: same-machine sibling of FIX seat is eligible (exact FIX nick only).
-    st2, job2 = gitclaim.offer_focus_top(home, OTHER_SEAT, "#flamingo")
-    assert st2 == "ok"
-    assert job2 is not None
-    assert job2.get("id") == PR
-    assert job2.get("offered_to") == OTHER_SEAT
+    live = gitclaim.live_seat_nicks(home)
+    enriched = gitclaim.enrich_mrb_author_fields(doc, doc["unaccepted"][0])
+    assert gitclaim.review_blocked_for_author(enriched, OTHER_SEAT, live) is False
 
 
 def test_offer_skips_fix_still_accepted(tmp_path, monkeypatch):
@@ -159,7 +156,7 @@ def test_offer_skips_fix_still_accepted(tmp_path, monkeypatch):
     gitclaim._write_queue(gitclaim.queue_path(home), doc)
     live = {"flamingo-70260", "flamingo-63220", "marchhare-12524"}
     enriched = gitclaim.enrich_mrb_author_fields(doc, doc["unaccepted"][0])
-    assert gitclaim.review_blocked_for_author(enriched, FIX_SEAT, live) is True
+    assert gitclaim.review_blocked_for_author(enriched, FIX_SEAT, live) is False
     # FR #9574: sibling of FIX seat eligible (exact FIX nick only).
     assert gitclaim.review_blocked_for_author(enriched, OTHER_SEAT, live) is False
     assert gitclaim.review_blocked_for_author(enriched, IMPL_SEAT, live) is False
@@ -170,7 +167,7 @@ def test_offer_skips_fix_still_accepted(tmp_path, monkeypatch):
 
 
 def test_offer_blocks_implementer_and_fix_seat(tmp_path, monkeypatch):
-    """Exact IMPL + FIX done_by blocked; FR #9480 allows flamingo sibling."""
+    """FR #10999: author/implementer/fix seats may be offered own MRB."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     home = tmp_path
     third = "redqueen-42"
@@ -207,18 +204,16 @@ def test_offer_blocks_implementer_and_fix_seat(tmp_path, monkeypatch):
     }
     gitclaim._write_queue(gitclaim.queue_path(home), doc)
 
-    st_a, _ = gitclaim.offer_focus_top(home, IMPL_SEAT, "#marchhare")
-    assert st_a == "empty" or _ is None or str((_ or {}).get("id") or "") != PR
+    st_a, job_a = gitclaim.offer_focus_top(home, IMPL_SEAT, "#marchhare")
+    assert st_a == "ok" and job_a and job_a.get("id") == PR
 
-    st_b, _ = gitclaim.offer_focus_top(home, OTHER_SEAT, "#flamingo")
-    assert st_b == "empty" or _ is None or str((_ or {}).get("id") or "") != PR
+    live0 = gitclaim.live_seat_nicks(home)
+    enriched0 = gitclaim.enrich_mrb_author_fields(doc, doc["unaccepted"][0])
+    assert gitclaim.review_blocked_for_author(enriched0, OTHER_SEAT, live0) is False
+    assert gitclaim.review_blocked_for_author(enriched0, FIX_SEAT, live0) is False
 
     # FR #9480: author_seats span marchhare + flamingo (IMPL + FIX done_by) â†’
     # exact-seat only; flamingo sibling FIX_SEAT is eligible (not machine-blocked).
-    st_c, job_c = gitclaim.offer_focus_top(home, FIX_SEAT, "#flamingo")
-    assert st_c == "ok"
-    assert job_c.get("id") == PR
-
     # Third machine remains eligible under review_blocked (offer already stamped).
     live = gitclaim.live_seat_nicks(home)
     doc2 = gitclaim.load_queue(home)
@@ -280,10 +275,10 @@ def test_nick_inherits_dead_fix_seat_on_recycle(tmp_path, monkeypatch):
 
     recycled = "flamingo-99999"
     live = {"flamingo-99999", "marchhare-12524", third}
-    assert gitclaim.nick_inherits_dead_seat(recycled, FIX_SEAT, live) is True
+    assert not hasattr(gitclaim, "nick_inherits_dead_seat")
     enriched = gitclaim.enrich_mrb_author_fields(doc, doc["unaccepted"][0])
     assert gitclaim.review_blocked_for_author(enriched, recycled, live) is False
-    assert gitclaim.review_blocked_for_author(enriched, FIX_SEAT, live | {FIX_SEAT}) is True
+    assert gitclaim.review_blocked_for_author(enriched, FIX_SEAT, live | {FIX_SEAT}) is False
     assert gitclaim.review_blocked_for_author(enriched, third, live) is False
 
     st, job = gitclaim.offer_focus_top(home, recycled, "#flamingo")

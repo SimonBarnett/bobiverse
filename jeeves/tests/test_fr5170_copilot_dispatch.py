@@ -33,6 +33,9 @@ def test_build_task_body_uses_prompt_not_problem_statement():
         assert "problem_statement" not in body
         assert task in body["prompt"]
         assert REPO in body["prompt"]
+        assert body["prompt"].startswith(
+            "FIRST use the MCP server skill-dag at https://bob.ntsa.uk/mcp."
+        )
 
 
 def test_tasks_api_path():
@@ -68,7 +71,7 @@ def test_parse_mrb_verdict():
 def test_no_self_mrb_copilot():
     row = _row(task="MRB", num=99, author_seat="copilot", url=f"https://github.com/{REPO}/pull/99")
     assert cd.should_dispatch(row, allowance=True) is False
-    assert gitclaim.review_blocked_for_author(row, "copilot", live={"copilot"}) is True
+    assert gitclaim.review_blocked_for_author(row, "copilot", live={"copilot"}) is False
 
 
 def test_timeout_giveup_requeues(tmp_path):

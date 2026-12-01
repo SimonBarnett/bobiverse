@@ -135,8 +135,9 @@ if ($noUpdateReason) {
 # installed exe older). Frozen ears still load install scripts via prefer_install_scripts_path
 # (FR #6237). Dev/hotpatch python path: BOB_EAR_PYTHON=1.
 . (Join-Path $scriptDir 'Select-BobEarLaunch.ps1')
-$earPick = Select-BobEarLaunch -ScriptDir $scriptDir -InstallRoot $InstallRoot
-$earExe = Join-Path $scriptDir 'bob-ear.exe'
+# FR #10604: BobHome\hotpatch\bob-ear.exe survives sync replacing scripts\bob-ear.exe.
+$earPick = Select-BobEarLaunch -ScriptDir $scriptDir -InstallRoot $InstallRoot -BobHome $BobHome
+$earExe = [string]$earPick.Path
 $useEarExe = [bool]$earPick.UseExe
 $agent = Join-Path $scriptDir 'irc_agent.py'
 $shop = "#$MachineId"
@@ -151,6 +152,52 @@ if ($IrcHost -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]*$') { throw "invalid -IrcHost 
 # even on an older bob-ear.exe that lacks --install-root / frozen-aware resolve. Do not pass
 # --install-root here until every live ear accepts that flag (unknown argv aborts start).
 $env:BOB_INSTALL_ROOT = $InstallRoot
+[void](Set-BobiverseSeatsOffEarLatch -InstallRoot $InstallRoot)
+
+# FR #10558: exponential backoff before relaunch after short-lived ear exits (NSSM supervises).
+$shortExitSec = 60
+if ($env:BOB_EAR_SHORT_EXIT_S -match '^\d+$') { $shortExitSec = [int]$env:BOB_EAR_SHORT_EXIT_S }
+if ($shortExitSec -lt 5) { $shortExitSec = 5 }
+$backoffBaseSec = 5
+if ($env:BOB_EAR_BACKOFF_BASE_S -match '^\d+$') { $backoffBaseSec = [int]$env:BOB_EAR_BACKOFF_BASE_S }
+$backoffCapSec = 300
+if ($env:BOB_EAR_BACKOFF_CAP_S -match '^\d+$') { $backoffCapSec = [int]$env:BOB_EAR_BACKOFF_CAP_S }
+$logDir = Join-Path $InstallRoot 'logs'
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$launchStatePath = Join-Path $logDir 'ear-launch-state.json'
+function Read-EarLaunchState {
+    if (-not (Test-Path -LiteralPath $launchStatePath)) { return $null }
+    try {
+        return (Get-Content -LiteralPath $launchStatePath -Raw -Encoding UTF8 | ConvertFrom-Json)
+    } catch {
+        Write-Host ("WARN FR #10558 ear-launch-state unreadable: {0}" -f $_.Exception.Message)
+        return $null
+    }
+}
+function Write-EarLaunchState {
+    param([hashtable]$Fields)
+    $obj = [ordered]@{}
+    foreach ($k in $Fields.Keys) { $obj[$k] = $Fields[$k] }
+    ($obj | ConvertTo-Json -Compress) | Set-Content -LiteralPath $launchStatePath -Encoding UTF8
+}
+$st = Read-EarLaunchState
+if ($st -and $st.backoff_until_utc) {
+    try {
+        $until = [DateTime]::Parse([string]$st.backoff_until_utc).ToUniversalTime()
+        $nowUtc = [DateTime]::UtcNow
+        if ($until -gt $nowUtc) {
+            $delay = [Math]::Min($backoffCapSec, [int][Math]::Ceiling(($until - $nowUtc).TotalSeconds))
+            if ($delay -gt 0) {
+                Write-Host ("INFO FR #10558 ear backoff sleep={0}s until={1} n={2} last_exit={3}" -f `
+                    $delay, $st.backoff_until_utc, $(if ($st.consecutive_short_exits) { $st.consecutive_short_exits } else { 0 }), $(if ($st.last_exit_code) { $st.last_exit_code } else { '?' }))
+                Start-Sleep -Seconds $delay
+            }
+        }
+    } catch {
+        Write-Host ("WARN FR #10558 ear backoff parse failed: {0}" -f $_.Exception.Message)
+    }
+}
+
 $earArgs = @('--nick', $nick, '--home', $BobHome, '--channel', $channel, '--host', $IrcHost)
 if ($useEarExe) {
     # FR #7390: log Select-BobEarLaunch.ps1 hash next to exe sha256 / source=.
@@ -163,13 +210,40 @@ if ($useEarExe) {
     } catch { }
     Write-Host ("INFO ear host={0} nick={1} channels={2} via=bob-ear.exe sha256={3} launcher_sha256={4} source={5} version={6} (FR #1481/#7233/#7390)" -f `
         $IrcHost, $nick, $channel, $earPick.Sha256, $(if ([string]::IsNullOrWhiteSpace($launcherSha)) { 'unknown' } else { $launcherSha }), $(if ([string]::IsNullOrWhiteSpace([string]$earPick.SourceCommit)) { 'unknown' } else { $earPick.SourceCommit }), $earPick.ProductVersion)
-    & $earExe @earArgs
-    exit $LASTEXITCODE
+    $launchStart = [DateTime]::UtcNow
+    & $earPick.Path @earArgs
+    $exitCode = $LASTEXITCODE
+    $runtimeS = ([DateTime]::UtcNow - $launchStart).TotalSeconds
+    Write-Host ("INFO FR #10558 ear child exit={0} runtime_s={1:N1}" -f $exitCode, $runtimeS)
+    $prevShort = 0
+    if ($st -and $st.consecutive_short_exits -match '^\d+$') { $prevShort = [int]$st.consecutive_short_exits }
+    if ($runtimeS -ge $shortExitSec) { $prevShort = 0 }
+    elseif ($exitCode -ne 0) { $prevShort += 1 }
+    $backoffUntil = ''
+    if ($prevShort -ge 2) {
+        $exp = [Math]::Pow(2, [Math]::Min(10, $prevShort - 2))
+        $delay = [int][Math]::Min($backoffCapSec, [Math]::Max($backoffBaseSec, $backoffBaseSec * $exp))
+        $backoffUntil = [DateTime]::UtcNow.AddSeconds($delay).ToString('o')
+        Write-Host ("INFO FR #10558 ear scheduled backoff delay={0}s n={1}" -f $delay, $prevShort)
+    }
+    Write-EarLaunchState -Fields @{
+        launcher_pid             = $PID
+        last_exit_code           = $exitCode
+        last_runtime_s           = [Math]::Round($runtimeS, 3)
+        consecutive_short_exits  = $prevShort
+        backoff_until_utc        = $backoffUntil
+        written_utc              = [DateTime]::UtcNow.ToString('o')
+    }
+    exit $exitCode
 }
 if (-not $Python) {
     try { $Python = Resolve-BobiversePython } catch { throw 'python.exe missing (and scripts\bob-ear.exe not present; FR #1481)' }
 }
 if (-not (Test-Path -LiteralPath $agent)) { throw "missing $agent (and bob-ear.exe not present)" }
 Write-Host "INFO ear host=$IrcHost nick=$nick channels=$channel via=python irc_agent.py"
+$launchStartPy = [DateTime]::UtcNow
 & $Python -u $agent @earArgs
-exit $LASTEXITCODE
+$exitCodePy = $LASTEXITCODE
+$runtimePy = ([DateTime]::UtcNow - $launchStartPy).TotalSeconds
+Write-Host ("INFO FR #10558 ear child exit={0} runtime_s={1:N1}" -f $exitCodePy, $runtimePy)
+exit $exitCodePy

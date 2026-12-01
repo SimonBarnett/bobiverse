@@ -27,6 +27,9 @@
   FR #7167: when InstallRoot VERSION (MSI/ARP) is newer than clone common\VERSION but the sparse
   worktree tip is OK (or -ComposeOnly), still compose flat scripts and keep MSI VERSION; only
   full-skip robocopy when the tip is stale (FR #1018 older-clone rollback guard).
+  FR #10553: when MSI/ARP matches InstallRoot VERSION and exceeds common\VERSION on the install
+  work tree (Get-BobiverseRepoPath src\VERSION alias), treat the clone as MSI-aligned for the
+  FR #1018 compare so tip compose is not blocked (flamingo 2.0.0 vs common 1.0.8).
   FR #8863: sync-skip-diverged (FR #7301) still overlays allowlisted runtime scripts
   (bob/scripts/bob_worker.py, bob/scripts/skill_dag_{mcp,index,bound}.py) plus flat scripts\ copies.
   That does not replace a frozen bob-worker.exe; the onefile still needs an MSI rebuild.
@@ -298,9 +301,20 @@ if ($arpVer) {
 }
 $installVer = ConvertTo-BobiverseVersion $installVerText
 $cloneVerObj = ConvertTo-BobiverseVersion $cloneVer
+$msiAlignedSkipVersionCopy = $false
+# FR #10553: common\VERSION is the pack stamp; MSI ProductVersion on the install work tree can
+# legitimately exceed it while git tip scripts are current (no stale clone rollback).
+if ($installVer -and $cloneVerObj -and $installVer -gt $cloneVerObj -and $arpVer -and $installVer -eq $arpVer) {
+    if (Test-BobiverseSamePath $InstallRoot $clone) {
+        Write-Host ("INFO sync-clone-version-msi-aligned common={0} effective={1} (FR #10553)" -f $cloneVer, $installVer.ToString())
+        $cloneVer = $installVer.ToString()
+        $cloneVerObj = $installVer
+        $msiAlignedSkipVersionCopy = $true
+    }
+}
 # Remember ARP so the final VERSION copy can refuse a newer clone stamp.
 $script:BobiverseArpVersion = $arpVer
-$script:BobiverseSkipVersionCopyFromClone = $false
+$script:BobiverseSkipVersionCopyFromClone = [bool]$msiAlignedSkipVersionCopy
 # FR #1018: do not robocopy an older/stale clone over a newer MSI tree.
 # FR #7167: MSI DisplayVersion can legitimately exceed common\VERSION (redqueen 2.0.0 vs 1.0.8)
 # while the sparse worktree is already on origin tip --- full-skip then starves flat scripts\.
@@ -373,27 +387,51 @@ if ($viaWorkTree -and -not $ComposeOnly) {
     }
 }
 
-# FR #10023: tip flat scripts\ beside a stale frozen bob-ear.exe can exit-2 loop.
+# FR #10023 / #10591: tip flat scripts\ beside a stale frozen bob-ear.exe can exit-2 loop.
 $skipFrozenEarScripts = $false
 if ($Product -eq 'bob' -and -not $AllowFrozenEarScriptsCompose -and -not $skipStaleCompose) {
     $gatePy = Join-Path $PSScriptRoot 'sync_frozen_ear_compose_gate.py'
     if (Test-Path -LiteralPath $gatePy) {
         try {
-            $gateJson = & python $gatePy --install $InstallRoot --clone $clone 2>&1 | Out-String
-            $gateJson = $gateJson.Trim()
-            if ($gateJson.StartsWith('{')) {
-                $gate = $gateJson | ConvertFrom-Json
-                if ($gate.blocked) {
+            $gatePyExe = $null
+            try { $gatePyExe = Resolve-BobiversePython -InstallRoot $InstallRoot -AllowMissing } catch { }
+            $frozenEar = Join-Path $InstallRoot 'scripts\bob-ear.exe'
+            if (-not $gatePyExe) {
+                if (Test-Path -LiteralPath $frozenEar) {
                     $skipFrozenEarScripts = $true
-                    $line = [string]$gate.line
-                    if ($line) { Write-Host ("WARN {0}" -f $line) }
-                    else { Write-Host 'WARN sync-skip-frozen-ear-scripts ear lags tip - rebuild bob-ear.exe first (FR #10023)' }
+                    Write-Host 'WARN sync-skip-frozen-ear-scripts gate python missing (Resolve-BobiversePython) - keeping installed scripts\ (FR #10591)'
+                } else {
+                    Write-Host 'WARN sync-frozen-ear-gate skipped: python missing (FR #10591)'
+                }
+            } else {
+                $gateJson = & $gatePyExe $gatePy --install $InstallRoot --clone $clone 2>&1 | Out-String
+                $gateJson = $gateJson.Trim()
+                if ($gateJson.StartsWith('{')) {
+                    $gate = $gateJson | ConvertFrom-Json
+                    if ($gate.blocked) {
+                        $skipFrozenEarScripts = $true
+                        $line = [string]$gate.line
+                        if ($line) { Write-Host ("WARN {0}" -f $line) }
+                        else { Write-Host 'WARN sync-skip-frozen-ear-scripts ear lags tip - rebuild bob-ear.exe first (FR #10023)' }
+                    }
+                } elseif (Test-Path -LiteralPath $frozenEar) {
+                    $skipFrozenEarScripts = $true
+                    Write-Host 'WARN sync-skip-frozen-ear-scripts gate invalid output - keeping installed scripts\ (FR #10591)'
                 }
             }
         } catch {
             Write-Host ("WARN sync-frozen-ear-gate failed: {0}" -f $_.Exception.Message)
+            if (Test-Path -LiteralPath (Join-Path $InstallRoot 'scripts\bob-ear.exe')) {
+                $skipFrozenEarScripts = $true
+                Write-Host 'WARN sync-skip-frozen-ear-scripts gate error - keeping installed scripts\ (FR #10591)'
+            }
         }
     }
+}
+
+$bobEarComposeRefused = $null
+if ($Product -eq 'bob') {
+    $bobEarComposeRefused = Get-BobiverseBobEarInstallRefused -InstallRoot $InstallRoot
 }
 
 if (-not $skipStaleCompose) {
@@ -408,6 +446,11 @@ foreach ($d in @('scripts', 'third_party')) {
         # previous compose, so /XO left scripts\gitclaim.py stale after ff-only.
         if ($d -eq 'scripts') {
             $roboArgs = @($s, $t, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/nc', '/ns', '/np')
+            # FR #10671: seats-off / pin markers must not lose operator bob-ear.exe on compose (class of flamingo 65AEF).
+            if ($bobEarComposeRefused) {
+                $roboArgs += '/XF', 'bob-ear.exe', 'provenance.txt'
+                Write-Host ("INFO sync-skip-bob-ear-compose reason={0} (FR #10671)" -f $bobEarComposeRefused)
+            }
         } else {
             $roboArgs = @($s, $t, '/E', '/XO', '/NFL', '/NDL', '/NJH', '/NJS', '/nc', '/ns', '/np')
         }
@@ -422,6 +465,34 @@ foreach ($d in @('scripts', 'third_party')) {
     }
 }
 } # end -not $skipStaleCompose (scripts/third_party)
+
+# FR #11099: compose can refresh bobreport.py without provenance.txt (robocopy /XF); align runtime keys.
+if (
+    $Product -eq 'bob' -and
+    -not $DryRun -and
+    -not $skipStaleCompose -and
+    -not $skipFrozenEarScripts
+) {
+    try {
+        $py = $env:BOBIVERSE_PYTHON
+        if (-not $py) {
+            $cmd = Get-Command python.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $py = $cmd.Source }
+        }
+        $provPy = Join-Path $clone 'common\scripts\ear_runtime_provenance.py'
+        if (-not (Test-Path -LiteralPath $provPy -PathType Leaf)) {
+            $provPy = Join-Path $InstallRoot 'common\scripts\ear_runtime_provenance.py'
+        }
+        $scriptsFlat = Join-Path $InstallRoot 'scripts'
+        if ($py -and (Test-Path -LiteralPath $provPy -PathType Leaf) -and (Test-Path -LiteralPath $scriptsFlat)) {
+            $out = & $py $provPy --scripts $scriptsFlat 2>&1 | Out-String
+            $line = ($out -split "`n" | Where-Object { $_ -match 'ear_runtime_provenance:' } | Select-Object -First 1)
+            if ($line) { Write-Host ("INFO {0}" -f $line.Trim()) }
+        }
+    } catch {
+        Write-Host ("WARN ear-runtime-provenance-sync: {0}" -f $_.Exception.Message)
+    }
+}
 
 # FR #7455: compose jeeves/www -> InstallRoot\www so Install-BobWebhooks.ps1 finds ..\www\irc-ntsa from scripts\.
 if (-not $skipStaleCompose) {

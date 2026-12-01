@@ -270,6 +270,38 @@ def _install_root() -> Path:
     return DEFAULT_INSTALL
 
 
+def _ear_launch_backoff_finding() -> str | None:
+    """FR #10558: Start-Bob persisted backoff — do not Restart through an active sleep."""
+    path = _install_root() / "logs" / "ear-launch-state.json"
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, TypeError):
+        return None
+    until_s = str(data.get("backoff_until_utc") or "").strip()
+    if not until_s:
+        return None
+    try:
+        until = datetime.fromisoformat(until_s.replace("Z", "+00:00"))
+        if until.tzinfo is None:
+            until = until.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+    now = datetime.now(timezone.utc)
+    if until <= now:
+        return None
+    remain = (until - now).total_seconds()
+    if remain > 330:
+        return None
+    n = data.get("consecutive_short_exits", 0)
+    last_exit = data.get("last_exit_code", "?")
+    return (
+        f"local {SERVICE_NAME} ear crash-loop backoff n={n} last_exit={last_exit} "
+        f"until={until_s} (FR #10558; no Restart while Start-Bob sleeps)"
+    )
+
+
 def _scan_enospc_logs() -> list[str]:
     """Return finding strings for recent ENOSPC / errno 28 in install logs (FR #9496)."""
     root = _install_root()
@@ -443,6 +475,10 @@ def _heal_local_ear(
         f"local {SERVICE_NAME} Running without bob-ear child "
         f"(bob-ear.exe / irc_agent.py absent; FR #9496)"
     )
+    backoff = _ear_launch_backoff_finding()
+    if backoff:
+        findings.append(backoff)
+        return svc, None, False
     ok, detail = _restart_service(SERVICE_NAME)
     after = _service_state(SERVICE_NAME)
     alive_after = _ear_child_alive()
@@ -489,27 +525,31 @@ def _resolve_digest_path(args) -> tuple[Path, str, Path, Path | None]:
     return profile_path, "profile", profile_home, install_cand
 
 
-def _overlay_blocked(
+def _missing_digest_overlay_blocked(
     *,
     enospc: bool,
     svc: str,
     ear_child: bool | None,
     findings: list[str],
 ) -> str:
-    """Return blocker reason when non-chair overlay must not run (FR #10561)."""
+    """Narrow overlay blockers for absent local digest (FR #10676).
+
+    Missing profile/install digest on a walrus overlay host is not ear-down.
+    Do not require a successful child probe (None is ok); block only confirmed
+    Running-without-child, ENOSPC, heal failure, or duplicate ear.
+    """
     if enospc:
         return "enospc"
     svc_l = str(svc or "").strip().lower()
-    if sys.platform == "win32" and svc_l not in ("missing", "skipped"):
-        if svc_l != "running":
-            return f"service_status={svc}"
-        if ear_child is not True:
-            return f"ear_child_alive={ear_child!r}"
+    if sys.platform == "win32" and svc_l not in ("missing", "skipped") and svc_l != "running":
+        return f"service_status={svc}"
+    if ear_child is False:
+        return "ear_child_alive=False"
     for f in findings:
         low = f.lower()
         if "heal failed" in low or "running-duplicate" in low:
             return f
-        if "probe unknown" in low or "state unknown" in low:
+        if "running without bob-ear child" in low:
             return f
     return ""
 
@@ -587,7 +627,7 @@ def check(args):
         if explicit_or_env:
             findings.append(missing_digest_finding)
         else:
-            blocker = _overlay_blocked(
+            blocker = _missing_digest_overlay_blocked(
                 enospc=bool(enospc_hits),
                 svc=svc,
                 ear_child=ear_child,
@@ -597,8 +637,10 @@ def check(args):
                 notes.append(f"non-chair overlay blocked: {blocker}")
                 findings.append(missing_digest_finding)
             else:
+                # FR #10676: overlay host may carry stale local queue.json;
+                # fresh live /report is enough to skip the digest requirement.
                 overlay_meta = non_chair_overlay(
-                    chair, digest, require_missing_queue=True
+                    chair, digest, require_missing_queue=False
                 )
                 if overlay_meta:
                     notes.append(

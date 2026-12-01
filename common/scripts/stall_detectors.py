@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+import bobreport
 import gitclaim
 
 SELF_REVIEW_ID = "self-review-deadlock"
@@ -62,18 +63,94 @@ def _author_nicks(row: dict) -> list[str]:
     return found
 
 
-def _idle_blocked(row: dict, nick: str, live: set[str], idle: set[str], ledger: dict) -> bool:
-    me = (gitclaim.canonical_worker_nick(nick) or nick or "").strip()
-    if not me:
-        return True
-    if gitclaim.row_gave_up_by(row, me, live=live):
-        return True
-    authors = _author_nicks(row)
-    if me.lower() in {a.lower() for a in authors}:
+def _stall_queue_doc(snap: dict[str, Any]) -> dict[str, Any]:
+    """Queue doc for offer-time MRB enrich (FR #9611 / #5939)."""
+    home = snap.get("home")
+    if home:
+        try:
+            return gitclaim._load_queue_unlocked(
+                gitclaim.queue_path(Path(home))
+            )
+        except Exception:
+            pass
+    return {
+        "unaccepted": list(snap.get("unaccepted") or []),
+        "accepted": list(snap.get("accepted") or []),
+        "done": list(snap.get("done") or []),
+    }
+
+
+def _stall_has_non_author_eligible(
+    home: Path,
+    row: dict,
+    live: set[str],
+    idle: set[str],
+    ledger: dict,
+    now: float | None,
+) -> bool:
+    """Third-party (busy or idle) can hostile-review; authors do not count (FR #10999)."""
+    import copilot_dispatch
+
+    led = ledger or {}
+    humans = {n for n in live if str(n).strip().lower() != "copilot"}
+    if any(
+        not gitclaim.nick_is_row_author(row, nick, live=live)
+        and not gitclaim._mrb_idle_block_reason(
+            row, nick, humans, led, free=idle
+        )
+        for nick in humans
+    ):
         return True
     return bool(
-        gitclaim.review_blocked_for_author(row, me, live, ledger=ledger, free=idle)
+        copilot_dispatch.mrb_reviewer_available(home, row, ledger=led, now=now)
     )
+
+
+def _idle_blocked(row: dict, nick: str, live: set[str], idle: set[str], ledger: dict) -> bool:
+    # FR #10999: dispatch may offer self-MRB; stall filing still models hostile
+    # review-only (cross-giveup class #5163 / #6112 / #11216).
+    if gitclaim.nick_is_row_author(row, nick, live=live):
+        return True
+    return bool(
+        gitclaim._mrb_idle_block_reason(
+            row, nick, live, ledger, free=idle
+        )
+    )
+
+
+def _live_abandoned_mrb_row(row: dict, live: set[str]) -> bool:
+    """True when every live seat (except the row holder) gave up this row (FR #11211).
+
+    Same predicate as ``detect_all_gave_up`` per row. A fleet-wide GIVEUP storm is
+    ``all-gave-up``, not ``self-review-deadlock``.
+    """
+    if not live or not isinstance(row, dict):
+        return False
+    if gitclaim.row_needs_human(row):
+        return False
+    holders = {
+        (gitclaim.canonical_worker_nick(a) or a or "").strip().lower()
+        for a in gitclaim.row_author_seats(row)
+    }
+    holders.discard("")
+    nick_holder = (
+        gitclaim.canonical_worker_nick(str(row.get("nick") or ""))
+        or str(row.get("nick") or "")
+    ).strip().lower()
+    if nick_holder:
+        holders.add(nick_holder)
+
+    def _abandoned(nick: str) -> bool:
+        if nick in holders and not gitclaim.row_gave_up_by(row, nick, live=live):
+            return False
+        return gitclaim.row_gave_up_by(row, nick, live=live)
+
+    live_l = {
+        (gitclaim.canonical_worker_nick(n) or n or "").strip().lower()
+        for n in live
+        if (gitclaim.canonical_worker_nick(n) or n or "").strip()
+    }
+    return bool(live_l) and all(_abandoned(n) for n in live_l)
 
 
 def _row_id(row: dict) -> str:
@@ -96,17 +173,28 @@ def detect_self_review_deadlock(snap: dict[str, Any]) -> list[dict[str, Any]]:
     """Idle seats exist, every waiting offerable MRB is blocked for every idle seat."""
     if snap.get("deadlock_healed"):
         return []
+    pr_exists = snap.get("pr_exists")
     idle = {gitclaim.canonical_worker_nick(n) or n for n in (snap.get("idle") or [])}
     idle = {n for n in idle if n}
     live = {gitclaim.canonical_worker_nick(n) or n for n in (snap.get("live") or [])}
     live = {n for n in live if n} or set(idle)
     if not idle:
         return []
+    doc = snap.get("queue_doc")
+    if doc is None:
+        doc = _stall_queue_doc(snap)
+    home_p = Path(snap["home"]) if snap.get("home") else None
     waiting = []
-    for row in snap.get("unaccepted") or []:
-        if gitclaim._canon_task(row) != "MRB":
-            continue
-        if not gitclaim.mrb_row_offerable(row):
+    for raw in snap.get("unaccepted") or []:
+        row = gitclaim.enrich_mrb_author_fields(doc, dict(raw))
+        if not gitclaim.mrb_row_still_waiting_review(
+            row,
+            doc=doc,
+            home=home_p,
+            pr_exists=snap.get("pr_exists"),
+            open_pulls=snap.get("open_pulls"),
+            fetched_repos=snap.get("fetched_repos"),
+        ):
             continue
         # FR #6106 / #6112 / #4917: harvest-lesson / docs-mrb wait for another
         # seat. Drop them so a mixed product+tip queue cannot file.
@@ -115,6 +203,9 @@ def detect_self_review_deadlock(snap: dict[str, Any]) -> list[dict[str, Any]]:
             labels=row.get("labels") or (),
             head_ref=str(row.get("head") or row.get("head_ref") or ""),
         ):
+            continue
+        # FR #11211: all-live-giveup is all-gave-up; not a reviewer self-review stall.
+        if _live_abandoned_mrb_row(row, live):
             continue
         waiting.append(row)
     if not waiting:
@@ -135,12 +226,26 @@ def detect_self_review_deadlock(snap: dict[str, Any]) -> list[dict[str, Any]]:
         # FR #6203 / MRB #6205: pass live so a busy eligible non-author
         # reviewer suppresses the deadlock (helper: busy third-party can review).
         # Idle stays for the per-nick idle checks below.
-        if snap.get("home") and gitclaim.mrb_has_eligible_reviewer(
-            Path(snap["home"]), row, live, ledger=ledger, now=snap.get("now"),
-        ):
-            return []
+        # FR #10999 + #11216: single-row keeps dispatch-eligible authors; multi-row
+        # cross-giveup may still file unless a non-author can hostile-review.
+        if snap.get("home"):
+            home_p = Path(snap["home"])
+            now = snap.get("now")
+            if len(waiting) == 1:
+                if gitclaim.mrb_has_eligible_reviewer(
+                    home_p, row, live, ledger=ledger, now=now,
+                ):
+                    return []
+            elif _stall_has_non_author_eligible(
+                home_p, row, live, idle, ledger, now,
+            ):
+                return []
         for nick in idle:
             if _idle_blocked(row, nick, live, idle, ledger):
+                continue
+            # FR #10999 removed author from _mrb_idle_block_reason; still cannot
+            # count the implementer as an eligible idle reviewer (FR #5163 / #11217).
+            if gitclaim.nick_is_row_author(row, nick, live=live):
                 continue
             return []
     keys = ",".join(sorted(_row_id(r) for r in waiting))
@@ -190,17 +295,8 @@ def detect_all_gave_up(snap: dict[str, Any]) -> list[dict[str, Any]]:
         # FR #5181: parked-for-human rows are not actionable stalls.
         if gitclaim.row_needs_human(row):
             continue
-        # FR #8344: the seat holding the row has not abandoned it, even if an
-        # earlier busy NACK or offer timeout left them in giveup_seats.
-        holder = (
-            gitclaim.canonical_worker_nick(str(row.get("nick") or ""))
-            or str(row.get("nick") or "")
-        ).strip().lower()
-        def _abandoned(nick: str) -> bool:
-            if holder and nick == holder:
-                return False
-            return gitclaim.row_gave_up_by(row, nick, live=live)
-        if live and all(_abandoned(n) for n in live):
+        # FR #8344 / FR #11213: holder carve-out + live abandon via shared helper.
+        if _live_abandoned_mrb_row(row, live):
             rid = _row_id(row)
             key = _all_gave_up_stable_key(row)
             out.append(
@@ -272,6 +368,10 @@ def stamp_needs_human_for_all_gave_up(
 def detect_sticky_auto_pin(snap: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for row in snap.get("unaccepted") or []:
+        # FR #8799: stamped-closed rows are purged/healed before filing; never
+        # file sticky-auto-pin for a closed GitHub row (class of #8750:redqueen).
+        if str(row.get("state") or "").strip().lower() == "closed":
+            continue
         stamped = str(row.get("require_machine") or "").strip().lower()
         if not stamped:
             continue
@@ -289,6 +389,10 @@ def detect_sticky_auto_pin(snap: dict[str, Any]) -> list[dict[str, Any]]:
         )
         inferred = (inferred or "").strip().lower()
         if inferred == stamped:
+            continue
+        # FR #4512 / #9256: bobiverse/harvest rows re-infer away bare stamps;
+        # row_require_machine is already empty — do not file stall receipts.
+        if gitclaim.row_reinfer_clearable_sticky_pin(row):
             continue
         rid = _row_id(row)
         out.append(
@@ -365,7 +469,18 @@ def _bored_latency_stable_key(nick: str) -> str:
     machine; later PIDs comment on it via FR #4963 / stall_filer). Falls back to the
     nick when the machine cannot be parsed. Trailing ``-<digits>`` is stripped so
     hyphenated machine ids (e.g. ``ce-priority-dev1-12345``) stay stable.
+
+    FR #10533 / #10534: ``<machine>-cloud<N>`` shop nicks are stable logical slots;
+    key each slot (``marchhare-cloud2``) instead of folding to the host machine id.
     """
+    try:
+        import bobreport as _br
+
+        if _br.parse_cloud_seat_nick(nick):
+            canon = gitclaim.canonical_worker_nick(nick) or nick
+            return (canon or nick or "").strip().lower()
+    except Exception:
+        pass
     mid = ""
     try:
         mid = gitclaim._seat_machine_id(nick) or ""
@@ -379,6 +494,47 @@ def _bored_latency_stable_key(nick: str) -> str:
     if m:
         return m.group(1)
     return n
+
+
+def _machine_digest_ent(snap: dict[str, Any], machine_id: str) -> dict[str, Any] | None:
+    machines = snap.get("machines")
+    if not isinstance(machines, dict):
+        return None
+    mid = (machine_id or "").strip().lower()
+    if not mid:
+        return None
+    ent = machines.get(mid) or machines.get(machine_id)
+    if isinstance(ent, dict):
+        return ent
+    for key, val in machines.items():
+        if str(key).strip().lower() == mid and isinstance(val, dict):
+            return val
+    return None
+
+
+def _cloud_bored_latency_suppressed(snap: dict[str, Any], nick: str) -> bool:
+    """FR #11145: cloud shop nicks with seats off must not file bored-latency.
+
+    Ear-side suppress (FR #10573 / #10654) stamps ``seat_target=0`` and clears
+    cloud workers on the fleet digest. Stale idle cloud nicks can linger in IRC
+    snapshots until the next report; they are not expected to say ``!bored``.
+    """
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    if not cloud:
+        return False
+    mid, _slot = cloud
+    ent = _machine_digest_ent(snap, mid)
+    if not ent:
+        return False
+    try:
+        st = ent.get("seat_target")
+        if st is not None and int(st) == 0:
+            return True
+    except (TypeError, ValueError):
+        pass
+    if ent.get("empty_online_disabled"):
+        return True
+    return False
 
 
 def _has_live_offer(snap: dict[str, Any], nick: str, now: float) -> bool:
@@ -409,6 +565,8 @@ def detect_bored_latency(snap: dict[str, Any]) -> list[dict[str, Any]]:
         if not nick:
             continue
         if nick in busy or nick.lower() in busy or _has_live_offer(snap, nick, now):
+            continue
+        if _cloud_bored_latency_suppressed(snap, nick):
             continue
         # FR #8494: out-of-fuel hold is a fuel pause, not bored-latency hung idle.
         try:

@@ -62,7 +62,7 @@ def test_fr9401_same_machine_sibling_allowed_when_other_machine_free(
     free = gitclaim.free_seat_nicks(tmp_path, live)
     assert "flamingo-14096" in live and "flamingo-4120" in live
     assert "redqueen-1" in free
-    assert gitclaim.review_blocked_for_author(row, "flamingo-14096", live, free=free) is True
+    assert gitclaim.review_blocked_for_author(row, "flamingo-14096", live, free=free) is False
     assert gitclaim.review_blocked_for_author(row, "flamingo-4120", live, free=free) is False
     assert gitclaim.review_blocked_for_author(row, "redqueen-1", live, free=free) is False
 
@@ -82,7 +82,7 @@ def test_fr9478_busy_other_machine_allows_sibling_with_free(tmp_path, monkeypatc
     # Explicit free= (digest coerce drops worker_list busy); redqueen omitted = busy.
     free = {"flamingo-14096", "flamingo-4120"}
     assert "redqueen-1" in live
-    assert gitclaim.review_blocked_for_author(row, "flamingo-14096", live, free=free) is True
+    assert gitclaim.review_blocked_for_author(row, "flamingo-14096", live, free=free) is False
     assert gitclaim.review_blocked_for_author(row, "flamingo-4120", live, free=free) is False
 
 
@@ -118,5 +118,5 @@ def test_fr9401_sole_machine_sibling_still_allowed(tmp_path, monkeypatch):
     _home(tmp_path, monkeypatch, {"flamingo": [14096, 4120]})
     row = _mrb("flamingo-14096")
     live = gitclaim.live_seat_nicks(tmp_path)
-    assert gitclaim.review_blocked_for_author(row, "flamingo-14096", live) is True
+    assert gitclaim.review_blocked_for_author(row, "flamingo-14096", live) is False
     assert gitclaim.review_blocked_for_author(row, "flamingo-4120", live) is False

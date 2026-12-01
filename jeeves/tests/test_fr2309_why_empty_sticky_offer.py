@@ -64,7 +64,7 @@ def test_fr2309_format_nothing_queued_includes_self_mrb_ledger_sticky():
         },
     )
     assert "0 offerable for you under focus" in rich
-    assert "self_mrb=1" in rich
+    assert "self_mrb" not in rich
     assert "ledger=1" in rich
     assert "sticky=1" in rich
 
@@ -112,7 +112,7 @@ def test_fr2309_summarize_empty_offer_counts_self_mrb_and_sticky(_home, monkeypa
     stats = gitclaim.summarize_empty_offer(_home, "marchhare-40208")
     assert stats["unaccepted"] == 3
     assert stats["out_of_focus"] >= 1
-    assert stats.get("self_mrb", 0) >= 1
+    assert stats.get("self_mrb", 0) == 0
     assert stats.get("sticky_offered", 0) >= 1
 
 

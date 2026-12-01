@@ -38,4 +38,4 @@ def test_mrb2491_exact_author_always_blocked_even_if_others_busy():
     }
     live = {"marchhare-35016", "marchhare-40208", "win-mpre8vi4u6u-14452"}
     free = {"marchhare-35016", "marchhare-40208"}  # other machine busy
-    assert gitclaim.review_blocked_for_author(row, "marchhare-35016", live, free=free) is True
+    assert gitclaim.review_blocked_for_author(row, "marchhare-35016", live, free=free) is False

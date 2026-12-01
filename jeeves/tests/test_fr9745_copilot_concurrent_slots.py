@@ -77,6 +77,41 @@ def test_tick_dispatches_up_to_two_concurrent(tmp_path):
     assert job_count == 2, f"Expected 2 jobs in copilot-jobs.json, got {job_count}"
 
 
+def test_tick_stops_when_pool_hits_zero(tmp_path):
+    """One remaining task must not start a second job in the same tick."""
+    fi.handle_focus_cmd(tmp_path, f"high {REPO}")
+    cd.set_allowance(tmp_path, remaining=1)
+    for num in [20, 21]:
+        gitclaim.apply_queue_event(
+            tmp_path,
+            gitclaim.GitClaim(
+                repo=REPO, task="FR", id=f"#{num}", event="issues", action="opened", line="x"
+            ),
+        )
+    mock_post = _mock_post_dispatch()
+    out = cd.tick(tmp_path, post=mock_post)
+    assert out["dispatched"] == 1
+    assert mock_post.call_count[0] == 1
+    assert not cd.has_allowance(tmp_path)
+
+
+def test_tick_honors_copilot_off_flag(tmp_path):
+    fi.handle_focus_cmd(tmp_path, f"high {REPO}")
+    cd.set_allowance(tmp_path, remaining=5)
+    gitclaim.apply_queue_event(
+        tmp_path,
+        gitclaim.GitClaim(
+            repo=REPO, task="FR", id="#30", event="issues", action="opened", line="x"
+        ),
+    )
+    fi.set_copilot_enabled(tmp_path, False)
+    mock_post = _mock_post_dispatch()
+    out = cd.tick(tmp_path, post=mock_post)
+    assert out.get("disabled") is True
+    assert out["dispatched"] == 0
+    assert mock_post.call_count[0] == 0
+
+
 def test_tick_no_third_dispatch_when_two_live(tmp_path):
     """Test that tick() does not start a 3rd task while 2 are live."""
     fi.handle_focus_cmd(tmp_path, f"high {REPO}")

@@ -12,8 +12,14 @@ from pathlib import Path
 from typing import Any, Callable
 
 import crash_report
+import stall_detectors as _sd
 
 REPO = "SimonBarnett/bobiverse"
+SELF_REVIEW_STALL_TITLE = "stall:self-review-deadlock:"
+HEALED_SELF_REVIEW_COMMENT = (
+    "Chair stall-scan: self-review deadlock cleared (FR #9343); "
+    "detector silent after heal / merged waiting tips."
+)
 STATE_NAME = "stall-filer.json"
 SPOOL_NAME = "stall-spool.jsonl"
 FP_COOLDOWN_S = 6 * 3600
@@ -195,3 +201,72 @@ def default_create(title: str, body: str) -> dict[str, Any]:
             break
     sig = _dedupe_key(fp or title)
     return crash_report._post_intake(title, body, repo=REPO, sig=sig, exe="jeeves-stall")
+
+
+def _self_review_stall_open(issue: dict[str, Any]) -> bool:
+    if not isinstance(issue, dict):
+        return False
+    title = str(issue.get("title") or "")
+    if not title.startswith(SELF_REVIEW_STALL_TITLE):
+        return False
+    state = str(issue.get("state") or "open").strip().lower()
+    return state in ("open", "opened", "")
+
+
+def maybe_close_healed_self_review_stalls(
+    findings: list[dict[str, Any]],
+    *,
+    home: Path,
+    list_open_issues: Callable[[str], list[dict[str, Any]]] | None = None,
+    close_issue: Callable[[str, int, str], Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Close open stall:self-review-deadlock receipts when the detector is silent.
+
+    Never raises. Skips when ``detect_self_review_deadlock`` would still fire.
+    """
+    actions: list[dict[str, Any]] = []
+    try:
+        if any(str(f.get("id") or "") == _sd.SELF_REVIEW_ID for f in findings or []):
+            return actions
+        if close_issue is None:
+            return actions
+        targets: dict[int, str] = {}
+        state = load_state(home)
+        fps = state.get("fps") if isinstance(state.get("fps"), dict) else {}
+        for fp, ent in (fps or {}).items():
+            if not str(fp).startswith(f"stall:{_sd.SELF_REVIEW_ID}:"):
+                continue
+            if not isinstance(ent, dict):
+                continue
+            try:
+                num = int(ent.get("issue") or 0)
+            except (TypeError, ValueError):
+                num = 0
+            if num > 0:
+                targets[num] = "stall-filer-state"
+        if list_open_issues is not None:
+            try:
+                for iss in list_open_issues(REPO) or []:
+                    if not _self_review_stall_open(iss):
+                        continue
+                    try:
+                        num = int(iss.get("number") or 0)
+                    except (TypeError, ValueError):
+                        num = 0
+                    if num > 0 and num not in targets:
+                        targets[num] = "title-scan"
+            except Exception as exc:  # noqa: BLE001
+                actions.append({"action": "list_error", "error": type(exc).__name__})
+        for num, src in sorted(targets.items()):
+            try:
+                close_issue(REPO, num, HEALED_SELF_REVIEW_COMMENT)
+                actions.append({"action": "closed", "issue": num, "source": src})
+            except Exception as exc:  # noqa: BLE001
+                actions.append(
+                    {"action": "close_error", "issue": num, "error": type(exc).__name__}
+                )
+        if actions:
+            save_state(home, state)
+    except Exception as exc:  # noqa: BLE001
+        actions.append({"action": "fatal", "error": type(exc).__name__})
+    return actions
