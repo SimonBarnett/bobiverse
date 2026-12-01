@@ -123,3 +123,26 @@ def test_fr11541_product_repo_missing_reason_tokens():
     assert gitclaim.is_product_repo_missing_reason("product-repo-missing")
     assert gitclaim.is_product_repo_missing_reason("product_repo_missing (ghost repo)")
     assert not gitclaim.is_product_repo_missing_reason("no-clone")
+
+
+def test_fr11541_giveup_hyphen_product_repo_missing_drops_sql_row(tmp_path: Path, monkeypatch):
+    home = _home(tmp_path, monkeypatch)
+    db = home / "gitjobs.db"
+    row = _phantom_row()
+    row["nick"] = "marchhare-11541"
+    row["accepted_ts"] = "2026-12-01T12:00:00Z"
+    gitjobs_project.seed_sqlite_job(db, "accepted", row)
+    gitclaim.note_repo_github_missing(GHOST)
+
+    st, fin = shop_listen.return_job_to_unaccepted(
+        home,
+        repo=GHOST,
+        task="FR",
+        ident=PHANTOM_ID,
+        reason="product-repo-missing",
+    )
+    assert st == "ok" and fin is not None
+    assert str(fin.get("result") or "") == "CLOSED"
+    doc = gitjobs_project.project_queue_document()
+    assert doc.get("unaccepted") == []
+    assert doc.get("accepted") == []
