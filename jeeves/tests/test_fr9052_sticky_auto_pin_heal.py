@@ -31,7 +31,8 @@ def test_fr9052_heal_clears_marchhare_sticky_on_bobiverse_harvest(tmp_path, monk
         {"v": 1, "unaccepted": [_row()], "accepted": [], "done": []},
     )
     snap = {"unaccepted": [_row()]}
-    assert len(sd.detect_sticky_auto_pin(snap)) == 1
+    # FR #4512 / #9256: harvest rows are reinfer-clearable; detector stays silent.
+    assert sd.detect_sticky_auto_pin(snap) == []
     healed = gitclaim.heal_sticky_auto_pin_mismatch(tmp_path)
     assert healed
     assert "8922" in healed[0]

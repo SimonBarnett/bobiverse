@@ -101,7 +101,7 @@ def test_fr9611_mrb_already_done_not_counted(tmp_path: Path, monkeypatch):
 
 
 def test_fr9611_true_deadlock_when_only_author_idle(tmp_path: Path, monkeypatch):
-    """Author-only idle with no eligible reviewer still files."""
+    """FR #10999: sole author idle is offerable; no self-review deadlock."""
     home = _home(tmp_path, monkeypatch)
     row = {
         "repo": PMC,
@@ -124,6 +124,4 @@ def test_fr9611_true_deadlock_when_only_author_idle(tmp_path: Path, monkeypatch)
         "accepted": [],
         "ledger": {},
     }
-    found = sd.detect_self_review_deadlock(snap)
-    assert len(found) == 1
-    assert found[0]["id"] == sd.SELF_REVIEW_ID
+    assert sd.detect_self_review_deadlock(snap) == []

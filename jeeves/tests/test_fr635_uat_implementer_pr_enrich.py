@@ -58,7 +58,7 @@ def test_enrich_uat_of_implementer_pr_from_done_mrb(tmp_path, monkeypatch):
 
 
 def test_offer_blocks_implementer_on_unstamped_uat_of_own_pr(tmp_path, monkeypatch):
-    """FR #635 acceptance: marchhare-41928 must not be offered UAT of own PR #623."""
+    """FR #635 enrich + FR #10999: chair offers repo UAT; worker skill refuses self-UAT."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     home = tmp_path
     _digest(home, {"marchhare": [41928], "ionos": [1], "flamingo": [9]})
@@ -96,10 +96,8 @@ def test_offer_blocks_implementer_on_unstamped_uat_of_own_pr(tmp_path, monkeypat
         },
     )
     st, job = gitclaim.offer_focus_top(home, "marchhare-41928", "#marchhare")
-    assert st == "empty"
-    st2, job2 = gitclaim.offer_focus_top(home, "ionos-1", "#ionos")
-    assert st2 == "ok" and job2["id"] == "#0"
-    assert job2.get("implementer_seat") == "marchhare-41928"
+    assert st == "ok" and job and job["id"] == "#0"
+    assert job.get("implementer_seat") == "marchhare-41928"
 
 
 def test_enrich_via_closes_issue_ref(tmp_path, monkeypatch):

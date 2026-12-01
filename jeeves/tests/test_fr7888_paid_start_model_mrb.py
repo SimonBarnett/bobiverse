@@ -156,9 +156,8 @@ def test_opencode_matching_saved_unpaid_model_skips_mrb(tmp_path, monkeypatch):
 
 
 def test_author_seat_is_not_offered_its_mrb(tmp_path, monkeypatch):
+    """FR #10999: paid author seat may receive its MRB (no chair self-MRB skip)."""
     home = _home(tmp_path, monkeypatch)
-    notes = []
-    monkeypatch.setattr(gitclaim, "_log_queue_purge", lambda msg, log=None: notes.append(msg))
     nick = _seed(
         home,
         "redqueen",
@@ -174,9 +173,8 @@ def test_author_seat_is_not_offered_its_mrb(tmp_path, monkeypatch):
     )
     fi.handle_focus_cmd(home, "hi bobiverse")
     st, job = gitclaim.offer_focus_top(home, nick, "#redqueen")
-    assert job is None or str((job or {}).get("task")).upper() != "MRB"
-    assert any("reason=author" in n and nick in n for n in notes)
-    assert st != "ok" or job is None
+    assert st == "ok" and job is not None
+    assert str(job.get("task")).upper() == "MRB"
 
 
 def test_assign_refuses_free_and_allows_paid(tmp_path, monkeypatch):
