@@ -174,11 +174,13 @@ Before `git push` on a reused `fr-N` branch:
 python common/scripts/fr_pr_merge_race_gate.py check-push --repo owner/name --branch fr-N
 ```
 
-Before `DONE FR` (after `gh pr create` or when reusing an open PR):
+Before `DONE FR` when you have local commits to land (after `gh pr create` or when reusing an **open** PR):
 
 ```powershell
 python common/scripts/fr_pr_merge_race_gate.py check-done --repo owner/name --pr <N>
 ```
+
+**Skip `check-done`** on the empty-resume path below when the only PR on the branch is **MERGED**, the worktree has no commits ahead of `origin/main`, and you are DONE-handling an already-merged implement PR (do not re-implement).
 
 When `check-push` refuses (merged PR and no open PR on that head): cherry-pick onto a fresh branch, open a new PR; use `Refs owner/repo#N` when the originating issue already closed via a sibling merge.
 
