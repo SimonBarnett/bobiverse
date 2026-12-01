@@ -148,7 +148,97 @@ def validate_entry(obj: Any) -> tuple[BuildCatalogEntry | None, str]:
     )
 
 
+def _builds_sql() -> bool:
+    try:
+        import gitjobs_store
+    except ImportError:
+        return False
+    return gitjobs_store.writers_configured()
+
+
+def _load_builds_sql() -> list[BuildCatalogEntry] | None:
+    import gitjobs_store
+
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return None
+        table = "gitjobs.Build" if gj.backend == "mssql" else "Build"
+        try:
+            cur = gj.raw.execute(
+                f"SELECT Name, Yml, OutputName, InstallTarget, DepJson, VersionText, RefText "
+                f"FROM {table} ORDER BY SortOrder, BuildId"
+            )
+            rows = cur.fetchall()
+        except Exception:
+            return None
+        out: list[BuildCatalogEntry] = []
+        for name, yml, output, install, dep_json, version, ref in rows:
+            try:
+                dep = json.loads(dep_json or "[]")
+            except json.JSONDecodeError:
+                dep = []
+            entry, _why = validate_entry(
+                {
+                    "name": name,
+                    "yml": yml,
+                    "output": output,
+                    "install": install,
+                    "dep": dep if isinstance(dep, list) else [],
+                    "version": version or "",
+                    "ref": ref or "",
+                }
+            )
+            if entry is not None:
+                out.append(entry)
+        return out
+
+
+def save_builds_sql(entries: Iterable[BuildCatalogEntry]) -> int:
+    """Replace gitjobs.Build. Each row links to gitjobs.Repo from the yml repo."""
+    import gitjobs_store
+
+    rows = list(entries)
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return 0
+        backend = gj.backend
+        conn = gj.raw
+        build = "gitjobs.Build" if backend == "mssql" else "Build"
+        repo = "gitjobs.Repo" if backend == "mssql" else "Repo"
+        conn.execute(f"DELETE FROM {build}")
+        for i, entry in enumerate(rows):
+            full = entry.repo
+            cur = conn.execute(f"SELECT RepoId FROM {repo} WHERE Name=?", (full,))
+            found = cur.fetchone()
+            if found is None:
+                conn.execute(f"INSERT INTO {repo} (Name) VALUES (?)", (full,))
+                cur = conn.execute(f"SELECT RepoId FROM {repo} WHERE Name=?", (full,))
+                found = cur.fetchone()
+            if found is None:
+                continue
+            conn.execute(
+                f"INSERT INTO {build} (RepoId, Name, Yml, OutputName, InstallTarget, "
+                "DepJson, VersionText, RefText, SortOrder) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    int(found[0]),
+                    entry.name,
+                    entry.yml,
+                    entry.output,
+                    entry.install,
+                    json.dumps(list(entry.dep)),
+                    entry.version or "",
+                    entry.ref or "",
+                    i,
+                ),
+            )
+        return len(rows)
+
+
 def load_catalog_file(home: Path | str) -> list[BuildCatalogEntry]:
+    if _builds_sql():
+        rows = _load_builds_sql()
+        if rows is not None:
+            return rows
     path = catalog_path(home)
     if not path.is_file():
         return []

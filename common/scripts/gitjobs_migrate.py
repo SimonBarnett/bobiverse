@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-GITJOBS_SCHEMA_VERSION = 10
+GITJOBS_SCHEMA_VERSION = 11
 
 _SECRET_MARKERS = re.compile(
     r"(?i)(password\s*=|pwd\s*=|connectionstring\s*=.*(?:pwd|password)|-----BEGIN)"
