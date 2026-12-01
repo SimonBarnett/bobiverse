@@ -6,6 +6,7 @@ reconnects alone.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -2029,6 +2030,10 @@ def run_one_seat(
                         token=preflight_env.get("GH_TOKEN", ""),
                     )
                 ):
+                    with contextlib.suppress(Exception):
+                        import gitclaim
+
+                        gitclaim.note_repo_github_missing(parsed["repo"])
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _receipt(wire, "outbox")
                     _receipt("reason=product_repo_missing", "outbox")

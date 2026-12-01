@@ -8379,6 +8379,13 @@ def _write_queue(path: Path, doc: dict) -> None:
     raise OSError("queue replace failed")
 
 
+def _load_queue_unlocked_authoritative(home: Path) -> dict:
+    """Queue for offer/resync when SQL may be SoT (FR #10995 / #11541)."""
+    if queue_offer_sot_from_sql():
+        return _load_queue_unlocked_for_offer(home)
+    return _load_queue_unlocked(home)
+
+
 def _load_queue_unlocked_for_offer(home: Path) -> dict:
     """Offer/assign queue load (FR #10995): SQL projection when configured."""
     if queue_offer_sot_from_sql():
@@ -9887,6 +9894,27 @@ def repo_github_missing_cached(repo: str) -> bool:
     if not key:
         return False
     return _cache_peek(REPO_MISSING_SHARED_CACHE, f"repo_missing:{key}") is True
+
+
+def purge_unaccepted_github_missing_repos(doc: dict, *, home: Path | None = None) -> int:
+    """Drop FR/MRB/FIX rows for repos stamped missing on GitHub (FR #11541)."""
+    dropped = 0
+    for row in list(doc.get("unaccepted") or []):
+        if not isinstance(row, dict):
+            continue
+        task_u = str(row.get("task") or "").upper()
+        if task_u not in ("FR", "MRB", "FIX"):
+            continue
+        if not repo_github_missing_cached(str(row.get("repo") or "")):
+            continue
+        dropped += _drop_unaccepted_row(
+            doc,
+            row,
+            kind="fr-repo-missing",
+            reason="github_repo_missing_cached",
+            home=home,
+        )
+    return dropped
 
 
 def fr_issue_open_cached_false(row: dict) -> bool:
@@ -13640,6 +13668,12 @@ def is_busy_nack_reason(reason: str) -> bool:
     return token == "busy" or token.startswith("busy-")
 
 
+def is_product_repo_missing_reason(reason: str) -> bool:
+    """True when the seat proved the product repo or issue is gone (FR #11541)."""
+    token = _deterministic_nack_token(reason)
+    return token == "product-repo-missing"
+
+
 def is_already_finished_nack_reason(reason: str) -> bool:
     """True for ``NACK … already finished`` (FR #9339).
 
@@ -15937,6 +15971,7 @@ def offer_focus_top(
             purged = bool(_purge_fr_that_are_pulls(doc)) or purged
             # FR #2340 / #3188: stamped CLOSED only at bulk; live check is budgeted in _eligible.
             purged = bool(_purge_closed_fr_unaccepted(doc, home=home)) or purged
+            purged = bool(purge_unaccepted_github_missing_repos(doc, home=home)) or purged
             # FR #2361: accepted list is small (busy seats) - live check OK under the shared budget
             # unless FR #3205 precompute says zero GitHub on this !bored.
             if bored_budget > 0:
@@ -22506,7 +22541,7 @@ def resync_from_github(
 
     try:
         with _lock(home):
-            doc = _load_queue_unlocked(home)
+            doc = _load_queue_unlocked_authoritative(home)
             # FR #3817: fold SimonBarnett/x vs simonbarnett/x twins before want/drop logic.
             collapsed_n = collapse_case_variant_twins(doc)
             want = {_job_key(c.repo, c.task, c.id) for c in desired}
@@ -22552,6 +22587,11 @@ def resync_from_github(
                     and _repo_key(repo_s) in missing_repo_keys
                 ):
                     dropped_detail.append(f"{_row_drop_label(row)} github_repo_missing")
+                    continue
+                if task_u in ("FR", "MRB", "FIX") and repo_github_missing_cached(repo_s):
+                    dropped_detail.append(
+                        f"{_row_drop_label(row)} github_repo_missing_cached"
+                    )
                     continue
                 if task_u == "UAT":
                     # FR #818 / t853u: only keep real repo-level UAT (#0 + repo_uat).

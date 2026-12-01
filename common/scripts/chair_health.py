@@ -526,6 +526,27 @@ def focus_repos(home: Path, owners: set[str]) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def _queue_repos_for_resync(home: Path) -> list[str]:
+    """Repos present in the offer-authoritative queue (file or SQL SoT). FR #11541."""
+    import gitclaim
+
+    try:
+        if gitclaim.queue_offer_sot_from_sql():
+            doc = gitclaim._load_queue_unlocked_for_offer(home)
+        else:
+            doc = gitclaim.load_queue(home)
+    except Exception:  # noqa: BLE001
+        return []
+    out: list[str] = []
+    for row in list(doc.get("unaccepted") or []) + list(doc.get("accepted") or []):
+        if not isinstance(row, dict):
+            continue
+        r = str(row.get("repo") or "")
+        if gitclaim.REPO_RE.fullmatch(r):
+            out.append(gitclaim.canonical_queue_repo(r))
+    return out
+
+
 def discover_repos(home: Path, owners: set[str], getter, ignored) -> list[str]:
     """Configured list, else queue + token repos; always union focus.repos (FR #3146)."""
     import gitclaim
@@ -554,6 +575,8 @@ def discover_repos(home: Path, owners: set[str], getter, ignored) -> list[str]:
                 full = str(r.get("full_name") or "")
                 if full.partition("/")[0].lower() in owners:
                     repos.append(gitclaim.canonical_queue_repo(full))
+    # FR #11541: resync must probe ghost repos that only live in SQL projection.
+    repos.extend(_queue_repos_for_resync(home))
     # FR #3146: never let strict focus starve when queue/config/user-repos are empty.
     repos.extend(focus_repos(home, owners))
     # FR #3817: one entry per owner/name ignoring case (prefer mixed-case spelling).

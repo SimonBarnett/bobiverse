@@ -762,8 +762,11 @@ def return_job_to_unaccepted(
     try:
         with gitclaim._lock(home):
             try:
-                doc = gitclaim._load_queue_unlocked(home)
-            except (OSError, ValueError):
+                if gitclaim.queue_offer_sot_from_sql():
+                    doc = gitclaim._load_queue_unlocked_for_offer(home)
+                else:
+                    doc = gitclaim._load_queue_unlocked(home)
+            except (OSError, ValueError, RuntimeError):
                 return "error", None
             di = _find_done(doc, repo, task, ident)
             ai = _find_accepted(doc, repo, task, ident)
@@ -791,6 +794,40 @@ def return_job_to_unaccepted(
                 return "missing", None
             job = dict(doc["accepted"].pop(ai))
             gave_up_by = str(job.get("nick") or "").strip()
+            # FR #11541: missing product repo - drop permanently; do not re-offer from SQL.
+            if gitclaim.is_product_repo_missing_reason(reason):
+                gitclaim.note_repo_github_missing(str(job.get("repo") or repo))
+                fin = dict(job)
+                fin["result"] = "CLOSED"
+                fin["done_ts"] = gitclaim._utc_now()
+                fin["done_by"] = gave_up_by
+                fin["state"] = "closed"
+                if reason:
+                    fin["giveup_reason"] = str(reason).strip()[:200]
+                    fin["cancel_reason"] = "github_repo_missing"
+                for k in (
+                    "nick",
+                    "accepted_ts",
+                    "offered_to",
+                    "offered_ts",
+                    "offered_channel",
+                    "channel",
+                ):
+                    fin.pop(k, None)
+                doc.setdefault("done", []).append(fin)
+                if len(doc["done"]) > gitclaim.ACCEPTED_CAP:
+                    doc["done"] = doc["done"][-gitclaim.ACCEPTED_CAP :]
+                try:
+                    gitclaim._write_queue(gitclaim.queue_path(home), doc)
+                except OSError:
+                    return "error", None
+                ident_clear = str(fin.get("id") or ident or "").lstrip("#")
+                if gave_up_by and ident_clear:
+                    with contextlib.suppress(Exception):
+                        bobreport.clear_seat_doing(
+                            home, gave_up_by, only_if_work_contains=ident_clear
+                        )
+                return "ok", fin
             # FR #4851: NACK/GIVEUP of a closed / cancel_pending FR finalizes to done
             # CLOSED (never re-enter unaccepted) and clears digest doing.
             closed_cancel = (
