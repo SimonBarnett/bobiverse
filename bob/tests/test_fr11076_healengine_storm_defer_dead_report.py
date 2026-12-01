@@ -33,4 +33,11 @@ def test_fr11076_transient_exit_ok_undoes_storm_counter():
     assert i_ok > 0
     window = heal[i_ok : i_ok + 900]
     assert "FR #10457" in window or "transient engine exit" in window
-    assert "engineStarts" in window
+    assert "engineStarts--;" in window
+
+
+def test_fr11076_storm_recovered_skips_dead_report():
+    heal = _heal_engine_block()
+    assert "bool stormRecovered = false" in heal
+    assert "if (!stormRecovered)" in heal
+    assert "stormRecovered = engine != null" in heal
