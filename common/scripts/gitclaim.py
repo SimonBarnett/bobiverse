@@ -9851,6 +9851,46 @@ def note_pr_exists_rate(hdrs, *, code: int | None = None) -> str | None:
 # FR #3188: shared TTL across !bored so two seats do not re-GET the same rows every cycle.
 ISSUE_OPEN_SHARED_CACHE = TTLCache(PR_EXISTS_CACHE_TTL_S)
 IS_PULL_SHARED_CACHE = TTLCache(PR_EXISTS_CACHE_TTL_S)
+# FR #11509: resync records repo-level GitHub 404 so !bored can skip without urlopen.
+REPO_MISSING_SHARED_CACHE = TTLCache(PR_EXISTS_CACHE_TTL_S)
+
+
+def _github_http_status(exc: BaseException) -> int | None:
+    import urllib.error
+
+    if isinstance(exc, urllib.error.HTTPError):
+        try:
+            return int(getattr(exc, "code", 0) or 0)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def note_repo_github_missing(repo: str) -> None:
+    """Stamp a repo as missing on GitHub (404 list fetch). Zero-budget offer reads cache."""
+    key = (_repo_key(repo) or "").strip()
+    if not key:
+        return
+    REPO_MISSING_SHARED_CACHE[f"repo_missing:{key}"] = True
+
+
+def repo_github_missing_cached(repo: str) -> bool:
+    key = (_repo_key(repo) or "").strip()
+    if not key:
+        return False
+    return _cache_peek(REPO_MISSING_SHARED_CACHE, f"repo_missing:{key}") is True
+
+
+def fr_issue_open_cached_false(row: dict) -> bool:
+    """True when a prior probe cached issue_open=False (closed or 404)."""
+    if _canon_task(row) != "FR":
+        return False
+    repo = str(row.get("repo") or "").strip()
+    num = str(row.get("id") or "").strip().lstrip("#")
+    if not repo or not num:
+        return False
+    hit = _cache_peek(ISSUE_OPEN_SHARED_CACHE, f"issue_open:{repo}#{num}")
+    return hit is False
 
 # FR #9865: after HTTP 403 or rate_remaining=0, skip issue_open until reset.
 _ISSUE_OPEN_BACKOFF_UNTIL = 0.0
@@ -16076,6 +16116,32 @@ def offer_focus_top(
                     return None
                 if repo_archived_for_queue(str(cand.get("repo") or "")):
                     return None
+                if _canon_task(cand) == "FR" and repo_github_missing_cached(
+                    str(cand.get("repo") or "")
+                ):
+                    repo = str(cand.get("repo") or "").strip()
+                    num = str(cand.get("id") or "").strip().lstrip("#")
+                    _log_queue_purge(
+                        f"INFO git-claim purge fr-repo-missing {repo}#{num} "
+                        f"reason=github_repo_missing"
+                    )
+                    if _drop_unaccepted_row(
+                        doc, cand, kind="fr-repo-missing", reason="github_repo_missing"
+                    ):
+                        purged = True
+                    return None
+                if _canon_task(cand) == "FR" and fr_issue_open_cached_false(cand):
+                    repo = str(cand.get("repo") or "").strip()
+                    num = str(cand.get("id") or "").strip().lstrip("#")
+                    _log_queue_purge(
+                        f"INFO git-claim purge closed-fr {repo}#{num} "
+                        f"reason=issue_open_cached=False"
+                    )
+                    if _drop_unaccepted_row(
+                        doc, cand, kind="closed-fr", reason="issue_open_cached=False"
+                    ):
+                        purged = True
+                    return None
                 if expire_offer_timeout_refusals(cand, now_f):
                     # Cap and clear both mutate the live row. A cap does not
                     # offer, so the empty return must still persist the stamp.
@@ -21482,6 +21548,7 @@ def resync_from_github(
     desired: list[GitClaim] = []
     fetched: list[str] = []
     failed: list[str] = []
+    missing_repos: set[str] = set()  # FR #11509: GitHub repo 404 on list fetch
     unchanged: list[str] = []
     open_pulls_map: dict[str, set[str]] = {}
     open_issue_ids: dict[str, set[str]] = {}  # FR #5267: open issue numbers per fetched repo
@@ -21525,14 +21592,20 @@ def resync_from_github(
         except gab.NotModified:
             # FR #4959: do not skip pulls - issues 304 alone used to hide new open PRs.
             issues_nm = True
-        except Exception:  # noqa: BLE001 - one bad repo (404/403/rate limit) must not wipe its rows
+        except Exception as e:  # noqa: BLE001 - one bad repo (404/403/rate limit) must not wipe its rows
+            if _github_http_status(e) == 404:
+                missing_repos.add(repo)
+                note_repo_github_missing(repo)
             failed.append(repo)
             continue
         try:
             prs = _fetch_all_pages(pulls_url)
         except gab.NotModified:
             pulls_nm = True
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            if _github_http_status(e) == 404:
+                missing_repos.add(repo)
+                note_repo_github_missing(repo)
             failed.append(repo)
             continue
         if issues_nm and pulls_nm:
@@ -21553,7 +21626,10 @@ def resync_from_github(
                     prs = _fetch_all_pages(pulls_url, force=True)
                 except gab.NotModified:
                     prs = []
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            if _github_http_status(e) == 404:
+                missing_repos.add(repo)
+                note_repo_github_missing(repo)
             failed.append(repo)
             continue
         fetched.append(repo)
@@ -22456,11 +22532,19 @@ def resync_from_github(
             dropped_detail: list[str] = []
             if collapsed_n:
                 dropped_detail.append(f"case_twin_collapse x{collapsed_n}")
+            missing_repo_keys = {_repo_key(r) for r in missing_repos}
             for row in doc["unaccepted"]:
                 task_u = str(row.get("task") or "").upper()
                 repo_s = str(row.get("repo") or "")
                 ident_n = _norm_row_id(row.get("id"))
                 job_k = _job_key(repo_s, task_u, ident_n)
+                if (
+                    task_u in ("FR", "MRB", "FIX")
+                    and missing_repo_keys
+                    and _repo_key(repo_s) in missing_repo_keys
+                ):
+                    dropped_detail.append(f"{_row_drop_label(row)} github_repo_missing")
+                    continue
                 if task_u == "UAT":
                     # FR #818 / t853u: only keep real repo-level UAT (#0 + repo_uat).
                     if not is_repo_uat(row):
@@ -22971,6 +23055,7 @@ def resync_from_github(
                 "focus_redundant": int(focus_redundant),
                 "repos": list(fetched),
                 "failed": list(failed),
+                "missing_repos": sorted(missing_repos),
                 "unchanged": list(unchanged),
             }
             if fr_digest_closed:
