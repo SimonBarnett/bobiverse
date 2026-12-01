@@ -48,7 +48,7 @@ Auth: **report / intake / jira / hours need no password** (v0.1.16). Nothing to 
 Same semantics as `grok_account`: optional string label or null on `op=merge`; `GET` returns it; omit keeps the stored value; null / `cleared: ["opencode_account"]` removes it. Ear-owned (not peer-filled). Never holds API key material. OpenCode Go windows and Copilot live on digest `fleet_pools` (FR #7366); the hub drops per-machine copies. Ear paint contract (FR #6312 / #6318 / docs/mrb-6319): when neither a usable absolute `resetsAt` nor a usable relative `resetInSec` (go-zen layout) is available, paint `error: "reset unavailable"` with null `reset_label` and no invented `resets_at`. A valid `resetInSec` still yields countdown + `resets_at` even when `resetsAt` is absent. When both `resetInSec` and `resetsAt` are present, `resetInSec` wins (same order as `opencode_fuel._go_zen_meter_to_window`). A past absolute reset keeps `resets_at` and sets `reset_label` to null (countdown only while the reset is still in the future). Reporters should send the complete `opencode_windows` map on each merge - the hub replaces the stored map rather than deep-merging partial window rows.
 
 
-Git hooks must target **`/bob/v1/git`** (digest queue / chair) or **`/bob/v1/github`** (gitjobs DB writer). **`New-BobGitWebhook.ps1`** registers **`/bob/v1/github`** by default; legacy hooks may still point at `/bob/v1/git` until re-registered. Never post Git events to **`/bob/v1/report`**.
+Git hooks must target **`/bob/v1/git`**, never `/bob/v1/report`. **`New-BobGitWebhook.ps1`** registers that path; BobCallback applies digest-queue updates and gitjobs DB writes on the same URL (MRB #11443).
 
 ### FR #5170: webhook-first queue; Copilot virtual seat
 
