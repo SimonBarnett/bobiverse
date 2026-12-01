@@ -1014,6 +1014,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_ens_d88abe9724a0 -->
 - MRB: retry mrb_merge_gate --merge after ~5s when GitHub comment list lags fresh PASS board.
 - Copilot supervisor tick must write copilot-seats/<nick>/start-config.json (bob.ntsa.uk MCP only) before HELO; pin test_default_launch_writes_start_config_before_helo.
+<!-- harvest-tip:intake-in_e81fa3da7ed64bb6 -->
+- Windows PowerShell 5.1: multiline throw ( ... ) with a string containing # breaks parse (# starts comment); use single-line throw or -f format.
+<!-- harvest-tip:intake-in_8d66ed51436a4006 -->
+- When chair re-offers an FR whose implement PR already merged, verify tests on main, close the open issue with PR cite, DONE with merged PR URL --- do not open a second implement PR.
+<!-- harvest-tip:intake-in_ens_e6e643355cb4 -->
+- When harvesting mixed product+MRB playbook bullets, partition per line before lesson_blob routing so raw_body MRB cues do not steal harvest-only tips.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
