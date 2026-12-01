@@ -999,6 +999,16 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Cloud shop seats share worker github.token; omit .github/workflows on FR tips; pin exact bob-ear H2 in hostile tests not loose FR number grep.
 <!-- harvest-tip:intake-in_1048e656c1d74bf2 -->
 - When gitjobs lives on POST /bob/v1/git, repository deliveries must run _write_git_db before the GIT_EVENTS 204 ignore or repo rename never reaches SQL.
+<!-- harvest-tip:intake-in_1d48fc9656804816 -->
+- Airc fleet Import: publish Invoke-BobiverseScExe/Invoke-BobiverseServiceScViaSystem; completeness via stamp + Get-Command at Import entry---not Get-Item function:global or New-Item publish
+<!-- harvest-tip:intake-in_26cb5cd0a6ba4cdd -->
+- Copilot _default_launch_seat should write ear_cloud_workers-parity start-config.json before HELO; pin with supervisor tick test.
+<!-- harvest-tip:intake-in_2d51f172277243b6 -->
+- Airc MSI flatten puts control scripts in scripts\, not airc\scripts or common\scripts. Prove SYSTEM connectivity with a SYSTEM scheduled task against the IPv4 from Dns.GetHostAddresses, not BeginConnect on the hostname.
+<!-- harvest-tip:intake-in_34b15cce349b42c1 -->
+- After FR #11363 Bob ear owns !copilot: delete focus_ignore.parse_copilot_cmd; pin with hasattr test + test_fr10063 dispatch None.
+<!-- harvest-tip:intake-in_4597d42f818f4bae -->
+- Ear copilot: fold when DIRTY after sibling merges land on same branch before PASS push.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
