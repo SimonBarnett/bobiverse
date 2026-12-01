@@ -142,3 +142,18 @@ def test_fr10995_gitjobs_project_has_no_sql_on_offer_preplan_path():
     ).read_text(encoding="utf-8")
     for bad in ("pyodbc", "pymssql", "SqlClient"):
         assert bad not in src
+
+
+def test_fr10995_file_sot_unset_reads_queue_json_not_sql(home: Path, monkeypatch):
+    """Legacy path: no gitjobs env -> queue.json remains SoT for offer load."""
+    monkeypatch.delenv("BOB_GITJOBS_SQLITE_PATH", raising=False)
+    monkeypatch.delenv("BOB_GITJOBS_CONNECTION_STRING", raising=False)
+    monkeypatch.delenv("BOB_GITJOBS_SERVER", raising=False)
+    monkeypatch.setenv("BOB_GITJOBS_QUEUE_SOT", "sql")
+    assert gitjobs_project.queue_sot_from_sql() is False
+    gitclaim._write_queue(
+        gitclaim.queue_path(home),
+        {"v": 1, "unaccepted": [_row(42)], "accepted": [], "done": []},
+    )
+    doc = gitclaim._load_queue_unlocked_for_offer(home)
+    assert doc["unaccepted"][0]["id"] == "#42"
