@@ -26,7 +26,9 @@ Windows integrated security. No SQL password. Connection is `BOB_GITJOBS_SERVER`
 - `gitjobs.Hours` stores `/bob/v1/hours` entries when `BOB_GITJOBS_SERVER` is set. `Username` is required on POST. `CustomerId` references the customer. `TaskCustomerId`, `TaskKind`, and `TaskPath` reference `CustomerTask` when `wbs` or `task_path` matches that task.
 - `gitjobs.Customer`, `CustomerTask`, and `CustomerRepo` hold the priority customer catalog. `CustomerRepo.RepoId` references `gitjobs.Repo`. A `priority-customer` repo links to the customer whose name is the repo short name. `GET/POST /bob/v1/gitcust` reads and writes those tables when `BOB_GITJOBS_SERVER` is set.
 - The database API is `/gitlocal` (GET/PUT/PATCH/POST/DELETE), plus `/gitlocal/work` and `/gitlocal/notes`.
-- GitHub repo webhooks stay on `POST /bob/v1/git`. BobCallback writes `gitjobs.Repo` and `gitjobs.Job` from that delivery. `repository` creates or renames a repo. `issues` upserts an FR. `pull_request` upserts an MRB. Closed moves the job to `done`. A closed database does not change the HTTP result.
+- GitHub repo webhooks stay on `POST /bob/v1/git`. Do not add another public path. BobCallback writes `gitjobs.Repo` and `gitjobs.Job` from that delivery. `repository` creates or renames a repo. `issues` upserts an FR. `pull_request` upserts an MRB. Closed moves the job to `done`. A closed database does not change the 204.
+- Each accepted delivery logs one line: `INFO git webhook event=… action=… repo=… number=… state=… db=ok|unconfigured bucket=…`. No body and no signature.
+- The webhooks site kit and the Jeeves chair are different builds. Site kit: `.github/workflows/build-jeeves-webhooks.yml` and `.bobiverse/build-webhooks.yml` (`Pack-BobWebhooksSiteKit.ps1`, artifact `jeeves-webhooks`). Chair: `.github/workflows/build-jeeves.yml`. The site kit does not contain the `POST /bob/v1/git` Python handler. Do not install a red `build-jeeves` artifact to ship that handler.
 
 ## Hourly refresh
 
