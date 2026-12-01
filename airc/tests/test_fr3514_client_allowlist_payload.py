@@ -31,6 +31,7 @@ KEEP_SCRIPTS = (
     "crash_report.py",
     "airc_priority.py",  # FR #5288 Priority Client module
     "airc_credman.py",  # FR #5526 native CredMan helper
+    "airc_ws_transport.py",  # FR #7999 IRC-over-WebSocket transport
 )
 
 # Must be gone after client allow-list (union leftovers / docs).
@@ -59,6 +60,7 @@ GONE_SCRIPTS = (
 # FR #5905 keeps airc\priority-worker\sdk\run-repprep-via-exec.mjs (Node REPPREP walk).
 # FR #5948 keeps airc\priority-worker\sdk\run-formwalk-readonly.mjs (Node form walk).
 # FR #5946 keeps airc\priority-worker\sdk\run-formprep-via-eform.mjs (Node FORMPREP walk).
+# FR #7999 keeps scripts\airc_ws_transport.py on the client allow-list.
 CLIENT_REMAINING_FILES = frozenset(
     {
         "BUILD.json",
@@ -93,6 +95,7 @@ CLIENT_REMAINING_FILES = frozenset(
         r"scripts\Update-BobiverseService.ps1",
         r"scripts\airc_priority.py",
         r"scripts\airc_credman.py",
+        r"scripts\airc_ws_transport.py",
         r"airc\priority-worker\priority_worker.py",
         r"airc\priority-worker\README.md",
         r"airc\priority-worker\package.json",
@@ -102,7 +105,7 @@ CLIENT_REMAINING_FILES = frozenset(
         r"airc\priority-worker\sdk\run-formprep-via-eform.mjs",
     }
 )
-assert len(CLIENT_REMAINING_FILES) == 39
+assert len(CLIENT_REMAINING_FILES) == 40
 
 
 def _ps(script: str, timeout: int = 300) -> subprocess.CompletedProcess[str]:
@@ -307,7 +310,7 @@ def test_fr3514_pack_then_client_allowlist_tree(tmp_path: Path):
 
     # Allow-list size: only the named install/runtime set (no 45+ py / 69+ ps1).
     script_files = list((stage / "scripts").glob("*"))
-    assert len(script_files) <= 28, (
+    assert len(script_files) <= 29, (
         f"client scripts still too many ({len(script_files)}): "
         + ", ".join(sorted(p.name for p in script_files))
     )
