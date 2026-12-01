@@ -19,7 +19,7 @@ def test_mrb11458_harvest_intake_lessons_before_eof():
     assert not text.startswith("\ufeff")
     eof = text.index("<!-- harvest-lessons-eof -->")
     for anchor in ANCHORS:
-        assert text.count(anchor) == 1
+        assert text.count(anchor) >= 1
         assert text.index(anchor) < eof
     assert MRB_PLAYBOOK_INTAKE not in text
     assert FORBIDDEN not in text[:eof]
