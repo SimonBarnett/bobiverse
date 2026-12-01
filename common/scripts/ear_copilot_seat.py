@@ -1,0 +1,460 @@
+"""FR #11370: ear-owned Copilot IRC seats dispatch addressed jobs to GitHub CCA.
+
+Seats HELO without ``!bored``, ACK on assign, POST ``agents/repos/.../tasks`` with the
+start model and skill-dag MCP instructions, then finish with DONE/NACK/GIVEUP on the
+seat outbox (ear relays).
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import ssl
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable
+
+import copilot_dispatch as cd
+import ear_copilot_workers as ecw
+import ear_cloud_workers as ecw_cloud
+
+TASK_POLL_S = 5.0
+COMPLETE_STATES = frozenset({"completed", "complete", "success"})
+FAIL_STATES = frozenset({"failed", "error", "cancelled", "canceled", "expired"})
+
+
+def log_line(step: str, nick: str = "", **fields: object) -> str:
+    return ecw.log_line(step, nick, **fields)
+
+
+def seat_outbox_path(install_root: Path | str, nick: str) -> Path:
+    return ecw.copilot_seat_home(install_root, nick) / "outbox.txt"
+
+
+def assign_row(parsed: dict[str, str], *, url: str = "", title: str = "") -> dict:
+    num = str(parsed.get("num") or "")
+    return {
+        "task": str(parsed.get("task") or "FR").upper(),
+        "repo": str(parsed.get("repo") or ""),
+        "id": f"#{num}",
+        "url": (url or "").strip(),
+        "title": (title or "").strip(),
+    }
+
+
+def build_dispatch_body(
+    parsed: dict[str, str],
+    *,
+    nick: str,
+    model: str,
+    url: str = "",
+    title: str = "",
+    home: Path | None = None,
+) -> dict:
+    """Task POST body with seat catalog model and skill-dag MCP prompt."""
+    row = assign_row(parsed, url=url, title=title)
+    catalog_model = str(model or "").strip()
+    kind = row["task"]
+    resolved = cd.copilot_agent_for_kind(kind) if hasattr(cd, "copilot_agent_for_kind") else ""
+    if not catalog_model and resolved:
+        catalog_model = str(resolved or "").strip()
+    body = cd.build_task_body(
+        row,
+        home=home,
+        model=catalog_model or None,
+        seat_nick=nick,
+    )
+    prompt = str(body.get("prompt") or "")
+    if ecw.COPILOT_SEAT_SKILL_MCP_URL not in prompt:
+        raise ValueError("skill-dag MCP missing from prompt")
+    if "list_catalog" not in prompt:
+        raise ValueError("MCP instructions missing from prompt")
+    return body
+
+
+def _github_token(install_root: Path | str | None) -> str:
+    env = dict(os.environ)
+    root = Path(install_root) if str(install_root or "").strip() else None
+    if root is not None:
+        ecw_cloud.prime_cloud_seat_config(env, root)
+    ecw_cloud.apply_seat_gh(env, install_root=root)
+    return str(env.get("GH_TOKEN") or env.get("GITHUB_TOKEN") or "").strip()
+
+
+def github_api(
+    method: str,
+    api_path: str,
+    *,
+    body: dict | None = None,
+    token: str = "",
+    opener=None,
+) -> tuple[dict | list | None, int]:
+    """``api_path`` is relative (``agents/repos/o/r/tasks``)."""
+    tok = (token or "").strip() or _github_token("")
+    if not tok:
+        raise RuntimeError("no_github_token")
+    url = "https://api.github.com/" + api_path.lstrip("/")
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method=method.upper(),
+        headers={
+            "Authorization": f"Bearer {tok}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "bobiverse-bob-ear",
+            "Content-Type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    open_fn = opener or urllib.request.urlopen
+    try:
+        with open_fn(req, timeout=60) as resp:
+            raw = resp.read().decode("utf-8") or "null"
+            code = int(getattr(resp, "status", 200))
+            parsed = json.loads(raw) if raw not in ("", "null") else None
+            return parsed, code
+    except urllib.error.HTTPError as exc:
+        err = ""
+        try:
+            err = exc.read().decode("utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            err = str(exc)
+        doc = None
+        try:
+            doc = json.loads(err) if err else None
+        except Exception:  # noqa: BLE001
+            doc = None
+        if not isinstance(doc, dict):
+            doc = {"message": err or str(exc), "status": int(exc.code)}
+        else:
+            doc.setdefault("status", int(exc.code))
+        return doc, int(exc.code)
+
+
+def default_post(path: str, body: dict, *, install_root: Path | str) -> dict:
+    parsed, code = github_api("POST", path, body=body, token=_github_token(install_root))
+    if isinstance(parsed, dict):
+        parsed.setdefault("status", code)
+        return parsed
+    return {"status": code}
+
+
+def default_get(path: str, *, install_root: Path | str) -> dict:
+    parsed, code = github_api("GET", path, token=_github_token(install_root))
+    if isinstance(parsed, dict):
+        parsed.setdefault("status", code)
+        return parsed
+    return {"status": code}
+
+
+def done_url_from_task(task_info: dict | None, repo: str, task: str, num: str) -> str:
+    url = cd._job_pr_url(task_info if isinstance(task_info, dict) else None, repo)
+    if url:
+        return url
+    kind = str(task or "FR").upper()
+    if kind == "FR":
+        return f"https://github.com/{repo}/issues/{int(num)}"
+    return f"https://github.com/{repo}/pull/{int(num)}"
+
+
+def dispatch_copilot_job(
+    parsed: dict[str, str],
+    *,
+    nick: str,
+    model: str,
+    shop: str,
+    install_root: Path | str,
+    home: Path | str | None = None,
+    assign_tail: str = "",
+    post: Callable[[str, dict], dict] | None = None,
+    get: Callable[[str], dict] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    stop: threading.Event | None = None,
+    log: Callable[[str], None] | None = None,
+) -> dict:
+    """ACK, busy, POST task, poll to completion, terminal receipt. Injectable post/get."""
+    stop = stop or threading.Event()
+    write = log or (lambda _line: None)
+    task = parsed["task"]
+    repo = parsed["repo"]
+    num = parsed["num"]
+    job = f"{repo}#{num}"
+    outbox = seat_outbox_path(install_root, nick)
+
+    if ecw_cloud.decide_assign(parsed) != "ack":
+        wire = ecw_cloud.nack_line(task, repo, num)
+        ecw_cloud.append_seat_outbox(outbox, shop, wire)
+        write(log_line("outbox", nick, task=task, job=job, text=wire))
+        return {"status": "nack", "reason": "kind"}
+
+    ack = ecw_cloud.ack_line(task, repo, num)
+    ecw_cloud.append_seat_outbox(outbox, shop, ack)
+    write(log_line("outbox", nick, task=task, job=job, text=ack))
+    ecw.note_copilot_busy(nick, True)
+    try:
+        title = ""
+        url = ""
+        tail = (assign_tail or "").strip()
+        if tail:
+            parts = tail.split(None, 3)
+            if len(parts) >= 3 and str(parts[2]).startswith("http"):
+                url = str(parts[2])
+            if len(parts) >= 4:
+                title = str(parts[3])
+        body = build_dispatch_body(
+            parsed, nick=nick, model=model, url=url, title=title, home=Path(home) if home else None
+        )
+        api_path = cd.tasks_api_path(repo)
+        poster = post or (lambda path, payload: default_post(path, payload, install_root=install_root))
+        write(log_line("dispatch", nick, task=task, job=job, model=body.get("model", "")))
+        try:
+            resp = poster(api_path, body) or {}
+        except Exception as exc:  # noqa: BLE001
+            wire = ecw_cloud.nack_line(task, repo, num)
+            ecw_cloud.append_seat_outbox(outbox, shop, wire)
+            write(log_line("dispatch-fail", nick, task=task, job=job, reason=type(exc).__name__))
+            ecw_cloud.append_seat_outbox(outbox, shop, f"reason=dispatch-failed")
+            return {"status": "send-failed", "error": type(exc).__name__}
+        if cd.is_exhausted(resp):
+            wire = ecw_cloud.nack_line(task, repo, num)
+            ecw_cloud.append_seat_outbox(outbox, shop, wire)
+            ecw_cloud.append_seat_outbox(outbox, shop, "reason=copilot-exhausted")
+            return {"status": "exhausted"}
+        status = int(resp.get("status") or resp.get("status_code") or 0)
+        task_id = str(resp.get("id") or resp.get("task_id") or "")
+        if status >= 400 or not task_id:
+            wire = ecw_cloud.nack_line(task, repo, num)
+            ecw_cloud.append_seat_outbox(outbox, shop, wire)
+            ecw_cloud.append_seat_outbox(outbox, shop, "reason=no-task-id")
+            return {"status": "error", "response": resp}
+
+        getter = get or (lambda path: default_get(path, install_root=install_root))
+        poll_path = f"{api_path}/{task_id}"
+        while not stop.is_set():
+            try:
+                info = getter(poll_path) or {}
+            except Exception as exc:  # noqa: BLE001
+                sleep(TASK_POLL_S)
+                write(log_line("poll-error", nick, task=task, job=job, reason=type(exc).__name__))
+                continue
+            state = str(info.get("state") or info.get("status") or "").lower()
+            if state in COMPLETE_STATES:
+                done_url = done_url_from_task(info, repo, task, num)
+                finish = ecw_cloud.done_line(task, repo, num, done_url)
+                ecw_cloud.append_seat_outbox(outbox, shop, finish)
+                write(log_line("done", nick, task=task, job=job, text=finish[:120]))
+                return {"status": "done", "url": done_url, "task_id": task_id}
+            if state in FAIL_STATES:
+                quota = cd.session_quota_error(info)
+                wire = (
+                    f"GIVEUP {task} {repo}#{num}"
+                    if quota
+                    else ecw_cloud.nack_line(task, repo, num)
+                )
+                ecw_cloud.append_seat_outbox(outbox, shop, wire)
+                if quota:
+                    ecw_cloud.append_seat_outbox(outbox, shop, f"reason={quota}")
+                write(log_line("fail", nick, task=task, job=job, state=state))
+                return {"status": "failed", "state": state}
+            sleep(TASK_POLL_S)
+        return {"status": "stopped"}
+    finally:
+        ecw.note_copilot_busy(nick, False)
+
+
+def process_irc_privmsg(
+    trailing: str,
+    *,
+    nick: str,
+    model: str,
+    shop: str,
+    install_root: Path | str,
+    home: Path | str | None,
+    post: Callable[[str, dict], dict] | None,
+    get: Callable[[str], dict] | None,
+    sleep: Callable[[float], None],
+    stop: threading.Event,
+    log: Callable[[str], None],
+) -> None:
+    """Handle one shop PRIVMSG addressed to this seat."""
+    if ecw.is_copilot_busy(nick):
+        return
+    parsed = ecw_cloud.parse_assign(trailing.strip(), nick)
+    if not parsed:
+        return
+    job = f"{parsed['repo']}#{parsed['num']}"
+    log(log_line("assign", nick, task=parsed["task"], job=job))
+    dispatch_copilot_job(
+        parsed,
+        nick=nick,
+        model=model,
+        shop=shop,
+        install_root=install_root,
+        home=home,
+        assign_tail=trailing.strip(),
+        post=post,
+        get=get,
+        sleep=sleep,
+        stop=stop,
+        log=log,
+    )
+
+
+def run_one_copilot_seat(
+    *,
+    host: str,
+    port: int,
+    nick: str,
+    shop: str,
+    model: str,
+    build: str,
+    install_root: Path | str,
+    home: Path | str | None = None,
+    irc_pass: str = "",
+    log: Callable[[str], None],
+    stop: threading.Event | None = None,
+    post: Callable[[str, dict], dict] | None = None,
+    get: Callable[[str], dict] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """IRC shop client without ``!bored``; one addressed assign dispatches to Copilot."""
+    stop = stop or threading.Event()
+    write = log
+    ecw.write_copilot_seat_start_config(install_root, nick)
+    write(log_line("connect", nick, model=model, build=build))
+    ws_url = str(os.environ.get("BOB_IRC_WS_URL") or "").strip()
+    if ws_url:
+        import irc_ws_transport as _ws
+
+        sock = _ws.connect_ws(ws_url, timeout=45)
+        write(log_line("connect", nick, transport="wss"))
+    else:
+        ctx = ssl.create_default_context()
+        raw = socket.create_connection((host, port), timeout=45)
+        sock = ctx.wrap_socket(raw, server_hostname=host)
+    sock.settimeout(1.0)
+    helo_sent = False
+    buf = ""
+    try:
+        for wire in ecw_cloud.register_lines(nick, irc_pass):
+            ecw_cloud._irc_send(sock, wire)
+        while not stop.is_set():
+            try:
+                chunk = sock.recv(4096)
+            except socket.timeout:
+                if helo_sent:
+                    import seat_drain as sd
+
+                    if sd.is_drain_requested(install_root, nick) and not ecw.is_copilot_busy(nick):
+                        sd.clear_drain(install_root, nick)
+                        write(log_line("drain-exit", nick))
+                        return
+                continue
+            if not chunk:
+                raise ConnectionError("irc closed")
+            buf += chunk.decode("utf-8", errors="replace")
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                line = line.rstrip("\r")
+                if line.startswith("PING ") or line.startswith("PING:"):
+                    token = line.split(" ", 1)[-1] if " " in line else line[5:]
+                    ecw_cloud._irc_send(sock, f"PONG {token}")
+                    continue
+                if " 001 " in line and not helo_sent:
+                    ecw_cloud._irc_send(sock, f"JOIN {shop}")
+                    helo = ecw_cloud.helo_line(model, nick, build)
+                    ecw_cloud._irc_send(sock, f"PRIVMSG {shop} :{helo}")
+                    write(log_line("HELO", nick, model=model, build=build))
+                    helo_sent = True
+                    ecw.note_copilot_connected(nick, True)
+                if "PRIVMSG" not in line or not helo_sent:
+                    continue
+                _prefix, _, rest = line.partition("PRIVMSG")
+                _target, sep, trailing = rest.partition(":")
+                if not sep:
+                    continue
+
+                process_irc_privmsg(
+                    trailing,
+                    nick=nick,
+                    model=model,
+                    shop=shop,
+                    install_root=install_root,
+                    home=home,
+                    post=post,
+                    get=get,
+                    sleep=sleep,
+                    stop=stop,
+                    log=log,
+                )
+    finally:
+        ecw.note_copilot_connected(nick, False)
+        try:
+            sock.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def read_build(install_root: Path | str) -> str:
+    try:
+        return str(ecw_cloud.read_build(install_root) or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def launch_copilot_seat_from_ear(ear: Any, **kwargs: Any) -> threading.Thread:
+    """Production ``CopilotSupervisor`` launcher wired to the live ear."""
+    nick = str(kwargs.get("nick") or "")
+    model = str(kwargs.get("model") or "").strip()
+    stop: threading.Event = kwargs.get("stop") or threading.Event()
+    log: Callable[[str], None] = kwargs.get("log") or (lambda _l: None)
+    install_root = kwargs.get("install_root")
+    home = kwargs.get("home")
+
+    args = getattr(ear, "args", None)
+    shop = ""
+    if callable(getattr(ear, "_shop_channel", None)):
+        shop = ear._shop_channel() or ""
+    host = str(getattr(args, "host", "") or "")
+    port = int(getattr(args, "port", 0) or 0)
+    irc_pass = str(getattr(args, "password", "") or os.environ.get("BOB_IRC_PASSWORD") or "")
+
+    def _run() -> None:
+        if not shop or not host or port <= 0:
+            log(log_line("refuse", nick, reason="irc-args"))
+            return
+        while not stop.is_set():
+            import seat_drain as sd
+
+            if sd.is_drain_requested(install_root or ".", nick) and not ecw.is_copilot_busy(nick):
+                sd.clear_drain(install_root or ".", nick)
+                log(log_line("drain-exit", nick))
+                return
+            try:
+                run_one_copilot_seat(
+                    host=host,
+                    port=port,
+                    nick=nick,
+                    shop=shop,
+                    model=model,
+                    build=read_build(install_root),
+                    install_root=install_root or ".",
+                    home=home,
+                    irc_pass=irc_pass,
+                    log=log,
+                    stop=stop,
+                    sleep=kwargs.get("sleep") or time.sleep,
+                )
+            except Exception as exc:  # noqa: BLE001 - recycle one nick
+                log(log_line("seat-error", nick, reason=type(exc).__name__))
+                if stop.is_set():
+                    return
+                time.sleep(2.0)
+
+    th = threading.Thread(target=_run, name=f"copilot-{nick}", daemon=True)
+    th.start()
+    return th
