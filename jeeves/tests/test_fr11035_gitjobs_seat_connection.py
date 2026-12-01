@@ -51,3 +51,13 @@ def test_fr11035_store_and_project_share_conn_helper():
 
     assert gitjobs_store.mssql_connection_string is gitjobs_conn.mssql_connection_string
     assert gitjobs_project.mssql_connection_string is gitjobs_conn.mssql_connection_string
+
+
+def test_fr11035_trust_server_certificate_can_disable(monkeypatch):
+    monkeypatch.delenv("BOB_GITJOBS_CONNECTION_STRING", raising=False)
+    monkeypatch.setenv("BOB_GITJOBS_SERVER", r"walrus\BOB")
+    monkeypatch.setenv("BOB_GITJOBS_TRUST_SERVER_CERTIFICATE", "off")
+    cs = gitjobs_conn.mssql_connection_string()
+    assert cs is not None
+    assert "TrustServerCertificate" not in cs
+    assert "Encrypt=yes" not in cs
