@@ -63,6 +63,13 @@ def test_fr6980_npm_ci_stderr_does_not_stop():
     assert 0 <= eap_at < npm_at
 
 
+def test_fr6969_build_webhooks_pyodbc_assert_stdout_captured():
+    """FR #11543: MSI pack freeze must not leak pyodbc assert stdout into $stage."""
+    p = PACK.read_text(encoding="utf-8")
+    assert "$null = & $buildWebhooks" in p
+    assert "webhooks-freeze" in p
+
+
 def test_fr6969_ps_join_would_make_uri_path():
     """Document why [string]$Stage + npm stdout is HEAT0001."""
     leaked = [

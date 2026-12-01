@@ -61,7 +61,7 @@ if (-not (Test-Path -LiteralPath $assertPyodbc)) {
     throw 'assert_jeeves_pyodbc_embed.py missing (fail closed)'
 }
 $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-& $Python $assertPyodbc $work
+$null = & $Python $assertPyodbc $work
 $acode = $LASTEXITCODE
 $ErrorActionPreference = $prevEap
 if ($acode -ne 0) {
