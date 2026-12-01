@@ -180,18 +180,48 @@ def _ci_table(backend: str) -> str:
     return "gitjobs.Ci" if backend == "mssql" else "Ci"
 
 
+def _match_build_id(conn, backend: str, repo_id: int, name: str, path: str) -> int | None:
+    table = "gitjobs.Build" if backend == "mssql" else "Build"
+    try:
+        cur = conn.execute(
+            f"SELECT BuildId, Name, Yml FROM {table} WHERE RepoId=?",
+            (repo_id,),
+        )
+        rows = cur.fetchall()
+    except Exception:
+        return None
+    path_l = path.replace("\\", "/").lower()
+    name_l = name.lower()
+    base = path_l.rsplit("/", 1)[-1].removesuffix(".yml")
+    for build_id, build_name, yml in rows:
+        yml_l = str(yml or "").replace("\\", "/").lower()
+        bname = str(build_name or "").lower()
+        if path_l and (yml_l == path_l or yml_l.endswith("/" + path_l) or path_l.endswith("/" + yml_l)):
+            return int(build_id)
+        if name_l and bname == name_l:
+            return int(build_id)
+        if base and bname == base:
+            return int(build_id)
+    return None
+
+
 def _apply_ci(conn, backend: str, payload: dict, event: str, repo_id: int) -> dict:
     subject = _ci_subject(payload, event)
     if subject is None:
         return {"ok": False, "error": "missing ci subject"}
     table = _ci_table(backend)
     external_id = str(subject.get("id"))
+    name = str(subject.get("name") or "")[:200]
+    path = str(subject.get("path") or "")[:400]
+    build_id = _match_build_id(conn, backend, repo_id, name, path)
     fields = (
-        str(subject.get("name") or "")[:200],
+        name,
         str(subject.get("status") or "")[:32],
         str(subject.get("conclusion") or "")[:32],
         str(subject.get("head_sha") or "")[:64],
         str(subject.get("html_url") or "")[:400],
+        path,
+        build_id,
     )
     cur = conn.execute(
         f"SELECT CiId FROM {table} WHERE RepoId=? AND Source=? AND ExternalId=?",
@@ -202,30 +232,42 @@ def _apply_ci(conn, backend: str, payload: dict, event: str, repo_id: int) -> di
         if backend == "mssql":
             conn.execute(
                 f"UPDATE {table} SET Name=?, Status=?, Conclusion=?, HeadSha=?, HtmlUrl=?, "
-                "UpdatedAtUtc=SYSUTCDATETIME() WHERE CiId=?",
+                "WorkflowPath=?, BuildId=?, UpdatedAtUtc=SYSUTCDATETIME() WHERE CiId=?",
                 (*fields, int(existing[0])),
             )
         else:
             conn.execute(
                 f"UPDATE {table} SET Name=?, Status=?, Conclusion=?, HeadSha=?, HtmlUrl=?, "
-                "UpdatedAtUtc=? WHERE CiId=?",
+                "WorkflowPath=?, BuildId=?, UpdatedAtUtc=? WHERE CiId=?",
                 (*fields, store._utc_now(), int(existing[0])),
             )
-        return {"ok": True, "ci": "updated", "source": event, "external_id": external_id}
+        return {
+            "ok": True,
+            "ci": "updated",
+            "source": event,
+            "external_id": external_id,
+            "build_id": build_id,
+        }
     if backend == "mssql":
         conn.execute(
-            f"INSERT INTO {table} (RepoId, Source, ExternalId, Name, Status, Conclusion, HeadSha, HtmlUrl) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            f"INSERT INTO {table} (RepoId, Source, ExternalId, Name, Status, Conclusion, "
+            "HeadSha, HtmlUrl, WorkflowPath, BuildId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (repo_id, event, external_id, *fields),
         )
     else:
         conn.execute(
             f"INSERT INTO {table} "
-            "(RepoId, Source, ExternalId, Name, Status, Conclusion, HeadSha, HtmlUrl, UpdatedAtUtc) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "(RepoId, Source, ExternalId, Name, Status, Conclusion, HeadSha, HtmlUrl, "
+            "WorkflowPath, BuildId, UpdatedAtUtc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (repo_id, event, external_id, *fields, store._utc_now()),
         )
-    return {"ok": True, "ci": "inserted", "source": event, "external_id": external_id}
+    return {
+        "ok": True,
+        "ci": "inserted",
+        "source": event,
+        "external_id": external_id,
+        "build_id": build_id,
+    }
 
 
 def apply_github_event(payload: dict, event: str = "") -> dict | None:

@@ -9590,6 +9590,10 @@ def mrb_row_offerable(
         return False
     if _canon_task(row) != "MRB":
         return True
+    import ci_offer_gate
+
+    if ci_offer_gate.ci_reset_reason(row):
+        return False
     raw = str(row.get("url") or "").strip()
     if ISSUE_URL_RE.search(raw) and not PULL_URL_RE.search(raw):
         return False
@@ -9687,6 +9691,10 @@ def fr_row_offerable(
     """
     if _canon_task(row) != "FR":
         return True
+    import ci_offer_gate
+
+    if ci_offer_gate.ci_reset_reason(row):
+        return False
     event = str(row.get("event") or "").strip().lower()
     if event == "pull_request":
         return False
