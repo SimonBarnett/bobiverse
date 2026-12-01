@@ -27,7 +27,7 @@ DEP_WORKFLOW = {
 
 # Recipe file -> CI workflows that !build for that recipe should follow.
 RECIPE_WORKFLOWS = {
-    ".bobiverse/build.yml": ("build-bob-msi", "build-jeeves-msi", "build-airc-msi"),
+    ".bobiverse/build.yml": ("build-airc-msi", "build-airc"),
     ".bobiverse/build-bob.yml": ("build-bob-msi", "build-bob-ear", "build-bob-tray", "build-bob-worker"),
     ".bobiverse/build-jeeves-msi.yml": ("build-jeeves-msi", "build-jeeves", "build-webhooks-exe"),
     ".bobiverse/build-webhooks.yml": ("build-jeeves-webhooks", "build-webhooks-exe"),
