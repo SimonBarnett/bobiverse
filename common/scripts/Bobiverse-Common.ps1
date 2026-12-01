@@ -4782,8 +4782,9 @@ function Get-BobiverseShortcutSpec {
         Add-Spec 'Plan' $planExe "--root `"$planRoot`"" $planRoot 'Agents > Plan (same PlanAgent.exe as the systray)' $ico
         $priExe = Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
         Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (same PriorityAgent.exe as the systray)' $ico
-        $jeevesExe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
-        Add-Spec 'Jeeves' $jeevesExe '' (Split-Path -Parent $jeevesExe) 'Agents > Jeeves (vendor\jeeves\JeevesAgent.exe)' $butlerIco
+        $jeevesWorker = Join-Path $InstallRoot 'worker\bob-worker.exe'
+        $jeevesWd = Join-Path $InstallRoot 'worker'
+        Add-Spec 'Jeeves' $jeevesWorker "--mode jeeves --install-root `"$InstallRoot`"" $jeevesWd 'Agents > Jeeves (bob-worker --mode jeeves, same as systray)' $butlerIco
     }
     if ($Product -eq 'jeeves') {
         $mon = Join-Path $scr 'Start-JeevesMonitor.ps1'
