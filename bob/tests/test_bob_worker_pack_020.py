@@ -134,15 +134,16 @@ def test_tray_second_click_starts_a_second_new_process_from_the_same_run_copy(tm
         "foreach($pair in @(@($ast,'ConvertTo-BobTrayProcessArgumentString'),@($ast,'Initialize-BobTrayConsoleLauncher'),@($ast,'Register-BobTrayGrokSession'),@($ast,'Start-BobTrayVisibleProcessWithSessionEnv'),@($astPid,'Get-BobTrayLaunchPidFromOutput'),@($ast,'Start-BobTrayWorkerExe'))){\n"
         "  $fn=$pair[0].Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $pair[1]},$true).Extent.Text\n"
         "  Invoke-Expression $fn }\n"
-        "Start-BobTrayWorkerExe -Mode agent\nStart-BobTrayWorkerExe -Mode agent\nStart-BobTrayWorkerExe -Mode plan\n",
+        "Start-BobTrayWorkerExe -Mode agent\nStart-BobTrayWorkerExe -Mode plan\nStart-BobTrayWorkerExe -Mode plan\n",
         encoding="utf-8")
     env = dict(os.environ, LOCALAPPDATA=str(tmp_path / "lad"))
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps)], capture_output=True, text=True,
                        timeout=120, env=env, creationflags=0x08000000)
     assert r.returncode == 0, r.stdout[-800:] + r.stderr[-800:]
+    assert r.stdout.count("refused: desktop-cli") == 1, r.stdout
     pids = re.findall(r"started bob-worker\.exe pid=(\d+) mode=(agent|plan)", r.stdout)
-    assert [m for _, m in pids] == ["agent", "agent", "plan"], r.stdout
-    assert len({p for p, _ in pids}) == 3, "every click must start a NEW process"
+    assert [m for _, m in pids] == ["plan", "plan"], r.stdout
+    assert len({p for p, _ in pids}) == 2, "every plan click must start a NEW process"
     copies = list((tmp_path / "lad" / "Bobiverse" / "worker" / "bin").glob("bob-worker-*.exe"))
     assert len(copies) == 1, copies
 
