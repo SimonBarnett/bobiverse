@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- AIRC-CS-01 / FR #11049: empty ServiceBase OWN_PROCESS skeleton (no IRC). -->
+  <!-- AIRC-CS-01 #11049 + AIRC-CS-02 #11053: ServiceBase host with TLS IRC worker. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>

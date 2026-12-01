@@ -11,6 +11,7 @@ on:
       - airc/scripts/Build-AircServiceNet.ps1
       - airc/scripts/Test-AircServiceNetScm.ps1
       - airc/tests/test_airc_cs01_service_net_ci.py
+      - airc/tests/test_fr11053_airc_cs02_service_net_irc.py
   push:
     branches: [main]
     paths:
@@ -19,6 +20,7 @@ on:
       - airc/scripts/Build-AircServiceNet.ps1
       - airc/scripts/Test-AircServiceNetScm.ps1
       - airc/tests/test_airc_cs01_service_net_ci.py
+      - airc/tests/test_fr11053_airc_cs02_service_net_irc.py
 
 permissions:
   contents: read
