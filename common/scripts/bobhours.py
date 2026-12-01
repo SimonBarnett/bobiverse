@@ -285,8 +285,8 @@ def _save_hours_sql(entry: dict[str, Any]) -> bool:
         conn.execute(f"DELETE FROM {table} WHERE HoursId=?", (entry["id"],))
         conn.execute(
             f"INSERT INTO {table} (HoursId, IdempotencyKey, CustomerId, TaskCustomerId, "
-            "TaskKind, TaskPath, Agent, Status, StartUtc, EndUtc, DurationMinutes, "
-            "PayloadJson, UpdatedAtUtc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "TaskKind, TaskPath, Username, Agent, Status, StartUtc, EndUtc, DurationMinutes, "
+            "PayloadJson, UpdatedAtUtc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 entry["id"],
                 entry.get("idempotency_key") or entry["id"],
@@ -294,6 +294,7 @@ def _save_hours_sql(entry: dict[str, Any]) -> bool:
                 tcid,
                 kind,
                 path,
+                str(entry.get("username") or "")[:64],
                 str(entry.get("agent") or "")[:128],
                 str(entry.get("status") or ""),
                 str(entry.get("start") or ""),
@@ -441,6 +442,9 @@ def validate_create_payload(payload: dict[str, Any]) -> tuple[str | None, dict[s
     on_behalf = str(payload.get("on_behalf_of") or "").strip()
     if not on_behalf or len(on_behalf) > 64:
         return "bad_on_behalf_of", {}
+    username = str(payload.get("username") or "").strip()
+    if not username or len(username) > 64 or any(c.isspace() for c in username):
+        return "bad_username", {}
     # FR #3673: missing/empty ``start`` is ``missing_start`` (with hint); a present
     # but unparseable value stays ``bad_start``. Rejected aliases (started_at, …)
     # are listed so agents do not treat the code as a timestamp-format failure.
@@ -526,6 +530,7 @@ def validate_create_payload(payload: dict[str, Any]) -> tuple[str | None, dict[s
         "idempotency_key": idem,
         "agent": agent,
         "on_behalf_of": on_behalf,
+        "username": username,
         "start": _iso(start),
         "end": _iso(end) if end else None,
         "duration_minutes": duration_i,
@@ -895,6 +900,7 @@ def export_entries(
             "id",
             "idempotency_key",
             "agent",
+            "username",
             "on_behalf_of",
             "start",
             "end",

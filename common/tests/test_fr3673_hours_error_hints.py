@@ -14,6 +14,7 @@ def _create_body(**kwargs):
     base = {
         "idempotency_key": "k-fr3673",
         "agent": "TrutexAgent",
+        "username": "SimonB",
         "on_behalf_of": "SimonB",
         "start": "2026-10-08T09:00:00+01:00",
         "customer": "trutex",

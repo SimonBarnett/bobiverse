@@ -169,6 +169,7 @@ def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
             TaskCustomerId INTEGER,
             TaskKind TEXT,
             TaskPath TEXT,
+            Username TEXT,
             Agent TEXT NOT NULL,
             Status TEXT NOT NULL,
             StartUtc TEXT NOT NULL,

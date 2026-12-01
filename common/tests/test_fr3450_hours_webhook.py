@@ -15,6 +15,7 @@ def _create_body(**kwargs):
     base = {
         "idempotency_key": "k1",
         "agent": "Haitch",
+        "username": "SimonB",
         "on_behalf_of": "SimonB",
         "start": "2026-10-08T09:00:00+01:00",
         "customer": "ce-priority",

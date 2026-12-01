@@ -15,6 +15,7 @@ def _base(**kwargs):
     body = {
         "idempotency_key": "mrb3674-k",
         "agent": "MarchHare",
+        "username": "SimonB",
         "on_behalf_of": "SimonB",
         "start": "2026-10-08T09:00:00+01:00",
         "customer": "trutex",
@@ -40,6 +41,7 @@ def test_handler_post_started_at_alias_is_missing_start(tmp_path: Path):
     payload = {
         "idempotency_key": "mrb3674-alias",
         "agent": "MarchHare",
+        "username": "SimonB",
         "on_behalf_of": "SimonB",
         "started_at": "2026-10-08T09:00:00+01:00",
         "customer": "trutex",
