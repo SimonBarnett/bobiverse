@@ -3,6 +3,16 @@
 Service **Airc**, tree `<ai root>\airc`, nick **`{MachineId}_console`**.
 Canonical **MachineId** is the lowercase sanitized fleet id (`BOB_MACHINE_ID` / `-MachineId`), not a raw Windows `COMPUTERNAME` unless they match.
 
+## SCM visibility — Services.msc hide, native host (AIRC-HIDE / FR #9133)
+
+Shipped Airc (FR #9128–#9132) registers **`Airc`** as a **native Windows SCM own-process** host for **`airc.exe`** — runtime does **not** require **`nssm.exe`**. Install may apply the Stack Overflow **Services.msc hide SDDL** ([reference](https://stackoverflow.com/questions/25736268/how-to-register-a-windows-service-but-avoid-it-being-listed-in-the-services-cons)) so **`Airc` does not appear in `services.msc`** for elevated Administrators while the service stays Running and controllable.
+
+| Check | Use | Avoid as sole S1 |
+|-------|-----|------------------|
+| Running / Stopped | `powershell -NoProfile -File <ai root>\airc\scripts\Invoke-AircServiceControl.ps1 status` (AIRC-HIDE-01) or fleet `Get-BobiverseAircFleetServiceState` | `Get-Service Airc` after hide (Access Denied) |
+| Restart | `Invoke-AircServiceControl.ps1 restart` or `Restart-BobService.ps1 -Service Airc` | `services.msc` (hidden row) |
+| Task Manager | **`airc.exe`** listed is **expected** | Expecting no process row (true TM hide is **out of scope**) |
+
 ## ConsoleHome (identity)
 
 | Account | Preferred ConsoleHome |
@@ -27,9 +37,15 @@ Smoke: `airc-network-installer.exe --selftest` and `--help`. Pack test stages us
 
 ## airc.exe (FR #2397)
 
-`Pack-BobiverseRelease -Product airc` runs `airc/scripts/Build-Airc.ps1` (PyInstaller one-file) and stages `airc\airc.exe` in the MSI. `Install-AircConsole` prefers that exe as NSSM `Application` with argparse AppParameters; when the exe is missing it keeps the legacy `powershell.exe` + `Start-AircConsole.ps1` path. Smoke: `airc.exe --selftest` and `airc.exe --help`. Target boxes do not need system Python for the console service once the exe is installed.
+`Pack-BobiverseRelease -Product airc` runs `airc/scripts/Build-Airc.ps1` (PyInstaller **onedir**, FR #11021) and stages `airc\airc.exe` plus `_internal\` in the MSI, and `airc/scripts/Build-AircServiceNet.ps1` stages **`airc\airc-service-net.exe`** (FR **#11052** / digest #11047 CS-07). **Do not switch PyInstaller to `--onefile`:** SCM Event 7039 leaves OWN_PROCESS at START_PENDING forever. When `airc-service-net.exe` is present, `Install-AircConsole` registers that .NET host (`--service --service-name Airc`) via native SCM (FR #9130); otherwise it still registers **airc.exe**. Legacy NSSM remains only when both exes are absent. Smoke: `airc.exe --selftest`, `airc-service-net.exe --selftest`. Target boxes do not need system Python once the MSI is installed.
 
-**CI (FR #7276):** .github/workflows/build-airc.yml builds airc.exe on GitHub-hosted Windows when airc/** or airc's frozen common/scripts imports change. Artifact airc carries airc.exe, airc.exe.sha256, MANIFEST.json, and provenance.txt (no MSI, install, or service restart). Path allowlist is pinned by airc/tests/airc_ci_source_paths.py.
+**CI (FR #11049 / S4):** `.github/workflows/build-airc-service-net.yml` publishes a standalone **airc-service-net** artifact (dotnet publish, never PyInstaller). `build-airc-msi.yml` requires the .NET SCM exe inside the MSI stage.
+
+**CI (FR #7276 / FR #11021):** .github/workflows/build-airc.yml builds airc.exe on GitHub-hosted Windows when airc/** or airc's frozen common/scripts imports change. Artifact **airc** carries the full PyInstaller **onedir** tree (`airc.exe`, `_internal\`, airc.exe.sha256, MANIFEST.json, provenance.txt); Slab hotpatch must copy the whole folder, not the exe alone. No MSI, install, or service restart. Path allowlist is pinned by airc/tests/airc_ci_source_paths.py.
+
+## airc-service-net.exe flamingo cutover (FR #11057 / digest #11047)
+
+Fleet interim on **flamingo** may still be **nssm** + Python/`airc.exe` until CS-08. Cutover keeps interim **Airc** RUNNING while staging **AircNet** (`airc-service-net.exe`) reaches RUNNING (30s, one PID, no Event 7039), then stops the interim host and re-registers **Airc** as native .NET. Operator script: `airc/scripts/Invoke-AircServiceNetFlamingoCutover.ps1` (`-WhatIf` first). Evidence: `airc/docs/evidence/fr-11057-airc-cs-08/README.md`. Requires CS-06/CS-07 artifacts on disk before live run.
 
 ## Antivirus exclusions before install (FR #4215)
 
@@ -158,7 +174,7 @@ Do **not** run `formprep.exe`, `WINACTIV -P FORMPREP`, or other interactive Prio
 
 ## Operator smoke (short)
 
-1. `Get-Service Airc` -> Running; log shows `chanserv-info status=registered` and join as `{machine}_console`.
+1. `Invoke-AircServiceControl.ps1 status` -> `RUNNING via=<source>` for SCM name `AircNet` (FR #11049 / #11051); exit 5 or `ACCESS_DENIED` means hide SDDL or privileges block SYSTEM query. Fleet `start`/`stop`/`restart` still target Python `Airc`. Log shows `chanserv-info status=registered` and join as `{machine}_console`. Optional: confirm `services.msc` has no `Airc` row when hide SDDL is applied (#11024).
 2. `Invoke-AircRemote.ps1 -MachineId <id> -Action Status -Outbox <ear-outbox>` (or harmless `Command` `Write-Output ping`) -> expect Query `DONE id=... exit=0` once FR #75 is deployed.
 3. Sandboxed PUT/RUN (when FR #78 is live): put a tiny file under `<ai root>\airc\drop\...` only.
 4. After UPDATE / MSI: wait for `{machine}_console` to answer again within ~120s (detached updater + reconnect); do not inline-msiexec over the live airc transport.
@@ -166,9 +182,10 @@ Do **not** run `formprep.exe`, `WINACTIV -P FORMPREP`, or other interactive Prio
 ## Verify
 
 ```powershell
-Get-Service Airc,AircConsole
+powershell -NoProfile -ExecutionPolicy Bypass -File <ai root>\airc\scripts\Invoke-AircServiceControl.ps1 status
+Get-Service AircConsole -ErrorAction SilentlyContinue   # leftover agentic_irc only; Airc may be hidden from MMC
 Get-Content $env:USERPROFILE\.airc\*.log -Tail 40 -ErrorAction SilentlyContinue
-# Expect: chanserv-info status=registered; joined #<machine> as <machine>_console
+# Expect: helper reports Running; chanserv-info status=registered; joined #<machine> as <machine>_console
 ```
 
 ## Related

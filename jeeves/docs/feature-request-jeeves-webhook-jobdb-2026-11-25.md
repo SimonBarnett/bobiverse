@@ -35,7 +35,7 @@ ircJeeves chair + BobCallback `/bob/v1/git`. Mocks: `docs/mocks/jeeves-webhook-j
 - `common/scripts/github_api_budget.py` — shared pause
 - `common/scripts/gitclaim.py` / `irc_agent.py` — assign/offer checkers
 - `jeeves/tools/monitor/ticket_closure.py` — close wake
-- On-disk `queue.json` + ledgers (no new DB product)
+- On-disk `queue.json` + ledgers (no new DB product) — **superseded for persistence** by digest #10992 (walrus MSSQL gitjobs + JSON projection); Jeeves offer path stays JSON-only (FR #11000)
 
 ## Architecture
 
@@ -99,3 +99,7 @@ Changing GitHub 5000/h product limit; new SQL/Redis store; moving intake `gh_fil
 | FR-E | #10012 | ticket-closure backup hourly |
 | FR-F | #10013 | Copilot / fleet / external gh courtesy |
 | FR-G | #10014 | Per-path GH counters on !status |
+
+## Supersession note (2026-11-30)
+
+Later theme `feature-request-jeeves-sql-gitjobs-preplan-2026-11-30.md` **supersedes** the stack line "On-disk queue.json + ledgers (no new DB product)". Job persistence moves to walrus MSSQL; Jeeves continues to consume JSON only. Keep FR-A..G goals (pause, offline assign, event-first MOG) under the new digest where still open.

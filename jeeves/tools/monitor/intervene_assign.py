@@ -85,55 +85,6 @@ def is_needs_human_row(row: dict, nick: str = "") -> bool:
         return False
 
 
-def is_self_mrb(row: dict, nick: str) -> bool:
-    """Skip when this nick authored the PR under review (self-MRB).
-
-    FR #9478: exact-seat only here. Same-machine sibling policy lives in
-    ``review_blocked_for_author`` (soft free-other-machine). Hard machine-id
-    on GitHub author fields stranded flamingo idle seats when redqueen was busy.
-    """
-    task = row_task(row)
-    if task not in {"MRB", "UAT"}:
-        return False
-    me = (nick or "").strip().lower()
-    if not me:
-        return False
-    for key in ("pr_author", "review_author", "author", "head_author", "coder"):
-        val = str(row.get(key) or "").strip().lower()
-        if not val:
-            continue
-        if val == me or me.startswith(val + "-"):
-            return True
-    for key in (
-        "author_seat",
-        "implementer_seat",
-        "mrb_author_seat",
-        "mrb_fix_author_seat",
-        "author_nick",
-    ):
-        val = str(row.get(key) or "").strip().lower()
-        if val and val == me:
-            return True
-    multi = row.get("author_seats")
-    if isinstance(multi, str):
-        for part in multi.replace(";", ",").split(","):
-            if part.strip().lower() == me:
-                return True
-    try:
-        import idle_seats as _is
-
-        gc = _is._ensure_gitclaim()
-        doc = {"v": 1, "unaccepted": [row], "accepted": [], "done": []}
-        cand = gc.enrich_review_author_fields(doc, row)
-        # Sole-live={me}: soft machine-id allows siblings; exact author still blocks.
-        live = {me}
-        if gc.review_blocked_for_author(cand, nick, live):
-            return True
-    except Exception:
-        pass
-    return False
-
-
 def assign_line(nick: str, repo: str, task: str, num: str) -> str:
     return f"PRIVMSG #bobiverse :!assign {nick} {repo} {task} {num}"
 
@@ -244,8 +195,6 @@ def plan_assigns(
                 continue
             key = nick.lower()
             if not nick or key in used_nicks:
-                continue
-            if is_self_mrb(row, nick):
                 continue
             if offerable_fn is not None:
                 try:

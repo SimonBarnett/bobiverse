@@ -41,10 +41,14 @@ def test_cloud_seats_precedence_cloud_disabled_over_seat_target(tmp_path):
 
 def test_empty_online_disabled_suppresses_ear_cloud(tmp_path, monkeypatch):
     monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
+    bridge = tmp_path / "bridge"
+    bridge.mkdir()
+    (bridge / "config.json").write_text(json.dumps({"seat_target": 2}), encoding="utf-8")
     flag = tmp_path / "run" / "startworker"
     flag.mkdir(parents=True)
     (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
-    reason, _src = ecw.cloud_seats_suppressed_detail(tmp_path, {})
+    env = {"BOB_BRIDGE_HOME": str(bridge)}
+    reason, _src = ecw.cloud_seats_suppressed_detail(tmp_path, env)
     assert reason == "empty-online.disabled"
 
 
@@ -109,7 +113,7 @@ def test_start_from_ear_logs_before_task_disable(tmp_path, monkeypatch):
         with mock.patch.dict("os.environ", {"BOB_BRIDGE_HOME": str(bridge)}, clear=False):
             ecw.start_from_ear(ear)
     assert "pair" not in order
-    assert order == ["disable"]  # disable runs before suppress gate (FR #10678)
+    assert order == ["disable"]  # task cleanup on suppress when BOB_CLOUD_USER unset (FR #10601)
     assert any("suppressed" in line and "flamingo-cloud1" in line for line in logged)
     assert any("source=" in line for line in logged)
 

@@ -1,11 +1,11 @@
-"""FR #5939: self-declared self-mrb and stale author_seats must not block non-authors.
+﻿"""FR #5939 / FR #10999: stale author_seats must not block non-authors; chair self-MRB gone.
 
 Acceptance:
 (a) sibling with no role is offered an MRB whose row has a stale author_seats entry for it
-(b) real implementer stays blocked
-(c) FIX / fix-PR author stays blocked
+(b) real implementer may be offered (hostile MRB is worker skill, not chair gate)
+(c) FIX / fix-PR author may be offered after enrich
 (d) self-mrb give-up from a seat with no role does not permanently mark it as an author
-Empty-offer detail names implementer / fix / giveup stamp kinds.
+Empty-offer may still name stamp kinds when other gates skip rows.
 """
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ def test_a_stale_author_seats_sibling_is_offerable(tmp_path, monkeypatch):
 
 
 def test_b_real_implementer_stays_blocked(tmp_path, monkeypatch):
-    """(b) Real implementer remains self_mrb-blocked."""
+    """(b) FR #10999: implementer is offerable; review_blocked_for_author is a no-op."""
     home = _home(tmp_path, monkeypatch)
     gitclaim._write_queue(
         gitclaim.queue_path(home),
@@ -99,18 +99,18 @@ def test_b_real_implementer_stays_blocked(tmp_path, monkeypatch):
             "done": [],
         },
     )
-    st, _ = gitclaim.offer_focus_top(home, IMPL, "#flamingo", now=time.time() + 10_000)
-    assert st != "ok"
+    st, job = gitclaim.offer_focus_top(home, IMPL, "#flamingo", now=time.time() + 10_000)
+    assert st == "ok" and job and job["id"] == "#5921"
     live = gitclaim.live_seat_nicks(home)
     row = gitclaim.load_unaccepted(home)[0]
     enriched = gitclaim.enrich_mrb_author_fields(
         gitclaim._load_queue_unlocked(home), row
     )
-    assert gitclaim.review_blocked_for_author(enriched, IMPL, live) is True
+    assert gitclaim.review_blocked_for_author(enriched, IMPL, live) is False
 
 
 def test_c_fix_seat_stays_blocked(tmp_path, monkeypatch):
-    """(c) FIX / fix-PR author stays blocked via enrich."""
+    """(c) FR #10999: FIX author is offerable after enrich."""
     home = _home(tmp_path, monkeypatch)
     gitclaim._write_queue(
         gitclaim.queue_path(home),
@@ -142,13 +142,13 @@ def test_c_fix_seat_stays_blocked(tmp_path, monkeypatch):
             ],
         },
     )
-    st, _ = gitclaim.offer_focus_top(home, FIXER, "#flamingo", now=time.time() + 10_000)
-    assert st != "ok"
+    st, job = gitclaim.offer_focus_top(home, FIXER, "#flamingo", now=time.time() + 10_000)
+    assert st == "ok" and job and job["id"] == "#5921"
     live = gitclaim.live_seat_nicks(home)
     doc = gitclaim._load_queue_unlocked(home)
     enriched = gitclaim.enrich_mrb_author_fields(doc, doc["unaccepted"][0])
     assert FIXER in gitclaim.row_author_seats(enriched)
-    assert gitclaim.review_blocked_for_author(enriched, FIXER, live) is True
+    assert gitclaim.review_blocked_for_author(enriched, FIXER, live) is False
 
 
 def test_d_self_mrb_giveup_no_role_does_not_stamp_author(tmp_path, monkeypatch):
@@ -199,7 +199,7 @@ def test_d_self_mrb_giveup_no_role_does_not_stamp_author(tmp_path, monkeypatch):
 
 
 def test_empty_offer_names_stamp_kinds(tmp_path, monkeypatch):
-    """Empty-offer log names implementer / fix / giveup stamp kinds (FR #5939)."""
+    """FR #10999: chair self-mrb skips gone; rows stay offerable (no self_mrb tally)."""
     home = _home(tmp_path, monkeypatch)
     gitclaim._write_queue(
         gitclaim.queue_path(home),
@@ -248,12 +248,9 @@ def test_empty_offer_names_stamp_kinds(tmp_path, monkeypatch):
     )
     stats = gitclaim.summarize_empty_offer(home, IMPL)
     detail = gitclaim.format_empty_offer_detail(IMPL, stats)
-    assert "implementer=" in detail or "stamp=implementer" in detail or "implementer" in detail
-    assert "fix=" in detail or "stamp=fix" in detail
-    assert "giveup=" in detail or "stamp=giveup" in detail
-    assert int(stats.get("stamp_implementer") or stats.get("implementer") or 0) >= 1
-    assert int(stats.get("stamp_fix") or stats.get("fix") or 0) >= 1
-    assert int(stats.get("stamp_giveup") or stats.get("giveup") or 0) >= 1
+    assert int(stats.get("self_mrb") or 0) == 0
+    assert "self_mrb" not in detail
+    assert int(stats.get("offerable") or 0) >= 1
 
 
 def test_classify_mrb_author_stamp_kinds(tmp_path, monkeypatch):

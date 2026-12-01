@@ -1,6 +1,7 @@
 """FR #3514: AIRC_PROFILE=client keep-only tree (allow-list, not workstation deny-list)."""
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -21,6 +22,9 @@ KEEP_SCRIPTS = (
     "Recover-BobiverseService.ps1",
     "Resolve-AircConsoleNssm.ps1",
     "Fetch-Nssm.ps1",  # FR #3899 / #3988 self-heal
+    "Register-BobiverseNativeOwnProcessService.ps1",  # FR #9130
+    "Invoke-BobiverseServiceScm.ps1",  # FR #9129
+    "Invoke-AircServiceControl.ps1",  # FR #9129
     "Start-AircConsole.ps1",
     "Report-BobiverseIntakeIssue.ps1",
     "Report-AircInstallCmdFailure.ps1",
@@ -28,6 +32,7 @@ KEEP_SCRIPTS = (
     "crash_report.py",
     "airc_priority.py",  # FR #5288 Priority Client module
     "airc_credman.py",  # FR #5526 native CredMan helper
+    "airc_ws_transport.py",  # FR #7999 IRC-over-WebSocket transport
 )
 
 # Must be gone after client allow-list (union leftovers / docs).
@@ -56,6 +61,7 @@ GONE_SCRIPTS = (
 # FR #5905 keeps airc\priority-worker\sdk\run-repprep-via-exec.mjs (Node REPPREP walk).
 # FR #5948 keeps airc\priority-worker\sdk\run-formwalk-readonly.mjs (Node form walk).
 # FR #5946 keeps airc\priority-worker\sdk\run-formprep-via-eform.mjs (Node FORMPREP walk).
+# FR #7999 keeps scripts\airc_ws_transport.py on the client allow-list.
 CLIENT_REMAINING_FILES = frozenset(
     {
         "BUILD.json",
@@ -78,6 +84,9 @@ CLIENT_REMAINING_FILES = frozenset(
         r"scripts\Report-BobiverseIntakeIssue.ps1",
         r"scripts\Resolve-AircConsoleNssm.ps1",
         r"scripts\Fetch-Nssm.ps1",  # FR #3899 / #3988
+        r"scripts\Register-BobiverseNativeOwnProcessService.ps1",  # FR #9130
+        r"scripts\Invoke-BobiverseServiceScm.ps1",  # FR #9129
+        r"scripts\Invoke-AircServiceControl.ps1",  # FR #9129
         r"scripts\Resolve-AircConsolePython.ps1",
         r"scripts\Start-AircConsole.cmd",
         r"scripts\Start-AircConsole.ps1",
@@ -87,6 +96,7 @@ CLIENT_REMAINING_FILES = frozenset(
         r"scripts\Update-BobiverseService.ps1",
         r"scripts\airc_priority.py",
         r"scripts\airc_credman.py",
+        r"scripts\airc_ws_transport.py",
         r"airc\priority-worker\priority_worker.py",
         r"airc\priority-worker\README.md",
         r"airc\priority-worker\package.json",
@@ -96,7 +106,7 @@ CLIENT_REMAINING_FILES = frozenset(
         r"airc\priority-worker\sdk\run-formprep-via-eform.mjs",
     }
 )
-assert len(CLIENT_REMAINING_FILES) == 36
+assert len(CLIENT_REMAINING_FILES) == 40
 
 
 def _ps(script: str, timeout: int = 300) -> subprocess.CompletedProcess[str]:
@@ -114,6 +124,21 @@ def _ps(script: str, timeout: int = 300) -> subprocess.CompletedProcess[str]:
         timeout=timeout,
         cwd=str(ROOT),
     )
+
+
+def test_fr7999_allowlist_script_cap_matches_common():
+    """FR #7999 / #11128: client script cap tracks Get-BobiverseAircClientAllowedScriptNames."""
+    t = COMMON.read_text(encoding="utf-8-sig")
+    block = re.search(
+        r"function Get-BobiverseAircClientAllowedScriptNames\s*\{[\s\S]*?return @\(([\s\S]*?)\)\s*\}",
+        t,
+    )
+    assert block, "Get-BobiverseAircClientAllowedScriptNames"
+    names = re.findall(r"'([^']+)'", block.group(1))
+    assert len(names) == 29, sorted(names)
+    assert "airc_ws_transport.py" in names
+    assert "airc_ws_transport.py" in KEEP_SCRIPTS
+    assert r"scripts\airc_ws_transport.py" in CLIENT_REMAINING_FILES
 
 
 def test_fr3514_common_defines_client_allowlist_helpers():
@@ -301,7 +326,7 @@ def test_fr3514_pack_then_client_allowlist_tree(tmp_path: Path):
 
     # Allow-list size: only the named install/runtime set (no 45+ py / 69+ ps1).
     script_files = list((stage / "scripts").glob("*"))
-    assert len(script_files) <= 27, (
+    assert len(script_files) <= 29, (
         f"client scripts still too many ({len(script_files)}): "
         + ", ".join(sorted(p.name for p in script_files))
     )

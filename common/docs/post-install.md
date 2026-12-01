@@ -1,14 +1,19 @@
 # Post-install notes (bobiverse MSI)
 
 ## After `msiexec /i *-*.msi`
-0. **Where is `<ai root>`?** It is the `<drive>:\ai` found on the fixed disks (env `BOB_AI_ROOT` / `msiexec ... AIROOT=D:\ai` override), `<SystemDrive>:\ai` only when no fixed disk has one. See README "The `<drive>:\ai` root". Never assume `C:\ai`.
+0. **Where is `<ai root>`?** For **bob/jeeves** MSIs it is the `<drive>:\ai` found on the fixed disks (env `BOB_AI_ROOT` / `msiexec ... AIROOT=D:\ai` override), `<SystemDrive>:\ai` only when no fixed disk has one. See README "The `<drive>:\ai` root". Never assume `C:\ai`. **airc MSI (FR #10030)** installs into the **MSI folder** by default instead.
 
 0b. **UI msiexec verbose log (FR #2564) — required for 1603 triage**  
    Always pass `/l*v` to a known path under ProgramData when running a UI or elevated double-click install:
 
    ```text
    msiexec /i bob-0.1.24.msi /l*v "%ProgramData%\Bobiverse\logs\msi-bob-0124.log"
-   msiexec /i airc-0.1.24.msi /l*v "%ProgramData%\Bobiverse\logs\msi-airc-0124.log"
+   ```
+
+   **airc drop-folder (FR #10030):** copy `airc-*.msi` into a folder; that folder becomes the install root (not `<ai root>\airc`). Default verbose log beside the MSI:
+
+   ```text
+   msiexec /i D:\drop\airc-0.1.24.msi /qn /l*v "D:\drop\airc-install.log"
    ```
 
    Custom-action / file-in-use detail for exit **1603** lives in that log. Independently, `Install-*.ps1` also appends to `%ProgramData%\Bobiverse\logs\install-<product>.log` (and `recover-<product>.log` on rollback).  
@@ -64,7 +69,7 @@
    **FR #4388:** tip airc does this reclaim automatically once when SASL 904 heal finds no alternate GUID, using `<ai root>\airc\config\oper.cred`, sibling `jeeves\config\oper.cred`, `BOB_OPER_FILE` / `BOB_OPER_PASSWORD`, or a discovered `ergo-oper*.txt`. Provision oper credentials on fleet boxes that need unattended reclaim; otherwise the manual steps above still apply.
 
 9. **Bootstrap tools (issue #10 / FR #1825)**  
-   Quiet MSI runs install as LocalSystem. `Install-BootstrapTools.ps1` resolves well-known per-user paths for `gh` / Python / Node before winget. Node prefers a pinned **nodejs.org** x64 MSI (`ALLUSERS=1`) because per-user WindowsApps `winget` is unusable under SYSTEM. Missing `gh` / `git` / `python` / `node` soft-fail with `WARN tool-missing …` so the product MSI does not 1603; install machine-wide prerequisites afterward if a tool is required at runtime.
+   Quiet MSI runs install as LocalSystem. `Install-BootstrapTools.ps1` resolves well-known per-user paths for `gh` / Python / Node before winget. Node prefers a pinned **nodejs.org** x64 MSI (`ALLUSERS=1`) because per-user WindowsApps `winget` is unusable under SYSTEM. Missing `gh` / `git` / `python` / `node` soft-fail with `WARN tool-missing …` so the product MSI does not 1603; install machine-wide prerequisites afterward if a tool is required at runtime. Optional **.NET 8 SDK** (`Microsoft.DotNet.SDK.8`, FR #10716 / FR #11226) is the same soft-fail pattern when AgentIrc or jeeves-mcp launcher `dotnet test` is needed on a cloud MRB seat (pytest CI pins apply when the SDK is absent).
 
 10. **Airc vs airc-console UpgradeCode (issue #12)**  
     bobiverse `airc` MSI uses UpgradeCode `B7E3C9A1-4F2D-4E8B-9C11-A1BC00A1C001`, distinct from agentic_irc `airc-console`. They can coexist (`<ai root>\airc` / service `Airc` vs `<ai root>\airc-console` / `AircConsole`). Prefer one console per box.

@@ -1488,6 +1488,8 @@ namespace BobDialogs
                 snapFile, aliveFile, engineStartedUtc, DateTime.UtcNow, TrayEngineFailure.StatusStaleSeconds);
             bool statusStale = writerReason.Length > 0
                 || TrayStatusAge.IsStale(snapFile, engineStartedUtc, TrayEngineFailure.StatusStaleSeconds);
+            // FR #10823: status-vs-alive is report-only (harvest); never KillEngineTree for that alone.
+            bool statusKillStale = statusStale && writerReason != "status-vs-alive";
             if (!exited && !stale && !statusStale)
             {
                 if (engineFailureArmed)
@@ -1529,13 +1531,12 @@ namespace BobDialogs
             if ((DateTime.Now - engineWindow).TotalMinutes > 5) { engineWindow = DateTime.Now; engineStarts = 0; }
             if (++engineStarts > 3)
             {
-                // FR #7564 / #7505: stop relaunching and report once per storm window.
+                // FR #7564 / #7505: stop relaunching; FR #11076 defers dead intake until after forced reload.
                 if (stale || exited || statusStale)
                 {
-                    TrayEngineFailure.Report(root, failKind, machine, snapFile, lastEngineExitCode, failDetail);
-                    engineFailureArmed = true;
                     TrayLifecycle.Write("engine-restart-storm", "age", ageS.ToString("0.0"), "max", EngineAliveStamp.MaxAgeSeconds.ToString("0"), "pid", SafeEnginePid());
                     TrayLifecycle.Write("engine-relaunch", "result", "storm-limit", "via", "bob-tray-watchdog");
+                    bool stormRecovered = false;
                     if (engineStarts == 4)
                     {
                         try
@@ -1561,17 +1562,31 @@ namespace BobDialogs
                         {
                             TrayLifecycle.Write("engine-relaunch", "result", "storm-forced-reload", "via", "FR#9471");
                             ReloadEngine();
+                            try { stormRecovered = engine != null && !engine.HasExited; } catch { stormRecovered = false; }
                         }
                         catch { }
+                    }
+                    if (!stormRecovered)
+                    {
+                        TrayEngineFailure.Report(root, failKind, machine, snapFile, lastEngineExitCode, failDetail);
+                        engineFailureArmed = true;
                     }
                 }
                 return;       // no restart storm
             }
-            if (stale || statusStale)
+            if (stale || statusKillStale)
             {
                 if (stale)
                     TrayLifecycle.Write("engine-stale", "age", ageS.ToString("0.0"), "max", EngineAliveStamp.MaxAgeSeconds.ToString("0"), "pid", SafeEnginePid());
                 KillEngineTree();
+            }
+            // FR #10762: status-vs-alive is report-only (no KillEngineTree / StartEngine churn).
+            if (!exited && !stale && writerReason == "status-vs-alive")
+            {
+                TrayLifecycle.Write("engine-status-vs-alive", "result", "report-only", "via", "bob-tray-watchdog");
+                TrayEngineFailure.Report(root, failKind, machine, snapFile, lastEngineExitCode, failDetail);
+                engineFailureArmed = true;
+                return;
             }
             TrayLifecycle.Write("engine-relaunch", "result", "attempt", "exited", exited ? "1" : "0", "statusStale", statusStale ? "1" : "0", "via", "bob-tray-watchdog");
             StartEngine();
@@ -1586,6 +1601,8 @@ namespace BobDialogs
             else if (exited)
             {
                 // FR #10457: transient engine exit with successful same-tick relaunch (ForceNew class).
+                // FR #11076: do not let rapid transient exits burn the in-memory storm latch.
+                if (engineStarts > 0) engineStarts--;
             }
             else
             {
@@ -1701,12 +1718,14 @@ namespace BobDialogs
         }
 
         // FR #9526: taskkill orphan engine powershells whose command line cites Watch-BobTray.
+        // FR #10762: only when ParentProcessId is this TipForm — never sweep sibling trays/ears.
         void KillOrphanTrayEngines()
         {
+            int tipPid = Process.GetCurrentProcess().Id;
             try
             {
                 using (ManagementObjectSearcher q = new ManagementObjectSearcher(
-                    "SELECT ProcessId,CommandLine FROM Win32_Process WHERE Name='powershell.exe' OR Name='pwsh.exe'"))
+                    "SELECT ProcessId,ParentProcessId,CommandLine FROM Win32_Process WHERE Name='powershell.exe' OR Name='pwsh.exe'"))
                 {
                     foreach (ManagementObject mo in q.Get())
                     {
@@ -1716,9 +1735,19 @@ namespace BobDialogs
                         if (cl.IndexOf("Watch-BobTray", StringComparison.OrdinalIgnoreCase) < 0
                             && cl.IndexOf("BOB_TRAY_ENGINE", StringComparison.OrdinalIgnoreCase) < 0)
                             continue;
+                        int ppid = 0;
+                        try { ppid = Convert.ToInt32(mo["ParentProcessId"]); } catch { ppid = 0; }
+                        if (ppid != tipPid) continue;
                         int opid = 0;
                         try { opid = Convert.ToInt32(mo["ProcessId"]); } catch { opid = 0; }
                         if (opid <= 0) continue;
+                        try
+                        {
+                            int tracked = 0;
+                            try { if (engine != null && !engine.HasExited) tracked = engine.Id; } catch { tracked = 0; }
+                            if (tracked > 0 && opid == tracked) continue;
+                        }
+                        catch { }
                         try
                         {
                             ProcessStartInfo tk = new ProcessStartInfo(

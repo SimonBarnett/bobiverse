@@ -528,18 +528,60 @@ def is_session_summary_harvest_receipt(body: str) -> bool:
     return bool(_SESSION_SUMMARY_RE.search(str(body or "")))
 
 
+def extract_harvest_lesson_footer(body: str) -> str:
+    """Text after the last ``lesson:`` footer (Invoke-BobiverseHarvest / intake what-fix rows)."""
+    text = str(body or "")
+    matches = list(
+        re.finditer(r"(?is)(?<![\w-])lesson:\s*(?P<text>.+?)(?:\n|$)", text)
+    )
+    if not matches:
+        return ""
+    raw = matches[-1].group("text").strip()
+    raw = re.sub(r"\s*---.*", "", raw).strip()
+    return raw
+
+
+def _finalize_plain_harvest_lesson_line(line: str) -> str:
+    line = neutralize_harvest_closes(unescape_harvest_lesson_text(str(line or "").strip()))
+    if len(line) > 240:
+        line = line[:237].rstrip() + "..."
+    return line or "harvest lesson"
+
+
 def plain_harvest_lesson_line(title: str, body: str) -> str:
     """One lesson sentence from a harvest/skill body that has no Lessons: list."""
+    lessons = extract_harvest_lessons(body)
+    if lessons:
+        return _finalize_plain_harvest_lesson_line(lessons[0])
+    footer = extract_harvest_lesson_footer(body)
+    if footer:
+        return _finalize_plain_harvest_lesson_line(footer)
     text = str(body or "")
     text = re.sub(r"(?is)\n---\s*\n_via-intake[\s\S]*\Z", "", text)
     text = re.sub(r"(?im)^(?:what|where|evidence|fix):\s*", "", text)
     line = " ".join(text.split())
     if not line:
         line = " ".join(str(title or "harvest lesson").split())
-    line = neutralize_harvest_closes(unescape_harvest_lesson_text(line))
-    if len(line) > 240:
-        line = line[:237].rstrip() + "..."
-    return line or "harvest lesson"
+    return _finalize_plain_harvest_lesson_line(line)
+
+
+def harvest_lesson_line_ends_with_ellipsis(line: str) -> bool:
+    """True when a lesson ends with literal ASCII ellipsis (FR #10763)."""
+    s = str(line or "").rstrip()
+    return len(s) >= 4 and s.endswith("...")
+
+
+def harvest_lessons_have_truncation_ellipsis(lessons: list[str]) -> bool:
+    """True when any Lessons: bullet ends with literal ASCII ellipsis."""
+    return any(harvest_lesson_line_ends_with_ellipsis(x) for x in (lessons or []))
+
+
+def skill_source_lesson_line(title: str, body: str) -> str:
+    """Full lesson text for docs/skill-sources/ (never truncated)."""
+    lessons = extract_harvest_lessons(body)
+    if lessons:
+        return lessons[0]
+    return plain_harvest_lesson_line(title, body)
 
 
 def skill_source_lesson_file(book: str, intake_id: str, line: str) -> dict[str, str]:
@@ -859,6 +901,81 @@ def is_mrb_process_routing_lesson(text: str) -> bool:
     if _FAIL_SUPERSEDE_RE.search(t):
         return True
     return False
+
+
+# FR #11074 / #11143: operational MRB playbooks (Self-MRB, embed pins, chair gate stubs,
+# diff-vs-main / LOCKED bullet pins) belong in bobiverse-bob-job-mrb, not lesson(harvest).
+# Distinct from FR #2970 process-routing meta.
+_MRB_SKILL_PLAYBOOK_RE = re.compile(
+    r"(?i)(?:"
+    r"self[- ]mrb|"
+    r"\bmrb\s+skill\b|"
+    r"bobiverse-bob-job-mrb|"
+    r"review_blocked_for_author|"
+    r"nick_inherits_dead_seat|"
+    r"\bis_self_mrb\b|"
+    r"embed pin check|"
+    r"hostile\s+mrb|"
+    r"chair\s+self[- ]mrb|"
+    r"empty[- ]offer.*self_mrb|"
+    r"intervene_assign.*mrb|"
+    r"\bairc(?:\s+|-)cs-07\s+mrb\b|"
+    r"\bmrb\s+airc\b|"
+    r"mrb\s+diff[- ]vs[- ]main|"
+    r"diff[- ]vs[- ]main.{0,120}\b(?:mrb|pin|locked)|"
+    r"net-new\s+locked|"
+    r"locked\s+bullet"
+    r")"
+)
+
+_FR_CITE_RE = re.compile(
+    r"(?i)(?:\bFR\s*#|SimonBarnett/bobiverse#)(\d+)\b"
+)
+
+
+def is_mrb_skill_playbook_lesson(text: str) -> bool:
+    """True when the lesson documents MRB-seat playbooks, not harvest honesty-box meta."""
+    t = str(text or "")
+    if not t.strip():
+        return False
+    if is_mrb_process_routing_lesson(t):
+        return True
+    return bool(_MRB_SKILL_PLAYBOOK_RE.search(t))
+
+
+def cited_bobiverse_fr_numbers(text: str) -> list[int]:
+    """Return cited FR issue numbers from lesson text (deduped, stable order)."""
+    seen: set[int] = set()
+    out: list[int] = []
+    for m in _FR_CITE_RE.finditer(str(text or "")):
+        n = int(m.group(1))
+        if n in seen:
+            continue
+        seen.add(n)
+        out.append(n)
+    return out
+
+
+def harvest_promote_pending_open_fr(
+    filer: Any, repo: str, text: str, *, issue_repo: str | None = None
+) -> int | None:
+    """FR #11074: block harvest promote while a cited implementer FR is still open."""
+    getter = getattr(filer, "get_issue_state", None)
+    if not callable(getter):
+        return None
+    target = str(issue_repo or repo or "").strip()
+    if not target:
+        return None
+    for num in cited_bobiverse_fr_numbers(text):
+        try:
+            st = getter(target, num)
+        except GitHubDown:
+            continue
+        if st is None or not str(st).strip():
+            continue
+        if str(st).lower() == "open":
+            return num
+    return None
 
 
 def thin_twin_fail_supersede_already_covered(filer: Any, repo: str) -> bool:
@@ -1462,6 +1579,178 @@ def harvest_book_text_for_dedupe(
     if archive and archive_path != path_n:
         return str(base or "") + "\n" + str(archive)
     return str(base or "")
+
+
+_HARVEST_TIP_LINE_RE = re.compile(r"<!--\s*harvest-tip:([^>]+)\s*-->")
+
+
+def harvest_tip_blocks_in_text(text: str) -> dict[str, str]:
+    """Map harvest-tip anchor id -> comment plus following bullet lines (FR #10791)."""
+    lines = str(text or "").splitlines(keepends=True)
+    blocks: dict[str, str] = {}
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
+        m = _HARVEST_TIP_LINE_RE.fullmatch(stripped)
+        if not m:
+            i += 1
+            continue
+        anchor = str(m.group(1) or "").strip()
+        chunk = [lines[i]]
+        i += 1
+        while i < len(lines):
+            s = lines[i].strip()
+            if _HARVEST_TIP_LINE_RE.fullmatch(s) or s == HARVEST_LESSONS_EOF_MARKER:
+                break
+            if s.startswith("## ") and len(chunk) > 1:
+                break
+            if s.startswith("- "):
+                chunk.append(lines[i])
+                i += 1
+                continue
+            if not s:
+                i += 1
+                if len(chunk) > 1:
+                    break
+                continue
+            break
+        blocks[anchor] = "".join(chunk).rstrip() + "\n"
+    return blocks
+
+
+def _tip_block_lesson_text(block: str) -> str:
+    for line in str(block or "").splitlines():
+        s = line.strip()
+        if s.startswith("- "):
+            return unescape_harvest_lesson_text(s[2:].strip())
+    return ""
+
+
+def harvest_lessons_added_by_tip_anchors(
+    before_md: str,
+    after_md: str,
+    *,
+    covered_md: str = "",
+) -> list[str]:
+    """Lesson bullets for harvest-tip anchors new in after vs before (FR #10943).
+
+    Overlay promote folds open sibling tips into the SKILL.md patch; the intake
+    PR body must list every new anchor bullet, not only the current receipt line.
+
+    FR #11063: drop anchors whose bullet text already exists on main (overlay may
+    carry tips for lessons merged before default-branch SKILL catches up).
+    """
+    before_keys = set(harvest_tip_blocks_in_text(before_md).keys())
+    out: list[str] = []
+    for anchor, block in harvest_tip_blocks_in_text(after_md).items():
+        if anchor in before_keys:
+            continue
+        text = _tip_block_lesson_text(block)
+        if text:
+            out.append(text)
+    dedupe_base = covered_md if str(covered_md or "").strip() else before_md
+    return filter_new_lessons(dedupe_base, out)
+
+
+def merge_missing_harvest_tip_blocks(
+    base: str, overlay: str, *, main_md: str = ""
+) -> str:
+    """Insert harvest-tip blocks present in overlay but missing from base (FR #10791).
+
+    FR #11065: when ``main_md`` is set, skip overlay anchors (and lesson bullets)
+    already on the default branch even if ``base`` lags main (stale seat SkillFile).
+    """
+    if not str(overlay or "").strip():
+        return str(base or "")
+    text = str(base or "")
+    main_ref = str(main_md or "").strip() or text
+    have = {
+        m.group(1).strip()
+        for m in _HARVEST_TIP_LINE_RE.finditer(text)
+    }
+    on_main = {
+        m.group(1).strip()
+        for m in _HARVEST_TIP_LINE_RE.finditer(main_ref)
+    }
+    missing: list[str] = []
+    for anchor, block in harvest_tip_blocks_in_text(overlay).items():
+        if not anchor or anchor in have or anchor in on_main:
+            continue
+        bullet = _tip_block_lesson_text(block)
+        if bullet and lesson_covered_by_existing_md(main_ref, bullet):
+            continue
+        if bullet and lesson_covered_by_existing_md(text, bullet):
+            continue
+        missing.append(block)
+    if not missing:
+        return str(base or "")
+    insert = "".join(missing).rstrip() + "\n"
+    eof = HARVEST_LESSONS_EOF_MARKER
+    if eof in text:
+        idx = text.index(eof)
+        return text[:idx].rstrip() + "\n" + insert + text[idx:]
+    return text.rstrip() + "\n" + insert
+
+
+def _filer_pr_skill_md_content(
+    filer: Any, repo: str, skill_path: str, pr: dict[str, Any]
+) -> str:
+    """SKILL.md content from an open harvest-lesson PR head when available."""
+    want = _norm_repo_rel_path(skill_path)
+    if not want:
+        return ""
+    for item in pr.get("files") or []:
+        if not isinstance(item, dict):
+            continue
+        p = _norm_repo_rel_path(str(item.get("path") or ""))
+        if p == want:
+            content = str(item.get("content") or "")
+            if content.strip():
+                return content
+    ref = str(pr.get("branch") or "").strip()
+    if not ref:
+        return ""
+    getter = getattr(filer, "get_file_content_at_ref", None)
+    if not callable(getter):
+        return ""
+    try:
+        val = getter(repo, want, ref)
+    except Exception:
+        return ""
+    return str(val or "")
+
+
+def overlay_open_harvest_lesson_skill_md(
+    filer: Any,
+    repo: str,
+    skill_path: str,
+    base_md: str,
+    *,
+    main_md: str | None = None,
+) -> str:
+    """Fold open harvest-lesson tip anchors from sibling PR heads into base (FR #10791).
+
+    FR #11065: diff overlay harvest-tip anchors against default-branch SKILL.md so
+    open bundles do not re-import tips already on main when the seat base lags.
+    """
+    merged = str(base_md or "")
+    path = _norm_repo_rel_path(skill_path)
+    if not path:
+        return merged
+    main_ref = (
+        str(main_md)
+        if main_md is not None
+        else str(_filer_get_file(filer, repo, path) or "")
+    )
+    for pr in _filer_list_open_pulls(filer, repo):
+        if not _is_harvest_lesson_pr(pr):
+            continue
+        overlay = _filer_pr_skill_md_content(filer, repo, path, pr)
+        if overlay:
+            merged = merge_missing_harvest_tip_blocks(
+                merged, overlay, main_md=main_ref
+            )
+    return merged
 
 
 def apply_lessons_to_skill_md(
@@ -2176,7 +2465,7 @@ class FakeGitHubFiler:
         for row in self.issues:
             if str(row.get("repo") or "") == repo and int(row.get("number") or 0) == int(number):
                 return str(row.get("state") or "open")
-        return "open"
+        return ""
 
     def search_issue_by_marker(self, repo: str, marker: str) -> dict[str, Any] | None:
         if self.down:
@@ -2228,6 +2517,24 @@ class FakeGitHubFiler:
         _ = repo
         key = str(path or "").replace("\\", "/").lstrip("/")
         return str(self.repo_files.get(key) or "")
+
+    def get_file_content_at_ref(self, repo: str, path: str, ref: str) -> str:
+        """File at an open PR head branch (in-memory ``files[]``), else default branch."""
+        _ = repo
+        want = _norm_repo_rel_path(path)
+        branch = str(ref or "").strip()
+        for row in self.prs:
+            if row.get("closed"):
+                continue
+            if branch and str(row.get("branch") or "") != branch:
+                continue
+            for item in row.get("files") or []:
+                p = _norm_repo_rel_path(str(item.get("path") or ""))
+                if p == want:
+                    content = str(item.get("content") or "")
+                    if content.strip():
+                        return content
+        return self.get_file_content(repo, path)
 
     def create_draft_pr(
         self,
@@ -3069,6 +3376,11 @@ def file_submission(
             files = list(norm.get("files") or [])
             lessons = extract_harvest_lessons(raw_body)
             if kind in ("harvest", "skill") and lessons:
+                if harvest_lessons_have_truncation_ellipsis(lessons):
+                    rec["state"] = "lesson_truncated_ellipsis"
+                    rec["queued"] = False
+                    _save_record(home, rec)
+                    return rec
                 # FR #4288 / #1812: ExistingPrUrl in title/body wins over tip filing.
                 existing_early = extract_existing_pr_ref(repo, title, body)
                 if existing_early is not None:
@@ -3134,6 +3446,15 @@ def file_submission(
                 if tip_repo != str(repo or "").strip():
                     repo = tip_repo
                 lesson_blob = "\n".join(lessons) + "\n" + raw_body + "\n" + title
+                pending_fr = harvest_promote_pending_open_fr(filer, repo, lesson_blob)
+                if pending_fr:
+                    rec["state"] = "harvest_promote_pending_fr"
+                    rec["pending_fr"] = pending_fr
+                    rec["skill_book"] = book
+                    rec["lesson_count"] = len(lessons)
+                    rec["queued"] = False
+                    _save_record(home, rec)
+                    return rec
                 # FR #2991: thin FAIL-supersede already-covered twins never open lesson(harvest).
                 # Meta restatements ("already cover / close thin twins") are not product tips.
                 if is_fail_supersede_thin_twin_lesson(lesson_blob):
@@ -3145,11 +3466,13 @@ def file_submission(
                         rec["thin_twin_coverage"] = True
                     _save_record(home, rec)
                     return rec
-                # FR #2970: MRB process-routing lessons never open lesson(harvest).
-                if is_mrb_process_routing_lesson(lesson_blob):
+                # FR #2970 / #11074: MRB process + skill playbooks never open lesson(harvest).
+                if is_mrb_skill_playbook_lesson(lesson_blob):
                     book = "bobiverse-bob-job-mrb"
                     skill_path = SKILL_BOOK_PATHS[book]
-                    if mrb_process_routing_already_covered(filer, repo):
+                    if is_mrb_process_routing_lesson(lesson_blob) and mrb_process_routing_already_covered(
+                        filer, repo
+                    ):
                         rec["state"] = "lesson_already_covered"
                         rec["skill_book"] = book
                         rec["lesson_count"] = 0
@@ -3200,11 +3523,23 @@ def file_submission(
                     rec["twin_of"] = recent.get("url")
                     _save_record(home, rec)
                     return rec
-                existing_md = _filer_get_file(filer, repo, skill_path)
+                main_branch_md = _filer_get_file(filer, repo, skill_path)
+                existing_md = main_branch_md
                 # FR #9180: -SkillFile targeting the book path is the base content.
                 skill_file_base = skill_file_base_for_path(skill_path, files)
                 if skill_file_base is not None:
-                    existing_md = skill_file_base
+                    # FR #11072: seat SkillFile can lag main; backfill on-main harvest-tip blocks.
+                    existing_md = merge_missing_harvest_tip_blocks(
+                        skill_file_base, main_branch_md
+                    )
+                # FR #10791: default-branch SKILL.md lags open harvest-lesson tips.
+                existing_md = overlay_open_harvest_lesson_skill_md(
+                    filer,
+                    repo,
+                    skill_path,
+                    existing_md,
+                    main_md=main_branch_md,
+                )
                 # FR #8310: include harvest/lessons.md so archived bullets still dedupe.
                 covered_md = harvest_book_text_for_dedupe(
                     filer, repo, skill_path, existing_md
@@ -3230,8 +3565,15 @@ def file_submission(
                 # FR #9915: unique tip_anchor so parallel tips differ before union merge.
                 # Worker intake bullets append to lessons.md, not the operating manual.
                 append_path = lesson_append_path(skill_path)
+                main_md_for_body = _filer_get_file(filer, repo, append_path)
                 if append_path != str(skill_path or "").replace("\\", "/"):
-                    append_base = _filer_get_file(filer, repo, append_path)
+                    append_base = overlay_open_harvest_lesson_skill_md(
+                        filer,
+                        repo,
+                        append_path,
+                        main_md_for_body,
+                        main_md=main_md_for_body,
+                    )
                 else:
                     append_base = existing_md
                 new_md = apply_lessons_to_skill_md(
@@ -3250,11 +3592,22 @@ def file_submission(
                     repo, skill_path, lesson_files, filer=filer
                 )
                 harvest_lesson_tip.assert_lesson_files_allowlist(lesson_files)
-                lesson_title = build_lesson_pr_title(book, new_lessons)
+                # FR #11063: PR-body dedupe is against default-branch text only, not
+                # open-tip overlay folded into existing_md for patch building.
+                main_covered_md = harvest_book_text_for_dedupe(
+                    filer, repo, skill_path, main_md_for_body
+                )
+                pr_lessons = harvest_lessons_added_by_tip_anchors(
+                    main_md_for_body,
+                    new_md,
+                    covered_md=main_covered_md,
+                )
+                body_lessons = pr_lessons if pr_lessons else new_lessons
+                lesson_title = build_lesson_pr_title(book, body_lessons)
                 lesson_body = build_lesson_pr_body(
                     book=book,
                     path=append_path,
-                    lessons=new_lessons,
+                    lessons=body_lessons,
                     original_body=body,
                 )
                 lesson_labels = ["via-intake", "harvest-lesson"]
@@ -3274,7 +3627,7 @@ def file_submission(
                     rec["branch"] = out.get("branch")
                     rec["state"] = "filed"
                     rec["skill_book"] = book
-                    rec["lesson_count"] = len(new_lessons)
+                    rec["lesson_count"] = len(body_lessons)
                 except Exception as exc:
                     rec["draft_pr_error"] = f"{type(exc).__name__}: {exc}"[:500]
                     rec["state"] = "queued"
@@ -3333,7 +3686,12 @@ def file_submission(
                             body=raw_body,
                             repo=str(repo or ""),
                         )
-                        line = plain_harvest_lesson_line(title, raw_body)
+                        line = skill_source_lesson_line(title, raw_body)
+                        if harvest_lesson_line_ends_with_ellipsis(line):
+                            rec["state"] = "lesson_truncated_ellipsis"
+                            rec["queued"] = False
+                            _save_record(home, rec)
+                            return rec
                         lesson_files = [skill_source_lesson_file(book, iid, line)]
                         harvest_lesson_tip.assert_lesson_files_allowlist(lesson_files)
                         lesson_title = build_lesson_pr_title(book, [line])

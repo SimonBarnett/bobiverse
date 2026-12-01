@@ -232,6 +232,14 @@ def queue_dir(install_root) -> Path:
     return Path(install_root).joinpath(*QUEUE_SUBDIR)
 
 
+def install_root_from_qdir(qdir) -> Path:
+    """``run/startworker`` queue dir -> product install root (FR #10685)."""
+    q = Path(qdir)
+    if q.name == QUEUE_SUBDIR[-1] and q.parent.name == QUEUE_SUBDIR[-2]:
+        return q.parent.parent
+    return q
+
+
 def tray_alive(qdir, now: float | None = None, max_age: float = TRAY_ALIVE_MAX_AGE_S) -> bool:
     now = time.time() if now is None else now
     try:
@@ -426,7 +434,8 @@ class Decision:
 def decide(*, body: str, nick: str, account, channel: str, local_machine: str, gate: StartGate,
            qdir, home=None, machine_of_nick: Callable[[str], str | None], chair_nicks=("jeeves",),
            procs: Callable[[], list] | None = None, now: float | None = None,
-           owners: set | None = None, write: bool = True) -> Decision | None:
+           owners: set | None = None, write: bool = True,
+           env: dict[str, str] | None = None) -> Decision | None:
     """None when ``body`` is not a !startworker command, else the ACK/NACK decision (request already queued)."""
     parsed = parse(body)
     if parsed is None:
@@ -452,6 +461,15 @@ def decide(*, body: str, nick: str, account, channel: str, local_machine: str, g
         return None                                  # addressed to another machine's ear: not ours, stay silent
     if chan not in (local, "bobiverse") and channel:
         return nack("wrong_channel", f"use #{local} or #bobiverse", mode=mode, kind=kind)
+    # FR #10685: same suppress gate as ear cloud-worker (seat_target=0, empty-online, cloud_disabled, …).
+    try:
+        import ear_cloud_workers as ecw
+    except ImportError:  # pragma: no cover
+        from common.scripts import ear_cloud_workers as ecw  # type: ignore
+    seats_env = dict(os.environ if env is None else env)
+    suppressed, _src = ecw.cloud_seats_suppressed_detail(install_root_from_qdir(qdir), seats_env)
+    if suppressed:
+        return nack("seats_off", f"remote start refused ({suppressed})", mode=mode, kind=kind)
     if home is not None and ((Path(home) / DISABLE_FILE).exists() or os.environ.get("BOB_STARTWORKER_DISABLE")):
         return nack("disabled", "remote start is disabled on this machine", mode=mode, kind=kind)
     if not tray_alive(qdir, now):
@@ -485,7 +503,18 @@ def decide(*, body: str, nick: str, account, channel: str, local_machine: str, g
     # (not Plan/maintenance/key-dialog). Markers alone undercount after tray restart.
     snap = (procs or snapshot_procs)()
     have = count_irc_agent_seats(machine=local, procs=snap)
-    cap = min(gate.max_workers, HARD_MAX_WORKERS)
+    root = install_root_from_qdir(qdir)
+    stored_cap = None
+    try:
+        import bob_seats as _bob_seats
+
+        stored_cap = _bob_seats.read_stored_max(root)
+    except Exception:
+        stored_cap = None
+    if stored_cap is not None:
+        cap = max(0, int(stored_cap))
+    else:
+        cap = min(gate.max_workers, HARD_MAX_WORKERS)
     if mode == "agent" and have >= cap:
         return nack("cap", f"max {cap} workers ({have} IRC-joined on {local})", mode=mode, kind=kind)
     left = gate.remaining(now)

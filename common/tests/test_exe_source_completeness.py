@@ -45,6 +45,11 @@ EXE_INPUTS: dict[str, tuple[str, ...]] = {
         "airc/scripts/airc_console_service.py",
         "common/scripts/crash_report.py",
     ),
+    "airc-service-net.exe": (
+        "airc/scripts/Build-AircServiceNet.ps1",
+        "airc/dotnet/AircServiceNet/AircServiceNet.csproj",
+        "airc/dotnet/AircServiceNet/Program.cs",
+    ),
     "airc-network-installer.exe": (
         "airc/scripts/Build-AircNetworkInstaller.ps1",
         "airc/scripts/airc_network_installer_main.py",

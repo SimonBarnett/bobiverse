@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -274,6 +275,38 @@ def test_nak_busy_after_finish_is_the_same_job():
     assert not ecw.same_closed_job(None, nak)
 
 
+def test_fr10682_redispatch_after_done_is_same_job_not_new_ack():
+    """FR #10682: assign replay after DONE|GIVEUP must not start another ACK turn."""
+    closed = {
+        "task": "MRB",
+        "repo": "SimonBarnett/bobiverse",
+        "num": "10566",
+        "line": "GIVEUP MRB SimonBarnett/bobiverse#10566 reason=exit_1",
+    }
+    assign = ecw.parse_assign(
+        "redqueen-cloud1: MRB SimonBarnett/bobiverse#10566 "
+        "https://github.com/SimonBarnett/bobiverse/pull/10566",
+        "redqueen-cloud1",
+    )
+    assert assign is not None
+    assert ecw.same_closed_job(closed, assign)
+    done_closed = {
+        "task": "FR",
+        "repo": "SimonBarnett/bobiverse",
+        "num": "10601",
+        "line": "DONE FR SimonBarnett/bobiverse#10601 https://github.com/SimonBarnett/bobiverse/pull/10911",
+    }
+    fresh = ecw.parse_assign(
+        "marchhare-cloud1: FR SimonBarnett/bobiverse#10699 "
+        "https://github.com/SimonBarnett/bobiverse/issues/10699",
+        "marchhare-cloud1",
+    )
+    assert not ecw.same_closed_job(done_closed, fresh)
+    src = Path(ecw.__file__).read_text(encoding="utf-8")
+    assert "offer = parsed or restart" in src
+    assert "same_closed_job(closed, offer)" in src
+
+
 def test_busy_accepted_nak_is_a_restart():
     line = "marchhare-cloud1: NAK !BORED busy (accepted MRB SimonBarnett/bobiverse#10618)"
     parsed = ecw.parse_busy_accepted(line, "marchhare-cloud1")
@@ -327,6 +360,50 @@ def test_repeated_offer_or_nudge_asks_for_the_same_ack():
     )
 
 
+def test_fr11026_chair_nudge_asks_bored_matches_heal_wire():
+    nick = "redqueen-cloud1"
+    heal = (
+        f":Jeeves!j@h PRIVMSG #redqueen :nudge: {nick} "
+        "bored-latency lag_s=398 ask !bored"
+    )
+    quiet = (
+        f":Jeeves!j@h PRIVMSG #redqueen :nudge: {nick} "
+        "quiet 120s with 3 offerable - ask !bored"
+    )
+    assert ecw.chair_nudge_asks_bored(heal, nick)
+    assert ecw.chair_nudge_asks_bored(quiet, nick)
+    assert not ecw.chair_nudge_asks_bored(
+        ":Jeeves!j@h PRIVMSG #redqueen :nudge: redqueen-cloud2 ask !bored", nick
+    )
+    assert not ecw.chair_nudge_asks_bored(
+        f":Jeeves!j@h PRIVMSG #redqueen :nudge: {nick} recycling seat", nick
+    )
+
+
+def test_fr11026_idle_recv_loop_honors_shop_bored_nudge():
+    src = Path(ecw.__file__).read_text(encoding="utf-8")
+    assert "chair_nudge_asks_bored" in src
+    assert 'log_line("nudge-bored"' in src
+    assert "_say_bored(force=force)" in src
+
+
+def test_exit_flush_reads_done_without_newline(tmp_path):
+    """Agent wrote DONE and exited before a newline. Do not invent agent_exit."""
+    repo = "SimonBarnett/bobiverse"
+    box = tmp_path / "outbox.txt"
+    line = f"DONE MRB {repo}#10752 PASS https://github.com/SimonBarnett/bobiverse/pull/10752"
+    box.write_bytes(line.encode("utf-8"))
+    waiting, held = ecw.read_new_outbox(box, 0)
+    assert waiting == []
+    assert held == 0
+    flushed, off = ecw.read_new_outbox(box, 0, flush=True)
+    assert off == len(line.encode("utf-8"))
+    payload = ecw.outbox_payload(flushed[0])
+    assert ecw.job_terminal(payload, "MRB", repo, "10752").startswith("DONE MRB")
+    src = Path(ecw.__file__).read_text(encoding="utf-8")
+    assert "read_new_outbox(outbox, out_off, flush=True)" in src
+
+
 def test_printed_done_counts_and_outbox_lines_stay_split(tmp_path):
     repo = "SimonBarnett/bobiverse"
     said = f"**IRC closeout:** DONE FR {repo}#10591 https://github.com/SimonBarnett/bobiverse/pull/10641"
@@ -367,6 +444,25 @@ def test_bored_once_a_minute_and_never_while_working():
     assert ecw.bored_due(True, 0, 100) is False
     assert ecw.bored_due(False, 100, 159) is False
     assert ecw.bored_due(False, 100, 160) is True
+    # Chair pushes on DONE. !bored inside the quiet window is NAK busy (offered).
+    assert ecw.bored_due(False, 0, 100, released_at=90) is False
+    assert ecw.bored_due(False, 0, 100, released_at=70) is True
+
+
+def test_fr10547_http_error_logs_status_not_body():
+    err = urllib.error.HTTPError(
+        "https://api.cursor.com/v1/agents",
+        403,
+        "Forbidden",
+        hdrs=None,
+        fp=None,
+    )
+    assert ecw.exception_log_fields(err) == {"reason": "HTTPError", "http_status": 403}
+    line = ecw.log_line("cloud-agent-failure", "marchhare-cloud1", **ecw.exception_log_fields(err))
+    assert "http_status=403" in line
+    assert "Forbidden" not in line
+    assert "Bearer" not in line
+    assert ecw.exception_log_fields(RuntimeError("boom")) == {"reason": "RuntimeError"}
 
 
 def test_cloud_nick_any_number_is_a_shop_seat():
@@ -425,13 +521,14 @@ def test_fr10573_seat_target_zero_suppresses_cloud(tmp_path, monkeypatch):
     assert ecw.cloud_seats_suppressed(tmp_path, env) == "seat_target=0"
 
 
-def test_fr10670_empty_online_disabled_suppresses_ear_cloud(tmp_path, monkeypatch):
+def test_fr10670_empty_online_alone_does_not_suppress_cloud_without_bridge_pin(tmp_path, monkeypatch):
     monkeypatch.setattr(ecw, "resolve_bob_cloud_disabled", lambda *a, **k: (False, ""))
+    monkeypatch.setattr(ecw, "_bridge_candidates", lambda env=None: [])
     flag = tmp_path / "run" / "startworker"
     flag.mkdir(parents=True)
     (flag / "empty-online.disabled").write_text("operator\n", encoding="utf-8")
     assert ecw.empty_online_disabled(tmp_path) is True
-    assert ecw.cloud_seats_suppressed(tmp_path, {}) == "empty-online.disabled"
+    assert ecw.cloud_seats_suppressed(tmp_path, {}) == ""
 
 
 def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
@@ -446,10 +543,14 @@ def test_start_agent_process_is_headless_popen(monkeypatch, tmp_path):
     proc = ecw.start_agent_process(
         [r"C:\agent.cmd", "run"],
         cwd=str(tmp_path),
-        env={"USERPROFILE": r"C:\Users\Administrator"},
+        env={
+            "USERPROFILE": r"C:\Users\Administrator",
+            "CURSOR_API_KEY": "seat-key",
+        },
         seat_dir=tmp_path / "seat",
     )
     assert len(seen) == 1
+    assert seen[0]["stdin"] is subprocess.DEVNULL
     assert seen[0]["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
     assert not isinstance(proc, ecw.SessionAgent)
 
@@ -477,7 +578,11 @@ def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypat
 
     logged: list[str] = []
     with mock.patch.object(irc_agent, "info", side_effect=lambda m: logged.append(m)):
-        with mock.patch.dict("os.environ", {"BOB_BRIDGE_HOME": str(bridge)}, clear=False):
+        with mock.patch.dict(
+            "os.environ",
+            {"BOB_BRIDGE_HOME": str(bridge), "BOB_CLOUD_DISABLED": ""},
+            clear=False,
+        ):
             ecw.start_from_ear(ear)
     assert called["pair"] == 0
     assert ear._cloud_workers_started is True
@@ -499,3 +604,87 @@ def test_api_key_from_env_or_file_never_logged(tmp_path):
     line = ecw.log_line("resolve", "marchhare-cloud1", credential=src)
     assert "filekey" not in line
     assert "credential=file:config/cursor.api.key" in line
+
+def test_recover_mrb_verdict_board_shapes():
+    repo = "SimonBarnett/bobiverse"
+    void_board = (
+        f"MRB {repo}#10827\n"
+        "# MRB #10827 — **VOID** (not merged)\n"
+        "Drift verdict: PASS\n"
+        "closed as duplicate\n"
+    )
+    line = ecw.seat_finish_line([void_board], "MRB", repo, "10827")
+    assert line.startswith("DONE MRB") and " FAIL " in line
+
+    list_verdict = (
+        f"## MRB: [PR #973](https://github.com/{repo}/pull/973) — **PASS**\n"
+        f"- **Verdict:** PASS\n"
+        f"hostile review **PASS**\n"
+        f"{repo}#973\n"
+    )
+    assert ecw.seat_finish_line([list_verdict], "MRB", repo, "973").startswith(
+        f"DONE MRB {repo}#973 PASS"
+    )
+
+    heading = f"### Drift: **PASS**\nFull hostile review **PASS**\n{repo}#979\n"
+    assert ecw.seat_finish_line([heading], "MRB", repo, "979").startswith(
+        f"DONE MRB {repo}#979 PASS"
+    )
+
+
+def test_recover_fr_closes_and_incomplete_no_pr():
+    repo = "SimonBarnett/bobiverse"
+    done_fr = (
+        f"Implemented FR #{9130}\n"
+        f"### PR\n"
+        f"Closes {repo}#9130\n"
+        f"https://github.com/{repo}/pull/10900\n"
+    )
+    assert ecw.seat_finish_line([done_fr], "FR", repo, "9130") == (
+        f"DONE FR {repo}#9130 https://github.com/{repo}/pull/10900"
+    )
+
+    incomplete = (
+        f"Work for {repo}#953 is ready locally.\n"
+        "I can open a PR if you want.\n"
+        "say if you want a PR\n"
+    )
+    assert ecw.seat_finish_line([incomplete], "FR", repo, "953") == (
+        f"GIVEUP FR {repo}#953 reason=no_pr"
+    )
+
+
+def test_recover_fenced_text_done_and_slice_chunk():
+    repo = "SimonBarnett/bobiverse"
+    fenced = (
+        "notes\n"
+        "```text\n"
+        f"DONE MRB {repo}#965 PASS https://github.com/{repo}/pull/965\n"
+        "```\n"
+    )
+    assert ecw.seat_finish_line([fenced], "MRB", repo, "965").startswith(
+        f"DONE MRB {repo}#965 PASS"
+    )
+
+    raw = (
+        f"launch MRB {repo}#100\nold junk Verdict: FAIL\n"
+        f"launch MRB {repo}#965\n"
+        f"Verdict: PASS\n{repo}#965\n"
+        f"launch FR {repo}#1\nlater\n"
+    )
+    chunk = ecw.slice_agent_launch_chunk(raw, "MRB", f"{repo}#965")
+    assert "launch MRB" in chunk and "#965" in chunk
+    assert "launch FR" not in chunk
+    assert "old junk" not in chunk
+
+
+def test_job_prompt_forbids_ask_to_open_pr():
+    prompt = ecw.job_prompt("a", "FR", "SimonBarnett/bobiverse", "9")
+    assert "Do not stop at" in prompt
+    assert "Chat Verdict: PASS is not enough" in prompt
+
+
+def test_bare_exit_reason_is_no_shop_done():
+    src = Path(ecw.__file__).read_text(encoding="utf-8")
+    assert "reason=no_shop_done" in src
+    assert 'finish = f"{finish} reason=agent_exit"' not in src

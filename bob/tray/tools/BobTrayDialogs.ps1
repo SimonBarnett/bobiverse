@@ -332,11 +332,24 @@ function Format-BobTrayStatusWorkerLine {
         [bool]$ModelMismatch = $false,
         [string]$StartEffort = '',
         [string]$LastProgress = '',
-        [string]$ProgressPhase = ''
+        [string]$ProgressPhase = '',
+        [string]$WorkSince = ''
     )
     $n = ([string]$Nick).Trim()
     if (-not $n) { return $null }
     $st = ([string]$State).Trim().ToLowerInvariant()
+    $sinceMins = $null
+    $since = ([string]$WorkSince).Trim()
+    if ($since) {
+        try {
+            $t = [datetime]::Parse($since, $null, [Globalization.DateTimeStyles]::RoundtripKind)
+            if ($t.Kind -eq [DateTimeKind]::Unspecified) { $t = [datetime]::SpecifyKind($t, [DateTimeKind]::Utc) }
+            $delta = [datetime]::UtcNow - $t.ToUniversalTime()
+            $mins = [int][Math]::Floor($delta.TotalMinutes)
+            if ($mins -lt 0) { $mins = 0 }
+            $sinceMins = $mins
+        } catch { $sinceMins = $null }
+    }
     $text = 'idle'
     if ($st -eq 'doing') {
         $w = ([string]$Work) -replace '[
@@ -345,25 +358,10 @@ function Format-BobTrayStatusWorkerLine {
         $w = $w.Trim()
         if (-not $w) { $w = 'working' }
         $text = $w
-                # FR #8155: show last_progress age (activity clock), not state-change updated.
-        # Get-BobJobAge lives in BobBridge module scope; Dialogs is dot-sourced outside it.
-        $lp = ([string]$LastProgress).Trim()
-        if ($lp) {
-            $age = '?'
-            try {
-                $t = [datetime]::Parse($lp, $null, [Globalization.DateTimeStyles]::RoundtripKind)
-                if ($t.Kind -eq [DateTimeKind]::Unspecified) { $t = [datetime]::SpecifyKind($t, [DateTimeKind]::Utc) }
-                $ts = [datetime]::UtcNow - $t.ToUniversalTime()
-                if ($ts.TotalHours -ge 1) { $age = ('{0}h{1}m' -f [int]$ts.TotalHours, $ts.Minutes) }
-                elseif ($ts.TotalMinutes -ge 1) { $age = ('{0}m' -f [int]$ts.TotalMinutes) }
-                elseif ($ts.TotalSeconds -ge 0) { $age = ('{0}s' -f [int]$ts.TotalSeconds) }
-            } catch { $age = '?' }
-            if ($age -and $age -ne '?') {
-                $phase = ([string]$ProgressPhase).Trim()
-                if ($phase) { $text = ('{0} · progress {1} ({2})' -f $text, $age, $phase) }
-                else { $text = ('{0} · progress {1}' -f $text, $age) }
-            }
-        }
+        if ($null -ne $sinceMins) { $text = ('{0} {1}m' -f $text, $sinceMins) }
+    }
+    elseif ($st -eq 'idle' -and $null -ne $sinceMins) {
+        $text = ('idle {0}m' -f $sinceMins)
     }
     elseif ($st -eq 'offered') {
         $w = ([string]$Work) -replace '[
@@ -453,7 +451,7 @@ function Get-BobTrayDigestWorkerLinesForMachine {
             $nick = [string]$prop.Name
             if ($nick -notmatch '^[A-Za-z0-9_]+-\d+$') { continue }
             $val = $prop.Value
-            $state = 'idle'; $work = ''; $kind = ''; $sm = ''; $mm = $false; $lp = ''; $pp = ''
+            $state = 'idle'; $work = ''; $kind = ''; $sm = ''; $mm = $false; $lp = ''; $pp = ''; $ws = ''
             if ($val -is [pscustomobject] -or $val -is [System.Collections.IDictionary]) {
                 if ($val.state) { $state = [string]$val.state }
                 if ($val.work) { $work = [string]$val.work }
@@ -470,8 +468,11 @@ function Get-BobTrayDigestWorkerLinesForMachine {
                 if ($val.PSObject.Properties.Name -contains 'progress_phase' -and $val.progress_phase) {
                     $pp = [string]$val.progress_phase
                 }
+                if ($val.PSObject.Properties.Name -contains 'work_since' -and $val.work_since) {
+                    $ws = [string]$val.work_since
+                }
             }
-            $ln = Format-BobTrayStatusWorkerLine -Nick $nick -State $state -Work $work -Kind $kind -StartModel $sm -ModelMismatch:$mm -LastProgress $lp -ProgressPhase $pp
+            $ln = Format-BobTrayStatusWorkerLine -Nick $nick -State $state -Work $work -Kind $kind -StartModel $sm -ModelMismatch:$mm -LastProgress $lp -ProgressPhase $pp -WorkSince $ws
             if ($ln) { [void]$lines.Add($ln) }
         }
     }
@@ -486,6 +487,7 @@ function Get-BobTrayDigestWorkerLinesForMachine {
             $mm = $false
             $lp = ''
             $pp = ''
+            $ws = ''
             if ($w -is [pscustomobject] -or $w -is [System.Collections.IDictionary]) {
                 if ($w.nick) { $nick = [string]$w.nick }
                 if ($w.state) { $state = [string]$w.state }
@@ -502,8 +504,11 @@ function Get-BobTrayDigestWorkerLinesForMachine {
                 if ($w.PSObject.Properties.Name -contains 'progress_phase' -and $w.progress_phase) {
                     $pp = [string]$w.progress_phase
                 }
+                if ($w.PSObject.Properties.Name -contains 'work_since' -and $w.work_since) {
+                    $ws = [string]$w.work_since
+                }
             }
-            $ln = Format-BobTrayStatusWorkerLine -Nick $nick -State $state -Work $work -Kind $kind -StartModel $sm -ModelMismatch:$mm -LastProgress $lp -ProgressPhase $pp
+            $ln = Format-BobTrayStatusWorkerLine -Nick $nick -State $state -Work $work -Kind $kind -StartModel $sm -ModelMismatch:$mm -LastProgress $lp -ProgressPhase $pp -WorkSince $ws
             if ($ln) { [void]$lines.Add($ln) }
         }
     }

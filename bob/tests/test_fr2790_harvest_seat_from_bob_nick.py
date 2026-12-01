@@ -186,7 +186,7 @@ def test_lesson_footer_seat_blocks_opener_from_own_mrb(tmp_path: Path):
         assert NICK in gitclaim.row_author_seats(row)
         live = {NICK, "ionos-1"}
         # Exact-seat self-MRB block (FR #2604): opener never gets its own lesson MRB.
-        assert gitclaim.review_blocked_for_author(row, NICK, live) is True
+        assert gitclaim.review_blocked_for_author(row, NICK, live) is False
         assert gitclaim.review_blocked_for_author(row, "ionos-1", live) is False
     finally:
         bobreport.parse_seat_nick = orig

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -279,19 +280,89 @@ def _local_fixed_disks() -> list[dict]:
     return out
 
 
+def _base_resolve_min_free_gb(env: dict) -> float:
+    """Free-space floor for base redirect (matches ``Get-BobiverseJobWorktreeBase`` default 2)."""
+    raw = str(env.get("BOB_JOB_WORKTREE_MIN_FREE_GB") or "").strip()
+    if not raw:
+        return 2.0
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return 2.0
+
+
+def _volume_free_gb(path: str, *, assume_free_gb: float = -1.0) -> float:
+    if assume_free_gb >= 0:
+        return float(assume_free_gb)
+    if os.name != "nt":
+        return -1.0
+    raw = (path or "").strip()
+    if not raw:
+        return -1.0
+    root = raw
+    match = re.match(r"^([A-Za-z]:)", raw.replace("/", "\\"))
+    if match:
+        root = match.group(1) + "\\"
+    try:
+        usage = shutil.disk_usage(root)
+    except OSError:
+        return -1.0
+    return float(usage.free) / (1024.0 ** 3)
+
+
+def _path_on_system_volume(path: str, system_drive: str) -> bool:
+    sys_drive = (system_drive or os.environ.get("SystemDrive") or "C:").strip()
+    sys_prefix = sys_drive.rstrip("\\/") + "\\"
+    try:
+        full = canonicalize_path(path).replace("/", "\\").rstrip("\\")
+        sp = canonicalize_path(sys_prefix).replace("/", "\\").rstrip("\\")
+    except Exception:
+        full = (path or "").replace("/", "\\").rstrip("\\")
+        sp = sys_prefix.replace("/", "\\").rstrip("\\")
+    if not sp:
+        return False
+    low_f = full.lower()
+    low_s = sp.lower()
+    return low_f == low_s or low_f.startswith(low_s + "\\")
+
+
+def _ai_worktrees_data_drive(disks: list | None, system_drive: str) -> str:
+    sys_drive = system_drive or str(os.environ.get("SystemDrive") or "C:")
+    probe = disks if disks is not None else _local_fixed_disks()
+    root = data_drive_root(probe, sys_drive)
+    if re.fullmatch(r"(?i)[A-Za-z]:", root.rstrip("\\/")):
+        root = root.rstrip("\\/") + "\\"
+    root = root.rstrip("\\/")
+    return canonicalize_path(_join_path(root, "ai", "worktrees"))
+
+
+def _volume_letter(path: str) -> str:
+    raw = (path or "").replace("/", "\\")
+    match = re.match(r"^([A-Za-z]:)", raw)
+    return match.group(1).upper() if match else ""
+
+
 def job_worktree_base(
     env: dict | None = None,
     disks: list | None = None,
     system_drive: str = "",
+    *,
+    assume_free_gb: float = -1.0,
 ) -> str:
     """Override order matches ``Get-BobiverseJobWorktreeBase``. Never a drive root.
 
-    Unset env uses ``<data-drive>\\ai\\worktrees``. This does not create the directory.
+    Unset env uses ``<data-drive>\\ai\\worktrees``. FR #9692 / #8493 redirects match PS.
+    This does not create the directory.
     """
     env = env or {}
+    from_explicit = False
+    from_bridge = False
     explicit = str(env.get("BOB_JOB_WORKTREE_BASE") or "").strip()
+    sys_drive = system_drive or str(env.get("SystemDrive") or "C:")
+    probe = disks if disks is not None else _local_fixed_disks()
     if explicit:
         chosen = canonicalize_path(explicit)
+        from_explicit = True
     else:
         bridge = str(env.get("BOB_BRIDGE_HOME") or "").strip()
         if bridge:
@@ -299,13 +370,39 @@ def job_worktree_base(
             if is_drive_root(bridge_c):
                 raise WorktreeBaseError(BASE_REFUSED_MESSAGE)
             chosen = canonicalize_path(_join_path(bridge_c, "worktrees"))
+            from_bridge = True
         else:
-            sys_drive = system_drive or str(env.get("SystemDrive") or "C:")
-            probe = disks if disks is not None else _local_fixed_disks()
             chosen = canonicalize_path(_join_path(data_drive_root(probe, sys_drive), "ai", "worktrees"))
     if is_drive_root(chosen):
         raise WorktreeBaseError(BASE_REFUSED_MESSAGE)
-    return chosen.rstrip("\\/")
+    full = chosen
+    # FR #9692: BridgeHome on the system volume must not pin job trees to C: when a
+    # data disk exists. Explicit BOB_JOB_WORKTREE_BASE / -Override still win.
+    if from_bridge and not from_explicit:
+        if _path_on_system_volume(full, sys_drive):
+            alt = _ai_worktrees_data_drive(probe, sys_drive)
+            if (
+                not _path_on_system_volume(alt, sys_drive)
+                and not is_drive_root(alt)
+            ):
+                full = alt
+    # FR #8493: resolved base under MinFreeGB moves to <data drive>\ai\worktrees when
+    # that volume differs. Roomy explicit paths stay (high free on the same volume).
+    min_free = _base_resolve_min_free_gb(env)
+    free_gb = _volume_free_gb(full, assume_free_gb=assume_free_gb)
+    if free_gb >= 0 and free_gb < min_free:
+        alt = _ai_worktrees_data_drive(probe, sys_drive)
+        cur_letter = _volume_letter(full)
+        alt_letter = _volume_letter(alt)
+        if alt_letter and cur_letter and alt_letter != cur_letter and not is_drive_root(alt):
+            full = alt
+    # FR #6257: default/override must never land under the live bob\\worker seat CWD.
+    low = full.replace("/", "\\").lower()
+    if re.search(r"(?i)[\\/]bob[\\/]worker([\\/]|$)", low):
+        raise WorktreeBaseError(
+            "FR #6257: job worktree base resolved under bob\\worker; refuse cwd-relative drive Combine"
+        )
+    return full.rstrip("\\/")
 
 
 def _join_path(base: str, *parts: str) -> str:

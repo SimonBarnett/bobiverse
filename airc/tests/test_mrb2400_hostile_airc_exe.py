@@ -14,10 +14,12 @@ OPS = ROOT / "airc/docs/airc-ops.md"
 JEEVES_BUILD = ROOT / "jeeves/scripts/Build-Jeeves.ps1"
 
 
-def test_mrb2400_build_mirrors_jeeves_onefile_smoke():
+def test_mrb2400_build_onedir_for_native_scm_smoke():
     a = BUILD.read_text(encoding="utf-8")
     j = JEEVES_BUILD.read_text(encoding="utf-8")
-    for needle in ("--onefile", "--noconfirm", "--clean", "PyInstaller"):
+    assert "--onedir" in a
+    assert "--onefile" not in a
+    for needle in ("--noconfirm", "--clean", "PyInstaller"):
         assert needle in a and needle in j
     assert "--selftest" in a
     assert "--name', 'airc'" in a or '--name", "airc"' in a

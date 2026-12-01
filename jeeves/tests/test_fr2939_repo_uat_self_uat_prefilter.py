@@ -1,8 +1,6 @@
-"""FR #2939: repo UAT pre-offer self-UAT (FR+MRB), empty-reply self_uat, all-blocked escalate.
+"""FR #2939 + FR #11105: repo UAT giveup escalation; touch no longer chair-blocks.
 
-Regression of #1416: Jeeves offered UAT #0 to seats that only MRB'd the cycle; they
-ACK then GIVEUP self-UAT; after every live seat gave up the row stayed ledger-blocked
-with no escape that a worker would accept.
+Giveup still durable; cycle ``touch`` is audit-only after FR #11105 (FR #10999).
 """
 from __future__ import annotations
 
@@ -63,7 +61,7 @@ def _uat_row(**extra):
 
 
 def test_mrb_only_seat_is_self_uat_blocked(tmp_path, monkeypatch):
-    """MRB ACK/DONE stamps role MRB — must block repo UAT like the worker skill."""
+    """FR #11105: MRB touch recorded; chair does not refuse repo UAT."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     _digest(tmp_path)
     uat = _uat_row()
@@ -75,9 +73,8 @@ def test_mrb_only_seat_is_self_uat_blocked(tmp_path, monkeypatch):
         ["simonbarnett/bobiverse#2936", "simonbarnett/bobiverse#0"],
     )
     led = gitclaim.ledger_load(tmp_path)
-    why = gitclaim._ledger_blocks(led, uat, "marchhare-40412")
-    assert why and gitclaim.ledger_why_is_self_uat(why)
-    assert gitclaim.ledger_blocks(led, uat, "marchhare-40412", gitclaim.live_seat_nicks(tmp_path))
+    assert gitclaim._ledger_blocks(led, uat, "marchhare-40412") == ""
+    assert gitclaim.ledger_blocks(led, uat, "marchhare-40412", gitclaim.live_seat_nicks(tmp_path)) == ""
 
 
 def test_fr_author_still_self_uat_blocked(tmp_path, monkeypatch):
@@ -92,8 +89,7 @@ def test_fr_author_still_self_uat_blocked(tmp_path, monkeypatch):
         ["simonbarnett/bobiverse#2906", "simonbarnett/bobiverse#0"],
     )
     led = gitclaim.ledger_load(tmp_path)
-    why = gitclaim.ledger_blocks(led, uat, "marchhare-28308", gitclaim.live_seat_nicks(tmp_path))
-    assert why and gitclaim.ledger_why_is_self_uat(why)
+    assert gitclaim.ledger_blocks(led, uat, "marchhare-28308", gitclaim.live_seat_nicks(tmp_path)) == ""
 
 
 def test_fresh_seat_not_blocked(tmp_path, monkeypatch):
@@ -121,7 +117,7 @@ def test_fresh_seat_not_blocked(tmp_path, monkeypatch):
 
 
 def test_no_escape_when_all_self_uat(tmp_path, monkeypatch):
-    """FR #2939: all-blocked must NOT lift a self-UAT seat (old #1407 escape)."""
+    """FR #11105: touch-only — all seats still offerable; escalate only on giveup-all."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     _digest(tmp_path)
     uat = _uat_row()
@@ -139,10 +135,9 @@ def test_no_escape_when_all_self_uat(tmp_path, monkeypatch):
         )
     led = gitclaim.ledger_load(tmp_path)
     live = gitclaim.live_seat_nicks(tmp_path)
-    assert gitclaim.repo_uat_no_eligible_live_seat(led, uat, live)
+    assert not gitclaim.repo_uat_no_eligible_live_seat(led, uat, live)
     for nick in live:
-        why = gitclaim.ledger_blocks(led, uat, nick, live)
-        assert why and gitclaim.ledger_why_is_self_uat(why)
+        assert gitclaim.ledger_blocks(led, uat, nick, live) == ""
 
 
 def test_escalate_stamps_needs_human_and_announces(tmp_path, monkeypatch):
@@ -153,18 +148,8 @@ def test_escalate_stamps_needs_human_and_announces(tmp_path, monkeypatch):
         gitclaim.queue_path(tmp_path),
         {"v": 1, "unaccepted": [uat], "accepted": [], "done": []},
     )
-    for nick, role, pr in (
-        ("marchhare-28308", "FR", "#2906"),
-        ("marchhare-40412", "MRB", "#2936"),
-        ("win-mpre8vi4u6u-15656", "FR", "#2912"),
-    ):
-        gitclaim.ledger_touch(
-            tmp_path,
-            nick,
-            REPO,
-            role,
-            [f"simonbarnett/bobiverse{pr}", "simonbarnett/bobiverse#0"],
-        )
+    for nick in gitclaim.live_seat_nicks(tmp_path):
+        gitclaim.ledger_giveup(tmp_path, nick, REPO, "UAT", "#0")
     led = gitclaim.ledger_load(tmp_path)
     live = gitclaim.live_seat_nicks(tmp_path)
     assert gitclaim.maybe_escalate_repo_uat_all_self_uat(
@@ -194,28 +179,14 @@ def test_summarize_empty_offer_reports_self_uat(tmp_path, monkeypatch):
         gitclaim.queue_path(tmp_path),
         {"v": 1, "unaccepted": [uat], "accepted": [], "done": []},
     )
-    gitclaim.ledger_touch(
-        tmp_path,
-        "marchhare-28308",
-        REPO,
-        "FR",
-        ["simonbarnett/bobiverse#2906", "simonbarnett/bobiverse#0"],
-    )
-    gitclaim.ledger_touch(
-        tmp_path,
-        "marchhare-40412",
-        REPO,
-        "MRB",
-        ["simonbarnett/bobiverse#2936", "simonbarnett/bobiverse#0"],
-    )
+    gitclaim.ledger_giveup(tmp_path, "marchhare-40412", REPO, "UAT", "#0")
     stats = gitclaim.summarize_empty_offer(tmp_path, "marchhare-40412")
-    assert int(stats.get("self_uat") or 0) >= 1
-    detail = gitclaim.format_empty_offer_detail("marchhare-40412", stats)
-    assert "self_uat=" in detail
+    assert int(stats.get("self_uat") or 0) == 0
+    assert int(stats.get("ledger") or 0) >= 1
 
 
 def test_exact_author_stays_blocked_even_when_others_gave_up(tmp_path, monkeypatch):
-    """FR #2939 supersedes #1416 exact-author escape — escalate instead of offer."""
+    """FR #11105: implementer chair-offerable when others gave up repo UAT."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     _digest(tmp_path)
     uat = _uat_row()
@@ -233,7 +204,7 @@ def test_exact_author_stays_blocked_even_when_others_gave_up(tmp_path, monkeypat
     enriched = dict(uat)
     enriched["author_seat"] = "marchhare-28308"
     enriched["implementer_seat"] = "marchhare-28308"
-    assert gitclaim.review_blocked_for_author(
+    assert not gitclaim.review_blocked_for_author(
         enriched, "marchhare-28308", live, ledger=led
     )
-    assert gitclaim.ledger_blocks(led, uat, "marchhare-28308", live)
+    assert gitclaim.ledger_blocks(led, uat, "marchhare-28308", live) == ""

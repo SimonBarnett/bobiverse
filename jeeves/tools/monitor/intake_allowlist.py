@@ -218,6 +218,31 @@ def check(args, opener: Optional[Callable[..., Any]] = None):
         (not p.get("probe_error")) and (not p.get("allowed")) for p in probes
     )
     has_probe_err = any(p.get("probe_error") for p in probes)
+    gateway_down = False
+    if has_probe_err and not has_denial and probes:
+        gateway_down = all(
+            p.get("probe_error")
+            and int(p.get("http_status") or 0) in (502, 503, 504)
+            for p in probes
+        )
+    if gateway_down:
+        return (
+            {
+                "ok": True,
+                "soft_ok": True,
+                "reason": "intake_gateway_down",
+                "intake_url": url,
+                "required": list(required),
+                "probes": probes,
+                "findings": [
+                    "FR #10728: intake route HTTP 502-class (BobCallback/IIS); not allowlist drift"
+                ],
+                "remediation": (
+                    "heal BobWebhooks/BobCallback on chair host before probing repo_not_allowed"
+                ),
+            },
+            EXIT_OK,
+        )
     remediation_parts: list[str] = []
     if has_denial:
         remediation_parts.append(

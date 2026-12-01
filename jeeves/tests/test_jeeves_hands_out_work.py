@@ -134,10 +134,10 @@ def test_fr2339_sibling_ignores_pinned_out_other_machine(_home):
     assert parsed is not None and bobreport.fold_machine_id(parsed[0]) == "marchhare"
     assert gitclaim.review_blocked_for_author(
         row, "walrus-14452", live, free=free
-    ) is True  # exact author
+    ) is False  # FR #10999 chair author gate removed
     assert gitclaim.review_blocked_for_author(
         row, "walrus-7764", live, free=free
-    ) is False  # FR #9574 exact-seat; pin gate still excludes marchhare
+    ) is False
     assert gitclaim.row_blocked_for_machine(row, "marchhare-40208") is True
     status, job = gitclaim.offer_focus_top(
         _home,
@@ -179,15 +179,13 @@ def test_fr2339_uat_sibling_ignores_pinned_out_other_machine(_home, pinned):
     ledger = gitclaim.ledger_load(_home)
     assert gitclaim.review_blocked_for_author(
         row, "walrus-14452", live, ledger, free=free
-    ) is True  # exact author always blocked
-    sibling_blocked = gitclaim.review_blocked_for_author(
+    ) is False  # FR #10999
+    assert gitclaim.review_blocked_for_author(
         row, "walrus-7764", live, ledger, free=free
-    )
+    ) is False
     if pinned:
-        assert sibling_blocked is False  # marchhare pinned out => not viable
         assert gitclaim.row_blocked_for_machine(row, "marchhare-40208") is True
     else:
-        assert sibling_blocked is True  # unpinned marchhare is viable other-machine seat
         assert gitclaim.row_blocked_for_machine(row, "marchhare-40208") is False
     status, job = gitclaim.offer_focus_top(
         _home,
@@ -200,4 +198,5 @@ def test_fr2339_uat_sibling_ignores_pinned_out_other_machine(_home, pinned):
     if pinned:
         assert status != "empty" and job and str(job.get("id")) in ("#0", "0")
     else:
-        assert status == "empty" and job is None
+        # FR #11105: sibling may be offered repo UAT when marchhare is not machine-pinned out.
+        assert status == "ok" and job and str(job.get("id")) in ("#0", "0")

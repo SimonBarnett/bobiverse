@@ -25,17 +25,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 # Only allowlisted hotpatches load from InstallRoot\\scripts (bobreport,
-# opencode_fuel FR #6263, startworker FR #8613). Putting that directory on
-# sys.path also shadowed gitclaim and every other ear import with whatever old
-# file was still on disk (reader AttributeError on shop_line_resets_bored_clock).
-# Other modules stay in the frozen embed. startworker is NOT in
-# EAR_RUNTIME_DISK_SCRIPTS so tip hotpatch works without an ear rebuild.
-FROZEN_SCRIPT_OVERLAY = ("bobreport", "opencode_fuel", "startworker")
+# opencode_fuel FR #6263, startworker FR #8613, ear_cloud_workers FR #10665).
+# Putting that directory on sys.path also shadowed gitclaim and every other
+# ear import with whatever old file was still on disk (reader AttributeError on
+# shop_line_resets_bored_clock). Other modules stay in the frozen embed.
+# startworker / ear_cloud_workers are NOT in EAR_RUNTIME_DISK_SCRIPTS so tip
+# hotpatch works without an ear rebuild or provenance match.
+FROZEN_SCRIPT_OVERLAY = ("bobreport", "opencode_fuel", "startworker", "ear_cloud_workers", "bob_seats")
 # FR #7548: these files ship in the ear artifact and must match provenance.
 EAR_RUNTIME_DISK_SCRIPTS = ("bobreport.py", "opencode_fuel.py")
 BOBREPORT_OVERLAY_MARKER = "def opencode_install_root"
 OPENCODE_FUEL_OVERLAY_MARKER = "GO_ZEN_USAGE_USER_AGENT"  # FR #6263
 STARTWORKER_OVERLAY_MARKER = "OPENCODE_SLOTS"  # FR #8613 / #8610 tip grammar
+EAR_CLOUD_WORKERS_OVERLAY_MARKER = "cloud_seats_suppressed_detail"  # FR #10665
+BOB_SEATS_OVERLAY_MARKER = "apply_shrink"  # FR #11068 / #11070
 
 # FR #6282: frozen/disk gitclaim must expose shop claim helpers. Fail at startup
 # when a build/hotpatch mismatch would otherwise AttributeError inside the reader.
@@ -104,6 +107,10 @@ class _InstallScriptOverlay:
             return None
         if fullname == "startworker" and STARTWORKER_OVERLAY_MARKER not in text:
             return None
+        if fullname == "ear_cloud_workers" and EAR_CLOUD_WORKERS_OVERLAY_MARKER not in text:
+            return None
+        if fullname == "bob_seats" and BOB_SEATS_OVERLAY_MARKER not in text:
+            return None
         import importlib.util
 
         return importlib.util.spec_from_file_location(fullname, file)
@@ -143,17 +150,28 @@ def assert_ear_runtime_scripts(scripts: Path, provenance: Path) -> None:
 
 
 def enforce_ear_runtime_scripts(scripts: Path, provenance: Path) -> None:
-    """Report then exit when the runtime scripts do not match the manifest.
+    """Validate runtime scripts at ear startup.
 
     FR #7548 / MRB #7554: skip when provenance is absent so Build-BobEar smoke
     (fresh dist\\bob-ear.exe before the artifact stages provenance.txt) can
     probe --help. Installed ears always ship provenance beside the scripts.
+    FR #11099: hash drift logs and keeps running (NSSM AppThrottle pause on exit 2);
+    missing or unlisted runtime scripts still exit 2.
     """
     if not Path(provenance).is_file():
         return
     try:
         assert_ear_runtime_scripts(scripts, provenance)
     except RuntimeError as exc:
+        msg = str(exc)
+        if "hash mismatch" in msg:
+            try:
+                import crash_report
+
+                crash_report.report_exception("bob-ear", RuntimeError, exc, None)
+            except Exception:
+                pass
+            return
         try:
             import crash_report
 
@@ -252,6 +270,7 @@ import wire  # noqa: E402
 import channel_only  # noqa: E402
 import startworker  # noqa: E402
 import recycleseat  # noqa: E402  # FR #5059
+import bob_seats  # noqa: E402  # FR #11068
 import bobiverse_build  # noqa: E402  # FR #4006
 
 def _shop_line_resets_bored_clock(body: str) -> bool:
@@ -1854,6 +1873,21 @@ class Client:
 
     def _digest_home(self) -> Path:
         return bobreport.fleet_digest_home(self.home)
+
+    def _maybe_publish_seat_work(self, nick: str, body: str) -> None:
+        """Job Start / Job End / ACK / DONE set the digest in this turn. Ear only."""
+        if getattr(self.args, "chair", False):
+            return
+        try:
+            posted = bobreport.publish_seat_work(self.home, nick, body)
+        except Exception as exc:  # noqa: BLE001
+            info(f"WARN seat-work {type(exc).__name__}")
+            return
+        if posted:
+            info(
+                f"INFO seat-work nick={posted.get('nick')} "
+                f"state={posted.get('state')} work={posted.get('work')}"
+            )
 
     def _cc_working_on(self, text: str) -> None:
         worker = bobreport.parse_worker_nick(self.original_nick)
@@ -3627,6 +3661,71 @@ class Client:
             self.whisper(who, dec.line)
         return True
 
+    def _maybe_seats(self, src: str, target: str, body: str, *, to_channel: bool, to_me: bool) -> bool:
+        """FR #11068/#11069/#11070: shop ``!seats`` store max, drain shrink, fill agent starts."""
+        if getattr(self.args, "chair", False) or not bobtalk.is_fleet_bob_nick(self.original_nick):
+            return False
+        if bob_seats.parse(body) is None:
+            return False
+        who = (src or "").strip()
+        if not who or who.lower() in self._mine_nicks():
+            return True
+        local = self._local_machine_id() or ""
+        try:
+            chair = {"jeeves", (bobreport.digest_chair_nick(self.home) or "").strip().lower()} - {""}
+        except Exception:
+            chair = {"jeeves"}
+        chan = bobreport.normalize_channel(target) if to_channel else ""
+        if not to_channel:
+            return True
+        try:
+            dec = bob_seats.decide(
+                body=body,
+                nick=who,
+                account=self._account_of(who),
+                channel=chan,
+                local_machine=local,
+                install_root=self._install_root(),
+                machine_of_nick=bobreport.machine_from_nick,
+                chair_nicks=chair,
+                home=self.home,
+            )
+        except Exception as e:  # noqa: BLE001 - command must not kill the reader
+            info(f"WARN seats decide failed: {type(e).__name__}: {e}")
+            if bob_seats.is_shop_channel(chan, local):
+                line = f"NACK seats: decide failed ({type(e).__name__})"
+                self.send_privmsg_lines("PRIVMSG " + chan + " :" + line)
+                time.sleep(FLOOD_S)
+            return True
+        if dec is None:
+            return False
+        if dec.silent:
+            return True
+        info(
+            f"INFO seats nick={who} ok={dec.ok} reason={dec.reason} target={dec.target} "
+            f"running={getattr(dec, 'running', 0)} machine={local} chan={chan}"
+        )
+        try:
+            if (not dec.ok) and startworker.is_tray_session_missing_nack(dec.reason, dec.line):
+                bobreport.set_machine_tray_session_missing(
+                    self.home,
+                    local,
+                    reason=dec.reason,
+                    text=dec.line,
+                )
+            elif dec.ok and local:
+                bobreport.clear_machine_tray_session_missing(self.home, local)
+        except Exception as stamp_exc:
+            info(f"WARN seats tray_session_missing stamp failed: {type(stamp_exc).__name__}: {stamp_exc}")
+        if dec.reason == "unverified":
+            try:
+                self._whois_hint(who)
+            except Exception:
+                pass
+        self.send_privmsg_lines("PRIVMSG " + chan + " :" + dec.line)
+        time.sleep(FLOOD_S)
+        return True
+
     def _maybe_local_outbox_startworker(self, line: str) -> None:
         """FR #8622: run ``!startworker`` written to this ear's outbox. The server does not echo it back."""
         if getattr(self.args, "chair", False):
@@ -5028,30 +5127,16 @@ class Client:
         return "wait"
 
     def _assign_row_named(self, wnick, repo, task, ident, *, names_refresh=None):
-        import github_api_budget as gab
-
-        paused = not gab.GithubApiBudget(self.home).allow("assign")
+        # FR #10998 / #10009: !assign trusts stamped queue rows; no live GH checkers.
         return gitclaim.assign_row(
             self.home,
             wnick,
             repo,
             task,
             ident,
-            pr_exists=None
-            if paused
-            else gitclaim.github_pr_exists_checker(
-                home=self.home, cache=gitclaim.PR_EXISTS_SHARED_CACHE
-            ),
-            is_pull=None
-            if paused
-            else gitclaim.github_is_pull_checker(
-                home=self.home, cache=gitclaim.IS_PULL_SHARED_CACHE
-            ),
-            issue_open=None
-            if paused
-            else gitclaim.github_issue_open_checker(
-                home=self.home, cache=gitclaim.ISSUE_OPEN_SHARED_CACHE
-            ),
+            pr_exists=None,
+            is_pull=None,
+            issue_open=None,
             names_refresh=names_refresh,
         )
 
@@ -5418,39 +5503,13 @@ class Client:
             info(f"INFO git-claim bored ignore nick={src}")
             return
         if gate == "wait":
-            self._git_say(target, gitclaim.NAK_BORED_WAIT)
-            info(f"INFO git-claim bored nak wait nick={src}")
+            # Fresh !bored is not throttled with a NAK. Offer.
+            info(f"INFO git-claim bored wait ignored nick={src}")
+        elif gate == "busy":
+            # Fuel pause only. A fresh !bored is not NAK'd. Unfinished work is
+            # released in bored_gate and offered on the ok path.
+            info(f"INFO git-claim bored quiet busy nick={src} reason=fuel")
             return
-        if gate == "busy":
-            # FR #7912: the holder's own !bored streak releases the job. A NAK loop
-            # on that holder is not a steady state.
-            _released = ""
-            try:
-                _released = gitclaim.release_holder_on_bored(self.home, src, now) or ""
-            except Exception as exc:  # noqa: BLE001
-                info(f"WARN git-claim holder-bored {type(exc).__name__}")
-            if _released:
-                info(f"INFO git-claim holder-bored release nick={src} job={_released}")
-                with contextlib.suppress(Exception):
-                    self._workers().on_done(src, target)
-            else:
-                gitclaim.note_worker_activity(self.home, src, now)
-                # FR #4415 / #10339: name seat + held/offered job (not silent busy).
-                _why = ""
-                with contextlib.suppress(Exception):
-                    _why = gitclaim.seat_open_job(self.home, src, now) or ""
-                if not _why:
-                    with contextlib.suppress(Exception):
-                        _why = gitclaim.bored_gate_busy_reason(
-                            self.home,
-                            src,
-                            now,
-                            session_started=session_started,
-                        )
-                _nak = gitclaim.format_bored_busy_nak(src, _why)
-                self._git_say(target, _nak)
-                info(f"INFO git-claim bored nak busy nick={src} why={_why or '-'}")
-                return
         self._refresh_ledger()
         # #39 gap 2: focus-ordered, one wire line "<nick>: FR|MRB|UAT owner/repo#N url".
         # Acceptance is still the seat's ACK (FR #207).
@@ -5673,15 +5732,21 @@ class Client:
                 # idle the seat either — it may still hold another accepted job.
                 if status == "already-done":
                     info(f"INFO shop-listen stray-giveup-done nick={src}")
-                elif status == "missing":
+                elif status in ("missing", "duplicate"):
                     # FR #7598: do not idle a seat that still holds a different
                     # accepted job. FR #7639: a NACK/GIVEUP of an offer that was
                     # never accepted (nothing else held) must still go idle.
+                    # Duplicate DONE is the same class: a drain-retry of an
+                    # already-finished row must not paint the seat idle while
+                    # it still holds a newer accepted job (dispatch stall).
                     _held = ""
                     with contextlib.suppress(Exception):
                         _held = bobreport.accepted_work_for_nick(self._digest_home(), src) or ""
                     if _held:
-                        info(f"INFO shop-listen missing-giveup-no-idle nick={src}")
+                        info(
+                            f"INFO shop-listen {status}-no-idle nick={src} "
+                            f"holding={_held}"
+                        )
                     else:
                         self._workers().on_done(src, target)
                 else:
@@ -5692,7 +5757,7 @@ class Client:
             info(f"WARN workers {verb} error {type(exc).__name__}")
             if (
                 verb in ("DONE", "NACK", "GIVEUP")
-                and status not in ("already-done", "missing")
+                and status not in ("already-done", "missing", "duplicate")
             ):
                 try:
                     self._workers().on_done(src, target)
@@ -5724,6 +5789,22 @@ class Client:
                     )
                 else:
                     try:
+                        _give = shop_listen.parse_shop_job_line(body)
+                        if verb == "GIVEUP" and _give is not None:
+                            with contextlib.suppress(Exception):
+                                n_other, job_other = gitclaim.offer_giveup_to_other_seat(
+                                    self._digest_home(),
+                                    _give.repo,
+                                    _give.task,
+                                    _give.id,
+                                    src,
+                                    say=lambda ch, t: self._git_say(ch, t),
+                                )
+                                if n_other and isinstance(job_other, dict):
+                                    info(
+                                        f"INFO git-claim giveup-other nick={job_other.get('offered_to') or ''} "
+                                        f"from={src} job={_give.task} {_give.repo}{_give.id}"
+                                    )
                         n, job2 = gitclaim.offer_after_giveup(
                             self._digest_home(),
                             src,
@@ -5756,17 +5837,23 @@ class Client:
                                 )
                     except Exception as offer_exc:  # noqa: BLE001
                         info(f"WARN giveup-offer {type(offer_exc).__name__}")
-        elif verb == "DONE" and status in ("ok", "missing"):
+        elif verb == "DONE" and status in ("ok", "missing", "duplicate"):
             # FR #3893: same push as GIVEUP/NACK — do not wait for the seat's next !bored
             # when the queue still holds eligible work (regression of idle-after-DONE).
             # FR #4624: status=missing (ACC already dropped after issues closed / Prefer
             # ExistingPrUrl) must still push the next offer — offer_after_done itself
             # enforces FR #4089 one-open-job (busy seats get nothing).
+            # status=duplicate: drain-retry of a row already in done[]. Still push
+            # the next dispatchable job when this seat holds nothing else.
             # Other non-ok statuses (error/refused) still skip.
             if status == "missing":
                 info(
                     f"INFO git-claim done-offer after missing-acc nick={src} "
                     f"(FR #4624)"
+                )
+            elif status == "duplicate":
+                info(
+                    f"INFO git-claim done-offer after duplicate nick={src}"
                 )
             try:
                 n, job2 = gitclaim.offer_after_done(
@@ -5799,7 +5886,7 @@ class Client:
                         info(f"INFO git-claim idle-offer-after-done sent={n_idle}")
             except Exception as offer_exc:  # noqa: BLE001
                 info(f"WARN done-offer {type(offer_exc).__name__}")
-        elif verb == "DONE" and status not in ("ok", "missing"):
+        elif verb == "DONE" and status not in ("ok", "missing", "duplicate"):
             info(f"INFO git-claim done-offer skipped nick={src} status={status}")
         # Never PRIVMSG the shop channel for ACK (FR #211). DONE/GIVEUP/NACK may push one assign (FR #2811 / #3893).
         return True
@@ -5817,6 +5904,17 @@ class Client:
                 inbound_transcript.append_inbound(self.home, target, src, body)
             except Exception:
                 pass
+        # Seat NACK: the ear files an intake issue with the seat log. The chair does not.
+        if to_channel and not getattr(self.args, "chair", False):
+            try:
+                import ear_nack_intake
+
+                ear_nack_intake.maybe_file_nack(
+                    self.home, src, target, body, log=info
+                )
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN nack-intake {type(exc).__name__}")
+            self._maybe_publish_seat_work(src, body)
         if not to_channel and not to_me:
             return
         if to_channel and self._maybe_channel_pong(src, target, body):
@@ -5864,6 +5962,8 @@ class Client:
                     self._on_digest_whisper(src, pulled)
                     return
         if self._maybe_startworker(src, target, body, to_channel=bool(to_channel), to_me=to_me):
+            return
+        if self._maybe_seats(src, target, body, to_channel=bool(to_channel), to_me=to_me):
             return
         if self._maybe_recycleseat(src, target, body, to_channel=bool(to_channel), to_me=to_me):
             return
@@ -6245,7 +6345,12 @@ class Client:
 
                             ear_cloud_workers.start_from_ear(self)
                         except Exception as exc:  # noqa: BLE001 - cloud seats must not kill the ear
-                            info(f"INFO cloud-worker step=resolve nick= reason={type(exc).__name__}")
+                            try:
+                                import ear_cloud_workers as ecw
+
+                                info(ecw.log_line("resolve", "", **ecw.exception_log_fields(exc)))
+                            except Exception:
+                                info(f"INFO cloud-worker step=resolve nick= reason={type(exc).__name__}")
 
                     if cmd == "005" or cmd == "RPL_ISUPPORT":
                         # ISUPPORT tokens in parts[1:] until :trailing
@@ -6500,6 +6605,8 @@ class Client:
                     committed = abs_end
                     # FR #8622: own PRIVMSG is not echoed; decide !startworker from this outbox locally.
                     self._maybe_local_outbox_startworker(line)
+                    _seat_body = line.split(" :", 1)[-1] if " :" in line else line
+                    self._maybe_publish_seat_work(self.live_nick or self.original_nick, _seat_body)
                     # FR #4796: pace *_console Commands slower than shop chat.
                     time.sleep(flood_s_for_outbox_line(line))
                 elif op:
@@ -6520,6 +6627,7 @@ class Client:
                     sent.append(line)
                     committed = abs_end
                     self._maybe_local_outbox_startworker(line)
+                    self._maybe_publish_seat_work(self.live_nick or self.original_nick, line)
             except Exception as exc:  # noqa: BLE001 -- FR #5157
                 preview = scrub_cred_seal_preview(str(line))
                 if len(preview) > 160:
@@ -7007,7 +7115,38 @@ def clean_crashed_priors(nick: str, home: str, *, once: bool) -> None:
         return
 
 
+def run_ear_selftest() -> None:
+    """Offline import/collect check before IRC connect (FR #10558).
+
+    Exercises modules imported inside startup functions (prior_irc, seal, yaml, ...)
+    and a dry-run prior clean with injected list/kill stubs. No sockets or mutex.
+    """
+    import prior_irc
+    import seal  # noqa: F401
+    import yaml  # noqa: F401
+    import bobiverse_build  # noqa: F401
+
+    try:
+        import cryptography  # noqa: F401
+    except ImportError as exc:
+        sys.stderr.write(f"selftest fail: cryptography missing ({exc})\n")
+        sys.exit(2)
+    prior_irc.clean_priors(
+        "Bob-selftest",
+        "",
+        list_processes=lambda: [],
+        killer=lambda _pid: None,
+        wait_s=0,
+        dry_run=True,
+        include_listens=False,
+    )
+    print("selftest ok")
+
+
 def main() -> None:
+    if "--selftest" in sys.argv:
+        run_ear_selftest()
+        return
     import signal
     # FR #6282: fail loud at startup when gitclaim/unregister_cmd lack dispatch helpers
     # (build/hotpatch mismatch), never inside a PRIVMSG/NOTICE handler.

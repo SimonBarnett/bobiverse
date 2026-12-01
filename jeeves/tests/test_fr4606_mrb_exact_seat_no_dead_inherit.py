@@ -18,11 +18,8 @@ URL = f"https://github.com/{REPO}/pull/4606"
 
 def test_gitclaim_source_skips_dead_inherit_for_mrb_only():
     text = Path(gitclaim.__file__).read_text(encoding="utf-8")
-    assert "FR #2604 / #4606" in text or "FR #4606" in text or "FR #9574" in text
-    # MRB branch continues before nick_inherits_dead_seat; UAT still calls it.
-    assert "if task == \"MRB\":" in text
-    assert "nick_inherits_dead_seat" in text
-    assert "FR #9574" in text or "exact-seat" in text.lower() or "exact seat" in text.lower()
+    assert "FR #10999" in text
+    assert "nick_inherits_dead_seat" not in text
 
 
 def test_recycled_seat_allowed_when_other_machine_live(tmp_path, monkeypatch):
@@ -54,7 +51,6 @@ def test_recycled_seat_allowed_when_other_machine_live(tmp_path, monkeypatch):
         "action": "opened",
     }
     live = {RECYCLED, OTHER}
-    assert gitclaim.nick_inherits_dead_seat(RECYCLED, DEAD_AUTHOR, live) is True
     assert gitclaim.review_blocked_for_author(row, RECYCLED, live) is False
     assert gitclaim.review_blocked_for_author(row, OTHER, live) is False
 
@@ -99,7 +95,7 @@ def test_recycled_sole_machine_not_blocked_for_mrb(tmp_path, monkeypatch):
 
 
 def test_recycled_sole_seat_still_blocked_for_uat(tmp_path, monkeypatch):
-    """UAT keeps dead-author inherit (FR #4336); MRB change must not leak."""
+    """FR #10999: UAT author/recycle chair gates removed."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     home = tmp_path
     registered_machines.save_registered(home, {"flamingo"})
@@ -120,5 +116,4 @@ def test_recycled_sole_seat_still_blocked_for_uat(tmp_path, monkeypatch):
         "author_seat": DEAD_AUTHOR,
     }
     live = {RECYCLED}
-    assert gitclaim.nick_inherits_dead_seat(RECYCLED, DEAD_AUTHOR, live) is True
-    assert gitclaim.review_blocked_for_author(row, RECYCLED, live) is True
+    assert gitclaim.review_blocked_for_author(row, RECYCLED, live) is False

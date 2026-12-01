@@ -30,6 +30,8 @@ param(
     [switch]$SkipJeevesExe,
     # Tests only (needs -SkipMsi): skip airc.exe (FR #2397 PyInstaller).
     [switch]$SkipAircExe,
+    # Tests only (needs -SkipMsi): skip airc-service-net.exe (FR #11049 / #11052 .NET SCM host).
+    [switch]$SkipAircServiceNetExe,
     # Tests only (needs -SkipMsi): skip airc-network-installer.exe (FR #3991 PyInstaller + UAC).
     [switch]$SkipAircNetworkInstallerExe,
     # Tests only (needs -SkipMsi): skip Watch-AgentHealth.exe compile (FR #6603 stage gates).
@@ -89,6 +91,7 @@ if ($SkipPriorityExe -and -not $SkipMsi) { throw '-SkipPriorityExe is only allow
 if ($SkipJeevesAgentExe -and -not $SkipMsi) { throw '-SkipJeevesAgentExe is only allowed together with -SkipMsi (an MSI without JeevesAgent.exe must never ship; FR #9689)' }
 if ($SkipJeevesExe -and -not $SkipMsi) { throw '-SkipJeevesExe is only allowed together with -SkipMsi (an MSI without jeeves.exe must never ship; FR #2301)' }
 if ($SkipAircExe -and -not $SkipMsi) { throw '-SkipAircExe is only allowed together with -SkipMsi (an MSI without airc.exe must never ship; FR #2397)' }
+if ($SkipAircServiceNetExe -and -not $SkipMsi) { throw '-SkipAircServiceNetExe is only allowed together with -SkipMsi (an MSI without airc-service-net.exe must never ship; FR #11052)' }
 if ($SkipAircNetworkInstallerExe -and -not $SkipMsi) { throw '-SkipAircNetworkInstallerExe is only allowed together with -SkipMsi (an MSI without airc-network-installer.exe must never ship; FR #3991)' }
 if ($SkipWatcherExe -and -not $SkipMsi) { throw '-SkipWatcherExe is only allowed together with -SkipMsi (an MSI without Watch-AgentHealth.exe must never ship; FR #6603)' }
 if (-not $TrayArtifactDir -and $env:BOB_TRAY_ARTIFACT) { $TrayArtifactDir = $env:BOB_TRAY_ARTIFACT }
@@ -868,7 +871,7 @@ function Stage-Product([string]$Name) {
         Write-Host ("INFO bob staged TipForm tray from {0} pin={1}" -f $traySrc, ((Get-Content (Join-Path $traySrc 'PIN.txt') -TotalCount 1).Trim()))
     }
     if ($Name -eq 'airc') {
-        # FR #2397: one-file airc.exe (console service; no system Python on target)
+        # FR #2397 / FR #11021: PyInstaller onedir airc.exe (+ _internal) for native SCM OWN_PROCESS
         $aircExeDir = Join-Path $stage 'airc'
         New-Item -ItemType Directory -Force -Path $aircExeDir | Out-Null
         if ($SkipAircExe) {
@@ -878,8 +881,36 @@ function Stage-Product([string]$Name) {
             if (-not (Test-Path -LiteralPath $buildAirc)) { throw "missing Build-Airc.ps1 (FR #2397): $buildAirc" }
             $aexe = (& $buildAirc -RepoRoot $RepoRoot -OutDir $OutDir | Select-Object -Last 1)
             if (-not $aexe -or -not (Test-Path -LiteralPath $aexe)) { throw 'Build-Airc.ps1 did not produce airc.exe' }
-            Copy-Item -LiteralPath $aexe -Destination (Join-Path $aircExeDir 'airc.exe') -Force
-            Write-Host 'INFO airc staged airc\airc.exe'
+            $onedirRoot = Split-Path -Parent $aexe
+            foreach ($item in @(Get-ChildItem -LiteralPath $onedirRoot -Force -ErrorAction Stop)) {
+                Copy-Item -LiteralPath $item.FullName -Destination $aircExeDir -Recurse -Force
+            }
+            if (-not (Test-Path -LiteralPath (Join-Path $aircExeDir 'airc.exe'))) {
+                throw 'Build-Airc onedir did not stage airc\airc.exe (FR #11021)'
+            }
+            Write-Host ("INFO airc staged onedir from {0} -> airc\airc.exe" -f $onedirRoot)
+        }
+        # FR #11052 AIRC-CS-07: .NET OWN_PROCESS SCM host in MSI (not PyInstaller for ImagePath).
+        if ($SkipAircServiceNetExe) {
+            Write-Host 'WARN airc pack: -SkipAircServiceNetExe (test stage; no airc-service-net.exe)'
+        } else {
+            $buildSvcNet = (Get-BobiverseRepoPath -Root $RepoRoot -Rel 'scripts\Build-AircServiceNet.ps1')
+            if (-not (Test-Path -LiteralPath $buildSvcNet)) {
+                throw "missing Build-AircServiceNet.ps1 (FR #11052): $buildSvcNet"
+            }
+            $packCommit = ''
+            $prevGitEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            $rev = & git -C $RepoRoot rev-parse HEAD 2>$null
+            if ($LASTEXITCODE -eq 0 -and $rev) { $packCommit = ([string]$rev).Trim() }
+            $ErrorActionPreference = $prevGitEap
+            $svcNetExe = (& $buildSvcNet -RepoRoot $RepoRoot -OutDir $OutDir -SourceCommit $packCommit | Select-Object -Last 1)
+            if (-not $svcNetExe -or -not (Test-Path -LiteralPath $svcNetExe)) {
+                throw 'Build-AircServiceNet.ps1 did not produce airc-service-net.exe'
+            }
+            $svcDest = Join-Path $aircExeDir 'airc-service-net.exe'
+            Copy-Item -LiteralPath $svcNetExe -Destination $svcDest -Force
+            Write-Host ("INFO airc staged airc-service-net.exe -> airc\airc-service-net.exe (FR #11052)")
         }
         # FR #5283 / #5905 / #5946: service-owned Priority Web SDK worker (not PriorityClient.exe).
         # Pack must include run-repprep + run-formprep + run-formwalk mjs + node_modules/priority-web-sdk so
@@ -900,6 +931,24 @@ function Stage-Product([string]$Name) {
             $formMjsSrc = Join-Path $pwSrc 'sdk\run-formprep-via-eform.mjs'
             if (-not (Test-Path -LiteralPath $formMjsSrc)) {
                 throw 'airc pack requires airc/priority-worker/sdk/run-formprep-via-eform.mjs (FR #5946)'
+            }
+            # FR #10026: vendored priority-mcp WCF CLI pin + entry (hash gate stays in pytest).
+            $mcpPinSrc = Join-Path $pwSrc 'vendor\priority-mcp\PIN.json'
+            if (-not (Test-Path -LiteralPath $mcpPinSrc)) {
+                throw 'airc pack requires airc/priority-worker/vendor/priority-mcp/PIN.json (FR #10026)'
+            }
+            try {
+                $mcpPin = Get-Content -LiteralPath $mcpPinSrc -Raw -Encoding UTF8 | ConvertFrom-Json
+            } catch {
+                throw "airc pack: invalid vendor/priority-mcp/PIN.json (FR #10026): $($_.Exception.Message)"
+            }
+            $mcpEntryRel = [string]$mcpPin.entry
+            if ([string]::IsNullOrWhiteSpace($mcpEntryRel)) {
+                throw 'airc pack: vendor/priority-mcp/PIN.json missing entry (FR #10026)'
+            }
+            $mcpEntrySrc = Join-Path (Join-Path $pwSrc 'vendor\priority-mcp') ($mcpEntryRel -replace '/', '\')
+            if (-not (Test-Path -LiteralPath $mcpEntrySrc)) {
+                throw "airc pack requires vendored priority-mcp entry at $mcpEntryRel (FR #10026)"
             }
             # FR #5913: always npm ci so a stale/partial node_modules cannot ship
             # a priority-web-sdk that drifts from package-lock.json.
@@ -1044,12 +1093,46 @@ function Build-Msi([string]$Name, [string]$Stage) {
     if (Test-Path $wixWork) { Remove-Item -Recurse -Force $wixWork }
     New-Item -ItemType Directory -Force -Path $wixWork | Out-Null
 
-    $installDirName = $Name
-    # t780u: the install dir is NOT baked in. An immediate JScript CA (common\packaging\FindAiRoot.js) sets AIROOT from the FIXED disks
-    # at install time; INSTALLDIR = [AIROOT]\<product>. msiexec ... AIROOT=D:\ai overrides. Nothing is created unless no fixed disk has \ai.
-    $findAiJs = [IO.File]::ReadAllText((Get-BobiverseRepoPath -Root $RepoRoot -Rel 'packaging\FindAiRoot.js')).TrimStart([char]0xFEFF)
-    $findAiFile = Join-Path $wixWork 'FindAiRoot.js'
-    [IO.File]::WriteAllText($findAiFile, $findAiJs, [Text.UTF8Encoding]::new($false))
+    # FR #10030 / AIRC-HIDE-06: airc drop-folder MSI -> INSTALLDIR = folder containing the MSI (not [AIROOT]\airc).
+    # bob/jeeves keep t780u FindAiRoot -> [AIROOT]\<product>.
+    $installDirName = if ($Name -eq 'airc') { '.' } else { $Name }
+    $installDirFromBlock = if ($Name -eq 'airc') {
+        $aircJs = [IO.File]::ReadAllText((Get-BobiverseRepoPath -Root $RepoRoot -Rel 'packaging\FindAircInstallDir.js')).TrimStart([char]0xFEFF)
+        $aircJsFile = Join-Path $wixWork 'FindAircInstallDir.js'
+        [IO.File]::WriteAllText($aircJsFile, $aircJs, [Text.UTF8Encoding]::new($false))
+        @"
+    <!-- FR #10030: parent of OriginalDatabase; fresh install only (upgrade keeps registered INSTALLDIR). -->
+    <Binary Id="FindAircInstallDirJs" SourceFile="$aircJsFile" />
+    <CustomAction Id="FindAircInstallDir" BinaryKey="FindAircInstallDirJs" JScriptCall="FindAircInstallDir" Execute="immediate" Return="check" />
+"@
+    } else {
+        $findAiJs = [IO.File]::ReadAllText((Get-BobiverseRepoPath -Root $RepoRoot -Rel 'packaging\FindAiRoot.js')).TrimStart([char]0xFEFF)
+        $findAiFile = Join-Path $wixWork 'FindAiRoot.js'
+        [IO.File]::WriteAllText($findAiFile, $findAiJs, [Text.UTF8Encoding]::new($false))
+        @"
+    <!-- t780u: <drive>:\ai discovered on the fixed disks (BOB_AI_ROOT / AIROOT= override); no hard-coded C:\ai. -->
+    <Property Id="AIROOT" Secure="yes" />
+    <Binary Id="FindAiRootJs" SourceFile="$findAiFile" />
+    <CustomAction Id="FindAiRoot" BinaryKey="FindAiRootJs" JScriptCall="FindAiRoot" Execute="immediate" Return="check" />
+    <CustomAction Id="SetInstallDirFromAiRoot" Property="INSTALLDIR" Value="[AIROOT]\$Name\" />
+"@
+    }
+    $installDirUiSeq = if ($Name -eq 'airc') {
+        '      <Custom Action="FindAircInstallDir" Before="CostFinalize">NOT Installed</Custom>'
+    } else {
+        @"
+      <Custom Action="FindAiRoot" Before="CostInitialize">NOT AIROOT</Custom>
+      <Custom Action="SetInstallDirFromAiRoot" Before="CostFinalize"></Custom>
+"@
+    }
+    $installDirExecSeq = if ($Name -eq 'airc') {
+        '      <Custom Action="FindAircInstallDir" Before="CostFinalize">NOT Installed</Custom>'
+    } else {
+        @"
+      <Custom Action="FindAiRoot" Before="CostInitialize">NOT AIROOT</Custom>
+      <Custom Action="SetInstallDirFromAiRoot" Before="CostFinalize"></Custom>
+"@
+    }
     $cg = "Bobiverse$($Name)Files"
     $harvested = Join-Path $wixWork 'HarvestedFiles.wxs'
     Assert-BobiverseHeatStagePath -Stage $Stage
@@ -1318,12 +1401,8 @@ $featureXml
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="INSTALLDIR" Name="$installDirName" />
     </Directory>
-    <!-- t780u: <drive>:\ai discovered on the fixed disks (BOB_AI_ROOT / AIROOT= override); no hard-coded C:\ai. -->
-    <Property Id="AIROOT" Secure="yes" />
+$installDirFromBlock
 $msiProps
-    <Binary Id="FindAiRootJs" SourceFile="$findAiFile" />
-    <CustomAction Id="FindAiRoot" BinaryKey="FindAiRootJs" JScriptCall="FindAiRoot" Execute="immediate" Return="check" />
-    <CustomAction Id="SetInstallDirFromAiRoot" Property="INSTALLDIR" Value="[AIROOT]\$Name\" />
     <Component Id="CmpInstallDirMark" Directory="INSTALLDIR" Guid="$guidMark">
       <CreateFolder />
       <RegistryValue Root="HKLM" Key="Software\SimonBarnett\bobiverse\$Name" Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
@@ -1338,12 +1417,10 @@ $msiProps
 $uninstallCaDecls
 $rollbackCaDecls
     <InstallUISequence>
-      <Custom Action="FindAiRoot" Before="CostInitialize">NOT AIROOT</Custom>
-      <Custom Action="SetInstallDirFromAiRoot" Before="CostFinalize"></Custom>
+$installDirUiSeq
     </InstallUISequence>
     <InstallExecuteSequence>
-      <Custom Action="FindAiRoot" Before="CostInitialize">NOT AIROOT</Custom>
-      <Custom Action="SetInstallDirFromAiRoot" Before="CostFinalize"></Custom>
+$installDirExecSeq
       <!-- FR #3762: NOT REMOVE~="ALL" so same-version /i (maintenance) and repair re-run Install-*.cmd; uninstall still skips. -->
       <Custom Action="SetInstallCmd" After="InstallFiles">NOT REMOVE~="ALL"</Custom>
 $rollbackCaSeq

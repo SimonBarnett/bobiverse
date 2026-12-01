@@ -2382,7 +2382,11 @@ function Start-BobTrayWorkerExe {
         # jeeves-menu and explicit !startworker stay allowed.
         if ($Mode -eq 'agent' -and (Get-Command Test-BobTrayEmptyOnlineBlocksAutoStart -ErrorAction SilentlyContinue)) {
             $blockAuto = $false
-            try { $blockAuto = [bool](Test-BobTrayEmptyOnlineBlocksAutoStart -Root $RepoRoot -Trigger $Trigger) } catch { $blockAuto = $false }
+            try { $blockAuto = [bool](Test-BobTrayEmptyOnlineBlocksAutoStart -Root $RepoRoot -Trigger $Trigger) } catch {
+                try {
+                    $blockAuto = [bool]((Test-BobTrayEmptyOnlineDisabled -Root $RepoRoot) -and (Test-BobTraySeatStartTriggerIsAuto -Trigger $Trigger))
+                } catch { $blockAuto = $false }
+            }
             if ($blockAuto) {
                 Write-TrayLog ('{0}: refused: empty-online.disabled blocks auto trigger={1}' -f $Mode, $Trigger)
                 try {
@@ -2564,13 +2568,13 @@ $seen = @{
 }
 
 function Test-JobsWatcherUp {
-    $hits = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-        Where-Object {
+    # FR #11032: bare Get-CimInstance can exceed the 45s jobs-watcher step (flamingo ex).
+    $rows = @(Get-BobWin32ProcessRows -TimeoutSec 8)
+    return @($rows | Where-Object {
             $_.CommandLine -and
             $_.CommandLine -match 'Watch-BobJobs\.ps1' -and
             $_.CommandLine -notmatch '(?i)-Once\b'
         })
-    return $hits
 }
 
 function Test-IrcAgentUp {
@@ -5386,11 +5390,11 @@ $poll.Add_Tick({
                     $swS.Stop()
                     Write-BobTrayEngineCycleLog -Root $RepoRoot -Message ('step-end name=clear-grok-session sec={0:n2}' -f $swS.Elapsed.TotalSeconds)
                 }
-                # FR #7594: jobs-watcher / stall-alerts under Invoke-BobTrayEngineStep (same timeout/report as update-hover).
-                $jw = Invoke-BobTrayEngineStep -Name 'jobs-watcher' -Root $RepoRoot -TimeoutSec ([int]$script:BobTrayEngineStepTimeoutSec) -ArgumentList @($RepoRoot, $watchJobs) -Body {
+                # FR #7594 / #11032: jobs-watcher warm step + bounded WMI (bare CIM blew the 45s budget).
+                $jw = Invoke-BobTrayWarmEngineStep -Name 'jobs-watcher' -Root $RepoRoot -TimeoutSec ([int]$script:BobTrayEngineStepTimeoutSec) -ArgumentList @($RepoRoot, $watchJobs) -Body {
                     param($Root, $WatchJobsPath)
-                    $hits = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-                        Where-Object {
+                    $rows = @(Get-BobWin32ProcessRows -TimeoutSec 8)
+                    $hits = @($rows | Where-Object {
                             $_.CommandLine -and
                             $_.CommandLine -match 'Watch-BobJobs\.ps1' -and
                             $_.CommandLine -notmatch '(?i)-Once\b'
@@ -5852,7 +5856,7 @@ $startWorkerTimer.Add_Tick({
                             # FR #9142 / #9195: honour empty-online.disabled.
                             $emptyDisabled = $false
                             if (Get-Command Test-BobTrayEmptyOnlineDisabled -ErrorAction SilentlyContinue) {
-                                try { $emptyDisabled = [bool](Test-BobTrayEmptyOnlineDisabled -Root $RepoRoot) } catch { $emptyDisabled = $false }
+                                try { $emptyDisabled = [bool](Test-BobTrayEmptyOnlineDisabled -Root $RepoRoot) } catch { $emptyDisabled = $true }
                             }
                             $fill = Get-BobTrayEmptyOnlineFillCount -LiveAgents $liveN -PendingReqs $pending -SeatsOff $seatsOff -Cooldown $cool -Cap ([int]$script:BobTrayHardMaxWorkers) -Disabled $emptyDisabled
 

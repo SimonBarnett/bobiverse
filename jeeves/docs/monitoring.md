@@ -26,6 +26,7 @@ When public `GET https://bob.ntsa.uk/bob/v1/report` returns **502/503/504** (IIS
 - Token-free checks attach **`inbound_transcript` fallback** (tail of `<bob home>/inbound-transcript.log` for Jeeves `ACK`/`DONE`/`GIVEUP` and disk-class giveups) via `inbound_transcript_fallback` in `tools/monitor/_common.py`.
 - **Heal** is still walrus-side (`webhooks_up_with_chair` / BobCallback + IIS); the 30-minute chair `webhook-health` probe announces public targets down on transition (`chair_health.py`).
 - **FR #10107:** while the gateway is down, `intervene_assign` **does not** emit blind `!assign` lines from stale local queue rows — use IRC/inbound-transcript instead until `GET /bob/v1/report` is 200 again.
+- **FR #10728:** while the gateway is down, `opencode_seats` and `intake_allowlist` **soft-ok** (exit 0, `reason=report_gateway_down` / `intake_gateway_down`) instead of raising HTTPError exit 2 or filing allowlist drift — heal chair-side BobCallback first; do not spam duplicate intake issues on recurring 502 cycles.
 
 ## Bored push notify (FR #9879)
 
@@ -152,7 +153,7 @@ When an online shop has `workers=[]` and `!startworker` gets **no** ACK/NACK, th
 
 `tools/monitor/ircbob_ear.py` is **token-free**. It EXIT 1 when digest machines show `online=false` / status `I am offline`, or `lastSeen` older than 900s (same band as `stale_digest`). On win32 it also reads local `Get-Service ircBob`; when Status is Stopped it tries one `Start-Service` and re-checks (`heal=started|failed`).
 
-**FR #10561 digest path:** unless `--digest-home` or env override is set, the monitor uses seat `~/.bobiverse/digest.json` when that file exists; otherwise it falls back to `<install>/home/digest.json` (payload key `digest_source`: `profile` | `install_root_home` | `explicit` | `env`). Explicit/env selections stay authoritative when missing (no fallback). When both default candidates are absent, **FR #8579 non-chair overlay** may soft-OK the missing-digest finding if live `/bob/v1/report` is fresh, local `queue.json` is absent, and the service is not a process fault: overlay is blocked by ENOSPC, Stopped/Running-without-child, heal failure, duplicate child, or unknown service/child probe. Soft-OK is **not** ear-down closure (`!startworker` ACK still required).
+**FR #10561 digest path:** unless `--digest-home` or env override is set, the monitor uses seat `~/.bobiverse/digest.json` when that file exists; otherwise it falls back to `<install>/home/digest.json` (payload key `digest_source`: `profile` | `install_root_home` | `explicit` | `env`). Explicit/env selections stay authoritative when missing (no fallback). When both default candidates are absent, **FR #8579 / #10676 non-chair overlay** may soft-OK the missing-digest finding when live `/bob/v1/report` is fresh (local `queue.json` may still be present on walrus overlay hosts) and the service is not a confirmed process fault: overlay is blocked by ENOSPC, confirmed Running-without-child (`ear_child_alive=false`), heal failure, or duplicate child — not by an unknown child probe. Soft-OK is **not** ear-down closure (`!startworker` ACK still required).
 
 **FR #10561 probes:** unknown service state (`error:` from Get-Service) or unknown child probe (`ear_child_alive=null`) produce findings only — no Start/Resume/Restart. `missing` service is report-only (no heal).
 

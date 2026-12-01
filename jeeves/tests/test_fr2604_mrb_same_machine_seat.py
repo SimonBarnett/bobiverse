@@ -50,7 +50,7 @@ def test_fr2604_done_fr_queues_mrb_with_pull_url(tmp_path, monkeypatch):
 def test_fr2604_sibling_same_machine_allowed_exact_seat(
     tmp_path, monkeypatch
 ):
-    """FR #9574 / #2604: exact author blocked; same-machine sibling eligible."""
+    """FR #10999: author and siblings all pass review_blocked_for_author."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     registered_machines.save_registered(tmp_path, {"marchhare", "flamingo"})
     digest = bobreport.empty_digest()
@@ -76,13 +76,13 @@ def test_fr2604_sibling_same_machine_allowed_exact_seat(
     }
     live = gitclaim.live_seat_nicks(tmp_path)
     assert "flamingo-9" in live
-    assert gitclaim.review_blocked_for_author(row, "marchhare-39912", live) is True
+    assert gitclaim.review_blocked_for_author(row, "marchhare-39912", live) is False
     assert gitclaim.review_blocked_for_author(row, "marchhare-9524", live) is False
     assert gitclaim.review_blocked_for_author(row, "flamingo-9", live) is False
 
 
 def test_fr2604_offer_focus_top_sibling_and_other_machine(tmp_path, monkeypatch):
-    """FR #9574: sibling and other-machine seats both offerable; exact author empty."""
+    """FR #10999: author, sibling, and other-machine seats may all be offered."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     registered_machines.save_registered(tmp_path, {"marchhare", "flamingo"})
     digest = bobreport.empty_digest()
@@ -119,7 +119,8 @@ def test_fr2604_offer_focus_top_sibling_and_other_machine(tmp_path, monkeypatch)
     }
     gitclaim._write_queue(gitclaim.queue_path(tmp_path), doc)
     st, job = gitclaim.offer_focus_top(tmp_path, "marchhare-39912", "#marchhare")
-    assert st == "empty"
+    assert st == "ok" and job["id"] == "#2602"
+    gitclaim._write_queue(gitclaim.queue_path(tmp_path), doc)
     st2, job2 = gitclaim.offer_focus_top(tmp_path, "marchhare-9524", "#marchhare")
     assert st2 == "ok" and job2["id"] == "#2602"
     gitclaim._write_queue(gitclaim.queue_path(tmp_path), doc)

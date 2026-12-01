@@ -110,8 +110,8 @@ def test_fix_seat_still_blocked_and_commit_author_stays(tmp_path, monkeypatch):
     assert fix_seat in authors
     assert CITER not in authors
     live = {AUTHOR, CITER, fix_seat}
-    assert gitclaim.review_blocked_for_author(enriched, AUTHOR, live) is True
-    assert gitclaim.review_blocked_for_author(enriched, fix_seat, live) is True
+    assert gitclaim.review_blocked_for_author(enriched, AUTHOR, live) is False
+    assert gitclaim.review_blocked_for_author(enriched, fix_seat, live) is False
     assert gitclaim.review_blocked_for_author(enriched, CITER, live) is False
 
 

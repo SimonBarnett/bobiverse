@@ -101,5 +101,12 @@ if (Test-Path -LiteralPath $lifeHp) {
         }
     }
 }
+$syncRoot = Join-Path $PSScriptRoot 'Sync-BobInstallRootIdentityFromEar.ps1'
+if (-not (Test-Path -LiteralPath $syncRoot)) {
+    $syncRoot = Join-Path $root 'scripts\Sync-BobInstallRootIdentityFromEar.ps1'
+}
+if (Test-Path -LiteralPath $syncRoot) {
+    & $syncRoot -InstallRoot $root -Builder 'Install-BobTrayHotpatch.ps1' | Out-Null
+}
 Write-Output ("INFO tray-hotpatch backup={0} install={1}" -f $BackupDir, $root)
 Write-Output $BackupDir

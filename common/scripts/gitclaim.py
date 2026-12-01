@@ -24,6 +24,7 @@ import urllib.request
 import contextlib
 import copy
 import threading
+import contextvars
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -48,6 +49,17 @@ MRB_DONE_HOLD_S = 7 * 24 * 3600.0
 QUEUE_NAME = "queue.json"
 LEGACY_UNACCEPTED = "git-unaccepted.json"
 LEGACY_ACCEPTED = "git-accepted.jsonl"
+
+# FR #10995: bored/assign must not open queue.json when SQL projects JSON SoT.
+_OFFER_QUEUE_SOT = contextvars.ContextVar("gitclaim_offer_queue_sot", default=False)
+
+
+def queue_offer_sot_from_sql() -> bool:
+    with contextlib.suppress(Exception):
+        import gitjobs_project as _gp
+
+        return _gp.queue_sot_from_sql()
+    return False
 ACTIVITY_NAME = "git-worker-activity.json"
 LAST_BORED_NAME = "last-bored.json"
 LOCK_NAME = "git-claim.lock"
@@ -213,16 +225,8 @@ SKIP_FR_LABELS = frozenset(
         "mrb_home",
         "evergreen",
         "evergreen-mrb",
-        # FR #595: verdict / board labels are not implementable FRs.
-        # FR #2562 / #2677: reverse #2464 - mrb-fail / mrb_fail are verdict boards,
-        # never offerable FRs (remediation belongs on child product FRs).
-        "mrb",
-        "mrb-pass",
-        "mrb-fail",
-        "mrb_pass",
-        "mrb_fail",
-        # FR #628: held for a human / ionos / release gate.
-        "needs-human",
+        # Open issues labeled mrb / mrb-pass / mrb-fail / needs-human are shop
+        # jobs. The shop exists to process them. Do not drop them at resync.
         # needs-mrb1 must NOT be a SKIP_FR label (#1080/#1122/#1174 / PR #1236): that
         # emptied bobiverse offers under focus.strict and dropped rows on resync.
         # Operator 2026-10-04: needs-mrb1 is a hallucination - do not offer-block on it
@@ -769,6 +773,33 @@ def clear_closed_fr_sticky_offers(
     doc["unaccepted"] = keep
     return dropped
 
+
+def heal_sticky_auto_pin_closed_fr(
+    home: Path, *, log=None, issue_open=None
+) -> list[str]:
+    """FR #8799: drop stamped-closed FR rows before sticky-auto-pin stall filing.
+
+    Phantom CLOSED FR rows with stale ``require_machine`` stamps (operator pin with
+    empty ``infer_require_machine``) must not file ``stall:sticky-auto-pin:…``. Chair
+    stall scan calls this before ``detect_sticky_auto_pin`` (same class as #8750).
+    """
+    lines: list[str] = []
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            dropped = clear_closed_fr_sticky_offers(doc, home, log=log)
+            purged = _purge_closed_fr_unaccepted(doc, issue_open=issue_open, home=home, log=log)
+            changed = bool(dropped or purged)
+            if changed:
+                _write_queue(queue_path(home), doc)
+            lines.extend(dropped)
+            if purged:
+                lines.append(f"purge-closed-fr n={purged}")
+    except Exception:
+        return []
+    return lines
+
+
 def clear_offers_for_held_digest_children(
     home: Path | None,
     doc: dict,
@@ -1212,6 +1243,12 @@ def _depend_queue_state(doc: dict | None, repo: str, num: int) -> str:
             except ValueError:
                 continue
             if (rkey, n) == want:
+                # A seat already moved the depend to done (PR linked). The row's
+                # state field often stays "open" until GitHub closes the issue.
+                # That must not leave children depends-unresolved after an unheld
+                # digest (issue #9128).
+                if row in (doc.get("done") or []):
+                    return "closed"
                 return str(row.get("state") or "").strip().lower()
     return ""
 
@@ -1643,6 +1680,20 @@ DEPENDS_UNRESOLVED_REASON = "depends-unresolved"
 # _QUALIFIED_DEPENDS_ISSUE_RE defined with FR #8754 Depends-on regexes above.
 _RELATIVE_DEPENDS_ISSUE_RE = re.compile(r"^#(\d+)$")
 _NONE_DEPENDS_VALUE_RE = re.compile(r"^\(none\)$", re.I)
+
+
+def _depends_value_is_none(value: str) -> bool:
+    """True for empty, ``(none)``, or ``none`` / ``none.`` plus prose with no ``#N``.
+
+    ``Depends-on: none. Not needs-walrus.`` is an empty stamp (issue #10707).
+    A line that also names ``#N`` is not empty.
+    """
+    v = (value or "").strip()
+    if not v or _NONE_DEPENDS_VALUE_RE.match(v):
+        return True
+    if re.search(r"#\d+", v):
+        return False
+    return re.match(r"(?i)^none\b", v) is not None
 # FR #9434: strip human annotations like ``#9259 (Digest: BOB-TRAY-UI)`` before
 # whitespace tokenization so BOB-D5 does not treat ``(Digest:`` as a bad ref.
 _DEPENDS_VALUE_ANNOTATION_RE = re.compile(r"\([^)]*\)|\[[^\]]*\]")
@@ -1692,7 +1743,7 @@ def _row_depends_on_issue_refs(row: dict) -> list[tuple[str, int]]:
     seen: set[tuple[str, int]] = set()
     for m in _DEPENDS_ON_LINE_RE.finditer(blob):
         value = (m.group(1) or "").strip()
-        if not value or _NONE_DEPENDS_VALUE_RE.match(value):
+        if _depends_value_is_none(value):
             continue
         for tok in _depends_on_value_tokens(value):
             qm = _QUALIFIED_DEPENDS_ISSUE_RE.match(tok)
@@ -1737,7 +1788,7 @@ def _row_depends_on_has_bad_ref(row: dict) -> bool:
     blob = f"{str(row.get('title') or '')}\n{str(row.get('body') or '')}"
     for m in _DEPENDS_ON_LINE_RE.finditer(blob):
         value = (m.group(1) or "").strip()
-        if not value or _NONE_DEPENDS_VALUE_RE.match(value):
+        if _depends_value_is_none(value):
             continue
         line_good = False
         line_bad = False
@@ -1794,13 +1845,14 @@ def open_fr_issue_keys(doc: dict) -> set[tuple[str, int]]:
 
 
 def depends_issue_open_checker(issue_open=None):
-    """Unbudgeted ``issue_open`` for the Depends-on gate (FR #8754 strengthen).
+    """Unbudgeted ``issue_open`` for heal/sweep paths (FR #8754).
 
-    ``!bored`` keeps ``BORED_GITHUB_CALL_BUDGET=0`` for ordinary lookups. Depends-on
-    prerequisites are often still OPEN on GitHub while absent from the local FR
-    queue, so this checker must live-check without consuming that budget. Test
-    fakes (no ``.budget`` attr) are returned as-is; budgeted wrappers are replaced
-    with ``github_issue_open_checker()`` (disk cache still applies).
+  ``offer_focus_top`` / ``assign_row`` are stamp-only by default (FR #10998); they
+  pass explicit test fakes when needed. Stuck sweep / stall detectors still call
+  this with no arg for a live cached checker.
+
+    Test fakes (no ``.budget`` attr) are returned as-is; budgeted wrappers are
+    replaced with ``github_issue_open_checker()`` (disk cache still applies).
     """
     if issue_open is not None and getattr(issue_open, "budget", None) is None:
         return issue_open
@@ -1808,6 +1860,36 @@ def depends_issue_open_checker(issue_open=None):
         return github_issue_open_checker()
     except Exception:
         return None
+
+
+def _offer_stamp_checkers(
+    *,
+    issue_open=None,
+    fetch_issue=None,
+    merged_twin=None,
+) -> tuple:
+    """FR #10998: bored/assign trust stamps; optional explicit fakes for tests."""
+    if issue_open is not None and getattr(issue_open, "budget", None) is None:
+        dep_open = issue_open
+        fr_closed = issue_open
+    elif issue_open is not None:
+        ch = depends_issue_open_checker(issue_open)
+        dep_open = fr_closed = ch
+    else:
+        dep_open = fr_closed = None
+
+    if fetch_issue is not None and getattr(fetch_issue, "budget", None) is None:
+        dep_fetch = fetch_issue
+    elif fetch_issue is not None:
+        dep_fetch = depends_issue_fetch_checker(fetch_issue)
+    else:
+        dep_fetch = None
+
+    if merged_twin is not None:
+        fr_twin = _fr_merged_twin_checker(merged_twin)
+    else:
+        fr_twin = None
+    return dep_open, dep_fetch, fr_closed, fr_twin
 
 
 def _depend_fetched_closed(repo: str, num, issue_fetch) -> bool:
@@ -1963,8 +2045,15 @@ def row_depends_open_reason(
         if _depend_fetched_closed(repo, num, fetch):
             continue
         if issue_open is None:
-            # FR #10059: no live checker and not a positive CLOSED is unknown.
-            # Keep scanning so a later ref that is positively OPEN still wins.
+            # Absent from unaccepted, accepted, and done, and not in open_keys,
+            # is not a positive OPEN (resync drops closed issues; #9133).
+            # A later ref that is in open_keys still returns depends-open.
+            # A checker that raises still fails closed below.
+            qstate = _depend_queue_state(
+                doc if isinstance(doc, dict) else {}, repo, num
+            )
+            if not qstate or qstate == "closed":
+                continue
             unknown = True
             continue
         try:
@@ -2700,10 +2789,10 @@ def is_lesson_of_lesson_pr(
     # harvest-lesson tip about MRB/FIX/close of another tip or pin.
     return bool(
         re.search(
-            r"(?i)CLOSED[- ]duplicate|FAIL[- ]supersede|CLOSED\s+not[- ]useful|"
-            r"CLOSED\s+harvest\s+tip|process[- ]loop|tip[- ]?loop|"
+            r"(?i)CLOSED-duplicate|FAIL[- ]supersede|CLOSED\s+not[- ]useful|"
+            r"(?:^|\n)\s*CLOSED\s+harvest\s+tip\b|process[- ]loop|tip[- ]?loop|"
             r"light[- ]triage.{0,80}(?:PASS|CLOSED|FAIL)|"
-            r"harvest[- ]lesson\s+MRB|docs/mrb-\d+.{0,80}(?:FIX|MRB|CONFLICTING)|"
+            r"harvest[- ]lesson\s+MRB(?!\s+playbook)|docs/mrb-\d+.{0,80}(?:FIX|MRB|CONFLICTING)|"
             r"\bFIX\b.{0,120}docs/mrb|\bFIX\b.{0,120}\bmrb\d{3,}\b|"
             r"MRB\s+reassign|do not invent a second tip|"
             r"restating\s+mrb\d+|needle[- ]drift tip twin",
@@ -3196,20 +3285,8 @@ def issue_skip_fr_reason(
     if hit:
         return f"label:{sorted(hit)[0]}"
     title_s = (title or "").strip()
-    # FR #8376: stall detector receipts (stall:all-gave-up:… and sibling stall:*)
-    # are not shop FR work. They must not be offered or stamped needs_human.
-    if re.match(r"(?i)^stall:", title_s):
-        return "stall_receipt"
-    # FR #10239: via-intake GIVEUP/NACK receipts (worker record of a give-up, e.g.
-    # "FR #10119 GIVEUP: ...", "FR #10227 (GIVEUP triage): ...") are not FR work
-    # even when the chair stamped feature-request. Offering them wastes a seat.
-    if "via-intake" in labs and _GIVEUP_RECEIPT_TITLE_RE.search(title_s):
-        return "giveup_receipt"
-    # FR #9038: bob-worker files these when the agent CLI exits non-zero
-    # (report_agent_cli_nonzero_exit). They are detector receipts of FR #7593,
-    # already handled by GIVEUP + seat restart. Do not offer them as FR work.
-    if title_s == "bug: agent CLI nonzero exit (FR #7593)":
-        return "cli_exit_receipt"
+    # Open stall:, GIVEUP/NACK receipts, CLI-exit receipts, and grok-context
+    # ops issues are shop jobs. Resync must enqueue them.
     # FR #3658 / #3317: owner-missing hold titles (even with empty labels).
     if HARVEST_OWNER_MISSING_HOLD_TITLE_RE.search(title_s):
         return "owner_missing_hold_title"
@@ -3264,12 +3341,7 @@ def issue_skip_fr_reason(
     ops = ops_monitor_tracker_reason(title=title_s, body=body or "", labels=tuple(labs))
     if ops:
         return ops
-    # FR #9827: TipForm-restore / online_zero_workers escalate receipts (no feature-request).
-    tip = tipform_restore_escalate_reason(
-        title=title_s, body=body or "", labels=tuple(labs)
-    )
-    if tip:
-        return tip
+    # TipForm / online-zero-workers issues are shop jobs. Do not skip them.
     return None
 
 
@@ -3411,6 +3483,10 @@ def row_needs_human(row: dict, nick: str = "") -> bool:
     # Seats already in giveup_seats stay out via row_gave_up_by. A fresh nick
     # can take the row without waiting for the monitor heal.
     if is_infra_soft_giveup_reason(str(row.get("giveup_reason") or "")):
+        return False
+    # exit_1 / NameError are seat crashes. The giver stays in giveup_seats.
+    # A different idle seat must still be offered the row (issues #10604, #10757).
+    if is_seat_crash_giveup_reason(str(row.get("giveup_reason") or "")):
         return False
     if cli_exit_fresh_seat_retry(row, nick):
         return False
@@ -3703,6 +3779,9 @@ def issue_blocks_repo_uat(
     (operator 2026-10-04: label is a hallucination). Kept as a non-blocking
     open-issue class for UAT clearance only.
 
+    ``needs-human`` shop tickets are offerable (``!assign`` / FR #4336) but must
+    not hold repo UAT (same class as ``mrb-home`` / verdict boards).
+
     FR #1682 / #1684: skill / harvest: / skill: receipts are offerable
     promote jobs but must not hold repo UAT (honesty-box backlog is not product work).
 
@@ -3716,6 +3795,8 @@ def issue_blocks_repo_uat(
         return False
     labs = {str(x).strip().lower() for x in (labels or []) if str(x).strip()}
     if "needs-mrb1" in labs:
+        return False
+    if "needs-human" in labs:
         return False
     # Ordinary product FRs - including via-intake - block UAT even if the title
     # starts with the word Harvest/Skill (FR #2971).
@@ -3982,6 +4063,8 @@ _REQUIRE_MACHINE_ISSUE_PINS: dict[tuple[str, str], str] = {
     # FR #6229 / #6144: live MarchHare source->digest->tray gate (mis-offered to redqueen
     # while covering merges already on main; bobiverse soft cues never pin per FR #4512).
     ("simonbarnett/bobiverse", "#6144"): "marchhare",
+    # FR #10028: live HR Smith tabula prepare via airc relay + CredMan on the airc host.
+    ("simonbarnett/bobiverse", "#10028"): "marchhare",
     # FR #9543 / #9526: host-heal TipForm on marchhare - body pin added after enqueue;
     # hard pin until living residual closes (issues.edited refresh is the durable path).
     ("simonbarnett/bobiverse", "#9526"): "marchhare",
@@ -4159,6 +4242,7 @@ def infer_require_machine(
     line: str = "",
     repo: str = "",
     ident: str = "",
+    task: str = "",
 ) -> str:
     """Return a fleet machine id the job must run on, or '' (FR #587).
 
@@ -4216,11 +4300,14 @@ def infer_require_machine(
                     return ""
                 return fold_chair_host(mid)
         # FR #10200: live webhook / intake 502 ops titles (title only, never body).
-        for rx, mid in _REQUIRE_MACHINE_BOBIVERSE_CHAIR_HOST_TITLE_CUES:
-            if rx.search(title_blob):
-                if _is_retired_require_machine(mid):
-                    return ""
-                return fold_chair_host(mid)
+        # An MRB of a code PR whose title mentions BobCallback 502 is a review,
+        # not a chair-host outage. Do not pin it to the chair machine.
+        if str(task or "").strip().upper() != "MRB":
+            for rx, mid in _REQUIRE_MACHINE_BOBIVERSE_CHAIR_HOST_TITLE_CUES:
+                if rx.search(title_blob):
+                    if _is_retired_require_machine(mid):
+                        return ""
+                    return fold_chair_host(mid)
         return ""
     # Title + labels + assign line: bare machine / require_machine= cues (FR #1508).
     for rx, mid in _REQUIRE_MACHINE_TITLE_CUES:
@@ -4301,6 +4388,7 @@ def row_require_machine(row: dict) -> str:
             line=str(row.get("line") or ""),
             repo=str(row.get("repo") or ""),
             ident=str(row.get("id") or ""),
+            task=str(row.get("task") or ""),
         )
     if stamped:
         mid = bobreport.normalize_machine_id(stamped) or stamped
@@ -6876,6 +6964,12 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                     _spool_pending(home, p)
                 _spool_pending(home, claim)
                 return "error:queue-write"
+            # FR #10997: priority JSON (labels/focus/tip fields) re-sorts plan without resync.
+            if str(claim.action or "").strip().lower() in ("labeled", "unlabeled", "edited"):
+                with contextlib.suppress(Exception):
+                    import offer_preplan as _op
+
+                    _op.ingest_json_queue(home, doc, source="webhook")
             # FR #2375 / #1323: ledger hold so MERGED PRs cannot re-offer if unaccepted leaks back.
             # FR #2650: also hold closed-unmerged (ACC moved to CLOSED) so harvest receipts
             # cannot bounce back onto the offer queue after FAIL-superseded close.
@@ -7014,9 +7108,22 @@ def drop_nick_from_giveup_seats(row: dict, nick: str) -> None:
 
 def _seat_machine_id(nick: str) -> str:
     """Folded machine id from a seat nick, or empty."""
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    if cloud:
+        try:
+            return bobreport.fold_machine_id(cloud[0])
+        except Exception:
+            return str(cloud[0] or "").strip().lower()
     p = bobreport.parse_seat_nick(nick) or bobreport.parse_worker_nick(nick)
     if not p:
         c = canonical_worker_nick(nick)
+        if c:
+            cloud = bobreport.parse_cloud_seat_nick(c)
+            if cloud:
+                try:
+                    return bobreport.fold_machine_id(cloud[0])
+                except Exception:
+                    return str(cloud[0] or "").strip().lower()
         p = bobreport.parse_seat_nick(c) if c else None
     if not p:
         # FR #8768: cold digest roster - peel ``<machine>-<pid>`` without parse_seat_nick.
@@ -7043,36 +7150,6 @@ def _live_nick_set(live: set[str] | None) -> set[str]:
     return out
 
 
-def nick_inherits_dead_seat(
-    nick: str,
-    stored: str,
-    live: set[str] | None,
-) -> bool:
-    """True when `nick` succeeds a recycled `stored` seat on the same machine.
-
-    Used for **UAT** dead-author inherit (FR #4336) and related author stamps.
-    Give-up / cooldown matching is exact-seat only (FR #5088) and does not call
-    this helper. When `stored` is not live and `nick` is the **sole** live seat
-    on that machine, treat as recycle successor. Sibling live seats on the same
-    machine do not inherit (FR #2604 / #4604).
-    """
-    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
-    st = (canonical_worker_nick(stored) or stored or "").strip().lower()
-    if not me or not st or me == st:
-        return False
-    live_l = _live_nick_set(live)
-    if not live_l:
-        return False
-    if st in live_l:
-        return False
-    me_mid = _seat_machine_id(me)
-    st_mid = _seat_machine_id(st)
-    if not (me_mid and st_mid and me_mid == st_mid):
-        return False
-    peers = {n for n in live_l if _seat_machine_id(n) == me_mid}
-    return peers == {me}
-
-
 def nick_in_giveup_seats(
     row: dict,
     nick: str,
@@ -7084,8 +7161,7 @@ def nick_in_giveup_seats(
     accepted for call-site compatibility but does **not** inherit a dead
     predecessor's give-up to a recycled same-machine nick --- that blocked
     ``!bored`` after seat recycle while ``!assign`` (no live) still offered.
-    ``needs_human`` stays global for auto-offer (FR #4336). UAT dead-author
-    inherit remains in ``review_blocked_for_author`` via ``nick_inherits_dead_seat``.
+    ``needs_human`` stays global for auto-offer (FR #4336).
     """
     me = (canonical_worker_nick(nick) or nick or "").strip().lower()
     if not me:
@@ -7099,7 +7175,6 @@ def nick_in_giveup_seats(
         x.strip().lower() for x in str(row.get("giveup_seats") or "").split(",") if x.strip()
     }:
         return True
-    # FR #5088: do not call nick_inherits_dead_seat here (live ignored for give-up).
     _ = live
     return False
 
@@ -8231,6 +8306,8 @@ def _queue_needs_repo_alias_backup(doc: dict) -> bool:
 
 
 def _read_queue_file(path: Path) -> dict:
+    if _OFFER_QUEUE_SOT.get() and queue_offer_sot_from_sql():
+        raise RuntimeError("queue_json_sot_forbidden_on_offer_path")
     raw_text = path.read_text(encoding="utf-8")
     doc = json.loads(raw_text)
     if not isinstance(doc, dict):
@@ -8264,6 +8341,14 @@ def _read_queue_file(path: Path) -> dict:
     return out
 
 
+def _gitjobs_after_queue_write(path: Path, doc: dict) -> None:
+    """FR #10994: webhook + resync SQL mirror; never blocks queue.json on SQL failure."""
+    with contextlib.suppress(Exception):
+        import gitjobs_store
+
+        gitjobs_store.after_queue_write(path, doc)
+
+
 def _write_queue(path: Path, doc: dict) -> None:
     """Atomic replace with PermissionError retries (Windows AV/reader contention, FR #1811)."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -8277,6 +8362,7 @@ def _write_queue(path: Path, doc: dict) -> None:
     for attempt in range(WRITE_REPLACE_RETRIES):
         try:
             os.replace(str(tmp), str(path))
+            _gitjobs_after_queue_write(path, doc)
             return
         except PermissionError as exc:
             last_exc = exc
@@ -8291,6 +8377,19 @@ def _write_queue(path: Path, doc: dict) -> None:
     if last_exc is not None:
         raise last_exc
     raise OSError("queue replace failed")
+
+
+def _load_queue_unlocked_for_offer(home: Path) -> dict:
+    """Offer/assign queue load (FR #10995): SQL projection when configured."""
+    if queue_offer_sot_from_sql():
+        import gitjobs_project as _gp
+
+        return _gp.project_queue_document()
+    tok = _OFFER_QUEUE_SOT.set(True)
+    try:
+        return _load_queue_unlocked(home)
+    finally:
+        _OFFER_QUEUE_SOT.reset(tok)
 
 
 def _load_queue_unlocked(home: Path) -> dict:
@@ -8548,11 +8647,16 @@ def rebuild_offer_precompute(home: Path, rows: list[dict] | None = None) -> list
 
     Written under the digest home so !bored can walk a pre-validated order with
     zero live GitHub calls when the fingerprint still matches.
+    FR #10996: also refresh the in-memory offer preplan (JSON ingest path).
     """
     import focus_ignore as _fi
 
     src = list(rows) if rows is not None else list(load_unaccepted(home))
     ordered = _fi.sort_unaccepted_rows(home, src)
+    with contextlib.suppress(Exception):
+        import offer_preplan as _opp
+
+        _opp.rebuild_offer_preplan(home, src)
     payload = {
         "v": 1,
         "ts": _utc_now(),
@@ -8572,6 +8676,11 @@ def rebuild_offer_precompute(home: Path, rows: list[dict] | None = None) -> list
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, indent=0) + "\n", encoding="utf-8")
     tmp.replace(path)
+    # FR #10997: keep in-memory plan aligned with JSON (no GH resync for reorder).
+    with contextlib.suppress(Exception):
+        import offer_preplan as _op
+
+        _op.ingest_json_queue(home, src, source="precompute")
     return ordered
 
 
@@ -8588,11 +8697,23 @@ def load_offer_precompute(home: Path) -> dict | None:
 
 def offer_precompute_fresh(home: Path, rows: list[dict] | None = None) -> bool:
     """True when on-disk precompute matches the current unaccepted fingerprint."""
+    with contextlib.suppress(Exception):
+        import offer_preplan as _opp
+
+        if _opp.offer_preplan_fresh(home, rows):
+            return True
     doc = load_offer_precompute(home)
     if not doc:
         return False
     src = list(rows) if rows is not None else list(load_unaccepted(home))
     return str(doc.get("fingerprint") or "") == _offer_row_fingerprint(src)
+
+
+def ingest_queue_json(home: Path, doc: dict | None) -> list[dict]:
+    """FR #10996: ingest projected queue JSON and rebuild in-memory offer plan."""
+    import offer_preplan as _opp
+
+    return _opp.ingest_queue_json(home, doc)
 
 
 def claim_top(home: Path, nick: str, channel: str) -> tuple[str, dict | None]:
@@ -9007,7 +9128,14 @@ def ordered_unaccepted(home: Path, rows: list[dict] | None = None) -> list[dict]
 
     if rows is None:
         rows = load_unaccepted(home)
-    return focus_ignore.sort_unaccepted_rows(home, list(rows))
+    src = list(rows)
+    with contextlib.suppress(Exception):
+        import offer_preplan as _op
+
+        planned = _op.ordered_rows(home, src)
+        if planned is not None:
+            return planned
+    return focus_ignore.sort_unaccepted_rows(home, src)
 
 
 def _canon_task(row: dict) -> str:
@@ -9487,6 +9615,44 @@ def mrb_row_offerable(
     except Exception:
         # Fail closed for MRB: do not offer a possibly-fake pull URL.
         return False
+
+
+def mrb_row_still_waiting_review(
+    row: dict,
+    *,
+    doc: dict | None = None,
+    home: Path | None = None,
+    pr_exists=None,
+    open_pulls: dict | None = None,
+    fetched_repos: set | None = None,
+) -> bool:
+    """True when an unaccepted MRB row still blocks reviewer deadlock detection (FR #8662).
+
+    Mirrors ``_purge_dead_mrb_unaccepted`` keep/drop rules so merged/closed pulls
+    and finished reviews do not file false ``self-review-deadlock`` stalls.
+    """
+    if not isinstance(row, dict) or _canon_task(row) != "MRB":
+        return False
+    if row_needs_human(row, ""):
+        return False
+    row_pr = pr_exists
+    if doc is not None and mrb_already_done(doc, row, home=home, pr_exists=row_pr):
+        return False
+    why = mrb_row_purge_dead_reason(row, pr_exists=row_pr)
+    if why is not None or not mrb_row_offerable(row, pr_exists=row_pr):
+        return False
+    if open_pulls is not None and fetched_repos is not None:
+        repo = str(row.get("repo") or "").strip()
+        ident = _norm_row_id(str(row.get("id") or ""))
+        fetched = {str(x) for x in fetched_repos}
+        if (
+            repo
+            and repo in fetched
+            and ident
+            and ident not in (open_pulls.get(repo) or set())
+        ):
+            return False
+    return True
 
 
 # FR #846 / #838: conventional-commit Fixes PR titles are never FR issues
@@ -11619,6 +11785,98 @@ def clear_idle_after_empty(home: Path, nick: str) -> None:
         return
 
 
+def is_seat_crash_giveup_reason(reason: str) -> bool:
+    """True for ``exit_1`` and ``NameError`` seat crashes.
+
+    These stamp ``needs_human`` after repeated GIVEUPs. That stamp must not
+    block a different idle seat. A GitHub ``needs-human`` label with any other
+    reason still blocks every seat.
+    """
+    text = (reason or "").strip().lower().replace("_", "-")
+    if not text:
+        return False
+    if text.startswith("reason="):
+        text = text.split("=", 1)[1].strip()
+    head = text.split()[0].split(",")[0].strip(".")
+    return head in {"exit-1", "exit1", "nameerror", "name-error"}
+
+
+def is_agent_exit_giveup_reason(reason: str) -> bool:
+    """True for ear ``GIVEUP reason=agent_exit`` (process exited with no terminal line).
+
+    That is a seat-process fault, not a product refusal. It must not stamp
+    ``needs_human`` (issue #10822). A real ``exit_1`` result stays a product GIVEUP.
+    """
+    text = (reason or "").strip().lower().replace("_", "-")
+    if not text:
+        return False
+    if text.startswith("reason="):
+        text = text.split("=", 1)[1].strip()
+    head = text.split()[0].split(",")[0]
+    return head in {"agent-exit", "agentexit"}
+
+
+def seat_shop_nick_absent(home: Path, nick: str) -> bool:
+    """True when this machine's digest worker_list is non-empty and omits ``nick``.
+
+    Empty worker_list means presence is unknown (cold digest / tests) and is not
+    an absence. Used so idle-push does not keep offering a ghost ``<machine>-<pid>``
+    that is not in the shop (issue #10822, nick marchhare-2).
+    """
+    me = (canonical_worker_nick(nick) or nick or "").strip()
+    if not me:
+        return False
+    cloud = bobreport.parse_cloud_seat_nick(me)
+    seat = None if cloud else bobreport.parse_seat_nick(me)
+    if cloud:
+        mid = cloud[0]
+    elif seat:
+        mid = seat[0]
+    else:
+        return False
+    try:
+        dig = bobreport.load_digest(_root(home))
+        ent = (dig.get("machines") or {}).get(mid) or {}
+        rows = bobreport._coerce_worker_list(ent.get("worker_list"))
+    except Exception:
+        return False
+    if not rows:
+        return False
+    nicks = {str((r or {}).get("nick") or "").strip().lower() for r in rows}
+    return me.lower() not in nicks
+
+
+def release_offers_for_absent_nick(home: Path, nick: str) -> int:
+    """Clear unaccepted ``offered_to`` pins for a nick that is not in the shop."""
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    if not me:
+        return 0
+    n = 0
+    try:
+        with _lock(home):
+            try:
+                doc = _load_queue_unlocked(home)
+            except (OSError, json.JSONDecodeError, ValueError):
+                return 0
+            for cand in doc.get("unaccepted") or []:
+                if not isinstance(cand, dict):
+                    continue
+                to = str(cand.get("offered_to") or "").strip()
+                if not to:
+                    continue
+                to_c = (canonical_worker_nick(to) or to).strip().lower()
+                if to_c != me:
+                    continue
+                for key in ("offered_to", "offered_ts", "offered_channel", "offered_via"):
+                    cand.pop(key, None)
+                n += 1
+            if n:
+                _write_queue(queue_path(home), doc)
+    except (TimeoutError, OSError):
+        return 0
+    return n
+
+
 def list_idle_after_empty(
     home: Path, *, now: float | None = None, live: set[str] | None = None
 ) -> list[dict]:
@@ -11630,6 +11888,12 @@ def list_idle_after_empty(
     live_l = {
         (canonical_worker_nick(x) or x).strip().lower() for x in live_set if str(x).strip()
     }
+    # Digest has no live seats: do not push to remembered nicks. An empty live
+    # set used to keep ghost entries (marchhare-2) and re-offer forever.
+    # Callers that pass ``live`` explicitly (including ``live=set()``) still run
+    # age pruning only - do not conflate that with a cold digest.
+    if live is None and not live_l:
+        return []
     try:
         with _lock(home):
             doc = _load_idle_after_empty(home)
@@ -11910,6 +12174,12 @@ def offer_to_idle_seats(
         # gate == wait: recent activity throttle - skip this tick, keep idle entry.
         if gate == "wait":
             continue
+        # Issue #10822: never push to a nick the shop worker_list does not list.
+        if seat_shop_nick_absent(home, nick):
+            clear_idle_after_empty(home, nick)
+            with contextlib.suppress(Exception):
+                release_offers_for_absent_nick(home, nick)
+            continue
         status, job = offer_focus_top(
             home,
             nick,
@@ -12104,6 +12374,82 @@ def offer_after_release(
     return 1, job
 
 
+def offer_giveup_to_other_seat(
+    home: Path,
+    repo: str,
+    task: str,
+    ident: str,
+    exclude_nick: str,
+    *,
+    say,
+    now: float | None = None,
+) -> tuple[int, dict | None]:
+    """Offer the job a seat just GIVEUP'd to a different idle seat.
+
+    The giver stays in giveup_seats and must not receive this row. Returns
+    ``(1, job)`` when another seat was assigned.
+    """
+    import time as _time
+
+    now_f = _time.time() if now is None else float(now)
+    exclude = (canonical_worker_nick(exclude_nick) or exclude_nick or "").strip().lower()
+    idle_rows = list_idle_after_empty(home, now=now_f)
+    seen = {
+        str(ent.get("nick") or "").strip().lower()
+        for ent in idle_rows
+        if str(ent.get("nick") or "").strip()
+    }
+    for extra in digest_idle_ready_seats(home, now=now_f):
+        nick_l = str(extra.get("nick") or "").strip().lower()
+        if nick_l and nick_l not in seen:
+            idle_rows.append(extra)
+            seen.add(nick_l)
+    key = (
+        canonical_queue_repo(repo),
+        str(task or "").strip().upper(),
+        str(ident or "").lstrip("#"),
+    )
+    for ent in idle_rows:
+        nick = str(ent.get("nick") or "").strip()
+        channel = str(ent.get("channel") or "").strip()
+        nick_l = (canonical_worker_nick(nick) or nick).strip().lower()
+        if not nick or not channel or not nick_l or nick_l == exclude:
+            continue
+        if seat_open_job(home, nick, now_f):
+            continue
+        status, job = offer_focus_top(
+            home,
+            nick,
+            channel,
+            now=now_f,
+            offered_via="giveup-other",
+            only_key=key,
+        )
+        if status != "ok" or not isinstance(job, dict):
+            continue
+        line = format_assign_line(nick, job)
+        try:
+            delivered = say(channel, line) is not False
+        except Exception:
+            delivered = False
+        if not delivered:
+            with contextlib.suppress(Exception):
+                clear_seat_offer(home, nick, job)
+            with contextlib.suppress(Exception):
+                clear_seat_hold(
+                    home,
+                    nick,
+                    repo=str(job.get("repo") or ""),
+                    task=str(job.get("task") or ""),
+                    ident=str(job.get("id") or ""),
+                )
+            continue
+        with contextlib.suppress(Exception):
+            clear_idle_after_empty(home, nick)
+        return 1, job
+    return 0, None
+
+
 def offer_after_giveup(
     home: Path,
     nick: str,
@@ -12178,16 +12524,6 @@ def format_empty_offer_detail(nick: str, stats: dict | None = None) -> str:
     if unaccepted <= 0:
         return f"{nick}: nothing queued"
     extra = []
-    if self_mrb:
-        stamp_bits = []
-        if stamp_implementer:
-            stamp_bits.append(f"implementer={stamp_implementer}")
-        if stamp_fix:
-            stamp_bits.append(f"fix={stamp_fix}")
-        if stamp_bits:
-            extra.append(f"self_mrb={self_mrb} ({', '.join(stamp_bits)})")
-        else:
-            extra.append(f"self_mrb={self_mrb}")
     if self_uat:
         extra.append(f"self_uat={self_uat}")
     if stamp_giveup:
@@ -12680,22 +13016,12 @@ def enrich_review_author_fields(doc: dict, row: dict) -> dict:
 
 
 def nick_is_row_author(row: dict, nick: str, *, live: set[str] | None = None) -> bool:
-    """True when ``nick`` matches any of ``row_author_seats`` (canonical seat form).
-
-    FR #4336 / #4604: when ``live`` is provided, also matches a same-machine recycle
-    of a dead author seat via ``nick_inherits_dead_seat``.
-    """
+    """True when ``nick`` matches any of ``row_author_seats`` (exact seat, FR #10999)."""
     authors = row_author_seats(row)
     if not authors or not (nick or "").strip():
         return False
-    if nick_in_giveup_seats({"giveup_seats": ",".join(authors)}, nick, live=live):
-        return True
-    if live is None:
-        return False
-    for author in authors:
-        if nick_inherits_dead_seat(nick, author, live):
-            return True
-    return False
+    me = (canonical_worker_nick(nick) or nick).strip().lower()
+    return any(me == (canonical_worker_nick(a) or a).strip().lower() for a in authors)
 
 
 def mrb_author_extra_from_doc(doc: dict, claim: "GitClaim") -> dict[str, str]:
@@ -12859,12 +13185,7 @@ def enrich_uat_author_fields(doc: dict, row: dict) -> dict:
 
 
 def mrb_blocked_for_author(row: dict, nick: str, live: set[str], ledger: dict | None = None, *, free: set[str] | None = None) -> bool:
-    """Alias for `review_blocked_for_author` (MRB exact-seat; UAT sibling rules).
-
-    FR #2604 / #4606 / #9574: MRB blocks exact author/FIX nick only. Cross-PID
-    same-machine shop seats may review. UAT still uses sibling / recycle rules
-    (FR #1407 / #4336).
-    """
+    """FR #10999: chair nick gates removed; hostile review is worker MRB skill + ephemeral seats."""
     return review_blocked_for_author(row, nick, live, ledger=ledger, free=free)
 
 
@@ -12876,99 +13197,8 @@ def review_blocked_for_author(
     *,
     free: set[str] | None = None,
 ) -> bool:
-    """Shared MRB+UAT author block (FR #39 / #227 / #265 / #1407 / #2604 / #4606 / #9574).
-
-    Blocks when ``nick`` matches any of ``row_author_seats`` (exact seat).
-
-    For **MRB** (FR #2604 / #4606 / #9574): **exact-seat only**. Cross-PID
-    siblings on the same machine (e.g. flamingo-17160 vs author flamingo-17068)
-    are allowed even when another machine has free seats. Soft machine-id
-    sibling block (FR #9401 / #9478 / #9480) false-refused ``!assign`` / offer
-    on same-machine shop seats. MRB never inherits a dead author nick via
-    ``nick_inherits_dead_seat`` (FR #4606).
-
-    For **UAT**: also blocks a sibling on the same machine while another machine
-    has a *viable free* live seat (FR #1407 / #2487), and a recycled sole
-    successor of a dead author (FR #4336).
-
-    Viable other-machine seats for UAT (FR #1407): not already in ``giveup_seats``,
-    and for repo-level UAT when ``ledger`` is provided, not themselves
-    FR-implementer blocked (``_ledger_blocks``). Giveup / fellow-implementer seats
-    must not strand siblings of the stamped author after self-UAT GIVEUP loops.
-
-    FR #2487: when ``free`` is provided, UAT sibling viability requires the
-    other-machine seat to be idle/free right now (in ``free``). When ``free`` is
-    None, all ``live`` seats are treated as free (unit-test / legacy default).
-    """
-    task = _canon_task(row)
-    if task not in ("MRB", "UAT"):
-        return False
-    authors = row_author_seats(row)
-    if not authors:
-        return False
-    me = canonical_worker_nick(nick) or nick
-    me_l = me.lower()
-    me_p = bobreport.parse_seat_nick(me)
-    me_mid = bobreport.fold_machine_id(me_p[0]) if me_p else ""
-    repo_uat = is_repo_uat(row)
-    free_set = live if free is None else free
-    free_l = {
-        (canonical_worker_nick(x) or x or "").strip().lower()
-        for x in free_set
-        if str(x or "").strip()
-    }
-    def _seat_gave_up_uat(n_c: str) -> bool:
-        if row_gave_up_by(row, n_c, live=live):
-            return True
-        if ledger is not None and repo_uat:
-            other_why = _ledger_blocks(ledger, row, n_c)
-            if other_why and "gave up" in other_why:
-                return True
-        return False
-
-    for author in authors:
-        author_l = author.lower()
-        # Exact author seat: never self-MRB / self-UAT (FR #628).
-        # FR #2939: do not lift exact author when others GIVEUP'd - that escape
-        # disagreed with the worker self-UAT skill and stranded UAT after refuse.
-        # Escalate via maybe_escalate_repo_uat_all_self_uat instead.
-        if author_l == me_l:
-            return True
-        author_p = bobreport.parse_seat_nick(author)
-        author_mid = (
-            bobreport.fold_machine_id(author_p[0]) if author_p else ""
-        )
-        # FR #9574 / #2604 / #4606: MRB is exact-seat only (no machine-id sibling
-        # block). Cross-PID shop seats on the author machine may review. Giveup
-        # inheritance stays in nick_in_giveup_seats; FIX seats use exact nick
-        # stamp (FR #4604). Dead-seat inherit stays UAT-only.
-        if task == "MRB":
-            continue
-        # UAT (FR #4336): recycled sole successor inherits dead author exclusion.
-        if nick_inherits_dead_seat(me, author, live):
-            return True
-        # UAT sibling seat on the same machine: block when another machine has a viable live seat.
-        if author_p and me_p:
-            if author_mid == me_mid:
-                for n in live:
-                    n_c = (canonical_worker_nick(n) or n or "").strip()
-                    if not n_c or _seat_gave_up_uat(n_c):
-                        continue
-                    p = bobreport.parse_seat_nick(n_c)
-                    if not p or bobreport.fold_machine_id(p[0]) == author_mid:
-                        continue
-                    # FR #2339: pinned-out other-machine seats are not viable - do not
-                    # strand the author-machine sibling when require_machine forbids them.
-                    if row_blocked_for_machine(row, n_c):
-                        continue
-                    # FR #2487: busy other-machine seats are not viable for sibling block.
-                    if n_c.lower() not in free_l:
-                        continue
-                    if ledger is not None and repo_uat:
-                        other_why = _ledger_blocks(ledger, row, n_c)
-                        if other_why and "implemented" in other_why:
-                            continue
-                    return True
+    """FR #10999: always offerable — self-MRB / UAT sibling / PID-inherit chair gates removed."""
+    _ = (row, nick, live, ledger, free)
     return False
 
 
@@ -13335,6 +13565,8 @@ def is_infra_soft_giveup_reason(reason: str) -> bool:
     process-exit:stop-closed (FR #8645).
     Product GIVEUPs stay on the FR #180 threshold.
     """
+    if is_agent_exit_giveup_reason(reason):
+        return True
     if is_stop_closed_giveup_reason(reason):
         return True
     if is_hard_ceiling_reason(reason):
@@ -15331,6 +15563,8 @@ def purge_stale_offered_pins(
                 continue
             to_c = (canonical_worker_nick(to) or to).strip().lower()
             dead_pin = bool(to_c) and bool(live_l) and to_c not in live_l
+            if not dead_pin and to_c and not seat_in_shop_snapshot(home, to):
+                dead_pin = True
             try:
                 age = now_f - datetime.fromisoformat(
                     str(cand.get("offered_ts") or "").replace("Z", "+00:00")
@@ -15351,8 +15585,20 @@ def purge_stale_offered_pins(
                             cand, to, now_f, offer_timeout_reason(home, to)
                         )
                 else:
+                    reason = (
+                        "seat-not-in-shop"
+                        if not seat_in_shop_snapshot(home, to)
+                        else "seat-not-live"
+                    )
                     with contextlib.suppress(Exception):
-                        note_offer_outcome(cand, to, "dead-pin", "seat-not-live")
+                        note_offer_outcome(cand, to, "dead-pin", reason)
+                    if reason == "seat-not-in-shop":
+                        with contextlib.suppress(Exception):
+                            drop_ghost_seat_after_names_miss(
+                                home,
+                                to,
+                                reason="not in the shop channel (purge_stale FR #10822)",
+                            )
                 # FR #9403 / #9565 / #9614: drop seat-holds with the pin (parity with
                 # offer_focus_top). Dead pins always clear holds. seat_open_job passes
                 # clear_aged_live_holds=True so aged-but-live holds do not leave idle
@@ -15531,6 +15777,7 @@ def offer_focus_top(
     offered_via: str | None = None,
     pr_merged=None,
     merged_twin=None,
+    only_key: tuple[str, str, str] | None = None,
 ) -> tuple[str, dict | None]:
     """Focus-ordered offer for !bored (#39 gap 2). Stamps offered_to (ACK accepts it, FR #207).
 
@@ -15551,6 +15798,10 @@ def offer_focus_top(
     import time as _time
 
     now_f = _time.time() if now is None else float(now)
+    # Issue #10822: agent_exit must not leave needs_human on the row the next
+    # !bored reads. Heal runs before the queue lock (the lock is not re-entrant).
+    with contextlib.suppress(Exception):
+        heal_false_needs_human_for_infra_soft(home)
     # FR #4181: never stamp an offer onto a seat still marked out-of-fuel.
     if seat_is_out_of_fuel(home, nick, now_f):
         note_offer_empty_skip(home, nick, "out-of-fuel")
@@ -15566,6 +15817,15 @@ def offer_focus_top(
         heal_mrb_reviewer_deadlock(home, idle=free, live=live, now=now_f)
     me_raw = (nick or "").strip()
     me = (canonical_worker_nick(me_raw) or me_raw).strip()
+    if not seat_in_shop_snapshot(home, me):
+        with contextlib.suppress(Exception):
+            drop_ghost_seat_after_names_miss(
+                home,
+                me,
+                reason="not in the shop channel (offer_focus_top FR #10822)",
+            )
+        note_offer_empty_skip(home, me, "shop-absent")
+        return "empty", None
     ledger = ledger_load(home)
     # FR #7926: computed before the queue lock so digest reads do not nest it.
     free_idle = idle_free_model_nicks(home, now=now_f, live=live)
@@ -15575,39 +15835,43 @@ def offer_focus_top(
     # is retired). Resync / webhook / explicit rebuild_offer_precompute refresh the file
     # off the IRC path.
     try:
-        with _lock(home):
-            try:
-                _peek = _load_queue_unlocked(home)
-            except (OSError, json.JSONDecodeError, ValueError):
-                _peek = None
-        _rows_peek = list((_peek or {}).get("unaccepted") or []) if _peek else []
-    except (TimeoutError, OSError):
+        if queue_offer_sot_from_sql():
+            _rows_peek = list(
+                _load_queue_unlocked_for_offer(home).get("unaccepted") or []
+            )
+        else:
+            with _lock(home):
+                try:
+                    _peek = _load_queue_unlocked(home)
+                except (OSError, json.JSONDecodeError, ValueError):
+                    _peek = None
+            _rows_peek = list((_peek or {}).get("unaccepted") or []) if _peek else []
+    except (TimeoutError, OSError, RuntimeError):
         _rows_peek = []
     precompute_ok = offer_precompute_fresh(home, _rows_peek)
     bored_budget = 0 if precompute_ok else BORED_GITHUB_CALL_BUDGET
     budget = _GithubCallBudget(bored_budget)
-    # FR #8754: Depends-on live OPEN check is unbudgeted - prereqs are often OPEN on
-    # GitHub while absent from the local FR queue; zero !bored budget must not skip them.
-    depends_issue_open = depends_issue_open_checker(issue_open)
-    # FR #9418: unbudgeted issue dict fetch for G1 when digests are not queued.
-    depends_issue_fetch = depends_issue_fetch_checker(fetch_issue)
-    # FR #9411: CLOSED FR live check is also unbudgeted - BORED_GITHUB_CALL_BUDGET=0
-    # otherwise never fires and CLOSED ops trackers stay offerable (class of #9376).
-    fr_closed_issue_open = depends_issue_open_checker(issue_open)
-    # FR #10235: unbudgeted merged-PR twin check for FR offers (see fr_row_offerable).
-    fr_merged_twin = _fr_merged_twin_checker(merged_twin)
+    # FR #10998: stamp-only unless caller injects explicit checkers (tests / resync seams).
+    depends_issue_open, depends_issue_fetch, fr_closed_issue_open, fr_merged_twin = (
+        _offer_stamp_checkers(
+            issue_open=issue_open, fetch_issue=fetch_issue, merged_twin=merged_twin
+        )
+    )
     pr_exists = _budgeted_github(pr_exists, budget, "pr_exists")
     is_pull = _budgeted_github(is_pull, budget, "is_pull")
     issue_open = _budgeted_github(issue_open, budget, "issue_open")
     try:
         with _lock(home):
             try:
-                doc = _load_queue_unlocked(home)
-            except (OSError, json.JSONDecodeError, ValueError):
+                doc = _load_queue_unlocked_for_offer(home)
+            except (OSError, json.JSONDecodeError, ValueError, RuntimeError):
                 return "error", None
             # FR #3867: promote unaccepted rows a digest seat is already working (lost ACK
             # across chair restart) before purging offered_to or picking a new offer.
             purged = bool(_reconcile_lost_ack_unlocked(home, doc))
+            # FR #10822: drop offered_to pins for nicks absent from the shop snapshot.
+            if purge_offered_to_shop_absent(home, now=now_f, locked_doc=doc):
+                purged = True
             # FR #9402 / #9406: drop hold-gated FR sticky offers before pick.
             if clear_held_fr_sticky_offers(doc):
                 purged = True
@@ -15667,6 +15931,8 @@ def offer_focus_top(
                     continue
                 to_c = (canonical_worker_nick(to) or to).strip().lower()
                 dead_pin = bool(to_c) and bool(live_l) and to_c not in live_l
+                if not dead_pin and to_c and not seat_in_shop_snapshot(home, to):
+                    dead_pin = True
                 try:
                     age = now_f - datetime.fromisoformat(
                         str(cand.get("offered_ts") or "").replace("Z", "+00:00")
@@ -15686,7 +15952,19 @@ def offer_focus_top(
                     if not dead_pin:
                         note_unanswered_offer(cand, to, now_f, offer_timeout_reason(home, to))
                     else:
-                        note_offer_outcome(cand, to, "dead-pin", "seat-not-live")
+                        reason = (
+                            "seat-not-in-shop"
+                            if not seat_in_shop_snapshot(home, to)
+                            else "seat-not-live"
+                        )
+                        note_offer_outcome(cand, to, "dead-pin", reason)
+                        if reason == "seat-not-in-shop":
+                            with contextlib.suppress(Exception):
+                                drop_ghost_seat_after_names_miss(
+                                    home,
+                                    to,
+                                    reason="not in the shop channel (dead-pin FR #10822)",
+                                )
                     with contextlib.suppress(Exception):
                         _clear_job_seat_holds_unlocked(
                             home,
@@ -16027,8 +16305,30 @@ def offer_focus_top(
             # repos when strict (operator asked to focus bobiverse - do not leak Club-Madeira
             # etc.). When strict is off, fall back to unaccepted minus ignored (FR #6208).
             order = ordered_unaccepted(home, doc["unaccepted"])
+            with contextlib.suppress(Exception):
+                import offer_preplan as _opp
+
+                order = _opp.order_rows_by_preplan(
+                    home, doc["unaccepted"], fallback_order=order
+                )
             pick = None
+
+            def _key_ok(cand: dict) -> bool:
+                if not only_key:
+                    return True
+                want_repo, want_task, want_id = only_key
+                got_repo = canonical_queue_repo(str(cand.get("repo") or ""))
+                got_task = str(cand.get("task") or "").strip().upper()
+                got_id = str(cand.get("id") or "").lstrip("#")
+                return (
+                    got_repo == canonical_queue_repo(want_repo)
+                    and got_task == want_task.strip().upper()
+                    and got_id == str(want_id).lstrip("#")
+                )
+
             for cand in order:
+                if not _key_ok(cand):
+                    continue
                 pick = _eligible(cand)
                 if pick is not None:
                     break
@@ -16072,6 +16372,8 @@ def offer_focus_top(
                 # FR #3205: fallback uses the same kind+number order as focus walk.
                 fallback.sort(key=lambda r: focus_ignore.offer_sort_key(home, r))
                 for cand in fallback:
+                    if not _key_ok(cand):
+                        continue
                     pick = _eligible(cand)
                     if pick is not None:
                         break
@@ -16211,13 +16513,11 @@ def offer_top(
 
     now_f = _time.time() if now is None else float(now)
     budget = _GithubCallBudget(BORED_GITHUB_CALL_BUDGET)
-    depends_issue_open = depends_issue_open_checker(issue_open)
-    # FR #9418: unbudgeted issue dict fetch for G1 when digests are not queued.
-    depends_issue_fetch = depends_issue_fetch_checker(fetch_issue)
-    # FR #9411: unbudgeted CLOSED FR check (budget 0 would otherwise never fire).
-    fr_closed_issue_open = depends_issue_open_checker(issue_open)
-    # FR #10235: unbudgeted merged-PR twin check for FR offers.
-    fr_merged_twin = _fr_merged_twin_checker(merged_twin)
+    depends_issue_open, depends_issue_fetch, fr_closed_issue_open, fr_merged_twin = (
+        _offer_stamp_checkers(
+            issue_open=issue_open, fetch_issue=fetch_issue, merged_twin=merged_twin
+        )
+    )
     pr_exists = _budgeted_github(pr_exists, budget, "pr_exists")
     is_pull = _budgeted_github(is_pull, budget, "is_pull")
     issue_open = _budgeted_github(issue_open, budget, "issue_open")
@@ -17030,6 +17330,32 @@ def _stamp_recycleseat_irc_cooldown(home: Path, nick: str, now: float) -> None:
     _save_bored_latency_heal_state(home, {"nicks": nick_ts})
 
 
+def enqueue_cloud_bored_nudge(
+    home: Path,
+    seat_nick: str,
+    *,
+    lag_s: int | None = None,
+) -> str | None:
+    """FR #10534: nudge an ear cloud shop client to reconnect / say !bored.
+
+    Tray ``!recycleseat`` does not restart IRC cloud seats; fleet privmsg nudge is
+    the bored-latency heal path for ``<machine>-cloud<N>``.
+    """
+    cloud = bobreport.parse_cloud_seat_nick(seat_nick)
+    if not cloud:
+        return "nudge_skipped:not_cloud"
+    canon = (canonical_worker_nick(seat_nick) or seat_nick or "").strip()
+    shop = worker_shop_channel(canon)
+    if not shop:
+        return "nudge_skipped:no_shop"
+    extra = ""
+    if lag_s is not None:
+        extra = f" bored-latency lag_s={int(lag_s)}"
+    cmd = f"nudge: {canon}{extra} ask !bored"
+    bobreport.enqueue_chair_fleet_privmsg(home, cmd, channel=shop)
+    return None
+
+
 def enqueue_recycleseat_shop_only(
     home: Path,
     seat_nick: str,
@@ -17040,8 +17366,13 @@ def enqueue_recycleseat_shop_only(
 
     Returns None on success, or a skip reason token (``recycle_skipped:no_machine``).
     """
-    parsed = bobreport.parse_seat_nick(seat_nick)
-    mid = (machine or (parsed[0] if parsed else "") or "").strip().lstrip("#").lower()
+    mid = (
+        machine
+        or _seat_machine_id(seat_nick)
+        or ((bobreport.parse_seat_nick(seat_nick) or (None, None))[0])
+        or ""
+    )
+    mid = str(mid or "").strip().lstrip("#").lower()
     if not mid:
         return "recycle_skipped:no_machine"
     cmd = f"!recycleseat {seat_nick} {mid}"
@@ -17254,6 +17585,8 @@ def detect_mrb_reviewer_deadlock(
     idle: set[str] | None = None,
     live: set[str] | None = None,
     rows: list | None = None,
+    doc: dict | None = None,
+    pr_exists=None,
     ledger: dict | None = None,
     now: float | None = None,
 ) -> dict | None:
@@ -17273,19 +17606,21 @@ def detect_mrb_reviewer_deadlock(
     seats_live = {n for n in seats_live if n.lower() != "copilot"}
     if not seats_idle:
         return None
+    queue_doc = doc
     if rows is None:
         try:
             path = queue_path(home)
             raw = json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else {}
+            queue_doc = raw if isinstance(raw, dict) else queue_doc
             rows = [r for r in (raw.get("unaccepted") or []) if isinstance(r, dict)]
         except Exception:
             return None
     mrb_rows = [
         r
         for r in rows
-        if isinstance(r, dict)
-        and _canon_task(r) == "MRB"
-        and not row_needs_human(r, "")
+        if mrb_row_still_waiting_review(
+            r, doc=queue_doc, home=home, pr_exists=pr_exists
+        )
     ]
     if not mrb_rows:
         return None
@@ -17941,12 +18276,13 @@ def heal_mrb_reviewer_deadlock(
     seats_idle = set(idle) if idle is not None else free_seat_nicks(home, seats_live)
     ledger = ledger_load(home)
 
-    def _detect(doc_rows):
+    def _detect(doc_rows, qdoc: dict | None = None):
         return detect_mrb_reviewer_deadlock(
             home,
             idle=seats_idle,
             live=seats_live,
             rows=doc_rows,
+            doc=qdoc,
             ledger=ledger,
             now=now_f,
         )
@@ -18028,7 +18364,7 @@ def heal_mrb_reviewer_deadlock(
 
     try:
         if locked_doc is not None:
-            info = _detect(list(locked_doc.get("unaccepted") or []))
+            info = _detect(list(locked_doc.get("unaccepted") or []), qdoc=locked_doc)
             if not info:
                 return []
             st = _load_mrb_deadlock_state(home)
@@ -18062,7 +18398,7 @@ def heal_mrb_reviewer_deadlock(
 
         with _lock(home):
             doc = _load_queue_unlocked(home)
-            info = _detect(list(doc.get("unaccepted") or []))
+            info = _detect(list(doc.get("unaccepted") or []), qdoc=doc)
             if not info:
                 return []
             st = _load_mrb_deadlock_state(home)
@@ -18382,6 +18718,15 @@ def heal_bored_latency(
         if blocked:
             lines.append(f"bored-latency {blocked} seat={canon}")
             continue
+        lag = (item.get("evidence") or {}).get("lag_s")
+        if bobreport.parse_cloud_seat_nick(canon):
+            skip = enqueue_cloud_bored_nudge(home, canon, lag_s=lag)
+            if skip:
+                lines.append(f"bored-latency {skip} seat={canon}")
+                continue
+            nick_ts[canon] = now_f
+            lines.append(f"bored-latency nudge={canon} lag_s={lag}")
+            continue
         try:
             import recycleseat as _rs
 
@@ -18421,6 +18766,63 @@ def heal_bored_latency(
     return lines
 
 
+def heal_sticky_auto_pin_mismatch(home: Path) -> list[str]:
+    """FR #9052: clear bobiverse sticky require_machine before stall scan (FR #4512).
+
+    Chair stall scan files ``stall:sticky-auto-pin`` when a stamped machine does not
+    match inference. Bobiverse rows (and harvest-lesson tips) must not keep text-cue
+    or stale stamps when inference is empty; ``_stamp_require_machine`` already
+    knows the FR #4512 / #4745 rules. Rewrites queue rows and returns heal lines;
+    operator ``!pin`` stamps are left unchanged.
+    """
+    healed: list[str] = []
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            changed = False
+            for row in doc.get("unaccepted") or []:
+                if not isinstance(row, dict):
+                    continue
+                stamped = str(row.get("require_machine") or "").strip().lower()
+                if not stamped or stamped in {"*", "any", "none", "-"}:
+                    continue
+                if _is_operator_require_machine(row):
+                    continue
+                repo = str(row.get("repo") or "")
+                repo_l = repo.strip().lower()
+                labels = row.get("labels") or ()
+                title = str(row.get("title") or "")
+                harvest = is_harvest_lesson_pr(title=title, labels=labels)
+                if repo_l != _BOBIVERSE_REPO_L and not harvest:
+                    continue
+                ident = str(row.get("id") or row.get("ident") or "").strip().lstrip("#")
+                inferred = infer_require_machine(
+                    title=title,
+                    body=str(row.get("body") or ""),
+                    labels=labels,
+                    repo=repo,
+                    ident=ident,
+                )
+                inferred = (inferred or "").strip().lower()
+                if inferred == stamped:
+                    continue
+                if inferred:
+                    continue
+                before = stamped
+                _stamp_require_machine(row)
+                after = str(row.get("require_machine") or "").strip().lower()
+                if after == before:
+                    continue
+                changed = True
+                hid = f"{repo}#{ident}" if repo and ident else stamped
+                healed.append(f"sticky-auto-pin {hid} {before}->{after or 'any'}")
+            if changed:
+                _write_queue(queue_path(home), doc)
+    except Exception:
+        return []
+    return healed
+
+
 def heal_require_machine_all_gave_up(
     home: Path, live: set[str] | None = None
 ) -> list[str]:
@@ -18453,6 +18855,53 @@ def heal_require_machine_all_gave_up(
             n += ledger_clear_giveup(home, repo, ident, nick=nick, task=task)
         if n:
             healed.append(f"{repo}{ident if str(ident).startswith('#') else '#' + str(ident)} cleared={n}")
+    return healed
+
+
+def row_reinfer_clearable_sticky_pin(row: dict) -> bool:
+    """FR #9256: stamped require_machine ignored by row_require_machine (FR #4512)."""
+    if not isinstance(row, dict):
+        return False
+    stamped = str(row.get("require_machine") or "").strip().lower()
+    if not stamped or stamped in {"*", "any", "none", "-"}:
+        return False
+    if _is_operator_require_machine(row):
+        return False
+    repo_l = str(row.get("repo") or "").strip().lower()
+    labels = row.get("labels") or ()
+    title_s = str(row.get("title") or "")
+    if repo_l != _BOBIVERSE_REPO_L and not is_harvest_lesson_pr(
+        title=title_s, labels=labels
+    ):
+        return False
+    return not bool(row_require_machine(row))
+
+
+def heal_sticky_auto_pin_stale_stamp(home: Path) -> list[str]:
+    """Drop stale require_machine on bobiverse rows offer path already cleared (FR #9256)."""
+    healed: list[str] = []
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            changed = False
+            for row in list(doc.get("unaccepted") or []):
+                if not isinstance(row, dict):
+                    continue
+                if not row_reinfer_clearable_sticky_pin(row):
+                    continue
+                stamped = str(row.get("require_machine") or "").strip().lower()
+                repo = str(row.get("repo") or "")
+                ident = str(row.get("id") or "").lstrip("#")
+                row.pop("require_machine", None)
+                row.pop("require_machine_operator", None)
+                healed.append(
+                    f"sticky-auto-pin stale {repo}#{ident} cleared was={stamped}"
+                )
+                changed = True
+            if changed:
+                _write_queue(queue_path(home), doc)
+    except (TimeoutError, OSError, ValueError):
+        return healed
     return healed
 
 
@@ -18552,7 +19001,9 @@ def ledger_why_is_self_uat(why: str) -> bool:
 def repo_uat_no_eligible_live_seat(
     ledger: dict, row: dict, live
 ) -> bool:
-    """FR #2939: True when every live seat is giveup- or self-UAT-blocked for repo UAT."""
+    """FR #2939 / #11105: True when every live seat is blocked for repo UAT (giveup / fr_done).
+
+    Cycle ledger ``touch`` is audit-only and does not make a seat ineligible."""
     if not is_repo_uat(row):
         return False
     seats = {s for s in (live or set()) if str(s or "").strip()}
@@ -18657,10 +19108,8 @@ def maybe_escalate_repo_uat_all_self_uat(
 def ledger_blocks(ledger: dict, row: dict, nick: str, live=None) -> str:
     """See ``_ledger_blocks``.
 
-    FR #2939: repo UAT self-UAT (FR or MRB cycle touch) is never escaped. The old
-    all-blocked escape (#1407 / #1416) offered a seat that then GIVEUP'd per the
-    worker skill. When every live seat is self-UAT / giveup blocked, call
-    ``maybe_escalate_repo_uat_all_self_uat`` (offer / empty-offer paths) instead.
+    FR #11105: durable ``touch`` roles no longer refuse MRB/UAT offers (FR #10999).
+    Self-MRB / self-UAT is enforced by worker skills, not chair ledger gates.
     ``live`` remains in the signature for call-site compatibility.
     """
     _ = live  # retained for API compatibility / escalate callers
@@ -18670,10 +19119,10 @@ def ledger_blocks(ledger: dict, row: dict, nick: str, live=None) -> str:
 def _ledger_blocks(ledger: dict, row: dict, nick: str) -> str:
     """Why this seat must not get this row ('' = ok), from the durable ledger.
 
-    * a seat that gave up the row (or its linked PR/issue) in the same MRB/UAT/FR family never gets it again;
-    * UAT: blocked for the FR implementer and the MRB reviewer of any linked issue/PR;
-    * MRB: blocked for the FR implementer of any linked issue/PR.
-    * repo-level UAT (FR #2939): same as UAT - FR *or* MRB cycle touch is self-UAT.
+    * ``fr_done`` hold still suppresses duplicate FR offers while a PR waits merge;
+    * durable ``giveup`` still blocks re-offer of the same row/kind (and linked-row
+      giveup for MRB/UAT when not repo-level UAT);
+    * MRB/UAT are **not** blocked by ledger ``touch`` (FR #11105 / FR #10999 / #11100).
     """
     me = _canon_ledger_nick(nick)
     if not me:
@@ -18695,15 +19144,6 @@ def _ledger_blocks(ledger: dict, row: dict, nick: str) -> str:
         # linked issue as "self-UAT" can still review the PR); only the row's own key blocks any kind.
         if not repo_level and task in ("MRB", "UAT") and task in tl:
             return f"{nick} already gave up linked {k}"
-    if task in ("MRB", "UAT"):
-        # UAT (including repo-level #0): FR implementer OR MRB reviewer (FR #2939).
-        # MRB rows: FR implementer only.
-        bad = {"FR", "MRB"} if task == "UAT" else {"FR"}
-        tc = ledger.get("touch") or {}
-        for k in keys:
-            roles = (tc.get(k) or {}).get(me) or []
-            if bad & set(roles):
-                return f"{nick} implemented/reviewed {k} (no self-{task})"
     return ""
 
 
@@ -19118,6 +19558,122 @@ def _release_accepted_for_nick_unlocked(doc: dict, nick: str) -> list[dict]:
     return released
 
 
+def seat_shop_member_snapshot(
+    home: Path, nick: str
+) -> tuple[set[str] | None, str]:
+    """Known shop member nicks for ``nick``'s machine (digest ``worker_list``).
+
+    Returns ``(None, members_at)`` when the list is empty (membership unknown).
+    FR #7186 / #10822: same snapshot ``assign_row`` uses after NAMES reconcile.
+    """
+    me = (canonical_worker_nick(nick) or nick or "").strip()
+    seat_mid = bobreport.parse_seat_nick(me)
+    if not seat_mid:
+        return None, ""
+    try:
+        dig = bobreport.load_digest(_root(home))
+        ent = (dig.get("machines") or {}).get(seat_mid[0]) or {}
+        shop_rows = bobreport._coerce_worker_list(ent.get("worker_list"))
+        members_at = str(ent.get("shop_members_ts") or "")
+        if not members_at:
+            for r in shop_rows:
+                ts = str((r or {}).get("updated") or "")
+                if ts:
+                    members_at = ts
+                    break
+        if not shop_rows:
+            return None, members_at
+        nicks = {
+            str(r.get("nick") or "").strip().lower()
+            for r in shop_rows
+            if str(r.get("nick") or "").strip()
+        }
+        return nicks, members_at
+    except Exception:
+        return None, ""
+
+
+def seat_in_shop_snapshot(home: Path, nick: str) -> bool:
+    """False when the machine has a non-empty worker_list and nick is absent."""
+    nicks, _ = seat_shop_member_snapshot(home, nick)
+    if nicks is None:
+        return True
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    return bool(me) and me in nicks
+
+
+def purge_offered_to_shop_absent(
+    home: Path,
+    *,
+    now: float | None = None,
+    locked_doc: dict | None = None,
+) -> int:
+    """FR #10822: clear ``offered_to`` when the target nick is absent from the shop snapshot.
+
+    Same class as ``drop_ghost_seat_after_names_miss`` but proactive (no ``!assign``).
+    """
+    import time as _time
+
+    now_f = _time.time() if now is None else float(now)
+
+    def _purge(doc: dict) -> int:
+        cleared = 0
+        ghosts: set[str] = set()
+        for cand in doc.get("unaccepted") or []:
+            if not isinstance(cand, dict):
+                continue
+            to = str(cand.get("offered_to") or "").strip()
+            if not to:
+                continue
+            if seat_in_shop_snapshot(home, to):
+                continue
+            to_c = (canonical_worker_nick(to) or to).strip()
+            with contextlib.suppress(Exception):
+                note_offer_outcome(cand, to, "dead-pin", "seat-not-in-shop")
+            with contextlib.suppress(Exception):
+                _clear_job_seat_holds_unlocked(
+                    home,
+                    str(cand.get("repo") or ""),
+                    str(cand.get("task") or ""),
+                    str(cand.get("id") or ""),
+                )
+            for k in (
+                "offered_to",
+                "offered_ts",
+                "offered_channel",
+                "offered_via",
+            ):
+                cand.pop(k, None)
+            cleared += 1
+            if to_c:
+                ghosts.add(to_c)
+        for g in ghosts:
+            with contextlib.suppress(Exception):
+                drop_ghost_seat_after_names_miss(
+                    home,
+                    g,
+                    reason="not in the shop channel (proactive FR #10822)",
+                )
+        return cleared
+
+    if locked_doc is not None:
+        n = _purge(locked_doc)
+        return n
+    try:
+        with _lock(home):
+            try:
+                doc = _load_queue_unlocked(home)
+            except (OSError, json.JSONDecodeError, ValueError):
+                return 0
+            n = _purge(doc)
+            if n:
+                with contextlib.suppress(OSError):
+                    _write_queue(queue_path(home), doc)
+            return n
+    except (TimeoutError, OSError):
+        return 0
+
+
 def drop_ghost_seat_after_names_miss(
     home: Path,
     nick: str,
@@ -19443,7 +19999,7 @@ def ensure_fr_queue_body(
 
     Stamps ``row["body"]`` via ``_body_for_queue`` so Depends-on parse sees the stamp.
     Non-FR rows and rows that already have a non-blank body are unchanged (no fetch).
-    ``fetch_issue(repo, num)`` is the test seam; default uses ``fetch_github_issue_dict``.
+    ``fetch_issue(repo, num)`` is the test seam; offline paths pass None (FR #10998).
     """
     if not isinstance(row, dict) or _canon_task(row) != "FR":
         return str((row or {}).get("body") or "") if isinstance(row, dict) else ""
@@ -19463,7 +20019,9 @@ def ensure_fr_queue_body(
             row["body"] = _body_for_queue(body_hit)
             return str(row.get("body") or "")
         return existing
-    getter = fetch_issue or (lambda r, n: fetch_github_issue_dict(r, n))
+    if fetch_issue is None:
+        return existing
+    getter = fetch_issue
     issue = None
     try:
         issue = getter(repo, num)
@@ -20042,32 +20600,19 @@ def assign_row(
     # presence (tests / cold digest) - do not block. Refresh NAMES once first.
     seat_mid = bobreport.parse_seat_nick(me)
     if seat_mid:
-        def _shop_presence():
-            try:
-                dig = bobreport.load_digest(_root(home))
-                ent = (dig.get("machines") or {}).get(seat_mid[0]) or {}
-                shop_rows = bobreport._coerce_worker_list(ent.get("worker_list"))
-                members_at = str(ent.get("shop_members_ts") or "")
-                if not members_at:
-                    for r in shop_rows:
-                        ts = str((r or {}).get("updated") or "")
-                        if ts:
-                            members_at = ts
-                            break
-            except Exception:
-                shop_rows, members_at = [], ""
-            nicks = {str(r.get("nick") or "").lower() for r in shop_rows}
-            return shop_rows, nicks, members_at
-
-        shop_rows, nicks, members_at = _shop_presence()
-        if shop_rows and me.lower() not in nicks and callable(names_refresh):
+        nicks, members_at = seat_shop_member_snapshot(home, me)
+        shop_rows_known = nicks is not None
+        nicks = nicks or set()
+        if shop_rows_known and me.lower() not in nicks and callable(names_refresh):
             hint = None
             with contextlib.suppress(Exception):
                 hint = names_refresh(shop)
             if str(hint or "").strip().lower() == "wait":
                 return "waiting", shop
-            shop_rows, nicks, members_at = _shop_presence()
-        if shop_rows and me.lower() not in nicks:
+            nicks, members_at = seat_shop_member_snapshot(home, me)
+            shop_rows_known = nicks is not None
+            nicks = nicks or set()
+        if shop_rows_known and me.lower() not in nicks:
             snap = members_at or "unknown"
             return (
                 "refused",
@@ -20088,8 +20633,8 @@ def assign_row(
     try:
         with _lock(home):
             try:
-                doc = _load_queue_unlocked(home)
-            except (OSError, json.JSONDecodeError, ValueError):
+                doc = _load_queue_unlocked_for_offer(home)
+            except (OSError, json.JSONDecodeError, ValueError, RuntimeError):
                 return "refused", "queue unreadable"
             idx = None
             for i, row in enumerate(doc["unaccepted"]):
@@ -20202,12 +20747,15 @@ def assign_row(
             except Exception:
                 pass
             # FR #9455 bob_g1_shared_gate: !assign uses the same helper as offer/stuck.
+            _dep_open, _dep_fetch, _, _ = _offer_stamp_checkers(
+                issue_open=issue_open, fetch_issue=fetch_issue
+            )
             live_dep = depends_gate_reason(
                 cand,
                 doc,
                 open_keys=open_fr_issue_keys(doc),
-                issue_open=depends_issue_open_checker(issue_open),
-                issue_fetch=depends_issue_fetch_checker(fetch_issue),
+                issue_open=_dep_open,
+                issue_fetch=_dep_fetch,
             )
             if live_dep:
                 if live_dep == DEPENDS_OPEN_REASON or str(live_dep).startswith(
@@ -20386,6 +20934,12 @@ def accept_offered(home: Path, nick: str, channel: str) -> tuple[str, dict | Non
                 return "error", None
             canon = (nick or "").strip()
             me = (canonical_worker_nick(canon) or canon).strip().lower()
+            def _offered_to_me(row: dict) -> bool:
+                raw = str(row.get("offered_to") or "").strip()
+                them = (canonical_worker_nick(raw) or raw).strip().lower()
+                if them and me and them == me:
+                    return True
+                return bool(raw) and raw == canon
             # FR #9254: one accepted row per nick - refuse a second ACK.
             holding: dict | None = None
             for row in doc.get("accepted") or []:
@@ -20400,7 +20954,7 @@ def accept_offered(home: Path, nick: str, channel: str) -> tuple[str, dict | Non
                     break
             idx = None
             for i, row in enumerate(doc["unaccepted"]):
-                if str(row.get("offered_to") or "").strip() == canon:
+                if _offered_to_me(row):
                     ch = str(row.get("offered_channel") or "").lower()
                     want = bobreport.normalize_channel(channel).lower() if channel else ""
                     if ch and want and ch != want:
@@ -22459,6 +23013,24 @@ def _offer_age_s(row: dict, now: float) -> float:
         return _unparseable_offer_age_s()
 
 
+# A !bored that lands while offer_after_done just pinned the row must not NAK.
+# The seat's ACK is in flight. NAK busy (offered) here leaves the row offered.
+FRESH_OFFER_QUIET_S = 15.0
+
+
+def fresh_pending_offer(home: Path, nick: str, now: float | None = None, within: float = FRESH_OFFER_QUIET_S) -> dict | None:
+    """Live offer younger than ``within`` seconds. None when the seat should be told busy."""
+    row = seat_pending_offer(home, nick, now)
+    if not row:
+        return None
+    import time as _time
+
+    now_f = _time.time() if now is None else float(now)
+    if _offer_age_s(row, now_f) < float(within):
+        return row
+    return None
+
+
 def seat_pending_offer(home: Path, nick: str, now: float | None = None) -> dict | None:
     """FR #3192: live unaccepted row still offered to this nick within ``OFFER_TIMEOUT_S``."""
     import time as _time
@@ -23022,6 +23594,124 @@ _HOLDER_OPEN_RX = re.compile(
 )
 
 
+def release_accepted_for_fresh_bored(home: Path, nick: str) -> int:
+    """Move this nick's accepted rows back to unaccepted.
+
+    !bored means the previous process is gone. The unfinished ACK is not a
+    GIVEUP: no cooldown, no needs_human. The normal offer path may send it again.
+    """
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    if not me:
+        return 0
+    moved = 0
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            keep: list[dict] = []
+            freed: list[dict] = []
+            for row in list(doc.get("accepted") or []):
+                if not isinstance(row, dict):
+                    keep.append(row)
+                    continue
+                holder = str(row.get("nick") or row.get("accepted_by") or "").strip()
+                them = (canonical_worker_nick(holder) or holder).strip().lower()
+                if them != me:
+                    keep.append(row)
+                    continue
+                job = dict(row)
+                for key in (
+                    "nick",
+                    "accepted_by",
+                    "accepted_ts",
+                    "offered_to",
+                    "offered_ts",
+                    "offered_channel",
+                    "offered_via",
+                    "offered_count",
+                ):
+                    job.pop(key, None)
+                freed.append(job)
+            if not freed:
+                return 0
+            doc["accepted"] = keep
+            doc["unaccepted"] = freed + list(doc.get("unaccepted") or [])
+            _write_queue(queue_path(home), doc)
+            moved = len(freed)
+    except (TimeoutError, OSError, ValueError):
+        return 0
+    with contextlib.suppress(Exception):
+        clear_seat_hold(home, nick, clear_pins=True)
+    return moved
+
+
+def release_unfinished_offer_on_bored(
+    home: Path, nick: str, now: float | None = None
+) -> str:
+    """!bored means this seat process is new and idle.
+
+    An unfinished offer (offered_to still inside the ACK window, or a via=offer
+    hold) is sent again by the normal offer path. Clear the pin here. Do not
+    NAK. Accepted rows are left alone.
+    """
+    import time as _time
+
+    now_f = _time.time() if now is None else float(now)
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    if not me or _seat_has_accepted(home, nick):
+        return ""
+    cleared_job = ""
+    repo = task = ident = ""
+    changed = False
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            for cand in doc.get("unaccepted") or []:
+                if not isinstance(cand, dict):
+                    continue
+                to = str(cand.get("offered_to") or "").strip()
+                if not to:
+                    continue
+                them = (canonical_worker_nick(to) or to).strip().lower()
+                if them != me:
+                    continue
+                task_u = str(cand.get("task") or "").upper()
+                repo_s = str(cand.get("repo") or "")
+                ident_s = str(cand.get("id") or "")
+                cleared_job = f"offered {task_u} {repo_s}{ident_s}".strip()
+                repo, task, ident = repo_s, task_u, ident_s
+                clear_sticky_offer_fields(cand)
+                changed = True
+            key = _seat_key(nick)
+            holds = _load_seat_holds_unlocked(home, now_f)
+            h = holds.get(key) if key else None
+            if isinstance(h, dict):
+                via = str(h.get("via") or "offer").strip().lower() or "offer"
+                if via != "ack-missing":
+                    if not cleared_job:
+                        task_u = str(h.get("task") or "").upper()
+                        repo_s = str(h.get("repo") or "")
+                        ident_s = str(h.get("id") or "")
+                        cleared_job = f"held {task_u} {repo_s}{ident_s}".strip()
+                        repo, task, ident = repo_s, task_u, ident_s
+                    holds.pop(key, None)
+                    with contextlib.suppress(OSError):
+                        _save_seat_holds_unlocked(home, holds)
+                    changed = True
+            if changed:
+                with contextlib.suppress(OSError):
+                    _write_queue(queue_path(home), doc)
+    except (TimeoutError, OSError):
+        return ""
+    if not changed:
+        return ""
+    with contextlib.suppress(Exception):
+        if repo and task and ident:
+            clear_seat_hold(
+                home, nick, repo=repo, task=task, ident=ident, clear_pins=True
+            )
+    return cleared_job
+
+
 def release_sticky_offer_on_bored(
     home: Path, nick: str, now: float | None = None
 ) -> str:
@@ -23238,10 +23928,10 @@ def bored_gate(
     shop = worker_shop_channel(nick)
     if shop is None or _channel(channel) != shop:
         return "ignore"
-    last = last_worker_activity(home, nick)
-    if last is not None and (float(now) - last) < IDLE_S:
-        return "wait"
+    # !bored is a new seat process. Do not NAK "wait" from the previous
+    # process's activity stamp.
     # FR #4181: out-of-fuel mark blocks !bored offers until clear_seat_out_of_fuel.
+    # The chair stays quiet. It does not NAK !bored.
     if seat_is_out_of_fuel(home, nick, now):
         return "busy"
     if seat_fuel_pause_reason(home, nick, now):
@@ -23250,12 +23940,16 @@ def bored_gate(
     # seat is claiming idle - clear the pin so offer_focus_top can re-send.
     with contextlib.suppress(Exception):
         release_sticky_offer_on_bored(home, nick, now)
-    # FR #3192: outstanding offered_to (pending ACK / undelivered assign) is busy -
-    # never re-offer the same row and never treat it as stale digest doing.
-    # (After FR #9633 clear above, a fresh pending offer means another path stamped
-    # one mid-gate; still busy.)
-    if seat_pending_offer(home, nick, now):
-        return "busy"
+    # !bored is a new process. An unfinished offer (still inside the ACK window)
+    # is not busy: drop the pin so the normal offer path sends that job again.
+    with contextlib.suppress(Exception):
+        release_unfinished_offer_on_bored(home, nick, now)
+    with contextlib.suppress(Exception):
+        release_accepted_for_fresh_bored(home, nick)
+    with contextlib.suppress(Exception):
+        import bobreport
+
+        bobreport.clear_seat_doing(home, nick)
     # FR #4642: ack-missing hold for a job this seat already DONE'd (no later
     # re-offer) must not nak !bored forever when the follow-up DONE was lost.
     with contextlib.suppress(Exception):
@@ -23266,21 +23960,9 @@ def bored_gate(
     with contextlib.suppress(Exception):
         if release_unacked_lost_ack(home, nick):
             return "ok"
-    # FR #4089: an offer pinned to this seat (any age) or remembered in seat-holds.json
-    # keeps it busy; accepted rows still go through release_stale_busy below.
-    _open = seat_open_job(home, nick, now)
-    if _open and not _open.startswith("accepted "):
-        return "busy"
-    # FR #3192: accepted row is busy even before digest on_ack paints working_on
-    # (stale !bored after slow GH work must NAK-busy, not stamp a second offer).
-    if _seat_has_accepted(home, nick):
-        if release_stale_busy(home, nick, now, session_started=session_started):
-            return "ok"
-        return "busy"
-    if worker_working_on(home, nick):
-        if release_stale_busy(home, nick, now, session_started=session_started):
-            return "ok"
-        return "busy"
+    # Fresh !bored: unfinished offer/accept was released above. Do not NAK.
+    # A leftover pin must not block the normal offer path.
+    del session_started
     return "ok"
 
 

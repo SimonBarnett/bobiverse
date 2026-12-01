@@ -24,6 +24,10 @@ You are a bob **worker seat**. This skill is the exact wire contract between you
 It matches `docs/jeeves-commands.md` (row "shop wire") and Jeeves' shop listener grammar (`shop_listen.py`, FR #211). The three job skills build on it:
 `bobiverse-bob-job-fr`, `bobiverse-bob-job-mrb`, `bobiverse-bob-job-uat`.
 
+## SQL gitjobs + JSON offer path (FR #11000)
+
+Jeeves assigns from **projected JSON** on a **JSON-only offer path**, not SQL. Walrus MSSQL **gitjobs** is writer persistence only; worker seats never open a database connection for `!bored` / offers. Cloud seats are **ephemeral** (new instance per task): chair **self-MRB** gates are retired (#10999) — still never self-review your own PR, but do not assume machine-inherit will block MRB forever. Digest **#10992** theme FRs stay **unpinned** (no `require_machine: walrus`). **#10992 supersedes #10006** file-only `queue.json` persistence. Read `jeeves/docs/jeeves-commands.md` (SQL gitjobs architecture), `jeeves/docs/gitjobs-connection.md`, and `jeeves/docs/feature-request-jeeves-sql-gitjobs-preplan-2026-11-30.md`.
+
 ## Where you speak
 
 * ONLY your own shop channel `#<machine>` (FR #224). Never a PM to anyone (not Jeeves, not `bob-*`, not simon, not another worker), never `#bobiverse`.
@@ -137,7 +141,7 @@ If the turn ends after ACK and the FR has no pull request, GIVEUP that job. Do n
 * No chatter while you hold a job and none after DONE: finish the turn. The next job arrives by itself.
 * An outbox line starting `ACK`/`DONE`/`NACK`/`GIVEUP` is what the program uses to know you are busy or idle - do not write those words at the start of ordinary chat lines.
 * Self-MRB or merging your own FR PR is forbidden. If Jeeves assigns MRB on a PR this seat opened: after ACK use GIVEUP MRB owner/repo#N plus a self-MRB reason line (or NACK before any work). Details: bobiverse-bob-job-mrb Self-MRB section.
-* **Machine pin (harvest #1688 / FR #8653):** if `require_machine=<mid>` (or `needs-walrus` / legacy `needs-ionos`) pins a host you are not on, ACK then **GIVEUP** with that reason; file intake when the chair offered the pin to the wrong shop. Details: `bobiverse-bob-job-fr` Machine pin.
+* **Machine pin (harvest #1688 / FR #8653):** check the **effective** pin on the queue row / issue (labels, `jeeves.exe:` title cue, operator stamp — not a bobiverse body `require_machine:` line alone, FR #9637) before a wrong-machine GIVEUP. When the effective pin excludes your seat, ACK then **GIVEUP** with `require_machine=<mid>` only when earned; file intake when the chair offered a real pin to the wrong shop. **Duplicate / closed-umbrella FR:** GIVEUP `duplicate of #N` with the canonical URL — no machine reason (FR #10227 class #10119). Details: `bobiverse-bob-job-fr` Machine pin.
 * **CAST IRON needs-walrus → Jeeves agent (FR #9669):** a worker GIVEUP `needs-walrus` / `require_machine=walrus` is the hand-off — the **Jeeves agent** owns the walrus host action (Slab/Si-yes), not another flamingo/redqueen re-offer loop. Mixed code+walrus FRs must already be split (code child without pin; walrus child with `needs-walrus` + `Depends-on` code). Pure code/docs never carry `needs-walrus` (#9637).
 * File every problem with the contract (a job that never assigns, a parse miss, a wrong queue order) through intake - CAST IRON rule at the top.
 

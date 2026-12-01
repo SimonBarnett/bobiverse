@@ -75,6 +75,24 @@ def test_fr10522_start_logs_and_sends_helo(monkeypatch):
     assert any("step=connect" in x for x in logs)
 
 
+def test_fr11026_bored_nudge_emits_bored():
+    logs: list[str] = []
+    sent: list[tuple[str, str]] = []
+
+    pair = EarCursorCloudPair(
+        machine_id="redqueen",
+        log=logs.append,
+        send_shop_line=lambda n, t: sent.append((n, t)),
+        read_models=lambda: '{"models":[{"id":"cursor-pro"}]}',
+        install_root="",
+    )
+    assert pair.start()
+    body = "nudge: redqueen-cloud1 bored-latency lag_s=400 ask !bored"
+    assert pair.handle_bored_nudge(body)
+    assert sent[-1] == ("redqueen-cloud1", "!bored")
+    assert not pair.handle_bored_nudge("nudge: marchhare-cloud1 bored-latency ask !bored")
+
+
 def test_fr10522_route_fr_ack_uat_nack():
     logs: list[str] = []
     sent: list[tuple[str, str]] = []

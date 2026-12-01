@@ -9,7 +9,7 @@ import ear_cloud_workers as ecw
 def test_mrb10710_say_bored_rechecks_suppress_before_wire():
     text = inspect.getsource(ecw.run_one_seat)
     bored = text.index("def _say_bored() -> None:")
-    chunk = text[bored : bored + 450]
+    chunk = text[bored : bored + 550]
     assert "_seat_suppressed()" in chunk
     assert "ConnectionError(\"suppressed\")" in chunk
     assert "!bored" in chunk

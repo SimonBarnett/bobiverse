@@ -70,6 +70,11 @@ def test_needs_mrb1_does_not_block_repo_uat_gate():
         state="open",
     ) is False
     assert gitclaim.issue_blocks_repo_uat(
+        title="human only",
+        labels=["needs-human"],
+        state="open",
+    ) is False
+    assert gitclaim.issue_blocks_repo_uat(
         title="FR: real work",
         labels=["feature-request"],
         state="open",
@@ -82,7 +87,7 @@ def test_needs_mrb1_does_not_block_repo_uat_gate():
 
 
 def test_ledger_giveup_and_sole_implementer_stay_blocked(tmp_path, monkeypatch):
-    """FR #2939: after others GIVEUP, sole implementer stays self-UAT blocked (no escape)."""
+    """FR #11105: giveup stays blocked; touch does not chair-block the implementer."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     _digest(tmp_path)
     uat = _uat_row()
@@ -99,23 +104,22 @@ def test_ledger_giveup_and_sole_implementer_stay_blocked(tmp_path, monkeypatch):
     live = gitclaim.live_seat_nicks(tmp_path)
 
     assert "gave up" in gitclaim._ledger_blocks(led, uat, "marchhare-41928")
-    assert "implemented" in gitclaim._ledger_blocks(led, uat, "win-mpre8vi4u6u-20596")
+    assert gitclaim._ledger_blocks(led, uat, "win-mpre8vi4u6u-20596") == ""
 
-    # No escape — implementer stays blocked; escalate path handles the strand.
-    assert gitclaim.ledger_blocks(led, uat, "win-mpre8vi4u6u-20596", live)
+    assert not gitclaim.ledger_blocks(led, uat, "win-mpre8vi4u6u-20596", live)
     assert gitclaim.ledger_blocks(led, uat, "marchhare-41928", live)
 
     enriched = dict(uat)
     enriched["author_seat"] = "win-mpre8vi4u6u-20596"
     enriched["implementer_seat"] = "win-mpre8vi4u6u-20596"
-    assert gitclaim.review_blocked_for_author(
+    assert not gitclaim.review_blocked_for_author(
         enriched, "win-mpre8vi4u6u-20596", live, ledger=led
     )
-    assert gitclaim.repo_uat_no_eligible_live_seat(led, uat, live)
+    assert not gitclaim.repo_uat_no_eligible_live_seat(led, uat, live)
 
 
 def test_exact_author_stays_blocked_when_one_other_not_giveup(tmp_path, monkeypatch):
-    """Hostile: exact author never self-UATs while another live seat remains."""
+    """FR #11105: chair offers; worker skill refuses self-UAT."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     _digest(tmp_path)
     uat = _uat_row()
@@ -130,13 +134,13 @@ def test_exact_author_stays_blocked_when_one_other_not_giveup(tmp_path, monkeypa
     enriched = dict(uat)
     enriched["author_seat"] = "win-mpre8vi4u6u-20596"
     enriched["implementer_seat"] = "win-mpre8vi4u6u-20596"
-    assert gitclaim.review_blocked_for_author(
+    assert not gitclaim.review_blocked_for_author(
         enriched, "win-mpre8vi4u6u-20596", live, ledger=led
     )
 
 
 def test_sole_live_exact_author_still_blocked(tmp_path, monkeypatch):
-    """Hostile (MRB #1422 / FR #2939): sole live exact author stays blocked for repo UAT."""
+    """FR #10999 / #11105: review gate removed; ledger touch does not refuse."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     _roster(tmp_path)
     doc = bobreport.empty_digest()
@@ -158,6 +162,7 @@ def test_sole_live_exact_author_still_blocked(tmp_path, monkeypatch):
     live = gitclaim.live_seat_nicks(tmp_path)
     enriched = dict(uat)
     enriched["author_seat"] = "win-mpre8vi4u6u-20596"
-    assert gitclaim.review_blocked_for_author(
+    assert not gitclaim.review_blocked_for_author(
         enriched, "win-mpre8vi4u6u-20596", live, ledger=led
     )
+    assert gitclaim._ledger_blocks(led, uat, "win-mpre8vi4u6u-20596") == ""
