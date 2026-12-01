@@ -1,0 +1,32 @@
+---
+name: bobiverse-gitjobs
+description: >
+  WALRUS\BOB database git, schema gitjobs. Repo is the parent of Job.
+  Focus is columns on gitjobs.Repo, not a job row. Hourly GitHub resync
+  writes SQL only when BOB_GITJOBS_SERVER is set and pyodbc can open the
+  installed ODBC driver.
+github: https://github.com/SimonBarnett/bobiverse
+---
+
+# gitjobs database
+
+Windows integrated security. No SQL password. Connection is `BOB_GITJOBS_SERVER` plus database `git`. The helper picks the first installed driver among ODBC 18, ODBC 17, and SQL Server.
+
+## Tables
+
+- `gitjobs.Repo` is one row per `owner/name`. `RepoId` is the primary key. `Name` is unique.
+- `gitjobs.Job.RepoId` references `gitjobs.Repo`. The queue text column `Job.Repo` stays for the JSON mirror.
+- Focus is on the repo: `InFocus`, `FocusPriority` (lower is sooner), `FocusLabel`, `FocusStrict`. A repo with `InFocus=0` is known but not in the chair focus set.
+- Jobs stay in buckets `unaccepted`, `accepted`, `done`. Do not store focus as a job.
+
+## Hourly refresh
+
+The chair hourly path is `chair_health.resync_cycle` then `gitclaim._write_queue` then `gitjobs_store.after_queue_write`. SQL errors there are swallowed so the queue file still saves.
+
+The live ircJeeves service does not set `BOB_GITJOBS_SERVER`. Its hourly log line `github-resync ok` updates `queue.json` only. A manual populate from a checkout must set the server env, have `pyodbc`, and call `sync_queue_document` on that queue. Confirm with `SELECT Bucket, COUNT(*) FROM gitjobs.Job GROUP BY Bucket` and `SELECT Name, FocusPriority FROM gitjobs.Repo WHERE InFocus=1`.
+
+## Load
+
+1. Apply `jeeves/sql/gitjobs/*.sql` in order through SqlClient. `sqlcmd` can exit 0 without creating objects.
+2. Upsert every known repo into `gitjobs.Repo`, then set `Job.RepoId`.
+3. Read the chair digest home `focus.json` (`BOB_DIGEST_HOME`). Set `InFocus=1` and `FocusPriority` for those repos. Clear `InFocus` on every other repo.
