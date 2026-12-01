@@ -888,6 +888,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When bob-ear.exe dies in the first two seconds with FR #7548 hash mismatch, set runtime_bobreport_py_sha256 to the installed bobreport.py hash and restart ircBob. sc continue does not clear that PAUSED state.
 <!-- harvest-tip:intake-in_9e7b1e7b0543428a -->
 - After Services.msc hide, treat Get-Service cannot-find as hidden/denied and fall through to sc/SYSTEM --- never throw from Get-AircServiceState.
+<!-- harvest-tip:intake-in_a10c29884f554f60 -->
+- When a shop label is offerable but excluded from SKIP_FR_LABELS, mirror resync UAT gate comments with an explicit issue_blocks_repo_uat carve-out (like needs-mrb1).
 <!-- harvest-tip:intake-in_b9e0dfc3dc9f439f -->
 - A !bored seat is a new idle process. Clear offered_to inside the ACK window and offer the job again. Do not NAK !BORED busy for that pin.
 <!-- harvest-tip:intake-in_c7bec17de0974daf -->
