@@ -2472,6 +2472,11 @@ def start_from_ear(ear: Any) -> None:
         info(line)
 
     e = dict(os.environ)
+    ws_url = str(getattr(args, "ws_url", "") or "").strip()
+    if ws_url:
+        e["BOB_IRC_WS_URL"] = ws_url
+    else:
+        e.pop("BOB_IRC_WS_URL", None)
     pw = (getattr(args, "password", "") or e.get("BOB_IRC_PASSWORD") or "").strip()
     if pw:
         e["BOB_IRC_PASSWORD"] = pw

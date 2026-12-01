@@ -4519,6 +4519,7 @@ class Client:
             os.environ["BOB_IRC_WS_URL"] = ws_url
             info(f"INFO tls-ok {label} transport=wss")
             return sock
+        os.environ.pop("BOB_IRC_WS_URL", None)
         host = self.args.host
         port = int(self.args.port)
         tcp_timeout = 20.0
