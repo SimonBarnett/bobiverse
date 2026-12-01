@@ -17,6 +17,14 @@ LESSONS = [
         "<!-- harvest-tip:intake-in_8247a8eea2f14952 -->",
         "After label webhooks, call offer_preplan.ingest_json_queue so !bored order tracks JSON before hourly resync.",
     ),
+    (
+        "<!-- harvest-tip:intake-in_cec33a9adf3447f4 -->",
+        "When cutting queue.json SoT, test _load_queue_unlocked_for_offer in isolation --- full offer_focus_top still touches queue.json for legacy heals",
+    ),
+    (
+        "<!-- harvest-tip:intake-in_ff92af8fe6514c93 -->",
+        "Before PASS a preplan stack PR, merge origin/main in the MRB tree; a full offer_preplan.py replace that drops ingest_queue_json is FAIL.",
+    ),
 ]
 
 
