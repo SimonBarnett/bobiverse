@@ -869,12 +869,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When review_blocked_for_author becomes a no-op, grep jeeves/tests for refused/empty self-MRB and mrb_has_eligible_reviewer=False recycle expectations in the same PR.
 <!-- harvest-tip:intake-in_ens_cd5dfda3206f -->
 - gitjobs prod DB is git (schema gitjobs); fleet ODBC defaults in gitjobs_conn.py with BOB_GITJOBS_SERVER=walrus\BOB or walrus,14333.
+<!-- harvest-tip:intake-in_ens_d52ccf6c6edb -->
+- FR #11105: after scrapping chair self-MRB, drop UAT touch from _ledger_blocks too; repo UAT needs_human keys off giveup-all not touch-only (workers still self-UAT via skills).
 <!-- harvest-tip:intake-in_ens_daae90fd5a81 -->
 - After scrapping chair self-MRB, drop all ledger-touch refusal in ``_ledger_blocks`` for MRB/UAT (FR #10999/#11100/#11105); keep giveup and fr_done; repo UAT needs_human keys off giveup-all not touch-only; workers own self-MRB/self-UAT.
-<!-- harvest-tip:intake-in_ens_d52ccf6c6edb -->
-- FR #11105: ``_ledger_blocks`` does not refuse MRB/UAT on durable ledger ``touch``; repo UAT needs_human keys off giveup-all not touch-only.
 <!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
-- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
+- Walrus digest: non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked before overlay child probe (pairs with Walrus overlay bullet above).
 <!-- harvest-tip:intake-in_15ada303df7b40b2 -->
 - When Get-BobiverseJobWorktreeBase already redirects low-full C but job_worktree_base omitted FR 9692/8493/6257, align Python with PS and pin cross-volume redirects via assume_free_gb tests.
 <!-- harvest-tip:intake-in_260c614e6d6c4587 -->
@@ -909,6 +909,18 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - bored-latency cloud nicks: honor digest seat_target=0 from ear suppress
 <!-- harvest-tip:intake-in_9629d33d99cf4683 -->
 - Wire new Jeeves monitor checks via tools/monitor/*.py, Invoke ValidateSet, monitor-start table, and test_frNNNN pytest.
+<!-- harvest-tip:intake-in_b8122f6ec8984db2 -->
+- Static pins for PowerShell -in tuples must use regex, not text.replace(space) - return ($x -in ...) breaks naive collapse
+<!-- harvest-tip:intake-in_e52905a56d11434c -->
+- MSI/ARP matching InstallRoot VERSION above common\\VERSION on same install work tree: align FR #1018 compare (Test-BobiverseSamePath + ARP) before skip-newer-install.
+<!-- harvest-tip:intake-in_e79080dc02874c82 -->
+- Hostile pin: Install-FlamingoBobTipCatchUp order worker,tray,ear and exit 2 on -Install -DryRun together.
+<!-- harvest-tip:intake-in_b0f14c2f623049c9 -->
+- FR #11168: After `mrb_merge_gate.py --merge`, `invoke_gh_pr_merge` re-checks `gh pr view`: `state=CLOSED` without `mergedAt` is exit 1 even when `gh` returned 0 (class #11162). Parallel harvest tip folds onto main can disable auto-merge and close the PR; `gh pr view mergedAt` before fold/push (FR #10465) and comment `merge-on-green pending` when auto-merge refuses (FR #3948).
+<!-- harvest-tip:intake-in_4c7053876c284ccc -->
+- Install-BobEarExe provenance: hex SHA lines need a separate decimal elseif in Get-ProvHashMap or size keys never enter the map.
+<!-- harvest-tip:intake-in_a464a6dc7af44ba4 -->
+- When overlay duplicate closes an MRB pull while the seat still holds ACK, worker FINISH and mrb_merge_gate refuse PASS/merge; wire GIVEUP mrb-head-closed.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

@@ -917,7 +917,9 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"hostile\s+mrb|"
     r"chair\s+self[- ]mrb|"
     r"empty[- ]offer.*self_mrb|"
-    r"intervene_assign.*mrb"
+    r"intervene_assign.*mrb|"
+    r"\bairc(?:\s+|-)cs-07\s+mrb\b|"
+    r"\bmrb\s+airc\b"
     r")"
 )
 
