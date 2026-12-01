@@ -110,6 +110,45 @@ def test_repository_event_on_git_path_writes_repo(tmp_path, monkeypatch):
     assert conn.execute("SELECT Name FROM Repo").fetchone()[0] == "SimonBarnett/example"
 
 
+def test_workflow_run_upserts_ci_row(tmp_path, monkeypatch):
+    db = tmp_path / "git.sqlite"
+    _env(monkeypatch, db)
+    payload = {
+        "action": "completed",
+        "repository": {"full_name": "SimonBarnett/bobiverse"},
+        "workflow_run": {
+            "id": 46716234115,
+            "name": "build-bob-ear",
+            "status": "completed",
+            "conclusion": "success",
+            "head_sha": "baf3bbe024dc24b2e3ec6618ad4d8a305efaa864",
+            "html_url": "https://github.com/SimonBarnett/bobiverse/actions/runs/46716234115",
+        },
+    }
+    assert github_db_webhook.apply_github_event(payload, "workflow_run")["ci"] == "inserted"
+    payload["workflow_run"]["conclusion"] = "failure"
+    assert github_db_webhook.apply_github_event(payload, "workflow_run")["ci"] == "updated"
+    github_db_webhook.apply_github_event(
+        {
+            "action": "completed",
+            "repository": {"full_name": "SimonBarnett/bobiverse"},
+            "check_run": {
+                "id": 99,
+                "name": "build-bob-ear",
+                "status": "completed",
+                "conclusion": "success",
+                "head_sha": "baf3bbe0",
+            },
+        },
+        "check_run",
+    )
+    conn = sqlite3.connect(db)
+    rows = conn.execute(
+        "SELECT Source, ExternalId, Conclusion FROM Ci ORDER BY Source"
+    ).fetchall()
+    assert rows == [("check_run", "99", "success"), ("workflow_run", "46716234115", "failure")]
+
+
 def test_unconfigured_git_hook_stays_204(tmp_path, monkeypatch):
     monkeypatch.delenv("BOB_GITJOBS_SQLITE_PATH", raising=False)
     monkeypatch.delenv("BOB_GITJOBS_SERVER", raising=False)
