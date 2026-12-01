@@ -39,6 +39,21 @@ def test_copilot_unknown_does_not_say_not_available():
     assert copilot_status(Path("."), {"state": "unknown"}, running=0, stored=1) == "seats 0/1 usage: !copilot ON|OFF|<n> unknown"
 
 
+def test_phantom_unlimited_still_starts_a_seat():
+    from ear_copilot_workers import copilot_start_allowance
+
+    doc = {
+        "copilot": {
+            "state": "ok",
+            "unlimited": True,
+            "remaining": 0,
+            "percent_remaining": 100,
+            "start_allowance": False,
+        }
+    }
+    assert copilot_start_allowance(".", doc) is True
+
+
 def test_load_prefers_digest_copilot(tmp_path: Path):
     digest = {"copilot": {"state": "ok", "unlimited": True, "remaining": 0, "percent_remaining": 100}}
     (tmp_path / "digest.json").write_text(json.dumps(digest), encoding="utf-8")

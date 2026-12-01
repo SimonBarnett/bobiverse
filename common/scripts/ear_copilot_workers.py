@@ -242,11 +242,25 @@ def refresh_peer_copilot_seats(
 
 
 def copilot_start_allowance(home: Path | str, digest_doc: dict | None = None) -> bool:
-    """Authoritative start gate: digest ``copilot.start_allowance`` then chair file."""
-    if isinstance(digest_doc, dict):
-        cop = digest_doc.get("copilot")
-        if isinstance(cop, dict) and "start_allowance" in cop:
-            return bool(cop.get("start_allowance"))
+    """Start when Copilot tokens are Available.
+
+    Digest ``start_allowance`` is false for the business phantom (unlimited,
+    remaining 0, percent 100). That reading still has tokens, so the seat starts.
+    """
+    import bob_copilot as bc
+
+    doc = None
+    if isinstance(digest_doc, dict) and isinstance(digest_doc.get("copilot"), dict):
+        doc = digest_doc.get("copilot")
+    if doc is None:
+        doc = bc.load_copilot_doc(home)
+    word = bc.token_availability(doc if isinstance(doc, dict) else None)
+    if word == "Available":
+        return True
+    if word == "Not Available":
+        return False
+    if isinstance(doc, dict) and "start_allowance" in doc:
+        return bool(doc.get("start_allowance"))
     try:
         import copilot_dispatch as cd
 
