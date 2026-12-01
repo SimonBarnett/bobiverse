@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""HTTP resource /git for gitjobs rows (WALRUS\\BOB database git).
+"""HTTP resource /gitlocal for gitjobs rows (WALRUS\\BOB database git).
 
-Jeeves and other localhost callers use GET, PUT, PATCH, POST, and DELETE.
-POST is an upsert, the same as PUT. Identity is bucket + repo + task + issue_id.
-The offer path does not import this module.
+/bob/v1/git stays the incoming GitHub webhook. This resource is the local
+database API: GET, PUT, PATCH, POST, and DELETE. POST is an upsert, the same
+as PUT. Identity is bucket + repo + task + issue_id.
+
+GET /gitlocal/work is the sorted hand-out list (focus, task, dependencies).
+/gitlocal/notes is agent comments. PATCH with a GitHub payload is a shallow
+update: title, url, and state only.
 """
 from __future__ import annotations
 
@@ -13,7 +17,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import gitjobs_store as store
 
-GIT_PATH = "/git"
+GIT_PATH = "/gitlocal"
+WORK_PATH = "/gitlocal/work"
+NOTES_PATH = "/gitlocal/notes"
+_TASK_RANK = {"MRB": 0, "UAT": 1, "FR": 2, "FIX": 3}
 _BUCKETS = frozenset({"unaccepted", "accepted", "done"})
 _MUTABLE = ("seq", "url", "title", "row_state", "payload", "depends_on", "focus_priority")
 
@@ -168,10 +175,278 @@ def _job_row(ident: dict, fields: dict) -> tuple:
     )
 
 
+def _path(path: str) -> str:
+    return urlsplit(path).path.rstrip("/") or "/"
+
+
+def _note_table(backend: str) -> str:
+    return "gitjobs.Note" if backend == "mssql" else "Note"
+
+
+def _repo_table(backend: str) -> str:
+    return "gitjobs.Repo" if backend == "mssql" else "Repo"
+
+
+def _job_table_id(backend: str) -> str:
+    return "gitjobs.Job" if backend == "mssql" else "Job"
+
+
+def _focus_ranks(conn, backend: str) -> dict[str, int]:
+    try:
+        cur = conn.execute(
+            f"SELECT Name, FocusPriority, InFocus FROM {_repo_table(backend)}"
+        )
+        rows = cur.fetchall()
+    except Exception:
+        return {}
+    out: dict[str, int] = {}
+    for name, pri, inf in rows:
+        if not inf:
+            continue
+        try:
+            out[str(name).lower()] = int(pri if pri is not None else 9)
+        except (TypeError, ValueError):
+            out[str(name).lower()] = 9
+    return out
+
+
+def _open_keys(conn, backend: str) -> set[str]:
+    cur = conn.execute(
+        f"SELECT Repo, IssueId FROM {_job_table_id(backend)} "
+        "WHERE Bucket IN ('unaccepted', 'accepted')"
+    )
+    keys: set[str] = set()
+    for repo, issue in cur.fetchall():
+        num = str(issue or "").lstrip("#")
+        keys.add(f"{str(repo).lower()}#{num}")
+    return keys
+
+
+def _dep_key(repo: str, token: str) -> str:
+    tok = str(token or "").strip().lower()
+    if not tok:
+        return ""
+    if "/" not in tok:
+        num = tok.lstrip("#")
+        return f"{repo.lower()}#{num}"
+    return tok if tok.count("#") == 1 else ""
+
+
+def _blocked(row: dict, open_keys: set[str]) -> bool:
+    for token in row.get("depends_on") or []:
+        key = _dep_key(str(row.get("repo") or ""), str(token))
+        if key and key in open_keys:
+            return True
+    return False
+
+
+def _issue_num(issue_id: str) -> int:
+    digits = "".join(ch for ch in str(issue_id) if ch.isdigit())
+    return int(digits) if digits else 0
+
+
+def _work_list(conn, backend: str, filt: dict) -> list[dict]:
+    query = {"bucket": filt.get("bucket") or "unaccepted"}
+    if filt.get("repo"):
+        query["repo"] = filt["repo"]
+    if filt.get("task"):
+        query["task"] = filt["task"]
+    rows = _list(conn, backend, query)
+    open_keys = _open_keys(conn, backend)
+    focus = _focus_ranks(conn, backend)
+    show_blocked = str(filt.get("include_blocked") or "") in ("1", "true", "yes")
+    ready = []
+    for row in rows:
+        blocked = _blocked(row, open_keys)
+        if blocked and not show_blocked:
+            continue
+        row = dict(row)
+        row["blocked"] = blocked
+        ready.append(row)
+    ready.sort(
+        key=lambda row: (
+            focus.get(str(row["repo"]).lower(), 100),
+            _TASK_RANK.get(str(row["task"]), 9),
+            _issue_num(str(row["issue_id"])),
+        )
+    )
+    return ready
+
+
+def apply_github_shallow(payload: dict, event: str = "") -> dict | None:
+    """Update title, url, and state from a GitHub webhook. Other columns stay."""
+    with store.open_store() as gj:
+        if gj is None:
+            return None
+        return _shallow_on(gj.raw, gj.backend, payload, event)
+
+
+def _shallow_on(conn, backend: str, payload: dict, event: str) -> dict | None:
+    if not isinstance(payload, dict):
+        return None
+    repo_obj = payload.get("repository") if isinstance(payload.get("repository"), dict) else {}
+    repo = str(repo_obj.get("full_name") or "").strip()
+    subject = payload.get("pull_request") if isinstance(payload.get("pull_request"), dict) else None
+    if subject is None and isinstance(payload.get("issue"), dict):
+        subject = payload.get("issue")
+    if not repo or not isinstance(subject, dict) or not subject.get("number"):
+        return None
+    task = "MRB" if event.lower() == "pull_request" or payload.get("pull_request") else "FR"
+    issue_id = store.normalize_gitjobs_issue_id(subject.get("number"))
+    title = subject.get("title")
+    url = subject.get("html_url")
+    state = subject.get("state")
+    table = _job_table_id(backend)
+    sets = []
+    args: list[Any] = []
+    if title:
+        sets.append("Title=?")
+        args.append(str(title))
+    if url:
+        sets.append("Url=?")
+        args.append(str(url))
+    if state:
+        sets.append("RowState=?")
+        args.append(str(state))
+    if not sets:
+        return None
+    now = store._utc_now()
+    sets.append("UpdatedAtUtc=?")
+    args.append(now)
+    args.extend([repo, task, issue_id])
+    cur = conn.execute(
+        f"UPDATE {table} SET {', '.join(sets)} WHERE Repo=? AND Task=? AND IssueId=?",
+        args,
+    )
+    changed = cur.rowcount if cur.rowcount is not None else 0
+    action = str(payload.get("action") or "")
+    if changed < 1 and action not in ("closed", "deleted"):
+        ident = {
+            "bucket": "unaccepted",
+            "repo": repo,
+            "task": task,
+            "issue_id": issue_id,
+        }
+        row = _job_row(
+            ident,
+            {"title": title, "url": url, "row_state": state},
+        )
+        if backend == "sqlite":
+            store._upsert_sqlite(conn, row)
+        else:
+            store._upsert_mssql(conn, row)
+        changed = 1
+    return {"ok": True, "updated": changed, "repo": repo, "task": task, "issue_id": issue_id}
+
+
+def _notes_list(conn, backend: str, filt: dict) -> list[dict]:
+    sql = (
+        f"SELECT n.NoteId, n.RepoId, r.Name, n.JobId, n.Author, n.Body, n.CreatedAtUtc "
+        f"FROM {_note_table(backend)} AS n "
+        f"INNER JOIN {_repo_table(backend)} AS r ON r.RepoId = n.RepoId"
+    )
+    where = []
+    args: list[Any] = []
+    if filt.get("repo"):
+        where.append("r.Name=?")
+        args.append(filt["repo"])
+    if filt.get("note_id"):
+        where.append("n.NoteId=?")
+        args.append(int(filt["note_id"]))
+    if filt.get("job_id"):
+        where.append("n.JobId=?")
+        args.append(int(filt["job_id"]))
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY n.CreatedAtUtc"
+    cur = conn.execute(sql, args)
+    out = []
+    for rec in cur.fetchall():
+        out.append(
+            {
+                "note_id": rec[0],
+                "repo_id": rec[1],
+                "repo": rec[2],
+                "job_id": rec[3],
+                "author": rec[4],
+                "body": rec[5],
+                "created_at": str(rec[6]),
+            }
+        )
+    return out
+
+
+def _repo_id(conn, backend: str, name: str) -> int | None:
+    cur = conn.execute(
+        f"SELECT RepoId FROM {_repo_table(backend)} WHERE Name=?",
+        (name,),
+    )
+    rec = cur.fetchone()
+    if rec:
+        return int(rec[0])
+    conn.execute(f"INSERT INTO {_repo_table(backend)} (Name) VALUES (?)", (name,))
+    cur = conn.execute(
+        f"SELECT RepoId FROM {_repo_table(backend)} WHERE Name=?",
+        (name,),
+    )
+    rec = cur.fetchone()
+    return None if rec is None else int(rec[0])
+
+
+def _handle_notes(method: str, path: str, body: bytes | str, conn, backend: str):
+    filt = _qs(path)
+    if method in ("GET", "HEAD"):
+        if method == "HEAD":
+            return 200, b""
+        return _json(200, {"notes": _notes_list(conn, backend, filt)})
+    doc = _body_obj(body)
+    if isinstance(doc, tuple):
+        return doc
+    merged = {**filt, **doc}
+    if method == "DELETE":
+        note_id = merged.get("note_id")
+        if not note_id:
+            return _json(400, {"error": "missing_note_id"})
+        cur = conn.execute(
+            f"DELETE FROM {_note_table(backend)} WHERE NoteId=?",
+            (int(note_id),),
+        )
+        if (cur.rowcount or 0) < 1:
+            return _json(404, {"error": "not_found"})
+        return _json(200, {"ok": True, "deleted": int(note_id)})
+    if method == "PATCH":
+        note_id = merged.get("note_id")
+        if not note_id or "body" not in doc:
+            return _json(400, {"error": "missing_note_patch"})
+        cur = conn.execute(
+            f"UPDATE {_note_table(backend)} SET Body=? WHERE NoteId=?",
+            (str(doc.get("body") or ""), int(note_id)),
+        )
+        if (cur.rowcount or 0) < 1:
+            return _json(404, {"error": "not_found"})
+        rows = _notes_list(conn, backend, {"note_id": note_id})
+        return _json(200, {"ok": True, "note": rows[0] if rows else None})
+    repo = str(merged.get("repo") or "").strip()
+    author = str(merged.get("author") or "").strip()
+    text = merged.get("body")
+    if not repo or not author or not str(text or "").strip():
+        return _json(400, {"error": "missing_note"})
+    repo_id = _repo_id(conn, backend, repo)
+    job_id = merged.get("job_id")
+    job_val = int(job_id) if job_id not in (None, "") else None
+    conn.execute(
+        f"INSERT INTO {_note_table(backend)} (RepoId, JobId, Author, Body) VALUES (?, ?, ?, ?)",
+        (repo_id, job_val, author[:128], str(text)),
+    )
+    rows = _notes_list(conn, backend, {"repo": repo})
+    return _json(200, {"ok": True, "note": rows[-1] if rows else None})
+
+
 def handle_git_http(verb: str, path: str, body: bytes | str) -> tuple[int, bytes]:
-    """Serve /git. Returns HTTP status and a JSON body."""
+    """Serve /gitlocal. Returns HTTP status and a JSON body."""
     method = (verb or "").upper()
-    if urlsplit(path).path.rstrip("/") != GIT_PATH:
+    route = _path(path)
+    if route not in (GIT_PATH, WORK_PATH, NOTES_PATH):
         return _json(404, {"error": "not_found"})
     if method not in ("GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"):
         return _json(405, {"error": "method_not_allowed"})
@@ -180,6 +455,14 @@ def handle_git_http(verb: str, path: str, body: bytes | str) -> tuple[int, bytes
             return _json(503, {"error": "gitjobs_unconfigured"})
         conn = gj.raw
         backend = gj.backend
+        if route == NOTES_PATH:
+            return _handle_notes(method, path, body, conn, backend)
+        if route == WORK_PATH:
+            if method not in ("GET", "HEAD"):
+                return _json(405, {"error": "method_not_allowed"})
+            if method == "HEAD":
+                return 200, b""
+            return _json(200, {"work": _work_list(conn, backend, _qs(path))})
         if method in ("GET", "HEAD"):
             rows = _list(conn, backend, _qs(path))
             if method == "HEAD":
@@ -188,6 +471,11 @@ def handle_git_http(verb: str, path: str, body: bytes | str) -> tuple[int, bytes
         doc = _body_obj(body)
         if isinstance(doc, tuple):
             return doc
+        if method == "PATCH" and isinstance(doc.get("repository"), dict):
+            shallow = _shallow_on(conn, backend, doc, "")
+            if shallow is None:
+                return _json(400, {"error": "shallow_incomplete"})
+            return _json(200, {"ok": True, "shallow": shallow})
         merged = {**_qs(path), **doc}
         ident = _identity(merged)
         if isinstance(ident, tuple):

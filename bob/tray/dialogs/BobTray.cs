@@ -16,6 +16,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Management;
 using System.Net;
@@ -952,6 +953,48 @@ namespace BobDialogs
         }
     }
 
+    // FR #11416: release systray uses the icon embedded in vendor\jeeves\JeevesAgent.exe (jeeves-mcp).
+    internal static class TrayVendorIcon
+    {
+        public static Icon Load(string root)
+        {
+            if (string.IsNullOrEmpty(root)) return RobotIcon.Make(Color.Transparent);
+            string exe = Path.Combine(root, "vendor", "jeeves", "JeevesAgent.exe");
+            if (!File.Exists(exe)) return RobotIcon.Make(Color.Transparent);
+            try
+            {
+                Icon ico = Icon.ExtractAssociatedIcon(exe);
+                if (ico != null) return ico;
+            }
+            catch { }
+            return RobotIcon.Make(Color.Transparent);
+        }
+
+        public static void WritePixelBytes(string root, string outPath, int size)
+        {
+            if (size < 1) size = 16;
+            using (Icon icon = Load(root))
+            using (Bitmap bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb))
+            {
+                using (Graphics g = Graphics.FromImage(bmp))
+                {
+                    g.Clear(Color.Transparent);
+                    g.DrawIcon(icon, new Rectangle(0, 0, size, size));
+                }
+                Rectangle rect = new Rectangle(0, 0, size, size);
+                BitmapData data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                try
+                {
+                    int len = Math.Abs(data.Stride) * size;
+                    byte[] bytes = new byte[len];
+                    Marshal.Copy(data.Scan0, bytes, 0, len);
+                    File.WriteAllBytes(outPath, bytes);
+                }
+                finally { bmp.UnlockBits(data); }
+            }
+        }
+    }
+
     internal static class RobotIcon
     {
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
@@ -1018,8 +1061,7 @@ namespace BobDialogs
         readonly bool noEngine;
         readonly NotifyIcon notify = new NotifyIcon();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
-        readonly Icon idle = RobotIcon.Make(Color.Transparent), alertA = RobotIcon.Make(Color.FromArgb(220, 50, 47)),
-            alertB = RobotIcon.Make(Color.FromArgb(255, 180, 0)), context = RobotIcon.Make(Color.FromArgb(210, 153, 34));
+        readonly Icon idle, alertA, alertB, context;
         readonly System.Windows.Forms.Timer flash = new System.Windows.Forms.Timer(), poll = new System.Windows.Forms.Timer(), watchdog = new System.Windows.Forms.Timer();
         System.Threading.Timer aliveTimer;
         System.Threading.Timer digestPoolsTimer; // FR #7510: digest pool refresh independent of engine
@@ -1047,6 +1089,11 @@ namespace BobDialogs
         public TrayContext(string root, string machine, bool noEngine, string[] args)
         {
             this.root = root; this.machine = machine; this.noEngine = noEngine;
+            Icon trayIcon = TrayVendorIcon.Load(root);
+            idle = trayIcon;
+            alertA = trayIcon;
+            alertB = trayIcon;
+            context = trayIcon;
             runDir = Path.Combine(root, "run"); Directory.CreateDirectory(runDir);
             snapFile = Path.Combine(runDir, "tray-status.json"); cmdFile = Path.Combine(runDir, "tray-cmd.txt");
             // FR #2697: host-owned heartbeat path (ear reads tray.alive; must not depend on the PS UI thread).
@@ -1179,12 +1226,7 @@ namespace BobDialogs
                 TrayLifecycle.Write("jeeves-mcp", "path", JeevesJMcp.DryRunLine());
                 // FR #8679 / BOB-37: cwd is J: (mapped to Ergo ai\jeeves). Dry-run prints cwd J:.
                 TrayLifecycle.Write("jeeves", "cwd", "cwd J:");
-                System.Collections.Hashtable jeevesEnv = new System.Collections.Hashtable();
-                jeevesEnv[JeevesJMcp.EnvName] = JeevesJMcp.SkillsRoot;
-                ApplyWeightsLaunchEnv(jeevesEnv, "Jeeves", "BOB_GROK_MODEL");
-                TrayLifecycle.Write("jeeves", "via", "bob-tray-Jeeves", "action", "grok start");
-                // FR #9640: --mode jeeves is agent-like but outside Workers MaxWorkers=2 CapRefusal/Seats.
-                StartWorker("jeeves", "grok", jeevesEnv, "", @"J:\");
+                StartJeevesExe();
             };
             miAgents.DropDownItems.Add(miJeeves);
             MenuItems.Add("Jeeves");
@@ -2735,6 +2777,80 @@ namespace BobDialogs
             }
         }
 
+        // FR #9689 / #11433: Agents > Jeeves starts vendor\jeeves\JeevesAgent.exe (jeeves-mcp release).
+        void StartJeevesExe()
+        {
+            string exe = Path.Combine(root, "vendor", "jeeves", "JeevesAgent.exe");
+            string jeevesCwd = @"J:\";
+            string model = WeightsLaunchField("Jeeves", "model");
+            string context = WeightsLaunchField("Jeeves", "context");
+            string effort = WeightsLaunchField("Jeeves", "effort");
+            TrayLifecycle.Write(
+                "jeeves-models", "webhook", "model", model, "context", context, "effort", effort, "source", "models-webhook");
+            if (model.Length == 0)
+            {
+                try
+                {
+                    MessageBox.Show(
+                        "Weights has no Jeeves model (GET /bob/v1/models). Save Weights, then try again.",
+                        "Bob - Jeeves",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+                catch { }
+                TrayLifecycle.Write("jeeves", "action", "refuse", "reason", "weights-model-missing");
+                return;
+            }
+            if (context.Length > 0)
+                TrayLifecycle.Write("jeeves-models", "context-not-passed", "unsupported-by-cli", "context", context);
+            TrayLifecycle.Write("jeeves-dag", "lazy", JeevesLazyDag.DryRunLine());
+            TrayLifecycle.Write("jeeves-mcp", "path", JeevesJMcp.DryRunLine());
+            TrayLifecycle.Write("jeeves", "cwd", "cwd J:");
+            TrayLifecycle.Write("jeeves", "via", "bob-tray-Jeeves", "action", "start exe", "path", exe);
+            if (!File.Exists(exe))
+            {
+                TrayLifecycle.Write("jeeves", "action", "start exe missing", "path", exe);
+                try
+                {
+                    MessageBox.Show(
+                        "JeevesAgent.exe not found at:\r\n" + exe + "\r\n\r\nInstall or repair the bob MSI (FR #9689 / jeeves-mcp).",
+                        "Jeeves - missing exe",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+                catch { }
+                return;
+            }
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = exe;
+                psi.WorkingDirectory = jeevesCwd;
+                psi.UseShellExecute = false;
+                string jArgs = "--install-root \"" + root.Replace("\"", "") + "\" --model " + model;
+                if (context.Length > 0) jArgs += " --context " + context;
+                if (effort.Length > 0) jArgs += " --effort " + effort;
+                psi.Arguments = jArgs;
+                try { psi.EnvironmentVariables[JeevesJMcp.EnvName] = JeevesJMcp.SkillsRoot; } catch { }
+                try
+                {
+                    Hashtable wenv = new Hashtable();
+                    ApplyWeightsLaunchEnv(wenv, "Jeeves", "BOB_GROK_MODEL");
+                    foreach (DictionaryEntry de in wenv)
+                    {
+                        if (de.Key == null || de.Value == null) continue;
+                        psi.EnvironmentVariables[de.Key.ToString()] = de.Value.ToString();
+                    }
+                }
+                catch { }
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                TrayLifecycle.Write("jeeves", "action", "start exe failed", "error", ex.Message);
+            }
+        }
+
         // FR #8692 / BOB-46: fuel file for this box. BOB_PLAN_FUEL_FILE overrides the local default.
         string PlanFuelPath()
         {
@@ -3394,6 +3510,17 @@ namespace BobDialogs
             string machine = Common.Arg(args, "--machine");
             if (machine.Length == 0) machine = (Environment.GetEnvironmentVariable("BOB_MACHINE_ID") ?? "").Trim();
             if (machine.Length == 0) machine = Common.MachineId();
+            // FR #11416: headless NotifyIcon pixel dump for pack gate (no UI).
+            string dumpNotifyIcon = Common.Arg(args, "--dump-notify-icon");
+            if (dumpNotifyIcon.Length > 0)
+            {
+                int iconSize = 16;
+                string szArg = Common.Arg(args, "--dump-notify-icon-size");
+                int parsed;
+                if (szArg.Length > 0 && int.TryParse(szArg, out parsed) && parsed > 0) iconSize = parsed;
+                TrayVendorIcon.WritePixelBytes(root, dumpNotifyIcon, iconSize);
+                return 0;
+            }
             // Headless helpers (tests / support): no icon, no lock.
             string dumpState = Common.Arg(args, "--dump-state");
             if (dumpState.Length > 0)

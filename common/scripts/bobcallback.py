@@ -98,7 +98,14 @@ DIGEST_GET_PATHS = frozenset({REPORT_PATH})
 # FR #9864: fast alias paths (last-good / lightweight; no enrichment hang).
 DIGEST_ALIAS_GET_PATHS = frozenset({DIGEST_PATH, DIGEST_ALIAS})
 POST_ROUTES = frozenset(
-    {REPORT_PATH, GIT_WEBHOOK_PATH, INTAKE_PATH, JIRA_PATH, HOURS_PATH, MODELS_REFRESH_PATH}
+    {
+        REPORT_PATH,
+        GIT_WEBHOOK_PATH,
+        INTAKE_PATH,
+        JIRA_PATH,
+        HOURS_PATH,
+        MODELS_REFRESH_PATH,
+    }
 )
 PUT_ROUTES = frozenset({MODELS_PATH})  # BOB-02 / FR #8708
 # Report/intake/jira stay open (no shared password). Git may optionally verify HMAC (FR #7467).
@@ -549,6 +556,59 @@ def _ticket_closure_from_git(
     tc.ingest_github_webhook(home, event, payload, delivery_id=delivery_id)
 
 
+def _log_git_debug(event: str, payload: dict, result: dict | None) -> None:
+    """One line per accepted git delivery. No body and no signature."""
+    repo_obj = payload.get("repository") if isinstance(payload.get("repository"), dict) else {}
+    repo = str(repo_obj.get("full_name") or "")[:80]
+    action = str(payload.get("action") or "")[:40]
+    subject = payload.get("issue") if isinstance(payload.get("issue"), dict) else None
+    if not isinstance(subject, dict):
+        subject = payload.get("pull_request") if isinstance(payload.get("pull_request"), dict) else {}
+    number = ""
+    state = ""
+    if isinstance(subject, dict):
+        if subject.get("number") is not None:
+            number = str(subject.get("number"))[:20]
+        state = str(subject.get("state") or "")[:20]
+    if result is None:
+        db = "unconfigured"
+        bucket = ""
+    else:
+        db = "ok" if result.get("ok") else str(result.get("error") or "fail")[:40]
+        bucket = str(result.get("bucket") or "")[:16]
+    print(
+        "INFO git webhook"
+        f" event={event or '-'}"
+        f" action={action or '-'}"
+        f" repo={repo or '-'}"
+        f" number={number or '-'}"
+        f" state={state or '-'}"
+        f" db={db}"
+        f" bucket={bucket or '-'}",
+        flush=True,
+    )
+
+
+def _write_git_db(event: str, payload: dict) -> None:
+    """BobCallback writes gitjobs from the existing /bob/v1/git delivery.
+
+    A closed database must not change the HTTP result. GitHub repos already
+    post to this path.
+    """
+    result = None
+    try:
+        import github_db_webhook
+
+        result = github_db_webhook.apply_github_event(payload, event)
+    except Exception as exc:
+        print(
+            f"INFO git webhook event={event or '-'} db=error err={type(exc).__name__}",
+            flush=True,
+        )
+        return
+    _log_git_debug(event, payload, result)
+
+
 def handle_git_webhook(
     headers: dict[str, str],
     body: bytes | str,
@@ -598,6 +658,12 @@ def handle_git_webhook(
     if ev == "ping" and str(payload.get("zen") or "") == HEALTH_PROBE_ZEN:
         return 204, b""
 
+    # gitjobs-only: repository create/rename is not a chair GIT_EVENTS row.
+    if ev == "repository":
+        _write_git_db(event, payload)
+        _log_git_ignore("repository gitjobs", event=event, repo=full[:80], delivery=delivery)
+        return 204, b""
+
     if ev not in GIT_EVENTS:
         reason = "ignored event"
         if ev in GIT_IGNORED_EVENTS:
@@ -627,6 +693,7 @@ def handle_git_webhook(
         )
         eid = str(env.get("id") or "")
         out = bobreport.apply_git_webhook(home, event, payload)
+        _write_git_db(event, payload)
         if not out.ok:
             number = ""
             issue = payload.get("issue") if isinstance(payload.get("issue"), dict) else None
@@ -1196,8 +1263,8 @@ def handle_request(
             return code, payload
         if verb in ("POST", "DELETE"):
             return 405, b""
-    # /git: Jeeves mutates gitjobs (GET/PUT/PATCH/POST/DELETE). Local allow-list.
-    if route == "/git":
+    # /gitlocal: database API. /bob/v1/git stays the GitHub webhook.
+    if route == "/gitlocal" or route.startswith("/gitlocal/"):
         if verb not in ("GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"):
             return 405, b""
         allow = allow_ips if allow_ips is not None else load_allow_ips()
@@ -1289,6 +1356,7 @@ def _replay_handlers(
         if not event:
             raise RuntimeError("git_replay_no_event")
         out = bobreport.apply_git_webhook(home, event, payload)
+        _write_git_db(event, payload)
         if not out.ok:
             raise RuntimeError(out.err or "git_replay_failed")
         return {"announced": True}

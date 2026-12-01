@@ -428,27 +428,23 @@ if (-not $script:InstallChairService) {
 } elseif ($useJeevesExe) {
     # FR #10096: IIS proxies /bob/v1/* to 127.0.0.1:7700. That listener is BobWebhooks, not ircJeeves.
     $whName = 'BobWebhooks'
-    $sup = Join-Path $InstallRoot 'scripts\Start-BobCallbackSupervised.ps1'
-    if (-not (Test-Path -LiteralPath $sup)) { $sup = Join-Path $PSScriptRoot 'Start-BobCallbackSupervised.ps1' }
-    $whParams = "-NoProfile -ExecutionPolicy Bypass -File `"$sup`" -DigestHome `"$digestHome`" -Port 7700"
-    # Re-running Install-Jeeves must set the existing service. nssm install throws when it exists.
+    $whExe = Join-Path $InstallRoot 'webhooks\webhooks.exe'
+    if (-not (Test-Path -LiteralPath $whExe)) {
+        throw "BobWebhooks requires $whExe. jeeves.exe is the IRC client and does not own :7700."
+    }
+    $whParams = "--digest-home `"$digestHome`" --chair-home `"$ChairHome`" --bind 127.0.0.1 --port 7700"
     $whSvc = Get-Service -Name $whName -ErrorAction SilentlyContinue
     if (-not $whSvc) {
-        [void](Invoke-BobiverseNssmChecked -Exe $Nssm -NssmArgs @('install', $whName, 'powershell.exe'))
+        [void](Invoke-BobiverseNssmChecked -Exe $Nssm -NssmArgs @('install', $whName, $whExe))
     }
-    [void](Invoke-BobiverseNssmChecked -Exe $Nssm -NssmArgs @('set', $whName, 'Application', 'powershell.exe'))
-    [void](Invoke-BobiverseNssmChecked -Exe $Nssm -NssmArgs @('set', $whName, 'AppDirectory', (Split-Path -Parent $sup)))
+    [void](Invoke-BobiverseNssmChecked -Exe $Nssm -NssmArgs @('set', $whName, 'Application', $whExe))
+    [void](Invoke-BobiverseNssmChecked -Exe $Nssm -NssmArgs @('set', $whName, 'AppDirectory', (Split-Path -Parent $whExe)))
     [void](Invoke-BobiverseNssmChecked -Exe $Nssm -NssmArgs @('set', $whName, 'AppParameters', $whParams))
     [void](Invoke-BobiverseNssmChecked -Exe $Nssm -NssmArgs @('set', $whName, 'DisplayName', 'bobiverse webhooks'))
     [void](Invoke-BobiverseNssmChecked -Exe $Nssm -NssmArgs @('set', $whName, 'Start', 'SERVICE_AUTO_START'))
     Set-BobiverseNssmAppExitRestart -Nssm $Nssm -ServiceName $whName -RestartDelayMs 2000
-    # Chair still holds :7700 until it is stopped. Release the port, then start BobWebhooks
-    # before the later Start-Service ircJeeves (--chair-only) so intake does not go 502.
+    # BobWebhooks is its own service. Do not stop ircJeeves here.
     if (-not $NoStart) {
-        $chairNow = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-        if ($chairNow -and $chairNow.Status -eq 'Running') {
-            Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
-        }
         Start-Service -Name $whName -ErrorAction Stop
     }
     Write-Host 'INFO FR #10096 service BobWebhooks owns 127.0.0.1:7700; ircJeeves is --chair-only'

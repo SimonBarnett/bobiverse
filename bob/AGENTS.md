@@ -24,7 +24,7 @@ The Bob ear is this box's presence on IRC (`#bobiverse` + `#wonderland` + `#<mac
 - `.grok/skills/bobiverse-bob/SKILL.md` - architecture, paths, config, tray, install/hotpatch
 - `.grok/skills/bobiverse-bob-commands/SKILL.md` - what the ear handles; typing as the ear via outbox.txt
 - `.grok/skills/bobiverse-bob-troubleshooting/SKILL.md` - restart loops (--host), SASL, outbox BOM, tray
-- `.grok/skills/bobiverse-bob-worker/SKILL.md` - the tray **Agent** item / `bob-worker.exe`: how a worker seat starts (Grok > Cursor > OpenCode > key prompt), ONE window, `!bored`, IRC relay, IRC-loss exit, hang restarts, logs
+- `.grok/skills/bobiverse-bob-worker/SKILL.md` - shop `bob-worker.exe` (ear-started): how a worker seat starts (Grok > Cursor > OpenCode > key prompt), ONE window, `!bored`, IRC relay, IRC-loss exit, hang restarts, logs
 - `.grok/skills/bobiverse-bob-job-irc/SKILL.md` (+ `-fr`, `-mrb`, `-uat`) - exact ACK / DONE / NACK / GIVEUP lines and the FR / MRB / UAT job processes (with diagrams) a worker follows. MRB seats follow assign-line `coderabbit=`/`review=` stamps (FR #5317/#5865): light triage only when `coderabbit=ready` and `review=light`; full review otherwise (including sensitive paths); then vision/tests/docs.
 - `agents/plan/README.md` - Plan agent moved to https://github.com/SimonBarnett/skills-visionary (FR #8833); MSI vendors `plan\PlanAgent.exe`
 - `.grok/skills/bobiverse-fleet-ops/SKILL.md` - shared health checks, hotpatch, rollback, privilege rules, tests
@@ -33,13 +33,12 @@ The Bob ear is this box's presence on IRC (`#bobiverse` + `#wonderland` + `#<mac
 Docs in `docs\`:
 - `bob-ear.md` (channels, homes, recycle, talk seats), `post-install.md` (secrets, ObjectName, tray/digest), `jeeves-commands.md` is on the Jeeves box
 
-## Agent and Plan (tray, single click each)
+## Shop worker seats vs tray Agents (FR #11364)
 
-- The tray has **Agents** (a submenu) and **Plan** (one click). Each start runs `bob-worker.exe` (`<ai root>\bob\worker`) which starts a **NEW** agent
-  every time - it NEVER resumes, continues or attaches to an existing agent session, window or process (no `--resume`/`--continue`).
-- **Automatic** keeps Grok, then Cursor, then OpenCode (FR #3997 / #6120). **Grok**, **Cursor**, and **OpenCode** pass `--agent` and start only that agent. A missing command or unusable OpenCode fuel refuses. It does not start a different agent. The compiled `bob-tray.exe` owns this menu. Rebuild it with `scripts\Build-BobDialogs.ps1` together with `bob-worker.exe`.
-- Agent CWD is `<ai root>\bob\worker` (AGENTS.md + skills, CAST IRON on top). Plan CWD is `<ai root>\bob\plan` with vendored `PlanAgent.exe` from skills-visionary (FR #8833 / #9354).
-- Full start / troubleshooting guide: `bobiverse-bob-worker`; Plan home is skills-visionary (`agents/plan/README.md`).
+- **Shop FR/MRB/UAT seats** are `bob-worker.exe --mode agent` started by **ircBob** (`!startworker`, empty-online fill, digest-driven fill). The systray no longer lists Grok / Cursor / OpenCode under Workers (FR #11364). Each start is a **NEW** agent — never `--resume`/`--continue`.
+- **Automatic** order: Grok, then Cursor, then OpenCode (FR #3997 / #6120). Explicit `--agent grok|cursor|opencode` refuses when that CLI or fuel is missing instead of substituting another agent.
+- Shop worker CWD is `<ai root>\bob\worker` (this file + skills). Full guide: `bobiverse-bob-worker`; ear paths in `docs/bob-ear.md`.
+- **Tray Agents** submenu is **Plan**, **Priority**, and **Jeeves** only (FR #8713 / #9640) — product seats, not shop CLI picks. Plan CWD is `<ai root>\bob\plan` with vendored `PlanAgent.exe` from skills-visionary (FR #8833 / #9354); pointer `agents/plan/README.md`.
 
 ## Hard rules (CAST IRON)
 

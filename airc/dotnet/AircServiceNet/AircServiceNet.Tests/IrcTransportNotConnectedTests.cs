@@ -16,12 +16,11 @@ public sealed class IrcTransportNotConnectedTests
     }
 
     [Fact]
-    public async Task Wss_write_before_connect_is_silent_not_exception()
+    public async Task Wss_write_before_connect_raises_not_connected()
     {
         var transport = new IrcWssTransport();
-        var ex = await Record.ExceptionAsync(
+        await Assert.ThrowsAsync<InvalidOperationException>(
             () => transport.WriteLineAsync("NICK test", CancellationToken.None));
-        Assert.Null(ex);
         Assert.False(transport.IsConnected);
         await transport.DisposeAsync();
     }

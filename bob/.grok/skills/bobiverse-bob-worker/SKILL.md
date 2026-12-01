@@ -1,7 +1,7 @@
 ---
 name: bobiverse-bob-worker
 description: >
-  How to start and operate a bob WORKER agent: tray Agents submenu (Automatic / Grok / Cursor / OpenCode), bob-worker.exe command line, automatic Grok -> Cursor -> OpenCode -> key-prompt selection, CWD <ai root>\bob\worker, always-new agent rule, IRC relay, ping/pong, IRC-loss exit, hang restart, logs, troubleshooting. Use when starting, debugging or changing the worker.
+  How to start and operate a bob WORKER agent: ircBob ear starts shop seats (Automatic / Grok / Cursor / OpenCode); bob-worker.exe command line and !startworker, automatic Grok -> Cursor -> OpenCode -> key-prompt selection, CWD <ai root>\bob\worker, always-new agent rule, IRC relay, ping/pong, IRC-loss exit, hang restart, logs, troubleshooting. Tray Agents is Plan/Priority/Jeeves only (FR #11364). Use when starting, debugging or changing the worker.
 ---
 
 # bobiverse bob - worker agent (bob-worker.exe)
@@ -32,14 +32,14 @@ Everything about starting and running a **worker agent** from the bob install (`
 
 ## Start it (three ways)
 
-1. **Tray: `Agents` submenu** (Bobiverse tray, notification area). Open **Agents** and pick **Automatic**, **Grok**, **Cursor**, or **OpenCode** (same rows as `bob-worker.exe --list-agents`). Each pick starts one NEW worker agent in ONE window (below). **Plan** stays a separate top-level click (`--mode plan`). The tray copies `bob-worker.exe` to `%LOCALAPPDATA%\Bobiverse\worker\bin\bob-worker-<hash>.exe` and runs that copy (visible console), so an MSI upgrade/uninstall never finds the installed exe locked and never disturbs a running seat.
-2. **Command line** (PowerShell, any time; same thing the tray runs):
+1. **ircBob ear** (normal shop path, FR #11364). The ear queues `!startworker` / empty-online fill and launches `bob-worker.exe --mode agent` in the interactive session (same `Start-BobTrayWorkerExe` path the old tray Workers menu used). One launch = one NEW worker agent in ONE window (below). Systray **Workers** is gone; **Agents** is Plan / Priority / Jeeves only. The tray still copies `bob-worker.exe` to `%LOCALAPPDATA%\Bobiverse\worker\bin\bob-worker-<hash>.exe` for seats the ear starts.
+2. **Command line** (PowerShell, any time; same binary the ear runs):
    `& <ai root>\bob\worker\bob-worker.exe --mode agent --install-root <ai root>\bob --machine-id <machine>`
-   (`--machine-id` defaults to `BOB_MACHINE_ID`, then the computer name; add `--echo` to also print the log; `--no-tls` is for tests only). Optional `--agent grok|cursor|opencode` matches an explicit Agents row; omit `--agent` for Automatic.
+   (`--machine-id` defaults to `BOB_MACHINE_ID`, then the computer name; add `--echo` to also print the log; `--no-tls` is for tests only). Optional `--agent grok|cursor|opencode` matches an explicit seat; omit `--agent` for Automatic.
 3. **Selection preview, starts nothing**: `& <ai root>\bob\worker\bob-worker.exe --mode agent --dry-run` prints JSON
-   (`decision`, `reason`, the fuel readings, the cwd). Use `--list-agents` for the Agents menu JSON (no start).
+   (`decision`, `reason`, the fuel readings, the cwd). Use `--list-agents` for the CLI seat list JSON (no start).
 
-`--mode plan` is the plan variant. MSI vendors `plan\PlanAgent.exe` from skills-visionary (FR #8833 / #9354). How-to-plan content lives at https://github.com/SimonBarnett/skills-visionary (`bob/agents/plan/README.md`). Tray **Plan** / `bob-worker.exe --mode plan --install-root <ai root>\bob` starts a NEW plan seat against `<root>\plan` (log: `%LOCALAPPDATA%\Bobiverse\worker\logs\bob-worker-plan.log`). Missing `plan\` → exit 64.
+`--mode plan` is the plan variant. MSI vendors `plan\PlanAgent.exe` from skills-visionary (FR #8833 / #9354). How-to-plan content lives at https://github.com/SimonBarnett/skills-visionary (`bob/agents/plan/README.md`). Tray **Agents > Plan** / `bob-worker.exe --mode plan --install-root <ai root>\bob` starts a NEW plan seat against `<root>\plan` (log: `%LOCALAPPDATA%\Bobiverse\worker\logs\bob-worker-plan.log`). Missing `plan\` → exit 64.
 
 ## ALWAYS a NEW agent (CAST IRON, t765u)
 
@@ -49,7 +49,7 @@ Every launch - tray click, command line, or the automatic restart after a hang -
 ## ONE window per worker (t771u)
 
 `bob-worker.exe` is a console program and **its console window is the agent's window**. The agent (Cursor TUI or Grok TUI) is started as a child that *inherits that console*
-- there is no second console, no separate watcher window, no hidden helper window. The IRC connection, the relay, `!bored` and the health checks run as threads of the same exe. One tray **Agents** menu pick = one `bob-worker.exe` = one window. **Plan** stays a separate top-level click (`--mode plan`, no IRC).
+- there is no second console, no separate watcher window, no hidden helper window. The IRC connection, the relay, `!bored` and the health checks run as threads of the same exe. One shop seat start = one `bob-worker.exe` = one window. **Plan** is tray **Agents > Plan** (`--mode plan`, no IRC).
 * **Ending the exe ends the agent**: closing the window, `Ctrl+Break`-ing the exe, or killing it ends the agent tree it started (a kill-on-close job object covers a hard kill of the exe, so no orphan agent). **FR #3456:** IRC loss keeps the agent during reconnect grace; only grace exhausted (or `BOB_WORKER_IRC_RECONNECT_GRACE_S=0`) ends the tree with exit 3.
 * **External kill parent log (FR #1643 / harvest #1678):** after `proc.wait()` the OS parent is usually gone - capture the create-parent cmdline at `start_agent` time and log it on unexpected exit (`terminated-by-external-kill`). Do not expect `parent_of` after wait to still resolve.
 * **The agent ending ends the exe** (exit 0; IRC QUIT).
@@ -58,7 +58,7 @@ Every launch - tray click, command line, or the automatic restart after a hang -
 
 ## Which agent starts
 
-Automatic order, used when Agents → Automatic is chosen or `--agent` is omitted:
+Automatic order, used when the ear starts without `--agent` or `--agent` is omitted on the command line:
 
 1. **Grok** `agent.exe` (`%USERPROFILE%\.grok\bin\agent.exe`) when the local weekly reading (`unified.jsonl`, Grok 1.0.41 may report no % but a verified
    local login + current weekly period = available) shows tokens, **or when the Grok reading is unknown** (FR #3997: unknown counts as available for seat start; mid-job still uses explicit exhausted only, FR #3923).
@@ -67,7 +67,7 @@ Automatic order, used when Agents → Automatic is chosen or `--agent` is omitte
 4. else a **prompt in the worker window** asks for an `XAI_API_KEY` for this start only (hidden input): kept in memory, handed to the child's environment, never written to disk, never printed or
    logged. Cancel = nothing starts (exit 4).
 
-The compiled tray **Agents** menu (`bob-tray.exe` / `BobTray.cs`) lists Automatic plus Grok, Cursor, and OpenCode. **Plan** stays one click. An explicit row passes `--agent grok|cursor|opencode` and starts only that agent. A missing command, or OpenCode with no real usable fuel (Go-only also needs `auth.json` present, body never read), refuses and does not start another agent. Preview: `bob-worker.exe --list-agents --install-root <ai root>\bob`. One explicit seat, after rebuilding both `bob-tray.exe` (`scripts\Build-BobDialogs.ps1`) and `bob-worker.exe` (`scripts\Build-BobWorker.ps1`): `bob-worker.exe --mode agent --agent opencode --install-root <ai root>\bob --machine-id <machine>`. Fuel helper on disk is `scripts\opencode_fuel.py`.
+Seat kind is chosen by the ear / operator (`--agent grok|cursor|opencode` or Automatic). A missing command, or OpenCode with no real usable fuel (Go-only also needs `auth.json` present, body never read), refuses and does not start another agent. Preview: `bob-worker.exe --list-agents --install-root <ai root>\bob`. One explicit seat: `bob-worker.exe --mode agent --agent opencode --install-root <ai root>\bob --machine-id <machine>`. Fuel helper on disk is `scripts\opencode_fuel.py`.
 
 An unknown **Grok** reading is available for seat start (FR #3997). An unknown **Cursor** pool reading is "not available" (falls through). An unknown **OpenCode** reading is also "not available". Readings come from `<ai root>\bob\tools\Get-BobAgentFuel.ps1` (the tray's own local readers:
 `Get-BobCursorAgentWeeklyRemaining` via `Get-CursorAgentUsage.py`, `Get-BobWeeklyRemaining`, `Get-BobGrokAvailability`, `Get-BobOpencodeFuel.ps1`; no digest GET).
@@ -182,7 +182,7 @@ A PyInstaller onefile `bob-worker.exe` (or hashed `bob-worker-<hash>.exe`) is **
 | Click does nothing | `Open log` -> `worker: exe missing` = bob MSI older than this feature; reinstall. `--dry-run` shows what would start. |
 | Key prompt appears although you have tokens | the reading is unknown/stale: run `tools\Get-BobAgentFuel.ps1 -InstallRoot <ai root>\bob` and read the JSON (`null` = unknown). |
 | Exit 2, no agent | Ergo PASS missing/wrong or `irc.ntsa.uk:6697` unreachable; check `worker.log` (`IRC refused (464)` = bad PASS, `433` = nick clash - start again). |
-| Exit 3 (IRC lost) | Grace exhausted after reconnect attempts, or `BOB_WORKER_IRC_RECONNECT_GRACE_S=0` (legacy immediate exit). Check Ergo/network/`worker.log` for `reconnect grace` / `grace exhausted`. Start a new seat manually (Agents menu / !startworker). Check `tray-lifecycle.log` for `seat-exit` / `not restarted` (FR #3180); rebuild `bob-worker.exe` after pull for FR #3456. |
+| Exit 3 (IRC lost) | Grace exhausted after reconnect attempts, or `BOB_WORKER_IRC_RECONNECT_GRACE_S=0` (legacy immediate exit). Check Ergo/network/`worker.log` for `reconnect grace` / `grace exhausted`. Start a new seat via ear `!startworker` or operator command line. Check `tray-lifecycle.log` for `seat-exit` / `not restarted` (FR #3180); rebuild `bob-worker.exe` after pull for FR #3456. |
 | Two windows appear for one click | should never happen: report it (intake). The agent must be a child of the exe's console; look for `CREATE_NEW_CONSOLE` in `worker.log` / a second `bob-worker.exe`. |
 | `!bored` never posts | open ACK without DONE/NACK/GIVEUP (busy), agent restarting, or IRC lost. Look for `bored -> shop` / `bored: free-rx matched` / `bored: not sent` in `worker.log`. After a `done-miss` release, if the seat stays silent and burns a core, suspect stale `_release_gen` (FR #2996) — needs rebuilt `bob-worker.exe` **and** a new seat: that silent state never reaches idle `!bored`, so FR #2782 stale-build recycle at `post_bored` never fires; after the hotpatch, stop the seat tree by PID (no open job) and start a new seat manually (FR #3010 / FR #3180). Mid-job `402 Payment Required` / `usage balance exhausted` is **out-of-fuel** (FR #3012): the exe must `GIVEUP … out-of-fuel` at once, report on the shop + digest, and stay quiet (no done-miss, no `!bored`) until fuel returns — never treat 402 as a missed DONE. |
 | Seat done-miss / ack-stale then endless `nak busy` | Local ACK cleared but no shop GIVEUP (FR #4784). Look for `seat-release: posted GIVEUP` / `seat-release: GIVEUP posted` before `bored -> shop reason=done-miss|ack-stale`. Rebuild bob-worker.exe; until then hand GIVEUP the accepted job. |
@@ -191,11 +191,11 @@ A PyInstaller onefile `bob-worker.exe` (or hashed `bob-worker-<hash>.exe`) is **
 | Cursor seat ACKed then stuck after pool hit 0 / NEEDS_AUTH | Out-of-fuel parity (FR #3019): same GIVEUP/quiet/digest contract as grok. Cursor uses mid-job fuel-reading poll (no unified.jsonl); optional `BOB_WORKER_OUT_OF_FUEL_LOG` for a log tail. Look for `out-of-fuel: watcher started (kind=cursor` / `mid-job fuel reading exhausted`. |
 | Both Grok seats GIVEUP mid-job while credits remain (`creditUsagePercent` low) | Mid-job fuel poll treated **unknown**/timeout as exhausted (FR #3923). Need rebuilt exe: unknown Fuel must not GIVEUP; require 2 consecutive explicit `pct=0`/`state=exhausted` (or Cursor pool zeros). Look for `out-of-fuel: mid-job reading … known=False` / `streak=` in `worker.log`. |
 | Messages do not reach the agent | agent not ready yet (6 s) or `inject failed` in `worker.log`; raw-mode TUIs may need the window to exist - never minimise-kill the console. |
-| `relay: injected` in `worker.log` but TUI waits for Enter | First-assign race on a fresh grok TUI (paste lands after Enter) or stale exe. Look for `relay: submit-verify retry=` / `FAILED` (FR #2696). Press Enter once to unblock this line; durable fix = rebuild exe with submit-verify + start a **new** Agents-menu seat (harvest #1605 / FR #2696). |
+| `relay: injected` in `worker.log` but TUI waits for Enter | First-assign race on a fresh grok TUI (paste lands after Enter) or stale exe. Look for `relay: submit-verify retry=` / `FAILED` (FR #2696). Press Enter once to unblock this line; durable fix = rebuild exe with submit-verify + start a **new** shop seat (harvest #1605 / FR #2696). |
 | Agent restarted repeatedly | `HUNG` lines in `worker.log`; after 3 restarts in 30 min the seat ends (exit 5). |
 | Seat died mid-job; need who killed it | Look for external-kill / create-parent log from FR #1643. Parent after `wait()` is empty by design - spawn-time cache is the evidence (harvest #1678). |
 | Second seat dies after hotpatch recycle (no `shutting down` in worker.log) | Flat PID Skip-N kill (FR #2556). Reclaim with `excess_worker_seat_roots` + `Stop-BobWorkerSeatTrees`, never `Select -Skip N | Stop-Process`. |
-| Wrong agent chosen | Automatic follows fuel order; use the Agents submenu or `--agent` for an explicit seat; fix fuel readings, do not edit the exe. |
+| Wrong agent chosen | Automatic follows fuel order; use `--agent` or the ear's explicit kind; fix fuel readings, do not edit the exe. |
 | Grok toast "Prompt not accepted" / prompt sits unsent after inject | Grok 120s accept timeout under load (FR #4115). Look for `relay: prompt-not-accepted` Enter retries then NACK inject failed. Rebuild bob-worker.exe; opt out `BOB_WORKER_PROMPT_RETRY=0`. |
 
 File every problem you find: CAST IRON rule at the top.
@@ -260,4 +260,6 @@ Intake bullets for this book are the second lesson, `lessons.md`, beside this fi
 - Worker hotpatch copies exe, sha256 and provenance.txt together. Seats keep the hashed copy under LocalAppData until the next start.
 <!-- harvest-tip:intake-in_ens_99026e89f7d4 -->
 - Harvest MRB on CONFLICTING lesson tip: merge main keep-both; FR workflow-scope doc in bob-worker.md.
+<!-- harvest-tip:intake-in_233e08be21964678 -->
+- When removing a tray submenu, update ctor-level menu contract tests in the same PR, not only absence asserts in the menu block.
 <!-- harvest-lessons-eof -->

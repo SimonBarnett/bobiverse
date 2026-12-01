@@ -32,7 +32,16 @@ from pathlib import Path
 # shop_line_resets_bored_clock). Other modules stay in the frozen embed.
 # startworker / ear_cloud_workers are NOT in EAR_RUNTIME_DISK_SCRIPTS so tip
 # hotpatch works without an ear rebuild or provenance match.
-FROZEN_SCRIPT_OVERLAY = ("bobreport", "opencode_fuel", "startworker", "ear_cloud_workers", "bob_seats")
+FROZEN_SCRIPT_OVERLAY = (
+    "bobreport",
+    "opencode_fuel",
+    "startworker",
+    "ear_cloud_workers",
+    "ear_copilot_workers",
+    "ear_copilot_seat",
+    "bob_seats",
+    "bob_copilot",
+)
 # FR #7548: these files ship in the ear artifact and must match provenance.
 EAR_RUNTIME_DISK_SCRIPTS = ("bobreport.py", "opencode_fuel.py")
 BOBREPORT_OVERLAY_MARKER = "def opencode_install_root"
@@ -40,6 +49,9 @@ OPENCODE_FUEL_OVERLAY_MARKER = "GO_ZEN_USAGE_USER_AGENT"  # FR #6263
 STARTWORKER_OVERLAY_MARKER = "OPENCODE_SLOTS"  # FR #8613 / #8610 tip grammar
 EAR_CLOUD_WORKERS_OVERLAY_MARKER = "cloud_seats_suppressed_detail"  # FR #10665
 BOB_SEATS_OVERLAY_MARKER = "apply_shrink"  # FR #11068 / #11070
+BOB_COPILOT_OVERLAY_MARKER = "sync_chair_copilot_flag"  # FR #11363
+EAR_COPILOT_WORKERS_OVERLAY_MARKER = "CopilotSupervisor"  # FR #11366
+EAR_COPILOT_SEAT_OVERLAY_MARKER = "dispatch_copilot_job"  # FR #11370
 
 # FR #6282: frozen/disk gitclaim must expose shop claim helpers. Fail at startup
 # when a build/hotpatch mismatch would otherwise AttributeError inside the reader.
@@ -111,6 +123,12 @@ class _InstallScriptOverlay:
         if fullname == "ear_cloud_workers" and EAR_CLOUD_WORKERS_OVERLAY_MARKER not in text:
             return None
         if fullname == "bob_seats" and BOB_SEATS_OVERLAY_MARKER not in text:
+            return None
+        if fullname == "bob_copilot" and BOB_COPILOT_OVERLAY_MARKER not in text:
+            return None
+        if fullname == "ear_copilot_workers" and EAR_COPILOT_WORKERS_OVERLAY_MARKER not in text:
+            return None
+        if fullname == "ear_copilot_seat" and EAR_COPILOT_SEAT_OVERLAY_MARKER not in text:
             return None
         import importlib.util
 
@@ -275,6 +293,7 @@ import channel_only  # noqa: E402
 import startworker  # noqa: E402
 import recycleseat  # noqa: E402  # FR #5059
 import bob_seats  # noqa: E402  # FR #11068
+import bob_copilot  # noqa: E402  # FR #11363
 import bobiverse_build  # noqa: E402  # FR #4006
 
 def _shop_line_resets_bored_clock(body: str) -> bool:
@@ -3730,6 +3749,66 @@ class Client:
         time.sleep(FLOOD_S)
         return True
 
+    def _maybe_copilot(self, src: str, target: str, body: str, *, to_channel: bool, to_me: bool) -> bool:
+        """FR #11363: shop ``!copilot`` store Copilot seat count on the ear (not Jeeves)."""
+        if getattr(self.args, "chair", False) or not bobtalk.is_fleet_bob_nick(self.original_nick):
+            return False
+        if bob_copilot.parse(body) is None:
+            return False
+        who = (src or "").strip()
+        if not who or who.lower() in self._mine_nicks():
+            return True
+        local = self._local_machine_id() or ""
+        if not to_channel:
+            return True
+        try:
+            chair = {"jeeves", (bobreport.digest_chair_nick(self.home) or "").strip().lower()} - {""}
+        except Exception:
+            chair = {"jeeves"}
+        chan = bobreport.normalize_channel(target)
+        try:
+            dec = bob_copilot.decide(
+                body=body,
+                nick=who,
+                account=self._account_of(who),
+                channel=chan,
+                local_machine=local,
+                install_root=self._install_root(),
+                machine_of_nick=bobreport.machine_from_nick,
+                chair_nicks=chair,
+                home=self.home,
+            )
+        except Exception as e:  # noqa: BLE001
+            info(f"WARN copilot decide failed: {type(e).__name__}: {e}")
+            if bob_seats.is_shop_channel(chan, local):
+                line = f"NACK copilot: decide failed ({type(e).__name__})"
+                self.send_privmsg_lines("PRIVMSG " + chan + " :" + line)
+                time.sleep(FLOOD_S)
+            return True
+        if dec is None:
+            return False
+        if dec.silent:
+            return True
+        info(
+            f"INFO copilot nick={who} ok={dec.ok} reason={dec.reason} target={dec.target} "
+            f"machine={local} chan={chan}"
+        )
+        if dec.reason == "unverified":
+            try:
+                self._whois_hint(who)
+            except Exception:
+                pass
+        self.send_privmsg_lines("PRIVMSG " + chan + " :" + dec.line)
+        time.sleep(FLOOD_S)
+        if dec.ok and dec.reason == "ok" and local:
+            try:
+                import ear_copilot_workers
+
+                ear_copilot_workers.nudge_reconcile(self)
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN copilot reconcile: {type(exc).__name__}")
+        return True
+
     def _maybe_local_outbox_startworker(self, line: str) -> None:
         """FR #8622: run ``!startworker`` written to this ear's outbox. The server does not echo it back."""
         if getattr(self.args, "chair", False):
@@ -5991,6 +6070,11 @@ class Client:
             src, target, body, to_channel=bool(to_channel), to_me=to_me
         ):
             return
+        maybe_copilot = getattr(self, "_maybe_copilot", None)
+        if callable(maybe_copilot) and maybe_copilot(
+            src, target, body, to_channel=bool(to_channel), to_me=to_me
+        ):
+            return
         if self._maybe_recycleseat(src, target, body, to_channel=bool(to_channel), to_me=to_me):
             return
         if body.strip().lower().startswith("!build"):
@@ -6377,6 +6461,12 @@ class Client:
                                 info(ecw.log_line("resolve", "", **ecw.exception_log_fields(exc)))
                             except Exception:
                                 info(f"INFO cloud-worker step=resolve nick= reason={type(exc).__name__}")
+                        try:
+                            import ear_copilot_workers
+
+                            ear_copilot_workers.start_watch_from_ear(self)
+                        except Exception as exc:  # noqa: BLE001 - copilot seats must not kill the ear
+                            info(f"INFO copilot-worker step=watch reason={type(exc).__name__}")
 
                     if cmd == "005" or cmd == "RPL_ISUPPORT":
                         # ISUPPORT tokens in parts[1:] until :trailing

@@ -94,23 +94,31 @@ with permissions to `INSERT`/`UPDATE`/`DELETE` on `gitjobs.Job`.
 `offer_preplan` stays **json-only** (no `pyodbc` / `SqlClient`; chair Python may
 project when env is set).
 
-## HTTP `/git`
+## HTTP `/gitlocal`
 
-BobCallback serves `/git` for one row at a time. Callers must be on the report
-allow-list (`BOB_REPORT_ALLOW`, default `127.0.0.1` and `::1`). There is no
-shared password. `POST /bob/v1/git` stays the GitHub webhook.
+BobCallback serves `/gitlocal`. Callers must be on the report allow-list
+(`BOB_REPORT_ALLOW`, default `127.0.0.1` and `::1`). There is no shared
+password. GitHub deliveries stay on `POST /bob/v1/git`. BobCallback writes
+`gitjobs.Repo` and `gitjobs.Job` from that body. `repository` creates or
+renames a repo. `issues` and `pull_request` upsert the job. Closed moves it
+to bucket `done`.
 
-| Verb | Effect |
-|------|--------|
-| GET | List rows. Query `bucket`, `repo`, `task`, `issue_id` filters. |
-| PUT, POST | Upsert one job. Body needs `bucket`, `repo`, `task`, `issue_id`. |
-| PATCH | Update `seq`, `url`, `title`, `row_state`, `payload`, `depends_on`, or `focus_priority`. |
-| DELETE | Delete that identity. |
+| Verb | Path | Effect |
+|------|------|--------|
+| GET | `/gitlocal` | List jobs. Query `bucket`, `repo`, `task`, `issue_id`. |
+| GET | `/gitlocal/work` | Sorted hand-out list. Focus priority, then MRB, UAT, FR, FIX, then issue number. Rows whose `depends_on` target is still unaccepted or accepted are left out. `include_blocked=1` keeps them and sets `blocked`. |
+| PUT, POST | `/gitlocal` | Upsert one job. Body needs `bucket`, `repo`, `task`, `issue_id`. |
+| PATCH | `/gitlocal` | Shallow job update, or a GitHub payload (`repository` plus `issue` or `pull_request`) that changes title, url, and state only. |
+| DELETE | `/gitlocal` | Delete that job identity. |
+| GET | `/gitlocal/notes` | List notes. Query `repo`, `job_id`, `note_id`. |
+| POST | `/gitlocal/notes` | Add a note. Body needs `repo`, `author`, `body`. `job_id` is optional. |
+| PATCH | `/gitlocal/notes` | Change `body` for `note_id`. |
+| DELETE | `/gitlocal/notes` | Delete `note_id`. |
 
 `bucket` is `unaccepted`, `accepted`, or `done`. `depends_on` is a list of `#N` (same repo) or `owner/repo#N` tokens, stored on the row and in `gitjobs.JobDepend`. `focus_priority` is an integer (lower is sooner), the same number as a focus-list priority. Example:
 
 ```text
-PUT /git
+PUT /gitlocal
 {"bucket":"unaccepted","repo":"SimonBarnett/bobiverse","task":"FR","issue_id":"#10993","title":"schema"}
 ```
 

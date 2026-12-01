@@ -1238,6 +1238,7 @@ def build_task_body(
     home: Path | None = None,
     model: str | None = None,
     base_ref: str | None = None,
+    seat_nick: str | None = None,
 ) -> dict:
     """Body for ``POST agents/repos/{owner}/{repo}/tasks`` (FR #5174 / #9738).
 
@@ -1256,7 +1257,11 @@ def build_task_body(
         "Do not POST or Invoke-RestMethod that URL. Do not WebFetch that URL.",
         "Do not read .grok\\skills. If that MCP is missing or dead, stop and say skill-dag-mcp-down.",
         "Do not invent skill bodies.",
-        f"You are the bobiverse {task} worker (virtual seat nick=copilot).",
+        (
+            f"You are the bobiverse {task} worker (IRC seat nick={seat_nick})."
+            if (seat_nick or "").strip()
+            else f"You are the bobiverse {task} worker (virtual seat nick=copilot)."
+        ),
         f"Repo: {repo}  Job: {task} {ident}  {url}",
         title,
         "Follow the repo AGENTS.md / CAST IRON rules. Never merge.",

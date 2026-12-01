@@ -27,6 +27,7 @@ def test_fr9132_vision_index():
 def test_fr9132_common_fleet_helpers():
     t = _read(COMMON)
     assert "FR #9132" in t or "AIRC-HIDE-04" in t
+    assert "Invoke-AircServiceControl.ps1" in t.split("Resolve-BobiverseAircServiceControlScript")[1].split("function Import")[0]
     assert "Import-BobiverseAircFleetServiceControl" in t
     assert "Get-BobiverseAircFleetServiceState" in t
     assert "Invoke-BobiverseAircFleetServiceControl" in t

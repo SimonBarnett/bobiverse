@@ -614,7 +614,6 @@ def is_focus_family(body: str) -> bool:
             parse_unfocus_cmd,
             parse_ignore_cmd,
             parse_unignore_cmd,
-            parse_copilot_cmd,
         )
     ) or is_ignored_cmd(body)
 
@@ -869,16 +868,28 @@ def _csv_env(name: str) -> set[str]:
 COPILOT_FLAG = "copilot-dispatch.json"
 
 
-def copilot_enabled(home: Path) -> bool:
-    """FR #10063: missing file means dispatch is on."""
+def _load_copilot_flag(home: Path) -> dict | None:
     path = Path(home) / COPILOT_FLAG
     if not path.is_file():
-        return True
+        return None
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def copilot_enabled(home: Path) -> bool:
+    """FR #10063 / #11363: missing flag means dispatch is on; count 0 means off."""
+    doc = _load_copilot_flag(home)
+    if doc is None:
         return True
-    if not isinstance(doc, dict) or "enabled" not in doc:
+    if "count" in doc:
+        try:
+            return int(doc.get("count")) > 0
+        except (TypeError, ValueError):
+            return True
+    if "enabled" not in doc:
         return True
     return bool(doc.get("enabled"))
 
@@ -886,8 +897,9 @@ def copilot_enabled(home: Path) -> bool:
 def set_copilot_enabled(home: Path, enabled: bool) -> None:
     path = Path(home) / COPILOT_FLAG
     path.parent.mkdir(parents=True, exist_ok=True)
+    count = 1 if enabled else 0
     path.write_text(
-        json.dumps({"enabled": bool(enabled)}, separators=(",", ":")),
+        json.dumps({"enabled": bool(enabled), "count": count}, separators=(",", ":")),
         encoding="utf-8",
     )
 
@@ -895,16 +907,6 @@ def set_copilot_enabled(home: Path, enabled: bool) -> None:
 def copilot_handoff_allowed(home: Path) -> bool:
     """New Copilot handoff, offer, and copilot: assign lines."""
     return copilot_enabled(home)
-
-
-def parse_copilot_cmd(body: str) -> str | None:
-    text = (body or "").strip()
-    if not text.lower().startswith("!copilot"):
-        return None
-    rest = text[len("!copilot") :].strip()
-    if rest.lower() in ("", "on", "off"):
-        return rest.lower()
-    return "bad"
 
 
 def may_mutate(nick: str, account: str | None) -> bool:
@@ -962,15 +964,4 @@ def dispatch(
         if not ops_ok:
             return ["unignore: denied (simon or bob-* ops only)"]
         return handle_unignore_cmd(home, arg) if arg else ["unignore: usage !unignore {repo}"]
-    arg = parse_copilot_cmd(body)
-    if arg is not None:
-        if arg == "bad":
-            return ["copilot: usage !copilot on|off"]
-        if arg == "":
-            state = "on" if copilot_enabled(home) else "off"
-            return [f"copilot: {state}"]
-        if not foc_ok:
-            return ["copilot: denied (owner account required)"]
-        set_copilot_enabled(home, arg == "on")
-        return [f"copilot: {arg}"]
     return None

@@ -715,11 +715,32 @@ function New-FaRobotIcon {
     return $clone
 }
 
-$iconIdle = New-FaRobotIcon -Badge ([System.Drawing.Color]::Transparent)
-$iconAlertA = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(220, 50, 47))
-$iconAlertB = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(255, 180, 0))
-$iconContext = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(210, 153, 34))
-Write-TrayLog 'tray icon Font Awesome robot'
+function Get-BobTrayVendorNotifyIcon {
+    param([string]$Root)
+    $exe = Join-Path $Root 'vendor\jeeves\JeevesAgent.exe'
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return $null }
+    try {
+        $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
+        if ($ico) { return $ico }
+    }
+    catch { }
+    return $null
+}
+
+$script:bobTrayVendorNotifyIcon = Get-BobTrayVendorNotifyIcon -Root $RepoRoot
+if ($script:bobTrayVendorNotifyIcon) {
+    $iconIdle = $script:bobTrayVendorNotifyIcon
+    $iconAlertA = $script:bobTrayVendorNotifyIcon
+    $iconAlertB = $script:bobTrayVendorNotifyIcon
+    $iconContext = $script:bobTrayVendorNotifyIcon
+    Write-TrayLog 'tray icon vendor\jeeves\JeevesAgent.exe'
+} else {
+    $iconIdle = New-FaRobotIcon -Badge ([System.Drawing.Color]::Transparent)
+    $iconAlertA = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(220, 50, 47))
+    $iconAlertB = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(255, 180, 0))
+    $iconContext = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(210, 153, 34))
+    Write-TrayLog 'tray icon Font Awesome robot (vendor JeevesAgent.exe missing)'
+}
 
 # --- Agents submenu (AgentMonitor watch seats) -----------------------------
 # The two watch-seat agents (Cursor, Grok) become ONE "Agents" tray menu; you
@@ -2269,6 +2290,38 @@ function Test-BobTrayPlanFuelEmpty {
     return $false
 }
 
+function Start-BobTrayJeevesExe {
+    # FR #9689 / #11433: vendored JeevesAgent.exe (not bob-worker --mode jeeves).
+    $exe = Join-Path $RepoRoot 'vendor\jeeves\JeevesAgent.exe'
+    $jeevesCwd = 'J:\'
+    $model = Get-BobTrayWeightsLaunchField -AgentName 'Jeeves' -Field 'model'
+    $context = Get-BobTrayWeightsLaunchField -AgentName 'Jeeves' -Field 'context'
+    $effort = Get-BobTrayWeightsLaunchField -AgentName 'Jeeves' -Field 'effort'
+    Write-TrayLog ("jeeves-models webhook model=$model context=$context effort=$effort source=models-webhook")
+    if (-not $model) {
+        Write-TrayLog 'jeeves refuse reason=weights-model-missing'
+        [void][System.Windows.Forms.MessageBox]::Show(
+            'Weights has no Jeeves model (GET /bob/v1/models). Save Weights, then try again.',
+            'Bob - Jeeves',
+            [System.Windows.Forms.MessageBoxButtons]::OK,
+            [System.Windows.Forms.MessageBoxIcon]::Warning)
+        return
+    }
+    if ($context) { Write-TrayLog ("jeeves-models context-not-passed unsupported-by-cli context=$context") }
+    Write-TrayLog 'jeeves-dag lazy root=J:\.grok\skills'
+    Write-TrayLog 'jeeves-mcp path=J:\.grok\skills'
+    Write-TrayLog 'cwd J:'
+    Write-TrayLog ('Jeeves: start exe ' + $exe)
+    if (-not (Test-Path -LiteralPath $exe)) {
+        Write-TrayLog ('Jeeves exe missing: ' + $exe)
+        return
+    }
+    $pargs = @('--install-root', $RepoRoot, '--model', $model)
+    if ($context) { $pargs += @('--context', $context) }
+    if ($effort) { $pargs += @('--effort', $effort) }
+    Start-Process -FilePath $exe -ArgumentList $pargs -WorkingDirectory $jeevesCwd | Out-Null
+}
+
 function Start-BobTrayPlanExe {
     # FR #8693 / BOB-44 + FR #9271 / BOB-TRAY-UI-10 + FR #9605: vendor\plan\PlanAgent.exe (Pack/Sync mirror).
     # Do not fall back to bob-worker --mode plan or plan\PlanAgent.exe.
@@ -3722,6 +3775,77 @@ function Format-BobTrayCursorOverspendLine {
     return ('overspend {0}{1:N2}' -f [char]0x00A3, $v)
 }
 
+function Invoke-BobTrayOpenGithubUrl {
+    param([string]$Url)
+    if (-not (Get-Command Test-BobTrayDigestGithubUrl -ErrorAction SilentlyContinue)) { return }
+    if (-not (Test-BobTrayDigestGithubUrl $Url)) { return }
+    try { Start-Process -FilePath $Url | Out-Null } catch { }
+}
+
+# FR #11418: digest worker / task rows become LinkLabel spans (helpers in Get-BobTrayHover.ps1).
+function Add-BobTrayDigestTextLines {
+    param(
+        [int]$X,
+        [int]$Y,
+        [System.Drawing.Font]$Font,
+        [string[]]$Lines
+    )
+    $yOut = $Y
+    $rows = @($Lines | Where-Object { $_ })
+    if ($rows.Count -eq 0) { return $yOut }
+    foreach ($ln in $rows) {
+        $segs = @(Split-BobTrayDigestLinkSegments -Line ([string]$ln))
+        $row = New-Object System.Windows.Forms.FlowLayoutPanel
+        $row.AutoSize = $true
+        $row.AutoSizeMode = 'GrowAndShrink'
+        $row.FlowDirection = 'LeftToRight'
+        $row.WrapContents = $false
+        $row.BackColor = [System.Drawing.Color]::Transparent
+        $row.Margin = New-Object System.Windows.Forms.Padding 0
+        $row.Padding = New-Object System.Windows.Forms.Padding 0
+        $row.Location = New-Object System.Drawing.Point $X, $yOut
+        foreach ($seg in $segs) {
+            $t = [string]$seg.text
+            if (-not $t) { continue }
+            $url = [string]$seg.url
+            if ($url) {
+                $ll = New-Object System.Windows.Forms.LinkLabel
+                $ll.AutoSize = $true
+                $ll.Font = $Font
+                $ll.LinkColor = [System.Drawing.Color]::FromArgb(88, 166, 255)
+                $ll.ActiveLinkColor = [System.Drawing.Color]::FromArgb(121, 184, 255)
+                $ll.VisitedLinkColor = $ll.LinkColor
+                $ll.BackColor = [System.Drawing.Color]::Transparent
+                $ll.Text = $t
+                $ll.Margin = New-Object System.Windows.Forms.Padding 0
+                $ll.Links.Add(0, $t.Length, $url) | Out-Null
+                $ll.Add_LinkClicked({
+                    param($s, $e)
+                    try {
+                        $u = [string]$e.Link.LinkData
+                        Invoke-BobTrayOpenGithubUrl -Url $u
+                    }
+                    catch { }
+                })
+                $row.Controls.Add($ll)
+            }
+            else {
+                $lb = New-Object System.Windows.Forms.Label
+                $lb.AutoSize = $true
+                $lb.Font = $Font
+                $lb.ForeColor = $fg
+                $lb.BackColor = [System.Drawing.Color]::Transparent
+                $lb.Text = $t
+                $lb.Margin = New-Object System.Windows.Forms.Padding 0
+                $row.Controls.Add($lb)
+            }
+        }
+        $script:tileHost.Controls.Add($row)
+        $yOut += [Math]::Max(16, $row.Height + 2)
+    }
+    return $yOut
+}
+
 function Add-BobTraySectionHeader {
     param(
         [int]$X,
@@ -4090,18 +4214,8 @@ function Rebuild-BobTrayTiles {
         # FR #9750: job lines once under Copilot pool UsageRow (digest.copilot.tasks).
         $ctLines = @($CopilotTaskLines | Where-Object { $_ })
         if ($ctLines.Count -gt 0) {
-            $jobTxt = ($ctLines -join "`n")
-            $jl = New-Object System.Windows.Forms.Label
-            $jl.AutoSize = $true
-            $jl.MaximumSize = New-Object System.Drawing.Size 392, 0
-            $jl.Font = $jobFont
-            $jl.ForeColor = $fg
-            $jl.BackColor = [System.Drawing.Color]::Transparent
-            $jl.Text = $jobTxt
-            $jl.Location = New-Object System.Drawing.Point (18 + 14), $y
-            $script:tileHost.Controls.Add($jl)
-            $nLines = @($jobTxt -split "`n").Count
-            $y += [Math]::Max(18, (16 * $nLines) + 8)
+            $y = Add-BobTrayDigestTextLines -X (18 + 14) -Y $y -Font $jobFont -Lines $ctLines
+            $y += 6
         }
         # FR #7326: extra digest pools; skip Go/Copilot already painted; never paint Cursor / Grok chat / OpenCode free.
         $skipIds = @{
@@ -4219,19 +4333,9 @@ function Rebuild-BobTrayTiles {
             }
             # v0.1.18: ONE line per worker process on this machine, "{irc nick}: {doing|idle}".
             $wLines = @($m.worker_lines | Where-Object { $_ })
-            $jobTxt = ($wLines -join "`n")
-            if (-not $jobTxt) { $y += 4; continue }
-            $jl = New-Object System.Windows.Forms.Label
-            $jl.AutoSize = $true
-            $jl.MaximumSize = New-Object System.Drawing.Size 392, 0
-            $jl.Font = $jobFont
-            $jl.ForeColor = $fg
-            $jl.BackColor = [System.Drawing.Color]::Transparent
-            $jl.Text = $jobTxt
-            $jl.Location = New-Object System.Drawing.Point ($indent + 14), $y
-            $script:tileHost.Controls.Add($jl)
-            $nLines = @($jobTxt -split "`n").Count
-            $y += [Math]::Max(18, (16 * $nLines) + 8)
+            if ($wLines.Count -eq 0) { $y += 4; continue }
+            $y = Add-BobTrayDigestTextLines -X ($indent + 14) -Y $y -Font $jobFont -Lines $wLines
+            $y += 6
         }
         $script:tileHost.Height = [Math]::Max(10, $y)
     }
@@ -5248,9 +5352,7 @@ $miJeeves.Add_Click({
         Write-TrayLog 'jeeves-dag lazy root=J:\.grok\skills'
         Write-TrayLog 'jeeves-mcp path=J:\.grok\skills'
         Write-TrayLog 'cwd J:'
-        Write-TrayLog 'Jeeves: grok start'
-        # FR #9640: --mode jeeves is uncapped (Agents > Jeeves outside Workers MaxWorkers=2).
-        Start-BobTrayWorkerExe -Mode 'jeeves' -Agent 'grok' -Trigger 'jeeves-menu' -Model $jModel -Effort $jEffort -Context $jContext
+        Start-BobTrayJeevesExe
     })
 $miWeights.Add_Click({
         Write-TrayLog 'Weights: menu click (BOB-06 tree; form is BOB-12/13)'

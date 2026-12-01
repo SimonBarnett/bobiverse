@@ -1,0 +1,70 @@
+# webhooks.exe only. API and git webhooks. Not jeeves.exe and not the site kit.
+name: build-webhooks-exe
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-webhooks-exe.yml
+      - common/scripts/webhooks_main.py
+      - common/scripts/bobcallback.py
+      - common/scripts/github_db_webhook.py
+      - common/scripts/gitjobs_store.py
+      - common/scripts/gitjobs_http.py
+      - common/scripts/gitjobs_conn.py
+      - jeeves/scripts/Build-Webhooks.ps1
+      - common/requirements-freeze.txt
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-webhooks-exe.yml
+      - common/scripts/webhooks_main.py
+      - common/scripts/bobcallback.py
+      - common/scripts/github_db_webhook.py
+      - jeeves/scripts/Build-Webhooks.ps1
+
+concurrency:
+  group: build-webhooks-exe-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-webhooks-exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install freeze deps
+        run: |
+          python -m pip install --upgrade pip pyinstaller pytest
+          python -m pip install -r common/requirements-freeze.txt
+      - name: Pin tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}/common/scripts
+        run: |
+          python -m pytest common/tests/test_github_db_webhook.py jeeves/tests/test_webhooks_exe_split.py -q --tb=short
+          if ($LASTEXITCODE -ne 0) { throw "webhooks pytest exit $LASTEXITCODE" }
+      - name: Build webhooks.exe
+        env:
+          WORKFLOW_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'webhooks-out'
+          .\jeeves\scripts\Build-Webhooks.ps1 -RepoRoot (Get-Location).Path -OutDir $out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webhooks
+          path: |
+            ${{ runner.temp }}/webhooks-out/webhooks.exe
+            ${{ runner.temp }}/webhooks-out/MANIFEST.json
+          if-no-files-found: error

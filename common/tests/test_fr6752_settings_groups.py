@@ -29,9 +29,9 @@ def test_fr6752_later_schema_key_without_group_fails_gap_test(monkeypatch):
     assert "BOB_FAKE_UNGROUPED" in gaps
 
 
-def test_fr6752_groups_table_has_eight_rows_matching_schema():
+def test_fr6752_groups_table_has_nine_rows_matching_schema():
     rows = js.load_appliance_groups_table(_repo())
-    assert len(rows) == 8
+    assert len(rows) == 9
     assigned = {k: r.id for r in rows for k in r.keys}
     schema_keys = {s.key for s in js.SCHEMA}
     assert assigned.keys() == schema_keys

@@ -19,7 +19,164 @@ def store_path(home: Path) -> Path:
     return Path(home) / STORE_NAME
 
 
+def _sql_on() -> bool:
+    try:
+        import gitjobs_store
+    except ImportError:
+        return False
+    return gitjobs_store.writers_configured()
+
+
+def _names(backend: str) -> tuple[str, str, str, str]:
+    if backend == "mssql":
+        return (
+            "gitjobs.Customer",
+            "gitjobs.CustomerTask",
+            "gitjobs.CustomerRepo",
+            "gitjobs.Repo",
+        )
+    return ("Customer", "CustomerTask", "CustomerRepo", "Repo")
+
+
+def _load_sql() -> dict | None:
+    import gitjobs_store
+
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return None
+        conn, backend = gj.raw, gj.backend
+        customer, task, link, repo = _names(backend)
+        try:
+            _link_priority_repos(conn, backend)
+            cur = conn.execute(
+                f"SELECT CustomerId, Name, Path FROM {customer} ORDER BY CustomerId"
+            )
+            rows = cur.fetchall()
+        except Exception:
+            return None
+        customers = []
+        for cid, name, path in rows:
+            tcur = conn.execute(
+                f"SELECT Kind, Title, Path FROM {task} WHERE CustomerId=? ORDER BY Path",
+                (int(cid),),
+            )
+            tasks = [
+                {"kind": k, "title": t, "path": p} for k, t, p in tcur.fetchall()
+            ]
+            rcur = conn.execute(
+                f"SELECT r.Name FROM {link} AS l INNER JOIN {repo} AS r "
+                f"ON r.RepoId=l.RepoId WHERE l.CustomerId=? ORDER BY r.Name",
+                (int(cid),),
+            )
+            node = {"name": name, "path": path, "tasks": tasks}
+            repos = [r[0] for r in rcur.fetchall()]
+            if repos:
+                node["repos"] = repos
+            customers.append(node)
+        return {"customers": customers}
+
+
+def _link_priority_repos(conn, backend: str) -> None:
+    """Each priority-customer repo links to the customer with the same short name."""
+    customer, _task, link, repo = _names(backend)
+    flag = "gitjobs.RepoFlag" if backend == "mssql" else "RepoFlag"
+    try:
+        cur = conn.execute(
+            f"SELECT r.RepoId, r.Name FROM {repo} AS r "
+            f"INNER JOIN {flag} AS f ON f.RepoId=r.RepoId "
+            "WHERE f.Flag=?",
+            ("priority-customer",),
+        )
+        flagged = cur.fetchall()
+    except Exception:
+        return
+    for repo_id, full in flagged:
+        short = str(full).rsplit("/", 1)[-1]
+        cur = conn.execute(
+            f"SELECT CustomerId FROM {customer} WHERE Name=?",
+            (short,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            conn.execute(
+                f"INSERT INTO {customer} (Name, Path) VALUES (?, ?)",
+                (short, short),
+            )
+            cur = conn.execute(
+                f"SELECT CustomerId FROM {customer} WHERE Name=?",
+                (short,),
+            )
+            row = cur.fetchone()
+        if row is None:
+            continue
+        cid = int(row[0])
+        conn.execute(
+            f"INSERT INTO {link} (CustomerId, RepoId) "
+            f"SELECT ?, ? WHERE NOT EXISTS ("
+            f"SELECT 1 FROM {link} WHERE CustomerId=? AND RepoId=?)",
+            (cid, int(repo_id), cid, int(repo_id)),
+        )
+
+
+def _save_sql(doc: dict) -> bool:
+    import gitjobs_store
+
+    normalized = _normalize(doc)
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return False
+        conn, backend = gj.raw, gj.backend
+        customer, task, link, _repo = _names(backend)
+        try:
+            conn.execute(f"DELETE FROM {task}")
+            conn.execute(f"DELETE FROM {link}")
+            conn.execute(f"DELETE FROM {customer}")
+        except Exception:
+            return False
+        for node in normalized["customers"]:
+            conn.execute(
+                f"INSERT INTO {customer} (Name, Path) VALUES (?, ?)",
+                (node["name"], node.get("path") or node["name"]),
+            )
+            cur = conn.execute(
+                f"SELECT CustomerId FROM {customer} WHERE Name=?",
+                (node["name"],),
+            )
+            cid = int(cur.fetchone()[0])
+            for row in node["tasks"]:
+                conn.execute(
+                    f"INSERT INTO {task} (CustomerId, Kind, Title, Path) VALUES (?, ?, ?, ?)",
+                    (cid, row["kind"], row["title"], row["path"]),
+                )
+            for full in node.get("repos") or []:
+                rid = _repo_id(conn, backend, str(full))
+                if rid is None:
+                    continue
+                conn.execute(
+                    f"INSERT INTO {link} (CustomerId, RepoId) VALUES (?, ?)",
+                    (cid, rid),
+                )
+        _link_priority_repos(conn, backend)
+        return True
+
+
+def _repo_id(conn, backend: str, name: str) -> int | None:
+    repo = "gitjobs.Repo" if backend == "mssql" else "Repo"
+    cur = conn.execute(f"SELECT RepoId FROM {repo} WHERE Name=?", (name,))
+    row = cur.fetchone()
+    if row:
+        return int(row[0])
+    conn.execute(f"INSERT INTO {repo} (Name) VALUES (?)", (name,))
+    cur = conn.execute(f"SELECT RepoId FROM {repo} WHERE Name=?", (name,))
+    row = cur.fetchone()
+    return None if row is None else int(row[0])
+
+
 def load_store(home: Path) -> dict:
+    if _sql_on():
+        doc = _load_sql()
+        if doc is not None:
+            return doc
     path = store_path(home)
     if not path.is_file():
         return _empty()
@@ -33,6 +190,8 @@ def load_store(home: Path) -> dict:
 
 
 def save_store(home: Path, doc: dict) -> None:
+    if _sql_on() and _save_sql(doc):
+        return
     path = store_path(home)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(doc, indent=2), encoding="utf-8")

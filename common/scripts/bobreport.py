@@ -281,6 +281,8 @@ _MERGE_PEER_FIELDS = (
     # FR #7669 / #10672: seats-off markers on public digest for remote monitors.
     "seat_target",
     "empty_online_disabled",
+    # FR #11368: ear <machine>-copilotN seats (nick, model, token_state, up).
+    "copilot_seats",
 )
 # FR #5690: when a merge payload carries these as null (or lists them in cleared[]),
 # pop the sticky chair value. Omit-null used to leave stale overage/repo forever.
@@ -309,6 +311,7 @@ _CLEARABLE_MERGE_FIELDS = frozenset({
     "xai_weekly_fetched_at",
     # FR #7549: null / poison "Cursor Models" clears sticky digest model.
     "model",
+    "copilot_seats",
 })
 # FR #7549: fuel-pool display label left over as digest model; never store or forward.
 _POISON_DIGEST_MODEL = "Cursor Models"
@@ -449,6 +452,7 @@ _TRAY_MACHINE_EXPORT_KEYS = (
     "workers_stale",
     "workers_stale_age_s",
     "digest_post_failed",
+    "copilot_seats",
 )
 # FR #7366: Jeeves fleet meters must not stick on machines.* (stale ear copies).
 _FLEET_OWNED_MACHINE_KEYS = frozenset({"opencode_windows", "copilot", "opencode_fetched_at"})
@@ -3387,6 +3391,7 @@ def _set_online(ent: dict, online: bool) -> None:
         ent["worker_list"] = []
         ent["offline_at"] = _utc_now_iso()
         ent.pop("online_stuck_reported", None)
+        ent.pop("copilot_seats", None)
     else:
         ent.pop("offline_at", None)
         _restore_workers_last_good_if_empty(ent)
@@ -3941,6 +3946,15 @@ def _apply_merge_payload(doc: dict, mid: str, payload: dict) -> list[str]:
         if val is None:
             continue
         if key == "jobs" and not isinstance(val, list):
+            continue
+        if key == "copilot_seats":
+            if not isinstance(val, list):
+                continue
+            ent[key] = [
+                row
+                for row in (normalize_copilot_seat_row(r) for r in val)
+                if row
+            ]
             continue
         if key == "pcent" and isinstance(val, dict):
             continue
@@ -6243,7 +6257,74 @@ def _digest_fleet_layout(doc: dict | None) -> dict:
     return fleet
 
 
-def _digest_copilot_pool(home: Path, doc: dict | None = None) -> dict:
+def normalize_copilot_seat_row(raw: object) -> dict | None:
+    """FR #11368: one public Copilot seat row under ``digest.copilot.seats``."""
+    if not isinstance(raw, dict):
+        return None
+    nick = str(raw.get("nick") or "").strip()
+    if not nick:
+        return None
+    try:
+        import bob_copilot as bc
+
+        if bc.parse_copilot_seat_nick(nick) is None:
+            return None
+    except Exception:
+        return None
+    model = str(raw.get("model") or "").strip()
+    token_state = str(raw.get("token_state") or "").strip().lower()
+    if token_state not in ("available", "unavailable", "unknown"):
+        token_state = "unknown"
+    up = raw.get("up")
+    if not isinstance(up, bool):
+        up = bool(up)
+    row = {"nick": nick, "token_state": token_state, "up": up}
+    if model:
+        row["model"] = model
+    return row
+
+
+def _machine_copilot_seats_exportable(ent: dict, now: datetime | None = None) -> bool:
+    """FR #11368: omit seats when the ear is offline or publish is stale."""
+    if not isinstance(ent, dict):
+        return False
+    if not ent.get("copilot_seats"):
+        return False
+    if ent.get("ear_fresh") is False:
+        return False
+    if ent.get("offline_at"):
+        return False
+    seen_age = _clock_age_s(ent.get("lastSeen"), now)
+    if seen_age is not None and seen_age > EAR_PUBLISH_STALE_S:
+        return False
+    return True
+
+
+def copilot_seats_from_machines(
+    doc: dict | None, now: datetime | None = None
+) -> list[dict]:
+    """Aggregate per-machine ``copilot_seats`` into fleet ``digest.copilot.seats``."""
+    if not isinstance(doc, dict):
+        return []
+    machines = doc.get("machines")
+    if not isinstance(machines, dict):
+        return []
+    by_nick: dict[str, dict] = {}
+    for ent in machines.values():
+        if not isinstance(ent, dict):
+            continue
+        if not _machine_copilot_seats_exportable(ent, now):
+            continue
+        for raw in ent.get("copilot_seats") or []:
+            row = normalize_copilot_seat_row(raw)
+            if row:
+                by_nick[row["nick"].lower()] = row
+    return [by_nick[k] for k in sorted(by_nick)]
+
+
+def _digest_copilot_pool(
+    home: Path, doc: dict | None = None, now: datetime | None = None
+) -> dict:
     """FR #6148 / #7178 / #9748: public Copilot pool + nested ``tasks`` list."""
     try:
         import copilot_dispatch as cd
@@ -6263,6 +6344,12 @@ def _digest_copilot_pool(home: Path, doc: dict | None = None) -> dict:
             pool["tasks"] = list(cd.tasks_for_digest(home) or [])
         except Exception:  # noqa: BLE001
             pool["tasks"] = []
+        # FR #11362 / #11366: authoritative ear start gate (distinct from display pool).
+        try:
+            pool["start_allowance"] = bool(cd.has_allowance(home))
+        except Exception:  # noqa: BLE001
+            pool["start_allowance"] = False
+        pool["seats"] = copilot_seats_from_machines(doc, now)
         return pool
     except Exception:  # noqa: BLE001
         try:
@@ -6270,6 +6357,7 @@ def _digest_copilot_pool(home: Path, doc: dict | None = None) -> dict:
 
             pool = cd.empty_public_pool(error="unread")
             pool["tasks"] = []
+            pool["seats"] = copilot_seats_from_machines(doc, now)
             return pool
         except Exception:  # noqa: BLE001
             return {
@@ -6281,6 +6369,9 @@ def _digest_copilot_pool(home: Path, doc: dict | None = None) -> dict:
                 "fetched_at": "",
                 "last_error": "unread",
                 "tasks": [],
+                "seats": copilot_seats_from_machines(doc, now)
+                if isinstance(doc, dict)
+                else [],
             }
 
 
@@ -6398,7 +6489,7 @@ def build_digest_object(
         queue = {}
     copilot = _run_report_section(
         "copilot",
-        lambda: _digest_copilot_pool(home, doc),
+        lambda: _digest_copilot_pool(home, doc, now),
         {
             "state": "unknown",
             "source": "copilot_internal/user",

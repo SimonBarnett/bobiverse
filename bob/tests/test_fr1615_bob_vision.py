@@ -56,17 +56,15 @@ def test_bob_vision_pack_validates():
     assert r.returncode == 0, r.stdout + r.stderr
 
 
-def test_bob_vision_s2_agents_submenu_fr6226():
-    """FR #6226: S2 + Architecture document Agents submenu (post-#6216 / #6222)."""
+def test_bob_vision_s2_ear_owned_shop_seats_fr11372():
+    """FR #11372 / #11364: S2 + Architecture document ear-owned shop seats (not tray CLI submenu)."""
     text = VISION.read_text(encoding="utf-8")
     assert "Tray **Agent**" not in text
-    assert "Tray **Agents**" in text
+    assert "ircBob" in text
+    assert "Agents → bob-worker.exe --mode agent  (submenu: Automatic" not in text
     for name in ("Automatic", "Grok", "Cursor", "OpenCode"):
         assert name in text, name
     arch = text[text.index("## Architecture") :]
-    # Singular Architecture menu row must not remain.
-    assert "Agents" in arch.split("Plan", 1)[0]
-    assert "Plan" in arch
-    # Reject leftover singular Agent menu label (space-padded as in the old tree).
-    assert " Agent  " not in arch.replace("Agents", "X")
+    assert "Agents → Plan" in arch or ("Plan" in arch and "Priority" in arch)
+    assert "no Workers submenu" in arch.split("bob-worker.exe", 1)[0]
     assert "one console = one agent" in text

@@ -275,8 +275,8 @@ def test_read_fuel_breaks_away_from_the_seat_process_group(tmp_path: Path):
         assert flags["creationflags"] & bw.CREATE_NO_WINDOW
 
 
-def test_skill_start_it_agents_submenu_fr6220():
-    """FR #6220: Start-it documents Agents submenu; no single-Agent / NO sub-menu claim."""
+def test_skill_start_it_ear_owned_seats_fr11372():
+    """FR #11372: Start-it documents ear-owned shop seats; tray Agents is product-only."""
     skill = Path(__file__).resolve().parents[1] / ".grok" / "skills" / "bobiverse-bob-worker" / "SKILL.md"
     text = skill.read_text(encoding="utf-8")
     assert "NO sub-menu" not in text
@@ -284,10 +284,10 @@ def test_skill_start_it_agents_submenu_fr6220():
     start = text.index("## Start it (three ways)")
     which = text.index("## Which agent starts")
     chunk = text[start:which]
-    assert "**Tray: `Agents` submenu**" in chunk
+    assert "ircBob" in chunk
+    assert "**Tray: `Agents` submenu**" not in chunk
     for name in ("Automatic", "Grok", "Cursor", "OpenCode"):
-        assert name in chunk, name
+        assert name in text, name
     assert "--list-agents" in chunk
-    assert "Plan** stays a separate top-level click" in chunk or "**Plan** stays a separate top-level click" in chunk
-    assert "One tray **Agents** menu pick" in text
-    assert "tray Agents submenu" in text.split("---", 2)[1]
+    assert "Agents > Plan" in chunk or "Agents" in chunk and "Plan" in chunk
+    assert "ear" in text.lower()

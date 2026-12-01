@@ -78,6 +78,11 @@ public sealed class IrcConnectionWorker
             }
             catch (Exception ex)
             {
+                if (transport is IrcWssTransport wss && !string.IsNullOrEmpty(wss.LastDiagnostic))
+                {
+                    _log.Info(wss.LastDiagnostic);
+                }
+
                 if (!IsBenignTransportCandidateFailure(ex))
                 {
                     _log.InfoException(ex);

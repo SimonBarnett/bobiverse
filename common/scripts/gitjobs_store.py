@@ -143,6 +143,95 @@ def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
             UpdatedAtUtc TEXT NOT NULL,
             UNIQUE (Bucket, Repo, Task, IssueId)
         );
+        CREATE TABLE IF NOT EXISTS Repo (
+            RepoId INTEGER PRIMARY KEY AUTOINCREMENT,
+            Name TEXT NOT NULL UNIQUE,
+            FocusPriority INTEGER,
+            FocusLabel TEXT,
+            InFocus INTEGER NOT NULL DEFAULT 0,
+            FocusStrict INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS Customer (
+            CustomerId INTEGER PRIMARY KEY AUTOINCREMENT,
+            Name TEXT NOT NULL UNIQUE,
+            Path TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS CustomerTask (
+            CustomerId INTEGER NOT NULL,
+            Kind TEXT NOT NULL,
+            Title TEXT NOT NULL,
+            Path TEXT NOT NULL,
+            PRIMARY KEY (CustomerId, Kind, Path)
+        );
+        CREATE TABLE IF NOT EXISTS AgentModel (
+            Agent TEXT NOT NULL PRIMARY KEY,
+            Cli TEXT NOT NULL,
+            ModelName TEXT NOT NULL,
+            ContextText TEXT NOT NULL DEFAULT '',
+            Effort TEXT NOT NULL DEFAULT '',
+            SortOrder INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS CliModel (
+            Cli TEXT NOT NULL,
+            ModelName TEXT NOT NULL,
+            ContextsJson TEXT NOT NULL DEFAULT '[]',
+            EffortsJson TEXT NOT NULL DEFAULT '[]',
+            RefreshedAt TEXT,
+            SortOrder INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (Cli, ModelName)
+        );
+        CREATE TABLE IF NOT EXISTS JiraTicket (
+            TicketKey TEXT NOT NULL PRIMARY KEY,
+            Summary TEXT NOT NULL DEFAULT '',
+            StatusName TEXT NOT NULL DEFAULT '',
+            Assignee TEXT NOT NULL DEFAULT '',
+            ProjectKey TEXT NOT NULL DEFAULT '',
+            WebhookEvent TEXT NOT NULL DEFAULT '',
+            CustomerId INTEGER,
+            PayloadJson TEXT NOT NULL,
+            UpdatedAtUtc TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS Build (
+            BuildId INTEGER PRIMARY KEY AUTOINCREMENT,
+            RepoId INTEGER NOT NULL,
+            Name TEXT NOT NULL UNIQUE,
+            Yml TEXT NOT NULL,
+            OutputName TEXT NOT NULL,
+            InstallTarget TEXT NOT NULL,
+            DepJson TEXT NOT NULL DEFAULT '[]',
+            VersionText TEXT NOT NULL DEFAULT '',
+            RefText TEXT NOT NULL DEFAULT '',
+            SortOrder INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS Hours (
+            HoursId TEXT NOT NULL PRIMARY KEY,
+            IdempotencyKey TEXT NOT NULL UNIQUE,
+            CustomerId INTEGER,
+            TaskCustomerId INTEGER,
+            TaskKind TEXT,
+            TaskPath TEXT,
+            Username TEXT,
+            Agent TEXT NOT NULL,
+            Status TEXT NOT NULL,
+            StartUtc TEXT NOT NULL,
+            EndUtc TEXT,
+            DurationMinutes INTEGER,
+            PayloadJson TEXT NOT NULL,
+            UpdatedAtUtc TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS CustomerRepo (
+            CustomerId INTEGER NOT NULL,
+            RepoId INTEGER NOT NULL,
+            PRIMARY KEY (CustomerId, RepoId)
+        );
+        CREATE TABLE IF NOT EXISTS Note (
+            NoteId INTEGER PRIMARY KEY AUTOINCREMENT,
+            RepoId INTEGER NOT NULL,
+            JobId INTEGER,
+            Author TEXT NOT NULL,
+            Body TEXT NOT NULL,
+            CreatedAtUtc TEXT NOT NULL DEFAULT (datetime('now'))
+        );
         CREATE TABLE IF NOT EXISTS JobDepend (
             Bucket TEXT NOT NULL,
             Repo TEXT NOT NULL,
@@ -159,6 +248,8 @@ def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE Job ADD COLUMN DependsJson TEXT")
     if "FocusPriority" not in cols:
         conn.execute("ALTER TABLE Job ADD COLUMN FocusPriority INTEGER")
+    if "RepoId" not in cols:
+        conn.execute("ALTER TABLE Job ADD COLUMN RepoId INTEGER")
     if not conn.execute(
         "SELECT 1 FROM SchemaVersion WHERE Version = 1"
     ).fetchone():
@@ -527,6 +618,53 @@ def sync_queue_document(doc: dict) -> dict[str, Any]:
         else:
             deleted = _delete_sqlite_orphans(raw, keep)
     return {"ok": True, "upserted": upserted, "deleted": deleted, "backend": backend}
+
+
+PRIORITY_CUSTOMER_FLAG = "priority-customer"
+LOW_FOCUS_PRIORITY = 9
+
+
+def apply_priority_customer_repos(conn, names: set[str]) -> int:
+    """Flag priority-customer repos and add low focus when none is stronger.
+
+    ``names`` are owner/name. An empty set does not clear existing flags.
+    Returns how many repos were flagged.
+    """
+    wanted = {str(n).strip() for n in names if str(n).strip()}
+    if not wanted:
+        return 0
+    cur = conn.cursor()
+    for name in sorted(wanted):
+        cur.execute("SELECT RepoId FROM gitjobs.Repo WHERE Name=?", name)
+        row = cur.fetchone()
+        if row is None:
+            cur.execute("INSERT INTO gitjobs.Repo (Name) VALUES (?)", name)
+            cur.execute("SELECT RepoId FROM gitjobs.Repo WHERE Name=?", name)
+            row = cur.fetchone()
+        repo_id = int(row[0])
+        cur.execute(
+            """
+            IF NOT EXISTS (
+                SELECT 1 FROM gitjobs.RepoFlag WHERE RepoId=? AND Flag=?
+            )
+            INSERT INTO gitjobs.RepoFlag (RepoId, Flag) VALUES (?, ?)
+            """,
+            repo_id,
+            PRIORITY_CUSTOMER_FLAG,
+            repo_id,
+            PRIORITY_CUSTOMER_FLAG,
+        )
+        cur.execute(
+            """
+            UPDATE gitjobs.Repo
+            SET InFocus=1, FocusPriority=?, FocusLabel=N'low', UpdatedAtUtc=SYSUTCDATETIME()
+            WHERE RepoId=? AND (FocusPriority IS NULL OR FocusPriority > ?)
+            """,
+            LOW_FOCUS_PRIORITY,
+            repo_id,
+            LOW_FOCUS_PRIORITY,
+        )
+    return len(wanted)
 
 
 def _link_job_repos_mssql(conn) -> None:

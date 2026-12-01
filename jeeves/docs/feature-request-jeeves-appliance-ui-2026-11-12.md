@@ -86,6 +86,7 @@ HTML mocks in docs/mocks/. No generated PNGs. The logo file is a copy of bob/tra
 | wake | Wake and ticket closure | How Jeeves wakes Bob when work closes or stalls | JEEVES_TICKET_CLOSURE_S, JEEVES_TICKET_CLOSURE_WAKE, JEEVES_TICKET_CLOSURE_WAKE_URL, JEEVES_BOB_WAKE_URL |
 | probes | Webhook probes | Bases the chair uses to probe local and public webhooks | JEEVES_PROBE_LOCAL, JEEVES_PROBE_PUBLIC |
 | resync | Resync | Which repos the chair resyncs | JEEVES_RESYNC_REPOS |
+| gitjobs | Gitjobs database | MSSQL instance for repos, jobs, hours, builds, models, and Jira. Empty keeps the JSON files | BOB_GITJOBS_SERVER, BOB_GITJOBS_DATABASE |
 | secrets | Secrets | Write-only. The page shows set or unset, never the value | JEEVES_TICKET_CLOSURE_WAKE_SECRET, JEEVES_BOB_WAKE_SECRET, GH_TOKEN, GITHUB_TOKEN, BOB_IRC_PASSWORD, BOB_IRC_SASL_PASSWORD |
 
 Keys added to SCHEMA after ea2a40ca take a group in the same change. A key with an empty group fails the test.

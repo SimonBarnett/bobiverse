@@ -1,4 +1,7 @@
-"""MRB #11322: gitjobs.Repo schema 5, RepoId link, ODBC driver preference."""
+"""MRB #11322: gitjobs.Repo parent, RepoId link, ODBC driver preference.
+
+Schema head is owned by ``GITJOBS_SCHEMA_VERSION`` (extended through #11353).
+"""
 from __future__ import annotations
 
 import sys
@@ -18,8 +21,9 @@ REPO_SQL = REPO / "jeeves" / "sql" / "gitjobs" / "005_repos.sql"
 SKILL = REPO / ".grok" / "skills" / "bobiverse-gitjobs" / "SKILL.md"
 
 
-def test_fr11322_schema_version_is_five():
-    assert GITJOBS_SCHEMA_VERSION == 5
+def test_fr11322_schema_version_tracks_migrations():
+    # Schema 5 introduced Repo. Later migrations (through Jira, version 13) stack on it.
+    assert GITJOBS_SCHEMA_VERSION == 13
 
 
 def test_fr11322_repos_migration_sql_present():
@@ -33,9 +37,10 @@ def test_fr11322_repos_migration_sql_present():
 def test_fr11322_dry_run_includes_repos_migration():
     result = dry_run_migrate(REPO)
     assert result["ok"], result.get("errors")
-    assert result["schema_version"] == 5
+    assert result["schema_version"] == GITJOBS_SCHEMA_VERSION
     assert "005_repos.sql" in result["files"]
-    assert migration_files(REPO)[-1].name == "005_repos.sql"
+    assert "013_jira.sql" in result["files"]
+    assert migration_files(REPO)[-1].name == "013_jira.sql"
 
 
 def test_fr11322_gitjobs_skill_pins_repo_parent_and_focus():

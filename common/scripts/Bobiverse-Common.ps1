@@ -1544,9 +1544,16 @@ function Disable-BobiverseStrayChairService {
 function Resolve-BobiverseAircServiceControlScript {
     <# FR #9132 / AIRC-HIDE-04: locate Invoke-AircServiceControl.ps1 (repo or flat airc install). #>
     $candidates = [System.Collections.Generic.List[string]]::new()
+    # FR #11382: MSI / Install-Airc flat scripts union (t773u) co-locates this beside Bobiverse-Common.ps1.
+    [void]$candidates.Add((Join-Path $PSScriptRoot 'Invoke-AircServiceControl.ps1'))
     [void]$candidates.Add((Join-Path $PSScriptRoot '..\airc\scripts\Invoke-AircServiceControl.ps1'))
     $parent = Split-Path -Parent $PSScriptRoot
     [void]$candidates.Add((Join-Path $parent 'airc\scripts\Invoke-AircServiceControl.ps1'))
+    # FR #11411: split-repo common\scripts -> repo root airc\scripts (not stale <ai root>\airc).
+    $repoRoot = Split-Path -Parent $parent
+    if ($repoRoot) {
+        [void]$candidates.Add((Join-Path $repoRoot 'airc\scripts\Invoke-AircServiceControl.ps1'))
+    }
     try {
         $ai = Get-BobiverseAiRoot
         [void]$candidates.Add((Join-Path $ai 'airc\scripts\Invoke-AircServiceControl.ps1'))
@@ -1560,19 +1567,111 @@ function Resolve-BobiverseAircServiceControlScript {
     return ''
 }
 
+function Resolve-BobiverseServiceScmScript {
+    <#
+      FR #9129 / FR #11397: locate Invoke-BobiverseServiceScm.ps1 (flat MSI, sparse worktree, split repo).
+      Flat install scripts live at InstallRoot\scripts; tracked common stays at InstallRoot\common\scripts
+      (not only <ai root>\common when flat scripts omit the helper).
+    #>
+    param(
+        [string]$ScriptsDir = '',
+        [string]$InstallRoot = ''
+    )
+    $candidates = [System.Collections.Generic.List[string]]::new()
+    if ($ScriptsDir) {
+        [void]$candidates.Add((Join-Path $ScriptsDir 'Invoke-BobiverseServiceScm.ps1'))
+        $installRootGuess = Split-Path -Parent $ScriptsDir
+        if ($installRootGuess) {
+            [void]$candidates.Add((Join-Path $installRootGuess 'common\scripts\Invoke-BobiverseServiceScm.ps1'))
+            [void]$candidates.Add((Join-Path $installRootGuess 'scripts\Invoke-BobiverseServiceScm.ps1'))
+            $grand = Split-Path -Parent $installRootGuess
+            if ($grand) {
+                [void]$candidates.Add((Join-Path $grand 'common\scripts\Invoke-BobiverseServiceScm.ps1'))
+            }
+        }
+    }
+    if ($PSScriptRoot) {
+        [void]$candidates.Add((Join-Path $PSScriptRoot 'Invoke-BobiverseServiceScm.ps1'))
+        [void]$candidates.Add((Join-Path $PSScriptRoot '..\common\scripts\Invoke-BobiverseServiceScm.ps1'))
+        [void]$candidates.Add((Join-Path $PSScriptRoot '..\..\common\scripts\Invoke-BobiverseServiceScm.ps1'))
+    }
+    if ($InstallRoot) {
+        [void]$candidates.Add((Join-Path $InstallRoot 'scripts\Invoke-BobiverseServiceScm.ps1'))
+        [void]$candidates.Add((Join-Path $InstallRoot 'common\scripts\Invoke-BobiverseServiceScm.ps1'))
+    }
+    try {
+        $ai = Get-BobiverseAiRoot
+        [void]$candidates.Add((Join-Path $ai 'common\scripts\Invoke-BobiverseServiceScm.ps1'))
+        [void]$candidates.Add((Join-Path $ai 'airc\scripts\Invoke-BobiverseServiceScm.ps1'))
+    } catch { }
+    $seen = @{}
+    foreach ($raw in $candidates) {
+        if (-not $raw) { continue }
+        try {
+            $p = [System.IO.Path]::GetFullPath($raw)
+            if ($seen.ContainsKey($p.ToLowerInvariant())) { continue }
+            $seen[$p.ToLowerInvariant()] = $true
+            if (Test-Path -LiteralPath $p) { return $p }
+        } catch { }
+    }
+    return ''
+}
+
+function Get-BobiverseAircFleetServiceControlGlobalNames {
+    <# FR #11411 / FR #11420: full call chain must be global after Import (PS 5.1: not Get-Command -Scope Global). #>
+    return @(
+        'Get-AircServiceState',
+        'Invoke-AircServiceControlAction',
+        'Get-BobiverseServiceScState',
+        'Invoke-BobiverseServiceSc',
+        'Invoke-BobiverseScExe',
+        'Invoke-BobiverseServiceScViaSystem',
+        'Test-BobiverseServiceCmdletDenied',
+        'Test-BobiverseScAccessDenied',
+        'ConvertFrom-BobiverseScQueryOutput'
+    )
+}
+
+function Test-BobiverseAircFleetServiceControlGlobalsComplete {
+    <# FR #11420: call only before dot-source inside Import (Import scope empty). WinPS: not Get-Item function:global: or Get-Command -Scope Global. #>
+    $expected = Get-BobiverseAircFleetServiceControlGlobalNames
+    $stamp = $global:BobiverseAircFleetServiceControlGlobalsPublished
+    if ($null -eq $stamp -or $stamp.Count -ne $expected.Count) { return $false }
+    foreach ($n in $expected) {
+        if ($stamp -notcontains $n) { return $false }
+        if (-not (Get-Command -Name $n -CommandType Function -ErrorAction SilentlyContinue)) {
+            return $false
+        }
+    }
+    return $true
+}
+
+function Import-BobiverseAircFleetControlPublishGlobal {
+    <# FR #11411: fleet helpers dot-sourced inside Import stay function-local unless promoted. #>
+    param([Parameter(Mandatory)][string[]]$Names)
+    foreach ($n in $Names) {
+        $cmd = Get-Command $n -CommandType Function -ErrorAction SilentlyContinue
+        if (-not $cmd) { throw "Airc fleet helper missing after dot-source: $n (FR #11411)" }
+        Set-Item -Path "function:global:$n" -Value $cmd.ScriptBlock -Force
+    }
+    $global:BobiverseAircFleetServiceControlGlobalsPublished = (Get-BobiverseAircFleetServiceControlGlobalNames)
+}
+
 function Import-BobiverseAircFleetServiceControl {
     <# FR #9132: dot-source AIRC-HIDE-01 control + native SCM helpers once. #>
-    if (Get-Command Get-AircServiceState -ErrorAction SilentlyContinue) { return }
+    if (Test-BobiverseAircFleetServiceControlGlobalsComplete) { return }
     $ctrl = Resolve-BobiverseAircServiceControlScript
     if (-not $ctrl) { throw 'Invoke-AircServiceControl.ps1 missing (AIRC-HIDE-04)' }
+    # FR #11411: dot-source here (not via a child function) so helpers sit in this scope for publish.
     . $ctrl
+    Import-BobiverseAircFleetControlPublishGlobal (Get-BobiverseAircFleetServiceControlGlobalNames)
     $native = Join-Path $PSScriptRoot 'Register-BobiverseNativeOwnProcessService.ps1'
     if (Test-Path -LiteralPath $native) { . $native }
 }
 
 function Get-BobiverseAircFleetServiceState {
     Import-BobiverseAircFleetServiceControl
-    $s = Get-AircServiceState
+    $s = Get-AircServiceState -Name 'Airc'
     return [string]$s.State
 }
 
@@ -4734,6 +4833,197 @@ function Get-BobiverseStartMenuDir {
     return (Join-Path $ProgramsRoot 'Bobiverse')
 }
 
+# FR #11416: systray + Start Menu icons must match vendor\jeeves\JeevesAgent.exe (jeeves-mcp release), not loose icos.
+function Resolve-BobiverseJeevesVendorIconExe {
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    $exe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
+    if (Test-Path -LiteralPath $exe -PathType Leaf) { return $exe }
+    return ''
+}
+
+function Resolve-BobiverseJeevesVendorIconLocation {
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    $exe = Resolve-BobiverseJeevesVendorIconExe -InstallRoot $InstallRoot
+    if ($exe) { return ($exe + ',0') }
+    return ''
+}
+
+function Get-BobiverseIconPixelBytesFromFile {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [int]$Index = 0,
+        [int]$Size = 16
+    )
+    if ($Size -lt 1) { $Size = 16 }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "FR #11416: icon source missing: $Path"
+    }
+    Add-Type -AssemblyName System.Drawing
+    $ico = $null
+    $bmp = $null
+    try {
+        if ($Path -match '\.exe$') {
+            $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($Path)
+        } else {
+            $ico = New-Object System.Drawing.Icon $Path, $Index
+        }
+        if (-not $ico) { throw "FR #11416: could not load icon from $Path" }
+        $bmp = New-Object System.Drawing.Bitmap -ArgumentList $Size, $Size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.Clear([System.Drawing.Color]::Transparent)
+        $drawRect = New-Object System.Drawing.Rectangle 0, 0, $Size, $Size
+        $g.DrawIcon($ico, $drawRect)
+        $g.Dispose()
+        $rect = New-Object System.Drawing.Rectangle 0, 0, $Size, $Size
+        $data = $bmp.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, $bmp.PixelFormat)
+        try {
+            $len = [Math]::Abs($data.Stride) * $Size
+            $bytes = New-Object byte[] $len
+            [void][System.Runtime.InteropServices.Marshal]::Copy($data.Scan0, $bytes, 0, $len)
+            return ,$bytes
+        } finally {
+            $bmp.UnlockBits($data)
+        }
+    } finally {
+        if ($bmp) { $bmp.Dispose() }
+        if ($ico) { $ico.Dispose() }
+    }
+}
+
+function Test-BobiverseIconPixelBytesEqual {
+    param(
+        [Parameter(Mandatory)][byte[]]$Expected,
+        [Parameter(Mandatory)][byte[]]$Actual
+    )
+    if ($Expected.Length -ne $Actual.Length) { return $false }
+    for ($i = 0; $i -lt $Expected.Length; $i++) {
+        if ($Expected[$i] -ne $Actual[$i]) { return $false }
+    }
+    return $true
+}
+
+function Get-BobiversePsTrayNotifyIconPixelBytes {
+    param(
+        [Parameter(Mandatory)][string]$InstallRoot,
+        [int]$Size = 16
+    )
+    $exe = Resolve-BobiverseJeevesVendorIconExe -InstallRoot $InstallRoot
+    if (-not $exe) {
+        throw 'FR #11416: PowerShell tray notify icon requires vendor\jeeves\JeevesAgent.exe'
+    }
+    return (Get-BobiverseIconPixelBytesFromFile -Path $exe -Size $Size)
+}
+
+function Get-BobiverseShortcutIconPixelBytes {
+    param(
+        [Parameter(Mandatory)][string]$LinkPath,
+        [int]$Size = 16
+    )
+    if (-not (Test-Path -LiteralPath $LinkPath -PathType Leaf)) {
+        throw "FR #11416: shortcut missing: $LinkPath"
+    }
+    $wsh = New-Object -ComObject WScript.Shell
+    $sc = $wsh.CreateShortcut($LinkPath)
+    $loc = [string]$sc.IconLocation
+    if (-not $loc) { throw "FR #11416: shortcut has no IconLocation: $LinkPath" }
+    $path = $loc
+    $idx = 0
+    $comma = $loc.LastIndexOf(',')
+    if ($comma -ge 0) {
+        $path = $loc.Substring(0, $comma).Trim()
+        [void][int]::TryParse($loc.Substring($comma + 1).Trim(), [ref]$idx)
+    }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "FR #11416: shortcut IconLocation target missing: $loc"
+    }
+    return (Get-BobiverseIconPixelBytesFromFile -Path $path -Index $idx -Size $Size)
+}
+
+function Assert-BobiverseBobJeevesSystrayIcon {
+    param(
+        [Parameter(Mandatory)][string]$Stage,
+        [int]$IconSize = 16,
+        [int]$ProbeTimeoutSec = 90
+    )
+    $vendorExe = Join-Path $Stage 'vendor\jeeves\JeevesAgent.exe'
+    if (-not (Test-Path -LiteralPath $vendorExe -PathType Leaf)) {
+        throw 'FR #11416: staged vendor\jeeves\JeevesAgent.exe missing'
+    }
+    $manPath = Join-Path $Stage 'jeeves\JeevesAgent.MANIFEST.json'
+    if (Test-Path -LiteralPath $manPath) {
+        try {
+            $man = Get-Content -LiteralPath $manPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $tag = [string]$man.tag
+            if ($tag -eq 'ci-missing-release' -or $tag -eq 'skip-test') {
+                throw ("FR #11416: bob MSI pack refuses non-release JeevesAgent.exe (tag={0})" -f $tag)
+            }
+        } catch {
+            if ($_.Exception.Message -match '^FR #11416:') { throw }
+        }
+    }
+    $expect = Get-BobiverseIconPixelBytesFromFile -Path $vendorExe -Size $IconSize
+    $trayExe = Join-Path $Stage 'tools\bob-tray.exe'
+    if (-not (Test-Path -LiteralPath $trayExe -PathType Leaf)) {
+        throw 'FR #11416: staged tools\bob-tray.exe missing (needed for NotifyIcon probe)'
+    }
+    $outFile = Join-Path ([IO.Path]::GetTempPath()) ('bob-tray-notify-icon-{0}.bin' -f [Guid]::NewGuid().ToString('n'))
+    try {
+        $args = @(
+            '--root', $Stage,
+            '--dump-notify-icon', $outFile,
+            '--dump-notify-icon-size', ([string]$IconSize)
+        )
+        $p = Start-Process -FilePath $trayExe -ArgumentList $args -PassThru -WindowStyle Hidden -Wait
+        if ($p.ExitCode -ne 0) {
+            throw ("FR #11416: bob-tray --dump-notify-icon exit {0}" -f $p.ExitCode)
+        }
+        if (-not (Test-Path -LiteralPath $outFile -PathType Leaf)) {
+            throw 'FR #11416: bob-tray --dump-notify-icon produced no output'
+        }
+        $trayBytes = [IO.File]::ReadAllBytes($outFile)
+        if (-not (Test-BobiverseIconPixelBytesEqual -Expected $expect -Actual $trayBytes)) {
+            throw 'FR #11416: compiled tray NotifyIcon pixels differ from vendor\jeeves\JeevesAgent.exe'
+        }
+    } finally {
+        Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
+    }
+    $psBytes = Get-BobiversePsTrayNotifyIconPixelBytes -InstallRoot $Stage -Size $IconSize
+    if (-not (Test-BobiverseIconPixelBytesEqual -Expected $expect -Actual $psBytes)) {
+        throw 'FR #11416: PowerShell fallback tray NotifyIcon pixels differ from vendor\jeeves\JeevesAgent.exe'
+    }
+    $progRoot = Join-Path ([IO.Path]::GetTempPath()) ('bob-sm-{0}' -f [Guid]::NewGuid().ToString('n'))
+    $smd = Join-Path $progRoot 'Programs\Bobiverse'
+    New-Item -ItemType Directory -Force -Path $smd | Out-Null
+    try {
+        $jeevesRoot = Join-Path (Split-Path -Parent $Stage) ('jeeves-sm-' + [Guid]::NewGuid().ToString('n'))
+        New-Item -ItemType Directory -Force -Path (Join-Path $jeevesRoot 'scripts') | Out-Null
+        Set-Content -LiteralPath (Join-Path $jeevesRoot 'scripts\Start-JeevesMonitor.ps1') -Value '# stub' -Encoding ascii
+        [void](Install-BobiverseStartMenu -Product bob -InstallRoot $Stage -MachineId 'pack' -IncludeTray `
+            -StartMenuDir $smd -ProgramsRoots @($progRoot))
+        [void](Install-BobiverseStartMenu -Product jeeves -InstallRoot $jeevesRoot -MachineId 'pack' `
+            -StartMenuDir $smd -ProgramsRoots @($progRoot) -BobInstallRoot $Stage)
+        foreach ($name in @('Start Systray', 'Start Jeeves Monitor')) {
+            $lnk = Join-Path $smd ($name + '.lnk')
+            if (-not (Test-Path -LiteralPath $lnk)) {
+                throw ("FR #11416: expected Start Menu shortcut missing: {0}" -f $name)
+            }
+            $wshChk = New-Object -ComObject WScript.Shell
+            $loc = $wshChk.CreateShortcut($lnk).IconLocation
+            if ($loc -notmatch '(?i)JeevesAgent\.exe,0\s*$') {
+                throw ("FR #11416: shortcut {0} IconLocation must be vendor JeevesAgent.exe,0 (got {1})" -f $name, $loc)
+            }
+            $got = Get-BobiverseShortcutIconPixelBytes -LinkPath $lnk -Size $IconSize
+            if (-not (Test-BobiverseIconPixelBytesEqual -Expected $expect -Actual $got)) {
+                throw ("FR #11416: shortcut {0} icon pixels differ from vendor\jeeves\JeevesAgent.exe" -f $name)
+            }
+        }
+    } finally {
+        Remove-Item -LiteralPath $progRoot -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $jeevesRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Write-Host 'INFO FR #11416 bob jeeves systray icon gate OK'
+}
+
 function Resolve-BobiverseTrayIcon {
     param([string]$InstallRoot = '')
     $cands = @()
@@ -4745,7 +5035,8 @@ function Resolve-BobiverseTrayIcon {
 }
 
 # Pure data: the shortcuts a product contributes to the single Start Menu folder.
-# t794u / FR #787: Bobiverse folder holds "Start Systray" (bob) and "Start Jeeves Monitor" (jeeves, butler icon).
+# t794u / FR #787: Bobiverse folder holds "Start Systray" (bob) and "Start Jeeves Monitor" (jeeves).
+# FR #11416: Start Systray and Start Jeeves Monitor use vendor\jeeves\JeevesAgent.exe when Bob is present.
 # The only other link is the transient "Complete bobiverse service logon (<product>)" helper while a service still needs its password.
 function Get-BobiverseShortcutSpec {
     param(
@@ -4754,7 +5045,8 @@ function Get-BobiverseShortcutSpec {
         [string]$MachineId = '',
         [switch]$NeedLogon,
         [switch]$IncludeTray,
-        [string]$Icon = ''
+        [string]$Icon = '',
+        [string]$BobInstallRoot = ''
     )
     $ico = if ($Icon) { "$Icon,0" } else { '' }
     $butler = Join-Path $InstallRoot 'assets\jeeves-butler.ico'
@@ -4772,14 +5064,27 @@ function Get-BobiverseShortcutSpec {
     }
     if ($Product -eq 'bob' -and $IncludeTray) {
         $tray = Join-Path $scr 'Start-BobTray.ps1'
+        $trayIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot
+        if (-not $trayIcoLoc) { $trayIcoLoc = $ico }
         # FR #1636: Start Menu shortcut uses -SkipTidy so operators do not wipe seats/Grok Bot.
         # TipForm menu Restart remains the explicit tidy path (Start-BobFleetTray -ForceNew without SkipTidy).
-        Add-Spec 'Start Systray' $ps "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tray`" -InstallRoot `"$InstallRoot`" -MachineId $MachineId -ForceNew -SkipTidy" $InstallRoot 'Start the Bobiverse systray (ForceNew tray only; SkipTidy keeps seats)' $ico
+        Add-Spec 'Start Systray' $ps "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tray`" -InstallRoot `"$InstallRoot`" -MachineId $MachineId -ForceNew -SkipTidy" $InstallRoot 'Start the Bobiverse systray (ForceNew tray only; SkipTidy keeps seats)' $trayIcoLoc
+        # Every Agents submenu item in Watch-BobTray.ps1 must have a matching Bobiverse Start Menu link.
+        # CI: common/tests/test_agent_startmenu_links.py
+        $planExe = Join-Path $InstallRoot 'vendor\plan\PlanAgent.exe'
+        $planRoot = Join-Path $InstallRoot 'plan'
+        Add-Spec 'Plan' $planExe "--root `"$planRoot`"" $planRoot 'Agents > Plan (same PlanAgent.exe as the systray)' $ico
+        $priExe = Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
+        Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (same PriorityAgent.exe as the systray)' $ico
+        $jeevesExe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
+        $jeevesIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot
+        if (-not $jeevesIcoLoc) { $jeevesIcoLoc = $butlerIco }
+        Add-Spec 'Jeeves' $jeevesExe '' (Split-Path -Parent $jeevesExe) 'Agents > Jeeves (same JeevesAgent.exe as the systray)' $jeevesIcoLoc
     }
     if ($Product -eq 'jeeves') {
         $mon = Join-Path $scr 'Start-JeevesMonitor.ps1'
         # FR #8577: pass -BobInstallRoot so MSI / drive-root layouts never Join-Path an empty parent.
-        $bobRoot = ''
+        $bobRoot = [string]$BobInstallRoot
         $aiParent = Split-Path -Parent $InstallRoot
         if (-not [string]::IsNullOrWhiteSpace($aiParent) -and $aiParent -ne $InstallRoot) {
             $sibBob = Join-Path $aiParent 'bob'
@@ -4800,7 +5105,12 @@ function Get-BobiverseShortcutSpec {
         if ($bobRoot) {
             $monArgs = $monArgs + " -BobInstallRoot `"$bobRoot`""
         }
-        Add-Spec 'Start Jeeves Monitor' $ps $monArgs $InstallRoot 'Start a NEW Jeeves MONITORING agent (never resume; CWD = Jeeves install; runs monitor-start immediately)' $butlerIco
+        $monIcoLoc = ''
+        if ($bobRoot) {
+            $monIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $bobRoot
+        }
+        if (-not $monIcoLoc) { $monIcoLoc = $ico }
+        Add-Spec 'Start Jeeves Monitor' $ps $monArgs $InstallRoot 'Start a NEW Jeeves MONITORING agent (never resume; CWD = Jeeves install; runs monitor-start immediately)' $monIcoLoc
     }
     if ($NeedLogon) {
         Add-Spec "Complete bobiverse service logon ($Product)" $ps "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $scr 'Complete-BobiverseServiceLogon.ps1')`" -Product $Product -InstallRoot `"$InstallRoot`"" $scr "Set the $Product service ObjectName password (required once after MSI)" $ico
@@ -4922,7 +5232,8 @@ function Install-BobiverseStartMenu {
         [switch]$NeedLogon,
         [switch]$IncludeTray,
         [string]$StartMenuDir = '',
-        [string[]]$ProgramsRoots = @()
+        [string[]]$ProgramsRoots = @(),
+        [string]$BobInstallRoot = ''
     )
     if (-not $StartMenuDir) { $StartMenuDir = Get-BobiverseStartMenuDir }
     $icon = Resolve-BobiverseTrayIcon -InstallRoot $InstallRoot
@@ -4930,7 +5241,7 @@ function Install-BobiverseStartMenu {
     [void](Remove-BobiverseStartMenuDuplicates -ProgramsRoots $ProgramsRoots -KeepDir $StartMenuDir)
     New-Item -ItemType Directory -Force -Path $StartMenuDir | Out-Null
     $specs = @(Get-BobiverseShortcutSpec -Product $Product -InstallRoot $InstallRoot -MachineId $MachineId `
-            -NeedLogon:$NeedLogon -IncludeTray:$IncludeTray -Icon $icon)
+            -NeedLogon:$NeedLogon -IncludeTray:$IncludeTray -Icon $icon -BobInstallRoot $BobInstallRoot)
     $want = @{}
     foreach ($s in $specs) {
         $want[($s.Name + '.lnk').ToLowerInvariant()] = $true
@@ -4994,6 +5305,176 @@ function Assert-BobiversePlanCastIronSkillsVisionary {
     Write-Host ("WARN FR #3667 plan CAST IRON stale (want skills-visionary Report/Harvest examples; not bobiverse). Heal: Sync-BobiverseFromRepo / Sync-BobiverseAgentFolders / MSI past #3510. path={0}" -f $agentsPath)
 }
 
+
+# FR #11433: canonical Agents > vendored product exe > upstream GitHub release (add a row for each new Agents item).
+function Get-BobiverseBobTrayAgentsVendorTable {
+    return @(
+        [pscustomobject]@{
+            Id           = 'plan'
+            MenuLabel    = 'Plan'
+            VendorRel    = 'vendor\plan\PlanAgent.exe'
+            UpstreamRepo = 'SimonBarnett/skills-visionary'
+            ReleaseAsset = 'PlanAgent.exe'
+            ManifestRel  = 'plan\PlanAgent.MANIFEST.json'
+            EnvReleaseTag = 'BOB_PLAN_AGENT_RELEASE_TAG'
+            CsStartFn    = 'StartPlanExe'
+            WatchStartFn = 'Start-BobTrayPlanExe'
+        }
+        [pscustomobject]@{
+            Id           = 'priority'
+            MenuLabel    = 'Priority'
+            VendorRel    = 'vendor\priority\PriorityAgent.exe'
+            UpstreamRepo = 'SimonBarnett/priority-mcp'
+            ReleaseAsset = 'PriorityAgent.exe'
+            ManifestRel  = 'priority\PriorityAgent.MANIFEST.json'
+            EnvReleaseTag = 'BOB_PRIORITY_AGENT_RELEASE_TAG'
+            CsStartFn    = 'StartPriorityExe'
+            WatchStartFn = 'Start-BobTrayPriorityExe'
+        }
+        [pscustomobject]@{
+            Id           = 'jeeves'
+            MenuLabel    = 'Jeeves'
+            VendorRel    = 'vendor\jeeves\JeevesAgent.exe'
+            UpstreamRepo = 'SimonBarnett/jeeves-mcp'
+            ReleaseAsset = 'JeevesAgent.exe'
+            ManifestRel  = 'jeeves\JeevesAgent.MANIFEST.json'
+            EnvReleaseTag = 'BOB_JEEVES_AGENT_RELEASE_TAG'
+            CsStartFn    = 'StartJeevesExe'
+            WatchStartFn = 'Start-BobTrayJeevesExe'
+        }
+    )
+}
+
+function Get-BobiverseBobTrayAgentsMenuLabelsFromSources {
+    param(
+        [Parameter(Mandatory)][string]$BobTrayCsText,
+        [Parameter(Mandatory)][string]$WatchTrayPsText
+    )
+    $labels = New-Object System.Collections.Generic.List[string]
+    $iCs = $BobTrayCsText.IndexOf('ToolStripMenuItem miAgents')
+    $jCs = $BobTrayCsText.IndexOf('ToolStripMenuItem miWorkers', $iCs)
+    if ($iCs -ge 0 -and $jCs -gt $iCs) {
+        $block = $BobTrayCsText.Substring($iCs, $jCs - $iCs)
+        foreach ($m in [regex]::Matches($block, 'MenuItems\.Add\("([^"]+)"\)')) {
+            $lab = $m.Groups[1].Value
+            if ($lab -ne 'Agents') { [void]$labels.Add($lab) }
+        }
+    }
+    $iPs = $WatchTrayPsText.IndexOf('$miAgents = New-Object')
+    $jPs = $WatchTrayPsText.IndexOf('$miWorkers = New-Object', $iPs)
+    if ($iPs -ge 0 -and $jPs -gt $iPs) {
+        $blockPs = $WatchTrayPsText.Substring($iPs, $jPs - $iPs)
+        # FR #11467: parent miAgents line uses ToolStripMenuItem('Agents') — same regex as children.
+        foreach ($m in [regex]::Matches($blockPs, "ToolStripMenuItem\('([^']+)'\)")) {
+            $lab = $m.Groups[1].Value
+            if ($lab -ne 'Agents') { [void]$labels.Add($lab) }
+        }
+    }
+    return @($labels | Select-Object -Unique)
+}
+
+function Assert-BobiverseBobTrayAgentsVendorGate {
+    <#
+      FR #11433: Agents submenu, staged vendor\ exes, and Get-BobiverseShortcutSpec must match
+      Get-BobiverseBobTrayAgentsVendorTable. Release MSI path refuses non-release manifest tags.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$RepoRoot,
+        [string]$Stage = '',
+        [switch]$AllowTestManifestTags,
+        [switch]$RequireReleaseManifest
+    )
+    $table = @(Get-BobiverseBobTrayAgentsVendorTable)
+    if ($table.Count -lt 1) { throw 'FR #11433: Agents vendor table is empty' }
+    $trayCsPath = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'bob\tray\dialogs\BobTray.cs'
+    $watchPath = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'bob\tray\tools\Watch-BobTray.ps1'
+    $commonPath = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'common\scripts\Bobiverse-Common.ps1'
+    $cs = [IO.File]::ReadAllText($trayCsPath)
+    $watch = [IO.File]::ReadAllText($watchPath)
+    $common = [IO.File]::ReadAllText($commonPath)
+    $menuLabels = @(Get-BobiverseBobTrayAgentsMenuLabelsFromSources -BobTrayCsText $cs -WatchTrayPsText $watch)
+    $expected = @($table | ForEach-Object { $_.MenuLabel })
+    $missingMenu = @($expected | Where-Object { $menuLabels -notcontains $_ })
+    $extraMenu = @($menuLabels | Where-Object { $expected -notcontains $_ })
+    if ($missingMenu.Count -gt 0) {
+        throw ("FR #11433: Agents menu missing label(s): {0} (have {1})" -f ($missingMenu -join ', '), ($menuLabels -join ', '))
+    }
+    if ($extraMenu.Count -gt 0) {
+        throw ("FR #11433: Agents menu item(s) without vendor table row: {0}" -f ($extraMenu -join ', '))
+    }
+    foreach ($row in $table) {
+        $vEsc = [regex]::Escape($row.VendorRel)
+        $fn = $row.CsStartFn
+        if ($cs -notmatch [regex]::Escape($fn)) {
+            throw ("FR #11433: BobTray.cs missing {0} for Agents > {1}" -f $fn, $row.MenuLabel)
+        }
+        $fnBody = if ($cs -match "(?s)void $fn\(\)\s*\{(.*?)\n\s*void ") { $Matches[1] } elseif ($cs -match "(?s)void $fn\(\)\s*\{(.*)\z") { $Matches[1] } else { '' }
+        $fnVendorOk = $fnBody -match $vEsc
+        if (-not $fnVendorOk) {
+            $qParts = @(($row.VendorRel -split '\\') | ForEach-Object { [regex]::Escape('"' + $_ + '"') })
+            if ($qParts.Count -gt 0) { $fnVendorOk = $fnBody -match ($qParts -join '.*') }
+        }
+        if (-not $fnVendorOk) {
+            $csSlash = $row.VendorRel.Replace('\', '\\')
+            $fnVendorOk = $fnBody -match [regex]::Escape($csSlash)
+        }
+        if (-not $fnVendorOk) {
+            throw ("FR #11433: {0} must launch {1}" -f $fn, $row.VendorRel)
+        }
+        $wFn = $row.WatchStartFn
+        if ($watch -notmatch [regex]::Escape($wFn)) {
+            throw ("FR #11433: Watch-BobTray.ps1 missing {0} for Agents > {1}" -f $wFn, $row.MenuLabel)
+        }
+        $wBody = if ($watch -match "(?s)function $wFn \{(.*?)\nfunction ") { $Matches[1] } else { '' }
+        $watchVendorOk = $wBody -match $vEsc
+        if (-not $watchVendorOk) {
+            $wqParts = @(($row.VendorRel -split '\\') | ForEach-Object { [regex]::Escape([char]39 + $_ + [char]39) })
+            if ($wqParts.Count -gt 0) { $watchVendorOk = $wBody -match ($wqParts -join '.*') }
+        }
+        if (-not $watchVendorOk) {
+            throw ("FR #11433: {0} must launch {1}" -f $wFn, $row.VendorRel)
+        }
+        if (-not ($common -match "Add-Spec '$([regex]::Escape($row.MenuLabel))'")) {
+            throw ("FR #11433: Get-BobiverseShortcutSpec missing Start Menu Agents link for {0}" -f $row.MenuLabel)
+        }
+        $specOk = $common -match [regex]::Escape($row.VendorRel)
+        if (-not $specOk) {
+            $sq = @(($row.VendorRel -split '\\') | ForEach-Object { [regex]::Escape([char]39 + $_ + [char]39) })
+            if ($sq.Count -gt 0) { $specOk = $common -match ("Join-Path `$InstallRoot " + ($sq -join '.*')) }
+        }
+        if (-not $specOk) {
+            throw ("FR #11433: Start Menu shortcut for {0} must target {1}" -f $row.MenuLabel, $row.VendorRel)
+        }
+        if ($Stage) {
+            $vendorPath = Join-Path $Stage $row.VendorRel
+            if (-not (Test-Path -LiteralPath $vendorPath -PathType Leaf)) {
+                throw ("FR #11433: bob MSI stage missing {0} (Agents > {1})" -f $row.VendorRel, $row.MenuLabel)
+            }
+            if ($RequireReleaseManifest -or -not $AllowTestManifestTags) {
+                $manPath = Join-Path $Stage $row.ManifestRel
+                if (-not (Test-Path -LiteralPath $manPath -PathType Leaf)) {
+                    throw ("FR #11433: stage missing manifest {0}" -f $row.ManifestRel)
+                }
+                try {
+                    $man = Get-Content -LiteralPath $manPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                    $tag = [string]$man.tag
+                    $repo = [string]$man.repo
+                    if ($tag -in @('skip-test', 'ci-missing-release', 'local-skip', 'local')) {
+                        if (-not $AllowTestManifestTags) {
+                            throw ("FR #11433: refuse non-release {0} (tag={1})" -f $row.ReleaseAsset, $tag)
+                        }
+                    } elseif ($repo -and $repo -ne $row.UpstreamRepo) {
+                        throw ("FR #11433: {0} manifest repo={1} expected {2}" -f $row.ReleaseAsset, $repo, $row.UpstreamRepo)
+                    }
+                } catch {
+                    if ($_.Exception.Message -match 'FR #11433:') { throw }
+                    throw ("FR #11433: invalid manifest {0}: {1}" -f $row.ManifestRel, $_.Exception.Message)
+                }
+            }
+        }
+    }
+    return @{ ok = $true; rows = $table.Count; menu = ($menuLabels -join ',') }
+}
 
 function Copy-BobTrayVendorExes {
     <#

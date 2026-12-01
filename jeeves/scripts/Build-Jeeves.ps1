@@ -54,11 +54,15 @@ $hidden = @(
     # FR #9224 / #8820: POST /bob/v1/models/refresh must ship inside frozen jeeves.exe.
     'models_catalog', 'models_refresh', 'builds_catalog',
     # FR #10080: /mcp imports these inside handle_request. Freeze them explicitly.
-    'bob_mcp', 'bob_skill_catalog'
+    'bob_mcp', 'bob_skill_catalog',
+    # gitjobs MSSQL: pyodbc is imported inside open_store, so the freeze must name it.
+    'pyodbc', 'gitjobs_conn', 'gitjobs_store', 'gitjobs_http'
 )
 $hiddenArgs = @(); foreach ($h in $hidden) { $hiddenArgs += @('--hidden-import', $h) }
 # FR #6487: pull PyYAML package data/extensions into the freeze when installed on the build host.
 $hiddenArgs += @('--collect-all', 'yaml')
+# pyodbc ships a .pyd. --hidden-import alone can miss it.
+$hiddenArgs += @('--collect-all', 'pyodbc')
 
 # FR #2522: bundle jeeves\checks (check_*.py plugins loaded by --self-test). Changes ship via PR + MRB + rebuild.
 $checksDir = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'jeeves\checks'
@@ -82,6 +86,10 @@ if (-not $pyiOk) { throw "PyInstaller missing for $Python (pip install pyinstall
 & $Python -c "import yaml" 2>$null
 if ($LASTEXITCODE -ne 0) {
     throw "FR #6487/#6553: PyYAML required on freeze host (pip install -r common/requirements-freeze.txt or Install-BobiversePythonDeps)"
+}
+& $Python -c "import pyodbc" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    throw "pyodbc required on freeze host so jeeves.exe can open gitjobs (pip install -r common/requirements-freeze.txt)"
 }
 
 $work = Join-Path $OutDir 'jeeves-build'
@@ -243,6 +251,21 @@ if (Test-Path -LiteralPath $assertYaml) {
     }
 } else {
     Write-Host 'WARN FR #6487: assert_jeeves_yaml_embed.py missing; skip yaml embed pin'
+}
+
+$assertPyodbc = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'common\scripts\assert_jeeves_pyodbc_embed.py'
+if (-not $assertPyodbc -or -not (Test-Path -LiteralPath $assertPyodbc)) {
+    $assertPyodbc = Join-Path $RepoRoot 'common\scripts\assert_jeeves_pyodbc_embed.py'
+}
+if (-not (Test-Path -LiteralPath $assertPyodbc)) {
+    throw 'assert_jeeves_pyodbc_embed.py missing (fail closed)'
+}
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+& $Python $assertPyodbc $work
+$acode = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+if ($acode -ne 0) {
+    throw "assert_jeeves_pyodbc_embed failed (exit $acode)"
 }
 
 # FR #6487: build-host parse of the repo recipe (frozen import covered by embed assert).
