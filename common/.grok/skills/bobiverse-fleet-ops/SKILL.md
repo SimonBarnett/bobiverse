@@ -227,3 +227,4 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 <!-- harvest-tip:intake-in_3f7f835dc36a42e0 -->
 - Intake fleet-ops lessons and harvest-tip markers must sit before <!-- harvest-lessons-eof -->
 <!-- harvest-lessons-eof -->
+- When build-jeeves cancels before upload, install the local dist\jeeves.exe (jeeves-build\dist\jeeves.exe), not jeeves-build-out\jeeves.exe. Chair health is :7701; :7700 is webhooks.exe. Stop only ircJeeves.
