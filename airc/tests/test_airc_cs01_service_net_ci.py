@@ -58,6 +58,14 @@ def test_fr11049_program_cli_modes():
     assert "selftest: all passed" in prog
 
 
+def test_fr11049_program_wires_service_base_run():
+    """MRB #11158: --service must enter ServiceBase.Run (OWN_PROCESS SCM handler)."""
+    prog = _t(PROGRAM)
+    assert "if (cli.Service)" in prog
+    assert "ServiceBase.Run" in prog
+    assert "AircServiceNetHost" in prog
+
+
 def test_fr11049_build_script_dotnet_not_pyinstaller():
     assert BUILD.is_file()
     text = _t(BUILD)
