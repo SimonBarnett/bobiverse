@@ -341,6 +341,10 @@ def ungated_unaccepted_count(
             row, qdoc, open_keys=open_keys, issue_fetch=_offer_fetch
         ):
             continue
+        import ci_offer_gate
+
+        if ci_offer_gate.ci_reset_reason(row):
+            continue
         n += 1
     return n
 
