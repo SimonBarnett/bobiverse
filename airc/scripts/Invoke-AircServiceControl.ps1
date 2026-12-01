@@ -58,7 +58,8 @@ $SelfTest = $runSelfTest
 function Get-AircServiceState {
     param(
         [switch]$ForceSystem,
-        [string]$Name = $ServiceName
+        [string]$Name = 'Airc',
+        [int]$TimeoutSec = 90
     )
     $cmdletDenied = Test-BobiverseServiceCmdletDenied -Name $Name
     if (-not $cmdletDenied -and -not $ForceSystem) {
@@ -79,7 +80,10 @@ function Get-AircServiceState {
 function Invoke-AircServiceControlAction {
     param(
         [Parameter(Mandatory)][ValidateSet('start', 'stop')][string]$Verb,
-        [switch]$ForceSystem
+        [switch]$ForceSystem,
+        [switch]$DryRun,
+        [string]$ServiceName = 'Airc',
+        [int]$TimeoutSec = 90
     )
     if ($DryRun) {
         Write-Output ("dry-run {0} {1} forceSystem={2}" -f $Verb, $ServiceName, [bool]$ForceSystem)
@@ -131,6 +135,12 @@ if ($SelfTest) {
     return
 }
 
+# FR #11411 / FR #2928 parity: Import-BobiverseAircFleetServiceControl dot-sources this
+# script; default Action=status would call exit and abort Install-Airc before helpers load.
+if ($MyInvocation.InvocationName -eq '.') {
+    return
+}
+
 $act = $Action.ToLowerInvariant()
 switch ($act) {
     'status' {
@@ -149,22 +159,22 @@ switch ($act) {
         exit 0
     }
     'start' {
-        $rc = Invoke-AircServiceControlAction -Verb 'start' -ForceSystem:$ForceSystem
+        $rc = Invoke-AircServiceControlAction -Verb 'start' -ForceSystem:$ForceSystem -DryRun:$DryRun -TimeoutSec $TimeoutSec
         exit $rc
     }
     'stop' {
-        $rc = Invoke-AircServiceControlAction -Verb 'stop' -ForceSystem:$ForceSystem
+        $rc = Invoke-AircServiceControlAction -Verb 'stop' -ForceSystem:$ForceSystem -DryRun:$DryRun -TimeoutSec $TimeoutSec
         exit $rc
     }
     'restart' {
-        $null = Invoke-AircServiceControlAction -Verb 'stop' -ForceSystem:$ForceSystem
+        $null = Invoke-AircServiceControlAction -Verb 'stop' -ForceSystem:$ForceSystem -DryRun:$DryRun -TimeoutSec $TimeoutSec
         $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSec)
         while ([datetime]::UtcNow -lt $deadline) {
-            $st = Get-AircServiceState -ForceSystem:$ForceSystem
+            $st = Get-AircServiceState -ForceSystem:$ForceSystem -TimeoutSec $TimeoutSec
             if ($st.State -eq 'STOPPED' -or $st.State -eq 'MISSING') { break }
             Start-Sleep -Milliseconds 500
         }
-        $rc = Invoke-AircServiceControlAction -Verb 'start' -ForceSystem:$ForceSystem
+        $rc = Invoke-AircServiceControlAction -Verb 'start' -ForceSystem:$ForceSystem -DryRun:$DryRun -TimeoutSec $TimeoutSec
         exit $rc
     }
     default {
