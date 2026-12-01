@@ -8,6 +8,7 @@ import pytest
 
 import bobreport
 import copilot_dispatch as cd
+import ear_cloud_workers as ecw_cloud
 import ear_copilot_workers as ecw
 import intake
 import registered_machines as rm
@@ -155,6 +156,21 @@ def test_ear_supervisor_rows_empty_when_target_zero(home: Path, monkeypatch: pyt
         target=0,
         live_nicks=["flamingo-copilot1"],
     ) == []
+
+
+def test_publish_shop_seat_posts_cloud_and_copilot(monkeypatch: pytest.MonkeyPatch):
+    posted: list[dict] = []
+
+    def _post(payload, timeout=8):
+        posted.append(payload)
+        return 204
+
+    monkeypatch.setattr(bobreport, "post_report_json", _post)
+    monkeypatch.setattr(bobreport, "is_worker_nick", lambda _n: True)
+    assert ecw_cloud.publish_shop_seat("marchhare-cloud1")["machine"] == "marchhare"
+    assert "state" not in posted[0]
+    assert ecw_cloud.publish_shop_seat("marchhare-copilot1")["op"] == "worker-upsert"
+    assert [p["nick"] for p in posted] == ["marchhare-cloud1", "marchhare-copilot1"]
 
 
 def test_normalize_rejects_non_ear_managed_nick():

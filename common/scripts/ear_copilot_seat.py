@@ -349,6 +349,7 @@ def run_one_copilot_seat(
             return
         ecw_cloud._irc_send(sock, f"PRIVMSG {shop} :!bored")
         write(log_line("!BORED", nick))
+        ecw_cloud.publish_shop_seat(nick)
         last_bored = time.monotonic()
 
     try:

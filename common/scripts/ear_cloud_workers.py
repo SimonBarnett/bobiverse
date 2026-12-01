@@ -1685,6 +1685,52 @@ def bored_due(
     return (float(now) - float(last_bored)) >= float(every)
 
 
+def publish_shop_seat(nick: str, *, state: str = "", work: str = "") -> dict | None:
+    """POST the seat onto the digest. Chair !bored upserts were not landing for this ear.
+
+    Omit state on !bored. A forced idle upsert cleared a seat that was still doing.
+    A non-empty work string uses worker-work so the tray can show owner/repo#n.
+    """
+    import bobreport
+
+    n = (nick or "").strip()
+    mid = ""
+    cloud = bobreport.parse_cloud_seat_nick(n)
+    if cloud:
+        mid = cloud[0]
+    else:
+        try:
+            import bob_copilot as bc
+
+            got = bc.parse_copilot_seat_nick(n)
+            if got:
+                mid = str(got[0])
+        except Exception:
+            mid = ""
+        if not mid:
+            seat = bobreport.parse_seat_nick(n)
+            if seat:
+                mid = seat[0]
+    if not mid or not bobreport.is_worker_nick(n):
+        return None
+    payload: dict = {
+        "op": "worker-upsert",
+        "machine": mid,
+        "nick": n,
+    }
+    if state:
+        payload["state"] = state
+    if work:
+        payload["op"] = "worker-work"
+        payload["work"] = work
+        payload["working_on"] = work
+    try:
+        bobreport.post_report_json(payload, timeout=8)
+    except Exception:
+        return None
+    return payload
+
+
 def register_lines(nick: str, irc_pass: str) -> list[str]:
     """Server PASS, then NICK/USER. The password must not be logged."""
     lines: list[str] = []
@@ -1913,6 +1959,7 @@ def run_one_seat(
                 return
             _irc_send(sock, f"PRIVMSG {shop} :!bored")
             log(log_line("!BORED", nick))
+            publish_shop_seat(nick)
             last_bored = time.monotonic()
 
         while not stop.is_set():
