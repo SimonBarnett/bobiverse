@@ -1,0 +1,118 @@
+"""FR #11068 (digest #11067 S5/S6): shop-only !seats stores agent-seat max."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import bob_seats as bs
+import startworker as sw
+
+
+def _decide(tmp_path: Path, *, body: str, channel: str = "#flamingo", write: bool = True, env: dict | None = None):
+    bridge = tmp_path / "bridge"
+    bridge.mkdir(parents=True, exist_ok=True)
+    install = tmp_path / "install"
+    install.mkdir(parents=True, exist_ok=True)
+    (install / "run" / "startworker").mkdir(parents=True, exist_ok=True)
+    e = {"BOB_BRIDGE_HOME": str(bridge)}
+    if env:
+        e.update(env)
+    return bs.decide(
+        body=body,
+        nick="simon",
+        account="simon",
+        channel=channel,
+        local_machine="flamingo",
+        install_root=install,
+        machine_of_nick=lambda n: None,
+        owners={"simon"},
+        write=write,
+        env=e,
+    ), install, bridge
+
+
+def test_parse_on_off_n():
+    assert bs.parse("!seats ON") == 2
+    assert bs.parse("!seats off") == 0
+    assert bs.parse("!seats 4") == 4
+    assert bs.parse("!seats 0") == 0
+    assert bs.parse("!seats") == "usage"
+    assert bs.parse("!seats MAYBE") == "usage"
+    assert bs.parse("!startworker agent") is None
+
+
+def test_s5_usage_nack_no_store(tmp_path: Path):
+    d, install, bridge = _decide(tmp_path, body="!seats")
+    assert d is not None and not d.ok and d.line == bs.USAGE_NACK
+    assert read_stored(install, bridge) is None
+
+    d2, install2, bridge2 = _decide(tmp_path, body="!seats MAYBE")
+    assert d2 is not None and not d2.ok and d2.line == bs.USAGE_NACK
+    assert read_stored(install2, bridge2) is None
+
+
+def read_stored(install: Path, bridge: Path) -> int | None:
+    v = bs.read_stored_max(install)
+    if v is not None:
+        return v
+    cfg = bridge / "config.json"
+    if cfg.is_file():
+        doc = json.loads(cfg.read_text(encoding="utf-8"))
+        return int(doc.get("seat_target"))
+    return None
+
+
+def test_s6_bobiverse_silent_no_store(tmp_path: Path):
+    d, install, bridge = _decide(tmp_path, body="!seats ON", channel="#bobiverse", write=True)
+    assert d is not None and d.silent
+    assert d.line == ""
+    assert read_stored(install, bridge) is None
+    assert not (install / "config" / "seat_target").is_file()
+    assert not (bridge / "config.json").is_file()
+    assert not list((install / "run" / "startworker").glob("req-*.json"))
+
+
+def test_store_on_off_n(tmp_path: Path):
+    d, install, bridge = _decide(tmp_path, body="!seats ON")
+    assert d is not None and d.ok and d.target == 2
+    assert read_stored(install, bridge) == 2
+
+    d, install, bridge = _decide(tmp_path, body="!seats OFF")
+    assert d.ok and d.target == 0
+    assert read_stored(install, bridge) == 0
+    assert (install / "run" / "seat_target.0").is_file()
+
+    d, install, bridge = _decide(tmp_path, body="!seats 4")
+    assert d.ok and d.target == 4
+    assert read_stored(install, bridge) == 4
+    assert not (install / "run" / "seat_target.0").is_file()
+
+
+def test_not_clamped_above_hard_cap(tmp_path: Path):
+    assert sw.HARD_MAX_WORKERS == 2
+    d, install, bridge = _decide(tmp_path, body="!seats 5")
+    assert d is not None and d.ok and d.target == 5
+    assert read_stored(install, bridge) == 5
+
+
+def test_no_startworker_req_file(tmp_path: Path):
+    d, install, _bridge = _decide(tmp_path, body="!seats 2")
+    assert d is not None and d.ok
+    qdir = install / "run" / "startworker"
+    assert not list(qdir.glob("req-*.json"))
+
+
+def test_auth_matches_startworker_denied(tmp_path: Path):
+    d, _install, _bridge = _decide(tmp_path, body="!seats ON", write=False)
+    assert d is not None and d.ok
+    d2 = bs.decide(
+        body="!seats ON",
+        nick="random",
+        account="",
+        channel="#flamingo",
+        local_machine="flamingo",
+        install_root=tmp_path,
+        machine_of_nick=lambda n: None,
+        write=False,
+    )
+    assert d2 is not None and not d2.ok and d2.reason == "unverified"
