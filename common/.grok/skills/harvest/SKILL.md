@@ -891,7 +891,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_b9e0dfc3dc9f439f -->
 - A !bored seat is a new idle process. Clear offered_to inside the ACK window and offer the job again. Do not NAK !BORED busy for that pin.
 <!-- harvest-tip:intake-in_c7bec17de0974daf -->
-- Ensure-BobiverseHarvestSkillPr: is_mrb_skill_playbook_lesson routes to bobiverse-bob-job-mrb; harvest_promote_pending_fr waits for cited FR close
+- Ensure-BobiverseHarvestSkillPr: is_mrb_skill_playbook_lesson routes to bobiverse-bob-job-mrb; harvest_promote_pending_fr waits for cited FR close; harvest_promote_pending_main_path waits until cited common|bob|jeeves|airc scripts|tools paths exist on main (product FR first, same class as job-mrb docs/mrb)
 <!-- harvest-tip:intake-in_d90660512d054e6e -->
 - Mutex(true,name,out createdNew) is the correct single-instance gate on Windows; same-process WaitOne(0) twins both pass.
 <!-- harvest-tip:intake-in_f74baea83ed24933 -->

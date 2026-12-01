@@ -978,6 +978,42 @@ def harvest_promote_pending_open_fr(
     return None
 
 
+# FR #11312: block harvest promote when a lesson cites a product script not on main yet.
+_LESSON_PRODUCT_SCRIPT_PATH_RE = re.compile(
+    r"(?i)\b((?:common|bob|jeeves|airc)/(?:scripts|tools)/"
+    r"[A-Za-z0-9][\w.-]*\.(?:ps1|py))\b"
+)
+
+
+def lesson_cited_product_script_paths(text: str) -> list[str]:
+    """Repo-relative product script paths named in lesson text (stable order)."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for m in _LESSON_PRODUCT_SCRIPT_PATH_RE.finditer(str(text or "")):
+        p = _norm_repo_rel_path(m.group(1))
+        if not p or is_skill_tree_path(p) or p in seen:
+            continue
+        seen.add(p)
+        out.append(p)
+    return out
+
+
+def harvest_promote_pending_missing_main_path(
+    filer: Any, repo: str, text: str
+) -> str | None:
+    """FR #11312: defer harvest promote until cited product scripts exist on main."""
+    getter = getattr(filer, "get_file_content", None)
+    if not callable(getter):
+        return None
+    target = str(repo or "").strip()
+    if not target:
+        return None
+    for path in lesson_cited_product_script_paths(text):
+        if not str(_filer_get_file(filer, target, path) or "").strip():
+            return path
+    return None
+
+
 def thin_twin_fail_supersede_already_covered(filer: Any, repo: str) -> bool:
     """True when fleet-ops / harvest / job-mrb already carry twin-close or MSI SkipCopy gates.
 
@@ -3550,6 +3586,17 @@ def file_submission(
                 if pending_fr:
                     rec["state"] = "harvest_promote_pending_fr"
                     rec["pending_fr"] = pending_fr
+                    rec["skill_book"] = book
+                    rec["lesson_count"] = len(lessons)
+                    rec["queued"] = False
+                    _save_record(home, rec)
+                    return rec
+                pending_path = harvest_promote_pending_missing_main_path(
+                    filer, repo, lesson_blob
+                )
+                if pending_path:
+                    rec["state"] = "harvest_promote_pending_main_path"
+                    rec["pending_main_path"] = pending_path
                     rec["skill_book"] = book
                     rec["lesson_count"] = len(lessons)
                     rec["queued"] = False
