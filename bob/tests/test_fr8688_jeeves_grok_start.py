@@ -15,16 +15,16 @@ def _fn(text: str, start: str, end: str) -> str:
     return text[i:j]
 
 
-def test_compiled_jeeves_click_logs_grok_start_and_launches():
+def test_compiled_jeeves_click_starts_vendored_agent():
     src = TRAY.read_text(encoding="utf-8-sig")
     block = _fn(src, 'ToolStripMenuItem miJeeves', "menu.Items.Add(miAgents)")
-    assert 'action", "grok start"' in block
-    assert 'StartWorker("agent", "grok"' in block
+    assert "StartJeevesExe()" in block
+    start_fn = _fn(src, "void StartJeevesExe()", "string PlanFuelPath()")
+    assert 'action", "start exe"' in start_fn or "start exe" in start_fn
 
 
-def test_ps_jeeves_click_logs_grok_start_and_launches():
+def test_ps_jeeves_click_starts_vendored_agent():
     src = WATCH.read_text(encoding="utf-8-sig")
     block = _fn(src, "$miJeeves.Add_Click", "$miWeights.Add_Click")
-    assert "Jeeves: grok start" in block
-    assert "-Mode 'agent'" in block and "-Agent 'grok'" in block
-    assert "jeeves-menu" in block
+    assert "Start-BobTrayJeevesExe" in block
+    assert "vendor\\jeeves\\JeevesAgent.exe" in src

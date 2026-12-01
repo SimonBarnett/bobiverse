@@ -26,31 +26,8 @@ def test_mrb5205_default_and_fallback_tuple():
     ).read_bytes().startswith(b"\xef\xbb\xbf")
 
 
-def test_mrb5205_connect_falls_back_on_connrefused(monkeypatch):
-    calls: list[int] = []
-
-    def fake_create(addr, timeout=30):
-        _host, port = addr
-        calls.append(int(port))
-        if int(port) == 993:
-            raise OSError(errno.ECONNREFUSED, "refused")
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.bind(("127.0.0.1", 0))
-        return sock
-
-    monkeypatch.setattr(svc.socket, "create_connection", fake_create)
-    console = svc.AircConsoleService.__new__(svc.AircConsoleService)
-    console.args = argparse.Namespace(
-        host="irc.example.test",
-        port=993,
-        tls=False,
-        tls_insecure=False,
-        transport="tls",  # FR #7999: pin TLS-only so this exercises port fallback
-        ws_url="",
+def test_mrb5205_validate_rejects_tls_transport():
+    err = svc.validate_transport_config(
+        argparse.Namespace(transport="tls", ws_url="wss://wsirc.ntsa.uk", port=993)
     )
-    console.sock = None
-    console.connect()
-    assert calls == [993, 6697]
-    assert console.args.port == 6697
-    assert console.sock is not None
-    console.sock.close()
+    assert err is not None

@@ -28,6 +28,10 @@ on:
       - bob/tests/test_fr7394_ear_artifact_common.py
       - bob/tests/test_fr7586_ear_provenance_fr_list.py
       - bob/tests/test_fr10707_ear_cloud_workers_ci_path.py
+      - bob/tests/test_fr11363_bob_copilot.py
+      - bob/tests/test_fr11366_ear_copilot_seats.py
+      - bob/tests/test_fr11369_ear_copilot_seat_mcp.py
+      - bob/tests/test_fr11370_ear_copilot_seat_dispatch.py
       - common/scripts/account_map.py
       - common/scripts/agent_control.py
       - common/scripts/ai_root.py
@@ -37,6 +41,7 @@ on:
       - common/scripts/bobcallback.py
       - common/scripts/bobhours.py
       - common/scripts/bobiverse_build.py
+      - common/scripts/bob_copilot.py
       - common/scripts/bobiverse_python.py
       - common/scripts/bobreport.py
       - common/scripts/bobstat.py
@@ -52,6 +57,8 @@ on:
       - common/scripts/crash_report.py
       - common/scripts/done_usage.py
       - common/scripts/ear_cloud_workers.py
+      - common/scripts/ear_copilot_workers.py
+      - common/scripts/ear_copilot_seat.py
       - common/scripts/ear_pool_stale_report.py
       - common/scripts/ergo_brief.py
       - common/scripts/filexfer.py
@@ -124,6 +131,10 @@ on:
       - bob/tests/test_fr7394_ear_artifact_common.py
       - bob/tests/test_fr7586_ear_provenance_fr_list.py
       - bob/tests/test_fr10707_ear_cloud_workers_ci_path.py
+      - bob/tests/test_fr11363_bob_copilot.py
+      - bob/tests/test_fr11366_ear_copilot_seats.py
+      - bob/tests/test_fr11369_ear_copilot_seat_mcp.py
+      - bob/tests/test_fr11370_ear_copilot_seat_dispatch.py
       - common/scripts/account_map.py
       - common/scripts/agent_control.py
       - common/scripts/ai_root.py
@@ -133,6 +144,7 @@ on:
       - common/scripts/bobcallback.py
       - common/scripts/bobhours.py
       - common/scripts/bobiverse_build.py
+      - common/scripts/bob_copilot.py
       - common/scripts/bobiverse_python.py
       - common/scripts/bobreport.py
       - common/scripts/bobstat.py
@@ -148,6 +160,8 @@ on:
       - common/scripts/crash_report.py
       - common/scripts/done_usage.py
       - common/scripts/ear_cloud_workers.py
+      - common/scripts/ear_copilot_workers.py
+      - common/scripts/ear_copilot_seat.py
       - common/scripts/ear_pool_stale_report.py
       - common/scripts/ergo_brief.py
       - common/scripts/filexfer.py

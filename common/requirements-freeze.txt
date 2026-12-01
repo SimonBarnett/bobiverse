@@ -1,5 +1,5 @@
 # Host packages required when freezing jeeves.exe / bob-ear.exe (FR #6487 / #6553).
 # Install-BobiversePythonDeps pip -r this file; Build-*.ps1 --hidden-import yaml + --collect-all yaml.
 PyYAML>=6.0
-# webhooks.exe opens gitjobs. The import is inside open_store, so the freeze must name it.
+# webhooks.exe and jeeves.exe: gitjobs uses pyodbc; lazy import is invisible to PyInstaller freeze.
 pyodbc>=5.0

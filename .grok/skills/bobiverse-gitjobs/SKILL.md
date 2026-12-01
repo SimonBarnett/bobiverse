@@ -3,8 +3,9 @@ name: bobiverse-gitjobs
 description: >
   WALRUS\BOB database git, schema gitjobs. Repo is the parent of Job.
   Focus is columns on gitjobs.Repo, not a job row. Hourly GitHub resync
-  writes SQL only when BOB_GITJOBS_SERVER is set and pyodbc can open the
-  installed ODBC driver.
+  writes SQL only when BOB_GITJOBS_SERVER is set and the process can import
+  pyodbc. A frozen jeeves.exe misses a lazy pyodbc import unless the freeze
+  collects it.
 github: https://github.com/SimonBarnett/bobiverse
 ---
 
@@ -36,7 +37,15 @@ The chair hourly path is `chair_health.resync_cycle` then `gitclaim._write_queue
 
 On MSSQL, `Job.FocusPriority` is cleared and not written from queue rows; focus lives on `gitjobs.Repo` only (FR #11324).
 
-The live ircJeeves service does not set `BOB_GITJOBS_SERVER`. Its hourly log line `github-resync ok` updates `queue.json` only. A manual populate from a checkout must set the server env, have `pyodbc`, and call `sync_queue_document` on that queue. Confirm with `SELECT Bucket, COUNT(*) FROM gitjobs.Job GROUP BY Bucket` and `SELECT Name, FocusPriority FROM gitjobs.Repo WHERE InFocus=1`.
+`github-resync ok` only proves `queue.json` saved. SQL is written when `open_store()` returns a connection. Confirm with `SELECT Bucket, COUNT(*) FROM gitjobs.Job GROUP BY Bucket` and `SELECT Name, FocusPriority FROM gitjobs.Repo WHERE InFocus=1`.
+
+## Frozen jeeves.exe
+
+`gitjobs_store.open_store` imports `pyodbc` inside the function. PyInstaller does not follow that import. `writers_configured()` can still be true because the appliance file sets `BOB_GITJOBS_SERVER`. The frozen process then yields no store.
+
+Evidence: `GET /gitlocal` returns 503 `gitjobs_unconfigured`, while jira, hours, gitcust, builds, and models return 200 and write JSON under the digest home. SQL row counts for those probes stay 0. A plaintext scan of `jeeves.exe` is not proof; the archive is compressed.
+
+The freeze must name `pyodbc` in `common/requirements-freeze.txt`, pass `--hidden-import pyodbc` and `--collect-all pyodbc` (the `.pyd` is missed by hidden-import alone), and fail the build when `assert_jeeves_pyodbc_embed.py` does not find `pyodbc` in `PYZ-00.pyz`. Product change is pull 11396. Install only a green `build-jeeves` artifact of that head. After install, `GET /gitlocal?bucket=unaccepted` on the chair listener must be 200 with SQL rows.
 
 ## Load
 

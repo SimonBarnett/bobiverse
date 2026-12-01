@@ -99,6 +99,7 @@ Fleet installs (`C:\ai\bob`, etc.) are sparse git work trees. `.git/info/exclude
 * New untracked files under paths still masked by exclude are skipped by plain `git add` - use **`git add -f`** (or `git check-ignore -v` to confirm).
 * Bootstrap exclude un-ignores `/$Product/`, `/common/`, `/airc/`, `/jeeves/`, and **`/.github/`** (FR #7432 workflows). Paths outside those still need `-f`.
 * **FR #7432:** after install sync refreshes `.git/info/exclude`, plain `git add .github/workflows/*.yml` works in linked job worktrees. If an old install exclude still masks `.github`, run Start/sync (Write-BobiverseInstallGitExclude) or use `git add -f` once.
+* **FR #11436 (Cursor cloud shop seats):** `{machine}-cloud*` uses the same fleet `config/github.token` OAuth as tray workers. Tokens without **`workflow`** scope cannot push `.github/workflows/**`. Omit workflow YAML from the FR tip; file intake for CI path-filter gaps; MRB (or workflow-scoped operator) lands workflow pins before merge. See `bob/docs/bob-ear.md` and `bob/docs/bob-worker.md` (FR #10514).
 
 * **FR #963 / pytest ``repo_layout``:** canonical helper is ``common/scripts/repo_layout.py``. Prefer ``git sparse-checkout disable`` in the temp tree. If you keep a partial sparse set, always include ``common/scripts`` (and root ``conftest.py`` / ``pytest.ini`` when running from repo root). Service ``*/tests/conftest.py`` also puts ``common/scripts`` on ``sys.path``, so ``python -m pytest jeeves/tests/...`` works without ``PYTHONPATH=common/tests``.
 

@@ -6263,6 +6263,11 @@ def _digest_copilot_pool(home: Path, doc: dict | None = None) -> dict:
             pool["tasks"] = list(cd.tasks_for_digest(home) or [])
         except Exception:  # noqa: BLE001
             pool["tasks"] = []
+        # FR #11362 / #11366: authoritative ear start gate (distinct from display pool).
+        try:
+            pool["start_allowance"] = bool(cd.has_allowance(home))
+        except Exception:  # noqa: BLE001
+            pool["start_allowance"] = False
         return pool
     except Exception:  # noqa: BLE001
         try:
