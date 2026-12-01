@@ -72,6 +72,13 @@ def test_s6_bobiverse_silent_no_store(tmp_path: Path):
     assert not list((install / "run" / "startworker").glob("req-*.json"))
 
 
+def test_s6_wonderland_silent_no_store(tmp_path: Path):
+    """Digest #11067 S6: any non-shop channel stays silent with no store."""
+    d, install, bridge = _decide(tmp_path, body="!seats ON", channel="#wonderland", write=True)
+    assert d is not None and d.silent
+    assert read_stored(install, bridge) is None
+
+
 def test_store_on_off_n(tmp_path: Path):
     d, install, bridge = _decide(tmp_path, body="!seats ON")
     assert d is not None and d.ok and d.target == 2
