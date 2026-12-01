@@ -23593,6 +23593,56 @@ _HOLDER_OPEN_RX = re.compile(
 )
 
 
+def release_accepted_for_fresh_bored(home: Path, nick: str) -> int:
+    """Move this nick's accepted rows back to unaccepted.
+
+    !bored means the previous process is gone. The unfinished ACK is not a
+    GIVEUP: no cooldown, no needs_human. The normal offer path may send it again.
+    """
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    if not me:
+        return 0
+    moved = 0
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            keep: list[dict] = []
+            freed: list[dict] = []
+            for row in list(doc.get("accepted") or []):
+                if not isinstance(row, dict):
+                    keep.append(row)
+                    continue
+                holder = str(row.get("nick") or row.get("accepted_by") or "").strip()
+                them = (canonical_worker_nick(holder) or holder).strip().lower()
+                if them != me:
+                    keep.append(row)
+                    continue
+                job = dict(row)
+                for key in (
+                    "nick",
+                    "accepted_by",
+                    "accepted_ts",
+                    "offered_to",
+                    "offered_ts",
+                    "offered_channel",
+                    "offered_via",
+                    "offered_count",
+                ):
+                    job.pop(key, None)
+                freed.append(job)
+            if not freed:
+                return 0
+            doc["accepted"] = keep
+            doc["unaccepted"] = freed + list(doc.get("unaccepted") or [])
+            _write_queue(queue_path(home), doc)
+            moved = len(freed)
+    except (TimeoutError, OSError, ValueError):
+        return 0
+    with contextlib.suppress(Exception):
+        clear_seat_hold(home, nick, clear_pins=True)
+    return moved
+
+
 def release_unfinished_offer_on_bored(
     home: Path, nick: str, now: float | None = None
 ) -> str:
@@ -23877,10 +23927,10 @@ def bored_gate(
     shop = worker_shop_channel(nick)
     if shop is None or _channel(channel) != shop:
         return "ignore"
-    last = last_worker_activity(home, nick)
-    if last is not None and (float(now) - last) < IDLE_S:
-        return "wait"
+    # !bored is a new seat process. Do not NAK "wait" from the previous
+    # process's activity stamp.
     # FR #4181: out-of-fuel mark blocks !bored offers until clear_seat_out_of_fuel.
+    # The chair stays quiet. It does not NAK !bored.
     if seat_is_out_of_fuel(home, nick, now):
         return "busy"
     if seat_fuel_pause_reason(home, nick, now):
@@ -23893,8 +23943,12 @@ def bored_gate(
     # is not busy: drop the pin so the normal offer path sends that job again.
     with contextlib.suppress(Exception):
         release_unfinished_offer_on_bored(home, nick, now)
-    if seat_pending_offer(home, nick, now):
-        return "busy"
+    with contextlib.suppress(Exception):
+        release_accepted_for_fresh_bored(home, nick)
+    with contextlib.suppress(Exception):
+        import bobreport
+
+        bobreport.clear_seat_doing(home, nick)
     # FR #4642: ack-missing hold for a job this seat already DONE'd (no later
     # re-offer) must not nak !bored forever when the follow-up DONE was lost.
     with contextlib.suppress(Exception):
@@ -23905,21 +23959,9 @@ def bored_gate(
     with contextlib.suppress(Exception):
         if release_unacked_lost_ack(home, nick):
             return "ok"
-    # FR #4089: an offer pinned to this seat (any age) or remembered in seat-holds.json
-    # keeps it busy; accepted rows still go through release_stale_busy below.
-    _open = seat_open_job(home, nick, now)
-    if _open and not _open.startswith("accepted "):
-        return "busy"
-    # FR #3192: accepted row is busy even before digest on_ack paints working_on
-    # (stale !bored after slow GH work must NAK-busy, not stamp a second offer).
-    if _seat_has_accepted(home, nick):
-        if release_stale_busy(home, nick, now, session_started=session_started):
-            return "ok"
-        return "busy"
-    if worker_working_on(home, nick):
-        if release_stale_busy(home, nick, now, session_started=session_started):
-            return "ok"
-        return "busy"
+    # Fresh !bored: unfinished offer/accept was released above. Do not NAK.
+    # A leftover pin must not block the normal offer path.
+    del session_started
     return "ok"
 
 

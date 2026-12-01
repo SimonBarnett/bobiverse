@@ -5423,49 +5423,13 @@ class Client:
             info(f"INFO git-claim bored ignore nick={src}")
             return
         if gate == "wait":
-            self._git_say(target, gitclaim.NAK_BORED_WAIT)
-            info(f"INFO git-claim bored nak wait nick={src}")
+            # Fresh !bored is not throttled with a NAK. Offer.
+            info(f"INFO git-claim bored wait ignored nick={src}")
+        elif gate == "busy":
+            # Fuel pause only. A fresh !bored is not NAK'd. Unfinished work is
+            # released in bored_gate and offered on the ok path.
+            info(f"INFO git-claim bored quiet busy nick={src} reason=fuel")
             return
-        if gate == "busy":
-            # A just-pinned offer (DONE push or this same !bored) is waiting for ACK.
-            # NAK busy (offered) here does not clear it and the next minute repeats.
-            _fresh = ""
-            with contextlib.suppress(Exception):
-                _fresh_row = gitclaim.fresh_pending_offer(self.home, src, now)
-                if isinstance(_fresh_row, dict):
-                    _fresh = gitclaim.seat_open_job(self.home, src, now) or "offered"
-            if _fresh:
-                info(f"INFO git-claim bored quiet fresh-offer nick={src} job={_fresh}")
-                return
-            # FR #7912: the holder's own !bored streak releases the job. A NAK loop
-            # on that holder is not a steady state.
-            _released = ""
-            try:
-                _released = gitclaim.release_holder_on_bored(self.home, src, now) or ""
-            except Exception as exc:  # noqa: BLE001
-                info(f"WARN git-claim holder-bored {type(exc).__name__}")
-            if _released:
-                info(f"INFO git-claim holder-bored release nick={src} job={_released}")
-                with contextlib.suppress(Exception):
-                    self._workers().on_done(src, target)
-            else:
-                gitclaim.note_worker_activity(self.home, src, now)
-                # FR #4415 / #10339: name seat + held/offered job (not silent busy).
-                _why = ""
-                with contextlib.suppress(Exception):
-                    _why = gitclaim.seat_open_job(self.home, src, now) or ""
-                if not _why:
-                    with contextlib.suppress(Exception):
-                        _why = gitclaim.bored_gate_busy_reason(
-                            self.home,
-                            src,
-                            now,
-                            session_started=session_started,
-                        )
-                _nak = gitclaim.format_bored_busy_nak(src, _why)
-                self._git_say(target, _nak)
-                info(f"INFO git-claim bored nak busy nick={src} why={_why or '-'}")
-                return
         self._refresh_ledger()
         # #39 gap 2: focus-ordered, one wire line "<nick>: FR|MRB|UAT owner/repo#N url".
         # Acceptance is still the seat's ACK (FR #207).
