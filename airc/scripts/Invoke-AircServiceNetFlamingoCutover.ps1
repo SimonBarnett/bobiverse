@@ -2,6 +2,7 @@
 <#
 .SYNOPSIS
   FR #11057 / AIRC-CS-08: flamingo cutover from Python/nssm interim Airc to native airc-service-net.exe.
+  FR #11290: apply Services.msc hide SDDL after production Airc RUNNING (Install-Airc parity).
 
 .DESCRIPTION
   Keeps service Airc (nssm interim) RUNNING until staging service AircNet reports RUNNING within 30s
@@ -67,7 +68,34 @@ if (-not (Test-Path -LiteralPath $scmHelper)) {
 }
 if (Test-Path -LiteralPath $scmHelper) { . $scmHelper }
 
+$hideSddlPs1 = Join-Path $scriptDir 'Set-BobiverseAircServicesMscHide.ps1'
+if (-not (Test-Path -LiteralPath $hideSddlPs1)) {
+    $hideSddlPs1 = Join-Path $commonDir 'Set-BobiverseAircServicesMscHide.ps1'
+}
+if ((Test-Path -LiteralPath $hideSddlPs1) -and -not (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
+    . $hideSddlPs1
+}
+
 $ctrlPs1 = Join-Path $scriptDir 'Invoke-AircServiceControl.ps1'
+
+function Invoke-AircServiceNetCutoverApplyMscHide {
+    param([Parameter(Mandatory)][string]$Name)
+    # FR #11290 / AIRC-HIDE-03: match Install-Airc.ps1 after native Airc is RUNNING.
+    if (-not (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
+        Write-Host "WARN FR #11290 Set-BobiverseAircServicesMscHide not loaded; skip hide"
+        return
+    }
+    Set-BobiverseAircServicesMscHide -Name $Name
+    if (-not (Test-BobiverseAircServicesMscHideApplied -Name $Name)) {
+        throw "FR #11290 post-hide: sdshow does not match locked hide SDDL for $Name"
+    }
+    if (Test-Path -LiteralPath $ctrlPs1) {
+        $statusOut = & $ctrlPs1 -Action status -QueryName $Name 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 0 -or "$statusOut" -notmatch '(?m)^RUNNING via=') {
+            throw ("FR #11290 post-hide: helper status must report RUNNING via= (got exit=$LASTEXITCODE raw=" + ($statusOut -replace '\s+', ' ').Trim() + ')')
+        }
+    }
+}
 
 if (-not (Test-BobiverseIsAdmin)) {
     throw 'Invoke-AircServiceNetFlamingoCutover requires elevation (Administrator)'
@@ -166,7 +194,10 @@ function Assert-InterimAircRunning {
 }
 
 $needCutover = Assert-InterimAircRunning
-if (-not $needCutover) { exit 0 }
+if (-not $needCutover) {
+    Invoke-AircServiceNetCutoverApplyMscHide -Name $ProductionServiceName
+    exit 0
+}
 
 $appParams = Get-BobiverseServiceAppParameters -ServiceName $ProductionServiceName
 if (-not $appParams) { throw "missing AppParameters for $ProductionServiceName" }
@@ -224,6 +255,8 @@ try {
             throw 'Invoke-AircServiceControl did not report RUNNING after cutover (digest S2)'
         }
     }
+
+    Invoke-AircServiceNetCutoverApplyMscHide -Name $ProductionServiceName
 
     Write-Host 'OK FR #11057 cutover complete (closes #11021 on flamingo S1)'
 } finally {
