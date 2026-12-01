@@ -226,5 +226,6 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - A !seats ear hotpatch is bob-ear.exe on the machine that runs ircBob. Walrus chairs ircJeeves only; do not look for ircBob there.
 <!-- harvest-tip:intake-in_3f7f835dc36a42e0 -->
 - Intake fleet-ops lessons and harvest-tip markers must sit before <!-- harvest-lessons-eof -->
-<!-- harvest-lessons-eof -->
+<!-- harvest-tip:intake-in_ens_d73cb4a29a3f -->
 - When build-jeeves cancels before upload, install the local dist\jeeves.exe (jeeves-build\dist\jeeves.exe), not jeeves-build-out\jeeves.exe. Chair health is :7701; :7700 is webhooks.exe. Stop only ircJeeves.
+<!-- harvest-lessons-eof -->
