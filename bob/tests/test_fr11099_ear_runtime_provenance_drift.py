@@ -54,6 +54,33 @@ def test_fr11099_enforce_logs_hash_mismatch_without_exit(tmp_path: Path, monkeyp
     assert seen and "hash mismatch" in seen[0]
 
 
+def test_fr11099_hash_mismatch_survives_crash_report_keyboardinterrupt(tmp_path: Path, monkeypatch):
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    body = b"print('tip')\n"
+    for name in irc_agent.EAR_RUNTIME_DISK_SCRIPTS:
+        (scripts / name).write_bytes(body)
+    good = hashlib.sha256(body).hexdigest()
+    prov = scripts / "provenance.txt"
+    prov.write_text(
+        "\n".join(
+            f"{irc_agent.runtime_script_provenance_key(n)}={good}"
+            for n in irc_agent.EAR_RUNTIME_DISK_SCRIPTS
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (scripts / "bobreport.py").write_bytes(b"print('drift')\n")
+
+    def _interrupt(*_a, **_k):
+        raise KeyboardInterrupt
+
+    import crash_report
+
+    monkeypatch.setattr(crash_report, "report_exception", _interrupt)
+    irc_agent.enforce_ear_runtime_scripts(scripts, prov)
+
+
 def test_fr11099_enforce_still_exits_on_missing_runtime_script(tmp_path: Path, monkeypatch):
     scripts = tmp_path / "scripts"
     scripts.mkdir()
