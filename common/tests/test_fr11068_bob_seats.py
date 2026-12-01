@@ -59,16 +59,19 @@ def test_parse_on_off_n():
     assert bs.parse("!seats off") == 0
     assert bs.parse("!seats 4") == 4
     assert bs.parse("!seats 0") == 0
-    assert bs.parse("!seats") == "usage"
+    assert bs.parse("!seats") == "status"
     assert bs.parse("!seats MAYBE") == "usage"
     assert bs.parse("!startworker agent") is None
 
 
-def test_s5_usage_nack_no_store(tmp_path: Path):
+def test_s5_bare_reports_count_and_syntax(tmp_path: Path):
     d, install, bridge = _decide(tmp_path, body="!seats")
-    assert d is not None and not d.ok and d.line == bs.USAGE_NACK
+    assert d is not None and d.ok and d.reason == "status"
+    assert d.line == "seats 0 usage: !seats ON|OFF|<n>"
     assert read_stored(install, bridge) is None
 
+
+def test_s5_usage_nack_no_store(tmp_path: Path):
     d2, install2, bridge2 = _decide(tmp_path, body="!seats MAYBE")
     assert d2 is not None and not d2.ok and d2.line == bs.USAGE_NACK
     assert read_stored(install2, bridge2) is None
@@ -127,7 +130,8 @@ def test_not_clamped_above_hard_cap(tmp_path: Path):
 
 def test_no_startworker_req_file_without_tray(tmp_path: Path):
     d, install, _bridge = _decide(tmp_path, body="!seats 2")
-    assert d is not None and not d.ok and "tray" in d.line.lower()
+    assert d is not None and d.ok
+    assert d.spawning == ["flamingo-cloud1", "flamingo-cloud2"]
     qdir = install / "run" / "startworker"
     assert not list(qdir.glob("req-*.json"))
     assert bs.read_stored_max(install) == 2

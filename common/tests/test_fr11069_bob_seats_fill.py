@@ -56,20 +56,18 @@ def _decide(
 
 def test_s1_seats_on_queues_two(tmp_path: Path):
     d, install, _b = _decide(tmp_path, body="!seats ON", ready_tray=True)
-    assert d is not None and d.ok and d.line == "ACK seats max 2 0/2"
+    assert d is not None and d.ok
+    assert d.line == "ACK seats max 2 spawning flamingo-cloud1,flamingo-cloud2"
     assert bs.read_stored_max(install) == 2
-    reqs = list((install / "run" / "startworker").glob("req-*.json"))
-    assert len(reqs) == 2
-    for p in reqs:
-        doc = json.loads(p.read_text(encoding="utf-8"))
-        assert doc["mode"] == "agent"
+    assert not list((install / "run" / "startworker").glob("req-*.json"))
 
 
 def test_s4_seats_4_not_clamped_to_hard_max(tmp_path: Path):
     assert sw.HARD_MAX_WORKERS == 2
     d, install, _b = _decide(tmp_path, body="!seats 4", ready_tray=True)
     assert d is not None and d.ok and d.target == 4
-    assert len(list((install / "run" / "startworker").glob("req-*.json"))) == 4
+    assert d.spawning == [f"flamingo-cloud{i}" for i in range(1, 5)]
+    assert not list((install / "run" / "startworker").glob("req-*.json"))
 
 
 def test_clear_qdir_disable_before_queue(tmp_path: Path):
@@ -90,7 +88,8 @@ def test_clear_qdir_disable_before_queue(tmp_path: Path):
     )
     assert d is not None and d.ok
     assert not (qdir / sw.DISABLE_FILE).is_file()
-    assert len(list(qdir.glob("req-*.json"))) == 2
+    assert d.spawning == ["flamingo-cloud1", "flamingo-cloud2"]
+    assert not list(qdir.glob("req-*.json"))
 
 
 def test_startworker_uses_stored_seat_max(tmp_path: Path, monkeypatch):
@@ -138,8 +137,7 @@ def test_startworker_nack_at_stored_max(tmp_path: Path, monkeypatch):
     assert "max 2 workers" in dec.line
 
 
-def test_tray_missing_nack_matches_startworker_tone(tmp_path: Path):
+def test_cloud_spawn_does_not_need_tray(tmp_path: Path):
     d, _install, _b = _decide(tmp_path, body="!seats 2", ready_tray=False)
-    assert d is not None and not d.ok
-    assert d.line.startswith("NACK seats:")
-    assert "tray" in d.line.lower()
+    assert d is not None and d.ok
+    assert d.spawning == ["flamingo-cloud1", "flamingo-cloud2"]
