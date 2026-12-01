@@ -1226,9 +1226,21 @@ function Ensure-BobiverseHarvestSkillPr {
         $pyOut = & python $intakePy ensure-skill-pr --home $bobHome --payload-file $tmp 2>&1
         $exit = $LASTEXITCODE
         $text = ($pyOut | Out-String)
+        $script:EnsureHarvestSkillPrLast = $null
         if ($exit -ne 0) {
             Write-Host ("WARN FR #9180 Ensure-BobiverseHarvestSkillPr exit={0}: {1}" -f $exit, $text.Substring(0, [Math]::Min(240, $text.Length)))
             return ''
+        }
+        try {
+            $parsed = $text | ConvertFrom-Json
+            if ($parsed) { $script:EnsureHarvestSkillPrLast = $parsed }
+        } catch {
+            $parsed = $null
+        }
+        if ($parsed -and $parsed.url -match 'https://github\.com/.+/pull/\d+') {
+            $u = [string]$parsed.url
+            Write-Host ("INFO FR #9180 Ensure-BobiverseHarvestSkillPr url={0}" -f $u)
+            return $u
         }
         $m = [regex]::Match($text, '"url"\s*:\s*"(https://github\.com/[^"]+/pull/\d+)"')
         if ($m.Success) {
@@ -1236,8 +1248,15 @@ function Ensure-BobiverseHarvestSkillPr {
             Write-Host ("INFO FR #9180 Ensure-BobiverseHarvestSkillPr url={0}" -f $u)
             return $u
         }
-        $stateM = [regex]::Match($text, '"state"\s*:\s*"([^"]+)"')
-        $st = if ($stateM.Success) { $stateM.Groups[1].Value } else { 'unknown' }
+        $st = if ($parsed -and $parsed.state) { [string]$parsed.state } else { '' }
+        if (-not $st) {
+            $stateM = [regex]::Match($text, '"state"\s*:\s*"([^"]+)"')
+            $st = if ($stateM.Success) { $stateM.Groups[1].Value } else { 'unknown' }
+        }
+        if ($st -eq 'lesson_already_covered' -and $parsed -and $parsed.covered_tip_markers) {
+            $mk = @($parsed.covered_tip_markers | ForEach-Object { [string]$_ }) -join ', '
+            Write-Host ("SKIPPED harvest lesson already on main (FR #11531): book={0} covered_tip_markers={1}" -f ($SkillPath -replace '\\', '/'), $mk)
+        }
         Write-Host ("INFO FR #9180 Ensure-BobiverseHarvestSkillPr state={0} (no pull url)" -f $st)
         return ''
     } catch {
@@ -1294,6 +1313,15 @@ $bobiverseBook = (
 )
 if (-not $DryRun -and $realLessonLines.Count -gt 0 -and $skillBookPath -and $bobiverseBook -and -not $ExistingPrUrl) {
     $ensureUrl = Ensure-BobiverseHarvestSkillPr -RepoName $Repo -Book $bookName -SkillPath $skillBookPath -LessonLines $realLessonLines -SummaryText $Summary -FileEntries $files -Seat $seatNick
+    $ensureCovered = $false
+    if ($script:EnsureHarvestSkillPrLast -and $script:EnsureHarvestSkillPrLast.state -eq 'lesson_already_covered') {
+        $emk = @($script:EnsureHarvestSkillPrLast.covered_tip_markers)
+        if ($emk -and $emk.Count -gt 0) {
+            $ensureCovered = $true
+            Write-Host ("SKIPPED harvest Ensure covered_tip_markers (FR #11531): {0}" -f ($emk -join ', '))
+        }
+    }
+    if ($ensureCovered) { return }
     if ($ensureUrl -and $body -notmatch [regex]::Escape($ensureUrl)) {
         $body = $body + "`nExisting PR: $ensureUrl`n"
         $body = Protect-HarvestBodyClosesKeywords $body
