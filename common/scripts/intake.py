@@ -1855,6 +1855,106 @@ def _tip_block_lesson_text(block: str) -> str:
     return ""
 
 
+def _harvest_tip_blocks_before_eof(main_md: str) -> dict[str, str]:
+    text = str(main_md or "")
+    if HARVEST_LESSONS_EOF_MARKER in text:
+        text = text[: text.index(HARVEST_LESSONS_EOF_MARKER)]
+    return harvest_tip_blocks_in_text(text)
+
+
+def _foreign_fr_incident_class(lesson: str) -> str:
+    """Classify foreign-FR harvest incident bullets (FR #11531 / MRB #11530).
+
+    post_ack_giveup: missing foreign FR repo/issue -> GIVEUP after ACK (or ACK
+    then GIVEUP). pre_ack_nack: NACK product_repo_missing before ACK on 404/410.
+    """
+    low = _normalize_lesson_key(lesson)
+    if not low:
+        return ""
+    if not re.search(r"\bforeign\b", low):
+        if "no github repo" not in low and "foreign fr" not in low:
+            return ""
+    if not (
+        re.search(r"\bfr\b", low)
+        or "foreign fr" in low
+        or "foreign fr repos" in low
+        or "no github repo" in low
+    ):
+        return ""
+    missing_repo = bool(
+        re.search(r"product_repo_missing", low)
+        or re.search(r"\b404\b", low)
+        or re.search(r"\b410\b", low)
+        or "no github repo" in low
+        or "missing repo" in low
+        or "no github repo/issue" in low
+    )
+    has_nack = bool(re.search(r"\bnack\b", low))
+    has_giveup = bool(re.search(r"\bgiveup\b", low))
+    pre_ack = bool(
+        "before ack" in low
+        or re.search(r"nack\b.{0,80}\bbefore\b", low)
+        or re.search(r"\bbefore\b.{0,40}\back\b", low)
+    )
+    post_ack = bool(
+        "after ack" in low
+        or "ack then giveup" in low
+        or "giveup after ack" in low
+        or re.search(r"giveup\b.{0,48}\bafter\b.{0,24}\back\b", low)
+        or re.search(r"\back\b.{0,48}\bthen\b.{0,24}\bgiveup\b", low)
+    )
+    if has_nack and pre_ack and (
+        "product_repo_missing" in low or missing_repo
+    ):
+        return "foreign_fr_pre_ack_nack"
+    if has_nack and not has_giveup and "product_repo_missing" in low and pre_ack:
+        return "foreign_fr_pre_ack_nack"
+    if has_giveup and not pre_ack and (post_ack or missing_repo):
+        return "foreign_fr_post_ack_giveup"
+    if has_giveup and post_ack:
+        return "foreign_fr_post_ack_giveup"
+    return ""
+
+
+def foreign_fr_covered_tip_marker_for_lesson(
+    harvest_main_md: str, lesson: str
+) -> str:
+    """First on-main harvest-tip anchor with the same foreign-FR incident class."""
+    want = _foreign_fr_incident_class(lesson)
+    if not want:
+        return ""
+    text = str(harvest_main_md or "")
+    if HARVEST_LESSONS_EOF_MARKER in text:
+        text = text[: text.index(HARVEST_LESSONS_EOF_MARKER)]
+    blocks = _harvest_tip_blocks_before_eof(harvest_main_md)
+    for anchor in harvest_tip_anchor_ids_in_order(text):
+        bullet = _tip_block_lesson_text(blocks.get(anchor, ""))
+        if bullet and _foreign_fr_incident_class(bullet) == want:
+            return anchor
+    return ""
+
+
+def filter_foreign_fr_lessons_by_main_tip_incidents(
+    harvest_main_md: str, lessons: list[str]
+) -> tuple[list[str], list[str]]:
+    """Drop foreign-FR lessons already covered by on-main harvest-tip class."""
+    kept: list[str] = []
+    markers: list[str] = []
+    seen_markers: set[str] = set()
+    for raw in lessons or []:
+        line = str(raw or "").strip()
+        if not line:
+            continue
+        marker = foreign_fr_covered_tip_marker_for_lesson(harvest_main_md, line)
+        if marker:
+            if marker not in seen_markers:
+                seen_markers.add(marker)
+                markers.append(marker)
+            continue
+        kept.append(line)
+    return kept, markers
+
+
 def filter_lessons_not_on_main_harvest_tip_markers(
     main_md: str, lessons: list[str]
 ) -> list[str]:
@@ -3501,6 +3601,9 @@ def _intake_public_fields(rec: dict) -> dict[str, Any]:
         out["number"] = rec.get("number")
     if rec.get("state"):
         out["state"] = rec.get("state")
+    markers = rec.get("covered_tip_markers")
+    if isinstance(markers, list) and markers:
+        out["covered_tip_markers"] = list(markers)
     return out
 
 
@@ -3853,6 +3956,17 @@ def file_submission(
                 new_lessons = filter_harvest_wrong_book_lessons(
                     filer, repo, book, skill_path, new_lessons
                 )
+                covered_markers: list[str] = []
+                if harvest_book and _norm_repo_rel_path(skill_path) == (
+                    "common/.grok/skills/harvest/SKILL.md"
+                ):
+                    new_lessons, covered_markers = (
+                        filter_foreign_fr_lessons_by_main_tip_incidents(
+                            main_branch_md, new_lessons
+                        )
+                    )
+                    if covered_markers:
+                        rec["covered_tip_markers"] = covered_markers
                 new_lessons = filter_lessons_not_on_main_harvest_tip_markers(
                     main_branch_md, new_lessons
                 )
@@ -3861,6 +3975,8 @@ def file_submission(
                     rec["skill_book"] = book
                     rec["lesson_count"] = 0
                     rec["queued"] = False
+                    if covered_markers:
+                        rec["covered_tip_markers"] = covered_markers
                     _save_record(home, rec)
                     return rec
                 # FR #11484: one lesson tip PR per intake anchor; never bundle siblings.
