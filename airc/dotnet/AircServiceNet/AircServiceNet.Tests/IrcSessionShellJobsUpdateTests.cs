@@ -52,6 +52,25 @@ public sealed class IrcSessionShellJobsUpdateTests
     }
 
     [Fact]
+    public async Task Shell_refused_for_plain_shop_privmsg()
+    {
+        var (options, creds, log, fake) = MakeSession();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var session = new IrcSession(options, creds, log, fake, cts.Token);
+        await BootstrapJoinedAsync(session, fake, cts.Token);
+
+        fake.EnqueueServerLine(":plainnick!u@h PRIVMSG #testbox :Write-Output ping");
+        await Task.Delay(500, cts.Token);
+
+        var reply = fake.Sent.LastOrDefault(l =>
+            l.StartsWith("PRIVMSG plainnick", StringComparison.Ordinal));
+        Assert.NotNull(reply);
+        Assert.Contains("exit=126", reply, StringComparison.Ordinal);
+        Assert.Contains("not-op", reply, StringComparison.Ordinal);
+        await cts.CancelAsync();
+    }
+
+    [Fact]
     public async Task Shell_refused_for_unknown_cmd_on_shop()
     {
         var (options, creds, log, fake) = MakeSession();
