@@ -23,3 +23,7 @@ jobs:
         run: |
           $env:PYTHONPATH = "$((Get-Location).Path)\common\scripts"
           python common\scripts\check_conflict_markers.py --root .
+      - name: Refuse newly duplicated harvest-tip anchors (FR #11278)
+        run: |
+          $env:PYTHONPATH = "$((Get-Location).Path)\common\scripts"
+          python common\scripts\check_harvest_tip_anchors.py --root .
