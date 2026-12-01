@@ -50,7 +50,7 @@ def test_fr9583_pr_exists_closed_suppresses_deadlock():
     assert sd.detect_self_review_deadlock(snap) == []
 
 
-def test_fr9583_still_fires_when_pull_open_and_blocked():
+def test_fr9583_all_giveup_suppresses_self_review_fr11211():
     row = _mrb9569_row()
     snap = {
         "live": {"flamingo-17068", "flamingo-17160"},
@@ -60,10 +60,24 @@ def test_fr9583_still_fires_when_pull_open_and_blocked():
         "ledger": {},
         "pr_exists": lambda _r, _n: True,
     }
-    found = sd.detect_self_review_deadlock(snap)
-    assert len(found) == 1
-    assert found[0]["id"] == sd.SELF_REVIEW_ID
-    assert "9569" in found[0]["key"]
+    assert sd.detect_self_review_deadlock(snap) == []
+    agu = sd.detect_all_gave_up(snap)
+    assert len(agu) == 1 and agu[0]["id"] == sd.ALL_GAVE_UP_ID
+
+
+def test_fr9583_one_live_seat_without_giveup_is_not_deadlock():
+    """A sibling that has not GIVEUP'd can review (FR #10999); not self-review stall."""
+    row = _mrb9569_row()
+    row["giveup_seats"] = "flamingo-17068"
+    snap = {
+        "live": {"flamingo-17068", "flamingo-17160"},
+        "idle": {"flamingo-17068", "flamingo-17160"},
+        "unaccepted": [row],
+        "accepted": [],
+        "ledger": {},
+        "pr_exists": lambda _r, _n: True,
+    }
+    assert sd.detect_self_review_deadlock(snap) == []
 
 
 def test_fr9583_stall_scan_purge_and_pr_exists_wiring():

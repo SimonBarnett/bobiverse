@@ -88,6 +88,34 @@ def _idle_blocked(row: dict, nick: str, live: set[str], idle: set[str], ledger: 
     )
 
 
+def _live_abandoned_mrb_row(row: dict, live: set[str]) -> bool:
+    """True when every live seat (except the row holder) gave up this row (FR #11211).
+
+    Same predicate as ``detect_all_gave_up`` per row. A fleet-wide GIVEUP storm is
+    ``all-gave-up``, not ``self-review-deadlock``.
+    """
+    if not live or not isinstance(row, dict):
+        return False
+    if gitclaim.row_needs_human(row):
+        return False
+    holder = (
+        gitclaim.canonical_worker_nick(str(row.get("nick") or ""))
+        or str(row.get("nick") or "")
+    ).strip().lower()
+
+    def _abandoned(nick: str) -> bool:
+        if holder and nick == holder:
+            return False
+        return gitclaim.row_gave_up_by(row, nick, live=live)
+
+    live_l = {
+        (gitclaim.canonical_worker_nick(n) or n or "").strip().lower()
+        for n in live
+        if (gitclaim.canonical_worker_nick(n) or n or "").strip()
+    }
+    return bool(live_l) and all(_abandoned(n) for n in live_l)
+
+
 def _row_id(row: dict) -> str:
     repo = str(row.get("repo") or "").strip()
     ident = str(row.get("ident") or row.get("id") or "").strip()
@@ -138,6 +166,9 @@ def detect_self_review_deadlock(snap: dict[str, Any]) -> list[dict[str, Any]]:
             labels=row.get("labels") or (),
             head_ref=str(row.get("head") or row.get("head_ref") or ""),
         ):
+            continue
+        # FR #11211: all-live-giveup is all-gave-up; not a reviewer self-review stall.
+        if _live_abandoned_mrb_row(row, live):
             continue
         waiting.append(row)
     if not waiting:
