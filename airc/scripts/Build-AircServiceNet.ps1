@@ -28,15 +28,11 @@ $proj = Join-Path $RepoRoot 'airc\dotnet\AircServiceNet\AircServiceNet.csproj'
 if (-not (Test-Path -LiteralPath $proj)) { throw 'missing airc/dotnet/AircServiceNet/AircServiceNet.csproj (FR #11049)' }
 
 if (-not $Dotnet) {
-    foreach ($c in @(
-            (Get-Command dotnet.exe -ErrorAction SilentlyContinue).Source,
-            (Join-Path ${env:ProgramFiles} 'dotnet\dotnet.exe'),
-            (Join-Path ${env:ProgramFiles(x86)} 'dotnet\dotnet.exe')
-        )) {
-        if ($c -and (Test-Path -LiteralPath $c)) { $Dotnet = $c; break }
-    }
+    $resolve = Join-Path $PSScriptRoot 'Resolve-BuildAircDotnetHost.ps1'
+    if (-not (Test-Path -LiteralPath $resolve)) { throw "missing $resolve (FR #11240)" }
+    . $resolve
+    $Dotnet = Resolve-BuildAircDotnetHost
 }
-if (-not $Dotnet) { throw 'dotnet.exe not found (.NET 8 SDK required for FR #11049)' }
 
 if (-not $SourceCommit) { $SourceCommit = [string]$env:WORKFLOW_COMMIT }
 if (-not $SourceCommit) {
