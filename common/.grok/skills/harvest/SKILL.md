@@ -870,6 +870,9 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_ens_cd5dfda3206f -->
 - gitjobs prod DB is git (schema gitjobs); fleet ODBC defaults in gitjobs_conn.py with BOB_GITJOBS_SERVER=walrus\BOB or walrus,14333.
 <!-- harvest-tip:intake-in_ens_daae90fd5a81 -->
+- After scrapping chair self-MRB, drop MRB ledger-touch only (FR #10999/#11100); keep UAT ledger self-touch for FR/MRB cycle plus giveup and fr_done; workers own self-UAT.
+<!-- harvest-tip:intake-in_ens_d52ccf6c6edb -->
+- FR #11105: after scrapping chair self-MRB, drop UAT touch from _ledger_blocks too; repo UAT needs_human keys off giveup-all not touch-only.
 - After scrapping chair self-MRB, drop MRB and UAT ledger-touch refusal in _ledger_blocks (FR #10999/#11100/#11105); keep giveup and fr_done; repo UAT needs_human keys off giveup-all not touch-only; workers own self-MRB/self-UAT.
 <!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
 - non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
@@ -887,6 +890,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After Services.msc hide, treat Get-Service cannot-find as hidden/denied and fall through to sc/SYSTEM --- never throw from Get-AircServiceState.
 <!-- harvest-tip:intake-in_a10c29884f554f60 -->
 - When a shop label is offerable but excluded from SKIP_FR_LABELS, mirror resync UAT gate comments with an explicit issue_blocks_repo_uat carve-out (like needs-mrb1).
+<!-- harvest-tip:intake-in_b9e0dfc3dc9f439f -->
+- A !bored seat is a new idle process. Clear offered_to inside the ACK window and offer the job again. Do not NAK !BORED busy for that pin.
+<!-- harvest-tip:intake-in_c7bec17de0974daf -->
+- Ensure-BobiverseHarvestSkillPr: is_mrb_skill_playbook_lesson routes to bobiverse-bob-job-mrb; harvest_promote_pending_fr waits for cited FR close
+<!-- harvest-tip:intake-in_d90660512d054e6e -->
+- Mutex(true,name,out createdNew) is the correct single-instance gate on Windows; same-process WaitOne(0) twins both pass.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

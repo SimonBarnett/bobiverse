@@ -78,7 +78,11 @@ def test_fr9130_bobiverse_common_no_utf8_bom():
 
 
 def test_fr9130_build_hidden_import_scm_host():
-    assert "airc_scm_host" in _read(BUILD)
+    text = _read(BUILD)
+    assert "airc_scm_host" in text
+    # FR #11021: native SCM requires onedir (onefile re-exec breaks OWN_PROCESS).
+    assert "--onedir" in text
+    assert "--onefile" not in text
 
 
 def test_fr9130_common_reads_native_imagepath():

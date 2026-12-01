@@ -1,9 +1,10 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Compile airc\scripts\airc_console_service.py into airc.exe (PyInstaller, one file). FR #2397.
+  Compile airc\scripts\airc_console_service.py into airc.exe (PyInstaller onedir). FR #2397.
 .DESCRIPTION
-  Called by Pack-BobiverseRelease.ps1 for the Airc MSI. Target box needs neither Python nor PyInstaller.
+  FR #11021: native SCM OWN_PROCESS requires onedir (not PyInstaller one-file). Bootloader PID != worker PID;
+  SCM Event 7039 and START_PENDING forever. Called by Pack-BobiverseRelease.ps1 for the Airc MSI.
   Smoke: airc.exe --selftest then --help (exit 0).
 .OUTPUTS
   Full path of the built airc.exe.
@@ -32,7 +33,7 @@ $pathArgs = @(); foreach ($pp in $pyPaths) { $pathArgs += @('--paths', $pp) }
 $hidden = @('account_map', 'airc_console', 'airc_jobs', 'airc_dcc_bulk', 'airc_credman', 'airc_cred_irc', 'airc_passed_cred', 'airc_isolated', 'airc_fail_intake', 'airc_scm_host', 'crash_report', 'cryptography', 'airc_seal_file', 'seal', 'filexfer', 'protect', 'wire')
 $hiddenArgs = @(); foreach ($h in $hidden) { $hiddenArgs += @('--hidden-import', $h) }
 
-# FR #5522: EXTENSION GPO step needs Invoke-AircExtensionGpo.ps1 inside the onefile
+# FR #5522: EXTENSION GPO step needs Invoke-AircExtensionGpo.ps1 inside the frozen
 # image (gpo_script_path reads _MEIPASS). Windows --add-data is src;dest.
 $gpoPs1 = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'scripts\Invoke-AircExtensionGpo.ps1'
 if (-not (Test-Path -LiteralPath $gpoPs1)) { throw "missing $gpoPs1" }
@@ -69,7 +70,8 @@ $work = Join-Path $OutDir 'airc-build'
 if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 $dist = Join-Path $work 'dist'
-$argList = @('-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--console', '--name', 'airc',
+# FR #11021 / FR #9130: --onedir so SCM-launched PID is the process that reports RUNNING.
+$argList = @('-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir', '--console', '--name', 'airc',
     '--distpath', $dist, '--workpath', (Join-Path $work 'build'), '--specpath', $work)
 $argList += $pathArgs
 $argList += $hiddenArgs
@@ -88,7 +90,7 @@ $code = $proc.ExitCode
 $log = @()
 if (Test-Path -LiteralPath $logPath) { $log += Get-Content -LiteralPath $logPath }
 if (Test-Path -LiteralPath $errPath) { $log += Get-Content -LiteralPath $errPath }
-$exe = Join-Path $dist 'airc.exe'
+$exe = Join-Path (Join-Path $dist 'airc') 'airc.exe'
 if ($code -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
     ($log | Select-Object -Last 25) | ForEach-Object { Write-Host "  pyinstaller: $_" }
     throw "PyInstaller failed (exit $code)"
