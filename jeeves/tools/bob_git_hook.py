@@ -8,7 +8,7 @@ Skill: plan-bob-webhooks (orchestrator plan-git-from-plan).
 
 Steps (exit 0 only when all pass):
 1. Hook matches the fleet config (create if absent, PATCH if it drifts):
-   url https://bob.ntsa.uk/bob/v1/github, content_type json, insecure_ssl 0,
+   url https://bob.ntsa.uk/bob/v1/git, content_type json, insecure_ssl 0,
    events = chair REQUIRED_HOOK_EVENTS (8), active. Supersets are accepted.
 2. A ``ping`` delivery returned 2xx (sends one if none is recorded).
 3. Issues / PRs opened BEFORE the hook existed never reached Jeeves (GitHub
@@ -38,7 +38,7 @@ import uuid
 from pathlib import Path
 from typing import Callable, Iterable
 
-HOOK_URL = "https://bob.ntsa.uk/bob/v1/github"
+HOOK_URL = "https://bob.ntsa.uk/bob/v1/git"
 DIGEST_URL = "https://bob.ntsa.uk/bob/v1/report"
 # FR #5170 / #7467: match chair copilot_dispatch.REQUIRED_HOOK_EVENTS.
 EVENTS = (
