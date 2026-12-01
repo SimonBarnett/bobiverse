@@ -84,7 +84,8 @@ def test_bored_from_seat_with_hours_old_accepted_row_is_served_and_row_dropped(
     assert gitclaim.load_queue(tmp_path)["accepted"] == []
 
 
-def test_recent_accepted_row_still_busy(tmp_path, monkeypatch):
+def test_recent_accepted_row_reoffered_on_fresh_bored(tmp_path, monkeypatch):
+    """FR #11102: fresh !bored returns even a young ACK to unaccepted; no NAK busy."""
     _setup(tmp_path, monkeypatch, work="bobiverse FR #7")
     now = time.time()
     fresh = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 300))
@@ -101,8 +102,10 @@ def test_recent_accepted_row_still_busy(tmp_path, monkeypatch):
             }
         ],
     )
-    assert _gate(tmp_path, now) == "busy"
-    assert len(gitclaim.load_queue(tmp_path)["accepted"]) == 1
+    assert _gate(tmp_path, now) == "ok"
+    doc = gitclaim.load_queue(tmp_path)
+    assert doc["accepted"] == []
+    assert any(str(r.get("id")) == "#7" for r in doc.get("unaccepted") or [])
 
 
 def test_stale_accepted_by_only_row_is_dropped(tmp_path, monkeypatch):
@@ -151,12 +154,12 @@ def test_mrb2373_stale_busy_preserves_other_seat_acc(tmp_path, monkeypatch):
     acc = gitclaim.load_queue(tmp_path)["accepted"]
     assert len(acc) == 1
     assert acc[0]["nick"] == other
-    # FR #4422: without /pull/ evidence, stale ACC is requeued (never invent STALE_BUSY done).
+    # FR #11102: !bored re-offers this seat's ACC without inventing done[] rows.
     done = gitclaim.load_queue(tmp_path).get("done") or []
     assert not any(str(r.get("id")) == "#2340" for r in done)
     unacc = gitclaim.load_queue(tmp_path).get("unaccepted") or []
     hit = [r for r in unacc if str(r.get("id")) == "#2340"]
-    assert hit and "requeue:STALE_BUSY" in str(hit[0].get("reconcile") or "")
+    assert hit and not str(hit[0].get("nick") or "").strip()
 
 
 def test_mrb2373_missing_accepted_ts_treated_as_stale(tmp_path, monkeypatch):
