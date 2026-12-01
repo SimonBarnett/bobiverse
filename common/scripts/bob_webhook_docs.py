@@ -152,8 +152,9 @@ def _inbound() -> list[DocEntry]:
             auth="None. Open GET.",
             request_schema="No body.",
             response_schema=(
-                'JSON {"customers":[{"name","path","tasks":[{"kind":"sc|so|wbs","title","path"}]}]}. '
-                "Tasks are nested on the customer. No top-level tasks array."
+                'JSON {"customers":[{"name","path","tasks":[{"kind":"sc|so|wbs","title","path"}],"repos":["owner/name"]}]}. '
+                "Tasks are nested on the customer. repos lists gitjobs.Repo rows linked to that customer. "
+                "No top-level tasks array. The body is read from gitjobs when BOB_GITJOBS_SERVER is set."
             ),
             example_request="GET https://bob.ntsa.uk/bob/v1/gitcust",
             status_codes="200 JSON.",
@@ -239,7 +240,7 @@ def _inbound() -> list[DocEntry]:
             method="POST",
             path=bobcallback.JIRA_PATH,
             direction="in",
-            purpose="Customer Jira webhooks into fleet intake/announce path.",
+            purpose="Customer Jira webhooks into fleet intake/announce path. Tickets persist in gitjobs.JiraTicket when BOB_GITJOBS_SERVER is set.",
             callers="Jira Cloud/Data Center webhooks.",
             auth="None shared Bob secret. Schema + size + rate gates.",
             request_schema="Jira webhook JSON (issue events). See jira_webhook.py.",
@@ -263,7 +264,7 @@ def _inbound() -> list[DocEntry]:
             method="GET",
             path=bobcallback.JIRA_PATH,
             direction="in",
-            purpose="Liveness for chair webhook health probes.",
+            purpose="Liveness plus stored tickets. Reads gitjobs.JiraTicket when BOB_GITJOBS_SERVER is set.",
             callers="ChairJobs webhook health.",
             auth="None.",
             request_schema="No body.",

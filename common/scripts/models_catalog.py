@@ -148,6 +148,128 @@ def empty_catalog_document() -> dict[str, Any]:
     return {"version": 1, "clis": {}}
 
 
+def _models_sql() -> bool:
+    try:
+        import gitjobs_store
+    except ImportError:
+        return False
+    return gitjobs_store.writers_configured()
+
+
+def _models_tables(backend: str) -> tuple[str, str]:
+    if backend == "mssql":
+        return "gitjobs.AgentModel", "gitjobs.CliModel"
+    return "AgentModel", "CliModel"
+
+
+def _load_models_sql() -> dict[str, Any] | None:
+    import gitjobs_store
+
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return None
+        agents_t, clis_t = _models_tables(gj.backend)
+        try:
+            acur = gj.raw.execute(
+                f"SELECT Agent, Cli, ModelName, ContextText, Effort FROM {agents_t} ORDER BY SortOrder, Agent"
+            )
+            agent_rows = acur.fetchall()
+            ccur = gj.raw.execute(
+                f"SELECT Cli, ModelName, ContextsJson, EffortsJson, RefreshedAt, SortOrder "
+                f"FROM {clis_t} ORDER BY Cli, SortOrder, ModelName"
+            )
+            cli_rows = ccur.fetchall()
+        except Exception:
+            return None
+        if not agent_rows and not cli_rows:
+            return None
+        agents = [
+            {
+                "agent": a,
+                "cli": c,
+                "model": m,
+                "context": ctx or "",
+                "effort": eff or "",
+            }
+            for a, c, m, ctx, eff in agent_rows
+        ]
+        clis: dict[str, Any] = {}
+        for cli, model, contexts_json, efforts_json, refreshed, _sort in cli_rows:
+            bucket = clis.setdefault(str(cli), {"models": [], "refreshed_at": refreshed})
+            try:
+                contexts = json.loads(contexts_json or "[]")
+            except json.JSONDecodeError:
+                contexts = []
+            try:
+                efforts = json.loads(efforts_json or "[]")
+            except json.JSONDecodeError:
+                efforts = []
+            bucket["models"].append(
+                {
+                    "model": model,
+                    "contexts": contexts if isinstance(contexts, list) else [],
+                    "efforts": efforts if isinstance(efforts, list) else [],
+                }
+            )
+            if refreshed:
+                bucket["refreshed_at"] = refreshed
+        return {"version": 1, "agents": agents, "clis": clis}
+
+
+def save_models_sql(doc: dict[str, Any]) -> bool:
+    import gitjobs_store
+
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return False
+        agents_t, clis_t = _models_tables(gj.backend)
+        conn = gj.raw
+        try:
+            conn.execute(f"DELETE FROM {agents_t}")
+            conn.execute(f"DELETE FROM {clis_t}")
+        except Exception:
+            return False
+        agents = doc.get("agents") if isinstance(doc.get("agents"), list) else []
+        for i, item in enumerate(agents):
+            row, _why = validate_agent_row(item)
+            if row is None:
+                continue
+            conn.execute(
+                f"INSERT INTO {agents_t} (Agent, Cli, ModelName, ContextText, Effort, SortOrder) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (row["agent"], row["cli"], row["model"], row["context"], row["effort"], i),
+            )
+        clis = doc.get("clis") if isinstance(doc.get("clis"), dict) else {}
+        for cli, entry in clis.items():
+            if not isinstance(entry, dict):
+                continue
+            refreshed = entry.get("refreshed_at")
+            models = entry.get("models") if isinstance(entry.get("models"), list) else []
+            seen: set[str] = set()
+            for i, item in enumerate(models):
+                if not isinstance(item, dict):
+                    continue
+                name = str(item.get("model") or "").strip()
+                if not name or name in seen:
+                    continue
+                seen.add(name)
+                contexts = item.get("contexts") if isinstance(item.get("contexts"), list) else []
+                efforts = item.get("efforts") if isinstance(item.get("efforts"), list) else []
+                conn.execute(
+                    f"INSERT INTO {clis_t} (Cli, ModelName, ContextsJson, EffortsJson, RefreshedAt, SortOrder) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        str(cli).strip().lower(),
+                        name,
+                        json.dumps(contexts),
+                        json.dumps(efforts),
+                        str(refreshed) if refreshed else None,
+                        i,
+                    ),
+                )
+        return True
+
+
 def load_catalog_document(home: Path | str, *, for_write: bool = False) -> dict[str, Any]:
     """Load full models-catalog.json without dropping ``clis`` / extra keys.
 
@@ -156,6 +278,10 @@ def load_catalog_document(home: Path | str, *, for_write: bool = False) -> dict[
     for read paths that fall back to defaults.
     Legacy bare-array file → ``{"agents": [...]}``.
     """
+    if _models_sql():
+        doc = _load_models_sql()
+        if doc is not None:
+            return doc
     path = catalog_path(home)
     if not path.is_file():
         return empty_catalog_document()
@@ -448,6 +574,8 @@ def save_catalog_document(home: Path | str, doc: dict[str, Any]) -> None:
                 time.sleep(0.05)
         if last_exc is not None:
             raise last_exc
+        if _models_sql():
+            save_models_sql(doc)
     except Exception:
         with contextlib.suppress(OSError):
             os.unlink(tmp_name)

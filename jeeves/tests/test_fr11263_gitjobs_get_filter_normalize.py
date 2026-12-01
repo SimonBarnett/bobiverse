@@ -37,7 +37,7 @@ def test_fr11263_get_bare_numeric_issue_id_matches_stored_hash(home: Path) -> No
         }
     )
     code, body = gitjobs_http.handle_git_http(
-        "GET", "/git?bucket=unaccepted&issue_id=99", b""
+        "GET", "/gitlocal?bucket=unaccepted&issue_id=99", b""
     )
     assert code == 200, body
     jobs = json.loads(body)["jobs"]
@@ -60,7 +60,7 @@ def test_fr11263_get_lowercase_task_matches_stored_upper(home: Path) -> None:
     )
     code, body = gitjobs_http.handle_git_http(
         "GET",
-        "/git?bucket=accepted&repo=SimonBarnett/bobiverse&task=mrb&issue_id=11263",
+        "/gitlocal?bucket=accepted&repo=SimonBarnett/bobiverse&task=mrb&issue_id=11263",
         b"",
     )
     assert code == 200, body

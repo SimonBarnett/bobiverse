@@ -126,6 +126,11 @@ SETTING_GROUPS: tuple[ApplianceGroupRow, ...] = (
     ),
     ApplianceGroupRow("resync", "Resync", "Which repos the chair resyncs"),
     ApplianceGroupRow(
+        "gitjobs",
+        "Gitjobs database",
+        "MSSQL instance for repos, jobs, hours, builds, models, and Jira. Empty keeps the JSON files",
+    ),
+    ApplianceGroupRow(
         "secrets",
         "Secrets",
         "Write-only. The page shows set or unset, never the value",
@@ -432,6 +437,22 @@ SCHEMA: tuple[SettingSpec, ...] = (
         "",
         group="resync",
         description="Override resync repo list.",
+    ),
+    _spec(
+        "BOB_GITJOBS_SERVER",
+        "str",
+        "",
+        restart=True,
+        group="gitjobs",
+        description="MSSQL instance for gitjobs, for example walrus\\BOB. Empty keeps JSON files.",
+    ),
+    _spec(
+        "BOB_GITJOBS_DATABASE",
+        "str",
+        "git",
+        restart=True,
+        group="gitjobs",
+        description="Database name on that instance. Windows integrated security. No SQL password.",
     ),
     _spec(
         "GH_TOKEN",

@@ -150,7 +150,110 @@ def jira_store_dir(home: Path) -> Path:
     return p
 
 
+def _jira_sql() -> bool:
+    try:
+        import gitjobs_store
+    except ImportError:
+        return False
+    return gitjobs_store.writers_configured()
+
+
+def _jira_table(backend: str) -> str:
+    return "gitjobs.JiraTicket" if backend == "mssql" else "JiraTicket"
+
+
+def _customer_id_for_project(conn: Any, backend: str, project: str) -> int | None:
+    name = str(project or "").strip()
+    if not name:
+        return None
+    table = "gitjobs.Customer" if backend == "mssql" else "Customer"
+    try:
+        row = conn.execute(
+            f"SELECT CustomerId FROM {table} WHERE LOWER(Name)=LOWER(?)",
+            (name,),
+        ).fetchone()
+    except Exception:
+        return None
+    if not row or row[0] is None:
+        return None
+    return int(row[0])
+
+
+def _load_jira_sql() -> dict[str, Any] | None:
+    import gitjobs_store
+
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return None
+        table = _jira_table(gj.backend)
+        try:
+            rows = gj.raw.execute(
+                f"SELECT TicketKey, PayloadJson, UpdatedAtUtc FROM {table}"
+            ).fetchall()
+        except Exception:
+            return None
+    tickets: dict[str, Any] = {}
+    latest = ""
+    for key, payload, updated in rows:
+        try:
+            rec = json.loads(payload or "")
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(rec, dict):
+            continue
+        tickets[str(key)] = rec
+        stamp = str(updated or "")
+        if stamp > latest:
+            latest = stamp
+    return {"tickets": tickets, "updated_at": latest}
+
+
+def _save_jira_sql(doc: dict[str, Any]) -> bool:
+    import gitjobs_store
+
+    tickets = doc.get("tickets") if isinstance(doc.get("tickets"), dict) else {}
+    stamp = str(doc.get("updated_at") or _utc())
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return False
+        conn, backend = gj.raw, gj.backend
+        table = _jira_table(backend)
+        try:
+            conn.execute(f"DELETE FROM {table}")
+        except Exception:
+            return False
+        for key, rec in tickets.items():
+            if not isinstance(rec, dict):
+                continue
+            ticket_key = str(rec.get("key") or key).strip()
+            if not ticket_key:
+                continue
+            project = str(rec.get("project") or "")
+            updated = str(rec.get("updated_at") or stamp)
+            conn.execute(
+                f"INSERT INTO {table} (TicketKey, Summary, StatusName, Assignee, "
+                "ProjectKey, WebhookEvent, CustomerId, PayloadJson, UpdatedAtUtc) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    ticket_key[:128],
+                    str(rec.get("summary") or "")[:500],
+                    str(rec.get("status") or "")[:120],
+                    str(rec.get("assignee") or "")[:200],
+                    project[:64],
+                    str(rec.get("webhook_event") or "")[:80],
+                    _customer_id_for_project(conn, backend, project),
+                    json.dumps(rec, ensure_ascii=False),
+                    updated[:40],
+                ),
+            )
+        return True
+
+
 def load_jira_tickets(home: Path) -> dict[str, Any]:
+    if _jira_sql():
+        doc = _load_jira_sql()
+        if doc is not None:
+            return doc
     path = jira_store_dir(home) / "tickets.json"
     if not path.is_file():
         return {"tickets": {}, "updated_at": ""}
@@ -167,6 +270,8 @@ def load_jira_tickets(home: Path) -> dict[str, Any]:
 
 
 def save_jira_tickets(home: Path, doc: dict[str, Any]) -> Path:
+    if _jira_sql() and _save_jira_sql(doc):
+        return jira_store_dir(home) / "tickets.json"
     path = jira_store_dir(home) / "tickets.json"
     path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path
