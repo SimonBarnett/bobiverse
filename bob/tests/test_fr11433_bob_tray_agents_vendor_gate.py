@@ -135,3 +135,64 @@ Write-Output 'GATE_OK'
     )
     assert r.returncode == 0, (r.stdout or "") + (r.stderr or "")
     assert "GATE_OK" in (r.stdout or "")
+
+
+def test_fr11467_menu_parser_skips_parent_agents_toolstrip_label():
+    """FR #11467: parent miAgents line must not count as a submenu vendor label."""
+    cs_stub = textwrap.dedent(
+        """
+        ToolStripMenuItem miAgents = new ToolStripMenuItem("Agents");
+        miAgents.DropDownItems.Add(miPlan);
+        ToolStripMenuItem miWorkers = new ToolStripMenuItem("Workers");
+        """
+    )
+    ps_stub = textwrap.dedent(
+        """
+        $miAgents = New-Object System.Windows.Forms.ToolStripMenuItem('Agents')
+        $miPlan = New-Object System.Windows.Forms.ToolStripMenuItem('Plan')
+        [void]$miAgents.DropDownItems.Add($miPlan)
+        $miWorkers = New-Object System.Windows.Forms.ToolStripMenuItem('Workers')
+        """
+    )
+    ps = f"""
+$ErrorActionPreference = 'Stop'
+. '{COMMON}'
+$labels = @(Get-BobiverseBobTrayAgentsMenuLabelsFromSources `
+  -BobTrayCsText @'
+{cs_stub}'@ `
+  -WatchTrayPsText @'
+{ps_stub}'@)
+if ($labels -contains 'Agents') {{ throw 'parent Agents label must be skipped' }}
+if ($labels -notcontains 'Plan') {{ throw 'expected Plan in labels' }}
+Write-Output ('OK:' + ($labels -join ','))
+"""
+    r = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert r.returncode == 0, (r.stdout or "") + (r.stderr or "")
+    assert "OK:Plan" in (r.stdout or "").replace(" ", "")
+
+
+def test_fr11467_live_tray_sources_have_no_extra_agents_menu_label():
+    ps = f"""
+$ErrorActionPreference = 'Stop'
+. '{COMMON}'
+$cs = [IO.File]::ReadAllText('{TRAY}')
+$watch = [IO.File]::ReadAllText('{WATCH}')
+$labels = @(Get-BobiverseBobTrayAgentsMenuLabelsFromSources -BobTrayCsText $cs -WatchTrayPsText $watch)
+if ($labels -contains 'Agents') {{ throw 'Agents must not appear in parsed menu labels' }}
+Write-Output 'LIVE_OK'
+"""
+    r = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert r.returncode == 0, (r.stdout or "") + (r.stderr or "")
+    assert "LIVE_OK" in (r.stdout or "")
