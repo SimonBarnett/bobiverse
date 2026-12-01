@@ -62,20 +62,23 @@ def workflows_for_entry(entry) -> list[str]:
     return []
 
 
-def _latest_by_name(rows: Iterable[dict]) -> dict[str, dict]:
-    latest: dict[str, dict] = {}
+def _latest_by_repo_name(rows: Iterable[dict]) -> dict[tuple[str, str], dict]:
+    """Newest workflow_run row per (catalog repo, workflow name)."""
+    latest: dict[tuple[str, str], dict] = {}
     for row in rows:
+        repo = str(row.get("repo") or "")
         name = str(row.get("name") or "")
         if not name:
             continue
-        prev = latest.get(name)
+        key = (repo, name)
+        prev = latest.get(key)
         if prev is None or str(row.get("updated") or "") >= str(prev.get("updated") or ""):
-            latest[name] = row
+            latest[key] = row
     return latest
 
 
 def load_latest_workflow_runs() -> list[dict]:
-    """Latest workflow_run per name from gitjobs.Ci. Empty when SQL is closed."""
+    """Latest workflow_run per repo and name from gitjobs.Ci. Empty when SQL is closed."""
     try:
         import gitjobs_store
     except ImportError:
@@ -85,20 +88,24 @@ def load_latest_workflow_runs() -> list[dict]:
     with gitjobs_store.open_store() as gj:
         if gj is None:
             return []
-        table = "gitjobs.Ci" if gj.backend == "mssql" else "Ci"
+        ci = "gitjobs.Ci" if gj.backend == "mssql" else "Ci"
+        repo_t = "gitjobs.Repo" if gj.backend == "mssql" else "Repo"
         try:
             cur = gj.raw.execute(
-                f"SELECT Name, Status, Conclusion, HeadSha, HtmlUrl, UpdatedAtUtc "
-                f"FROM {table} WHERE Source=?",
+                f"SELECT r.Name, c.Name, c.Status, c.Conclusion, c.HeadSha, c.HtmlUrl, c.UpdatedAtUtc "
+                f"FROM {ci} AS c "
+                f"INNER JOIN {repo_t} AS r ON r.RepoId = c.RepoId "
+                f"WHERE c.Source=?",
                 ("workflow_run",),
             )
             fetched = cur.fetchall()
         except Exception:
             return []
     rows = []
-    for name, status, conclusion, sha, url, updated in fetched:
+    for repo, name, status, conclusion, sha, url, updated in fetched:
         rows.append(
             {
+                "repo": str(repo or ""),
                 "name": str(name or ""),
                 "status": str(status or ""),
                 "conclusion": str(conclusion or ""),
@@ -107,7 +114,7 @@ def load_latest_workflow_runs() -> list[dict]:
                 "updated": str(updated or ""),
             }
         )
-    return list(_latest_by_name(rows).values())
+    return list(_latest_by_repo_name(rows).values())
 
 
 def _http_json(url: str, timeout: float = 8.0) -> dict | list | None:
@@ -184,7 +191,7 @@ def lines_for_entries(
 ) -> list[str]:
     """One IRC line per catalog component. Missing CI is tip=unknown."""
     rows = list(entries)
-    latest = _latest_by_name(runs if runs is not None else load_latest_workflow_runs())
+    latest = _latest_by_repo_name(runs if runs is not None else load_latest_workflow_runs())
     tip_fn = tip_sha or github_tip_sha
     cmp_fn = compare or github_compare
     pr_fn = pr_url or github_pr_url
@@ -196,7 +203,7 @@ def lines_for_entries(
         repo = str(getattr(entry, "repo", "") or "")
         ref = str(getattr(entry, "ref", "") or "main") or "main"
         for wf in workflows_for_entry(entry):
-            row = latest.get(wf)
+            row = latest.get((repo, wf))
             contains: bool | None = None
             pr = ""
             if row and repo and row.get("sha"):

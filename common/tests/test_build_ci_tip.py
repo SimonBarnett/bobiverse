@@ -27,8 +27,10 @@ def test_head_contains_tip_when_not_behind():
 
 
 def test_status_line_names_ci_tip_and_pr():
+    repo = "SimonBarnett/bobiverse"
     runs = [
         {
+            "repo": repo,
             "name": "build-jeeves",
             "status": "completed",
             "conclusion": "success",
@@ -37,6 +39,7 @@ def test_status_line_names_ci_tip_and_pr():
             "updated": "2026-12-01 19:00:00",
         },
         {
+            "repo": repo,
             "name": "build-webhooks-exe",
             "status": "completed",
             "conclusion": "success",
