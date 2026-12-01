@@ -316,14 +316,15 @@ def _stub_launch_seat(**kwargs: Any) -> threading.Thread:
     stop: threading.Event = kwargs.get("stop") or threading.Event()
     log: Callable[[str], None] = kwargs.get("log") or (lambda _l: None)
 
+    root = kwargs.get("install_root")
+    if root:
+        cfg = write_copilot_seat_start_config(root, nick)
+        if cfg is not None:
+            log(log_line("start-config", nick, mcp=COPILOT_SEAT_SKILL_MCP_URL))
+
     def _run() -> None:
         note_copilot_connected(nick, True)
         try:
-            root = kwargs.get("install_root")
-            if root:
-                cfg = write_copilot_seat_start_config(root, nick)
-                if cfg is not None:
-                    log(log_line("start-config", nick, mcp=COPILOT_SEAT_SKILL_MCP_URL))
             log(log_line("HELO", nick, model=model))
             while not stop.is_set():
                 if sd.is_drain_requested(kwargs.get("install_root") or ".", nick):
