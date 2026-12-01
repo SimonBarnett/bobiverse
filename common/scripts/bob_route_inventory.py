@@ -101,6 +101,7 @@ def inventory_bobcallback_tree(repo_root: Path) -> list[RouteConstant]:
         scripts / "builds_catalog.py",
         scripts / "bobhours.py",
         scripts / "bobcallback.py",
+        scripts / "gitjobs_http.py",
     ]
     resolved: dict[str, str] = {}
     collected: list[RouteConstant] = []
