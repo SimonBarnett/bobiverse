@@ -9,6 +9,16 @@ public sealed class IrcServiceCoordinator : IDisposable
     public void Start(string[]? serviceArgs)
     {
         var options = AircServiceOptions.Resolve(serviceArgs);
+        var transportError = TransportPlan.ValidateConfiguration(options);
+        if (transportError is not null)
+        {
+            var earlyLog = new AircServiceLog(
+                options.LogFile,
+                Array.Empty<string?>());
+            earlyLog.Info($"ERROR invalid transport config: {transportError}");
+            return;
+        }
+
         var creds = AircCredentials.Load(options);
         var log = new AircServiceLog(
             options.LogFile,

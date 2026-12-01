@@ -27,14 +27,14 @@ def test_tray_logs_jeeves_dag_lazy_before_start():
     cs = TRAY.read_text(encoding="utf-8-sig")
     block = _fn(cs, 'ToolStripMenuItem miJeeves', "menu.Items.Add(miAgents)")
     lazy = block.find("jeeves-dag")
-    start = block.find('StartWorker("agent", "grok"')
+    start = block.find("StartJeevesExe()")
     assert 0 <= lazy < start
     assert "JeevesLazyDag.DryRunLine" in block
     assert "JeevesLazyDag.cs" in BUILD.read_text(encoding="utf-8-sig")
     assert "jeeves-dag lazy root=" in HELPER.read_text(encoding="utf-8-sig")
     ps = _fn(WATCH.read_text(encoding="utf-8-sig"), "$miJeeves.Add_Click", "$miWeights.Add_Click")
     assert "jeeves-dag lazy root=" in ps
-    assert ps.find("jeeves-dag lazy") < ps.find("Jeeves: grok start")
+    assert ps.find("jeeves-dag lazy") < ps.find("Start-BobTrayJeevesExe")
 
 
 def test_lazy_dag_smoke_indexes_without_eager_bodies(tmp_path: Path):

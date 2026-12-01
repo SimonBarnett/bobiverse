@@ -6,6 +6,7 @@ from pathlib import Path
 from repo_layout import ROOT
 
 WF = ROOT / ".github" / "workflows" / "build-bob-msi.yml"
+WF_HANDOFF = ROOT / "bob" / "docs" / "fr-11426-build-bob-msi-workflow-handoff.yml"
 PACK = ROOT / "common" / "scripts" / "Pack-BobiverseRelease.ps1"
 FETCH_WIX = ROOT / "common" / "scripts" / "Fetch-Wix.ps1"
 # Flat scripts copy may also exist under scripts\
@@ -13,6 +14,9 @@ FETCH_WIX_FLAT = ROOT / "scripts" / "Fetch-Wix.ps1"
 
 
 def _wf() -> str:
+    # FR #11436: cloud seats may ship handoff YAML until workflow-scope merge.
+    if WF_HANDOFF.is_file():
+        return WF_HANDOFF.read_text(encoding="utf-8")
     return WF.read_text(encoding="utf-8")
 
 
@@ -53,6 +57,9 @@ def test_fr7424_bob_msi_workflow_exists_and_pins():
     # Fail-closed: must not invoke -EmbedErgoPassword (comment may mention the switch).
     assert "-EmbedErgoPassword" not in text.replace("Do NOT pass -EmbedErgoPassword", "")
     assert "test_fr7424_bob_msi_ci.py" in text
+    assert "test_fr11426_bob_msi_producer_parity.py" in text
+    assert "Resolve-BobMsiProducerArtifacts.ps1" in text
+    assert "RequireProducerArtifacts" in text
     assert PACK.is_file()
     assert FETCH_WIX.is_file() or FETCH_WIX_FLAT.is_file()
 

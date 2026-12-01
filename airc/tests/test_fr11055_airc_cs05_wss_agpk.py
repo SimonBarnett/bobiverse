@@ -17,9 +17,9 @@ def _t(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def test_fr11055_transport_plan_defaults_wss_first():
+def test_fr11055_transport_plan_defaults_wss_only():
     text = _t(PLAN)
-    assert "wss,tls" in text
+    assert 'DefaultTransportOrder = "wss"' in text
     assert "DefaultWssUrl" in text
 
 

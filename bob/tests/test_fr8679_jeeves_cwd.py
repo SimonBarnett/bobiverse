@@ -19,15 +19,13 @@ def test_compiled_jeeves_click_logs_cwd_j_before_start():
     src = TRAY.read_text(encoding="utf-8-sig")
     block = _fn(src, 'ToolStripMenuItem miJeeves', "menu.Items.Add(miAgents)")
     cwd = block.find("cwd J:")
-    start = block.find('StartWorker("agent", "grok"')
+    start = block.find("StartJeevesExe()")
     assert 0 <= cwd < start
-    assert '@"J:\\"' in block
 
 
 def test_ps_jeeves_click_logs_cwd_j_and_sets_wd():
     src = WATCH.read_text(encoding="utf-8-sig")
     block = _fn(src, "$miJeeves.Add_Click", "$miWeights.Add_Click")
     assert "cwd J:" in block
-    fn = _fn(src, "function Start-BobTrayWorkerExe {", "function Start-BobTrayWorkerAgentsRefresh {")
-    assert "jeeves-menu" in fn
+    fn = _fn(src, "function Start-BobTrayJeevesExe {", "function Start-BobTrayPlanExe {")
     assert "J:\\" in fn

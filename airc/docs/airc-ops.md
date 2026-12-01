@@ -75,40 +75,32 @@ Fresh installs still migrate legacy `.airc-console` / Default homes when no prio
 - Ergo reply `Channel #x is registered` counts as registered.
 - SASL is on by default for the reserved `{MachineId}_console` nick (NickServ GUID in ConsoleHome).
 
-## IRC transport (FR #7999)
+## IRC transport (FR #11445)
 
-Customer egress firewalls can reset TLS on 993/6697 while ordinary HTTPS on 443
-survives. Airc connects in an **ordered** transport list and falls back
-automatically on connect or handshake failure only.
+Airc dials IRC **only** as WebSocket on port **443** via `AIRC_IRC_WS_URL`. Raw TLS
+on 993/6697 is not a service fallback (remove legacy `wss,tls` and `tls` tokens from
+ImagePath / env).
 
 | Setting | Env | CLI | Default |
 |---------|-----|-----|---------|
-| Transport order | `AIRC_IRC_TRANSPORT` | `--transport` | `wss,tls` |
+| Transport | `AIRC_IRC_TRANSPORT` | `--transport` | `wss` |
 | WSS endpoint | `AIRC_IRC_WS_URL` | `--ws-url` | `wss://wsirc.ntsa.uk` |
-| TLS host | `AIRC_IRC_HOST` | `--host` | `irc.ntsa.uk` |
-| TLS preferred port | `AIRC_IRC_PORT` | `--port` | `993` |
+| Legacy TLS host (unused for dial) | `AIRC_IRC_HOST` | `--host` | `irc.ntsa.uk` |
+| Legacy TLS port (unused for dial) | `AIRC_IRC_PORT` | `--port` | `993` |
 | WSS keepalive PING idle | `AIRC_WSS_PING_SECONDS` | (none) | `30` (clamped to ≤60; FR #8111) |
 
-- `tls` expands to raw TLS IRC on `AIRC_IRC_HOST` at the preferred port, then the
-  other listener (993 ↔ 6697). `wss` expands to one IRC-over-WebSocket candidate
-  on `AIRC_IRC_WS_URL`. The default order is **WSS 443 first, then TLS 993, then
-  6697** (FR #7999 / #8057: WSS survives egress blocks; raw TLS is the fallback).
-  A failed candidate moves to the next transport immediately (no reconnect backoff
-  between transports in the same connect round).
-- WSS is **not sticky**: every attempt restarts from the configured order. Only
-  `tls` candidates write the preferred `AIRC_IRC_PORT` back.
-- `--no-tls` applies to the TLS stage only; `--tls-insecure` also relaxes WSS
-  certificate verification (used for diagnostics, not a fix).
-- Logs: a failed candidate logs `INFO connect <host>:<port> failed (...)`
-  (TLS) or `INFO connect wss <safe-label> failed (<reason>)` (WSS, reason is
-  allowlisted — no headers/bodies/query strings). On `001` the service logs
-  `INFO registered via transport=<tls host:port | wss <label>>` once per session.
+- One reconnect round has a single WSS candidate. Failures use the normal
+  preregistration reconnect backoff (not a hidden TLS dial).
+- `--tls-insecure` relaxes WSS certificate verification (diagnostics only).
+- Logs: failed WSS logs `INFO connect wss <safe-label> failed (<reason>)`
+  (allowlisted reason — no headers/bodies/query strings). On `001` the service
+  logs `INFO registered via transport=wss <label>` once per session.
 
 Persistence: for a **LocalSystem** `Airc` service, set machine-level environment
 variables (`setx /M ...`) then `Restart-Service Airc`. NSSM `AppEnvironmentExtra`
 is not preserved across reinstall or `Update-BobiverseService`; machine env is.
-`AIRC_IRC_WS_URL=""` skips the WSS stage (one log line). An empty/invalid
-`AIRC_IRC_TRANSPORT` token or a bad `AIRC_IRC_WS_URL` exits with code 2.
+An empty/invalid `AIRC_IRC_TRANSPORT`, empty `AIRC_IRC_WS_URL`, or a bad
+`AIRC_IRC_WS_URL` (non-`wss://`, non-443 production port, userinfo) exits with code 2.
 
 Troubleshooting: if a TLS-inspecting proxy re-signs port 443 with a corporate CA,
 verification succeeds only when that CA is in the Windows root store. Do **not**

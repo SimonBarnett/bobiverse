@@ -36,10 +36,14 @@ param(
     [switch]$SkipAircNetworkInstallerExe,
     # Tests only (needs -SkipMsi): skip Watch-AgentHealth.exe compile (FR #6603 stage gates).
     [switch]$SkipWatcherExe,
-    # FR #9766: prebuilt CI artifacts. Release pack copies these and does not rebuild.
+    # FR #9766 / #11426: prebuilt CI artifacts. Release pack copies these and does not rebuild.
     [string]$TrayArtifactDir = '',
     [string]$StatusArtifactDir = '',
     [string]$WatcherArtifactDir = '',
+    [string]$EarArtifactDir = '',
+    [string]$WorkerArtifactDir = '',
+    # FR #11426: verified CI pack must supply all producer artifact dirs (no local rebuild).
+    [switch]$RequireProducerArtifacts,
     # FR #9778: prebuilt webhooks site kit (www + MANIFEST.json). Required for a release pack.
     [string]$WebhooksArtifactDir = '',
     # FR #6423 / MRB #6427: test-only override for the published-release downgrade gate (requires -SkipMsi).
@@ -97,7 +101,22 @@ if ($SkipWatcherExe -and -not $SkipMsi) { throw '-SkipWatcherExe is only allowed
 if (-not $TrayArtifactDir -and $env:BOB_TRAY_ARTIFACT) { $TrayArtifactDir = $env:BOB_TRAY_ARTIFACT }
 if (-not $StatusArtifactDir -and $env:BOB_STATUS_ARTIFACT) { $StatusArtifactDir = $env:BOB_STATUS_ARTIFACT }
 if (-not $WatcherArtifactDir -and $env:BOB_WATCHER_ARTIFACT) { $WatcherArtifactDir = $env:BOB_WATCHER_ARTIFACT }
+if (-not $EarArtifactDir -and $env:BOB_EAR_ARTIFACT) { $EarArtifactDir = $env:BOB_EAR_ARTIFACT }
+if (-not $WorkerArtifactDir -and $env:BOB_WORKER_ARTIFACT) { $WorkerArtifactDir = $env:BOB_WORKER_ARTIFACT }
 if (-not $WebhooksArtifactDir -and $env:BOB_WEBHOOKS_ARTIFACT_DIR) { $WebhooksArtifactDir = $env:BOB_WEBHOOKS_ARTIFACT_DIR }
+if ($RequireProducerArtifacts -and -not $SkipMsi) {
+    foreach ($pair in @(
+            @{ Name = 'TrayArtifactDir'; Val = $TrayArtifactDir },
+            @{ Name = 'StatusArtifactDir'; Val = $StatusArtifactDir },
+            @{ Name = 'WatcherArtifactDir'; Val = $WatcherArtifactDir },
+            @{ Name = 'EarArtifactDir'; Val = $EarArtifactDir },
+            @{ Name = 'WorkerArtifactDir'; Val = $WorkerArtifactDir }
+        )) {
+        if (-not $pair.Val -or -not $pair.Val.Trim()) {
+            throw ("FR #11426 RequireProducerArtifacts missing {0}" -f $pair.Name)
+        }
+    }
+}
 
 function Copy-BobPrebuiltExe {
     param(
@@ -371,27 +390,7 @@ function Stage-BobAgentFolders([string]$Stage) {
                 -CacheDir $cache `
                 -TimeoutSec 900
         } catch {
-            # FIX #9742: CI must not fail the bob MSI while jeeves-mcp#7 has no release.
-            # Operator packs (no GITHUB_ACTIONS) still fail closed.
-            $msg = $_.Exception.Message
-            $ciStub = ($env:GITHUB_ACTIONS -eq 'true') -and ($msg -match 'release not found|Resolve-BobiverseGhReleaseTag')
-            if (-not $ciStub) { throw }
-            $fix = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'bob\tests\fixtures\JeevesAgent.exe'
-            if (Test-Path -LiteralPath $fix -PathType Leaf) {
-                Copy-Item -LiteralPath $fix -Destination $jeevesAgentExe -Force
-            } else {
-                [IO.File]::WriteAllBytes($jeevesAgentExe, [byte[]](0x4D, 0x5A))
-            }
-            $jeevesVendor = @{
-                tag = 'ci-missing-release'
-                sha256 = (Get-BobiverseFileSha256 -Path $jeevesAgentExe)
-                bytes = [int64](Get-Item -LiteralPath $jeevesAgentExe).Length
-                repo = 'SimonBarnett/jeeves-mcp'
-                asset = 'JeevesAgent.exe'
-                url = ''
-                path = $jeevesAgentExe
-            }
-            Write-Host ("WARN FR #9689: jeeves-mcp release missing ({0}); CI staged fixture JeevesAgent.exe" -f $msg)
+            throw ("FR #11433 / #9689: jeeves-mcp release download failed before bob MSI pack: {0}" -f $_.Exception.Message)
         }
     }
     if (-not (Test-Path -LiteralPath $jeevesAgentExe -PathType Leaf)) {
@@ -417,11 +416,27 @@ function Stage-BobAgentFolders([string]$Stage) {
     if (-not (Test-Path -LiteralPath (Join-Path $Stage 'vendor\jeeves\JeevesAgent.exe') -PathType Leaf)) {
         throw 'FR #9689: bob MSI stage missing vendor\jeeves\JeevesAgent.exe'
     }
-
+    $allowTestManifest = $SkipMsi -and ($SkipPlanAgentExe -or $SkipPriorityExe -or $SkipJeevesAgentExe)
+    $null = Assert-BobiverseBobTrayAgentsVendorGate `
+        -RepoRoot $RepoRoot `
+        -Stage $Stage `
+        -AllowTestManifestTags:$allowTestManifest `
+        -RequireReleaseManifest:(-not $allowTestManifest)
 
     if ($SkipWorkerExe) {
         Write-Host 'WARN bob pack: -SkipWorkerExe (test stage; no bob-worker.exe)'
+    } elseif ($WorkerArtifactDir) {
+        $wDest = Join-Path $Stage 'worker\bob-worker.exe'
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $wDest) | Out-Null
+        Copy-BobPrebuiltExe -Dir $WorkerArtifactDir -Name 'bob-worker.exe' -Dest $wDest
+        $shipDir = Join-Path $WorkerArtifactDir 'scripts'
+        if (-not (Test-Path -LiteralPath $shipDir)) { throw 'FR #11426 worker artifact missing scripts\' }
+        $shipDest = Join-Path $Stage 'worker\scripts'
+        New-Item -ItemType Directory -Force -Path $shipDest | Out-Null
+        Copy-Item -Path (Join-Path $shipDir '*') -Destination $shipDest -Force
+        Write-Host 'INFO bob staged prebuilt worker\bob-worker.exe and worker\scripts (FR #11426)'
     } else {
+        if ($RequireProducerArtifacts) { throw 'FR #11426 RequireProducerArtifacts forbids local Build-BobWorker.ps1' }
         $buildWorker = (Get-BobiverseRepoPath -Root $RepoRoot -Rel 'scripts\Build-BobWorker.ps1')
         $exe = (& $buildWorker -RepoRoot $RepoRoot -OutDir $OutDir | Select-Object -Last 1)
         if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { throw 'Build-BobWorker.ps1 did not produce bob-worker.exe' }
@@ -440,7 +455,13 @@ function Stage-BobAgentFolders([string]$Stage) {
     }
     if ($SkipEarExe) {
         Write-Host 'WARN bob pack: -SkipEarExe (test stage; no bob-ear.exe)'
+    } elseif ($EarArtifactDir) {
+        $earDest = Join-Path $Stage 'scripts\bob-ear.exe'
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $earDest) | Out-Null
+        Copy-BobPrebuiltExe -Dir $EarArtifactDir -Name 'bob-ear.exe' -Dest $earDest
+        Write-Host 'INFO bob staged prebuilt scripts\bob-ear.exe (FR #11426)'
     } else {
+        if ($RequireProducerArtifacts) { throw 'FR #11426 RequireProducerArtifacts forbids local Build-BobEar.ps1' }
         $buildEar = (Get-BobiverseRepoPath -Root $RepoRoot -Rel 'scripts\Build-BobEar.ps1')
         if (-not (Test-Path -LiteralPath $buildEar)) { throw "missing Build-BobEar.ps1 (FR #1481): $buildEar" }
         $ear = (& $buildEar -RepoRoot $RepoRoot -OutDir $OutDir | Select-Object -Last 1)
