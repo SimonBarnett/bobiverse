@@ -18,7 +18,7 @@ LOCKED
 | S3 | Give-up is exact-seat | GIVEUP/NACK `giveup_seats` + per-seat `cooldown_until` match the canonical seat nick only; a recycled fresh nick on the same machine can be auto-offered a non-`needs_human` row the dead predecessor gave up (same as `!assign`) | FR #5088; `test_fr5088_recycle_giveup_exact_nick.py`; `nick_inherits_dead_seat` absent (FR #10999) | Recycled nick blocked on `!bored` solely because a dead same-machine nick is in `giveup_seats` |
 | S4 | needs_human global auto-offer block | Once `needs_human` is stamped, auto-offer blocks every seat; only explicit `!assign` may hand the row out | FR #4336; `row_needs_human`; `test_fr4336_needs_human_recycle.py` | Auto-offer loops recycled nicks past `needs_human`; or other seats never blocked after stamp |
 | S5 | CAST IRON harvest | Every gap/skill filed same turn via intake | `Report-BobiverseIntakeIssue.ps1`; jeeves skills / AGENTS lead with harvest rule | Findings left unfiled |
-| S6 | No chair self-MRB gate | Otherwise-eligible author, same-machine, or recycled seat may receive its own MRB via auto-offer and `!assign`; self-MRB refusal is worker MRB skill duty (FR #10999) | `test_fr10999_scrap_self_mrb.py`; populated-ledger offer/assign fixture outstanding | Author-seat, sibling, PID, or ledger-touch history alone causes refusal |
+| S6 | No chair self-MRB gate | Otherwise-eligible author, same-machine, or recycled seat may receive its own MRB via auto-offer and `!assign`; self-MRB / self-UAT refusal is worker skill duty (FR #10999 / #11105) | `test_fr10999_scrap_self_mrb.py`; `test_fr11105_ledger_touch_offerable.py` | Author-seat, sibling, or PID alone causes chair refusal |
 
 LOCKED
 
@@ -56,8 +56,8 @@ ircJeeves (chair)
   │    ├─ exact-seat giveup_seats + cooldown (FR #5088)
   │    ├─ needs_human global auto-offer block (FR #4336); !assign may still hand out
   │    ├─ no chair author/sibling/PID self-review gate (FR #10999); worker MRB skill owns self-MRB and self-merge refusal (NACK/GIVEUP)
-  │    ├─ durable ledger: UAT self-touch (FR/MRB cycle) blocks offer; MRB has no ledger-touch block (FR #10999 / #11100)
-  │    └─ repo UAT all-self-UAT → needs_human escalation (FR #2939)
+  │    ├─ durable ledger: cycle touch audit-only (FR #11105); giveup + fr_done holds stay (FR #10999)
+  │    └─ repo UAT needs_human only when every live seat is giveup-blocked — not touch alone (FR #2939 / #11105)
   ├─ !register / !recycle / !resync / !status / !assign (ops matrix)
   └─ never touch Ergo config as hotpatch of ircJeeves alone
 
@@ -111,4 +111,4 @@ Operator surfaces today: IRC commands, chair logs, webhook health, and the MONIT
 - FR #6451 LAN HTTP session wire: cookie/Bearer + /api/login; settings/status/restart use authed gates (landed)
 
 - Exact digest ghost-nick TTL vs live_seat_nicks under heavy report lag beyond FR #5088 exact-seat give-up
-- Whether self-UAT stays chair-enforced through ledger FR/MRB touches or moves to the worker UAT skill (FR-7 omits UAT; UAT skill mixes chair vs worker duty)
+- Repo UAT worker prefer-less-involved ordering vs touch-only equal seats (worker UAT skill; chair touch is audit-only per FR #11105 / FR-7)

@@ -18996,7 +18996,9 @@ def ledger_why_is_self_uat(why: str) -> bool:
 def repo_uat_no_eligible_live_seat(
     ledger: dict, row: dict, live
 ) -> bool:
-    """FR #2939: True when every live seat is giveup- or self-UAT-blocked for repo UAT."""
+    """FR #2939 / #11105: True when every live seat is blocked for repo UAT (giveup / fr_done).
+
+    Cycle ledger ``touch`` is audit-only and does not make a seat ineligible."""
     if not is_repo_uat(row):
         return False
     seats = {s for s in (live or set()) if str(s or "").strip()}
