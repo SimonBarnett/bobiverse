@@ -5612,7 +5612,28 @@ class Client:
             # released in bored_gate and offered on the ok path.
             info(f"INFO git-claim bored quiet busy nick={src} reason=fuel")
             return
+        elif gate == "reoffer":
+            held = gitclaim.accepted_job_for_seat(self.home, src)
+            if isinstance(held, dict):
+                line = gitclaim.format_assign_line(src, held)
+                self._git_say(target, line)
+                info(f"INFO git-claim bored reoffer {line} nick={src}")
+                return
+            info(f"INFO git-claim bored reoffer missing nick={src}")
+            return
         self._refresh_ledger()
+        only_key = None
+        if gitclaim.gitlocal_offer_enabled():
+            only_key = gitclaim.prepare_gitlocal_offer_key(self.home)
+            if only_key is None:
+                gitclaim.note_worker_activity(self.home, src, now)
+                self._git_say(target, gitclaim.format_nothing_queued(src))
+                info(f"INFO git-claim bored gitlocal-empty nick={src}")
+                try:
+                    self._workers().on_done(src, target)
+                except Exception as exc:  # noqa: BLE001
+                    info(f"WARN workers idle error {type(exc).__name__}")
+                return
         # #39 gap 2: focus-ordered, one wire line "<nick>: FR|MRB|UAT owner/repo#N url".
         # Acceptance is still the seat's ACK (FR #207).
         # FR #3212: zero REST on !bored — webhooks + stamped state only (budget=0).
@@ -5624,6 +5645,7 @@ class Client:
             pr_exists=None,
             is_pull=None,
             issue_open=None,
+            only_key=only_key,
         )
         if status == "ok" and isinstance(job, dict):
             # FR #3192: slow offer path — drop if the seat ACKed (or held another offer)
@@ -5714,6 +5736,8 @@ class Client:
                     info(f"WARN workers ack error {type(exc).__name__}")
             # Seat ACK is the acceptance. Do not answer in the shop channel.
             info(f"INFO git-claim ack accepted {line} nick={src}")
+            with contextlib.suppress(Exception):
+                gitclaim.announce_fleet_work(self._digest_home(), "ACK", src, job)
             return
         # FR #9254: twin ACK while seat already accepted elsewhere — refuse, keep first.
         if status == "twin" and isinstance(job, dict):
@@ -5868,6 +5892,24 @@ class Client:
         # FR #1701: NACK/GIVEUP include truncated reason= so monitors can diagnose
         # require_machine / self-MRB / skill-skip without IRC capture.
         info(shop_listen.format_shop_listen_info(result, nick=src))
+        if verb in ("ACK", "DONE", "NACK", "GIVEUP") and status == "ok":
+            with contextlib.suppress(Exception):
+                parsed = shop_listen.parse_shop_job_line(body)
+                fleet_verb = "NAK" if verb == "NACK" else verb
+                detail = ""
+                if verb in ("NACK", "GIVEUP", "DONE"):
+                    detail = str(result.get("reason") or result.get("result") or "")
+                gitclaim.announce_fleet_work(
+                    self._digest_home(),
+                    fleet_verb,
+                    src,
+                    {
+                        "repo": getattr(parsed, "repo", "") if parsed else "",
+                        "task": getattr(parsed, "task", "") if parsed else "",
+                        "id": getattr(parsed, "id", "") if parsed else "",
+                    },
+                    detail=detail,
+                )
         if verb in ("NACK", "GIVEUP"):
             reason = shop_listen.truncate_giveup_reason(str(result.get("reason") or ""))
             try:

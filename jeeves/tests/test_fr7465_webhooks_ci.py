@@ -46,7 +46,9 @@ def test_fr7465_path_filters_split_www_from_service():
     assert "build-jeeves" in SERVICE.read_text(encoding="utf-8")
     text = WEB.read_text(encoding="utf-8")
     assert "Build-Jeeves.ps1" not in text
-    assert "pyinstaller" not in text.lower()
+    # FR #11470: webhooks.exe freeze is a separate job; the site-kit job stays PyInstaller-free.
+    site_kit = text.split("build-webhooks-exe:")[0]
+    assert "pyinstaller" not in site_kit.lower()
 
 
 def test_fr7460_duplicate_staticcontent_fails_webhooks_check(tmp_path: Path):

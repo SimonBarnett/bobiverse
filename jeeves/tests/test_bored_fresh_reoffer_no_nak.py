@@ -66,7 +66,7 @@ def test_accepted_unfinished_returns_to_queue(tmp_path, monkeypatch):
         },
     )
     gate = gitclaim.bored_gate(home, "marchhare-1", "#marchhare", now)
-    assert gate == "busy"
+    assert gate == "reoffer"
     doc = gitclaim._load_queue_unlocked(home)
     assert doc["accepted"][0]["id"] == "#11026"
     assert doc["accepted"][0].get("nick") == "marchhare-1"

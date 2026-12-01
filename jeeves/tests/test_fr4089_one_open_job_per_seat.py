@@ -99,7 +99,7 @@ def _say_sink():
 def test_accepted_job_blocks_bored(home: Path):
     _queue(home, [_row("FR", 10), _row("FR", 11)], [_accepted("FR", 1)])
     gate = gitclaim.bored_gate(home, ME, SHOP, time.time(), session_started=0.0)
-    assert gate == "busy"
+    assert gate == "reoffer"
 
 
 def test_stale_accepted_job_still_reaped_on_bored(home: Path):

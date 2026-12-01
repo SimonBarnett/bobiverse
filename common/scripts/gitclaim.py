@@ -23165,11 +23165,11 @@ def clear_seat_offer(
         return False
 
 
-def _seat_has_accepted(home: Path, nick: str) -> bool:
-    """True when the accepted queue still lists this nick (ACK landed)."""
+def accepted_job_for_seat(home: Path, nick: str) -> dict | None:
+    """Accepted queue row this nick already ACK'd, if any."""
     me = (canonical_worker_nick(nick) or nick or "").strip().lower()
     if not me:
-        return False
+        return None
     try:
         for row in load_accepted(home):
             if not isinstance(row, dict):
@@ -23179,10 +23179,117 @@ def _seat_has_accepted(home: Path, nick: str) -> bool:
             ).strip()
             them = (canonical_worker_nick(raw) or raw).strip().lower()
             if them == me:
-                return True
+                return row
     except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _seat_has_accepted(home: Path, nick: str) -> bool:
+    """True when the accepted queue still lists this nick (ACK landed)."""
+    return accepted_job_for_seat(home, nick) is not None
+
+
+def gitlocal_offer_enabled() -> bool:
+    """True when !bored must take the next new job from GET /gitlocal/work."""
+    return bool(
+        os.environ.get("BOB_GITJOBS_SERVER")
+        or os.environ.get("BOB_GITLOCAL_URL")
+        or os.environ.get("BOB_GITJOBS_CONNECTION_STRING")
+    )
+
+
+def gitlocal_work_url() -> str:
+    return (
+        os.environ.get("BOB_GITLOCAL_URL")
+        or "http://127.0.0.1:7700/bob/v1/gitlocal/work"
+    ).strip()
+
+
+def fetch_gitlocal_work() -> list[dict]:
+    """Sorted hand-out list from the webhooks service. No GitHub calls."""
+    import urllib.request
+
+    req = urllib.request.Request(gitlocal_work_url(), method="GET")
+    with urllib.request.urlopen(req, timeout=3) as resp:
+        raw = resp.read()
+    doc = json.loads(raw.decode("utf-8") or "{}")
+    work = doc.get("work") if isinstance(doc, dict) else None
+    if not isinstance(work, list):
+        return []
+    return [row for row in work if isinstance(row, dict)]
+
+
+def prepare_gitlocal_offer_key(home: Path) -> tuple[str, str, str] | None:
+    """First /gitlocal/work row, mirrored into unaccepted so ACK can stamp it.
+
+    Returns None when the list is empty or the endpoint cannot be read.
+    """
+    try:
+        rows = fetch_gitlocal_work()
+    except Exception:
+        return None
+    if not rows:
+        return None
+    top = rows[0]
+    repo = str(top.get("repo") or "").strip()
+    task = str(top.get("task") or "FR").strip().upper()
+    issue = str(top.get("issue_id") or "").strip().lstrip("#")
+    if not repo or not issue:
+        return None
+    ident = "#" + issue
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            found = False
+            for cand in doc.get("unaccepted") or []:
+                if not isinstance(cand, dict):
+                    continue
+                if (
+                    canonical_queue_repo(str(cand.get("repo") or ""))
+                    == canonical_queue_repo(repo)
+                    and str(cand.get("task") or "").strip().upper() == task
+                    and str(cand.get("id") or "").lstrip("#") == issue
+                ):
+                    found = True
+                    break
+            if not found:
+                doc.setdefault("unaccepted", []).append(
+                    {
+                        "repo": repo,
+                        "task": task,
+                        "id": ident,
+                        "url": str(top.get("url") or ""),
+                        "title": str(top.get("title") or ""),
+                        "state": "open",
+                    }
+                )
+                _write_queue(queue_path(home), doc)
+    except Exception:
+        return (repo, task, ident)
+    return (repo, task, ident)
+
+
+def announce_fleet_work(
+    home: Path,
+    verb: str,
+    nick: str,
+    row: dict | None,
+    detail: str = "",
+) -> bool:
+    """#bobiverse line: who, which task, and the result. No GitHub event text."""
+    job = row if isinstance(row, dict) else {}
+    task = _canon_task(job) if job else ""
+    num = str(job.get("id") or job.get("issue_id") or "").strip()
+    if num and not str(num).startswith("#"):
+        num = "#" + str(num).lstrip("#")
+    repo = str(job.get("repo") or "").strip()
+    title = str(job.get("title") or "").strip()[:80]
+    bits = [str(verb or "").strip().upper(), str(nick or "").strip(), task, f"{repo}{num}".strip(), title, detail]
+    line = re.sub(r"\s+", " ", " ".join(b for b in bits if b)).strip()
+    if not line:
         return False
-    return False
+    return bool(bobreport.enqueue_chair_fleet_privmsg(home, line[:380]))
 
 
 def _digest_seat_work(home: Path, nick: str) -> str:
@@ -23960,7 +24067,8 @@ def bored_gate(
     if _seat_has_accepted(home, nick):
         if release_stale_busy(home, nick, now, session_started=session_started):
             return "ok"
-        return "busy"
+        # A live ACK stays on this seat. !bored repeats that same task.
+        return "reoffer"
     if worker_working_on(home, nick):
         if release_stale_busy(home, nick, now, session_started=session_started):
             return "ok"
