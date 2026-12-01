@@ -30,6 +30,7 @@ on:
       - bob/tests/test_fr10707_ear_cloud_workers_ci_path.py
       - bob/tests/test_fr11363_bob_copilot.py
       - bob/tests/test_fr11366_ear_copilot_seats.py
+      - bob/tests/test_fr11368_copilot_digest_seats.py
       - common/scripts/account_map.py
       - common/scripts/agent_control.py
       - common/scripts/ai_root.py
@@ -130,6 +131,7 @@ on:
       - bob/tests/test_fr10707_ear_cloud_workers_ci_path.py
       - bob/tests/test_fr11363_bob_copilot.py
       - bob/tests/test_fr11366_ear_copilot_seats.py
+      - bob/tests/test_fr11368_copilot_digest_seats.py
       - common/scripts/account_map.py
       - common/scripts/agent_control.py
       - common/scripts/ai_root.py

@@ -155,6 +155,24 @@ def copilot_index(nick: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def parse_copilot_seat_nick(nick: str) -> tuple[str, int] | None:
+    """``<machine>-copilot<N>`` ear-managed Copilot shop seat (not a pid worker)."""
+    n = (nick or "").strip().lower()
+    if not n or n.startswith("bob-") or n.startswith("w-"):
+        return None
+    m = _COPILOT_INDEX_RE.search(n)
+    if not m:
+        return None
+    idx = int(m.group(1))
+    if idx < 1:
+        return None
+    prefix = n[: m.start()].rstrip("-")
+    mid = re.sub(r"[^a-z0-9-]", "", prefix)
+    if not mid:
+        return None
+    return mid, idx
+
+
 def copilot_nicks_up_to(machine: str, target: int) -> list[str]:
     return [copilot_seat_nick(machine, i) for i in range(1, max(0, int(target)) + 1)]
 
