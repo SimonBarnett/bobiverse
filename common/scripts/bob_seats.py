@@ -1,7 +1,8 @@
-"""FR #11068/#11069: ``!seats ON|OFF|<n>`` stores the agent-seat max and fills to it (shop only).
+"""FR #11068/#11069/#11070: shop ``!seats ON|OFF|<n>`` store max, drain shrink, fill starts.
 
-The ear persists the target, queues agent ``req-*.json`` for each missing seat up to that max,
-and replies. Shrink/drain is SEAT-03; ``!startworker`` honours the stored cap via ``startworker``.
+SEAT-01: shop-only parse/store. SEAT-02 (#11069): queue agent ``req-*.json`` up to max.
+SEAT-03 (#11070): drain highest ``-cloudXX`` first; max 0 sets ``startworker.disabled``.
+``!startworker`` honours the stored cap via ``startworker``.
 """
 from __future__ import annotations
 
@@ -13,12 +14,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
 
+import seat_drain as sd
 import startworker as sw
 
 try:
-    from worker_irc_seats import count_irc_agent_seats
+    from worker_irc_seats import count_irc_agent_seats, list_live_irc_agent_seats
 except ImportError:  # pragma: no cover
-    from common.scripts.worker_irc_seats import count_irc_agent_seats  # type: ignore
+    from common.scripts.worker_irc_seats import (  # type: ignore
+        count_irc_agent_seats,
+        list_live_irc_agent_seats,
+    )
 
 CMD = "!seats"
 ON_TARGET = 2
@@ -118,6 +123,21 @@ def read_stored_max(install_root: Path | str, *, env: dict[str, str] | None = No
         return None
 
 
+def set_startworker_disabled(install_root: Path | str, *, disabled: bool) -> None:
+    """FR #11070: ``run/startworker/startworker.disabled`` when max is 0."""
+    qdir = sw.queue_dir(install_root)
+    qdir.mkdir(parents=True, exist_ok=True)
+    path = qdir / sw.DISABLE_FILE
+    if disabled:
+        if not path.is_file():
+            path.write_text("seats-off\n", encoding="utf-8")
+    else:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
 def clear_startworker_disabled(qdir: Path | str, home: Path | str | None = None) -> None:
     """Remove install ``run/startworker/startworker.disabled`` and ear-home kill switch."""
     q = Path(qdir)
@@ -146,6 +166,46 @@ def count_running_agents(
 ) -> int:
     snap = (procs or sw.snapshot_procs)()
     return count_irc_agent_seats(machine=local_machine, procs=snap)
+
+
+def live_agent_nick_list(
+    machine: str,
+    *,
+    procs: Callable[[], list] | None = None,  # noqa: ARG001 — reserved for cap-union listing
+    pid_alive_fn=None,
+) -> list[str]:
+    mid = (machine or "").strip().lower()
+    seats = list_live_irc_agent_seats(machine=mid, pid_alive_fn=pid_alive_fn)
+    out: list[str] = []
+    for s in seats:
+        nick = str(s.get("nick") or "").strip()
+        if not nick:
+            continue
+        sm = str(s.get("machine") or "").strip().lower()
+        if sm and sm != mid:
+            continue
+        out.append(nick)
+    return out
+
+
+def apply_shrink(
+    install_root: Path | str,
+    target: int,
+    machine: str,
+    *,
+    by: str = "",
+    procs: Callable[[], list] | None = None,
+    pid_alive_fn=None,
+    now: float | None = None,
+) -> list[str]:
+    """Drain down to ``target``; returns nicks queued for drain."""
+    tgt = max(0, int(target))
+    set_startworker_disabled(install_root, disabled=(tgt == 0))
+    live = live_agent_nick_list(machine, procs=procs, pid_alive_fn=pid_alive_fn)
+    victims = sd.pick_drain_victims(live, tgt, machine)
+    if victims:
+        sd.queue_drain(install_root, victims, by=by, now=now)
+    return victims
 
 
 def _nack_from_startworker(sw_dec: sw.Decision) -> Decision:
@@ -255,8 +315,11 @@ def _fill_agent_seats(
     return None, have
 
 
-def ack_line(target: int, running: int) -> str:
-    return f"ACK seats max {int(target)} {int(running)}/{int(target)}"
+def ack_line(target: int, running: int, draining: list[str]) -> str:
+    base = f"ACK seats max {int(target)}"
+    if draining:
+        return base + " draining " + ",".join(draining)
+    return f"{base} {int(running)}/{int(target)}"
 
 
 @dataclass
@@ -267,6 +330,7 @@ class Decision:
     target: int = 0
     running: int = 0
     silent: bool = False
+    draining: list[str] = field(default_factory=list)
     request_ids: list[str] = field(default_factory=list)
 
 
@@ -285,6 +349,7 @@ def decide(
     env: dict[str, str] | None = None,
     write: bool = True,
     procs: Callable[[], list] | None = None,
+    pid_alive_fn=None,
     now: float | None = None,
 ) -> Decision | None:
     """None when ``body`` is not ``!seats``; else ACK/NACK/silent shop decision."""
@@ -314,8 +379,19 @@ def decide(
         return Decision(False, why or "denied", f"NACK seats: {text}")
     if not local:
         return Decision(False, "no_machine", "NACK seats: this ear has no machine id")
+    draining: list[str] = []
+    live_before = live_agent_nick_list(local, procs=procs, pid_alive_fn=pid_alive_fn)
     if write:
         store_agent_seat_max(install_root, target, env=env)
+        draining = apply_shrink(
+            install_root,
+            target,
+            local,
+            by=str(nick),
+            procs=procs,
+            pid_alive_fn=pid_alive_fn,
+            now=now,
+        )
         if home is not None:
             try:
                 import bobreport
@@ -328,6 +404,8 @@ def decide(
             except Exception:
                 pass
     have = count_running_agents(local, procs=procs)
+    if draining:
+        have = max(have, max(0, len(live_before) - len(draining)))
     if write and target > 0 and have < target:
         fill_nack, have = _fill_agent_seats(
             target=target,
@@ -344,11 +422,13 @@ def decide(
         if fill_nack is not None:
             fill_nack.target = target
             fill_nack.running = have
+            fill_nack.draining = draining
             return fill_nack
     return Decision(
         True,
         "ok",
-        ack_line(target, have),
+        ack_line(target, have, draining),
         target=target,
         running=have,
+        draining=draining,
     )
