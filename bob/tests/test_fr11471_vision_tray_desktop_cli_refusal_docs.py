@@ -76,3 +76,13 @@ def test_tray_dialogs_workers_menu_refusal_cite_11393():
     assert "11393" in docs
     assert "11451" in docs or "desktop-cli" in docs.lower()
     assert "No top-level **Workers** submenu (FR #11364)" not in docs
+
+
+def test_tray_dialogs_fr6301_agent_starts_not_claim_rows_removed():
+  """FR #6301 legacy block must not contradict FR #11471 Workers-until-#11393 contract."""
+  docs = TRAY_DOCS.read_text(encoding="utf-8")
+  agent_starts = docs.split("**Agent starts (FR #11364", 1)[1].split("**Labelled OpenCode keys", 1)[0]
+  low = agent_starts.lower()
+  assert "tray cli worker rows are removed" not in low
+  assert "11393" in agent_starts
+  assert "11451" in agent_starts or "desktop-cli" in low
