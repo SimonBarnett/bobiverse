@@ -19101,10 +19101,8 @@ def maybe_escalate_repo_uat_all_self_uat(
 def ledger_blocks(ledger: dict, row: dict, nick: str, live=None) -> str:
     """See ``_ledger_blocks``.
 
-    FR #2939: repo UAT self-UAT (FR or MRB cycle touch) is never escaped. The old
-    all-blocked escape (#1407 / #1416) offered a seat that then GIVEUP'd per the
-    worker skill. When every live seat is self-UAT / giveup blocked, call
-    ``maybe_escalate_repo_uat_all_self_uat`` (offer / empty-offer paths) instead.
+    FR #11105: durable ``touch`` roles no longer refuse MRB/UAT offers (FR #10999).
+    Self-MRB / self-UAT is enforced by worker skills, not chair ledger gates.
     ``live`` remains in the signature for call-site compatibility.
     """
     _ = live  # retained for API compatibility / escalate callers
@@ -19114,11 +19112,10 @@ def ledger_blocks(ledger: dict, row: dict, nick: str, live=None) -> str:
 def _ledger_blocks(ledger: dict, row: dict, nick: str) -> str:
     """Why this seat must not get this row ('' = ok), from the durable ledger.
 
-    * a seat that gave up the row (or its linked PR/issue) in the same MRB/UAT/FR family never gets it again;
-    * UAT (FR #2939 / #11100): blocked for the FR implementer and the MRB reviewer of any linked issue/PR
-      (worker self-UAT; needs_human escalation when every live seat is blocked).
-    * MRB: no ledger-touch block (FR #10999 / #11100); hostile review is the MRB skill + seat norm, not chair nick gates.
-    * repo-level UAT (FR #2939): FR *or* MRB cycle touch is self-UAT.
+    * ``fr_done`` hold still suppresses duplicate FR offers while a PR waits merge;
+    * durable ``giveup`` still blocks re-offer of the same row/kind (and linked-row
+      giveup for MRB/UAT when not repo-level UAT);
+    * MRB/UAT are **not** blocked by ledger ``touch`` (FR #11105 / FR #10999 / #11100).
     """
     me = _canon_ledger_nick(nick)
     if not me:
@@ -19140,13 +19137,6 @@ def _ledger_blocks(ledger: dict, row: dict, nick: str) -> str:
         # linked issue as "self-UAT" can still review the PR); only the row's own key blocks any kind.
         if not repo_level and task in ("MRB", "UAT") and task in tl:
             return f"{nick} already gave up linked {k}"
-    if task == "UAT":
-        # UAT (including repo-level #0): FR implementer OR MRB reviewer (FR #2939); never escape via ledger_blocks.
-        tc = ledger.get("touch") or {}
-        for k in keys:
-            roles = (tc.get(k) or {}).get(me) or []
-            if {"FR", "MRB"} & set(roles):
-                return f"{nick} implemented/reviewed {k} (no self-UAT)"
     return ""
 
 

@@ -88,12 +88,10 @@ def test_repo_uat_live_seats_ignore_ghosts_and_self_uat_stays_blocked(tmp_path, 
     assert "marchhare-41912" not in live
     assert live
 
-    # FR #2939: every real live seat is self-UAT — stay blocked (escalate, no escape).
-    why356 = gitclaim.ledger_blocks(led, uat, "marchhare-35600", live)
-    assert why356 and "self-UAT" in why356
-    why419 = gitclaim.ledger_blocks(led, uat, "marchhare-41928", live)
-    assert why419 and "self-UAT" in why419
-    assert gitclaim.repo_uat_no_eligible_live_seat(led, uat, live)
+    # FR #11105: touch audit only — live seats remain offerable.
+    assert gitclaim.ledger_blocks(led, uat, "marchhare-35600", live) == ""
+    assert gitclaim.ledger_blocks(led, uat, "marchhare-41928", live) == ""
+    assert not gitclaim.repo_uat_no_eligible_live_seat(led, uat, live)
 
 
 def test_live_seat_nicks_falls_back_to_workers_when_list_empty(tmp_path, monkeypatch):

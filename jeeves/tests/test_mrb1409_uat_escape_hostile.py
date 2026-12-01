@@ -59,10 +59,9 @@ def test_sole_active_implementer_after_giveup_stays_blocked(tmp_path, monkeypatc
         )
     led = gitclaim.ledger_load(tmp_path)
     live = gitclaim.live_seat_nicks(tmp_path)
-    why = gitclaim.ledger_blocks(led, uat, "win-mpre8vi4u6u-15656", live)
-    assert why and gitclaim.ledger_why_is_self_uat(why)
+    assert gitclaim.ledger_blocks(led, uat, "win-mpre8vi4u6u-15656", live) == ""
     assert gitclaim.row_gave_up_by(uat, "marchhare-41928")
-    assert gitclaim.repo_uat_no_eligible_live_seat(led, uat, live)
+    assert not gitclaim.repo_uat_no_eligible_live_seat(led, uat, live)
     # Giveup seat still listed live but must not strand sibling via review_blocked
     # when the sibling is not the stamped author.
     assert not gitclaim.review_blocked_for_author(
