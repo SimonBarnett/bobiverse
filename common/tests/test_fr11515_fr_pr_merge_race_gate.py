@@ -54,3 +54,11 @@ def test_push_allows_fresh_branch_with_no_prs():
 def test_bob_worker_doc_mentions_fr_pr_merge_race_gate():
     doc = (ROOT / "bob" / "docs" / "bob-worker.md").read_text(encoding="utf-8-sig")
     assert "fr_pr_merge_race_gate.py" in doc
+
+
+def test_fr_skill_documents_check_done_skip_on_empty_resume_merged():
+    skill = (
+        ROOT / "bob" / ".grok" / "skills" / "bobiverse-bob-job-fr" / "SKILL.md"
+    ).read_text(encoding="utf-8-sig")
+    assert "Skip `check-done`" in skill
+    assert "MERGED" in skill
