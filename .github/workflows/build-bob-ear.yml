@@ -10,7 +10,7 @@
 name: build-bob-ear
 
 on:
-workflow_dispatch:
+  workflow_dispatch:
   pull_request:
     paths:
       - .github/workflows/build-bob-ear.yml
