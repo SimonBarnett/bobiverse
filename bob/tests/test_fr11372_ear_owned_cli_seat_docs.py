@@ -7,6 +7,7 @@ BOB = Path(__file__).resolve().parents[1]
 VISION = BOB / "VISION.md"
 AGENTS = BOB / "AGENTS.md"
 SKILL = BOB / ".grok" / "skills" / "bobiverse-bob-worker" / "SKILL.md"
+SKILL_BOB = BOB / ".grok" / "skills" / "bobiverse-bob" / "SKILL.md"
 
 
 def test_vision_s2_ear_starts_shop_worker_not_tray_agents_submenu():
@@ -52,3 +53,13 @@ def test_worker_skill_start_it_ear_not_tray_agents_submenu():
     assert "Agents > Plan" in chunk or "Plan / Priority" in chunk
     for name in ("Automatic", "Grok", "Cursor", "OpenCode"):
         assert name in text, name
+
+
+def test_bob_skill_tray_agents_row_ear_owned_not_tray_cli():
+    text = SKILL_BOB.read_text(encoding="utf-8")
+    row = text.split("| Agents / CLI seats |", 1)[1].split("\n|", 1)[0]
+    low = row.lower()
+    assert "plan" in low and "priority" in low
+    assert "automatic, grok, cursor" not in low
+    assert "ear" in low or "startworker" in low
+    assert "workers menu" in low or "11364" in low
