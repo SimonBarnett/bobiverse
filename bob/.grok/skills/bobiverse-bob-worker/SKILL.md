@@ -260,4 +260,6 @@ Intake bullets for this book are the second lesson, `lessons.md`, beside this fi
 - Worker hotpatch copies exe, sha256 and provenance.txt together. Seats keep the hashed copy under LocalAppData until the next start.
 <!-- harvest-tip:intake-in_ens_99026e89f7d4 -->
 - Harvest MRB on CONFLICTING lesson tip: merge main keep-both; FR workflow-scope doc in bob-worker.md.
+<!-- harvest-tip:intake-in_233e08be21964678 -->
+- When removing a tray submenu, update ctor-level menu contract tests in the same PR, not only absence asserts in the menu block.
 <!-- harvest-lessons-eof -->
