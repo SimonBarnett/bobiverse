@@ -33,3 +33,45 @@ def test_sticky_max_offer_still_blocks_a_second_job(tmp_path):
     }
     open_job = gitclaim._seat_open_job_in(tmp_path, doc, "marchhare-cloud1", 1_000.0, set())
     assert open_job.startswith("offered MRB")
+
+
+def test_sticky_max_clear_drops_pin_and_records_skip():
+    doc = {
+        "unaccepted": [
+            {
+                "offered_to": "flamingo-cloud1",
+                "offered_count": gitclaim.OFFER_STICKY_MAX,
+                "offered_ts": "2026-12-01T21:00:00+00:00",
+            }
+        ]
+    }
+    assert gitclaim._clear_sticky_max_same_seat_offer(doc, "flamingo-cloud1")
+    row = doc["unaccepted"][0]
+    assert "offered_to" not in row
+    assert "flamingo-cloud1" in (row.get("sticky_skip_seats") or [])
+
+
+def test_sticky_max_clear_no_op_below_cap():
+    doc = {
+        "unaccepted": [
+            {
+                "offered_to": "flamingo-cloud1",
+                "offered_count": gitclaim.OFFER_STICKY_MAX - 1,
+            }
+        ]
+    }
+    assert not gitclaim._clear_sticky_max_same_seat_offer(doc, "flamingo-cloud1")
+    assert doc["unaccepted"][0].get("offered_to") == "flamingo-cloud1"
+
+
+def test_sticky_max_clear_no_op_for_other_seat_pin():
+    doc = {
+        "unaccepted": [
+            {
+                "offered_to": "marchhare-cloud1",
+                "offered_count": gitclaim.OFFER_STICKY_MAX,
+            }
+        ]
+    }
+    assert not gitclaim._clear_sticky_max_same_seat_offer(doc, "flamingo-cloud1")
+    assert doc["unaccepted"][0].get("offered_to") == "marchhare-cloud1"
