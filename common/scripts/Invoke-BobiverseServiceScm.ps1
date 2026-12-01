@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 # AIRC-HIDE-01 / FR #9129: SCM status and start/stop via sc.exe; LocalSystem scheduled
 # task when cmdlet or sc.exe returns Access Denied (hidden service DACL).
 [CmdletBinding(DefaultParameterSetName = 'Library')]
@@ -21,7 +21,7 @@ function ConvertFrom-BobiverseScQueryOutput {
 }
 
 function Test-BobiverseServiceCmdletDenied {
-  <# True when Get-Service fails because the caller lacks rights (not missing service). #>
+  <# True when Get-Service fails (access denied, or hidden service looks missing — FR #11024). #>
     param([Parameter(Mandatory)][string]$Name)
     if ($Name -notmatch '^[A-Za-z0-9_.-]{1,64}$') { return $false }
     try {
@@ -29,7 +29,8 @@ function Test-BobiverseServiceCmdletDenied {
         return $false
     } catch {
         $msg = $_.Exception.Message
-        if ($msg -match '(?i)Cannot find any service|service .* was not found') { return $false }
+        # Hidden services: Get-Service reports missing though sc/SYSTEM still has LC (FR #11024).
+        if ($msg -match '(?i)Cannot find any service|service .* was not found') { return $true }
         if ($msg -match '(?i)access is denied|cannot open .* service') { return $true }
         return $false
     }

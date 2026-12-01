@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+import gitjobs_conn
+
 _BUCKETS = ("unaccepted", "accepted", "done")
 _PAYLOAD_KEYS = (
     "line",
@@ -46,21 +48,7 @@ def sqlite_path() -> Path | None:
     return Path(raw)
 
 
-def mssql_connection_string() -> str | None:
-    direct = os.environ.get("BOB_GITJOBS_CONNECTION_STRING", "").strip()
-    if direct:
-        return direct
-    server = os.environ.get("BOB_GITJOBS_SERVER", "").strip()
-    if not server:
-        return None
-    database = os.environ.get("BOB_GITJOBS_DATABASE", "gitjobs").strip() or "gitjobs"
-    driver = os.environ.get(
-        "BOB_GITJOBS_ODBC_DRIVER", "ODBC Driver 17 for SQL Server"
-    ).strip()
-    return (
-        f"DRIVER={{{driver}}};SERVER={server};DATABASE={database};"
-        "Trusted_Connection=yes;"
-    )
+mssql_connection_string = gitjobs_conn.mssql_connection_string
 
 
 def writers_configured() -> bool:

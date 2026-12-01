@@ -37,11 +37,7 @@ function Get-AircServiceState {
             $st = (Get-Service -Name $ServiceName -ErrorAction Stop).Status.ToString().ToUpperInvariant()
             return [pscustomobject]@{ State = $st; Via = 'get-service'; ExitCode = 0 }
         } catch {
-            if ($_.Exception.Message -notmatch '(?i)Cannot find any service|was not found') {
-                # fall through to sc
-            } else {
-                throw $_.Exception.Message
-            }
+            # fall through to sc (hidden service may look missing to Get-Service; FR #11024)
         }
     }
     $r = Get-BobiverseServiceScState -Name $ServiceName -ForceSystem:$ForceSystem -TimeoutSec $TimeoutSec
