@@ -30,8 +30,9 @@ def test_fr9052_heal_clears_marchhare_sticky_on_bobiverse_harvest(tmp_path, monk
         gitclaim.queue_path(tmp_path),
         {"v": 1, "unaccepted": [_row()], "accepted": [], "done": []},
     )
+    # FR #9256: harvest rows are clearable in detect; heal still rewrites stale stamps.
     snap = {"unaccepted": [_row()]}
-    assert len(sd.detect_sticky_auto_pin(snap)) == 1
+    assert sd.detect_sticky_auto_pin(snap) == []
     healed = gitclaim.heal_sticky_auto_pin_mismatch(tmp_path)
     assert healed
     assert "8922" in healed[0]

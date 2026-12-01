@@ -30,11 +30,21 @@ def test_fr8799_detect_sticky_auto_pin_skips_closed():
 
 
 def test_fr8799_open_sticky_mismatch_still_fires():
-    snap = {"unaccepted": [_row(state="open")]}
-    found = sd.detect_sticky_auto_pin(snap)
+    # FR #9256: bobiverse harvest pins are clearable; use a foreign repo for detect.
+    row = {
+        "task": "FR",
+        "repo": "SimonBarnett/other",
+        "id": "#1",
+        "state": "open",
+        "require_machine": "redqueen",
+        "title": "fix widget",
+        "body": "x",
+        "labels": [],
+    }
+    found = sd.detect_sticky_auto_pin({"unaccepted": [row]})
     assert len(found) == 1
     assert found[0]["id"] == sd.STICKY_PIN_ID
-    assert found[0]["evidence"]["row"] == "SimonBarnett/bobiverse#8750"
+    assert found[0]["evidence"]["row"] == "SimonBarnett/other#1"
 
 
 def test_fr8799_heal_drops_closed_fr_sticky(tmp_path: Path):

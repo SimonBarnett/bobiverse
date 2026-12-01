@@ -130,7 +130,11 @@ def test_labeled_needs_human_removes_fr_unlabeled_requeues(tmp_path: Path):
     )
     assert out.ok, out.err
     ids = {(r["task"], r["id"]) for r in gitclaim.load_unaccepted(tmp_path)}
-    assert ("FR", "#40") not in ids
+    # needs-human is a shop job (not SKIP_FR); label mutation keeps the row queued.
+    assert ("FR", "#40") in ids
+    row40 = next(r for r in gitclaim.load_unaccepted(tmp_path) if r["id"] == "#40")
+    labs = {str(x).strip().lower() for x in (row40.get("labels") or []) if str(x).strip()}
+    assert "needs-human" in labs
 
     out2 = bobreport.apply_git_webhook(
         tmp_path,

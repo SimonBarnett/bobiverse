@@ -438,23 +438,29 @@ def test_help_lists_assign_with_usage_and_rules(chair):
     # strangers do not see it
     assert not any(l.startswith("!assign") for l in pm(chair, "mallory", "!help"))
 
-def test_fr2730_assign_refuses_when_issue_open_says_closed(chair, monkeypatch):
-    # FR #2730: chair !assign path must refuse CLOSED FRs via live issue_open (FR #2340).
-    monkeypatch.setattr(gitclaim, "github_is_pull_checker", lambda **k: (lambda r, n: False))
-    monkeypatch.setattr(gitclaim, "github_issue_open_checker", lambda **k: (lambda r, n: False))
-    monkeypatch.setattr(gitclaim, "github_pr_exists_checker", lambda **k: (lambda r, n: True))
-    chair.acct["simon"] = "simon"
-    out = pm(chair, "simon", "!assign marchhare-41928 o/a FR 1")
-    assert out and out[0].startswith("assign: refused"), out
-    assert "CLOSED" in out[0] or "pull" in out[0].lower(), out
-    assert not any(s.startswith("PRIVMSG #marchhare") for s in chair.sent)
+def test_fr2730_assign_refuses_when_issue_open_says_closed(chair):
+    # FR #2730: assign_row refuses CLOSED FRs when an explicit checker says closed (FR #2340).
+    # Chair !assign is stamp-only (FR #10998); stamped-closed rows are purged before assign.
+    st, why = gitclaim.assign_row(
+        chair.home,
+        "marchhare-41928",
+        "o/a",
+        "FR",
+        "1",
+        issue_open=lambda _r, _n: False,
+        is_pull=lambda _r, _n: False,
+    )
+    assert st == "refused"
+    assert "CLOSED" in str(why) or "pull" in str(why).lower()
 
 
-def test_fr2730_assign_refuses_when_is_pull_true(chair, monkeypatch):
-    # FR #2730: chair !assign path must refuse FR rows that are actually pulls.
-    monkeypatch.setattr(gitclaim, "github_is_pull_checker", lambda **k: (lambda r, n: True))
-    monkeypatch.setattr(gitclaim, "github_issue_open_checker", lambda **k: (lambda r, n: True))
-    monkeypatch.setattr(gitclaim, "github_pr_exists_checker", lambda **k: (lambda r, n: True))
+def test_fr2730_assign_refuses_when_is_pull_true(chair):
+    # FR #2730 / #10998: chair !assign refuses pull-shaped FR stamps; no live is_pull.
+    doc = gitclaim.load_queue(chair.home)
+    row = doc["unaccepted"][0]
+    row["event"] = "pull_request"
+    row["url"] = "https://github.com/o/a/pull/1"
+    gitclaim._write_queue(gitclaim.queue_path(chair.home), doc)
     chair.acct["simon"] = "simon"
     out = pm(chair, "simon", "!assign marchhare-41928 o/a FR 1")
     assert out and out[0].startswith("assign: refused"), out

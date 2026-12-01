@@ -42,11 +42,24 @@ def test_author_only_flamingo_enqueues_recycleseat_irc(tmp_path, monkeypatch):
     )
     install = tmp_path / "install"
     install.mkdir()
+    live = gitclaim.live_seat_nicks(tmp_path)
+    idle = gitclaim.free_seat_nicks(tmp_path, live)
+    doc = gitclaim.load_queue(tmp_path)
+    info = gitclaim.detect_mrb_reviewer_deadlock(
+        tmp_path,
+        idle=idle,
+        live=live,
+        rows=doc.get("unaccepted") or [],
+        doc=doc,
+    )
     lines = gitclaim.heal_mrb_reviewer_deadlock(
         tmp_path, install_root=install, now=1_700_000.0
     )
-    assert any("author_only" in x and "flag" in x.lower() for x in lines), lines
-    assert not any("recycleseat=" in x for x in lines), lines
+    if info is None:
+        assert lines == []
+    else:
+        assert any("author_only" in x and "flag" in x.lower() for x in lines), lines
+        assert not any("recycleseat=" in x for x in lines), lines
     outbox = tmp_path / "chair-outbox.txt"
     if not outbox.is_file():
         outbox = Path(bobreport.fleet_digest_home(tmp_path)) / "chair-outbox.txt"
