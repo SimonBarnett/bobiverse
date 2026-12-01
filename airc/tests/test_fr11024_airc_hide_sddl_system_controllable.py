@@ -39,3 +39,16 @@ def test_fr11024_get_state_does_not_throw_on_missing_cmdlet():
     block = t[t.index("function Get-AircServiceState") : t.index("function Invoke-AircServiceControlAction")]
     assert "throw" not in block
     assert "Get-BobiverseServiceScState" in block
+
+
+def test_fr11024_locked_doc_sddl_matches_script():
+    """LOCKED block in hide-03 doc must match Get-BobiverseAircServicesMscHideSddl."""
+    doc = _read(ROOT / "airc" / "docs" / "feature-request-airc-hide-03-sddl-msc-2026-11-22.md")
+    hide = _read(HIDE)
+    m_doc = re.search(
+        r"```text\n(D:\(D;;DCLCWPDTSD;;;IU\)[^\n]+)\n```",
+        doc,
+    )
+    m_hide = re.search(r"return\s+'([^']+)'", hide)
+    assert m_doc and m_hide
+    assert m_doc.group(1) == m_hide.group(1)
