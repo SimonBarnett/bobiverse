@@ -39,6 +39,17 @@ def test_bob_tray_menu_tree_structure():
     assert i_agents < i_weights
 
 
+def test_fr11364_ctor_comments_no_workers_submenu():
+    """Hostile: TrayContext constructor docs must not still describe a Workers submenu."""
+    src = TRAY.read_text(encoding="utf-8-sig")
+    ctor_start = src.index("internal class TrayContext")
+    ctor_end = src.index("void SeedAgentChoices", ctor_start)
+    ctor = src[ctor_start:ctor_end]
+    assert "Workers{Grok" not in ctor
+    assert "No Workers submenu" in ctor
+    assert 'new ToolStripMenuItem("Workers")' not in ctor
+
+
 def test_tipform_menu_tree_structure():
     text = WATCH.read_text(encoding="utf-8")
     assert "$menu.Items.Add('Plan')" not in text
