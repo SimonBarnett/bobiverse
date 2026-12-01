@@ -832,13 +832,15 @@ if (-not $NoStart) {
             throw 'FR #7878 airc.exe missing or Airc did not start while a third-party antivirus is present'
         }
     }
-    # FR #9131: apply Services.msc hide SDDL after Running so Start-Service still works pre-sdset.
+    # AIRC-HIDE-03 / FR #9131 setter; FR #11024 redesign (no BA/SU deny). FR #11051 post-hide RUNNING check.
     if ($hasNativeAircHost -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
         Set-BobiverseAircServicesMscHide -Name 'Airc'
         $ctrlAfterHide = Join-Path $here 'Invoke-AircServiceControl.ps1'
         if (Test-Path -LiteralPath $ctrlAfterHide) {
-            $null = & $ctrlAfterHide -Action status
-            if ($LASTEXITCODE -ne 0) { throw 'FR #9131 post-sdset: AIRC-HIDE-01 helper status failed (service must stay controllable)' }
+            $statusOut = & $ctrlAfterHide -Action status -QueryName 'Airc' 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0 -or "$statusOut" -notmatch '(?m)^RUNNING via=') {
+                throw ("FR #11051 post-hide: helper status must report RUNNING via= (got exit=$LASTEXITCODE raw=" + ($statusOut -replace '\s+', ' ').Trim() + ')')
+            }
         }
     }
 } else {

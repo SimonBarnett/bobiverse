@@ -56,7 +56,8 @@ def test_fr9131_install_airc_applies_hide_after_start():
     assert hide_idx > start_svc
     block = t[hide_idx : hide_idx + 1200]
     assert "Invoke-AircServiceControl" in block
-    assert "hasAircExe" in block
+    assert "hasNativeAircHost" in block
+    assert "RUNNING via=" in block
 
 
 @needs_win_ps

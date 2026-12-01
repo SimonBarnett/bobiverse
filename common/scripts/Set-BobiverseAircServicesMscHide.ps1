@@ -1,5 +1,7 @@
 #Requires -Version 5.1
 # AIRC-HIDE-03 / FR #9131, redesign FR #11024: Services.msc hide SDDL for service Airc.
+# FR #11024 supersedes #9131 BA/SU deny ACEs. Install-Airc still calls Set-BobiverseAircServicesMscHide;
+# the LOCKED descriptor below is IU-only deny (SYSTEM/BA remain queryable per #11051).
 [CmdletBinding()]
 param(
     [Parameter(ParameterSetName = 'SelfTest')]
@@ -12,6 +14,15 @@ Set-StrictMode -Version Latest
 function Get-BobiverseAircServicesMscHideSddl {
     # IU-only deny: EnumServicesStatusEx omits without LC for interactive callers; BA/SU deny broke SYSTEM via Administrators/SERVICE (FR #11024).
     return 'D:(D;;DCLCWPDTSD;;;IU)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)'
+}
+
+function Test-BobiverseAircHideSddlAllowsSystemStatusQuery {
+    <# FR #11051: reject descriptors that deny BA/SU/SY SERVICE_QUERY_STATUS (LC). #>
+    param([Parameter(Mandatory)][string]$Sddl)
+    if ($Sddl -match '\(D;;[^)]*;;;BA\)') { return $false }
+    if ($Sddl -match '\(D;;[^)]*;;;SU\)') { return $false }
+    if ($Sddl -match '\(D;;[^)]*LC[^)]*;;;SY\)') { return $false }
+    return $true
 }
 
 function Get-BobiverseServiceSdshowDescriptor {
@@ -45,6 +56,9 @@ function Set-BobiverseAircServicesMscHide {
     )
     if ($Name -notmatch '^[A-Za-z0-9_.-]{1,64}$') { throw 'bad service name' }
     $want = Get-BobiverseAircServicesMscHideSddl
+    if (-not (Test-BobiverseAircHideSddlAllowsSystemStatusQuery -Sddl $want)) {
+        throw 'FR #11051 hide SDDL denies SYSTEM status query (LC); refuse sdset'
+    }
     if (Test-BobiverseAircServicesMscHideApplied -Name $Name -ExpectedSddl $want) {
         Write-Host "INFO FR #9131 Services.msc hide SDDL already applied to $Name"
         return
@@ -69,6 +83,7 @@ function Set-BobiverseAircServicesMscHideSelfTest {
     Assert ($sddl -match '^D:\(D;;DCLCWPDTSD;;;IU\)') 'sddl-shape'
     Assert ($sddl -notmatch '\(D;;[^)]*;;;BA\)') 'no-ba-deny'
     Assert ($sddl -notmatch '\(D;;[^)]*;;;SU\)') 'no-su-deny'
+    Assert (Test-BobiverseAircHideSddlAllowsSystemStatusQuery -Sddl $sddl) 'system-status-query-allowed'
     Assert ($sddl -match 'S:\(AU;FA;') 'sddl-sacl'
     Assert ($null -ne (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) 'fn-set'
     Assert ($null -ne (Get-Command Test-BobiverseAircServicesMscHideApplied -ErrorAction SilentlyContinue)) 'fn-test'
