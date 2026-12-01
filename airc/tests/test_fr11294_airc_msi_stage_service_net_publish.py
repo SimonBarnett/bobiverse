@@ -42,3 +42,15 @@ def test_fr11294_pack_staging_fail_closed_on_missing_hostfxr_after_copy():
     pack = _t(PACK)
     assert "publish directory is empty (FR #11294)" in pack
     assert "hostfxr.dll missing after publish copy (FR #11294)" in pack
+
+
+def test_fr11294_build_msi_wires_pre_heat_assert_before_heat():
+    """Build-Msi must call Assert-BobiverseAircStageBeforeHeat before heat for airc only."""
+    pack = _t(PACK)
+    idx = pack.index("function Build-Msi")
+    window = pack[idx : idx + 5000]
+    wire = "if ($Name -eq 'airc') { Assert-BobiverseAircStageBeforeHeat -Stage $Stage }"
+    assert wire in window
+    assert_pos = window.index("Assert-BobiverseAircStageBeforeHeat")
+    heat_pos = window.index("& $heat dir")
+    assert assert_pos < heat_pos
