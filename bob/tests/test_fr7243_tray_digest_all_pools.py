@@ -1,4 +1,4 @@
-"""FR #7243: tray shows every digest pool, not a fixed xAI / OpenCode-Go / Copilot trio."""
+"""FR #7243: tray shows digest extra pools; fleet catalog is OpenCode go (FR #11403)."""
 from __future__ import annotations
 
 import json
@@ -16,10 +16,7 @@ STATUS_CS = ROOT / "tray" / "dialogs" / "BobStatus.cs"
 DOCS = ROOT / "docs" / "bob-tray-dialogs.md"
 PS = os.environ.get("BOB_TEST_POWERSHELL") or "powershell.exe"
 
-CANON = (
-    "opencode-go",
-    "copilot",
-)
+CANON = ("opencode-go",)
 
 
 def _ps(script: str) -> str:
@@ -35,7 +32,7 @@ def _ps(script: str) -> str:
 
 @pytest.mark.skipif(os.name != "nt" or not PS, reason="Windows PowerShell")
 def test_fr7243_six_pool_digest_fixture_headings():
-    """Acceptance: fleet catalog is OpenCode go + Copilot (FR #7326)."""
+    """Acceptance: fleet catalog is OpenCode go only (FR #7326 / #11403)."""
     script = f"""
 . '{HOVER}'
 $d = ConvertFrom-Json @'
@@ -71,7 +68,7 @@ $o | ConvertTo-Json -Compress
     assert "Cursor / Grok chat" not in joined
     assert "OpenCode free" not in joined
     assert "OpenCode go 55%" in joined
-    assert "Copilot 33%" in joined
+    assert "Copilot" not in joined
     assert "cursor" not in ids
     assert "opencode-free" not in ids
 

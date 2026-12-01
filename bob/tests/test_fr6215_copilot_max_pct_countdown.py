@@ -234,9 +234,10 @@ def test_status_still_uses_formatter_line():
     assert "CopilotLine" in src
 
 
-def test_watch_uses_format_bob_copilot_pool_line():
+def test_watch_does_not_paint_copilot_fr11403():
     w = WATCH.read_text(encoding="utf-8-sig")
-    assert "Format-BobCopilotPoolLine" in w
+    sec = w[w.index("function Rebuild-BobTrayTiles") : w.index("Atomic swap on the TipForm")]
+    assert "Format-BobCopilotPoolLine" not in sec
 
 
 def test_no_copilot_enable_in_fr_scope():

@@ -50,9 +50,9 @@ def test_fr6214_tipform_paints_one_shared_cursor_xai_capacity_row():
     # FR #6285: TipForm section heading is xAI weekly only (Cursor not mixed in).
     assert "xAI weekly" in sec
     assert "Cursor / xAI" not in sec
-    # OpenCode + Copilot remain distinct family rows.
+    # OpenCode family row; Copilot unpainted (FR #11403).
     assert "Family 'opencode'" in sec or 'Family "opencode"' in sec
-    assert "Family 'copilot'" in sec or 'Family "copilot"' in sec
+    assert "Family 'copilot'" not in sec and 'Family "copilot"' not in sec
     # At most one fuel-family capacity paint for the shared cursor/xai pool.
     cursor_family = sec.count("Family 'cursor'") + sec.count('Family "cursor"')
     xai_family = sec.count("Family 'xai'") + sec.count('Family "xai"')
@@ -69,7 +69,8 @@ def test_fr6214_status_one_shared_section_not_two_capacity_headers():
     assert 'Section(g, y, "xAI weekly"' in render
     assert "Cursor / xAI" not in render
     assert "foreach (StatusRow r in m.Grok)" in render
-    assert '"opencode"' in render and '"copilot"' in render
+    assert '"opencode"' in render
+    assert 'Section(g, y, "Copilot"' not in render
 
 
 def test_fr6214_capacity_does_not_treat_cursor_and_xai_as_independent_totals():
