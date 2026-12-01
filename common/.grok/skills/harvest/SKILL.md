@@ -968,8 +968,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Post-merge MRB: checkout headRefOid worktree, re-run hostile pins, board PASS @ sha, DONE without merge gate.
 <!-- harvest-tip:intake-in_c43e27928f064b57 -->
 - Empty chair focus.json must hit _sync_focus_repos_mssql global InFocus clear without NOT IN
-<!-- harvest-tip:intake-in_ens_66bbefb0d653 -->
-- MSI RunInstall: Copy-BobiverseVersion must honour -MsiProductVersion and must not clobber InstallRoot\VERSION
 <!-- harvest-tip:intake-in_ens_3dadf5796e23 -->
 - Install-Airc QuietExec: quote SetInstallCmd paths on WinPS 5.1 (FR #3741).
 <!-- harvest-tip:intake-in_ens_f2498769396b -->
