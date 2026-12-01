@@ -921,6 +921,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Install-BobEarExe provenance: hex SHA lines need a separate decimal elseif in Get-ProvHashMap or size keys never enter the map.
 <!-- harvest-tip:intake-in_a464a6dc7af44ba4 -->
 - When overlay duplicate closes an MRB pull while the seat still holds ACK, worker FINISH and mrb_merge_gate refuse PASS/merge; wire GIVEUP mrb-head-closed.
+<!-- harvest-tip:intake-in_ens_60c6d9ba7b86 -->
+- Theme FR index: #10997 is JSON reorder only; chair self-MRB scrap is #10999 --- pin with regex on self-mrb..#10997 in docs tests.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
