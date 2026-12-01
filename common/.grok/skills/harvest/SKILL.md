@@ -852,6 +852,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - via-intake TipForm-restore titles are shop FR receipts: seat closes NOT_PLANNED with #9462 pointer, not a new implement PR from redqueen
 <!-- harvest-tip:intake-in_4c97705a548646c6 -->
 - gitjobs FR-1: ship SQL DDL + gitjobs_migrate.py --dry-run in CI; walrus apply stays ops sqlcmd not seat pin
+<!-- harvest-tip:intake-in_8247a8eea2f14952 -->
+- After label webhooks, call offer_preplan.ingest_json_queue so !bored order tracks JSON before hourly resync.
+<!-- harvest-tip:intake-in_cec33a9adf3447f4 -->
+- When cutting queue.json SoT, test _load_queue_unlocked_for_offer in isolation --- full offer_focus_top still touches queue.json for legacy heals
 <!-- harvest-tip:intake-in_1b6d327d31054e4b -->
 - offer_focus_top default checkers are None; depends_issue_open_checker is heal/sweep only (FR #10998 `_offer_stamp_checkers`)
 <!-- harvest-lessons-eof -->
