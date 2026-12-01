@@ -90,6 +90,79 @@ def _seat_on_shop(nick: str, channel: str) -> bool:
     return False
 
 
+_BORED_NAK = __import__("re").compile(
+    r"(?is)^(?P<seat>\S+):\s+NAK\s+!BORED\s+busy\s*\((?P<why>[^)]*)\)"
+)
+
+
+def maybe_file_bored_nak(
+    home: Path | str,
+    speaker: str,
+    channel: str,
+    body: str,
+    *,
+    log=None,
+    opener=None,
+) -> bool:
+    """Jeeves ``seat: NAK !BORED busy (reason)`` -> one intake issue with the seat log."""
+    if (speaker or "").strip().lower() != "jeeves":
+        return False
+    match = _BORED_NAK.match((body or "").strip())
+    if match is None:
+        return False
+    seat = match.group("seat").rstrip(":")
+    why = (match.group("why") or "busy").strip()
+    logs = seat_log_candidates(home, seat)
+    excerpt = ""
+    log_name = "not found"
+    if logs:
+        newest = max(logs, key=lambda p: p.stat().st_mtime)
+        log_name = str(newest)
+        excerpt = log_tail(newest)
+    text = (
+        "what: seat !bored NAK\n"
+        f"where: nick {seat} channel {channel}\n"
+        f"reason: {redact(why)[:300]}\n"
+        f"evidence: {redact(body or '')[:500]}\n"
+        f"seat log: {log_name}\n"
+        "---- log tail ----\n"
+        f"{excerpt or '(empty)'}\n"
+    )[:_BODY_CAP]
+    key_src = f"{seat}|bored|{why}"
+    payload = {
+        "kind": "issue",
+        "repo": "SimonBarnett/bobiverse",
+        "title": f"seat NAK {seat} !bored {why}"[:100],
+        "body": text,
+        "idempotency_key": "bored-nak-" + hashlib.sha256(key_src.encode("utf-8")).hexdigest()[:32],
+        "source": {
+            "machine": _machine_pid(seat)[0] or seat,
+            "agent": "bob-ear",
+            "skill_book": "bobiverse-bob",
+        },
+    }
+    data = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        INTAKE_URL, data=data, headers={"Content-Type": "application/json"}, method="POST"
+    )
+    open_url = opener or urllib.request.urlopen
+    try:
+        with open_url(request, timeout=15) as resp:
+            if log:
+                log(f"INFO bored-nak-intake nick={seat} status={getattr(resp, 'status', '')}")
+    except Exception as exc:
+        queued = Path(home) / "report-outbox"
+        try:
+            queued.mkdir(parents=True, exist_ok=True)
+            name = "nack-" + payload["idempotency_key"] + ".json"
+            (queued / name).write_text(json.dumps(payload) + "\n", encoding="utf-8")
+        except OSError:
+            pass
+        if log:
+            log(f"WARN bored-nak-intake nick={seat} queued {type(exc).__name__}")
+    return True
+
+
 def maybe_file_nack(
     home: Path | str,
     nick: str,

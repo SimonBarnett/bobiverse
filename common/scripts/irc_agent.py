@@ -5608,9 +5608,18 @@ class Client:
             # Fresh !bored is not throttled with a NAK. Offer.
             info(f"INFO git-claim bored wait ignored nick={src}")
         elif gate == "busy":
-            # Fuel pause only. A fresh !bored is not NAK'd. Unfinished work is
-            # released in bored_gate and offered on the ok path.
-            info(f"INFO git-claim bored quiet busy nick={src} reason=fuel")
+            why = ""
+            with contextlib.suppress(Exception):
+                why = gitclaim.bored_gate_busy_reason(
+                    self.home, src, now, session_started=session_started
+                )
+            line = gitclaim.format_bored_busy_nak(src, why or "busy")
+            self._git_say(target, line)
+            info(f"INFO git-claim bored nack {line} nick={src}")
+            with contextlib.suppress(Exception):
+                gitclaim.announce_fleet_work(
+                    self._digest_home(), "NAK", src, {}, detail=why or "busy"
+                )
             return
         elif gate == "reoffer":
             held = gitclaim.accepted_job_for_seat(self.home, src)
@@ -5619,7 +5628,9 @@ class Client:
                 self._git_say(target, line)
                 info(f"INFO git-claim bored reoffer {line} nick={src}")
                 return
-            info(f"INFO git-claim bored reoffer missing nick={src}")
+            line = gitclaim.format_bored_busy_nak(src, "accepted row missing")
+            self._git_say(target, line)
+            info(f"INFO git-claim bored nack {line} nick={src}")
             return
         self._refresh_ledger()
         only_key = None
@@ -5701,7 +5712,9 @@ class Client:
             except Exception as exc:  # noqa: BLE001
                 info(f"WARN workers idle error {type(exc).__name__}")
             return
-        info(f"INFO git-claim bored offer failed nick={src}")
+        line = gitclaim.format_bored_busy_nak(src, "offer failed")
+        self._git_say(target, line)
+        info(f"INFO git-claim bored nack {line} nick={src}")
 
     def _refresh_ledger(self) -> None:
         """t852u: learn PR commit authors (seat nicks) for the rows that could be offered next; bounded + cached."""
@@ -6054,6 +6067,9 @@ class Client:
                 import ear_nack_intake
 
                 ear_nack_intake.maybe_file_nack(
+                    self.home, src, target, body, log=info
+                )
+                ear_nack_intake.maybe_file_bored_nak(
                     self.home, src, target, body, log=info
                 )
             except Exception as exc:  # noqa: BLE001
