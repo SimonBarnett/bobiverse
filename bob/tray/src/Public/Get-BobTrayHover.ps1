@@ -3174,15 +3174,20 @@ function Format-BobTrayWorkerLine {
     $md = [regex]::Match($job, 'https://github\.com/([^/\s]+)/([^/\s]+)/(?:issues|pull)/(\d+)')
     if ($md.Success) { $jobRef = '{0}/{1}#{2}' -f $md.Groups[1].Value, $md.Groups[2].Value, $md.Groups[3].Value }
     else {
-        $bare = [regex]::Match($job, '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)')
-        if ($bare.Success) { $jobRef = '{0}#{1}' -f $bare.Groups[1].Value, $bare.Groups[2].Value }
-    }
-    if (-not $jobRef) {
         $short = [regex]::Match($job, '(?i)^([A-Za-z0-9_.-]+)\s+(?:MRB|FR|FIX|UAT)\s+#(\d+)')
         if ($short.Success) { $jobRef = 'SimonBarnett/{0}#{1}' -f $short.Groups[1].Value, $short.Groups[2].Value }
+        else {
+            $bare = [regex]::Match($job, '([A-Za-z0-9_.-]{2,}/[A-Za-z0-9_.-]{2,})#(\d+)')
+            if ($bare.Success) { $jobRef = '{0}#{1}' -f $bare.Groups[1].Value, $bare.Groups[2].Value }
+        }
     }
     if ($state -eq 'doing' -or $state -eq 'offered' -or $state -eq 'running' -or $state -eq 'waiting') {
-        $text = $(if ($jobRef) { $jobRef } else { 'working' })
+        if ($jobRef) { $text = $jobRef }
+        elseif ($job) {
+            $text = ($job -replace '[\r\n\t]+', ' ').Trim()
+            if (-not $text) { $text = 'working' }
+        }
+        else { $text = 'working' }
     }
     if ($null -ne $sinceMins) {
         $h = [int][Math]::Floor($sinceMins / 60)

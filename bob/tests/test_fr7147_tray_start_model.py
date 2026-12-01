@@ -1,4 +1,4 @@
-"""FR #7147: tray seat list shows digest CLI + start_model + mismatch (no secrets)."""
+"""FR #7147 / PR #11588: tray seat lines show job ref or work text; digest still carries start_model (no secrets in paint)."""
 from __future__ import annotations
 
 import json
@@ -42,7 +42,7 @@ def _run(body: str, tmp_path: Path) -> list[str]:
 
 
 def test_fr7147_format_helpers_mention_start_model():
-    """Static pin: both TipForm and Status formatters read start_model / mismatch."""
+    """Static pin: paint drops model tags; digest ingest still reads start_model."""
     h = HOVER.read_text(encoding="utf-8-sig")
     d = DIALOGS.read_text(encoding="utf-8-sig")
     fmt = h[h.index("function Format-BobTrayWorkerLine") : h.index("function Get-BobTrayDigestWorkers")]
@@ -72,7 +72,7 @@ Format-BobTrayStatusWorkerLine -Nick 'redqueen-202' -State 'offered' -Work 'bobi
         "redqueen-102: FR o/r#7",
         "redqueen-103: idle",
         "redqueen-201: idle",
-        "redqueen-202: offered: bobiverse FR #1",
+        "redqueen-202: SimonBarnett/bobiverse#1",
     ]
     assert "EXAMPLE_GROK" not in "\n".join(out)
     assert "w-mh" not in "\n".join(out)
@@ -122,5 +122,5 @@ Get-BobTrayDigestWorkerLinesForMachine -Digest $doc -MachineId 'redqueen'
 """,
         tmp_path,
     )
-    assert any("EXAMPLE_GROK_MAX!" in line and "redqueen-4242" in line for line in out)
-    assert any("[grok/EXAMPLE_GROK_MAX!]" in line for line in out)
+    assert any("redqueen-4242:" in line and "SimonBarnett/bobiverse#7147" in line for line in out)
+    assert not any("EXAMPLE_GROK" in line for line in out)
