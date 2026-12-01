@@ -1024,6 +1024,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When multi-lesson harvest intake promotes, skip sibling overlay and split tail lessons via promote_split_child file_submission (FR #11484).
 <!-- harvest-tip:intake-in_870f890f1a004e7d -->
 - Pin ^on:\\n  workflow_dispatch: --- unindented dispatch breaks Actions YAML and passes loose in-on regex tests.
+<!-- harvest-tip:intake-in_ens_3a01f6932cba -->
+- Doc-only FRs after a product merge: flip the superseding dual-path pytest to assert absence and add fr-N pins on doc line + New-BobGitWebhook.ps1 URL.
 <!-- harvest-tip:intake-in_ens_43cb1e89f827 -->
 - mrb_merge_gate scans every PR comment for FR#issue mentions --- prior seat boards citing held siblings block merge until hold clears
 <!-- harvest-lessons-eof -->
