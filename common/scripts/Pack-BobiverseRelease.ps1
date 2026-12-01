@@ -1166,6 +1166,13 @@ function Build-Msi([string]$Name, [string]$Stage) {
     $cg = "Bobiverse$($Name)Files"
     $harvested = Join-Path $wixWork 'HarvestedFiles.wxs'
     if ($Name -eq 'airc') { Assert-BobiverseAircStageBeforeHeat -Stage $Stage }
+    if ($Name -eq 'bob') {
+        if ($SkipJeevesAgentExe) {
+            Write-Host 'WARN FR #11416: skipped bob jeeves systray icon gate (-SkipJeevesAgentExe)'
+        } else {
+            $null = Assert-BobiverseBobJeevesSystrayIcon -Stage $Stage
+        }
+    }
     Assert-BobiverseHeatStagePath -Stage $Stage
     & $heat dir $Stage -cg $cg -gg -sfrag -srd -sreg -scom -dr INSTALLDIR -var var.StageDir -out $harvested
     if ($LASTEXITCODE -ne 0) { throw "heat failed $LASTEXITCODE" }

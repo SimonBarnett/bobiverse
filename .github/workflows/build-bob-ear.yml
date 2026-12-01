@@ -31,6 +31,7 @@ on:
       - bob/tests/test_fr11363_bob_copilot.py
       - bob/tests/test_fr11366_ear_copilot_seats.py
       - bob/tests/test_fr11369_ear_copilot_seat_mcp.py
+      - bob/tests/test_fr11370_ear_copilot_seat_dispatch.py
       - common/scripts/account_map.py
       - common/scripts/agent_control.py
       - common/scripts/ai_root.py
@@ -57,6 +58,7 @@ on:
       - common/scripts/done_usage.py
       - common/scripts/ear_cloud_workers.py
       - common/scripts/ear_copilot_workers.py
+      - common/scripts/ear_copilot_seat.py
       - common/scripts/ear_pool_stale_report.py
       - common/scripts/ergo_brief.py
       - common/scripts/filexfer.py
@@ -132,6 +134,7 @@ on:
       - bob/tests/test_fr11363_bob_copilot.py
       - bob/tests/test_fr11366_ear_copilot_seats.py
       - bob/tests/test_fr11369_ear_copilot_seat_mcp.py
+      - bob/tests/test_fr11370_ear_copilot_seat_dispatch.py
       - common/scripts/account_map.py
       - common/scripts/agent_control.py
       - common/scripts/ai_root.py
@@ -158,6 +161,7 @@ on:
       - common/scripts/done_usage.py
       - common/scripts/ear_cloud_workers.py
       - common/scripts/ear_copilot_workers.py
+      - common/scripts/ear_copilot_seat.py
       - common/scripts/ear_pool_stale_report.py
       - common/scripts/ergo_brief.py
       - common/scripts/filexfer.py
