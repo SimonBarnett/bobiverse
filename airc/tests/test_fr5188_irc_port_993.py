@@ -50,35 +50,6 @@ def test_start_scripts_default_993():
         assert "[int]$Port = 6697" not in text, name
 
 
-def test_connect_falls_back_after_993_timeout(monkeypatch):
-    calls: list[int] = []
-
-    def fake_create(addr, timeout=30):
-        host, port = addr
-        calls.append(int(port))
-        if int(port) == 993:
-            err = OSError(errno.ETIMEDOUT, "timed out")
-            err.winerror = 10060
-            raise err
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.bind(("127.0.0.1", 0))
-        return sock
-
-    monkeypatch.setattr(svc.socket, "create_connection", fake_create)
-    args = argparse.Namespace(
-        host="irc.example.test",
-        port=993,
-        tls=False,
-        tls_insecure=False,
-        home="unused",
-        transport="tls",  # FR #7999: pin TLS-only so this exercises port fallback
-        ws_url="",
-    )
-    console = svc.AircConsoleService.__new__(svc.AircConsoleService)
-    console.args = args
-    console.sock = None
-    console.connect()
-    assert calls == [993, 6697]
-    assert console.args.port == 6697
-    assert console.sock is not None
-    console.sock.close()
+def test_resolve_irc_ports_still_orders_tls_listener_ports():
+    """Port helpers remain for legacy scripts; Airc service dials WSS only (FR #11445)."""
+    assert svc.resolve_irc_ports(993) == [993, 6697]

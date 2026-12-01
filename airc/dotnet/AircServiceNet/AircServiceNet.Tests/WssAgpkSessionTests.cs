@@ -30,7 +30,7 @@ public sealed class WssAgpkSessionTests
                 ShopMode = "wonderland",
                 Home = home,
                 LogFile = Path.Combine(home, "console.log"),
-                TransportOrder = "wss,tls",
+                TransportOrder = "wss",
                 WssUrl = "wss://wsirc.ntsa.uk",
             };
             var creds = AircCredentials.Load(options);

@@ -84,6 +84,46 @@ def test_copilot_off_empty_seats_in_digest(home: Path):
     assert doc.get("copilot", {}).get("seats") == []
 
 
+def test_copilot_seats_omit_when_publish_stale(home: Path):
+    rows = [
+        {
+            "nick": "flamingo-copilot1",
+            "model": "Copilot-MRB",
+            "token_state": "available",
+            "up": True,
+        }
+    ]
+    assert bobcallback_handle(
+        home,
+        {
+            "op": "merge",
+            "machine": "flamingo",
+            "copilot_seats": rows,
+            "lastSeen": "2020-01-01T00:00:00Z",
+        },
+    )[0] == 204
+    doc = bobreport.build_digest_object(home, "Jeeves")
+    assert doc.get("copilot", {}).get("seats") == []
+
+
+def test_copilot_seats_omit_when_machine_offline(home: Path):
+    rows = [
+        {
+            "nick": "flamingo-copilot1",
+            "model": "Copilot-MRB",
+            "token_state": "available",
+            "up": True,
+        }
+    ]
+    assert bobcallback_handle(
+        home,
+        {"op": "merge", "machine": "flamingo", "copilot_seats": rows, "online": True},
+    )[0] == 204
+    bobreport.shop_down(home, "flamingo")
+    doc = bobreport.build_digest_object(home, "Jeeves")
+    assert doc.get("copilot", {}).get("seats") == []
+
+
 def test_ear_supervisor_rows_when_on(home: Path, monkeypatch: pytest.MonkeyPatch):
     _allowance_file(home)
     monkeypatch.setattr(ecw, "connected_copilot_nicks", lambda _m: ["flamingo-copilot1"])

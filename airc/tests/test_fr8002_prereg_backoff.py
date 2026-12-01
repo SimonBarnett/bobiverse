@@ -42,29 +42,29 @@ def test_prereg_window_stays_under_ergo_ip_limit():
     assert opened * len(svc.resolve_irc_ports(993)) < ERGO_IP_LIMIT_PER_10MIN
 
 
-def test_connect_reset_does_not_open_the_next_port(monkeypatch):
-    """FR #8002: TLS pre-reg reset skips remaining TLS ports this round.
-
-    Pin ``transport=tls`` so FR #8057's default WSS-first order does not open
-    443 via connect_ws before the TLS candidates under test.
-    """
+def test_connect_wss_reset_raises_without_tls_fallback(monkeypatch):
+    """FR #11445: failed WSS does not fall back to raw TLS 993/6697."""
     calls: list[int] = []
 
     def fake_create(addr, timeout=30):
         _host, port = addr
         calls.append(int(port))
+        raise AssertionError("raw TLS must not run")
+
+    def fail_ws(url, timeout=30, verify=True):
         err = OSError(errno.ECONNRESET, "forcibly closed")
         err.winerror = 10054
         raise err
 
     monkeypatch.setattr(svc.socket, "create_connection", fake_create)
+    monkeypatch.setattr(svc._ws, "connect_ws", fail_ws)
     args = argparse.Namespace(
         host="irc.example.test",
         port=993,
         tls=False,
         tls_insecure=False,
-        transport="tls",
-        ws_url="",
+        transport="wss",
+        ws_url="wss://wsirc.ntsa.uk",
     )
     console = svc.AircConsoleService.__new__(svc.AircConsoleService)
     console.args = args
@@ -75,7 +75,7 @@ def test_connect_reset_does_not_open_the_next_port(monkeypatch):
         pass
     else:
         raise AssertionError("reset must raise")
-    assert calls == [993]
+    assert calls == []
 
 
 def test_stop_during_long_backoff_returns(tmp_path, monkeypatch):

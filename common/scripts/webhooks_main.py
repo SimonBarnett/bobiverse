@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""webhooks.exe entry. API and git webhooks. Not the IRC chair.
+
+Service BobWebhooks runs this executable. ircJeeves runs jeeves.exe.
+"""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import bobcallback
+import jeeves_settings
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="Bob webhooks and API listener")
+    p.add_argument("--digest-home", default="", help="Digest home (queue, hours, jira files)")
+    p.add_argument("--chair-home", default="", help="Chair home for appliance-settings.json")
+    p.add_argument("--bind", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=7700)
+    args = p.parse_args()
+    digest = Path(args.digest_home).expanduser() if args.digest_home else bobcallback.bobreport.digest_path(Path(".")).parent
+    if args.chair_home:
+        applied = jeeves_settings.apply_file_settings(Path(args.chair_home).expanduser())
+        print("INFO webhooks settings_applied=" + ",".join(applied), flush=True)
+    bobcallback.assert_home_usable(digest)
+    try:
+        httpd = bobcallback.serve(digest, host=args.bind, port=args.port)
+    except OSError as exc:
+        print(f"ERROR webhooks bind failed host={args.bind} port={args.port} err={exc}", flush=True)
+        raise SystemExit(1) from exc
+    host, port = httpd.server_address[:2]
+    print(f"INFO webhooks listen {host}:{port} exe=webhooks", flush=True)
+    bobcallback.serve_forever_guarded(httpd)
+
+
+if __name__ == "__main__":
+    main()

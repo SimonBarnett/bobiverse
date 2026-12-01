@@ -714,35 +714,14 @@ class AircConsoleService:
         self._transport_desc = None
         self._transport_logged = False
         last: OSError | None = None
-        # FR #8002: after a TLS pre-reg reset, skip remaining TLS ports this round
-        # (ip-limit), but still try WSS when it is in the transport list (FR #7999).
-        skip_tls = False
         for kind, target in resolve_irc_transports(self.args):
-            if kind == "tls" and skip_tls:
+            if kind != "wss":
                 continue
-            sock = None
             try:
-                if kind == "tls":
-                    port = int(target)
-                    raw = socket.create_connection((self.args.host, int(port)), timeout=30)
-                    sock = raw
-                    if self.args.tls:
-                        ctx = ssl.create_default_context()
-                        if self.args.tls_insecure:
-                            ctx.check_hostname = False
-                            ctx.verify_mode = ssl.CERT_NONE
-                        sock = ctx.wrap_socket(raw, server_hostname=self.args.host)
-                    sock.settimeout(1.0)
-                    self.sock = sock
-                    self._last_recv = time.monotonic()
-                    self.args.port = int(port)
-                    self._transport_desc = f"tls {self.args.host}:{port}"
-                    info(f"INFO connected {self.args.host}:{port} tls={self.args.tls}")
-                    return
-                # wss candidate (FR #7999): --tls-insecure also relaxes WSS verification.
-                ws = _ws.connect_ws(str(target), timeout=30, verify=not self.args.tls_insecure)
-                ws.settimeout(1.0)
-                self.sock = ws
+                # --tls-insecure also relaxes WSS certificate verification.
+                sock = _ws.connect_ws(str(target), timeout=30, verify=not self.args.tls_insecure)
+                sock.settimeout(1.0)
+                self.sock = sock
                 self._last_recv = time.monotonic()
                 label = _ws.safe_label(str(target))
                 self._transport_desc = f"wss {label}"
@@ -750,37 +729,10 @@ class AircConsoleService:
                 return
             except OSError as exc:
                 last = exc
-                detail = str(exc)
-                try:
-                    import airc_connect_probe as _probe
-                    kind_c = _probe.classify_connect_error(exc, bytes_sent=0)
-                    detail = _probe.format_class(
-                        kind_c, exc, host=str(self.args.host), port=int(target) if str(target).isdigit() else 0
-                    )
-                except Exception:
-                    pass
-                if kind == "tls":
-                    if is_prereg_connection_reset(exc):
-                        skip_tls = True
-                        info(
-                            f"INFO connect {self.args.host}:{target} failed ({detail}); "
-                            "skipping remaining TLS ports this round"
-                        )
-                    else:
-                        info(
-                            f"INFO connect {self.args.host}:{target} failed ({detail}); "
-                            "trying next transport"
-                        )
-                else:
-                    info(
-                        f"INFO connect wss {_ws.safe_label(str(target))} failed ({exc}); "
-                        "trying next transport"
-                    )
-                if sock is not None:
-                    try:
-                        sock.close()
-                    except Exception:
-                        pass
+                info(
+                    f"INFO connect wss {_ws.safe_label(str(target))} failed ({exc}); "
+                    "no further transport candidates"
+                )
                 self.sock = None
                 continue
         if last is not None:
@@ -2078,10 +2030,9 @@ FALLBACK_IRC_PORTS = (993, 6697)
 # FR #7999: IRC-over-WebSocket (RFC 6455) on 443 through a Cloudflare-proxied hostname.
 # TLS-inspecting firewalls reset 993/6697; ordinary HTTPS on 443 survives.
 DEFAULT_IRC_WS_URL = "wss://wsirc.ntsa.uk"
-# FR #8057 / Si 15:23: WSS first (443), then TLS 993/6697. #8052 had flipped to
-# tls,wss against a stale #7999 acceptance line; #7999 body now matches WSS-first.
-DEFAULT_IRC_TRANSPORT = "wss,tls"
-_IRC_TRANSPORT_TOKENS = ("wss", "tls")
+# FR #11445: Airc dials IRC only as WebSocket on 443 (no raw TLS 993/6697 fallback).
+DEFAULT_IRC_TRANSPORT = "wss"
+_IRC_TRANSPORT_TOKENS = ("wss",)
 
 
 def _env_int(name: str, default: int) -> int:
@@ -2205,42 +2156,40 @@ def _ws_url(args) -> str:
 
 
 def validate_transport_config(args) -> str | None:
-    """Return an error string for an invalid transport config, else ``None``.
-
-    An empty WSS URL is not an error --- it skips the WSS stage (logged once).
-    """
+    """Return an error string for an invalid transport config, else ``None``."""
+    raw = (getattr(args, "transport", None) or DEFAULT_IRC_TRANSPORT).strip()
+    if not raw:
+        return "AIRC_IRC_TRANSPORT is empty (expected wss)"
     tokens = _transport_tokens(args)
     if not tokens:
-        return "AIRC_IRC_TRANSPORT is empty (expected wss and/or tls)"
-    for tok in tokens:
+        return "AIRC_IRC_TRANSPORT has no valid token (expected wss)"
+    for part in raw.split(","):
+        tok = part.strip().lower()
+        if not tok:
+            continue
         if tok not in _IRC_TRANSPORT_TOKENS:
-            return f"invalid AIRC_IRC_TRANSPORT token '{tok}' (expected wss or tls)"
-    if "wss" in tokens:
-        url = _ws_url(args)
-        if not url:
-            info("INFO FR #7999 wss transport skipped: AIRC_IRC_WS_URL is empty")
-        else:
-            try:
-                _ws.validate_url(url)
-            except ValueError as exc:
-                return f"invalid AIRC_IRC_WS_URL: {exc}"
+            return (
+                f"invalid AIRC_IRC_TRANSPORT token '{part.strip()}' "
+                "(expected wss only; raw TLS removed FR #11445)"
+            )
+    url = _ws_url(args)
+    if not url:
+        return "AIRC_IRC_WS_URL is empty (WSS required)"
+    try:
+        scheme, host, port, _path = _ws.validate_url(url)
+    except ValueError as exc:
+        return f"invalid AIRC_IRC_WS_URL: {exc}"
+    if scheme == "wss" and host not in _ws._LOOPBACK_HOSTS and int(port) != 443:
+        return "invalid AIRC_IRC_WS_URL: production WSS must use port 443"
     return None
 
 
 def resolve_irc_transports(args) -> list[tuple[str, int | str]]:
-    """Ordered transport candidates: ``('tls', port)`` and ``('wss', url)``.
-
-    ``tls`` expands into ``resolve_irc_ports`` (preferred port first, then the
-    other listener); ``wss`` expands into one candidate.  Empty WSS URLs are
-    skipped; duplicates are removed while preserving order.
-    """
+    """Ordered transport candidates (FR #11445: WSS only)."""
     ws_url = _ws_url(args)
     out: list[tuple[str, int | str]] = []
     for tok in _transport_tokens(args):
-        if tok == "tls":
-            for port in resolve_irc_ports(int(getattr(args, "port", DEFAULT_IRC_PORT))):
-                out.append(("tls", int(port)))
-        elif tok == "wss":
+        if tok == "wss":
             if not ws_url:
                 continue
             out.append(("wss", ws_url))
@@ -2259,13 +2208,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="airc console Windows service host (FR #253)")
     p.add_argument("--host", default=os.environ.get("AIRC_IRC_HOST", "irc.ntsa.uk"))
     p.add_argument("--port", type=int, default=int(os.environ.get("AIRC_IRC_PORT", str(DEFAULT_IRC_PORT))))
-    # FR #7999: ordered transport selection. tls = raw TLS IRC on --host/--port;
-    # wss = IRC-over-WebSocket on --ws-url. Default WSS first (443 survives egress
-    # firewalls that reset 993/6697), then TLS 993/6697.
+    # FR #11445: IRC-over-WebSocket on --ws-url only (443).
     p.add_argument(
         "--transport",
         default=os.environ.get("AIRC_IRC_TRANSPORT", DEFAULT_IRC_TRANSPORT),
-        help="comma-separated ordered transports: wss,tls (default wss,tls; FR #7999 / #8057)",
+        help="IRC transport (wss only; default wss; FR #11445)",
     )
     p.add_argument(
         "--ws-url",

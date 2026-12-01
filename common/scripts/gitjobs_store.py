@@ -248,6 +248,8 @@ def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE Job ADD COLUMN DependsJson TEXT")
     if "FocusPriority" not in cols:
         conn.execute("ALTER TABLE Job ADD COLUMN FocusPriority INTEGER")
+    if "RepoId" not in cols:
+        conn.execute("ALTER TABLE Job ADD COLUMN RepoId INTEGER")
     if not conn.execute(
         "SELECT 1 FROM SchemaVersion WHERE Version = 1"
     ).fetchone():

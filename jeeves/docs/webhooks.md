@@ -18,7 +18,7 @@ Auth: **report / intake / jira / hours need no password** (v0.1.16). Nothing to 
 | GET | `/bob/v1/report` | Public fleet digest JSON (FR #9864: soft-degrade within `BOB_REPORT_BUILD_BUDGET_S`; may include `degraded` / `degraded_parts`). |
 | GET | `/bob/v1/digest` | Fast last-good / lightweight fleet JSON alias (FR #9864). IIS rewrites to backend digest (not a client 301 to report). |
 | POST | `/bob/v1/report` | TipForm / status callback (`op`: merge\|delete-worker\|worker-remove\|shop-down); **no secret; machine must be on the Jeeves roster**. **`delete-worker` / `worker-remove`:** HTTP **204** when a digest row changed (including `workers_last_good` snapshot cleanup), **200** when unchanged (FR #9145 / #9042). |
-| POST | `/bob/v1/git` | GitHub git webhook → digest queue. Allow-list matches `New-BobGitWebhook.ps1`, including `workflow_run` and `pull_request_review` (FR #10007). |
+| POST | `/bob/v1/git` | GitHub webhook. Existing repo hooks stay on this path. BobCallback writes `gitjobs.Repo` and `gitjobs.Job` from `repository`, `issues`, and `pull_request`, and still updates the digest queue. |
 | POST | `/bob/v1/intake` | Harvest/intake (`kind`: issue\|fr\|skill\|harvest); **`repo` required** (`owner/name`) — **open, no secret** — **not** `/bob/v1/harvest` |
 | POST/GET | `/bob/v1/jira` | Jira-style intake — **open, no secret** |
 | POST | `/bob/v1/hours` | Create a work-time entry (open or closed); needs `idempotency_key` — **open, no secret** (FR #3450) |
@@ -48,7 +48,7 @@ Auth: **report / intake / jira / hours need no password** (v0.1.16). Nothing to 
 Same semantics as `grok_account`: optional string label or null on `op=merge`; `GET` returns it; omit keeps the stored value; null / `cleared: ["opencode_account"]` removes it. Ear-owned (not peer-filled). Never holds API key material. OpenCode Go windows and Copilot live on digest `fleet_pools` (FR #7366); the hub drops per-machine copies. Ear paint contract (FR #6312 / #6318 / docs/mrb-6319): when neither a usable absolute `resetsAt` nor a usable relative `resetInSec` (go-zen layout) is available, paint `error: "reset unavailable"` with null `reset_label` and no invented `resets_at`. A valid `resetInSec` still yields countdown + `resets_at` even when `resetsAt` is absent. When both `resetInSec` and `resetsAt` are present, `resetInSec` wins (same order as `opencode_fuel._go_zen_meter_to_window`). A past absolute reset keeps `resets_at` and sets `reset_label` to null (countdown only while the reset is still in the future). Reporters should send the complete `opencode_windows` map on each merge - the hub replaces the stored map rather than deep-merging partial window rows.
 
 
-Git hooks must target **`/bob/v1/git`**, never `/bob/v1/report`.
+Git hooks must target **`/bob/v1/git`** (digest queue / chair) or **`/bob/v1/github`** (gitjobs DB writer). **`New-BobGitWebhook.ps1`** registers **`/bob/v1/github`** by default; legacy hooks may still point at `/bob/v1/git` until re-registered. Never post Git events to **`/bob/v1/report`**.
 
 ### FR #5170: webhook-first queue; Copilot virtual seat
 

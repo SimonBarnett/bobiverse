@@ -46,12 +46,15 @@ def _add_spec_line(spec: str, label: str) -> str:
     return ""
 
 
-def test_jeeves_startmenu_uses_bob_worker_not_vendor_exe():
-    """FR #9640: tray Agents > Jeeves is bob-worker --mode jeeves (not vendor JeevesAgent.exe)."""
-    line = _add_spec_line(COMMON.read_text(encoding="utf-8"), "Jeeves")
+def test_jeeves_startmenu_uses_vendor_jeeves_agent_exe():
+    """FR #11433: tray Agents > Jeeves matches vendor\\jeeves\\JeevesAgent.exe."""
+    text = COMMON.read_text(encoding="utf-8")
+    line = _add_spec_line(text, "Jeeves")
     assert line, "Jeeves Add-Spec missing"
-    assert "bob-worker" in line and "--mode jeeves" in line
-    assert "JeevesAgent.exe" not in line
+    assert "$jeevesExe" in line
+    assert "JeevesAgent.exe" in line
+    assert r"vendor\jeeves\JeevesAgent.exe" in text
+    assert "bob-worker" not in line
 
 
 def test_plan_priority_startmenu_stages_vendor_exe_vars():

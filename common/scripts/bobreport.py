@@ -3391,6 +3391,7 @@ def _set_online(ent: dict, online: bool) -> None:
         ent["worker_list"] = []
         ent["offline_at"] = _utc_now_iso()
         ent.pop("online_stuck_reported", None)
+        ent.pop("copilot_seats", None)
     else:
         ent.pop("offline_at", None)
         _restore_workers_last_good_if_empty(ent)
@@ -6283,7 +6284,25 @@ def normalize_copilot_seat_row(raw: object) -> dict | None:
     return row
 
 
-def copilot_seats_from_machines(doc: dict | None) -> list[dict]:
+def _machine_copilot_seats_exportable(ent: dict, now: datetime | None = None) -> bool:
+    """FR #11368: omit seats when the ear is offline or publish is stale."""
+    if not isinstance(ent, dict):
+        return False
+    if not ent.get("copilot_seats"):
+        return False
+    if ent.get("ear_fresh") is False:
+        return False
+    if ent.get("offline_at"):
+        return False
+    seen_age = _clock_age_s(ent.get("lastSeen"), now)
+    if seen_age is not None and seen_age > EAR_PUBLISH_STALE_S:
+        return False
+    return True
+
+
+def copilot_seats_from_machines(
+    doc: dict | None, now: datetime | None = None
+) -> list[dict]:
     """Aggregate per-machine ``copilot_seats`` into fleet ``digest.copilot.seats``."""
     if not isinstance(doc, dict):
         return []
@@ -6294,6 +6313,8 @@ def copilot_seats_from_machines(doc: dict | None) -> list[dict]:
     for ent in machines.values():
         if not isinstance(ent, dict):
             continue
+        if not _machine_copilot_seats_exportable(ent, now):
+            continue
         for raw in ent.get("copilot_seats") or []:
             row = normalize_copilot_seat_row(raw)
             if row:
@@ -6301,7 +6322,9 @@ def copilot_seats_from_machines(doc: dict | None) -> list[dict]:
     return [by_nick[k] for k in sorted(by_nick)]
 
 
-def _digest_copilot_pool(home: Path, doc: dict | None = None) -> dict:
+def _digest_copilot_pool(
+    home: Path, doc: dict | None = None, now: datetime | None = None
+) -> dict:
     """FR #6148 / #7178 / #9748: public Copilot pool + nested ``tasks`` list."""
     try:
         import copilot_dispatch as cd
@@ -6326,7 +6349,7 @@ def _digest_copilot_pool(home: Path, doc: dict | None = None) -> dict:
             pool["start_allowance"] = bool(cd.has_allowance(home))
         except Exception:  # noqa: BLE001
             pool["start_allowance"] = False
-        pool["seats"] = copilot_seats_from_machines(doc)
+        pool["seats"] = copilot_seats_from_machines(doc, now)
         return pool
     except Exception:  # noqa: BLE001
         try:
@@ -6334,7 +6357,7 @@ def _digest_copilot_pool(home: Path, doc: dict | None = None) -> dict:
 
             pool = cd.empty_public_pool(error="unread")
             pool["tasks"] = []
-            pool["seats"] = copilot_seats_from_machines(doc)
+            pool["seats"] = copilot_seats_from_machines(doc, now)
             return pool
         except Exception:  # noqa: BLE001
             return {
@@ -6346,7 +6369,9 @@ def _digest_copilot_pool(home: Path, doc: dict | None = None) -> dict:
                 "fetched_at": "",
                 "last_error": "unread",
                 "tasks": [],
-                "seats": copilot_seats_from_machines(doc) if isinstance(doc, dict) else [],
+                "seats": copilot_seats_from_machines(doc, now)
+                if isinstance(doc, dict)
+                else [],
             }
 
 
@@ -6464,7 +6489,7 @@ def build_digest_object(
         queue = {}
     copilot = _run_report_section(
         "copilot",
-        lambda: _digest_copilot_pool(home, doc),
+        lambda: _digest_copilot_pool(home, doc, now),
         {
             "state": "unknown",
             "source": "copilot_internal/user",

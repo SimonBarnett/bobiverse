@@ -119,7 +119,8 @@ def test_fr9640_describe_launch_accepts_jeeves(tmp_path):
 
 def test_fr9640_csharp_jeeves_start_and_modearg():
     cs = TRAY_CS.read_text(encoding="utf-8")
-    assert 'StartWorker("jeeves"' in cs or "StartWorker(\"jeeves\"" in cs
+    assert "StartJeevesExe()" in cs
+    assert r"vendor\jeeves\JeevesAgent.exe" in cs or "JeevesAgent.exe" in cs
     assert "jeeves" in cs
     assert r"(agent|plan|monitor|maintenance|jeeves)" in cs or "maintenance|jeeves" in cs
     assert "FR #9640" in cs
@@ -160,7 +161,7 @@ def test_fr9640_ps_cap_refusal_jeeves_uncapped(tmp_path):
     assert "AGENT_REF_NONEMPTY=True" in out, out
 
 
-def test_fr9640_watch_tray_jeeves_menu_uses_mode_jeeves():
+def test_fr9640_watch_tray_jeeves_menu_starts_vendored_agent():
     watch = WATCH_PS1.read_text(encoding="utf-8")
-    assert "Start-BobTrayWorkerExe -Mode 'jeeves'" in watch
-    assert "FR #9640" in watch
+    assert "Start-BobTrayJeevesExe" in watch
+    assert "vendor\\jeeves\\JeevesAgent.exe" in watch
