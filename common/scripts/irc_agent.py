@@ -170,7 +170,10 @@ def enforce_ear_runtime_scripts(scripts: Path, provenance: Path) -> None:
                 import crash_report
 
                 crash_report.report_exception("bob-ear", RuntimeError, exc, None)
-            except Exception:
+            except BaseException:
+                # KeyboardInterrupt is BaseException. MarchHare: NSSM stop or a
+                # WMI/IDNA interrupt inside crash_report left PYI "unhandled
+                # exception" and AppThrottle paused the ear (FR #7548 path).
                 pass
             return
         try:
