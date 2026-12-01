@@ -66,3 +66,12 @@ def test_fr11057_common_helper_converts_interim_to_net_args():
     text = _t(COMMON)
     assert "Get-BobiverseAircServiceNetIrcArgsFromInterim" in text
     assert "11057" in text
+
+
+def test_fr11057_cutover_resolves_common_scripts_from_checkout_tree():
+    """FR #11057: dot-source must use repo-root common\\scripts (Start-AircConsole parity)."""
+    text = _t(CUTOVER)
+    assert "Split-Path -Parent (Split-Path -Parent $scriptDir)" in text
+    idx = text.index("$commonDir = Join-Path")
+    window = text[idx : idx + 120]
+    assert "common\\scripts" in window

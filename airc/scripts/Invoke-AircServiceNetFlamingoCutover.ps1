@@ -25,8 +25,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$repoRoot = Split-Path -Parent $scriptDir
-$commonDir = Join-Path $repoRoot 'common\scripts'
+# Sparse / checkout tree: common lives beside airc/, not under airc/ (match Start-AircConsole.ps1).
+$bobRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
+$commonDir = Join-Path $bobRoot 'common\scripts'
 
 function Invoke-AircServiceNetCutoverSelfTest {
     $t = Get-Content -LiteralPath $PSCommandPath -Raw -Encoding UTF8
