@@ -10,7 +10,7 @@ DOCS = BOB / "docs" / "bob-tray-dialogs.md"
 
 def test_bob_skill_agents_plan_not_tray_cli_submenu():
     text = SKILL.read_text(encoding="utf-8")
-    row = next(ln for ln in text.splitlines() if ln.startswith("| Agents / Plan |"))
+    row = next(ln for ln in text.splitlines() if ln.startswith("| Agents / CLI seats |"))
     assert "Tray **Agents** lists Automatic" not in row
     assert "Plan" in row and "Priority" in row and "Jeeves" in row
     assert "11364" in row or "ircBob" in row
