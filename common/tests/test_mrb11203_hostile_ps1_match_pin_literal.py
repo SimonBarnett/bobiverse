@@ -15,6 +15,13 @@ def test_mrb11203_job_mrb_skill_playbook_contiguous():
     assert 'not Python `re.search(r"\\(D;;[^)]*;;;BA\\)")`' in t
 
 
+def test_mrb11203_harvest_skill_no_duplicate_playbook():
+    harvest = (ROOT / "common" / ".grok" / "skills" / "harvest" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    assert "harvest-tip:intake-in_c165dcd1a7a04446" not in harvest
+
+
 def test_mrb11203_fr11051_pins_ps_match_literals_not_re_search():
     raw = FR11051.read_bytes()
     assert not raw.startswith(b"\xef\xbb\xbf")
