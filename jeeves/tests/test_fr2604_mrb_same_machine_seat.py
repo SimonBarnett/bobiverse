@@ -50,7 +50,7 @@ def test_fr2604_done_fr_queues_mrb_with_pull_url(tmp_path, monkeypatch):
 def test_fr2604_sibling_same_machine_allowed_exact_seat(
     tmp_path, monkeypatch
 ):
-    """FR #9574 / #2604: exact author blocked; same-machine sibling eligible."""
+    """FR #10999: author and siblings all pass review_blocked_for_author."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     registered_machines.save_registered(tmp_path, {"marchhare", "flamingo"})
     digest = bobreport.empty_digest()
@@ -82,7 +82,7 @@ def test_fr2604_sibling_same_machine_allowed_exact_seat(
 
 
 def test_fr2604_offer_focus_top_sibling_and_other_machine(tmp_path, monkeypatch):
-    """FR #9574: sibling and other-machine seats both offerable; exact author empty."""
+    """FR #10999: author, sibling, and other-machine seats may all be offered."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     registered_machines.save_registered(tmp_path, {"marchhare", "flamingo"})
     digest = bobreport.empty_digest()

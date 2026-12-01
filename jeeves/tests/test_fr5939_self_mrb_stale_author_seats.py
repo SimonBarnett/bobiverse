@@ -1,4 +1,4 @@
-"""FR #5939 / FR #10999: stale author_seats must not block non-authors; chair self-MRB gone.
+﻿"""FR #5939 / FR #10999: stale author_seats must not block non-authors; chair self-MRB gone.
 
 Acceptance:
 (a) sibling with no role is offered an MRB whose row has a stale author_seats entry for it
