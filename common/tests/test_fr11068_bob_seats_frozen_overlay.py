@@ -16,7 +16,10 @@ def test_fr11068_bob_seats_frozen_overlay():
 def test_fr11068_irc_agent_handler_wires_maybe_seats():
     """Ear PRIVMSG path must call _maybe_seats after startworker (FR #11068 wiring)."""
     text = IRC_AGENT.read_text(encoding="utf-8")
-    sw = text.index("_maybe_startworker")
-    seats = text.index("_maybe_seats", sw)
-    recycle = text.index("_maybe_recycleseat", seats)
+    anchor = "if self._maybe_startworker(src, target, body"
+    start = text.index(anchor)
+    chunk = text[start : start + 400]
+    sw = chunk.index("if self._maybe_startworker(")
+    seats = chunk.index("if self._maybe_seats(", sw)
+    recycle = chunk.index("if self._maybe_recycleseat(", seats)
     assert sw < seats < recycle
