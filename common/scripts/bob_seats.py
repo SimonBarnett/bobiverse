@@ -1,17 +1,25 @@
-"""FR #11068 (SEAT-01): ``!seats ON|OFF|<n>`` stores the agent-seat max (shop only).
+"""FR #11068 / #11070: ``!seats ON|OFF|<n>`` stores max and drains excess agent seats.
 
-The ear writes the target and replies; it does not start, stop, or drain seats.
+SEAT-01: shop-only parse/store. SEAT-03: drain highest ``-cloudXX`` first; max 0 sets
+``run/startworker/startworker.disabled``; no taskkill and no ``!recycleseat``.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
 
+import seat_drain as sd
 import startworker as sw
+
+try:
+    from worker_irc_seats import list_live_irc_agent_seats
+except ImportError:  # pragma: no cover
+    from common.scripts.worker_irc_seats import list_live_irc_agent_seats  # type: ignore
 
 CMD = "!seats"
 ON_TARGET = 2
@@ -111,6 +119,68 @@ def read_stored_max(install_root: Path | str, *, env: dict[str, str] | None = No
         return None
 
 
+def set_startworker_disabled(install_root: Path | str, *, disabled: bool) -> None:
+    """FR #11070: ``run/startworker/startworker.disabled`` when max is 0."""
+    qdir = sw.queue_dir(install_root)
+    qdir.mkdir(parents=True, exist_ok=True)
+    path = qdir / sw.DISABLE_FILE
+    if disabled:
+        if not path.is_file():
+            path.write_text("seats-off\n", encoding="utf-8")
+    else:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def live_agent_nick_list(
+    machine: str,
+    *,
+    procs: Callable[[], list] | None = None,  # noqa: ARG001 — reserved for cap-union listing
+    pid_alive_fn=None,
+) -> list[str]:
+    mid = (machine or "").strip().lower()
+    seats = list_live_irc_agent_seats(machine=mid, pid_alive_fn=pid_alive_fn)
+    out: list[str] = []
+    for s in seats:
+        nick = str(s.get("nick") or "").strip()
+        if not nick:
+            continue
+        sm = str(s.get("machine") or "").strip().lower()
+        if sm and sm != mid:
+            continue
+        out.append(nick)
+    return out
+
+
+def apply_shrink(
+    install_root: Path | str,
+    target: int,
+    machine: str,
+    *,
+    by: str = "",
+    procs: Callable[[], list] | None = None,
+    pid_alive_fn=None,
+    now: float | None = None,
+) -> list[str]:
+    """Drain down to ``target``; returns nicks queued for drain."""
+    tgt = max(0, int(target))
+    set_startworker_disabled(install_root, disabled=(tgt == 0))
+    live = live_agent_nick_list(machine, procs=procs, pid_alive_fn=pid_alive_fn)
+    victims = sd.pick_drain_victims(live, tgt, machine)
+    if victims:
+        sd.queue_drain(install_root, victims, by=by, now=now)
+    return victims
+
+
+def ack_line(target: int, draining: list[str]) -> str:
+    base = f"ACK seats max {int(target)}"
+    if draining:
+        return base + " draining " + ",".join(draining)
+    return base
+
+
 @dataclass
 class Decision:
     ok: bool
@@ -118,6 +188,7 @@ class Decision:
     line: str
     target: int = 0
     silent: bool = False
+    draining: list[str] = field(default_factory=list)
 
 
 def decide(
@@ -134,6 +205,9 @@ def decide(
     home: Path | None = None,
     env: dict[str, str] | None = None,
     write: bool = True,
+    procs: Callable[[], list] | None = None,
+    pid_alive_fn=None,
+    now: float | None = None,
 ) -> Decision | None:
     """None when ``body`` is not ``!seats``; else ACK/NACK/silent shop decision."""
     parsed = parse(body)
@@ -161,8 +235,18 @@ def decide(
         return Decision(False, why or "denied", f"NACK seats: {text}")
     if not local:
         return Decision(False, "no_machine", "NACK seats: this ear has no machine id")
+    draining: list[str] = []
     if write:
         store_agent_seat_max(install_root, target, env=env)
+        draining = apply_shrink(
+            install_root,
+            target,
+            local,
+            by=str(nick),
+            procs=procs,
+            pid_alive_fn=pid_alive_fn,
+            now=time.time() if now is None else now,
+        )
         if home is not None:
             try:
                 import bobreport
@@ -174,4 +258,4 @@ def decide(
                 )
             except Exception:
                 pass
-    return Decision(True, "ok", f"ACK seats max={target} on {local} (by {nick})", target=target)
+    return Decision(True, "ok", ack_line(target, draining), target=target, draining=draining)

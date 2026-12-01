@@ -38,7 +38,7 @@ BOBREPORT_OVERLAY_MARKER = "def opencode_install_root"
 OPENCODE_FUEL_OVERLAY_MARKER = "GO_ZEN_USAGE_USER_AGENT"  # FR #6263
 STARTWORKER_OVERLAY_MARKER = "OPENCODE_SLOTS"  # FR #8613 / #8610 tip grammar
 EAR_CLOUD_WORKERS_OVERLAY_MARKER = "cloud_seats_suppressed_detail"  # FR #10665
-BOB_SEATS_OVERLAY_MARKER = "store_agent_seat_max"  # FR #11068
+BOB_SEATS_OVERLAY_MARKER = "apply_shrink"  # FR #11068 / #11070
 
 # FR #6282: frozen/disk gitclaim must expose shop claim helpers. Fail at startup
 # when a build/hotpatch mismatch would otherwise AttributeError inside the reader.
@@ -3662,7 +3662,7 @@ class Client:
         return True
 
     def _maybe_seats(self, src: str, target: str, body: str, *, to_channel: bool, to_me: bool) -> bool:
-        """FR #11068: ``!seats ON|OFF|<n>`` in the shop stores agent-seat max only."""
+        """FR #11068 / #11070: ``!seats ON|OFF|<n>`` store max and drain excess seats."""
         if getattr(self.args, "chair", False) or not bobtalk.is_fleet_bob_nick(self.original_nick):
             return False
         if bob_seats.parse(body) is None:

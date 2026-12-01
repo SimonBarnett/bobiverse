@@ -10,7 +10,7 @@ def test_fr11068_bob_seats_frozen_overlay():
     text = IRC_AGENT.read_text(encoding="utf-8")
     assert '"bob_seats"' in text or "'bob_seats'" in text
     assert "BOB_SEATS_OVERLAY_MARKER" in text
-    assert "store_agent_seat_max" in text
+    assert "apply_shrink" in text
 
 
 def test_fr11068_irc_agent_handler_wires_maybe_seats():

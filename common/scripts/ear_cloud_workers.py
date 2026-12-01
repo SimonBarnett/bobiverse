@@ -1791,6 +1791,10 @@ def run_one_seat(
 ) -> None:
     """Connect one dummy nick, HELO once, then route assigns until stop."""
     stop = stop or threading.Event()
+    try:
+        import seat_drain as _sd
+    except ImportError:  # pragma: no cover
+        from common.scripts import seat_drain as _sd  # type: ignore
 
     def _seat_suppressed() -> tuple[str, str]:
         if suppress_check is None:
@@ -1840,6 +1844,10 @@ def run_one_seat(
                 chunk = sock.recv(4096)
             except socket.timeout:
                 if helo_sent:
+                    if not has_work and _sd.is_drain_requested(install_root, nick):
+                        log(log_line("drain-exit", nick, reason="seats-shrink"))
+                        _sd.clear_drain(install_root, nick)
+                        return
                     _say_bored()
                 continue
             if not chunk:
@@ -1879,6 +1887,12 @@ def run_one_seat(
                 parsed = parse_assign(trailing.strip(), nick)
                 restart = None if parsed else parse_busy_accepted(trailing.strip(), nick)
                 offer = parsed or restart
+                if offer and _sd.is_drain_requested(install_root, nick):
+                    job = f"{offer['repo']}#{offer['num']}"
+                    nak = nack_line(offer["task"], offer["repo"], offer["num"])
+                    _irc_send(sock, f"PRIVMSG {shop} :{nak}")
+                    log(log_line("drain-nack", nick, task=offer["task"], job=job))
+                    continue
                 if offer and same_closed_job(closed, offer):
                     finish = (closed or {}).get("line") or ""
                     if finish:
