@@ -844,14 +844,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Give Cursor seats a run_dir/cursor-home USERPROFILE (seed cli-config once) like GROK_HOME --- do not share one Windows profile across parallel agent.cmd children.
 <!-- harvest-tip:intake-in_0884ff42cb674eef -->
 - Docs-only gate-decision PRs: re-run fr9858/fr9434/fr10059 and pin operator phrase in digest doc; fix stale test docstrings describing rejected rule A
-<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
-- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
 <!-- harvest-tip:intake-in_019e46866ec7418a -->
 - heal_bored_latency recycle_skipped:no_machine on marchhare-cloudN: _seat_machine_id in enqueue_recycleseat_shop_only and marchhare-cloudN stall keys in _bored_latency_stable_key
 <!-- harvest-tip:intake-in_04fb4794a48548ec -->
 - Under fuel-hold only, pass SeatNick into Get-BobTrayAutoSeatStartBlockReason for restore-after-recycle when clicked-seats.txt has the nick; empty-online still blocks all auto restore paths.
-<!-- harvest-tip:intake-in_1b6d327d31054e4b -->
-- offer_focus_top default checkers are None; depends_issue_open_checker is heal/sweep only
 <!-- harvest-tip:intake-in_3ea6df962a1e4ece -->
 - via-intake TipForm-restore titles are shop FR receipts: seat closes NOT_PLANNED with #9462 pointer, not a new implement PR from redqueen
 <!-- harvest-tip:intake-in_4c97705a548646c6 -->
@@ -860,12 +856,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After label webhooks, call offer_preplan.ingest_json_queue so !bored order tracks JSON before hourly resync.
 <!-- harvest-tip:intake-in_cec33a9adf3447f4 -->
 - When cutting queue.json SoT, test _load_queue_unlocked_for_offer in isolation --- full offer_focus_top still touches queue.json for legacy heals
-<!-- harvest-tip:intake-in_ff92af8fe6514c93 -->
-- Before PASS a preplan stack PR, merge origin/main in the MRB tree; a full offer_preplan.py replace that drops ingest_queue_json is FAIL.
-<!-- harvest-tip:intake-in_e78bd625ee3f4973 -->
-- Native OWN_PROCESS SCM requires PyInstaller onedir for airc.exe; onefile bootloader/child PID split breaks StartServiceCtrlDispatcher.
-<!-- harvest-tip:intake-in_1953a4837ff74292 -->
-- Bundled harvest tips: grep OVERLAY_DUP vs Walrus UNIQUE before merge; test_mrb11009 rejects duplicate overlay bullet
 <!-- harvest-tip:intake-in_1b6d327d31054e4b -->
 - offer_focus_top default checkers are None; depends_issue_open_checker is heal/sweep only (FR #10998 `_offer_stamp_checkers`)
 <!-- harvest-lessons-eof -->
