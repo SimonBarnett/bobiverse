@@ -54,6 +54,7 @@ def test_fr9129_airc_control_pins():
     t = _read(AIRCP)
     assert "AIRC-HIDE-01" in t or "9129" in t
     assert "$ServiceName = 'Airc'" in t
+    assert "$AircDotNetStatusServiceName = 'AircNet'" in t or "11051" in t
     assert "status" in t and "restart" in t
     assert "Invoke-BobiverseServiceScm.ps1" in t
     assert "Test-BobiverseServiceCmdletDenied" in t

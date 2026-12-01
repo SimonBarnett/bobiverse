@@ -96,11 +96,19 @@ foreach ($cand in @(
     )) {
     if ($cand -and (Test-Path -LiteralPath $cand)) { $hasAircExe = $true; break }
 }
+$hasAircServiceNet = $false
+foreach ($cand in @(
+        (Join-Path $InstallRoot 'airc\airc-service-net.exe'),
+        (Join-Path $InstallRoot 'airc-service-net.exe')
+    )) {
+    if ($cand -and (Test-Path -LiteralPath $cand)) { $hasAircServiceNet = $true; break }
+}
+$hasNativeAircHost = $hasAircExe -or $hasAircServiceNet
 $bootstrap = Join-Path $here 'Install-BootstrapTools.ps1'
 if (Test-Path -LiteralPath $bootstrap) {
     if ($installToolsOn) {
         if ($ForceTools) { & $bootstrap -ForceTools } else { & $bootstrap }
-    } elseif (-not $hasAircExe) {
+    } elseif (-not $hasNativeAircHost) {
         Write-Host 'INFO bootstrap-tools legacy (no airc.exe; installing agent toolchain)'
         & $bootstrap
     } else {
@@ -824,18 +832,20 @@ if (-not $NoStart) {
             throw 'FR #7878 airc.exe missing or Airc did not start while a third-party antivirus is present'
         }
     }
-    # FR #9131: apply Services.msc hide SDDL after Running so Start-Service still works pre-sdset.
-    if ($hasAircExe -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
+    # AIRC-HIDE-03 / FR #9131 setter; FR #11024 redesign (no BA/SU deny). FR #11051 post-hide RUNNING check.
+    if ($hasNativeAircHost -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
         Set-BobiverseAircServicesMscHide -Name 'Airc'
         $ctrlAfterHide = Join-Path $here 'Invoke-AircServiceControl.ps1'
         if (Test-Path -LiteralPath $ctrlAfterHide) {
-            $null = & $ctrlAfterHide -Action status
-            if ($LASTEXITCODE -ne 0) { throw 'FR #9131 post-sdset: AIRC-HIDE-01 helper status failed (service must stay controllable)' }
+            $statusOut = & $ctrlAfterHide -Action status -QueryName 'Airc' 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0 -or "$statusOut" -notmatch '(?m)^RUNNING via=') {
+                throw ("FR #11051 post-hide: helper status must report RUNNING via= (got exit=$LASTEXITCODE raw=" + ($statusOut -replace '\s+', ' ').Trim() + ')')
+            }
         }
     }
 } else {
     Write-Host 'INFO Install-Airc -NoStart set; service not started'
-    if ($hasAircExe -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
+    if ($hasNativeAircHost -and (Get-Command Set-BobiverseAircServicesMscHide -ErrorAction SilentlyContinue)) {
         Set-BobiverseAircServicesMscHide -Name 'Airc'
     }
 }
