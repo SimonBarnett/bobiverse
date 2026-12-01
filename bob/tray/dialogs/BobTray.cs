@@ -1102,8 +1102,7 @@ namespace BobDialogs
 
             ToolStripMenuItem miStatus = Item("Status", delegate { ShowStatus(); });
             miStatus.Font = new Font(miStatus.Font, FontStyle.Bold);   // bold = the default action
-            // FR #8713 / BOB-06: Status → Agents{Plan,Priority,Jeeves} → Workers{Grok,Cursor,Open Code} → Weights → About → Exit.
-            // Agents hold product agents; Workers hold CLI worker starts (was Agents seed).
+            // FR #8713 / BOB-06 + FR #11364: Status → Agents{Plan,Priority,Jeeves} → Weights → About → Exit (shop seats from ear).
             ToolStripMenuItem miAgents = new ToolStripMenuItem("Agents");
             MenuItems.Add("Agents");
             ToolStripMenuItem miPlan = new ToolStripMenuItem("Plan");

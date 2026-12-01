@@ -13,8 +13,8 @@ def test_evidence():
     text = EVIDENCE.read_text(encoding="utf-8")
     assert "BOB-06" in text
     assert "Agents" in text
-    assert "Agents" in text
     assert "Weights" in text
+    assert "no Workers submenu" in text or "Workers dropped" in text
 
 
 def test_bob_tray_menu_tree_structure():

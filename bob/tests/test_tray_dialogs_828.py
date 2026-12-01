@@ -308,18 +308,13 @@ def test_tray_menu_is_status_agent_plan_about_opencode_restart_exit(dialogs, tmp
     items = out.read_text(encoding="utf-8").splitlines()
     # FR #9263: Free|Paid labels may append " [running]" when a live slot exists on the box.
     items = [re.sub(r" \[running\]$", "", x) for x in items]
-    # FR #8713 / BOB-06 menu, then FR #8706 / BOB-07: dump-menu walks real tree paths.
+    # FR #8713 / BOB-06 menu (FR #11364: no Workers; ear starts shop seats), FR #8706 / BOB-07 dump-menu paths.
     assert items == [
         "Status",
         "Agents",
         "Agents > Plan",
         "Agents > Priority",
         "Agents > Jeeves",
-        "Workers",
-        "Workers > Grok",
-        "Workers > Cursor",
-        "Workers > OpenCode Free",
-        "Workers > OpenCode Paid",
         "Weights",
         "About",
         "-",
