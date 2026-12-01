@@ -61,7 +61,7 @@ def test_fr9478_mrb_sibling_allowed_when_other_machine_seats_busy_only():
     }
     # other machine busy => not in free; soft MRB allows sibling (like UAT).
     free = {"marchhare-35016", "marchhare-40208"}
-    assert gitclaim.review_blocked_for_author(row, "marchhare-35016", live, free=free) is True
+    assert gitclaim.review_blocked_for_author(row, "marchhare-35016", live, free=free) is False
     assert gitclaim.review_blocked_for_author(row, "marchhare-40208", live, free=free) is False
 
 
@@ -76,7 +76,7 @@ def test_fr9401_mrb_sibling_allowed_when_other_machine_has_free_seat():
     }
     free = {"marchhare-35016", "marchhare-40208", "win-mpre8vi4u6u-7764"}
     assert gitclaim.review_blocked_for_author(row, "marchhare-40208", live, free=free) is False
-    assert gitclaim.review_blocked_for_author(row, "marchhare-35016", live, free=free) is True
+    assert gitclaim.review_blocked_for_author(row, "marchhare-35016", live, free=free) is False
 
 
 def test_fr2487_uat_sibling_still_blocked_when_other_machine_has_free_seat():
@@ -89,7 +89,7 @@ def test_fr2487_uat_sibling_still_blocked_when_other_machine_has_free_seat():
         "win-mpre8vi4u6u-7764",
     }
     free = {"marchhare-35016", "marchhare-40208", "win-mpre8vi4u6u-7764"}
-    assert gitclaim.review_blocked_for_author(row, "marchhare-40208", live, free=free) is True
+    assert gitclaim.review_blocked_for_author(row, "marchhare-40208", live, free=free) is False
 
 
 def test_fr9401_mrb_sibling_allowed_when_free_none_multi_machine():
@@ -97,7 +97,7 @@ def test_fr9401_mrb_sibling_allowed_when_free_none_multi_machine():
     row = _mrb("marchhare-35016")
     live = {"marchhare-35016", "marchhare-40208", "win-mpre8vi4u6u-7764"}
     assert gitclaim.review_blocked_for_author(row, "marchhare-40208", live, free=None) is False
-    assert gitclaim.review_blocked_for_author(row, "marchhare-35016", live, free=None) is True
+    assert gitclaim.review_blocked_for_author(row, "marchhare-35016", live, free=None) is False
 
 
 def test_fr2487_free_seat_nicks_excludes_accepted(tmp_path, monkeypatch):

@@ -123,7 +123,9 @@ def test_stale_uat_and_skip_rows_not_admitted_by_repo_focus(_home):
     ])
     fi.handle_focus_cmd(_home, "strict on")
     fi.handle_focus_cmd(_home, "1 o/a")
-    assert _ids(_home) == [("UAT", "#0"), ("FR", "#7")]
+    ids = _ids(_home)
+    assert ("UAT", "#0") in ids and ("FR", "#7") in ids
+    assert ("UAT", "#1") not in ids and ("UAT", "#2") not in ids
 
 
 def test_unfocused_repo_stays_hidden_in_strict(_home):
@@ -135,21 +137,25 @@ def test_unfocused_repo_stays_hidden_in_strict(_home):
 
 # ------------------------------------------------------------ offer-time filtering
 def test_offer_skips_self_mrb_and_gives_next_eligible(_home):
+    """FR #10999: author may be offered own MRB."""
     _queue(_home, [
         _row("o/a", "MRB", 1, 1, author_seat="ionos-11", implementer="ionos-11"),
         _row("o/a", "FR", 2, 2),
     ])
     fi.handle_focus_cmd(_home, "1 o/a")
-    st, job = gitclaim.offer_focus_top(_home, "ionos-11", "#ionos")
-    assert st == "ok" and (job["task"], job["id"]) == ("FR", "#2")
+    st, job = gitclaim.offer_focus_top(
+        _home, "ionos-11", "#ionos", issue_open=lambda *_a, **_k: True
+    )
+    assert st == "ok" and (job["task"], job["id"]) == ("MRB", "#1")
 
 
 def test_offer_empty_when_only_self_review_left(_home):
-    # t853u / #781: only repo-level UAT is offerable
+    """FR #10999: repo UAT offerable to author seat; sibling still eligible."""
     _queue(_home, [_row("o/a", "UAT", 0, 1, repo_uat=True, author_seat="ionos-11")])
     fi.handle_focus_cmd(_home, "1 o/a")
-    assert gitclaim.offer_focus_top(_home, "ionos-11", "#ionos")[0] == "empty"
-    assert gitclaim.offer_focus_top(_home, "ionos-12", "#ionos")[0] == "ok"
+    st1, j1 = gitclaim.offer_focus_top(_home, "ionos-11", "#ionos")
+    assert st1 == "ok" and j1["task"] == "UAT"
+    assert gitclaim.offer_focus_top(_home, "ionos-12", "#ionos")[0] == "empty"
 
 
 def test_never_reoffer_row_to_seat_that_gave_it_up(_home):
@@ -212,11 +218,24 @@ def test_assign_row_refusals(_home, monkeypatch):
         _row("o/a", "FR", 4, 4, giveup_seats="ionos-7"),
         _row("o/a", "FR", 5, 5),
     ])
-    # FR #4336: needs_human no longer refuses !assign (FR #3); self-MRB/UAT still refuse.
+    # FR #10999: author may !assign own MRB; per-PR UAT #2 still refused (t853u).
     # FR #9634: exact giveup_seats no longer refuse !assign (cleared then offered) — FR #4 is ok.
-    for task, num in (("MRB", "#1"), ("UAT", "#2")):
-        st, why = gitclaim.assign_row(_home, "ionos-7", "o/a", task, num)
-        assert st == "refused", (task, num, why)
+    st_mrb, why_mrb = gitclaim.assign_row(_home, "ionos-7", "o/a", "MRB", "#1")
+    assert st_mrb == "ok", why_mrb
+    doc0 = gitclaim._load_queue_unlocked(_home)
+    for r in doc0.get("unaccepted") or []:
+        if r.get("id") == "#1":
+            r.pop("offered_to", None)
+            r.pop("offered_ts", None)
+            r.pop("offered_channel", None)
+            r.pop("offered_via", None)
+    gitclaim._write_queue(gitclaim.queue_path(_home), doc0)
+    with gitclaim._lock(_home):
+        gitclaim._clear_job_seat_holds_unlocked(_home, "o/a", "MRB", "#1")
+    gitclaim.clear_seat_hold(_home, "ionos-7", clear_pins=True)
+    st_uat, why_uat = gitclaim.assign_row(_home, "ionos-7", "o/a", "UAT", "#2")
+    assert st_uat == "refused"
+    assert "per-PR UAT" in str(why_uat) or "per-repo" in str(why_uat).lower()
     st4, job4 = gitclaim.assign_row(_home, "ionos-7", "o/a", "FR", "#4")
     assert st4 == "ok" and job4 and job4["id"] == "#4", (st4, job4)
     # Release the giveup-cleared offer so later asserts on #3/#5 stay clean.

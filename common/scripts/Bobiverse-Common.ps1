@@ -3258,7 +3258,7 @@ function Sync-BobiverseGitclaimFromOrigin {
     )
     return Sync-BobiverseScriptTipFromOrigin -InstallRoot $InstallRoot -Branch $Branch -GitExe $GitExe `
         -RelPath 'common/scripts/gitclaim.py' `
-        -ContentMustMatch 'FR #4606|review_blocked_for_author|nick_inherits_dead_seat'
+        -ContentMustMatch 'FR #10999|review_blocked_for_author'
 }
 
 function Get-BobiverseTipFileAllowlist {

@@ -96,7 +96,7 @@ def test_hostile_offer_with_live_marchhare_still_offers_ionos_sibling(_home):
     assert "marchhare-40208" in {n.lower() for n in live}
     assert "walrus-7764" in {n.lower() for n in live}
 
-    assert gitclaim.review_blocked_for_author(row, "walrus-14452", live) is True
+    assert gitclaim.review_blocked_for_author(row, "walrus-14452", live) is False
     assert gitclaim.review_blocked_for_author(row, "walrus-7764", live) is False
     assert gitclaim.row_blocked_for_machine(row, "marchhare-40208") is True
     # Sibling machine match: folded ionos/walrus pin does not block walrus seats.
@@ -141,7 +141,7 @@ def test_hostile_mrb_sibling_allowed_when_other_machine_live(_home):
     )
     live = gitclaim.live_seat_nicks(_home)
     assert "flamingo-9" in {n.lower() for n in live}
-    assert gitclaim.review_blocked_for_author(row, "win-mpre8vi4u6u-1", live) is True
+    assert gitclaim.review_blocked_for_author(row, "win-mpre8vi4u6u-1", live) is False
     assert gitclaim.review_blocked_for_author(row, "win-mpre8vi4u6u-2", live) is False
     status, job = gitclaim.offer_focus_top(
         _home,

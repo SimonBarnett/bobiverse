@@ -27,7 +27,7 @@ def test_fr5088_nick_in_giveup_seats_exact_only_no_dead_inherit(tmp_path, monkey
     live = gitclaim.live_seat_nicks(tmp_path)
     row = {"giveup_seats": "marchhare-6700"}
     # Exact dead nick is not live; recycled successor must NOT inherit (FR #5088).
-    assert gitclaim.nick_inherits_dead_seat("marchhare-8328", "marchhare-6700", live) is True
+    assert not hasattr(gitclaim, "nick_inherits_dead_seat")
     assert gitclaim.nick_in_giveup_seats(row, "marchhare-8328", live=live) is False
     assert gitclaim.row_gave_up_by(row, "marchhare-8328", live=live) is False
     # Exact listed nick still blocked when present as the asking nick.

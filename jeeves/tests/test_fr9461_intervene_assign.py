@@ -94,6 +94,7 @@ def test_fr9461_busy_seats_write_none(tmp_path):
 
 
 def test_fr9461_self_mrb_skipped(tmp_path):
+    """FR #10999: author seat may receive own MRB via intervene !assign."""
     report = {
         "idle_seats": [
             {"machine": "flamingo", "nick": "flamingo-99", "pid": 99, "state": "idle"},
@@ -103,7 +104,7 @@ def test_fr9461_self_mrb_skipped(tmp_path):
                 "repo": "SimonBarnett/bobiverse",
                 "task": "MRB",
                 "id": "#42",
-                "pr_author": "flamingo-99",
+                "author_seat": "flamingo-99",
                 "mergeable": True,
             }
         ],
@@ -117,8 +118,8 @@ def test_fr9461_self_mrb_skipped(tmp_path):
         pace_s=0,
         offerable_fn=lambda row, nick: True,
     )
-    assert payload["written_count"] == 0
-    assert payload["planned"] == []
+    assert payload["written_count"] == 1
+    assert payload["planned"][0]["nick"] == "flamingo-99"
 
 
 def test_fr9461_dry_run_no_write(tmp_path):
