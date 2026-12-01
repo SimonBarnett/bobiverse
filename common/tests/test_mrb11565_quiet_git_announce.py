@@ -5,6 +5,7 @@ from pathlib import Path
 
 import bobreport
 import gitclaim
+import github_api_budget as gab
 
 
 def test_push_webhook_updates_claim_path_without_fleet_announce(tmp_path: Path):
@@ -20,6 +21,33 @@ def test_push_webhook_updates_claim_path_without_fleet_announce(tmp_path: Path):
     )
     assert out.ok, out.err
     assert out.announced is False
+    assert gab.last_git_webhook_ts(tmp_path) is not None
+    outbox = bobreport.fleet_digest_home(tmp_path) / "chair-outbox.txt"
+    assert not outbox.exists() or outbox.read_text(encoding="utf-8").strip() == ""
+
+
+def test_pull_request_open_stamps_gap_without_fleet_announce(tmp_path: Path) -> None:
+    out = bobreport.apply_git_webhook(
+        tmp_path,
+        "pull_request",
+        {
+            "action": "opened",
+            "repository": {"full_name": "SimonBarnett/bobiverse"},
+            "pull_request": {
+                "number": 11569,
+                "title": "docs mrb quiet pin",
+                "body": "",
+                "merged": False,
+                "draft": False,
+                "state": "open",
+                "html_url": "https://github.com/SimonBarnett/bobiverse/pull/11569",
+                "labels": [],
+            },
+        },
+    )
+    assert out.ok, out.err
+    assert out.announced is False
+    assert gab.last_git_webhook_ts(tmp_path) is not None
     outbox = bobreport.fleet_digest_home(tmp_path) / "chair-outbox.txt"
     assert not outbox.exists() or outbox.read_text(encoding="utf-8").strip() == ""
 
