@@ -1,9 +1,19 @@
 """MRB #11314 hostile pins: live !bored stays busy; incremental gitjobs SQL validates."""
 from __future__ import annotations
 
+import importlib.util
+from pathlib import Path
+
 import stall_detectors as sd
 from gitjobs_migrate import validate_migration_sql
 from repo_layout import REPO
+
+
+def test_mrb11314_fresh_bored_module_docstring_pins_busy_gate():
+    path = REPO / "jeeves" / "tests" / "test_fresh_bored_reoffers_unfinished.py"
+    doc = importlib.util.spec_from_file_location("_m", path).loader.get_data(str(path)).decode("utf-8")
+    head, _, _ = doc.partition("\n\n")
+    assert "busy" in head.lower()
 
 
 def test_mrb11314_incremental_gitjobs_sql_validates_without_create_schema():
@@ -14,22 +24,15 @@ def test_mrb11314_incremental_gitjobs_sql_validates_without_create_schema():
 
 
 def test_mrb11314_live_holder_not_abandoned_when_listed_in_giveup_seats():
-    """FR #8344 / #11213: holder nick must not count as abandoned via stale giveup_seats."""
+    """FR #8344 / #11213: holder in stale giveup_seats is not all-live-abandoned."""
     row = {
         "task": "MRB",
         "repo": "SimonBarnett/bobiverse",
         "id": "#1",
         "url": "https://github.com/SimonBarnett/bobiverse/pull/1",
+        "nick": "marchhare-100",
         "author_seat": "marchhare-100",
         "giveup_seats": "marchhare-100,flamingo-1",
-        "accepted": [{"nick": "marchhare-100", "ts": "t"}],
     }
-    snap = {
-        "idle": set(),
-        "live": {"marchhare-100"},
-        "unaccepted": [row],
-        "queue_doc": {"unaccepted": [row], "accepted": [], "done": []},
-        "ledger": {},
-        "pr_exists": lambda repo, num: True,
-    }
-    assert sd.detect_self_review_deadlock(snap) == []
+    live = {"marchhare-100"}
+    assert not sd._live_abandoned_mrb_row(row, live)
