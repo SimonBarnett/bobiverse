@@ -45,7 +45,8 @@ def ci_reset_reason(row: dict) -> str | None:
                 f"SELECT c.Status FROM {ci} AS c "
                 f"INNER JOIN {build} AS b ON b.BuildId = c.BuildId "
                 f"INNER JOIN {repo_t} AS r ON r.RepoId = b.RepoId "
-                f"WHERE r.Name=? ORDER BY c.UpdatedAtUtc DESC",
+                f"WHERE r.Name=? AND c.Source='workflow_run' "
+                f"ORDER BY c.UpdatedAtUtc DESC",
                 (repo,),
             )
             found = cur.fetchone()

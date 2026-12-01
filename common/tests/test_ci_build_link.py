@@ -42,6 +42,25 @@ def test_workflow_run_links_catalog_build(tmp_path, monkeypatch):
         "workflow_run",
     )
     assert result["build_id"] == 1
+    conn.execute("DELETE FROM Ci")
+    conn.execute(
+        "UPDATE Build SET Name='Bobiverse fleet MSI', Yml='SimonBarnett/bobiverse:.bobiverse/build.yml'"
+    )
+    conn.commit()
+    catalog = github_db_webhook.apply_github_event(
+        {
+            "action": "requested",
+            "repository": {"full_name": "SimonBarnett/bobiverse"},
+            "workflow_run": {
+                "id": 51,
+                "name": "build-bob-ear",
+                "status": "in_progress",
+                "head_sha": "def",
+            },
+        },
+        "workflow_run",
+    )
+    assert catalog["build_id"] == 1
     row = sqlite3.connect(db).execute("SELECT BuildId, Status FROM Ci").fetchone()
     assert row == (1, "in_progress")
 

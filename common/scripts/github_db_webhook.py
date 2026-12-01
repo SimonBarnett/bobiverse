@@ -181,28 +181,40 @@ def _ci_table(backend: str) -> str:
 
 
 def _match_build_id(conn, backend: str, repo_id: int, name: str, path: str) -> int | None:
-    table = "gitjobs.Build" if backend == "mssql" else "Build"
+    build_t = "gitjobs.Build" if backend == "mssql" else "Build"
+    repo_t = "gitjobs.Repo" if backend == "mssql" else "Repo"
     try:
-        cur = conn.execute(
-            f"SELECT BuildId, Name, Yml FROM {table} WHERE RepoId=?",
-            (repo_id,),
-        )
+        cur = conn.execute(f"SELECT Name FROM {repo_t} WHERE RepoId=?", (repo_id,))
+        repo_row = cur.fetchone()
+        cur = conn.execute(f"SELECT BuildId, Name, Yml FROM {build_t}")
         rows = cur.fetchall()
     except Exception:
         return None
+    repo_name = str(repo_row[0] if repo_row else "").lower()
     path_l = path.replace("\\", "/").lower()
     name_l = name.lower()
     base = path_l.rsplit("/", 1)[-1].removesuffix(".yml")
+    exact: list[int] = []
+    same_repo: list[tuple[int, str]] = []
     for build_id, build_name, yml in rows:
         yml_l = str(yml or "").replace("\\", "/").lower()
         bname = str(build_name or "").lower()
         if path_l and (yml_l == path_l or yml_l.endswith("/" + path_l) or path_l.endswith("/" + yml_l)):
-            return int(build_id)
-        if name_l and bname == name_l:
-            return int(build_id)
-        if base and bname == base:
-            return int(build_id)
-    return None
+            exact.append(int(build_id))
+        elif name_l and bname == name_l:
+            exact.append(int(build_id))
+        elif base and bname == base:
+            exact.append(int(build_id))
+        elif repo_name and yml_l.startswith(repo_name + ":"):
+            same_repo.append((int(build_id), bname))
+    if exact:
+        return exact[0]
+    if not same_repo:
+        return None
+    for build_id, bname in same_repo:
+        if name_l and name_l in bname:
+            return build_id
+    return same_repo[0][0]
 
 
 def _apply_ci(conn, backend: str, payload: dict, event: str, repo_id: int) -> dict:
