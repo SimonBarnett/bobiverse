@@ -23741,6 +23741,74 @@ _HOLDER_OPEN_RX = re.compile(
 )
 
 
+def release_unfinished_offer_on_bored(
+    home: Path, nick: str, now: float | None = None
+) -> str:
+    """!bored means this seat process is new and idle.
+
+    An unfinished offer (offered_to still inside the ACK window, or a via=offer
+    hold) is sent again by the normal offer path. Clear the pin here. Do not
+    NAK. Accepted rows are left alone.
+    """
+    import time as _time
+
+    now_f = _time.time() if now is None else float(now)
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    if not me or _seat_has_accepted(home, nick):
+        return ""
+    cleared_job = ""
+    repo = task = ident = ""
+    changed = False
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            for cand in doc.get("unaccepted") or []:
+                if not isinstance(cand, dict):
+                    continue
+                to = str(cand.get("offered_to") or "").strip()
+                if not to:
+                    continue
+                them = (canonical_worker_nick(to) or to).strip().lower()
+                if them != me:
+                    continue
+                task_u = str(cand.get("task") or "").upper()
+                repo_s = str(cand.get("repo") or "")
+                ident_s = str(cand.get("id") or "")
+                cleared_job = f"offered {task_u} {repo_s}{ident_s}".strip()
+                repo, task, ident = repo_s, task_u, ident_s
+                clear_sticky_offer_fields(cand)
+                changed = True
+            key = _seat_key(nick)
+            holds = _load_seat_holds_unlocked(home, now_f)
+            h = holds.get(key) if key else None
+            if isinstance(h, dict):
+                via = str(h.get("via") or "offer").strip().lower() or "offer"
+                if via != "ack-missing":
+                    if not cleared_job:
+                        task_u = str(h.get("task") or "").upper()
+                        repo_s = str(h.get("repo") or "")
+                        ident_s = str(h.get("id") or "")
+                        cleared_job = f"held {task_u} {repo_s}{ident_s}".strip()
+                        repo, task, ident = repo_s, task_u, ident_s
+                    holds.pop(key, None)
+                    with contextlib.suppress(OSError):
+                        _save_seat_holds_unlocked(home, holds)
+                    changed = True
+            if changed:
+                with contextlib.suppress(OSError):
+                    _write_queue(queue_path(home), doc)
+    except (TimeoutError, OSError):
+        return ""
+    if not changed:
+        return ""
+    with contextlib.suppress(Exception):
+        if repo and task and ident:
+            clear_seat_hold(
+                home, nick, repo=repo, task=task, ident=ident, clear_pins=True
+            )
+    return cleared_job
+
+
 def release_sticky_offer_on_bored(
     home: Path, nick: str, now: float | None = None
 ) -> str:
@@ -23969,10 +24037,10 @@ def bored_gate(
     # seat is claiming idle - clear the pin so offer_focus_top can re-send.
     with contextlib.suppress(Exception):
         release_sticky_offer_on_bored(home, nick, now)
-    # FR #3192: outstanding offered_to (pending ACK / undelivered assign) is busy -
-    # never re-offer the same row and never treat it as stale digest doing.
-    # (After FR #9633 clear above, a fresh pending offer means another path stamped
-    # one mid-gate; still busy.)
+    # !bored is a new process. An unfinished offer (still inside the ACK window)
+    # is not busy: drop the pin so the normal offer path sends that job again.
+    with contextlib.suppress(Exception):
+        release_unfinished_offer_on_bored(home, nick, now)
     if seat_pending_offer(home, nick, now):
         return "busy"
     # FR #4642: ack-missing hold for a job this seat already DONE'd (no later
