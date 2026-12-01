@@ -714,6 +714,7 @@ if (Test-HarvestLessonOrPinJobSkip -RepoName $Repo -ExistingUrl $ExistingPrUrl -
 # FR #4371: CLOSED-duplicate / CAST IRON already-covers harvest-lesson MRBs that only
 # restate job-mrb "Re-offered or already-merged MRB" must not open lesson(harvest) tips
 # (class of #4366/#4368/#4370 tip-loop; tip bodies also auto-linked Closes #productFR).
+# FR #11384: also skip "Re-offered FR on closed MRB board" title/body variants (hours-mcp#46 class).
 function Test-HarvestClosedDuplicateLessonLoop([string]$SummaryText, [string[]]$LessonLines) {
     $joined = (@([string]$SummaryText) + @($LessonLines)) -join "`n"
     $isHarvestLesson = (
@@ -731,6 +732,9 @@ function Test-HarvestClosedDuplicateLessonLoop([string]$SummaryText, [string[]]$
     $isAlreadyMergedPlaybook = (
         ($joined -match '(?i)already[- ]merged\s+(?:bobiverse\s+)?MRB') -or
         ($joined -match '(?i)Re-offered\s+or\s+already[- ]merged\s+MRB') -or
+        ($joined -match '(?i)Re-offered\s+FR\s+on\s+closed\s+MRB\s+board') -or
+        ($joined -match '(?i)re-offered\s+FR[^\n]{0,48}closed\s+MRB\s+board') -or
+        ($joined -match '(?i)closed\s+MRB\s+board[^\n]{0,80}re-offer') -or
         ($joined -match '(?i)already[- ]merged/re-offer') -or
         ($joined -match '(?i)job-mrb\s+(?:Harvest\s+)?digest') -or
         ($joined -match '(?i)already\s+in\s+(?:bobiverse-)?job-mrb') -or
@@ -739,6 +743,8 @@ function Test-HarvestClosedDuplicateLessonLoop([string]$SummaryText, [string[]]$
     )
     if ($isHarvestLesson -and $isClosedDup -and $isAlreadyMergedPlaybook) { return $true }
     if ($isHarvestLesson -and $isClosedDup -and ($joined -match '(?i)job-mrb')) { return $true }
+    if ($isHarvestLesson -and ($joined -match '(?i)Re-offered\s+FR\s+on\s+closed\s+MRB\s+board')) { return $true }
+    if ($isHarvestLesson -and ($joined -match '(?i)closed\s+MRB\s+board') -and ($joined -match '(?i)re-offer')) { return $true }
     # CAST IRON already covers + CLOSED + job-mrb/already-merged (tip #4370 class without harvest-lesson token)
     if (($joined -match '(?i)CAST\s+IRON\s+already\s+covers') -and ($joined -match '(?i)\bCLOSED\b') -and $isAlreadyMergedPlaybook) {
         return $true
