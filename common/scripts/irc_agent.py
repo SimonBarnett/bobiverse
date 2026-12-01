@@ -5637,37 +5637,25 @@ class Client:
         if gate == "wait":
             # Fresh !bored is not throttled with a NAK. Offer.
             info(f"INFO git-claim bored wait ignored nick={src}")
-        elif gate == "busy":
-            why = ""
+        elif gate in ("busy", "reoffer"):
+            # A !bored seat is waiting. Repeat the job it already holds.
+            # Never NAK !bored.
+            same = None
             with contextlib.suppress(Exception):
-                why = gitclaim.bored_gate_busy_reason(
-                    self.home, src, now, session_started=session_started
-                )
-            line = gitclaim.format_bored_busy_nak(src, why or "busy")
-            self._git_say(target, line)
-            info(f"INFO git-claim bored nack {line} nick={src}")
-            with contextlib.suppress(Exception):
-                gitclaim.announce_fleet_work(
-                    self._digest_home(), "NAK", src, {}, detail=why or "busy"
-                )
-            return
-        elif gate == "reoffer":
-            held = gitclaim.accepted_job_for_seat(self.home, src)
-            if isinstance(held, dict):
-                line = gitclaim.format_assign_line(src, held)
-                self._git_say(target, line)
-                info(f"INFO git-claim bored reoffer {line} nick={src}")
+                same = gitclaim.accepted_job_for_seat(self.home, src)
+            if not isinstance(same, dict):
                 with contextlib.suppress(Exception):
-                    gitclaim.announce_fleet_work(self._digest_home(), "OFFER", src, held)
-                return
-            line = gitclaim.format_bored_busy_nak(src, "accepted row missing")
-            self._git_say(target, line)
-            info(f"INFO git-claim bored nack {line} nick={src}")
-            with contextlib.suppress(Exception):
-                gitclaim.announce_fleet_work(
-                    self._digest_home(), "NAK", src, {}, detail="accepted row missing"
+                    same = gitclaim.seat_pending_offer(self.home, src, now)
+            if isinstance(same, dict):
+                line = gitclaim.format_assign_line(src, same)
+                self._git_say(target, line)
+                info(
+                    f"INFO git-claim bored same-work gate={gate} {line} nick={src}"
                 )
-            return
+                with contextlib.suppress(Exception):
+                    gitclaim.announce_fleet_work(self._digest_home(), "OFFER", src, same)
+                return
+            info(f"INFO git-claim bored {gate} no held row; offering nick={src}")
         self._refresh_ledger()
         only_key = None
         if gitclaim.gitlocal_offer_enabled():
@@ -5750,13 +5738,14 @@ class Client:
             except Exception as exc:  # noqa: BLE001
                 info(f"WARN workers idle error {type(exc).__name__}")
             return
-        line = gitclaim.format_bored_busy_nak(src, "offer failed")
-        self._git_say(target, line)
-        info(f"INFO git-claim bored nack {line} nick={src}")
-        with contextlib.suppress(Exception):
-            gitclaim.announce_fleet_work(
-                self._digest_home(), "NAK", src, {}, detail="offer failed"
-            )
+        # Offer did not land. The seat is still waiting: do not NAK !bored.
+        info(f"INFO git-claim bored offer-failed status={status} nick={src}")
+        gitclaim.note_worker_activity(self.home, src, now)
+        self._git_say(target, gitclaim.format_nothing_queued(src))
+        try:
+            self._workers().on_done(src, target)
+        except Exception as exc:  # noqa: BLE001
+            info(f"WARN workers idle error {type(exc).__name__}")
 
     def _refresh_ledger(self) -> None:
         """t852u: learn PR commit authors (seat nicks) for the rows that could be offered next; bounded + cached."""
