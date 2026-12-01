@@ -1,4 +1,4 @@
-"""The builds catalog lists separate Jeeves and webhooks recipes."""
+"""Webhooks and Jeeves use different build recipes."""
 from __future__ import annotations
 
 import json
@@ -6,21 +6,19 @@ import json
 from repo_layout import ROOT
 
 CATALOG = ROOT / "common" / "defaults" / "builds-catalog.example.json"
-JEEVES = ROOT / ".bobiverse" / "build-jeeves.yml"
 WEBHOOKS = ROOT / ".bobiverse" / "build-webhooks.yml"
+CHAIR_WF = ROOT / ".github" / "workflows" / "build-jeeves.yml"
+HOOKS_WF = ROOT / ".github" / "workflows" / "build-jeeves-webhooks.yml"
 
 
-def test_build_endpoint_catalog_splits_jeeves_and_webhooks():
+def test_webhooks_catalog_is_not_the_jeeves_workflow():
     rows = json.loads(CATALOG.read_text(encoding="utf-8"))
-    ymls = [str(row.get("yml") or "") for row in rows]
-    jeeves = [y for y in ymls if y.endswith(".bobiverse/build-jeeves.yml")]
-    hooks = [y for y in ymls if y.endswith(".bobiverse/build-webhooks.yml")]
-    assert jeeves == ["SimonBarnett/bobiverse:.bobiverse/build-jeeves.yml"]
-    assert hooks == ["SimonBarnett/bobiverse:.bobiverse/build-webhooks.yml"]
-    chair = JEEVES.read_text(encoding="utf-8")
+    hooks = [r for r in rows if str(r.get("yml") or "").endswith(".bobiverse/build-webhooks.yml")]
+    assert len(hooks) == 1
+    assert hooks[0]["install"] == "flamingo"
+    assert not (ROOT / ".bobiverse" / "build-jeeves.yml").exists()
     site = WEBHOOKS.read_text(encoding="utf-8")
-    assert "Build-Jeeves.ps1" in chair
-    assert "Pack-BobWebhooksSiteKit.ps1" not in chair
-    assert "ergo.exe" not in chair
     assert "Pack-BobWebhooksSiteKit.ps1" in site
     assert "Build-Jeeves.ps1" not in site
+    assert "name: build-jeeves-webhooks" in HOOKS_WF.read_text(encoding="utf-8")
+    assert "name: build-jeeves\n" in CHAIR_WF.read_text(encoding="utf-8")
