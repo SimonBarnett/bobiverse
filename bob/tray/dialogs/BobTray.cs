@@ -1226,12 +1226,7 @@ namespace BobDialogs
                 TrayLifecycle.Write("jeeves-mcp", "path", JeevesJMcp.DryRunLine());
                 // FR #8679 / BOB-37: cwd is J: (mapped to Ergo ai\jeeves). Dry-run prints cwd J:.
                 TrayLifecycle.Write("jeeves", "cwd", "cwd J:");
-                System.Collections.Hashtable jeevesEnv = new System.Collections.Hashtable();
-                jeevesEnv[JeevesJMcp.EnvName] = JeevesJMcp.SkillsRoot;
-                ApplyWeightsLaunchEnv(jeevesEnv, "Jeeves", "BOB_GROK_MODEL");
-                TrayLifecycle.Write("jeeves", "via", "bob-tray-Jeeves", "action", "grok start");
-                // FR #9640: --mode jeeves is agent-like but outside Workers MaxWorkers=2 CapRefusal/Seats.
-                StartWorker("jeeves", "grok", jeevesEnv, "", @"J:\");
+                StartJeevesExe();
             };
             miAgents.DropDownItems.Add(miJeeves);
             MenuItems.Add("Jeeves");
@@ -2783,6 +2778,80 @@ namespace BobDialogs
             catch (Exception ex)
             {
                 TrayLifecycle.Write("priority", "action", "start exe failed", "error", ex.Message);
+            }
+        }
+
+        // FR #9689 / #11433: Agents > Jeeves starts vendor\jeeves\JeevesAgent.exe (jeeves-mcp release).
+        void StartJeevesExe()
+        {
+            string exe = Path.Combine(root, "vendor", "jeeves", "JeevesAgent.exe");
+            string jeevesCwd = @"J:\";
+            string model = WeightsLaunchField("Jeeves", "model");
+            string context = WeightsLaunchField("Jeeves", "context");
+            string effort = WeightsLaunchField("Jeeves", "effort");
+            TrayLifecycle.Write(
+                "jeeves-models", "webhook", "model", model, "context", context, "effort", effort, "source", "models-webhook");
+            if (model.Length == 0)
+            {
+                try
+                {
+                    MessageBox.Show(
+                        "Weights has no Jeeves model (GET /bob/v1/models). Save Weights, then try again.",
+                        "Bob - Jeeves",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+                catch { }
+                TrayLifecycle.Write("jeeves", "action", "refuse", "reason", "weights-model-missing");
+                return;
+            }
+            if (context.Length > 0)
+                TrayLifecycle.Write("jeeves-models", "context-not-passed", "unsupported-by-cli", "context", context);
+            TrayLifecycle.Write("jeeves-dag", "lazy", JeevesLazyDag.DryRunLine());
+            TrayLifecycle.Write("jeeves-mcp", "path", JeevesJMcp.DryRunLine());
+            TrayLifecycle.Write("jeeves", "cwd", "cwd J:");
+            TrayLifecycle.Write("jeeves", "via", "bob-tray-Jeeves", "action", "start exe", "path", exe);
+            if (!File.Exists(exe))
+            {
+                TrayLifecycle.Write("jeeves", "action", "start exe missing", "path", exe);
+                try
+                {
+                    MessageBox.Show(
+                        "JeevesAgent.exe not found at:\r\n" + exe + "\r\n\r\nInstall or repair the bob MSI (FR #9689 / jeeves-mcp).",
+                        "Jeeves - missing exe",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+                catch { }
+                return;
+            }
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = exe;
+                psi.WorkingDirectory = jeevesCwd;
+                psi.UseShellExecute = false;
+                string jArgs = "--install-root \"" + root.Replace("\"", "") + "\" --model " + model;
+                if (context.Length > 0) jArgs += " --context " + context;
+                if (effort.Length > 0) jArgs += " --effort " + effort;
+                psi.Arguments = jArgs;
+                try { psi.EnvironmentVariables[JeevesJMcp.EnvName] = JeevesJMcp.SkillsRoot; } catch { }
+                try
+                {
+                    Hashtable wenv = new Hashtable();
+                    ApplyWeightsLaunchEnv(wenv, "Jeeves", "BOB_GROK_MODEL");
+                    foreach (DictionaryEntry de in wenv)
+                    {
+                        if (de.Key == null || de.Value == null) continue;
+                        psi.EnvironmentVariables[de.Key.ToString()] = de.Value.ToString();
+                    }
+                }
+                catch { }
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                TrayLifecycle.Write("jeeves", "action", "start exe failed", "error", ex.Message);
             }
         }
 

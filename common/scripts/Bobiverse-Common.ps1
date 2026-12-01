@@ -5076,9 +5076,10 @@ function Get-BobiverseShortcutSpec {
         Add-Spec 'Plan' $planExe "--root `"$planRoot`"" $planRoot 'Agents > Plan (same PlanAgent.exe as the systray)' $ico
         $priExe = Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
         Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (same PriorityAgent.exe as the systray)' $ico
-        $jeevesWorker = Join-Path $InstallRoot 'worker\bob-worker.exe'
-        $jeevesWd = Join-Path $InstallRoot 'worker'
-        Add-Spec 'Jeeves' $jeevesWorker "--mode jeeves --install-root `"$InstallRoot`"" $jeevesWd 'Agents > Jeeves (bob-worker --mode jeeves, same as systray)' $butlerIco
+        $jeevesExe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
+        $jeevesIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot
+        if (-not $jeevesIcoLoc) { $jeevesIcoLoc = $butlerIco }
+        Add-Spec 'Jeeves' $jeevesExe '' (Split-Path -Parent $jeevesExe) 'Agents > Jeeves (same JeevesAgent.exe as the systray)' $jeevesIcoLoc
     }
     if ($Product -eq 'jeeves') {
         $mon = Join-Path $scr 'Start-JeevesMonitor.ps1'
@@ -5304,6 +5305,156 @@ function Assert-BobiversePlanCastIronSkillsVisionary {
     Write-Host ("WARN FR #3667 plan CAST IRON stale (want skills-visionary Report/Harvest examples; not bobiverse). Heal: Sync-BobiverseFromRepo / Sync-BobiverseAgentFolders / MSI past #3510. path={0}" -f $agentsPath)
 }
 
+
+# FR #11433: canonical Agents > vendored product exe > upstream GitHub release (add a row for each new Agents item).
+function Get-BobiverseBobTrayAgentsVendorTable {
+    return @(
+        [pscustomobject]@{
+            Id           = 'plan'
+            MenuLabel    = 'Plan'
+            VendorRel    = 'vendor\plan\PlanAgent.exe'
+            UpstreamRepo = 'SimonBarnett/skills-visionary'
+            ReleaseAsset = 'PlanAgent.exe'
+            ManifestRel  = 'plan\PlanAgent.MANIFEST.json'
+            EnvReleaseTag = 'BOB_PLAN_AGENT_RELEASE_TAG'
+            CsStartFn    = 'StartPlanExe'
+            WatchStartFn = 'Start-BobTrayPlanExe'
+        }
+        [pscustomobject]@{
+            Id           = 'priority'
+            MenuLabel    = 'Priority'
+            VendorRel    = 'vendor\priority\PriorityAgent.exe'
+            UpstreamRepo = 'SimonBarnett/priority-mcp'
+            ReleaseAsset = 'PriorityAgent.exe'
+            ManifestRel  = 'priority\PriorityAgent.MANIFEST.json'
+            EnvReleaseTag = 'BOB_PRIORITY_AGENT_RELEASE_TAG'
+            CsStartFn    = 'StartPriorityExe'
+            WatchStartFn = 'Start-BobTrayPriorityExe'
+        }
+        [pscustomobject]@{
+            Id           = 'jeeves'
+            MenuLabel    = 'Jeeves'
+            VendorRel    = 'vendor\jeeves\JeevesAgent.exe'
+            UpstreamRepo = 'SimonBarnett/jeeves-mcp'
+            ReleaseAsset = 'JeevesAgent.exe'
+            ManifestRel  = 'jeeves\JeevesAgent.MANIFEST.json'
+            EnvReleaseTag = 'BOB_JEEVES_AGENT_RELEASE_TAG'
+            CsStartFn    = 'StartJeevesExe'
+            WatchStartFn = 'Start-BobTrayJeevesExe'
+        }
+    )
+}
+
+function Get-BobiverseBobTrayAgentsMenuLabelsFromSources {
+    param(
+        [Parameter(Mandatory)][string]$BobTrayCsText,
+        [Parameter(Mandatory)][string]$WatchTrayPsText
+    )
+    $labels = New-Object System.Collections.Generic.List[string]
+    $iCs = $BobTrayCsText.IndexOf('ToolStripMenuItem miAgents')
+    $jCs = $BobTrayCsText.IndexOf('ToolStripMenuItem miWorkers', $iCs)
+    if ($iCs -ge 0 -and $jCs -gt $iCs) {
+        $block = $BobTrayCsText.Substring($iCs, $jCs - $iCs)
+        foreach ($m in [regex]::Matches($block, 'MenuItems\.Add\("([^"]+)"\)')) {
+            $lab = $m.Groups[1].Value
+            if ($lab -ne 'Agents') { [void]$labels.Add($lab) }
+        }
+    }
+    $iPs = $WatchTrayPsText.IndexOf('$miAgents = New-Object')
+    $jPs = $WatchTrayPsText.IndexOf('$miWorkers = New-Object', $iPs)
+    if ($iPs -ge 0 -and $jPs -gt $iPs) {
+        $blockPs = $WatchTrayPsText.Substring($iPs, $jPs - $iPs)
+        foreach ($m in [regex]::Matches($blockPs, "ToolStripMenuItem\('([^']+)'\)")) {
+            [void]$labels.Add($m.Groups[1].Value)
+        }
+    }
+    return ,@($labels | Select-Object -Unique)
+}
+
+function Assert-BobiverseBobTrayAgentsVendorGate {
+    <#
+      FR #11433: Agents submenu, staged vendor\ exes, and Get-BobiverseShortcutSpec must match
+      Get-BobiverseBobTrayAgentsVendorTable. Release MSI path refuses non-release manifest tags.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$RepoRoot,
+        [string]$Stage = '',
+        [switch]$AllowTestManifestTags,
+        [switch]$RequireReleaseManifest
+    )
+    $table = @(Get-BobiverseBobTrayAgentsVendorTable)
+    if ($table.Count -lt 1) { throw 'FR #11433: Agents vendor table is empty' }
+    $trayCsPath = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'bob\tray\dialogs\BobTray.cs'
+    $watchPath = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'bob\tray\tools\Watch-BobTray.ps1'
+    $commonPath = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'common\scripts\Bobiverse-Common.ps1'
+    $cs = [IO.File]::ReadAllText($trayCsPath)
+    $watch = [IO.File]::ReadAllText($watchPath)
+    $common = [IO.File]::ReadAllText($commonPath)
+    $menuLabels = @(Get-BobiverseBobTrayAgentsMenuLabelsFromSources -BobTrayCsText $cs -WatchTrayPsText $watch)
+    $expected = @($table | ForEach-Object { $_.MenuLabel })
+    $missingMenu = @($expected | Where-Object { $menuLabels -notcontains $_ })
+    $extraMenu = @($menuLabels | Where-Object { $expected -notcontains $_ })
+    if ($missingMenu.Count -gt 0) {
+        throw ("FR #11433: Agents menu missing label(s): {0} (have {1})" -f ($missingMenu -join ', '), ($menuLabels -join ', '))
+    }
+    if ($extraMenu.Count -gt 0) {
+        throw ("FR #11433: Agents menu item(s) without vendor table row: {0}" -f ($extraMenu -join ', '))
+    }
+    foreach ($row in $table) {
+        $vEsc = [regex]::Escape($row.VendorRel)
+        $fn = $row.CsStartFn
+        if ($cs -notmatch [regex]::Escape($fn)) {
+            throw ("FR #11433: BobTray.cs missing {0} for Agents > {1}" -f $fn, $row.MenuLabel)
+        }
+        $fnBody = if ($cs -match "(?s)void $fn\(\)\s*\{(.*?)\n\s*void ") { $Matches[1] } elseif ($cs -match "(?s)void $fn\(\)\s*\{(.*)\z") { $Matches[1] } else { '' }
+        if ($fnBody -notmatch $vEsc) {
+            throw ("FR #11433: {0} must launch {1}" -f $fn, $row.VendorRel)
+        }
+        $wFn = $row.WatchStartFn
+        if ($watch -notmatch [regex]::Escape($wFn)) {
+            throw ("FR #11433: Watch-BobTray.ps1 missing {0} for Agents > {1}" -f $wFn, $row.MenuLabel)
+        }
+        $wBody = if ($watch -match "(?s)function $wFn \{(.*?)\nfunction ") { $Matches[1] } else { '' }
+        if ($wBody -notmatch $vEsc) {
+            throw ("FR #11433: {0} must launch {1}" -f $wFn, $row.VendorRel)
+        }
+        if (-not ($common -match "Add-Spec '$([regex]::Escape($row.MenuLabel))'")) {
+            throw ("FR #11433: Get-BobiverseShortcutSpec missing Start Menu Agents link for {0}" -f $row.MenuLabel)
+        }
+        $specChunk = if ($common -match "(?s)Add-Spec '$([regex]::Escape($row.MenuLabel))'[^\r\n]+") { $Matches[0] } else { '' }
+        if ($specChunk -notmatch [regex]::Escape($row.VendorRel)) {
+            throw ("FR #11433: Start Menu shortcut for {0} must target {1}" -f $row.MenuLabel, $row.VendorRel)
+        }
+        if ($Stage) {
+            $vendorPath = Join-Path $Stage $row.VendorRel
+            if (-not (Test-Path -LiteralPath $vendorPath -PathType Leaf)) {
+                throw ("FR #11433: bob MSI stage missing {0} (Agents > {1})" -f $row.VendorRel, $row.MenuLabel)
+            }
+            if ($RequireReleaseManifest -or -not $AllowTestManifestTags) {
+                $manPath = Join-Path $Stage $row.ManifestRel
+                if (-not (Test-Path -LiteralPath $manPath -PathType Leaf)) {
+                    throw ("FR #11433: stage missing manifest {0}" -f $row.ManifestRel)
+                }
+                try {
+                    $man = Get-Content -LiteralPath $manPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                    $tag = [string]$man.tag
+                    $repo = [string]$man.repo
+                    if ($tag -in @('skip-test', 'ci-missing-release', 'local-skip', 'local')) {
+                        if (-not $AllowTestManifestTags) {
+                            throw ("FR #11433: refuse non-release {0} (tag={1})" -f $row.ReleaseAsset, $tag)
+                        }
+                    } elseif ($repo -and $repo -ne $row.UpstreamRepo) {
+                        throw ("FR #11433: {0} manifest repo={1} expected {2}" -f $row.ReleaseAsset, $repo, $row.UpstreamRepo)
+                    }
+                } catch {
+                    if ($_.Exception.Message -match 'FR #11433:') { throw }
+                    throw ("FR #11433: invalid manifest {0}: {1}" -f $row.ManifestRel, $_.Exception.Message)
+                }
+            }
+        }
+    }
+    return @{ ok = $true; rows = $table.Count; menu = ($menuLabels -join ',') }
+}
 
 function Copy-BobTrayVendorExes {
     <#
