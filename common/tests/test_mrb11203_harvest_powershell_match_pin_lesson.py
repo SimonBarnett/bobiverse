@@ -19,3 +19,4 @@ def test_mrb11203_harvest_powershell_match_pin_before_eof():
     eof = text.index("<!-- harvest-lessons-eof -->")
     assert start < eof
     assert NEEDLE in text[start : start + 220]
+    assert not text.startswith("\ufeff")
