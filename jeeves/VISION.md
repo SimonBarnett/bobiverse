@@ -15,9 +15,10 @@ LOCKED
 |----|--------|--------|--------------|-----------|
 | S1 | Chair present | `ircJeeves` Running; nick `Jeeves` on `#bobiverse` + shop channels | `Get-Service ircJeeves`; chair log JOIN / cmd-trace | Service stopped or shops silent |
 | S2 | Auto-offer feeds idle seats | `!bored` / done-offer / idle feed hand the next in-focus unaccepted row when gates allow | `offer_focus_top` / `jeeves/tests` chair focus; live `!status` unaccepted > 0 with idle seats | Idle seats hear `nothing queued` while ungated unaccepted rows exist |
-| S3 | Give-up is exact-seat | GIVEUP/NACK `giveup_seats` + per-seat `cooldown_until` match the canonical seat nick only; a recycled fresh nick on the same machine can be auto-offered a non-`needs_human` row the dead predecessor gave up (same as `!assign`) | FR #5088; `test_fr5088_recycle_giveup_exact_nick.py`; `nick_in_giveup_seats` does not call `nick_inherits_dead_seat` | Recycled nick blocked on `!bored` solely because a dead same-machine nick is in `giveup_seats` |
+| S3 | Give-up is exact-seat | GIVEUP/NACK `giveup_seats` + per-seat `cooldown_until` match the canonical seat nick only; a recycled fresh nick on the same machine can be auto-offered a non-`needs_human` row the dead predecessor gave up (same as `!assign`) | FR #5088; `test_fr5088_recycle_giveup_exact_nick.py`; `nick_inherits_dead_seat` absent (FR #10999) | Recycled nick blocked on `!bored` solely because a dead same-machine nick is in `giveup_seats` |
 | S4 | needs_human global auto-offer block | Once `needs_human` is stamped, auto-offer blocks every seat; only explicit `!assign` may hand the row out | FR #4336; `row_needs_human`; `test_fr4336_needs_human_recycle.py` | Auto-offer loops recycled nicks past `needs_human`; or other seats never blocked after stamp |
 | S5 | CAST IRON harvest | Every gap/skill filed same turn via intake | `Report-BobiverseIntakeIssue.ps1`; jeeves skills / AGENTS lead with harvest rule | Findings left unfiled |
+| S6 | No chair self-MRB gate | Otherwise-eligible author, same-machine, or recycled seats can receive their own MRB via auto-offer and `!assign`; self-MRB refusal is worker MRB skill duty (FR #10999) | `test_fr10999_scrap_self_mrb.py`; populated-ledger offer/assign fixture outstanding | Author-seat, sibling, PID, or ledger-touch history alone causes refusal (except residual `ledger_blocks` pending #11105) |
 
 LOCKED
 
@@ -54,8 +55,8 @@ ircJeeves (chair)
   │    ├─ focus / ignore / require_machine
   │    ├─ exact-seat giveup_seats + cooldown (FR #5088)
   │    ├─ needs_human global auto-offer block (FR #4336); !assign may still hand out
-  │    ├─ MRB self-exclusion machine-id when other machine live (FR #9401; multi-machine author_seats exact-seat only FR #9480; sole-box keeps FR #2604 / #4606)
-  │    └─ UAT dead-author inherit still uses nick_inherits_dead_seat (FR #4336)
+  │    ├─ no chair author/sibling/PID self-review gate (FR #10999); worker MRB skill owns self-MRB via NACK/GIVEUP
+  │    └─ residual: ledger_blocks still refuses exact-seat linked FR touch (MRB) and linked FR/MRB touch (UAT) until #11105 lands
   ├─ !register / !recycle / !resync / !status / !assign (ops matrix)
   └─ never touch Ergo config as hotpatch of ircJeeves alone
 
@@ -91,6 +92,7 @@ Operator surfaces today: IRC commands, chair logs, webhook health, and the MONIT
 - Chair nick `Jeeves`; shops `#{machine}`; workers `{machine}-{pid}`
 - Give-up / NACK exclusions are exact-seat only (FR #5088); recycled fresh nicks are not blocked by a dead predecessor on auto-offer
 - `needs_human` blocks every seat for auto-offer (FR #4336); only `!assign` may hand it out
+- FR #10999: chair does not self-block MRB/UAT authors or recycle PID inherit; stamps remain informational
 - CAST IRON harvest + intake every session; never print secrets
 - CAST IRON FR #9644: idle seats with ungated open FRs/PRs is FAIL (fingerprint idle_with_open_work + chair heal; sibling #9627)
 - Hotpatch: never touch Ergo / `BobIrcd`; restart only `ircJeeves`
@@ -109,4 +111,4 @@ Operator surfaces today: IRC commands, chair logs, webhook health, and the MONIT
 - FR #6451 LAN HTTP session wire: cookie/Bearer + /api/login; settings/status/restart use authed gates (landed)
 
 - Exact digest ghost-nick TTL vs live_seat_nicks under heavy report lag beyond FR #5088 exact-seat give-up
-- Whether UAT dead-author inherit should ever narrow further after more recycle evidence
+- Should repo UAT self-touch stay chair-enforced via ledger_blocks, or move entirely to worker UAT skill (FR-7 scope gap)
