@@ -739,8 +739,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_6f386e21d054405d -->
 - AgentIrc MRB on cloud: probe dotnet_sdk.has_dotnet_sdk(8); if false run AGENTIRC_MRB_PYTEST_FALLBACK not seat dotnet test
 - jeeves-mcp MRB on cloud: same probe; if false run JEEVES_MCP_MRB_PYTEST_FALLBACK; CI owns test-jeeves-agent.yml dotnet (FR #11226)
-<!-- harvest-tip:intake-in_8c3dc9171c0d40d1 -->
-- Closed duplicate/twin intake → NACK before gh pr create
 <!-- harvest-tip:intake-in_ens_b7d5aec7adfb -->
 - Engine Get-BobTrayHover -LocalOnly: skip unified.jsonl weekly + never full Win32_Process scan for ircBob child check.
 <!-- harvest-tip:intake-in_bf37d1b3b9524c08 -->
