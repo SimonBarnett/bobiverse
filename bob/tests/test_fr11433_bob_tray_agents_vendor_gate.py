@@ -45,7 +45,9 @@ def test_fr11433_tray_sources_launch_vendor_exes():
 
 
 def test_fr11433_workflow_pins_test():
-    assert "test_fr11433_bob_tray_agents_vendor_gate.py" in WF.read_text(encoding="utf-8")
+    wf = WF.read_text(encoding="utf-8")
+    assert "test_fr11433_bob_tray_agents_vendor_gate.py" in wf
+    assert "test_fr11426_bob_msi_producer_parity.py" in wf
 
 
 def test_fr11433_pack_ci_refuses_ci_missing_jeeves_stub():
