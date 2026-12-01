@@ -39,6 +39,16 @@ def test_copilot_unknown_does_not_say_not_available():
     assert copilot_status(Path("."), {"state": "unknown"}, running=0, stored=1) == "seats 0/1 usage: !copilot ON|OFF|<n> unknown"
 
 
+def test_agent_row_supplies_the_copilot_model():
+    from ear_copilot_workers import resolve_copilot_seat_catalog_model
+
+    doc = {
+        "clis": {"Copilot": {"models": {"claude-sonnet-4.6": {}}}},
+        "agents": [{"agent": "Copilot-MRB", "model": "claude-sonnet-4.6"}],
+    }
+    assert resolve_copilot_seat_catalog_model(doc) == ("claude-sonnet-4.6", "")
+
+
 def test_phantom_unlimited_still_starts_a_seat():
     from ear_copilot_workers import copilot_start_allowance
 
