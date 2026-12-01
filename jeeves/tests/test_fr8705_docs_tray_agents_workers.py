@@ -20,10 +20,11 @@ def test_tray_docs_match_menu_tree():
     page = PAGE.read_text(encoding="utf-8")
     home = HOME.read_text(encoding="utf-8")
     mock = MOCK.read_text(encoding="utf-8")
-    # Top-level tree from BOB-06 / mock
-    for label in ("Status", "Agents", "Workers", "Weights", "About", "Exit"):
+    # Top-level tree from BOB-06 / mock (FR #11552: mock drops Workers until FR #11393).
+    for label in ("Status", "Agents", "Weights", "About", "Exit"):
         assert label in page, label
         assert label in mock, label
+    assert "Workers" in page
     # Agents children (not flat Plan sibling)
     for label in ("Plan", "Priority", "Jeeves"):
         assert label in page, label

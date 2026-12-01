@@ -37,8 +37,8 @@ class _LinkCollector(HTMLParser):
 
 def _webhook_pages() -> list[Path]:
     pages = sorted(WEBHOOKS.glob("*.html"))
-    # FR #9982 gitcust.html (+ stubs counted; chrome tests filter stubs).
-    assert len(pages) == 13, f"expected 13 webhook docs, got {len(pages)}"
+    # FR #9982 gitcust.html; FR #11549 outbound-stall-wake.html (+ stubs; chrome filters stubs).
+    assert len(pages) == 14, f"expected 14 webhook docs, got {len(pages)}"
     return pages
 
 
