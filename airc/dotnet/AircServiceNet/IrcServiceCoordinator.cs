@@ -24,7 +24,9 @@ public sealed class IrcServiceCoordinator : IDisposable
             options,
             creds,
             log,
-            () => new Irc.IrcTlsTransport(),
+            kind => kind == Irc.IrcTransportKind.Wss
+                ? new Irc.IrcWssTransport()
+                : new Irc.IrcTlsTransport(),
             _cts.Token);
 
         _workerTask = Task.Run(() => worker.RunAsync(), _cts.Token);

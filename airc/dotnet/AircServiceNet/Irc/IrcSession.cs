@@ -8,9 +8,12 @@ public sealed class IrcSession
     private readonly AircCredentials _creds;
     private readonly AircServiceLog _log;
     private readonly IIrcTransport _transport;
+    private readonly IrcTransportTarget _transportTarget;
     private readonly CancellationToken _ct;
 
     private string _nick;
+    private bool _namesEndSeen;
+    private bool _agpkAnnounced;
     private string? _serverNick;
     private string _channel = MachineIdentity.WonderlandChannel;
     private bool _wantSasl;
@@ -32,12 +35,14 @@ public sealed class IrcSession
         AircCredentials creds,
         AircServiceLog log,
         IIrcTransport transport,
+        IrcTransportTarget transportTarget,
         CancellationToken ct)
     {
         _options = options;
         _creds = creds;
         _log = log;
         _transport = transport;
+        _transportTarget = transportTarget;
         _ct = ct;
         _nick = options.ResolvedNick;
         if (string.Equals(options.ShopMode, "registered", StringComparison.OrdinalIgnoreCase))
@@ -177,7 +182,15 @@ public sealed class IrcSession
             _serverNick = msg.Args.Count > 0 ? msg.Args[0] : _nick;
             IsRegistered = true;
             _registeredAtUtc = DateTime.UtcNow;
-            _log.InfoTransport(_options.Host, _options.PreferredPort, _serverNick);
+            if (_transportTarget.Kind == IrcTransportKind.Wss)
+            {
+                _log.InfoTransportWss(_transportTarget.HostOrUrl, _serverNick);
+            }
+            else
+            {
+                _log.InfoTransportTls(_transportTarget.HostOrUrl, _transportTarget.Port, _serverNick);
+            }
+
             AfterWelcome();
             return;
         }
@@ -221,7 +234,21 @@ public sealed class IrcSession
             {
                 _joinedConfirmed = true;
                 _log.InfoJoined(chan, who);
+                _ = _transport.WriteLineAsync("NAMES " + _channel, _ct);
             }
+
+            return;
+        }
+
+        if (string.Equals(msg.Command, "366", StringComparison.Ordinal))
+        {
+            var chan = msg.Args.Count > 0 ? msg.Args[0] : "";
+            if (string.Equals(chan, _channel, StringComparison.OrdinalIgnoreCase))
+            {
+                _namesEndSeen = true;
+                _ = TryAnnounceAgpkAsync();
+            }
+
             return;
         }
 
@@ -372,6 +399,26 @@ public sealed class IrcSession
         await _transport.WriteLineAsync("JOIN " + _channel, _ct).ConfigureAwait(false);
         _joinSent = true;
         _log.InfoJoinSent(_channel);
+    }
+
+    private async Task TryAnnounceAgpkAsync()
+    {
+        if (_agpkAnnounced || !_namesEndSeen)
+        {
+            return;
+        }
+
+        var body = ConsoleSealIdentity.AgpkPrivmsgBody(_options.Home);
+        if (string.IsNullOrEmpty(body))
+        {
+            return;
+        }
+
+        await _transport.WriteLineAsync(
+            $"PRIVMSG {_channel} :{body}",
+            _ct).ConfigureAwait(false);
+        _agpkAnnounced = true;
+        _log.InfoAgpkAnnounced(_channel);
     }
 
     private void CheckProbeTimer()

@@ -5,7 +5,7 @@ public sealed class IrcConnectionWorker
     private readonly AircServiceOptions _options;
     private readonly AircCredentials _creds;
     private readonly AircServiceLog _log;
-    private readonly Func<IIrcTransport> _transportFactory;
+    private readonly Func<IrcTransportKind, IIrcTransport> _transportFactory;
     private readonly CancellationToken _stopToken;
     private int _failuresBefore001;
 
@@ -13,7 +13,7 @@ public sealed class IrcConnectionWorker
         AircServiceOptions options,
         AircCredentials creds,
         AircServiceLog log,
-        Func<IIrcTransport> transportFactory,
+        Func<IrcTransportKind, IIrcTransport> transportFactory,
         CancellationToken stopToken)
     {
         _options = options;
@@ -54,24 +54,24 @@ public sealed class IrcConnectionWorker
 
     private async Task<bool> RunOneRoundAsync(CancellationToken ct)
     {
-        foreach (var port in _options.PortCandidates)
+        foreach (var target in TransportPlan.Resolve(_options))
         {
             if (ct.IsCancellationRequested)
             {
                 return false;
             }
 
-            await using var transport = _transportFactory();
+            await using var transport = _transportFactory(target.Kind);
             try
             {
                 await transport.ConnectAsync(
-                    _options.Host,
-                    port,
+                    target,
                     _options.ConnectTimeout,
                     _options.TlsHandshakeTimeout,
+                    _options.TlsInsecure,
                     ct).ConfigureAwait(false);
 
-                var session = new IrcSession(_options, _creds, _log, transport, ct);
+                var session = new IrcSession(_options, _creds, _log, transport, target, ct);
                 await session.RunUntilEndAsync(ct).ConfigureAwait(false);
                 await session.SendQuitBestEffortAsync(ct).ConfigureAwait(false);
                 return session.IsRegistered;

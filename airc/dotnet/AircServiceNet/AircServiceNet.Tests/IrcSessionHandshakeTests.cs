@@ -37,9 +37,10 @@ public sealed class IrcSessionHandshakeTests
             fake.EnqueueServerLine(":testbox_console!u@h JOIN #testbox");
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await fake.ConnectAsync("test", 6697, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), cts.Token);
+            var target = new IrcTransportTarget(IrcTransportKind.Tls, "test.example", 6697);
+            await fake.ConnectAsync(target, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), false, cts.Token);
 
-            var session = new IrcSession(options, creds, log, fake, cts.Token);
+            var session = new IrcSession(options, creds, log, fake, target, cts.Token);
             var run = session.RunUntilEndAsync(cts.Token);
             for (var i = 0; i < 50 && !session.IsJoined; i++)
             {

@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- AIRC-CS-01 #11049 + AIRC-CS-02 #11053: ServiceBase host with TLS IRC worker. -->
+  <!-- AIRC-CS-01 #11049 + CS-02 #11053 TLS IRC + CS-05 #11055 WSS/AGPK. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>

@@ -22,10 +22,13 @@ public sealed class AircServiceLog
 
     public void Info(string message) => Write(message);
 
-    public void InfoTransport(string host, int port, string nick)
-    {
+    public void InfoTransportTls(string host, int port, string nick) =>
         Info($"registered nick={nick} via transport=tls host={host} port={port}");
-    }
+
+    public void InfoTransportWss(string url, string nick) =>
+        Info($"registered nick={nick} via transport=wss url={SanitizeServerText(url, 120)}");
+
+    public void InfoAgpkAnnounced(string channel) => Info($"agpk-announced channel={channel}");
 
     public void InfoJoinSent(string channel) => Info($"join-sent channel={channel}");
 

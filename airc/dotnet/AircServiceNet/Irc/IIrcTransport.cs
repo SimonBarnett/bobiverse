@@ -11,7 +11,14 @@ public enum IrcReadResult
 
 public interface IIrcTransport : IAsyncDisposable
 {
-    Task ConnectAsync(string host, int port, TimeSpan connectTimeout, TimeSpan tlsTimeout, CancellationToken ct);
+    IrcTransportKind Kind { get; }
+
+    Task ConnectAsync(
+        IrcTransportTarget target,
+        TimeSpan connectTimeout,
+        TimeSpan tlsTimeout,
+        bool tlsInsecure,
+        CancellationToken ct);
 
     Task WriteLineAsync(string line, CancellationToken ct);
 

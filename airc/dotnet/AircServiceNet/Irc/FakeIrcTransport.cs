@@ -4,6 +4,10 @@ namespace Bobiverse.AircServiceNet.Irc;
 
 public sealed class FakeIrcTransport : IIrcTransport
 {
+    public IrcTransportKind Kind { get; init; } = IrcTransportKind.Tls;
+
+    public string? LastConnectUrl { get; private set; }
+
     private readonly ConcurrentQueue<string> _inbox = new();
     private readonly List<string> _sent = new();
     private readonly object _gate = new();
@@ -22,13 +26,18 @@ public sealed class FakeIrcTransport : IIrcTransport
 
     public void EnqueueServerLine(string line) => _inbox.Enqueue(line);
 
-    public Task ConnectAsync(string host, int port, TimeSpan connectTimeout, TimeSpan tlsTimeout, CancellationToken ct)
+    public Task ConnectAsync(
+        IrcTransportTarget target,
+        TimeSpan connectTimeout,
+        TimeSpan tlsTimeout,
+        bool tlsInsecure,
+        CancellationToken ct)
     {
-        _ = host;
-        _ = port;
         _ = connectTimeout;
         _ = tlsTimeout;
+        _ = tlsInsecure;
         ct.ThrowIfCancellationRequested();
+        LastConnectUrl = target.Kind == IrcTransportKind.Wss ? target.HostOrUrl : null;
         _connected = true;
         return Task.CompletedTask;
     }

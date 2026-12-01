@@ -6,6 +6,8 @@ namespace Bobiverse.AircServiceNet.Irc;
 
 public sealed class IrcTlsTransport : IIrcTransport
 {
+    public IrcTransportKind Kind => IrcTransportKind.Tls;
+
     private readonly IrcLineCodec _codec = new();
     private TcpClient? _tcp;
     private SslStream? _ssl;
@@ -21,8 +23,20 @@ public sealed class IrcTlsTransport : IIrcTransport
         _testValidator = testValidator;
     }
 
-    public async Task ConnectAsync(string host, int port, TimeSpan connectTimeout, TimeSpan tlsTimeout, CancellationToken ct)
+    public async Task ConnectAsync(
+        IrcTransportTarget target,
+        TimeSpan connectTimeout,
+        TimeSpan tlsTimeout,
+        bool tlsInsecure,
+        CancellationToken ct)
     {
+        if (target.Kind != IrcTransportKind.Tls)
+        {
+            throw new ArgumentException("tls transport required", nameof(target));
+        }
+
+        var host = target.HostOrUrl;
+        var port = target.Port;
         _tcp = new TcpClient();
         using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         connectCts.CancelAfter(connectTimeout);
@@ -48,6 +62,16 @@ public sealed class IrcTlsTransport : IIrcTransport
                 {
                     TargetHost = host,
                     RemoteCertificateValidationCallback = _testValidator,
+                },
+                tlsCts.Token).ConfigureAwait(false);
+        }
+        else if (tlsInsecure)
+        {
+            await _ssl.AuthenticateAsClientAsync(
+                new SslClientAuthenticationOptions
+                {
+                    TargetHost = host,
+                    RemoteCertificateValidationCallback = static (_, _, _, _) => true,
                 },
                 tlsCts.Token).ConfigureAwait(false);
         }
