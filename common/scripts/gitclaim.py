@@ -3779,6 +3779,9 @@ def issue_blocks_repo_uat(
     (operator 2026-10-04: label is a hallucination). Kept as a non-blocking
     open-issue class for UAT clearance only.
 
+    ``needs-human`` shop tickets are offerable (``!assign`` / FR #4336) but must
+    not hold repo UAT (same class as ``mrb-home`` / verdict boards).
+
     FR #1682 / #1684: skill / harvest: / skill: receipts are offerable
     promote jobs but must not hold repo UAT (honesty-box backlog is not product work).
 
@@ -3792,6 +3795,8 @@ def issue_blocks_repo_uat(
         return False
     labs = {str(x).strip().lower() for x in (labels or []) if str(x).strip()}
     if "needs-mrb1" in labs:
+        return False
+    if "needs-human" in labs:
         return False
     # Ordinary product FRs - including via-intake - block UAT even if the title
     # starts with the word Harvest/Skill (FR #2971).

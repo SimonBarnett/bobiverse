@@ -70,6 +70,11 @@ def test_needs_mrb1_does_not_block_repo_uat_gate():
         state="open",
     ) is False
     assert gitclaim.issue_blocks_repo_uat(
+        title="human only",
+        labels=["needs-human"],
+        state="open",
+    ) is False
+    assert gitclaim.issue_blocks_repo_uat(
         title="FR: real work",
         labels=["feature-request"],
         state="open",
