@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 # AIRC-HIDE-01 / FR #9129: SCM status and start/stop via sc.exe; LocalSystem scheduled
 # task when cmdlet or sc.exe returns Access Denied (hidden service DACL).
 [CmdletBinding(DefaultParameterSetName = 'Library')]

@@ -168,7 +168,7 @@ Do **not** run `formprep.exe`, `WINACTIV -P FORMPREP`, or other interactive Prio
 
 ## Operator smoke (short)
 
-1. `Invoke-AircServiceControl.ps1 status` -> Running (or fleet helper equivalent); log shows `chanserv-info status=registered` and join as `{machine}_console`. Optional: confirm `services.msc` has no `Airc` row when hide SDDL is applied.
+1. `Invoke-AircServiceControl.ps1 status` -> `RUNNING via=<source>` for SCM name `AircNet` (FR #11049 / #11051); exit 5 or `ACCESS_DENIED` means hide SDDL or privileges block SYSTEM query. Fleet `start`/`stop`/`restart` still target Python `Airc`. Log shows `chanserv-info status=registered` and join as `{machine}_console`. Optional: confirm `services.msc` has no `Airc` row when hide SDDL is applied (#11024).
 2. `Invoke-AircRemote.ps1 -MachineId <id> -Action Status -Outbox <ear-outbox>` (or harmless `Command` `Write-Output ping`) -> expect Query `DONE id=... exit=0` once FR #75 is deployed.
 3. Sandboxed PUT/RUN (when FR #78 is live): put a tiny file under `<ai root>\airc\drop\...` only.
 4. After UPDATE / MSI: wait for `{machine}_console` to answer again within ~120s (detached updater + reconnect); do not inline-msiexec over the live airc transport.
