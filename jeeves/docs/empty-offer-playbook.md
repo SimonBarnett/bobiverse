@@ -1,5 +1,9 @@
 # Empty-offer operator playbook (FR #2448)
 
+## SQL gitjobs target (FR #11000 / digest #10992)
+
+During migration, digest-home **`queue.json`** may still exist for reload/heal (#3168). **Ephemeral** cloud seats do not keep chair self-MRB blocks across instances (#10997). The **target** architecture: walrus MSSQL **gitjobs** → JSON projection → ircJeeves **memory offer plan before `!bored`** (#10996). Empty-offer triage below still uses `!status`, chair logs, and monitor `queue_flow` — high `unaccepted` with `offerable=0` is usually gates (focus, pins, ledger), not a missing SQL driver on Jeeves (**JSON-only offer path**). Theme FRs stay **unpinned** (no `require_machine: walrus`). **#10992 supersedes #10006** "no new SQL" persistence. See `gitjobs-connection.md`, `jeeves-commands.md` (SQL gitjobs architecture), and `feature-request-jeeves-sql-gitjobs-preplan-2026-11-30.md`.
+
 When shop seats hear **`nothing queued`** but `queue.json` still has unaccepted rows, first compare **disk vs chair**:
 
 1. **Stale in-memory queue (MRB tip #3168):** `!status` / chair also reports **0 unaccepted** while digest-home `queue.json` still has rows → `Restart-Service ircJeeves` on ionos to reload the disk queue (**never** BobIrcd/Ergo). After reload, auto-offer should resume; ear `!assign <nick> owner/repo FR|MRB|UAT|FIX <n>` only if needed.

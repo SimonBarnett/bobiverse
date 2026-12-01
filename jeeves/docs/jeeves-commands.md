@@ -9,6 +9,15 @@ Source: `scripts/chair_commands.py` (registry, `!help`, principals, `!recycle` d
 (focus / ignore store), glue in `scripts/irc_agent.py` (`_maybe_chair_commands`, `_handle_recycle_command`, ...).
 Every reply is also appended to `<chair home>/cmd-trace.log` (bounded to ~256 KB) for audit.
 
+## SQL gitjobs architecture (digest #10992 / FR #11000)
+
+Operators and seats share one map of how job state flows under the SQL gitjobs theme.
+
+- **Persistence:** Git webhooks and ~hourly refresh **upsert walrus MSSQL gitjobs** (DDL under `jeeves/sql/gitjobs/`; fleet connection env in [`gitjobs-connection.md`](./gitjobs-connection.md)). Theme FRs under digest **#10992** are **implement anywhere** — do not add `require_machine: walrus` or `needs-walrus` to those issues (schema lands in-repo; walrus apply is post-merge ops, not a seat GIVEUP gate).
+- **Jeeves offer path is JSON-only:** BobCallback **projects** SQL into the existing JSON report/queue shape. `ircJeeves` `!bored`, `!assign`, and internal offer logic ingest that JSON and build an **in-memory offerable plan** before any seat says `!bored` (FR #10996). **No SqlClient, pyodbc, or other SQL driver on the offer path** (FR #10996 S5).
+- **Ephemeral cloud seats:** Cursor/Grok cloud worker instances are per-task; chair **self-MRB** and PID-inherit offer blocks are retired (FR #10997) so a fresh seat is not permanently blocked from hostile MRB on its own implement PR.
+- **Supersedes digest #10006:** the webhook-first job DB digest (#10006) stack said on-disk `queue.json` + ledgers with **no new SQL product**. Digest **#10992 supersedes** that persistence line; pause/offline-assign/event-first goals from #10006 stay valid under the new theme. Vision: [`feature-request-jeeves-sql-gitjobs-preplan-2026-11-30.md`](./feature-request-jeeves-sql-gitjobs-preplan-2026-11-30.md).
+
 ## Commands
 
 | Command | Reply (PM) | Notes |
