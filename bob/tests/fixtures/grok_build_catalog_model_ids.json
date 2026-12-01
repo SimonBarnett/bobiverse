@@ -1,0 +1,11 @@
+{
+  "public_cli_keys": ["Grok Build", "Copilot"],
+  "grok_build_model_ids": [
+    "grok-4.7",
+    "grok-4.7-build-fast",
+    "grok-4.6",
+    "grok-4.5",
+    "gpt-5",
+    "sonnet-4-thinking"
+  ]
+}

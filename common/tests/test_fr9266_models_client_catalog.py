@@ -51,7 +51,6 @@ def test_fr9266_client_catalog_merges_without_listers(tmp_path: Path):
             "clis": {
                 "grok": ["old-g", "new-g"],
                 "cursor": [{"model": "cursor-x"}],
-                "opencode": ["opencode/deepseek-v4.1-flash-free"],
             },
         }
     ).encode("utf-8")
@@ -64,11 +63,13 @@ def test_fr9266_client_catalog_merges_without_listers(tmp_path: Path):
     assert payload["refresh"]["grok"]["added"] == ["new-g"]
     assert payload["refresh"]["cursor"]["status"] == "refreshed"
     assert payload["refresh"]["cursor"]["added"] == ["cursor-x"]
-    assert payload["refresh"]["opencode"]["status"] == "refreshed"
-    grok_models = {m["model"]: m for m in payload["clis"]["grok"]["models"]}
-    assert grok_models["old-g"]["contexts"] == ["256"]
-    assert grok_models["old-g"]["efforts"] == ["high"]
-    assert grok_models["new-g"]["contexts"] == []
+    gb_models = {
+        m["model"]: m for m in payload["clis"][mc.GROK_BUILD_CATALOG_KEY]["models"]
+    }
+    assert gb_models["old-g"]["contexts"] == ["256"]
+    assert gb_models["old-g"]["efforts"] == ["high"]
+    assert gb_models["new-g"]["contexts"] == []
+    assert gb_models["cursor-x"]["contexts"] == []
 
 
 def test_fr9266_client_empty_cli_keeps_prior(tmp_path: Path):
@@ -91,7 +92,8 @@ def test_fr9266_client_empty_cli_keeps_prior(tmp_path: Path):
     payload = json.loads(raw)
     assert payload["refresh"]["cursor"]["status"] == "failed"
     assert payload["refresh"]["cursor"]["reason"] == "empty_listing"
-    assert payload["clis"]["cursor"]["models"][0]["model"] == "keep-c"
+    gb_models = payload["clis"][mc.GROK_BUILD_CATALOG_KEY]["models"]
+    assert any(m["model"] == "keep-c" for m in gb_models)
 
 
 def test_fr9266_client_unknown_cli_400(tmp_path: Path):
@@ -105,6 +107,20 @@ def test_fr9266_client_unknown_cli_400(tmp_path: Path):
     assert json.loads(raw)["error"] == "unknown_cli"
 
 
+def test_fr9266_client_opencode_unknown_cli_400(tmp_path: Path):
+    _seed_catalog(tmp_path)
+    ctl = mr.ModelsRefreshController(tmp_path, listers={}, clock=_fake_clock())
+    body = json.dumps(
+        {
+            "source": "weights-client",
+            "clis": {"opencode": ["opencode/deepseek-v4.1-flash-free"]},
+        }
+    ).encode("utf-8")
+    code, raw = ctl.handle(body)
+    assert code == 400
+    assert json.loads(raw)["error"] == "unknown_cli"
+
+
 def test_fr9266_chair_list_body_still_works(tmp_path: Path):
     _seed_catalog(tmp_path)
     ctl = mr.ModelsRefreshController(
@@ -112,7 +128,6 @@ def test_fr9266_chair_list_body_still_works(tmp_path: Path):
         listers={
             "grok": lambda: ["g1"],
             "cursor": lambda: ["c1"],
-            "opencode": lambda: ["opencode/a"],
         },
         clock=_fake_clock(),
     )
