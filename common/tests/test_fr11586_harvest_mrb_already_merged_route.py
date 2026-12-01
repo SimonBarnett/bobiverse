@@ -203,3 +203,33 @@ def test_fr11586_mrb_only_strips_attached_harvest_skillfile(tmp_path: Path):
     paths = [f.get("path") for f in pr.get("files") or []]
     assert MRB_SKILL in paths
     assert HARVEST_SKILL not in paths
+
+
+def test_fr11586_drop_new_mrb_playbook_strips_new_tip_only():
+    main_md = (
+        "# Harvest\n\n"
+        + intake.HARVESTED_LESSONS_HEADING
+        + "\n\n"
+        + intake.HARVEST_LESSONS_EOF_MARKER
+        + "\n"
+    )
+    head_md = main_md.replace(
+        intake.HARVEST_LESSONS_EOF_MARKER,
+        "<!-- harvest-tip:intake-in_11586_newmrb -->\n"
+        + MRB_OVERLAY_BULLET
+        + "\n"
+        + intake.HARVEST_LESSONS_EOF_MARKER,
+    )
+    out = intake.drop_new_mrb_playbook_harvest_tips(main_md, head_md)
+    assert "Already-merged MRB FIX tip" not in out
+    assert intake.HARVEST_LESSONS_EOF_MARKER in out
+
+    neighbor_md = main_md.replace(
+        intake.HARVEST_LESSONS_EOF_MARKER,
+        "<!-- harvest-tip:intake-in_11586_clean -->\n"
+        + CLEAN_NEIGHBOR_BULLET
+        + "\n"
+        + intake.HARVEST_LESSONS_EOF_MARKER,
+    )
+    neighbor_out = intake.drop_new_mrb_playbook_harvest_tips(main_md, neighbor_md)
+    assert CLEAN_NEIGHBOR_BULLET.strip() in neighbor_out
