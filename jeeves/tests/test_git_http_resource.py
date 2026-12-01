@@ -13,6 +13,7 @@ if str(_SCRIPTS) not in sys.path:
 
 import bobcallback  # noqa: E402
 import gitjobs_http  # noqa: E402
+import gitjobs_store  # noqa: E402
 
 ROW = {
     "bucket": "unaccepted",
@@ -53,6 +54,37 @@ def test_put_patch_delete_roundtrip(home: Path) -> None:
     assert code == 200
     code, body = gitjobs_http.handle_git_http("GET", "/git", b"")
     assert json.loads(body)["jobs"] == []
+
+
+def test_patch_updates_row_after_webhook_sync(home: Path) -> None:
+    """HTTP identity must match FR #10994 writer shape (#issue, uppercase task)."""
+    gitjobs_store.sync_queue_document(
+        {
+            "unaccepted": [
+                {
+                    "repo": "SimonBarnett/bobiverse",
+                    "task": "FR",
+                    "id": "#10994",
+                    "title": "before",
+                }
+            ]
+        }
+    )
+    code, body = gitjobs_http.handle_git_http(
+        "PATCH",
+        "/git",
+        json.dumps(
+            {
+                "bucket": "unaccepted",
+                "repo": "SimonBarnett/bobiverse",
+                "task": "FR",
+                "issue_id": "#10994",
+                "title": "after webhook",
+            }
+        ).encode(),
+    )
+    assert code == 200
+    assert json.loads(body)["job"]["title"] == "after webhook"
 
 
 def test_callback_allows_localhost_only(home: Path) -> None:
