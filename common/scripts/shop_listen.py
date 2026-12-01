@@ -336,7 +336,7 @@ def is_shop_worker_nick(nick: str, channel: str) -> bool:
     n = (nick or "").strip()
     if not n or n.lower().startswith("bob-") or n.lower() in ("jeeves", "simon"):
         return False
-    cloud = bobreport.parse_cloud_seat_nick(n)
+    cloud = bobreport.parse_cloud_seat_nick(n) or bobreport.parse_copilot_seat_nick(n)
     if cloud:
         mid = cloud[0]
     else:
