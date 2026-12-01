@@ -1,0 +1,111 @@
+"""FR #11324: mirror digest focus.json into gitjobs.Repo on queue SQL sync."""
+from __future__ import annotations
+
+import contextlib
+import json
+import sys
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import gitjobs_store
+
+_SCRIPTS = Path(__file__).resolve().parents[2] / "common" / "scripts"
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+
+REPO = "SimonBarnett/bobiverse"
+REPO2 = "SimonBarnett/other-repo"
+
+
+def test_fr11324_focus_entries_from_digest(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    (tmp_path / "focus.json").write_text(
+        json.dumps(
+            {
+                "v": 1,
+                "strict": True,
+                "repos": {
+                    REPO: {"priority": 1, "label": "high"},
+                    "other-repo": {"priority": 9, "label": "low"},
+                },
+                "items": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+    entries, strict = gitjobs_store.focus_entries_from_digest()
+    assert strict is True
+    by_name = {name: meta for name, meta in entries}
+    assert REPO in by_name
+    assert by_name[REPO]["priority"] == 1
+    assert by_name[REPO]["label"] == "high"
+    assert "other-repo" in by_name or REPO2 in by_name
+
+
+def test_fr11324_mssql_upsert_clears_job_focus_priority(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOB_GITJOBS_SERVER", "test-host")
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    (tmp_path / "focus.json").write_text(
+        json.dumps({"v": 1, "repos": {REPO: {"priority": 1}}, "strict": False}),
+        encoding="utf-8",
+    )
+    sync_focus = MagicMock()
+
+    @contextlib.contextmanager
+    def _fake_open_ctx():
+        mock_conn = MagicMock()
+        mock_conn.cursor.return_value.fetchone.return_value = (1,)
+        yield gitjobs_store.GitjobsConn(mock_conn, "mssql")
+
+    monkeypatch.setattr(gitjobs_store, "_sync_focus_repos_mssql", sync_focus)
+    monkeypatch.setattr(gitjobs_store, "open_store", _fake_open_ctx)
+    captured: list[tuple] = []
+
+    def _cap(_conn, row):
+        captured.append(row)
+
+    monkeypatch.setattr(gitjobs_store, "_upsert_mssql", _cap)
+    monkeypatch.setattr(gitjobs_store, "_delete_mssql_orphans", lambda _c, _k: 0)
+    monkeypatch.setattr(gitjobs_store, "_link_job_repos_mssql", lambda _c: None)
+
+    doc = {
+        "unaccepted": [
+            {
+                "repo": REPO,
+                "task": "FR",
+                "id": "#11324",
+                "focus_priority": 3,
+            }
+        ],
+        "accepted": [],
+        "done": [],
+    }
+    out = gitjobs_store.sync_queue_document(doc)
+    assert out.get("ok") is True
+    assert captured
+    assert captured[0][-1] is None, "Job.FocusPriority must not mirror queue on MSSQL"
+    sync_focus.assert_called_once()
+
+
+def test_fr11324_sync_focus_sql_updates_repos(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    (tmp_path / "focus.json").write_text(
+        json.dumps(
+            {
+                "v": 1,
+                "strict": False,
+                "repos": {REPO: {"priority": 2, "label": "high"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    conn = MagicMock()
+    cur = MagicMock()
+    conn.cursor.return_value = cur
+    cur.fetchone.return_value = (1,)
+    gitjobs_store._sync_focus_repos_mssql(conn)
+    assert cur.execute.call_count >= 2
+    merge_sql = " ".join(str(c.args[0]) for c in cur.execute.call_args_list)
+    assert "MERGE gitjobs.Repo" in merge_sql
+    assert "InFocus = 0" in merge_sql
+    assert "FocusPriority = NULL" in merge_sql

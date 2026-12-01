@@ -21,12 +21,13 @@ Windows integrated security. No SQL password. Connection is `BOB_GITJOBS_SERVER`
 
 ## Hourly refresh
 
-The chair hourly path is `chair_health.resync_cycle` then `gitclaim._write_queue` then `gitjobs_store.after_queue_write`. SQL errors there are swallowed so the queue file still saves.
+The chair hourly path is `chair_health.resync_cycle` then `gitclaim._write_queue` then `gitjobs_store.after_queue_write` (queue upsert, `Job.RepoId` link, then `focus.json` onto `gitjobs.Repo`). SQL errors there are swallowed so the queue file still saves.
+
+On MSSQL, `Job.FocusPriority` is cleared and not written from queue rows; focus lives on `gitjobs.Repo` only (FR #11324).
 
 The live ircJeeves service does not set `BOB_GITJOBS_SERVER`. Its hourly log line `github-resync ok` updates `queue.json` only. A manual populate from a checkout must set the server env, have `pyodbc`, and call `sync_queue_document` on that queue. Confirm with `SELECT Bucket, COUNT(*) FROM gitjobs.Job GROUP BY Bucket` and `SELECT Name, FocusPriority FROM gitjobs.Repo WHERE InFocus=1`.
 
 ## Load
 
 1. Apply `jeeves/sql/gitjobs/*.sql` in order through SqlClient. `sqlcmd` can exit 0 without creating objects.
-2. Upsert every known repo into `gitjobs.Repo`, then set `Job.RepoId`.
-3. Read the chair digest home `focus.json` (`BOB_DIGEST_HOME`). Set `InFocus=1` and `FocusPriority` for those repos. Clear `InFocus` on every other repo.
+2. Run a queue sync (`sync_queue_document` / hourly resync) so jobs upsert, `Job.RepoId` links, and `focus.json` mirrors onto `gitjobs.Repo` automatically when `BOB_DIGEST_HOME` is set.

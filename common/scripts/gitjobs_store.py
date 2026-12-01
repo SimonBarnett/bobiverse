@@ -17,6 +17,7 @@ from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Iterator
 
+import focus_ignore
 import gitjobs_conn
 
 _BUCKETS = ("unaccepted", "accepted", "done")
@@ -435,6 +436,36 @@ def _upsert_mssql(conn, row: tuple) -> None:
     _replace_depends_mssql(cur, bucket, repo, task, issue_id, depends_json)
 
 
+def _gitjobs_digest_home() -> Path:
+    raw = os.environ.get("BOB_DIGEST_HOME", "").strip()
+    if raw:
+        return Path(raw)
+    return Path.home() / ".bobiverse"
+
+
+def focus_entries_from_digest() -> tuple[list[tuple[str, dict[str, Any]]], bool]:
+    """Chair ``focus.json`` repos for gitjobs.Repo upsert (FR #11324)."""
+    doc = focus_ignore.load_focus(_gitjobs_digest_home())
+    repos = doc.get("repos") if isinstance(doc.get("repos"), dict) else {}
+    strict = bool(doc.get("strict"))
+    entries: list[tuple[str, dict[str, Any]]] = []
+    for key, meta in repos.items():
+        name = focus_ignore.normalize_repo(str(key)) or str(key).strip()
+        if not name:
+            continue
+        if not isinstance(meta, dict):
+            meta = {}
+        entries.append((name, meta))
+    return entries, strict
+
+
+def _mssql_without_job_focus(row: tuple) -> tuple:
+    """Repo table owns focus; do not mirror per-job FocusPriority on MSSQL."""
+    if len(row) < 11:
+        return row
+    return row[:10] + (None,)
+
+
 def _delete_mssql_orphans(conn, keep: set[tuple[str, str, str, str]]) -> int:
     cur = conn.cursor()
     cur.execute("SELECT Bucket, Repo, Task, IssueId FROM gitjobs.Job")
@@ -485,13 +516,14 @@ def sync_queue_document(doc: dict) -> dict[str, Any]:
         backend = store.backend
         for row in tuples:
             if backend == "mssql":
-                _upsert_mssql(raw, row)
+                _upsert_mssql(raw, _mssql_without_job_focus(row))
             else:
                 _upsert_sqlite(raw, row)
             upserted += 1
         if backend == "mssql":
             deleted = _delete_mssql_orphans(raw, keep)
             _link_job_repos_mssql(raw)
+            _sync_focus_repos_mssql(raw)
         else:
             deleted = _delete_sqlite_orphans(raw, keep)
     return {"ok": True, "upserted": upserted, "deleted": deleted, "backend": backend}
@@ -519,6 +551,82 @@ def _link_job_repos_mssql(conn) -> None:
         INNER JOIN gitjobs.Repo AS r ON r.Name = j.Repo
         WHERE j.RepoId IS NULL OR j.RepoId <> r.RepoId
         """
+    )
+
+
+def _repos_table_exists_mssql(cur) -> bool:
+    cur.execute(
+        """
+        SELECT 1 FROM INFORMATION_SCHEMA.TABLES
+        WHERE TABLE_SCHEMA = 'gitjobs' AND TABLE_NAME = 'Repo'
+        """
+    )
+    return cur.fetchone() is not None
+
+
+def _sync_focus_repos_mssql(conn) -> None:
+    """Upsert ``focus.json`` onto ``gitjobs.Repo``; clear stale InFocus rows (FR #11324)."""
+    cur = conn.cursor()
+    if not _repos_table_exists_mssql(cur):
+        return
+    entries, strict = focus_entries_from_digest()
+    focused_names: list[str] = []
+    for name, meta in entries:
+        focused_names.append(name)
+        try:
+            priority = int(meta.get("priority"))
+        except (TypeError, ValueError):
+            priority = None
+        label = str(meta.get("label") or "").strip() or None
+        if label is not None:
+            label = label[:32]
+        strict_bit = 1 if strict else 0
+        cur.execute(
+            """
+            MERGE gitjobs.Repo AS target
+            USING (SELECT ? AS Name) AS src
+            ON target.Name = src.Name
+            WHEN MATCHED THEN
+                UPDATE SET InFocus = 1, FocusPriority = ?, FocusLabel = ?,
+                    FocusStrict = ?, UpdatedAtUtc = SYSUTCDATETIME()
+            WHEN NOT MATCHED THEN
+                INSERT (Name, InFocus, FocusPriority, FocusLabel, FocusStrict,
+                    UpdatedAtUtc)
+                VALUES (?, 1, ?, ?, ?, SYSUTCDATETIME());
+            """,
+            (
+                name,
+                priority,
+                label,
+                strict_bit,
+                name,
+                priority,
+                label,
+                strict_bit,
+            ),
+        )
+    if focused_names:
+        marks = ",".join("?" * len(focused_names))
+        cur.execute(
+            f"""
+            UPDATE gitjobs.Repo
+            SET InFocus = 0, FocusPriority = NULL, FocusLabel = NULL,
+                FocusStrict = 0, UpdatedAtUtc = SYSUTCDATETIME()
+            WHERE InFocus = 1 AND Name NOT IN ({marks})
+            """,
+            tuple(focused_names),
+        )
+    else:
+        cur.execute(
+            """
+            UPDATE gitjobs.Repo
+            SET InFocus = 0, FocusPriority = NULL, FocusLabel = NULL,
+                FocusStrict = 0, UpdatedAtUtc = SYSUTCDATETIME()
+            WHERE InFocus = 1
+            """
+        )
+    cur.execute(
+        "UPDATE gitjobs.Job SET FocusPriority = NULL WHERE FocusPriority IS NOT NULL"
     )
 
 
