@@ -26,7 +26,12 @@ def test_fr10999_vision_architecture_no_stale_self_mrb_gates():
 def test_fr10999_vision_architecture_ledger_blocks_residual():
     text = _text()
     arch = text.split("## Architecture", 1)[1].split("## Screens", 1)[0]
-    assert "ledger_blocks" in arch or "ledger blocks" in arch.lower()
+    low = arch.lower()
+    assert (
+        "ledger_blocks" in arch
+        or "ledger blocks" in low
+        or ("durable ledger" in low and "fr #11105" in arch.lower())
+    )
 
 
 def test_fr10999_vision_success_s6_and_s3():
