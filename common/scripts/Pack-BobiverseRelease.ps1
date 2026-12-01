@@ -28,6 +28,10 @@ param(
     [switch]$SkipJeevesAgentExe,
     # Tests only (needs -SkipMsi): skip jeeves.exe (FR #2301 / WP3 PyInstaller).
     [switch]$SkipJeevesExe,
+    # Tests only (needs -SkipMsi): skip webhooks.exe (FR #10096 API listener).
+    [switch]$SkipWebhooksExe,
+    # FR #11470: prebuilt webhooks.exe from build-webhooks-exe CI (optional; else pack-time freeze).
+    [string]$WebhooksExeArtifactDir = '',
     # Tests only (needs -SkipMsi): skip airc.exe (FR #2397 PyInstaller).
     [switch]$SkipAircExe,
     # Tests only (needs -SkipMsi): skip airc-service-net.exe (FR #11049 / #11052 .NET SCM host).
@@ -94,6 +98,8 @@ if ($SkipPlanAgentExe -and -not $SkipMsi) { throw '-SkipPlanAgentExe is only all
 if ($SkipPriorityExe -and -not $SkipMsi) { throw '-SkipPriorityExe is only allowed together with -SkipMsi (an MSI without PriorityAgent.exe must never ship; FR #8701)' }
 if ($SkipJeevesAgentExe -and -not $SkipMsi) { throw '-SkipJeevesAgentExe is only allowed together with -SkipMsi (an MSI without JeevesAgent.exe must never ship; FR #9689)' }
 if ($SkipJeevesExe -and -not $SkipMsi) { throw '-SkipJeevesExe is only allowed together with -SkipMsi (an MSI without jeeves.exe must never ship; FR #2301)' }
+if ($SkipWebhooksExe -and -not $SkipMsi) { throw '-SkipWebhooksExe is only allowed together with -SkipMsi (an MSI without webhooks.exe must never ship; FR #10096)' }
+if ($SkipWebhooksExe -and -not $SkipJeevesExe) { throw '-SkipWebhooksExe requires -SkipJeevesExe (chair cutover ships both exes)' }
 if ($SkipAircExe -and -not $SkipMsi) { throw '-SkipAircExe is only allowed together with -SkipMsi (an MSI without airc.exe must never ship; FR #2397)' }
 if ($SkipAircServiceNetExe -and -not $SkipMsi) { throw '-SkipAircServiceNetExe is only allowed together with -SkipMsi (an MSI without airc-service-net.exe must never ship; FR #11052)' }
 if ($SkipAircNetworkInstallerExe -and -not $SkipMsi) { throw '-SkipAircNetworkInstallerExe is only allowed together with -SkipMsi (an MSI without airc-network-installer.exe must never ship; FR #3991)' }
@@ -821,6 +827,29 @@ function Stage-Product([string]$Name) {
             if (-not $jexe -or -not (Test-Path -LiteralPath $jexe)) { throw 'Build-Jeeves.ps1 did not produce jeeves.exe' }
             Copy-Item -LiteralPath $jexe -Destination (Join-Path $jeevesExeDir 'jeeves.exe') -Force
             Write-Host 'INFO jeeves staged jeeves\jeeves.exe'
+        }
+        # FR #10096 / #11470: Install-Jeeves BobWebhooks requires webhooks\webhooks.exe beside jeeves.exe.
+        $webhooksExeDir = Join-Path $stage 'webhooks'
+        New-Item -ItemType Directory -Force -Path $webhooksExeDir | Out-Null
+        if ($SkipWebhooksExe -or $SkipJeevesExe) {
+            Write-Host 'WARN jeeves pack: -SkipWebhooksExe (test stage; no webhooks.exe)'
+        } elseif ($WebhooksExeArtifactDir -and (Test-Path -LiteralPath (Join-Path $WebhooksExeArtifactDir 'webhooks.exe'))) {
+            Copy-BobPrebuiltExe -Dir $WebhooksExeArtifactDir -Name 'webhooks.exe' -Dest (Join-Path $webhooksExeDir 'webhooks.exe')
+            Write-Host 'INFO jeeves staged webhooks\webhooks.exe from artifact (FR #11470)'
+        } else {
+            $buildWebhooks = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'jeeves\scripts\Build-Webhooks.ps1'
+            if (-not (Test-Path -LiteralPath $buildWebhooks)) {
+                $buildWebhooks = Join-Path $RepoRoot 'jeeves\scripts\Build-Webhooks.ps1'
+            }
+            if (-not (Test-Path -LiteralPath $buildWebhooks)) {
+                throw "missing Build-Webhooks.ps1 (FR #10096): $buildWebhooks"
+            }
+            $whOut = Join-Path $OutDir 'webhooks-freeze'
+            & $buildWebhooks -RepoRoot $RepoRoot -OutDir $whOut
+            $whSrc = Join-Path $whOut 'webhooks.exe'
+            if (-not (Test-Path -LiteralPath $whSrc)) { throw 'Build-Webhooks.ps1 did not produce webhooks.exe' }
+            Copy-Item -LiteralPath $whSrc -Destination (Join-Path $webhooksExeDir 'webhooks.exe') -Force
+            Write-Host 'INFO jeeves staged webhooks\webhooks.exe (FR #11470)'
         }
     }
     if ($Name -eq 'bob') {
