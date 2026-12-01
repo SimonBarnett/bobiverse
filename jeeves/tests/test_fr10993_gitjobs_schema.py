@@ -55,6 +55,8 @@ def test_fr10993_connection_doc_fleet_readable_unpinned():
     text = CONN_DOC.read_text(encoding="utf-8")
     assert "BOB_GITJOBS_SERVER" in text
     assert "BOB_GITJOBS_DATABASE" in text
+    assert "`git`" in text
+    assert "14333" in text
     assert "BOB_GITJOBS_CONNECTION_STRING" in text
     assert "json-only" in text.lower()
     assert "needs-walrus" in text
