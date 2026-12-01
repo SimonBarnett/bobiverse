@@ -98,8 +98,9 @@ project when env is set).
 
 BobCallback serves `/gitlocal`. Callers must be on the report allow-list
 (`BOB_REPORT_ALLOW`, default `127.0.0.1` and `::1`). There is no shared
-password. `POST /bob/v1/git` stays the incoming GitHub webhook. That webhook
-also applies a shallow SQL update (title, url, state only).
+password. GitHub deliveries that create and update rows use `POST /bob/v1/github`
+on BobCallback. That handler writes `gitjobs.Repo` and `gitjobs.Job` and does
+not call the Jeeves queue. `POST /bob/v1/git` remains the chair queue webhook.
 
 | Verb | Path | Effect |
 |------|------|--------|

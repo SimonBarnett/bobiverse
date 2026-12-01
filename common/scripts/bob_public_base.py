@@ -41,4 +41,4 @@ def default_intake_url(env: dict[str, str] | None = None) -> str:
 
 
 def default_git_hook_url(env: dict[str, str] | None = None) -> str:
-    return public_url("/bob/v1/git", env=env)
+    return public_url("/bob/v1/github", env=env)

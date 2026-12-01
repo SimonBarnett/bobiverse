@@ -1,12 +1,12 @@
 # Create (or skip) the Bob git webhook on a SimonBarnett repo.
-# Skill: plan-bob-webhooks. Hook target is /bob/v1/git - never /bob/v1/report.
+# Skill: plan-bob-webhooks. Hook target is /bob/v1/github (gitjobs DB). Never /bob/v1/report.
 # ASCII-only file (no em-dash / smart quotes) so Windows PowerShell 5.1 parses cleanly.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$Repo,
 
-    [string]$HookUrl = 'https://bob.ntsa.uk/bob/v1/git'
+    [string]$HookUrl = 'https://bob.ntsa.uk/bob/v1/github'
 )
 
 $ErrorActionPreference = 'Stop'
