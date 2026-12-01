@@ -162,6 +162,21 @@ def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
             Path TEXT NOT NULL,
             PRIMARY KEY (CustomerId, Kind, Path)
         );
+        CREATE TABLE IF NOT EXISTS Hours (
+            HoursId TEXT NOT NULL PRIMARY KEY,
+            IdempotencyKey TEXT NOT NULL UNIQUE,
+            CustomerId INTEGER,
+            TaskCustomerId INTEGER,
+            TaskKind TEXT,
+            TaskPath TEXT,
+            Agent TEXT NOT NULL,
+            Status TEXT NOT NULL,
+            StartUtc TEXT NOT NULL,
+            EndUtc TEXT,
+            DurationMinutes INTEGER,
+            PayloadJson TEXT NOT NULL,
+            UpdatedAtUtc TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS CustomerRepo (
             CustomerId INTEGER NOT NULL,
             RepoId INTEGER NOT NULL,

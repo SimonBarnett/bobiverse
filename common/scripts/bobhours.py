@@ -227,10 +227,155 @@ def _idem_path(home: Path, key: str) -> Path:
     return hours_root(home) / "idempotency" / f"{safe}.json"
 
 
+def _hours_sql() -> bool:
+    try:
+        import gitjobs_store
+    except ImportError:
+        return False
+    return gitjobs_store.writers_configured()
+
+
+def _hours_table(backend: str) -> str:
+    return "gitjobs.Hours" if backend == "mssql" else "Hours"
+
+
+def _match_task(tasks: list[tuple], entry: dict[str, Any]) -> tuple[str, str] | None:
+    want_path = str(entry.get("task_path") or "").strip()
+    want_kind = str(entry.get("task_kind") or "").strip().lower()
+    wbs = str(entry.get("wbs") or "").strip()
+    for kind, path, title in tasks:
+        if want_path and path == want_path and (not want_kind or kind == want_kind):
+            return kind, path
+        if wbs and (wbs == path or wbs == title or path.endswith("/" + wbs)):
+            return kind, path
+    return None
+
+
+def _hours_links(conn, backend: str, entry: dict[str, Any]) -> tuple[int | None, int | None, str | None, str | None]:
+    customer = "gitjobs.Customer" if backend == "mssql" else "Customer"
+    task = "gitjobs.CustomerTask" if backend == "mssql" else "CustomerTask"
+    name = str(entry.get("customer") or "").strip()
+    if not name:
+        return None, None, None, None
+    cur = conn.execute(f"SELECT CustomerId FROM {customer} WHERE Name=?", (name,))
+    row = cur.fetchone()
+    if row is None:
+        return None, None, None, None
+    cid = int(row[0])
+    cur = conn.execute(
+        f"SELECT Kind, Path, Title FROM {task} WHERE CustomerId=?",
+        (cid,),
+    )
+    hit = _match_task(list(cur.fetchall()), entry)
+    if hit is None:
+        return cid, None, None, None
+    return cid, cid, hit[0], hit[1]
+
+
+def _save_hours_sql(entry: dict[str, Any]) -> bool:
+    import gitjobs_store
+
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return False
+        conn, backend = gj.raw, gj.backend
+        table = _hours_table(backend)
+        cid, tcid, kind, path = _hours_links(conn, backend, entry)
+        payload = json.dumps(entry, ensure_ascii=False)
+        conn.execute(f"DELETE FROM {table} WHERE HoursId=?", (entry["id"],))
+        conn.execute(
+            f"INSERT INTO {table} (HoursId, IdempotencyKey, CustomerId, TaskCustomerId, "
+            "TaskKind, TaskPath, Agent, Status, StartUtc, EndUtc, DurationMinutes, "
+            "PayloadJson, UpdatedAtUtc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                entry["id"],
+                entry.get("idempotency_key") or entry["id"],
+                cid,
+                tcid,
+                kind,
+                path,
+                str(entry.get("agent") or "")[:128],
+                str(entry.get("status") or ""),
+                str(entry.get("start") or ""),
+                entry.get("end"),
+                entry.get("duration_minutes"),
+                payload,
+                str(entry.get("updated_at") or ""),
+            ),
+        )
+        return True
+
+
+def _load_hours_sql(entry_id: str) -> dict[str, Any] | None:
+    import gitjobs_store
+
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return None
+        table = _hours_table(gj.backend)
+        try:
+            cur = gj.raw.execute(
+                f"SELECT PayloadJson FROM {table} WHERE HoursId=?",
+                (entry_id,),
+            )
+        except Exception:
+            return None
+        row = cur.fetchone()
+        if row is None:
+            return None
+        obj = json.loads(row[0])
+        return obj if isinstance(obj, dict) else None
+
+
+def _find_hours_idem_sql(key: str) -> dict[str, Any] | None:
+    import gitjobs_store
+
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return None
+        table = _hours_table(gj.backend)
+        try:
+            cur = gj.raw.execute(
+                f"SELECT PayloadJson FROM {table} WHERE IdempotencyKey=?",
+                (key,),
+            )
+        except Exception:
+            return None
+        row = cur.fetchone()
+        if row is None:
+            return None
+        obj = json.loads(row[0])
+        return obj if isinstance(obj, dict) else None
+
+
+def _list_hours_sql() -> list[dict[str, Any]] | None:
+    import gitjobs_store
+
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return None
+        table = _hours_table(gj.backend)
+        try:
+            cur = gj.raw.execute(f"SELECT PayloadJson FROM {table} ORDER BY HoursId")
+            rows = cur.fetchall()
+        except Exception:
+            return None
+        out = []
+        for (payload,) in rows:
+            obj = json.loads(payload)
+            if isinstance(obj, dict) and obj.get("id"):
+                out.append(obj)
+        return out
+
+
 def load_entry(home: Path, entry_id: str) -> dict[str, Any] | None:
     eid = str(entry_id or "").strip()
     if not eid or not _ID_SAFE.fullmatch(eid):
         return None
+    if _hours_sql():
+        found = _load_hours_sql(eid)
+        if found is not None:
+            return found
     path = _entry_path(home, eid)
     if not path.is_file():
         return None
@@ -242,6 +387,8 @@ def load_entry(home: Path, entry_id: str) -> dict[str, Any] | None:
 
 
 def _write_entry(home: Path, entry: dict[str, Any]) -> None:
+    if _hours_sql() and _save_hours_sql(entry):
+        return
     eid = str(entry["id"])
     path = _entry_path(home, eid)
     tmp = path.with_suffix(".tmp")
@@ -251,6 +398,10 @@ def _write_entry(home: Path, entry: dict[str, Any]) -> None:
 
 
 def _find_by_idempotency(home: Path, key: str) -> dict[str, Any] | None:
+    if _hours_sql():
+        found = _find_hours_idem_sql(key)
+        if found is not None:
+            return found
     path = _idem_path(home, key)
     if not path.is_file():
         return None
@@ -509,6 +660,10 @@ def withdraw_entry(home: Path, entry_id: str, payload: dict[str, Any] | None = N
 
 
 def list_entries(home: Path) -> list[dict[str, Any]]:
+    if _hours_sql():
+        rows = _list_hours_sql()
+        if rows is not None:
+            return [_maybe_auto_close(home, obj) for obj in rows]
     root = hours_root(home) / "entries"
     out: list[dict[str, Any]] = []
     for path in sorted(root.glob("*.json")):
