@@ -14,7 +14,7 @@ LOCKED
 | id | metric | target | how measured | fail-when |
 |----|--------|--------|--------------|-----------|
 | S1 | Ear present | `ircBob` Running; nick `Bob-{mid}` on `#bobiverse` + `#{mid}` | `Get-Service ircBob`; `bob/home/irc.log` JOIN lines | Service stopped or shop not joined |
-| S2 | One-window worker | Tray **Agents** submenu (Automatic / Grok / Cursor / OpenCode) starts one `bob-worker.exe` = one console = one agent; **Plan** stays a separate Agents click starting `vendor\\plan\\PlanAgent.exe` (FR #9605/#9641) | `pytest bob/tests/test_bob_worker_020.py` one-window cases; no `CREATE_NEW_CONSOLE` for agent | Second console / orphan agent |
+| S2 | One-window worker | **ircBob** ear starts shop `bob-worker.exe` seats (Automatic / Grok / Cursor / OpenCode via `!startworker` / empty-online fill; tray Workers removed FR #11364). One exe = one console = one agent. Tray **Agents** is Plan / Priority / Jeeves only (FR #8713 / #9640), not shop CLI picks. | `pytest bob/tests/test_bob_worker_020.py` one-window cases; no `CREATE_NEW_CONSOLE` for agent; `test_fr11372_ear_owned_cli_seat_docs.py` | Second console / orphan agent |
 | S3 | Inject submits | Jeeves `FROM` lines auto-submit in the TUI (no manual Enter) | `inject_console` gap ≥ 0.20s + double Enter; submit-verify probe + Enter-only retry never re-paste **inside the verify loop** (FR #2696); after `submit-verify FAILED`, re-paste the assign **once** then `NACK ... inject failed` (FR #4115); Cursor seats re-paste once then `GIVEUP <TYPE> owner/repo#N submit-verify failed`, clear the input, and do not GIVEUP while a turn is open (FR #4510; a receipt ACK is not a running turn); before GIVEUP poll turn_running for a short grace and stop verify on turn_open|probe not receipt ACK (FR #4732); stop early only when open ACK matches the injected job (`assign_job_ref` / `ack_job_ref`, FR #2791); `test_fr1601_inject_submit_gap.py` + `test_fr2696_inject_submit_verify.py` + `test_fr2791_submit_verify_stop_matches_job.py` + `test_fr4115_inject_recovery.py` + `test_fr4510_cursor_submit_verify_giveup.py` + `test_fr4732_submit_verify_false_giveup.py + `test_fr4889_grok_submit_verify_receipt_ack.py` (FR #4889 grok: never stop on receipt ACK; probe before stop)` | Line sits waiting for Enter (`relay: injected` but agent idle; no `submit-verify ok` / retries exhausted); unrelated open ACK skips retries (`stop/ACK` at 0.0s); lost paste after FAILED with no re-paste / no `NACK ... inject failed` |
 | S4 | Shop wire | Program posts `!bored` after DONE/NACK/GIVEUP when the agent turn has ended (FR #1611 / #2802 / #7265 / #9364: grok/cursor/opencode/aider `turn_ended`; skip harvest clock when no turn is open and flush parked assigns; `harvest_hold_s` fallback only while a turn is open); agent writes ACK/DONE only to `#{mid}` outbox | `bobiverse-bob-job-irc`; worker.log `bored -> shop` / `skip harvest hold` / `fallback timer, no turn_ended seen` / `turn ended`; `test_fr2802_bored_on_turn_end.py` + `test_fr7265_bored_on_turn_end_all_kinds.py` + `test_fr9364_skip_harvest_no_open_turn.py` | Model posts `!bored` or PRIVMSG nick/`#bobiverse`; wait full `harvest_hold_s` when no turn is open |
 | S5 | CAST IRON harvest | Every gap/skill filed same turn via intake | `Report-BobiverseIntakeIssue.ps1`; AGENTS.md / skills lead with harvest rule | Findings left unfiled |
@@ -45,8 +45,14 @@ LOCKED
 ```
 TipForm tray
   ├─ Restart → ircBob recycle (+ Sync/ff on start)
-  ├─ Agents → bob-worker.exe --mode agent  (submenu: Automatic / Grok / Cursor / OpenCode; CWD bob/worker)
-  └─ Plan   → vendor\plan\PlanAgent.exe (FR #9605/#9641; never bob-worker --mode plan)
+  ├─ Agents → Plan / Priority / Jeeves product seats (FR #8713; not shop Grok/Cursor/OpenCode)
+  └─ Status, Weights, About, Exit (no Workers submenu — FR #11364)
+
+ircBob ear
+  ├─ starts shop bob-worker.exe seats (`!startworker`, empty-online fill; FR #11364)
+  ├─ Nick Bob-{machine}; JOIN #bobiverse + #wonderland + #{machine} (FR #3834)
+  ├─ digest report, recycle, outbox PRIVMSG (incl. airc)
+  └─ never self-REGISTER shop (Jeeves !register only)
 
 bob-worker.exe (one window)
   ├─ IRC seat nick {machine}-{pid} → JOIN #{machine} only
@@ -54,11 +60,6 @@ bob-worker.exe (one window)
   ├─ relay: paste/WriteConsoleInput FROM lines (submit gap + Enter×2 + submit-verify Enter-only retry never re-paste inside verify loop FR #2696; post-FAILED re-paste once then NACK inject failed FR #4115; Cursor re-paste once then GIVEUP submit-verify failed FR #4510; Cursor turn_open|probe stop + pre-GIVEUP grace FR #4732; job-matched ACK stop FR #2791)
   ├─ outbox.txt ← agent ACK/DONE/NACK/GIVEUP / PRIVMSG #{machine}
   └─ program posts !bored; never the model
-
-ircBob ear
-  ├─ Nick Bob-{machine}; JOIN #bobiverse + #wonderland + #{machine} (FR #3834)
-  ├─ digest report, recycle, outbox PRIVMSG (incl. airc)
-  └─ never self-REGISTER shop (Jeeves !register only)
 ```
 
 Trust: no secrets in filings/logs; Ergo PASS / NickServ / tokens stay in home/config files. Worker speaks only on its shop channel.
