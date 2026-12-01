@@ -52,6 +52,28 @@ LEGACY_ACCEPTED = "git-accepted.jsonl"
 
 # FR #10995: bored/assign must not open queue.json when SQL projects JSON SoT.
 _OFFER_QUEUE_SOT = contextvars.ContextVar("gitclaim_offer_queue_sot", default=False)
+# FR #11620: IRC !bored reader uses one immediate lock attempt (no wait on git-claim.lock).
+_BORED_READER_TRY_LOCK = contextvars.ContextVar(
+    "gitclaim_bored_reader_try_lock", default=False
+)
+
+
+def _effective_lock_timeout(timeout: float | None) -> float | None:
+    if timeout is not None:
+        return max(0.0, float(timeout))
+    if _BORED_READER_TRY_LOCK.get():
+        return 0.0
+    return None
+
+
+@contextmanager
+def bored_reader_try_lock():
+    """FR #11620: bound queue lock waits on the shop !bored reader thread."""
+    token = _BORED_READER_TRY_LOCK.set(True)
+    try:
+        yield
+    finally:
+        _BORED_READER_TRY_LOCK.reset(token)
 
 
 def queue_offer_sot_from_sql() -> bool:
@@ -7670,8 +7692,10 @@ def _lock_wait_budget(timeout: float | None) -> float:
 def _lock(home: Path, *, timeout: float | None = None):
     # FR #1993: same-process chair+HTTP share an RLock (no 30s disk wait between threads).
     # FR #2729: ``timeout`` (seconds) bounds the wait; TimeoutError when the lock is busy.
+    # FR #11620: ``bored_reader_try_lock()`` forces timeout=0 when ``timeout`` is None.
     # The file lock is always taken too. Two jeeves processes do not share the RLock,
     # and each was offering the same row before either pin reached SQL (#11588).
+    timeout = _effective_lock_timeout(timeout)
     try:
         import jeeves_locks
 
@@ -16873,7 +16897,13 @@ def offer_focus_top(
             with contextlib.suppress(Exception):
                 _note_seat_hold_unlocked(home, me, job)  # FR #4089
             return "ok", job
-    except (TimeoutError, OSError):
+    except TimeoutError:
+        if _BORED_READER_TRY_LOCK.get():
+            with contextlib.suppress(Exception):
+                note_offer_empty_skip(home, me, "lock-contention")
+            return "lock_busy", None
+        return "error", None
+    except OSError:
         return "error", None
 
 
