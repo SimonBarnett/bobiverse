@@ -871,6 +871,24 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - gitjobs prod DB is git (schema gitjobs); fleet ODBC defaults in gitjobs_conn.py with BOB_GITJOBS_SERVER=walrus\BOB or walrus,14333.
 <!-- harvest-tip:intake-in_ens_daae90fd5a81 -->
 - After scrapping chair self-MRB, drop MRB ledger-touch only (FR #10999/#11100); keep UAT ledger self-touch for FR/MRB cycle plus giveup and fr_done; workers own self-UAT.
+<!-- harvest-tip:intake-in_ens_d52ccf6c6edb -->
+- FR #11105: after scrapping chair self-MRB, drop UAT touch from _ledger_blocks too; repo UAT needs_human keys off giveup-all not touch-only.
+<!-- harvest-tip:intake-in_e97550ec5ab54cb2 -->
+- non_chair_overlay require_missing_queue=False plus _missing_digest_overlay_blocked narrows false digest EXIT1 on overlay hosts
+<!-- harvest-tip:intake-in_15ada303df7b40b2 -->
+- When Get-BobiverseJobWorktreeBase already redirects low-full C but job_worktree_base omitted FR 9692/8493/6257, align Python with PS and pin cross-volume redirects via assume_free_gb tests.
+<!-- harvest-tip:intake-in_260c614e6d6c4587 -->
+- When file_submission uses skill_file_base_for_path, call merge_missing_harvest_tip_blocks(skill_file, main_md) before overlay_open_harvest_lesson_skill_md so merged tips on main are not dropped.
+<!-- harvest-tip:intake-in_467b0db973364ace -->
+- Defer TrayEngineFailure at storm trip until after FR9471 reload; decrement engineStarts on transient exit ok
+<!-- harvest-tip:intake-in_5488c11a47f34f07 -->
+- Centralize gitjobs MSSQL ODBC in gitjobs_conn; default database git not gitjobs; store/project alias mssql_connection_string.
+<!-- harvest-tip:intake-in_875efb2a78374927 -->
+- When bob-ear.exe dies in the first two seconds with FR #7548 hash mismatch, set runtime_bobreport_py_sha256 to the installed bobreport.py hash and restart ircBob. sc continue does not clear that PAUSED state.
+<!-- harvest-tip:intake-in_9e7b1e7b0543428a -->
+- After Services.msc hide, treat Get-Service cannot-find as hidden/denied and fall through to sc/SYSTEM --- never throw from Get-AircServiceState.
+<!-- harvest-tip:intake-in_b9e0dfc3dc9f439f -->
+- A !bored seat is a new idle process. Clear offered_to inside the ACK window and offer the job again. Do not NAK !BORED busy for that pin.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
