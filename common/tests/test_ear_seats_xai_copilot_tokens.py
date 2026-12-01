@@ -25,18 +25,18 @@ def test_copilot_unlimited_remaining_zero_is_available():
         "percent_remaining": 100,
     }
     assert token_availability(doc) == "Available"
-    assert copilot_status(Path("."), doc) == "copilot Available"
+    assert copilot_status(Path("."), doc, running=0, stored=1) == "seats 0/1 usage: !copilot ON|OFF|<n> Available"
 
 
 def test_copilot_exhausted_finite_is_not_available():
     doc = {"state": "exhausted", "unlimited": False, "remaining": 0, "percent_remaining": 0}
     assert token_availability(doc) == "Not Available"
-    assert copilot_status(Path("."), doc) == "copilot Not Available"
+    assert copilot_status(Path("."), doc, running=0, stored=0) == "seats 0/0 usage: !copilot ON|OFF|<n> Not Available"
 
 
 def test_copilot_unknown_does_not_say_not_available():
     assert token_availability({"state": "unknown", "remaining": None, "unlimited": False}) is None
-    assert copilot_status(Path("."), {"state": "unknown"}) == "copilot unknown"
+    assert copilot_status(Path("."), {"state": "unknown"}, running=0, stored=1) == "seats 0/1 usage: !copilot ON|OFF|<n> unknown"
 
 
 def test_load_prefers_digest_copilot(tmp_path: Path):

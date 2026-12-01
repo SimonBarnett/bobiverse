@@ -177,13 +177,23 @@ def load_copilot_doc(home: Path | str | None) -> dict | None:
     return doc if isinstance(doc, dict) else None
 
 
-def status_line(install_root: Path | str, doc: dict | None = None) -> str:
+def status_line(
+    install_root: Path | str,
+    doc: dict | None = None,
+    running: int = 0,
+    stored: int | None = None,
+) -> str:
+    """Same shape as ``!seats``: count, usage, then Available or Not Available."""
+    if stored is None:
+        stored = read_stored_count(install_root)
+    if stored is None:
+        line = f"seats {int(running)} {usage()}"
+    else:
+        line = f"seats {int(running)}/{int(stored)} {usage()}"
     word = token_availability(doc)
-    if word == "Available":
-        return "copilot Available"
-    if word == "Not Available":
-        return "copilot Not Available"
-    return "copilot unknown"
+    if word not in ("Available", "Not Available"):
+        word = "unknown"
+    return f"{line} {word}"
 
 
 def ack_line(target: int) -> str:
@@ -318,7 +328,10 @@ def decide(
                 if stored_now is not None and int(stored_now) > 0:
                     last = int(stored_now)
             store_copilot_count(install_root, 0, home=home, last_target=last)
-        return Decision(True, "status", status_line(install_root, doc))
+        stored = read_stored_count(install_root)
+        if word == "Not Available":
+            stored = 0
+        return Decision(True, "status", status_line(install_root, doc, running=0, stored=stored))
     if parsed == "on":
         target = target_for_on(install_root)
     else:
