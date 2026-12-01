@@ -45,4 +45,13 @@ public sealed class ServiceCliImagePathTests
         Assert.False(ServiceCli.IsImagePathIrcSwitch("--service"));
         Assert.False(ServiceCli.IsImagePathIrcSwitch("--help"));
     }
+
+    [Fact]
+    public void Unknown_switch_after_imagepath_still_fails_closed()
+    {
+        var args = new[] { "--service", "--home", @"C:\ai\airc", "--bogus" };
+        var ok = ServiceCli.TryParse(args, out _, out var err);
+        Assert.False(ok);
+        Assert.Contains("bogus", err, StringComparison.OrdinalIgnoreCase);
+    }
 }
