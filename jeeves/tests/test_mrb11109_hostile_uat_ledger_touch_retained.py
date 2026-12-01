@@ -1,6 +1,6 @@
 """Hostile pin for harvest lesson intake in_ens_daae90fd5a81 / MRB #11109.
 
-FR #10999/#11100 removed MRB ledger-touch; UAT ledger self-touch (FR/MRB cycle) stays.
+FR #11105: durable ``touch`` no longer refuses MRB/UAT (supersedes #11109 UAT-touch lesson).
 """
 from __future__ import annotations
 
@@ -9,14 +9,14 @@ import inspect
 from common.scripts import gitclaim
 
 
-def test_ledger_blocks_docstring_mrb_no_touch_uat_keeps_cycle():
+def test_ledger_blocks_docstring_fr11105_no_touch_block():
     text = inspect.getdoc(gitclaim._ledger_blocks) or ""
-    assert "MRB: no ledger-touch block" in text
-    assert "FR #2939" in text or "self-UAT" in text
-    assert "UAT" in text
+    assert "FR #11105" in text
+    assert "not** blocked by ledger ``touch``" in text
+    assert "MRB: no ledger-touch block" not in text
 
 
-def test_fr_touch_blocks_uat_not_mrb(tmp_path):
+def test_fr_touch_blocks_neither_uat_nor_mrb(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     gitclaim.ledger_touch(home, "ionos-11", "SimonBarnett/bobiverse", "FR", ["SimonBarnett/bobiverse#100"])
@@ -34,5 +34,5 @@ def test_fr_touch_blocks_uat_not_mrb(tmp_path):
         "id": "#100",
         "refs": ["#100"],
     }
-    assert "no self-UAT" in gitclaim.ledger_blocks(led, uat, "ionos-11")
+    assert gitclaim.ledger_blocks(led, uat, "ionos-11") == ""
     assert gitclaim.ledger_blocks(led, mrb, "ionos-11") == ""
