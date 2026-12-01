@@ -56,7 +56,8 @@ ircJeeves (chair)
   │    ├─ exact-seat giveup_seats + cooldown (FR #5088)
   │    ├─ needs_human global auto-offer block (FR #4336); !assign may still hand out
   │    ├─ no chair author/sibling/PID self-review gate (FR #10999); worker MRB skill owns self-MRB and self-merge refusal (NACK/GIVEUP)
-  │    └─ ledger_blocks residual: exact-seat linked FR touch blocks MRB; linked FR/MRB touch blocks UAT (pending FR #11100)
+  │    ├─ durable ledger: UAT self-touch (FR/MRB cycle) blocks offer; MRB has no ledger-touch block (FR #10999 / #11100)
+  │    └─ repo UAT all-self-UAT → needs_human escalation (FR #2939)
   ├─ !register / !recycle / !resync / !status / !assign (ops matrix)
   └─ never touch Ergo config as hotpatch of ircJeeves alone
 

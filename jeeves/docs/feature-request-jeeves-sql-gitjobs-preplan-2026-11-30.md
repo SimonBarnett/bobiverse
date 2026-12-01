@@ -19,7 +19,7 @@ Git webhooks and ~hourly refresh write **walrus MSSQL gitjobs**. BobCallback pro
 | S4 | SQL behind JSON | JSON unaccepted/offerable projected from SQL; no queue.json SoT | publisher pytest + migrate CI | Bored reads queue.json file |
 | S5 | Jeeves ≠ SQL | Offer/assign have no DB connection | arch/pytest without SQL | sql driver on offer path |
 | S6 | No pin | Digest + children unpinned | issue label/body audit | require_machine: walrus / needs-walrus |
-| S7 | No self-MRB | Self-MRB / inherit / ledger-touch offer blocks gone | pytest + monitor | is_self_mrb still refuses |
+| S7 | No self-MRB | Self-MRB / inherit / ledger-touch MRB blocks gone; UAT ledger self-touch kept | pytest + monitor | ledger_blocks refuses author MRB |
 | S8 | Steady REST | ~hourly ETag only when hooks healthy | path counters / !status | Per-minute polls resume |
 
 ## Shape
@@ -69,7 +69,7 @@ digest D (fr-digest + hold)
 
 - queue.json + offer-precompute.json (FR #3205) are file SoT / weak precompute; bored still dials GH via Depends-on hydrate.
 - #10006 children target offline stamps on queue.json — retarget persistence to SQL; chair remains JSON consumer.
-- Self-MRB / PID inherit / ledger-touch blocks conflict with ephemeral cloud instances (operator: scrap all including author_seat).
+- Ledger-touch MRB FR blocks removed (#10999 / #11100); UAT self-touch and giveup/fr_done holds remain.
 
 ## Out of scope
 

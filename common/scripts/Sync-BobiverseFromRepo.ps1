@@ -452,6 +452,34 @@ foreach ($d in @('scripts', 'third_party')) {
 }
 } # end -not $skipStaleCompose (scripts/third_party)
 
+# FR #11099: compose can refresh bobreport.py without provenance.txt (robocopy /XF); align runtime keys.
+if (
+    $Product -eq 'bob' -and
+    -not $DryRun -and
+    -not $skipStaleCompose -and
+    -not $skipFrozenEarScripts
+) {
+    try {
+        $py = $env:BOBIVERSE_PYTHON
+        if (-not $py) {
+            $cmd = Get-Command python.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $py = $cmd.Source }
+        }
+        $provPy = Join-Path $clone 'common\scripts\ear_runtime_provenance.py'
+        if (-not (Test-Path -LiteralPath $provPy -PathType Leaf)) {
+            $provPy = Join-Path $InstallRoot 'common\scripts\ear_runtime_provenance.py'
+        }
+        $scriptsFlat = Join-Path $InstallRoot 'scripts'
+        if ($py -and (Test-Path -LiteralPath $provPy -PathType Leaf) -and (Test-Path -LiteralPath $scriptsFlat)) {
+            $out = & $py $provPy --scripts $scriptsFlat 2>&1 | Out-String
+            $line = ($out -split "`n" | Where-Object { $_ -match 'ear_runtime_provenance:' } | Select-Object -First 1)
+            if ($line) { Write-Host ("INFO {0}" -f $line.Trim()) }
+        }
+    } catch {
+        Write-Host ("WARN ear-runtime-provenance-sync: {0}" -f $_.Exception.Message)
+    }
+}
+
 # FR #7455: compose jeeves/www -> InstallRoot\www so Install-BobWebhooks.ps1 finds ..\www\irc-ntsa from scripts\.
 if (-not $skipStaleCompose) {
     $wwwTracked = Join-Path $clone 'jeeves\www'

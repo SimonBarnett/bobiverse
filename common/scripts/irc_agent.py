@@ -147,17 +147,28 @@ def assert_ear_runtime_scripts(scripts: Path, provenance: Path) -> None:
 
 
 def enforce_ear_runtime_scripts(scripts: Path, provenance: Path) -> None:
-    """Report then exit when the runtime scripts do not match the manifest.
+    """Validate runtime scripts at ear startup.
 
     FR #7548 / MRB #7554: skip when provenance is absent so Build-BobEar smoke
     (fresh dist\\bob-ear.exe before the artifact stages provenance.txt) can
     probe --help. Installed ears always ship provenance beside the scripts.
+    FR #11099: hash drift logs and keeps running (NSSM AppThrottle pause on exit 2);
+    missing or unlisted runtime scripts still exit 2.
     """
     if not Path(provenance).is_file():
         return
     try:
         assert_ear_runtime_scripts(scripts, provenance)
     except RuntimeError as exc:
+        msg = str(exc)
+        if "hash mismatch" in msg:
+            try:
+                import crash_report
+
+                crash_report.report_exception("bob-ear", RuntimeError, exc, None)
+            except Exception:
+                pass
+            return
         try:
             import crash_report
 

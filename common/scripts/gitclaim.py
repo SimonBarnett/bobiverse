@@ -19115,7 +19115,7 @@ def _ledger_blocks(ledger: dict, row: dict, nick: str) -> str:
     * ``fr_done`` hold still suppresses duplicate FR offers while a PR waits merge;
     * durable ``giveup`` still blocks re-offer of the same row/kind (and linked-row
       giveup for MRB/UAT when not repo-level UAT);
-    * MRB/UAT are **not** blocked by ledger ``touch`` (FR #11105 / FR #10999).
+    * MRB/UAT are **not** blocked by ledger ``touch`` (FR #11105 / FR #10999 / #11100).
     """
     me = _canon_ledger_nick(nick)
     if not me:
