@@ -53,12 +53,22 @@ def test_fr11411_import_verifies_helpers_after_dotsource():
     assert "FR #11411" in t or "11411" in t
     assert "Import-BobiverseAircFleetControlPublishGlobal" in t
     assert "function:global:" in t
+    assert "Set-Item -Path" in t and "function:global:" in t
+    assert "BobiverseAircFleetServiceControlGlobalsPublished" in t
+    assert "Test-BobiverseAircFleetServiceControlGlobalsComplete" in t
+    assert "Invoke-BobiverseScExe" in t
+    assert "Invoke-BobiverseServiceScViaSystem" in t
+    start = t.index("function Get-BobiverseAircFleetServiceControlGlobalNames")
+    end = t.index("function Import-BobiverseAircFleetControlPublishGlobal", start)
+    names_block = t[start:end]
+    assert "Get-AircServiceState" in names_block
+    assert "Invoke-AircServiceControlAction" in names_block
+    assert "Invoke-BobiverseScExe" in names_block
     start = t.index("function Import-BobiverseAircFleetServiceControl")
     end = t.index("function Get-BobiverseAircFleetServiceState", start)
     block = t[start:end]
-    assert "Get-AircServiceState" in block
-    assert "Invoke-AircServiceControlAction" in block
-    assert re.search(r"Get-Command\s+Get-AircServiceState", block)
+    assert "Test-BobiverseAircFleetServiceControlGlobalsComplete" in block
+    assert not re.search(r"Get-Command\s+Get-AircServiceState.*-Scope\s+Global", block)
     assert ". $ctrl" in block
 
 
@@ -85,6 +95,14 @@ Write-Output 'DOTSOURCE_OK'
     assert " via=" not in out, "status CLI must not run on dot-source"
 
 
+def _global_names() -> list[str]:
+    t = _read(COMMON)
+    start = t.index("function Get-BobiverseAircFleetServiceControlGlobalNames")
+    end = t.index("function Test-BobiverseAircFleetServiceControlGlobalsComplete", start)
+    block = t[start:end]
+    return re.findall(r"'([A-Za-z0-9-]+)'", block)
+
+
 @needs_win_ps
 def test_fr11411_import_bobiverse_airc_fleet_path(tmp_path):
     ps = f"""
@@ -104,3 +122,60 @@ Write-Output ("STATE=" + $st)
     out = (r.stdout or "") + (r.stderr or "")
     assert r.returncode == 0, out
     assert "STATE=" in out
+
+
+@needs_win_ps
+def test_fr11420_import_publishes_all_globals_from_function_scope(tmp_path):
+    """FR #11420: globals must exist after Import even when called from a nested function scope."""
+    names = _global_names()
+    assert "Invoke-BobiverseScExe" in names
+    quoted = ",".join(f"'{n}'" for n in names)
+    ps = f"""
+$ErrorActionPreference = 'Stop'
+. '{COMMON}'
+function DoImport {{
+  Import-BobiverseAircFleetServiceControl
+}}
+DoImport
+$missing = @()
+foreach ($n in @({quoted})) {{
+  if (-not (Get-Command -Name $n -CommandType Function -ErrorAction SilentlyContinue)) {{ $missing += $n }}
+}}
+if ($missing.Count -gt 0) {{ throw ('missing globals: ' + ($missing -join ',')) }}
+Import-BobiverseAircFleetServiceControl
+Write-Output 'GLOBALS_OK'
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=str(tmp_path),
+    )
+    out = (r.stdout or "") + (r.stderr or "")
+    assert r.returncode == 0, out
+    assert "GLOBALS_OK" in out
+
+
+@needs_win_ps
+def test_fr11420_import_recovers_when_global_helper_removed(tmp_path):
+    ps = f"""
+$ErrorActionPreference = 'Stop'
+. '{COMMON}'
+Import-BobiverseAircFleetServiceControl
+$global:BobiverseAircFleetServiceControlGlobalsPublished = $null
+if (Test-BobiverseAircFleetServiceControlGlobalsComplete) {{ throw 'incomplete must be false' }}
+Import-BobiverseAircFleetServiceControl
+if (-not (Test-BobiverseAircFleetServiceControlGlobalsComplete)) {{ throw 'not ready after reimport' }}
+Write-Output 'RECOVERY_OK'
+"""
+    r = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=str(tmp_path),
+    )
+    out = (r.stdout or "") + (r.stderr or "")
+    assert r.returncode == 0, out
+    assert "RECOVERY_OK" in out

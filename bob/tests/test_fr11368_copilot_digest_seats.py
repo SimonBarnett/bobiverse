@@ -115,3 +115,42 @@ def test_ear_supervisor_rows_empty_when_target_zero(home: Path, monkeypatch: pyt
         target=0,
         live_nicks=["flamingo-copilot1"],
     ) == []
+
+
+def test_normalize_rejects_non_ear_managed_nick():
+    """FR #11368: only <machine>-copilot<N> rows export (not Jeeves pid workers)."""
+    bad = {"nick": "w-fl-12345", "model": "Copilot-MRB", "token_state": "available", "up": True}
+    assert bobreport.normalize_copilot_seat_row(bad) is None
+
+
+def test_supervisor_tick_publishes_peer_copilot_seats(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import bob_copilot as bc
+    import bobstat
+
+    install = tmp_path / "install"
+    home = tmp_path / "home"
+    install.mkdir()
+    home.mkdir()
+    _allowance_file(home)
+    bc.store_copilot_count(install, 1, home=home)
+    publish_calls: list[str] = []
+
+    def _fake_publish(home_p, mid, force=False):
+        publish_calls.append(mid)
+
+    monkeypatch.setattr(bobreport, "publish_local_peer_fuel", _fake_publish)
+    sup = ecw.CopilotSupervisor(
+        machine="flamingo",
+        install_root=install,
+        home=home,
+        digest_doc={"copilot": {"start_allowance": True}},
+        sleep=lambda _s: None,
+        models_fetcher=lambda: ("Copilot-MRB", ""),
+    )
+    sup.tick()
+    peer = bobstat.read_peer(home, "flamingo") or {}
+    rows = peer.get("copilot_seats") or []
+    assert len(rows) == 1
+    assert rows[0]["nick"] == "flamingo-copilot1"
+    assert rows[0]["model"] == "Copilot-MRB"
+    assert publish_calls == ["flamingo"]

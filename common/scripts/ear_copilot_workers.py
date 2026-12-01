@@ -4,15 +4,22 @@ Seats HELO on the shop without !bored and refuse work until dispatch (#11370).
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
 import bob_copilot as bc
 import seat_drain as sd
+
+# FR #11369: remote skill catalog only — no copied skill tree or second catalog.
+COPILOT_SEAT_SKILL_MCP_URL = "https://bob.ntsa.uk/mcp"
+COPILOT_SEAT_SKILL_MCP_NAME = "skill-dag"
+COPILOT_SEAT_START_CONFIG = "start-config.json"
 
 # FR #11367: catalog model id keys under clis.Copilot.models (FR #11392: ``Copilot`` only).
 COPILOT_SEAT_CATALOG_IDS: tuple[str, ...] = ("Copilot-MRB", "Copilot")
@@ -27,6 +34,36 @@ _COPILOT_MODEL: dict[str, str] = {}
 _COPILOT_MODEL_LOCK = threading.Lock()
 
 SeatLauncher = Callable[..., threading.Thread]
+
+
+def copilot_seat_mcp_server() -> dict[str, str]:
+    if urllib.parse.urlparse(COPILOT_SEAT_SKILL_MCP_URL).hostname != "bob.ntsa.uk":
+        raise ValueError("skill MCP host must be bob.ntsa.uk")
+    return {"name": COPILOT_SEAT_SKILL_MCP_NAME, "url": COPILOT_SEAT_SKILL_MCP_URL}
+
+
+def copilot_seat_start_config_document() -> dict[str, list[dict[str, str]]]:
+    """GitHub Copilot seat handoff: one remote MCP, matching ``ear_cloud_workers``."""
+    return {"mcpServers": [copilot_seat_mcp_server()]}
+
+
+def copilot_seat_home(install_root: Path | str, nick: str) -> Path:
+    safe = re.sub(r"[^a-z0-9-]", "", (nick or "").strip().lower()) or "copilot-seat"
+    return Path(install_root) / "home" / "copilot-seats" / safe
+
+
+def write_copilot_seat_start_config(install_root: Path | str, nick: str) -> Path | None:
+    dest = copilot_seat_home(install_root, nick)
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        path = dest / COPILOT_SEAT_START_CONFIG
+        path.write_text(
+            json.dumps(copilot_seat_start_config_document(), indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return path
+    except OSError:
+        return None
 
 
 def copilot_catalog_model_ids(doc: dict | None) -> set[str]:
@@ -375,6 +412,11 @@ def _default_launch_seat(**kwargs: Any) -> threading.Thread:
         if model:
             note_copilot_model(nick, model)
         try:
+            root = kwargs.get("install_root")
+            if root:
+                cfg = write_copilot_seat_start_config(root, nick)
+                if cfg is not None:
+                    log(log_line("start-config", nick, mcp=COPILOT_SEAT_SKILL_MCP_URL))
             log(log_line("HELO", nick, model=model))
             while not stop.is_set():
                 if sd.is_drain_requested(kwargs.get("install_root") or ".", nick):
