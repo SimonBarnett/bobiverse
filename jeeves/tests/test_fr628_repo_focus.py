@@ -135,21 +135,25 @@ def test_unfocused_repo_stays_hidden_in_strict(_home):
 
 # ------------------------------------------------------------ offer-time filtering
 def test_offer_skips_self_mrb_and_gives_next_eligible(_home):
+    """FR #10999: author may be offered own MRB."""
     _queue(_home, [
         _row("o/a", "MRB", 1, 1, author_seat="ionos-11", implementer="ionos-11"),
         _row("o/a", "FR", 2, 2),
     ])
     fi.handle_focus_cmd(_home, "1 o/a")
-    st, job = gitclaim.offer_focus_top(_home, "ionos-11", "#ionos")
-    assert st == "ok" and (job["task"], job["id"]) == ("FR", "#2")
+    st, job = gitclaim.offer_focus_top(
+        _home, "ionos-11", "#ionos", issue_open=lambda *_a, **_k: True
+    )
+    assert st == "ok" and (job["task"], job["id"]) == ("MRB", "#1")
 
 
 def test_offer_empty_when_only_self_review_left(_home):
-    # t853u / #781: only repo-level UAT is offerable
+    """FR #10999: repo UAT offerable to author seat; sibling still eligible."""
     _queue(_home, [_row("o/a", "UAT", 0, 1, repo_uat=True, author_seat="ionos-11")])
     fi.handle_focus_cmd(_home, "1 o/a")
-    assert gitclaim.offer_focus_top(_home, "ionos-11", "#ionos")[0] == "empty"
-    assert gitclaim.offer_focus_top(_home, "ionos-12", "#ionos")[0] == "ok"
+    st1, j1 = gitclaim.offer_focus_top(_home, "ionos-11", "#ionos")
+    assert st1 == "ok" and j1["task"] == "UAT"
+    assert gitclaim.offer_focus_top(_home, "ionos-12", "#ionos")[0] == "empty"
 
 
 def test_never_reoffer_row_to_seat_that_gave_it_up(_home):

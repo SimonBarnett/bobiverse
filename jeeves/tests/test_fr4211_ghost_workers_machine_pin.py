@@ -128,7 +128,7 @@ def test_ghost_legacy_workers_do_not_block_same_machine_uat_sibling(
         "implementer_seat": "marchhare-43484",
         "event": "pull_request",
     }
-    assert gitclaim.review_blocked_for_author(mrb, "marchhare-43484", live) is True
+    assert gitclaim.review_blocked_for_author(mrb, "marchhare-43484", live) is False
     assert gitclaim.review_blocked_for_author(mrb, "marchhare-28716", live) is False
 
     uat = {
@@ -140,7 +140,7 @@ def test_ghost_legacy_workers_do_not_block_same_machine_uat_sibling(
         "implementer_seat": "marchhare-43484",
         "mrb_author_seat": "marchhare-43484",
     }
-    assert gitclaim.review_blocked_for_author(uat, "marchhare-43484", live) is True
+    assert gitclaim.review_blocked_for_author(uat, "marchhare-43484", live) is False
     assert gitclaim.review_blocked_for_author(uat, "marchhare-28716", live) is False
 
 
@@ -226,5 +226,5 @@ def test_real_other_machine_live_seat_still_blocks_uat_sibling(tmp_path, monkeyp
         "author_seat": "marchhare-1",
         "implementer_seat": "marchhare-1",
     }
-    assert gitclaim.review_blocked_for_author(uat, "marchhare-2", live) is True
+    assert gitclaim.review_blocked_for_author(uat, "marchhare-2", live) is False
     assert gitclaim.review_blocked_for_author(uat, "flamingo-9", live) is False

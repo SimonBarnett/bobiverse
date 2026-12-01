@@ -74,11 +74,17 @@ def _queue(home: Path, rows: list[dict]) -> None:
     )
 
 
+def _live_checkers():
+    """FR rows need a live issue_open stub or offer_focus_top purges them closed."""
+    return {"issue_open": lambda *_a, **_k: True, "pr_exists": lambda *_a, **_k: True}
+
+
 def _offer_ids(home: Path, seats: list[str]) -> list[str]:
     """Successive offers to fresh seats; stamp each pick as accepted so the next is free."""
+    chk = _live_checkers()
     out = []
     for nick in seats:
-        st, job = gitclaim.offer_focus_top(home, nick, f"#{nick.split('-')[0]}")
+        st, job = gitclaim.offer_focus_top(home, nick, f"#{nick.split('-')[0]}", **chk)
         assert st == "ok" and job is not None, (st, job, nick)
         out.append(job["id"])
         # Accept so the next offer does not rebroadcast the same pin.
@@ -136,7 +142,9 @@ def test_fr3205_focus_first_across_repos(home: Path):
     )
     fi.handle_focus_cmd(home, "1 SimonBarnett/a-search")
     fi.handle_focus_cmd(home, "2 SimonBarnett/bobiverse")
-    st, job = gitclaim.offer_focus_top(home, "marchhare-35600", "#marchhare")
+    st, job = gitclaim.offer_focus_top(
+        home, "marchhare-35600", "#marchhare", **_live_checkers()
+    )
     assert st == "ok" and job["id"] == "#7" and "a-search" in job["repo"]
 
 
@@ -190,7 +198,7 @@ def test_fr3205_skips_seat_relative(home: Path):
     rows[0]["giveup_seats"] = me
     _queue(home, rows)
     fi.handle_focus_cmd(home, repo)
-    st, j1 = gitclaim.offer_focus_top(home, me, "#marchhare")
+    st, j1 = gitclaim.offer_focus_top(home, me, "#marchhare", **_live_checkers())
     assert st == "ok" and j1["id"] == "#12"
     # #12 done (FR #4089: a seat with an accepted job gets no second offer)
     with gitclaim._lock(home):
@@ -198,7 +206,7 @@ def test_fr3205_skips_seat_relative(home: Path):
         doc["unaccepted"] = [r for r in doc["unaccepted"] if r.get("id") != "#12"]
         gitclaim._write_queue(gitclaim.queue_path(home), doc)
     gitclaim.clear_seat_hold(home, me, repo=repo, task="MRB", ident="#12")
-    st, j2 = gitclaim.offer_focus_top(home, me, "#marchhare")
+    st, j2 = gitclaim.offer_focus_top(home, me, "#marchhare", **_live_checkers())
     assert st == "ok" and j2["id"] == "#9"
     # Other seat still gets MRB #5 first
     st, j3 = gitclaim.offer_focus_top(home, other, "#marchhare")
@@ -206,10 +214,7 @@ def test_fr3205_skips_seat_relative(home: Path):
 
 
 def test_fr3205_cant_mrb_gets_next_fr(home: Path):
-    """Own PR as MRB #40 (self-review blocked) → !bored returns FR #8, never empty.
-
-    FR #9574: exact author skips MRB; other-machine (and same-machine siblings) may take it.
-    """
+    """FR #10999: author may be offered own MRB; FR still sorts after MRB for other seats."""
     repo = "SimonBarnett/bobiverse"
     me, other = "marchhare-35600", "flamingo-9"
     mrb = _row(repo, "MRB", 40, seq=1)
@@ -217,11 +222,11 @@ def test_fr3205_cant_mrb_gets_next_fr(home: Path):
     mrb["implementer_seat"] = me
     _queue(home, [mrb, _row(repo, "FR", 20, seq=2), _row(repo, "FR", 8, seq=3)])
     fi.handle_focus_cmd(home, repo)
-    st, job = gitclaim.offer_focus_top(home, me, "#marchhare")
+    st, job = gitclaim.offer_focus_top(home, me, "#marchhare", issue_open=lambda *_a, **_k: True)
     assert st == "ok", st
-    assert job is not None and job["id"] == "#8" and job["task"] == "FR"
-    st2, job2 = gitclaim.offer_focus_top(home, other, "#flamingo")
-    assert st2 == "ok" and job2["id"] == "#40"
+    assert job is not None and job["id"] == "#40" and job["task"] == "MRB"
+    st2, job2 = gitclaim.offer_focus_top(home, other, "#flamingo", issue_open=lambda *_a, **_k: True)
+    assert st2 == "ok" and job2["id"] == "#8" and job2["task"] == "FR"
 
 
 def test_fr3205_webhook_lower_number_sorts_before_seq(home: Path):
@@ -231,7 +236,9 @@ def test_fr3205_webhook_lower_number_sorts_before_seq(home: Path):
     fi.handle_focus_cmd(home, repo)
     got = [r["id"] for r in gitclaim.ordered_unaccepted(home)]
     assert got == ["#4", "#6"]
-    st, job = gitclaim.offer_focus_top(home, "marchhare-35600", "#marchhare")
+    st, job = gitclaim.offer_focus_top(
+        home, "marchhare-35600", "#marchhare", **_live_checkers()
+    )
     assert st == "ok" and job["id"] == "#4"
 
 

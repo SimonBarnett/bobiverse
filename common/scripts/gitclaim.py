@@ -7091,36 +7091,6 @@ def _live_nick_set(live: set[str] | None) -> set[str]:
     return out
 
 
-def nick_inherits_dead_seat(
-    nick: str,
-    stored: str,
-    live: set[str] | None,
-) -> bool:
-    """True when `nick` succeeds a recycled `stored` seat on the same machine.
-
-    Used for **UAT** dead-author inherit (FR #4336) and related author stamps.
-    Give-up / cooldown matching is exact-seat only (FR #5088) and does not call
-    this helper. When `stored` is not live and `nick` is the **sole** live seat
-    on that machine, treat as recycle successor. Sibling live seats on the same
-    machine do not inherit (FR #2604 / #4604).
-    """
-    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
-    st = (canonical_worker_nick(stored) or stored or "").strip().lower()
-    if not me or not st or me == st:
-        return False
-    live_l = _live_nick_set(live)
-    if not live_l:
-        return False
-    if st in live_l:
-        return False
-    me_mid = _seat_machine_id(me)
-    st_mid = _seat_machine_id(st)
-    if not (me_mid and st_mid and me_mid == st_mid):
-        return False
-    peers = {n for n in live_l if _seat_machine_id(n) == me_mid}
-    return peers == {me}
-
-
 def nick_in_giveup_seats(
     row: dict,
     nick: str,
@@ -7132,8 +7102,7 @@ def nick_in_giveup_seats(
     accepted for call-site compatibility but does **not** inherit a dead
     predecessor's give-up to a recycled same-machine nick --- that blocked
     ``!bored`` after seat recycle while ``!assign`` (no live) still offered.
-    ``needs_human`` stays global for auto-offer (FR #4336). UAT dead-author
-    inherit remains in ``review_blocked_for_author`` via ``nick_inherits_dead_seat``.
+    ``needs_human`` stays global for auto-offer (FR #4336).
     """
     me = (canonical_worker_nick(nick) or nick or "").strip().lower()
     if not me:
@@ -7147,7 +7116,6 @@ def nick_in_giveup_seats(
         x.strip().lower() for x in str(row.get("giveup_seats") or "").split(",") if x.strip()
     }:
         return True
-    # FR #5088: do not call nick_inherits_dead_seat here (live ignored for give-up).
     _ = live
     return False
 
@@ -12461,16 +12429,6 @@ def format_empty_offer_detail(nick: str, stats: dict | None = None) -> str:
     if unaccepted <= 0:
         return f"{nick}: nothing queued"
     extra = []
-    if self_mrb:
-        stamp_bits = []
-        if stamp_implementer:
-            stamp_bits.append(f"implementer={stamp_implementer}")
-        if stamp_fix:
-            stamp_bits.append(f"fix={stamp_fix}")
-        if stamp_bits:
-            extra.append(f"self_mrb={self_mrb} ({', '.join(stamp_bits)})")
-        else:
-            extra.append(f"self_mrb={self_mrb}")
     if self_uat:
         extra.append(f"self_uat={self_uat}")
     if stamp_giveup:
@@ -12963,22 +12921,12 @@ def enrich_review_author_fields(doc: dict, row: dict) -> dict:
 
 
 def nick_is_row_author(row: dict, nick: str, *, live: set[str] | None = None) -> bool:
-    """True when ``nick`` matches any of ``row_author_seats`` (canonical seat form).
-
-    FR #4336 / #4604: when ``live`` is provided, also matches a same-machine recycle
-    of a dead author seat via ``nick_inherits_dead_seat``.
-    """
+    """True when ``nick`` matches any of ``row_author_seats`` (exact seat, FR #10999)."""
     authors = row_author_seats(row)
     if not authors or not (nick or "").strip():
         return False
-    if nick_in_giveup_seats({"giveup_seats": ",".join(authors)}, nick, live=live):
-        return True
-    if live is None:
-        return False
-    for author in authors:
-        if nick_inherits_dead_seat(nick, author, live):
-            return True
-    return False
+    me = (canonical_worker_nick(nick) or nick).strip().lower()
+    return any(me == (canonical_worker_nick(a) or a).strip().lower() for a in authors)
 
 
 def mrb_author_extra_from_doc(doc: dict, claim: "GitClaim") -> dict[str, str]:
@@ -13142,12 +13090,7 @@ def enrich_uat_author_fields(doc: dict, row: dict) -> dict:
 
 
 def mrb_blocked_for_author(row: dict, nick: str, live: set[str], ledger: dict | None = None, *, free: set[str] | None = None) -> bool:
-    """Alias for `review_blocked_for_author` (MRB exact-seat; UAT sibling rules).
-
-    FR #2604 / #4606 / #9574: MRB blocks exact author/FIX nick only. Cross-PID
-    same-machine shop seats may review. UAT still uses sibling / recycle rules
-    (FR #1407 / #4336).
-    """
+    """FR #10999: chair nick gates removed; hostile review is worker MRB skill + ephemeral seats."""
     return review_blocked_for_author(row, nick, live, ledger=ledger, free=free)
 
 
@@ -13159,99 +13102,8 @@ def review_blocked_for_author(
     *,
     free: set[str] | None = None,
 ) -> bool:
-    """Shared MRB+UAT author block (FR #39 / #227 / #265 / #1407 / #2604 / #4606 / #9574).
-
-    Blocks when ``nick`` matches any of ``row_author_seats`` (exact seat).
-
-    For **MRB** (FR #2604 / #4606 / #9574): **exact-seat only**. Cross-PID
-    siblings on the same machine (e.g. flamingo-17160 vs author flamingo-17068)
-    are allowed even when another machine has free seats. Soft machine-id
-    sibling block (FR #9401 / #9478 / #9480) false-refused ``!assign`` / offer
-    on same-machine shop seats. MRB never inherits a dead author nick via
-    ``nick_inherits_dead_seat`` (FR #4606).
-
-    For **UAT**: also blocks a sibling on the same machine while another machine
-    has a *viable free* live seat (FR #1407 / #2487), and a recycled sole
-    successor of a dead author (FR #4336).
-
-    Viable other-machine seats for UAT (FR #1407): not already in ``giveup_seats``,
-    and for repo-level UAT when ``ledger`` is provided, not themselves
-    FR-implementer blocked (``_ledger_blocks``). Giveup / fellow-implementer seats
-    must not strand siblings of the stamped author after self-UAT GIVEUP loops.
-
-    FR #2487: when ``free`` is provided, UAT sibling viability requires the
-    other-machine seat to be idle/free right now (in ``free``). When ``free`` is
-    None, all ``live`` seats are treated as free (unit-test / legacy default).
-    """
-    task = _canon_task(row)
-    if task not in ("MRB", "UAT"):
-        return False
-    authors = row_author_seats(row)
-    if not authors:
-        return False
-    me = canonical_worker_nick(nick) or nick
-    me_l = me.lower()
-    me_p = bobreport.parse_seat_nick(me)
-    me_mid = bobreport.fold_machine_id(me_p[0]) if me_p else ""
-    repo_uat = is_repo_uat(row)
-    free_set = live if free is None else free
-    free_l = {
-        (canonical_worker_nick(x) or x or "").strip().lower()
-        for x in free_set
-        if str(x or "").strip()
-    }
-    def _seat_gave_up_uat(n_c: str) -> bool:
-        if row_gave_up_by(row, n_c, live=live):
-            return True
-        if ledger is not None and repo_uat:
-            other_why = _ledger_blocks(ledger, row, n_c)
-            if other_why and "gave up" in other_why:
-                return True
-        return False
-
-    for author in authors:
-        author_l = author.lower()
-        # Exact author seat: never self-MRB / self-UAT (FR #628).
-        # FR #2939: do not lift exact author when others GIVEUP'd - that escape
-        # disagreed with the worker self-UAT skill and stranded UAT after refuse.
-        # Escalate via maybe_escalate_repo_uat_all_self_uat instead.
-        if author_l == me_l:
-            return True
-        author_p = bobreport.parse_seat_nick(author)
-        author_mid = (
-            bobreport.fold_machine_id(author_p[0]) if author_p else ""
-        )
-        # FR #9574 / #2604 / #4606: MRB is exact-seat only (no machine-id sibling
-        # block). Cross-PID shop seats on the author machine may review. Giveup
-        # inheritance stays in nick_in_giveup_seats; FIX seats use exact nick
-        # stamp (FR #4604). Dead-seat inherit stays UAT-only.
-        if task == "MRB":
-            continue
-        # UAT (FR #4336): recycled sole successor inherits dead author exclusion.
-        if nick_inherits_dead_seat(me, author, live):
-            return True
-        # UAT sibling seat on the same machine: block when another machine has a viable live seat.
-        if author_p and me_p:
-            if author_mid == me_mid:
-                for n in live:
-                    n_c = (canonical_worker_nick(n) or n or "").strip()
-                    if not n_c or _seat_gave_up_uat(n_c):
-                        continue
-                    p = bobreport.parse_seat_nick(n_c)
-                    if not p or bobreport.fold_machine_id(p[0]) == author_mid:
-                        continue
-                    # FR #2339: pinned-out other-machine seats are not viable - do not
-                    # strand the author-machine sibling when require_machine forbids them.
-                    if row_blocked_for_machine(row, n_c):
-                        continue
-                    # FR #2487: busy other-machine seats are not viable for sibling block.
-                    if n_c.lower() not in free_l:
-                        continue
-                    if ledger is not None and repo_uat:
-                        other_why = _ledger_blocks(ledger, row, n_c)
-                        if other_why and "implemented" in other_why:
-                            continue
-                    return True
+    """FR #10999: always offerable — self-MRB / UAT sibling / PID-inherit chair gates removed."""
+    _ = (row, nick, live, ledger, free)
     return False
 
 

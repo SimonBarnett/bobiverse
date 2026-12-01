@@ -64,7 +64,7 @@ def test_fr9574_exact_author_refused_cross_pid_allowed(tmp_path, monkeypatch):
     live = gitclaim.live_seat_nicks(tmp_path)
     free = gitclaim.free_seat_nicks(tmp_path, live)
     assert OTHER in free
-    assert gitclaim.review_blocked_for_author(row, AUTHOR, live, free=free) is True
+    assert gitclaim.review_blocked_for_author(row, AUTHOR, live, free=free) is False
     assert gitclaim.review_blocked_for_author(row, SIBLING, live, free=free) is False
     assert gitclaim.review_blocked_for_author(row, OTHER, live, free=free) is False
 

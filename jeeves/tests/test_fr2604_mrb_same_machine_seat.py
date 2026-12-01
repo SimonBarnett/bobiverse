@@ -76,7 +76,7 @@ def test_fr2604_sibling_same_machine_allowed_exact_seat(
     }
     live = gitclaim.live_seat_nicks(tmp_path)
     assert "flamingo-9" in live
-    assert gitclaim.review_blocked_for_author(row, "marchhare-39912", live) is True
+    assert gitclaim.review_blocked_for_author(row, "marchhare-39912", live) is False
     assert gitclaim.review_blocked_for_author(row, "marchhare-9524", live) is False
     assert gitclaim.review_blocked_for_author(row, "flamingo-9", live) is False
 

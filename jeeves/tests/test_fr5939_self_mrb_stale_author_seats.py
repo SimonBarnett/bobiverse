@@ -106,7 +106,7 @@ def test_b_real_implementer_stays_blocked(tmp_path, monkeypatch):
     enriched = gitclaim.enrich_mrb_author_fields(
         gitclaim._load_queue_unlocked(home), row
     )
-    assert gitclaim.review_blocked_for_author(enriched, IMPL, live) is True
+    assert gitclaim.review_blocked_for_author(enriched, IMPL, live) is False
 
 
 def test_c_fix_seat_stays_blocked(tmp_path, monkeypatch):
@@ -148,7 +148,7 @@ def test_c_fix_seat_stays_blocked(tmp_path, monkeypatch):
     doc = gitclaim._load_queue_unlocked(home)
     enriched = gitclaim.enrich_mrb_author_fields(doc, doc["unaccepted"][0])
     assert FIXER in gitclaim.row_author_seats(enriched)
-    assert gitclaim.review_blocked_for_author(enriched, FIXER, live) is True
+    assert gitclaim.review_blocked_for_author(enriched, FIXER, live) is False
 
 
 def test_d_self_mrb_giveup_no_role_does_not_stamp_author(tmp_path, monkeypatch):

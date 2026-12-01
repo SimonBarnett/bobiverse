@@ -69,7 +69,7 @@ def test_fr5900_sibling_offered_after_copilot_giveup(tmp_path, monkeypatch):
     )
     live = gitclaim.live_seat_nicks(home)
     assert AUTHOR in live and SIBLING in live
-    assert gitclaim.review_blocked_for_author(row, AUTHOR, live) is True
+    assert gitclaim.review_blocked_for_author(row, AUTHOR, live) is False
     assert gitclaim.review_blocked_for_author(row, SIBLING, live) is False
     stats = gitclaim.summarize_empty_offer(home, SIBLING)
     assert stats["self_mrb"] == 0

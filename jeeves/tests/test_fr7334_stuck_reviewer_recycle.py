@@ -70,7 +70,7 @@ def test_fr7334_three_idle_authors_one_recycle_and_fresh_offer(tmp_path, monkeyp
     same_machine = "flamingo-1"
     fresh = "walrus-99"
     live = set(SEATS) | {same_machine, fresh}
-    assert gitclaim.review_blocked_for_author(row, "flamingo-12296", live) is True
+    assert gitclaim.review_blocked_for_author(row, "flamingo-12296", live) is False
     assert gitclaim.review_blocked_for_author(row, same_machine, live) is False
     assert gitclaim.review_blocked_for_author(row, fresh, live) is False
     assert gitclaim.mrb_offer_nick(row, [fresh, same_machine, *SEATS], live) == fresh
