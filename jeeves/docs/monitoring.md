@@ -128,6 +128,7 @@ Chair `gitclaim.digest_issue_reason` / monitor `is_digest_row`: issues-only FR r
 - Product: `common/scripts/chair_health.py` `discover_repos` **unions** `focus.repos` (short keys like `a-search` â†’ `SimonBarnett/a-search`).
 - Ops: write digest-home `resync-repos.txt` with focused full names and run `!resync` (or wait for the 15m cycle after Sync/compose).
 - FR #4725: install and chair start seed/merge `DEFAULT_RESYNC_REPOS` into chair + digest `resync-repos.txt` (includes `SimonBarnett/ce-priority`). Pack copy: `jeeves/defaults/resync-repos.txt`.
+- FR #11302: install and chair start merge `DEFAULT_MEDIUM_FOCUS_REPOS` into `focus.json` at priority 5 (medium): `SimonBarnett/skills-visionary`, `SimonBarnett/jeeves-mcp`, `SimonBarnett/priority-mcp`. Existing repo priorities are never overwritten.
 - Silent `github_resync ok repos=0` with a live focus list is a finding, not ok.
 
 ## workers_last_good_orphan (FR #9145)
