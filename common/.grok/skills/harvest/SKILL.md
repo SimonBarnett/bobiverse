@@ -788,8 +788,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - format_bounded_priority_out must call redact_priority_payload so CLI/WCF console paths scrub before IRC framing when console skips pre-redact
 <!-- harvest-tip:intake-in_a6cd58328d3f4846 -->
 - AIRC-HIDE-03: never sdset before Install-Airc Start-Service or install fails under tightened DACL
-<!-- harvest-tip:intake-in_0feb06a4435e450b -->
-- When fr-9130 already has ctypes SCM sentinel inline, MRB fold keeps the helper and both FR10901/10903 test modules.
 <!-- harvest-tip:intake-in_143596011395457f -->
 - Empty-file harvest skill-source tips: test Lessons bullets and lesson: footer before legacy what/where collapse.
 <!-- harvest-tip:intake-in_3da791413a8f4ca7 -->
