@@ -39,7 +39,7 @@ Smoke: `airc-network-installer.exe --selftest` and `--help`. Pack test stages us
 
 `Pack-BobiverseRelease -Product airc` runs `airc/scripts/Build-Airc.ps1` (PyInstaller **onedir**, FR #11021) and stages `airc\airc.exe` plus `_internal\` in the MSI. **Do not switch to `--onefile`:** SCM Event 7039 (bootloader PID != worker PID) leaves native OWN_PROCESS `Airc` at START_PENDING forever. Install registers **airc.exe** as native SCM (FR #9130); legacy NSSM remains only when the frozen exe is absent. Smoke: `airc.exe --selftest` and `airc.exe --help`. Target boxes do not need system Python for the console service once the exe is installed.
 
-**CI (FR #7276):** .github/workflows/build-airc.yml builds airc.exe on GitHub-hosted Windows when airc/** or airc's frozen common/scripts imports change. Artifact airc carries airc.exe, airc.exe.sha256, MANIFEST.json, and provenance.txt (no MSI, install, or service restart). Path allowlist is pinned by airc/tests/airc_ci_source_paths.py.
+**CI (FR #7276 / FR #11021):** .github/workflows/build-airc.yml builds airc.exe on GitHub-hosted Windows when airc/** or airc's frozen common/scripts imports change. Artifact **airc** carries the full PyInstaller **onedir** tree (`airc.exe`, `_internal\`, airc.exe.sha256, MANIFEST.json, provenance.txt); Slab hotpatch must copy the whole folder, not the exe alone. No MSI, install, or service restart. Path allowlist is pinned by airc/tests/airc_ci_source_paths.py.
 
 ## Antivirus exclusions before install (FR #4215)
 

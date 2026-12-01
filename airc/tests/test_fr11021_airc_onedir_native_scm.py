@@ -42,3 +42,12 @@ def test_fr11021_ops_documents_onedir_scm():
 
 def test_fr11021_scm_host_module_present():
     assert "StartServiceCtrlDispatcher" in _read(SCM_HOST)
+
+
+def test_fr11021_build_airc_workflow_stages_onedir_tree():
+    wf = ROOT / ".github" / "workflows" / "build-airc.yml"
+    text = _read(wf)
+    assert "11021" in text or "onedir" in text.lower()
+    assert "Get-ChildItem" in text
+    assert "onedirRoot" in text or "Split-Path -Parent $exe" in text
+    assert "missing airc.exe (onedir FR #11021)" in text
