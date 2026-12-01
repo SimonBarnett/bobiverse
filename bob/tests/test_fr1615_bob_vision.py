@@ -66,5 +66,8 @@ def test_bob_vision_s2_ear_owned_shop_seats_fr11372():
         assert name in text, name
     arch = text[text.index("## Architecture") :]
     assert "Agents → Plan" in arch or ("Plan" in arch and "Priority" in arch)
-    assert "no Workers submenu" in arch.split("bob-worker.exe", 1)[0]
+    tray_arch = arch.split("bob-worker.exe", 1)[0]
+    assert "Workers" in tray_arch
+    assert "11393" in tray_arch
+    assert "11451" in tray_arch or "desktop-cli" in tray_arch.lower()
     assert "one console = one agent" in text

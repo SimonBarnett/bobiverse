@@ -17,16 +17,18 @@ def test_bob_skill_agents_plan_not_tray_cli_submenu():
     assert "bobiverse-bob-worker" in row
 
 
-def test_tray_dialogs_menu_inventory_no_workers_submenu():
+def test_tray_dialogs_menu_inventory_workers_refusal_11393():
     docs = DOCS.read_text(encoding="utf-8")
     menu_line = next(
         (ln for ln in docs.splitlines() if ln.lstrip().startswith("* **Menu**")),
         "",
     )
     assert menu_line, "expected Menu inventory bullet"
-    assert "**Workers** (Grok" not in menu_line
+    assert "Workers" in menu_line or "workers" in docs.lower()
     assert "Plan, Priority, Jeeves" in menu_line
-    assert "11364" in menu_line or "no top-level **Workers**" in docs
+    assert "11393" in docs
+    assert "11451" in docs or "desktop-cli" in docs.lower()
+    assert "No top-level **Workers** submenu (FR #11364)" not in docs
 
 
 def test_tray_dialogs_no_list_agents_submenu_prose():
