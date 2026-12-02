@@ -349,7 +349,64 @@ def fr_assign_github_missing(repo: str, num: str, *, token: str) -> bool:
         return False
 
 
-def workspace_for_repo(repo: str, install_root: Path | str | None = None) -> str:
+def _github_origin_url(repo: str) -> str:
+    full = (repo or "").replace("\\", "/").strip().strip("/")
+    if "/" not in full:
+        return ""
+    owner, name = full.rsplit("/", 1)
+    if not owner or not name:
+        return ""
+    return f"https://github.com/{owner}/{name}"
+
+
+def _normalize_github_remote(url: str) -> str:
+    u = (url or "").strip().rstrip("/").lower()
+    if u.endswith(".git"):
+        u = u[:-4]
+    if u.startswith("git@github.com:"):
+        u = "https://github.com/" + u.split(":", 1)[1]
+    return u.rstrip("/")
+
+
+def git_origin_url(repo_root: Path | str) -> str:
+    """``origin`` fetch URL for a checkout, or empty on failure."""
+    root = Path(repo_root)
+    if not root.is_dir():
+        return ""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except OSError:
+        return ""
+    if proc.returncode != 0:
+        return ""
+    return (proc.stdout or "").strip()
+
+
+def origin_matches_job_repo(repo_root: Path | str, repo: str) -> bool:
+    want = _normalize_github_remote(_github_origin_url(repo))
+    have = _normalize_github_remote(git_origin_url(repo_root))
+    return bool(want and have and want == have)
+
+
+def _cloud_worktrees_parent(source: Path, install_root: Path | str | None) -> Path:
+    """``<ai root>\\cloud-worktrees`` when *install_root* is set (FR jeeves-mcp #91)."""
+    ir = Path(str(install_root)) if str(install_root or "").strip() else None
+    if ir is not None:
+        return ir.parent / "cloud-worktrees"
+    return source.parent / "cloud-worktrees"
+
+
+def workspace_for_repo(
+    repo: str,
+    install_root: Path | str | None = None,
+    env: dict | None = None,
+) -> str:
     """Local git checkout for ``owner/name``, when one is already on disk.
 
     Fleet bob installs are ``<ai root>\\bob``, not ``<ai root>\\bobiverse``.
@@ -357,10 +414,27 @@ def workspace_for_repo(repo: str, install_root: Path | str | None = None) -> str
 
     FR #11509: ``install_root`` (bob sparse checkout) is only the workspace for
     ``SimonBarnett/bobiverse``, never a fallback for foreign product repos.
+
+    jeeves-mcp #91: foreign jobs must use a clone whose ``origin`` is the job
+    repo (e.g. ``SimonBarnett/jeeves-mcp``), not ``SimonBarnett/bobiverse``.
     """
+    from repo_clone_store import (
+        bridge_clone_candidates,
+        bridge_home,
+        is_git_repo,
+        provision_repo_clone,
+        repo_leaf,
+        resolve_repo_clone,
+    )
+
+    env_map = os.environ if env is None else env
     name = (repo or "").split("/")[-1].strip()
     if not name:
         return ""
+    found = resolve_repo_clone(repo, env_map, install_root=install_root)
+    if found and is_git_repo(found):
+        if _repo_is_bobiverse(repo) or origin_matches_job_repo(found, repo):
+            return str(Path(found))
     candidates: list[Path] = []
     root = Path(install_root) if str(install_root or "").strip() else None
     if root is not None and _repo_is_bobiverse(repo):
@@ -374,8 +448,29 @@ def workspace_for_repo(repo: str, install_root: Path | str | None = None) -> str
         if key in seen:
             continue
         seen.add(key)
-        if (path / ".git").exists():
+        if not (path / ".git").exists():
+            continue
+        if _repo_is_bobiverse(repo) or origin_matches_job_repo(path, repo):
             return str(path)
+    if not _repo_is_bobiverse(repo):
+        leaf = repo_leaf(repo)
+        bridge = bridge_home(env_map)
+        if leaf and bridge:
+            for cand in bridge_clone_candidates(bridge, leaf):
+                path = Path(cand)
+                if is_git_repo(path) and origin_matches_job_repo(path, repo):
+                    return str(path)
+        prov_env = dict(env_map)
+        ai_root = str(prov_env.get("BOB_AI_ROOT") or "").strip().strip('"')
+        if not ai_root and root is not None and root.name.lower() == "bob":
+            ai_root = str(root.parent)
+        if ai_root and leaf:
+            wrong = Path(ai_root) / leaf
+            if wrong.is_dir() and not origin_matches_job_repo(wrong, repo):
+                prov_env.pop("BOB_AI_ROOT", None)
+        path, _, _ = provision_repo_clone(repo, prov_env)
+        if path and is_git_repo(path) and origin_matches_job_repo(path, repo):
+            return str(Path(path))
     return ""
 
 
@@ -1492,17 +1587,21 @@ def prepare_seat_workspace(
     num: str,
     *,
     mcp_home: str | None = None,
+    install_root: Path | str | None = None,
 ) -> str:
     """Git worktree the agent starts in. Not a skill-repo clone.
 
     FR #11988: write project ``.cursor/mcp.json`` and seat-profile MCP approval
     as soon as the worktree exists so skill-dag is registered before agent.cmd starts.
+
+    jeeves-mcp #91: place trees under ``<ai root>\\cloud-worktrees`` via *install_root*,
+    not beside a bob-bridge bare clone.
     """
     src = Path(source or "")
     if not source or not src.exists():
         return source
     name = re.sub(r"[^a-z0-9-]", "-", f"{nick}-{num}").strip("-") or "cloud-seat"
-    dest = src.parent / "cloud-worktrees" / name
+    dest = _cloud_worktrees_parent(src, install_root) / name
     git_marker = dest / ".git"
     if not git_marker.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -2605,10 +2704,13 @@ def run_one_seat(
                 prime_cloud_seat_config(child_env, install_root)
                 gh_source = apply_seat_gh(child_env, install_root=install_root)
                 workspace = prepare_seat_workspace(
-                    workspace_for_repo(parsed["repo"], install_root),
+                    workspace_for_repo(
+                        parsed["repo"], install_root, env=child_env
+                    ),
                     nick,
                     parsed["num"],
                     mcp_home=child_env.get("USERPROFILE") or None,
+                    install_root=install_root,
                 )
                 if not (workspace or "").strip():
                     wire = (
