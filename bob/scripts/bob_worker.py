@@ -13949,6 +13949,11 @@ _OUT_BORED_RX = re.compile(r"(?i)^!bored\b")
 _OUT_JOB_KEY_RX = re.compile(
     r"(?i)^(ACK|DONE|NACK|GIVEUP)\s+(FR|MRB|UAT|FIX|BUILD|PR)\s+(\S+#\d+)\b"
 )
+# FR #11697: typed NACK/GIVEUP with optional reason (seat NACK intake class).
+_OUT_JOB_NACK_REASON_RX = re.compile(
+    r"(?i)^(NACK|GIVEUP)\s+(FR|MRB|UAT|FIX|BUILD|PR)\s+(\S+#\d+)\s*(.*)$"
+)
+_INCOMPLETE_NACK_REASONS = frozenset({"", "nack", "giveup"})
 
 
 # FR #2383: Jeeves assign body still visible inside a FROM line after compaction footers.
@@ -16183,6 +16188,17 @@ def outbox_job_key(payload: str) -> Optional[str]:
     if not m:
         return None
     return f"{m.group(2).upper()} {m.group(3)}"
+
+
+def incomplete_nack_refuse_reason(payload: str) -> Optional[str]:
+    """FR #11697: refuse NACK/GIVEUP job wire with no substantive reason before IRC."""
+    m = _OUT_JOB_NACK_REASON_RX.match((payload or "").strip())
+    if not m:
+        return None
+    rest = (m.group(4) or "").strip().lower()
+    if rest in _INCOMPLETE_NACK_REASONS:
+        return "incomplete NACK (FR #11697)"
+    return None
 
 
 def replay_done_line_for_busy_nak(text: str, last_done_payload: str) -> str:
@@ -22665,6 +22681,11 @@ def drain_outbox(
                         except Exception:
                             pass
                     continue
+            inc_nack = incomplete_nack_refuse_reason(payload)
+            if inc_nack:
+                preview = _scrub(one_line(payload, 80))
+                log(f"outbox: refused {inc_nack} ({len(payload)} chars): {preview}")
+                continue
             ok = bool(irc.say(target, text))
             is_job = bool(_OUT_ACK_RX.match(payload) or _OUT_DONE_RX.match(payload) or _OUT_FREE_RX.match(payload))
             if ok:
