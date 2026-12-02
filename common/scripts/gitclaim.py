@@ -5348,6 +5348,105 @@ def finalize_mrb_merged_done(
     return True
 
 
+def _resync_open_pull_sets(
+    doc: dict | None,
+) -> tuple[dict[str, set[str]], set[str]] | None:
+    """Last resync open-pull snapshot persisted on queue.json (FR #11701)."""
+    if not isinstance(doc, dict):
+        return None
+    snap = doc.get("resync_open_pulls")
+    fetched = doc.get("resync_fetched_repos")
+    if not isinstance(snap, dict) or not isinstance(fetched, (list, tuple, set)):
+        return None
+    out: dict[str, set[str]] = {}
+    for k, v in snap.items():
+        if isinstance(v, (list, tuple, set)):
+            out[str(k)] = {_norm_row_id(x) for x in v}
+    return out, {str(x) for x in fetched}
+
+
+def _mrb_pass_absent_from_resync_open_set(
+    doc: dict | None, repo: str, ident: str
+) -> bool:
+    """True when queue snapshot says this pull is no longer open for a fetched repo."""
+    parsed = _resync_open_pull_sets(doc)
+    if not parsed:
+        return False
+    open_map, fetched = parsed
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    if repo_c not in fetched and str(repo or "").strip() not in fetched:
+        return False
+    want = _norm_row_id(ident)
+    nums = open_map.get(repo_c) or open_map.get(str(repo or "").strip()) or set()
+    return want not in nums
+
+
+def _finalize_mrb_when_pull_gone(
+    doc: dict,
+    home: Path | None,
+    repo: str,
+    ident: str,
+    *,
+    url: str = "",
+    merged: bool = True,
+) -> bool:
+    """FR #11701 / #10501: stamp terminal MRB when GitHub no longer lists the pull open."""
+    want = _norm_row_id(ident)
+    if not _mrb_review_finished(doc, home, repo, want):
+        return False
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    url_u = str(url or "").strip()
+    if not url_u:
+        num = want.lstrip("#")
+        if num.isdigit() and repo_c:
+            url_u = f"https://github.com/{repo_c}/pull/{num}"
+    changed = finalize_mrb_merged_done(
+        doc, repo_c, want, url=url_u, merged=bool(merged)
+    )
+    if changed and home is not None:
+        with contextlib.suppress(Exception):
+            stamp_mrb_done(home, repo_c, want)
+    return changed
+
+
+def _finalize_done_mrb_off_open_set(
+    doc: dict,
+    home: Path | None,
+    open_pulls: dict | None,
+    fetched_repos: set | None,
+) -> int:
+    """Promote done[] MRB PASS/FAIL to MERGED/CLOSED when the pull left the open set."""
+    if not isinstance(doc.get("done"), list):
+        return 0
+    fetched = {str(x) for x in (fetched_repos or ())}
+    n = 0
+    for row in list(doc["done"]):
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("task") or "").upper() != "MRB":
+            continue
+        result = str(row.get("result") or "").strip().upper()
+        if result not in ("PASS", "FAIL"):
+            continue
+        repo = str(row.get("repo") or "").strip()
+        ident = _norm_row_id(row.get("id"))
+        if not repo or not ident or repo not in fetched:
+            continue
+        if ident in (open_pulls or {}).get(repo, set()):
+            continue
+        merged = result == "PASS"
+        if _finalize_mrb_when_pull_gone(
+            doc,
+            home,
+            repo,
+            ident,
+            url=str(row.get("url") or ""),
+            merged=merged,
+        ):
+            n += 1
+    return n
+
+
 def pop_done_mrb_rows(doc: dict, repo: str, ident: str) -> list[dict]:
     """Remove matching MRB rows from ``done`` (FR #4929 head-move requeue).
 
@@ -7483,16 +7582,27 @@ def worker_working_on(home: Path, nick: str) -> str:
     map still has ``working_on`` / ``running``, heal the map (and machine roll)
     so ``!bored`` does not nak-busy forever after a lost DONE.
     """
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    copilot = bobreport.parse_copilot_seat_nick(nick) if not cloud else None
     parsed = bobreport.parse_seat_nick(nick)
-    if not parsed:
+    if cloud:
+        mid = cloud[0]
+        pid = None
+    elif copilot:
+        mid = copilot[0]
+        pid = None
+    elif parsed:
+        mid, pid = parsed
+    else:
         return ""
-    mid, pid = parsed
     doc = bobreport.load_digest(_root(home))
     machines = doc.get("machines") if isinstance(doc.get("machines"), dict) else {}
     ent = machines.get(mid) if isinstance(machines.get(mid), dict) else {}
     if not isinstance(ent, dict):
         return ""
     list_busy = _worker_list_busy_work(ent, nick)
+    if pid is None:
+        return list_busy
     workers = ent.get("workers") if isinstance(ent.get("workers"), dict) else {}
     row = workers.get(str(pid))
     map_wo = ""
@@ -8595,6 +8705,13 @@ def _read_queue_file(path: Path) -> dict:
     notes = doc.get("stand_down")
     if isinstance(notes, list):
         out["stand_down"] = [n for n in notes if isinstance(n, dict)]
+    # FR #11701: last resync open-pull snapshot for offer purge without live GitHub.
+    snap = doc.get("resync_open_pulls")
+    if isinstance(snap, dict):
+        out["resync_open_pulls"] = snap
+    fetched = doc.get("resync_fetched_repos")
+    if isinstance(fetched, (list, tuple)):
+        out["resync_fetched_repos"] = list(fetched)
     # FR #6407: rewrite retired ce-priority-dev1 stamps to any on every load.
     out["_retired_pin_rewrites"] = _rewrite_retired_require_machine_rows(out)
     # FR #7121: persist canonical repo names after alias rewrite.
@@ -9694,6 +9811,10 @@ def mrb_already_done(
     want = ident if ident.startswith("#") else f"#{ident.lstrip('#')}"
     # Finished review wins over GitHub-open (ci-wait). Check before pr_exists.
     if _mrb_review_finished(doc, home, repo, want):
+        # FR #11701: last resync says merged/closed — block every seat, not only PASS nick.
+        if _mrb_pass_verdict_on_record(doc, home, repo, want):
+            if _mrb_pass_absent_from_resync_open_set(doc, repo, want):
+                return True
         # FR #9885: open clean mergeable tip stays offerable until merged (FR #4661
         # still blocks the seat that PASSed).
         if _mrb_pass_awaiting_merge(doc, row, home=home, pr_exists=pr_exists):
@@ -11130,9 +11251,16 @@ def _purge_dead_mrb_unaccepted(
     rows whose id is absent from that repo's open-pull set (merged/closed webhook miss).
 
     FR #4968: every drop logs ``repo`` + ``#id`` + reason (not only a bare count).
+
+    FR #11701: when ``open_pulls`` was not passed (``!bored`` budget-zero path), use the
+    last resync snapshot on ``queue.json`` so merged PASS rows cannot re-offer cross-seat.
     """
     before = len(doc.get("unaccepted") or [])
     kept: list[dict] = []
+    if open_pulls is None and fetched_repos is None:
+        parsed = _resync_open_pull_sets(doc)
+        if parsed:
+            open_pulls, fetched_repos = parsed
     fetched = {str(x) for x in (fetched_repos or ())}
     for row in doc.get("unaccepted") or []:
         if not isinstance(row, dict):
@@ -11147,6 +11275,13 @@ def _purge_dead_mrb_unaccepted(
                 _log_queue_purge(
                     f"INFO git-claim purge_dead_mrb {label} reason=already_done",
                     log=log,
+                )
+                _finalize_mrb_when_pull_gone(
+                    doc,
+                    home,
+                    repo,
+                    ident,
+                    url=str(row.get("url") or ""),
                 )
                 continue
             # FR #4968: purge uses mrb_row_purge_dead_reason so lesson_of_lesson
@@ -11170,6 +11305,13 @@ def _purge_dead_mrb_unaccepted(
                 _log_queue_purge(
                     f"INFO git-claim purge_dead_mrb {label} reason=not_in_open_pulls",
                     log=log,
+                )
+                _finalize_mrb_when_pull_gone(
+                    doc,
+                    home,
+                    repo,
+                    ident,
+                    url=str(row.get("url") or ""),
                 )
                 continue
             if home is not None and row_pr is not None:
@@ -13149,6 +13291,20 @@ def live_seat_nicks(home: Path, *, now: float | None = None) -> set[str]:
             continue
         # FR #9310: last-good paint / restore is TipForm-only - not offerable.
         if ent.get("workers_stale"):
+            # FR #11709: Cursor cloud / copilot shop nicks in worker_list are live
+            # agents, not last-good pid ghosts — still auto-offer when idle.
+            for r in bobreport._coerce_worker_list(ent.get("worker_list")):
+                nick = str(r.get("nick") or "").strip()
+                if not nick:
+                    continue
+                if not (
+                    bobreport.parse_cloud_seat_nick(nick)
+                    or bobreport.parse_copilot_seat_nick(nick)
+                ):
+                    continue
+                state = str(r.get("state") or "").strip().lower()
+                if state in ("idle", "ready", ""):
+                    out.add(canonical_worker_nick(nick) or nick)
             continue
         rows = bobreport._coerce_worker_list(ent.get("worker_list"))
         if rows:
@@ -23183,10 +23339,21 @@ def resync_from_github(
                 doc,
                 open_pulls=open_pulls_map,
                 fetched_repos=fetched_set,
+                home=home,
             )
             if purged_n:
                 dropped += purged_n
                 dropped_detail.append(f"purge_dead_mrb x{purged_n}")
+            fin_n = _finalize_done_mrb_off_open_set(
+                doc, home, open_pulls_map, fetched_set
+            )
+            if fin_n:
+                dropped_detail.append(f"finalize_merged_mrb x{fin_n}")
+            doc["resync_open_pulls"] = {
+                repo: sorted(open_pulls_map.get(repo) or ())
+                for repo in fetched
+            }
+            doc["resync_fetched_repos"] = sorted(fetched)
             # FR #4682: drop unaccepted FIX and finish accepted FIX when the PR
             # is no longer open (merged/closed webhook miss left the seat NAK busy).
             # FR #4911: also retire main-red FIX when main is green / signature SHA moved.
@@ -23575,6 +23742,20 @@ def resync_from_github(
             }
             if fr_digest_closed:
                 result["fr_digest_auto_close"] = fr_digest_closed
+            harvest_stale_closed: list[dict] = []
+            with contextlib.suppress(Exception):
+                import harvest_lesson_stale_auto_close as _hlsc
+
+                for _repo in list(fetched or []):
+                    if not isinstance(_repo, str) or "/" not in _repo:
+                        continue
+                    harvest_stale_closed.extend(
+                        r
+                        for r in (_hlsc.reconcile_repo(_repo) or [])
+                        if isinstance(r, dict) and r.get("action") in ("closed", "error")
+                    )
+            if harvest_stale_closed:
+                result["harvest_lesson_stale_auto_close"] = harvest_stale_closed
             return result
     except (TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
         return {"ok": False, "error": str(exc)}

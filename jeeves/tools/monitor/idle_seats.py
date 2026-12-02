@@ -762,12 +762,19 @@ def main(argv=None) -> int:
     should_heal = bool(getattr(args, "chair_heal", True)) and starve
     if should_heal:
         try:
+            import _common as common
+
             chair, digest = resolve_homes(args)
-            qpath = resolve_queue_path(chair, digest)
-            home = ops_home(chair, digest)
-            if qpath.parent != home:
-                home = qpath.parent
-            heal = _chair_heal_idle_offers(home)
+            home, skip = common.resolve_chair_heal_home(chair, digest, payload)
+            if skip:
+                heal = {
+                    "attempted": False,
+                    "pushed": 0,
+                    "skipped": skip,
+                    "home": str(home),
+                }
+            else:
+                heal = _chair_heal_idle_offers(home)
             payload["chair_heal"] = heal
             notes = list(payload.get("notes") or [])
             if heal.get("error"):

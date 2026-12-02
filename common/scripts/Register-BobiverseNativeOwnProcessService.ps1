@@ -36,7 +36,10 @@ function Remove-BobiverseServiceScOnly {
     )
     if ($Name -notmatch '^[A-Za-z0-9_.-]{1,64}$') { throw 'bad service name' }
     $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
-    if (-not $svc) {
+    # FR #11689: hidden Airc (Services.msc SDDL) is invisible to Get-Service but the SCM key remains. sc create then returns 1073.
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
+    $registered = [bool]$svc -or (Test-Path -LiteralPath $key)
+    if (-not $registered) {
         if (Get-Command Test-BobiverseServiceDeletePending -ErrorAction SilentlyContinue) {
             if (Test-BobiverseServiceDeletePending -Name $Name) {
                 throw "service $Name delete pending"

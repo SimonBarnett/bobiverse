@@ -1479,8 +1479,10 @@ function Test-BobiverseServiceDeletePending {
     param([Parameter(Mandatory)][string]$Name)
     $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
     if (-not (Test-Path -LiteralPath $k)) { return $false }
-    $df = (Get-ItemProperty -LiteralPath $k -Name DeleteFlag -ErrorAction SilentlyContinue).DeleteFlag
-    return ($df -eq 1)
+    # FR #11684: missing DeleteFlag makes Get-ItemProperty return null. Strict mode throws on .DeleteFlag.
+    $prop = Get-ItemProperty -LiteralPath $k -Name DeleteFlag -ErrorAction SilentlyContinue
+    if ($null -eq $prop) { return $false }
+    return ($prop.DeleteFlag -eq 1)
 }
 
 function Wait-BobiverseServiceGone {
@@ -1636,6 +1638,7 @@ function Test-BobiverseAircFleetServiceControlGlobalsComplete {
     <# FR #11420: call only before dot-source inside Import (Import scope empty). WinPS: not Get-Item function:global: or Get-Command -Scope Global.
        FR #11626: under Set-StrictMode, a direct $global:... read throws when the stamp was never set; use Get-Variable. #>
     $expected = Get-BobiverseAircFleetServiceControlGlobalNames
+    # FR #11579: bare $global: read throws when unset under ErrorAction Stop (quiet MSI install).
     $stampVar = Get-Variable -Name BobiverseAircFleetServiceControlGlobalsPublished -Scope Global -ErrorAction SilentlyContinue
     $stamp = if ($stampVar) { $stampVar.Value } else { $null }
     if ($null -eq $stamp -or $stamp.Count -ne $expected.Count) { return $false }
@@ -4375,7 +4378,9 @@ function Restore-BobiverseServiceAfterFailedInstall {
     $startErr = ''
     if ($svc) {
         try {
-            if ([string]$svc.StartType -eq 'Disabled') {
+            # FR #11689: fleet probe objects have Status and no StartType. Strict mode throws on the missing property.
+            $startProp = $svc.PSObject.Properties['StartType']
+            if ($startProp -and [string]$startProp.Value -eq 'Disabled') {
                 try { Set-Service -Name $ServiceName -StartupType Automatic -ErrorAction SilentlyContinue } catch { }
             }
             if ($StartService) { & $StartService $ServiceName }

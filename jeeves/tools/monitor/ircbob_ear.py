@@ -11,6 +11,11 @@ while Running). Also scan install logs/stderr for recent ENOSPC / errno 28 and
 raise a loud finding. TipForm wording for ear-offline vs unreachable lives in
 Get-BobTrayHover.ps1.
 
+FR #11707: when ENOSPC is present in ear logs, run local disk remediate
+(Invoke-BobiverseDiskStarvationRemediate) before attempting heal so
+Restart-Service is not attempted on a full volume. Opt out:
+BOB_IRCBOB_EAR_ENOSPC_REMEDIATE=0.
+
 FR #9863 / #9902: Paused/PausePending (NSSM AppThrottle) never uses Start-Service
 or Stop-Process. Prefer Resume-Service when an ear child is still alive; otherwise
 Restart-Service. Resume failure falls through to Restart.
@@ -38,6 +43,7 @@ from _common import (
     resolve_homes,
     run_check,
 )
+from disk_starvation import min_free_gb, resolve_remediator, run_remediator
 from ear_down_gate import ear_down_gate
 
 DEFAULT_MAX_AGE_SEC = 900  # align with stale_digest
@@ -302,6 +308,40 @@ def _ear_launch_backoff_finding() -> str | None:
     )
 
 
+def _enospc_remediate_enabled(env: dict | None = None) -> bool:
+    """Run disk remediate before ear heal when ENOSPC is in logs (FR #11707)."""
+    env = os.environ if env is None else env
+    raw = (env.get("BOB_IRCBOB_EAR_ENOSPC_REMEDIATE") or "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def _maybe_remediate_enospc(
+    machine: str,
+    *,
+    dry_run: bool,
+    notes: list[str],
+) -> dict | None:
+    """Local Clear+SeatDisk before Restart-Service when ear logs show ENOSPC."""
+    if not machine or not _enospc_remediate_enabled():
+        return None
+    script = resolve_remediator()
+    if script is None:
+        notes.append("enospc remediate skipped: remediator script missing")
+        return {"ok": False, "skipped": "remediator_missing"}
+    payload = run_remediator(
+        machine,
+        dry_run=dry_run,
+        min_gb=min_free_gb(),
+        remediator=script,
+    )
+    tag = "dry-run" if dry_run else "live"
+    notes.append(
+        f"enospc disk remediate ({tag}) machine={machine} "
+        f"ok={payload.get('ok')} exit={payload.get('exit_code')}"
+    )
+    return payload
+
+
 def _scan_enospc_logs() -> list[str]:
     """Return finding strings for recent ENOSPC / errno 28 in install logs (FR #9496)."""
     root = _install_root()
@@ -563,18 +603,36 @@ def check(args):
     max_age = DEFAULT_MAX_AGE_SEC
 
     svc = _service_state(SERVICE_NAME)
+    enospc_hits = _scan_enospc_logs()
+    enospc_remediate: dict | None = None
+    dry_run = bool(getattr(args, "dry_run", False))
+    local_mid = _local_machine_id()
+    pre_heal_child: bool | None = None
+    if (
+        sys.platform == "win32"
+        and isinstance(svc, str)
+        and svc.strip().lower() == "running"
+    ):
+        pre_heal_child = _ear_child_alive()
+    # FR #11707: free disk before Restart-Service when ENOSPC correlates with
+    # a dead or unprobed ear child (not when the child is already alive).
+    if enospc_hits and local_mid and pre_heal_child is not True:
+        enospc_remediate = _maybe_remediate_enospc(
+            local_mid,
+            dry_run=dry_run,
+            notes=notes,
+        )
+    for hit in enospc_hits:
+        findings.append(f"ENOSPC in ear log: {hit} (FR #9496; heal disk/temp)")
+
     heal_result: str | None = None
     ear_child: bool | None = None
     if svc == "missing" and sys.platform == "win32":
         notes.append(f"local {SERVICE_NAME} service not installed on this host")
     else:
         svc, heal_result, ear_child = _heal_local_ear(
-            svc, findings, notes, child_alive=None
+            svc, findings, notes, child_alive=pre_heal_child
         )
-
-    enospc_hits = _scan_enospc_logs()
-    for hit in enospc_hits:
-        findings.append(f"ENOSPC in ear log: {hit} (FR #9496; heal disk/temp)")
 
     if digest_source == "install_root_home":
         notes.append(f"digest read from install root home: {path}")
@@ -665,7 +723,6 @@ def check(args):
     # ear-down FRs (Closes) when nssm was restarted but the ear never rejoined.
     # Only apply on hosts that run ircBob (Running / healed / child probed).
     gate: dict | None = None
-    local_mid = _local_machine_id()
     apply_gate = bool(local_mid) and path.is_file() and (
         (isinstance(svc, str) and svc.lower() == "running")
         or heal_result in ("started", "resumed", "restarted", "failed")
@@ -717,6 +774,7 @@ def check(args):
         "heal": heal_result,
         "ear_child_alive": ear_child,
         "enospc": bool(enospc_hits),
+        "enospc_remediate": enospc_remediate,
         "machines_checked": machines_checked,
         "max_age_sec": max_age,
         "ear_down_gate": gate,
