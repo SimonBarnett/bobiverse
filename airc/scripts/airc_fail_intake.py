@@ -305,7 +305,7 @@ def report_update_status_failure(
     ver = _sanitize(version or tag or _version(), default="-")
     res = _sanitize(result, default="failed")
     key = dedupe_key(verb="update", machine=mid, version=ver, exc_class=res)
-    title = _redact(f"airc UPDATE fail {res} product={_sanitize(product)}")
+    title = _redact(f"{_sanitize(product)} UPDATE fail {res}")
     body = _redact(
         "FR #5279 / #5775 UPDATE / Apply failure (deterministic intake).\n"
         f"product={_sanitize(product)}\ntag={_sanitize(tag, default='-')}\n"

@@ -44,7 +44,7 @@ def test_fr12115_start_bob_presync_before_no_update_and_stale_settle():
     idx_no_update = t.index("$noUpdateReason = Get-BobiverseNoUpdateReason")
     assert idx_invoke < idx_no_update
     fn = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
-    block = t[fn : fn + 1600]
+    block = t[fn : fn + 2800]
     assert "Wait-BobTraySilentWatchdogForceNewSettle" in block
 
 

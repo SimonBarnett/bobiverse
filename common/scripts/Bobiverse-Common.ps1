@@ -1367,7 +1367,7 @@ function Send-BobiverseUpdateFailureIntake {
     )
     $safeDetail = Redact-BobiverseCrashText -Text $Detail
     $key = Get-BobiverseUpdateFailureIdempotencyKey -Product $Product -Tag $Tag -Result $Result
-    $safeTitle = Redact-BobiverseCrashText -Text ("airc UPDATE fail {0} product={1}" -f $Result, $Product)
+    $safeTitle = Redact-BobiverseCrashText -Text ("{0} UPDATE fail {1}" -f $Product, $Result)
     $safeBody = Redact-BobiverseCrashText -Text @(
         'FR #5279 UPDATE / Apply failure (deterministic intake).',
         ('product={0}' -f $Product),
@@ -3883,10 +3883,10 @@ function Get-BobiverseRepoPath {
 
 function Get-BobTrayLifecycleDotSourcePath {
     <#
-      FR #12104 / #12109 / #12122 / #12130: pre-sync tray ForceNew must dot-source the newest BobTrayLifecycle on disk.
+      FR #12104 / #12109 / #12122 / #12130 / #12146: pre-sync tray ForceNew must dot-source the newest BobTrayLifecycle on disk.
       The git worktree under InstallRoot can lead flat tools\ until sync recomposes; scripts\Start-Bob.ps1 can
       also lead the composed copy while no-update suppresses sync (receipts #12104 pid 33104, #12109 pid 30268,
-      #12122 pid 41892, #12130 pid 33112 flamingo).
+      #12122 pid 41892, #12130 pid 33112, #12146 pid 13616 flamingo).
     #>
     param(
         [Parameter(Mandatory)][string]$InstallRoot,

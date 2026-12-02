@@ -1994,6 +1994,28 @@ def safe_irc_reason(line: str) -> str:
     return text[:140]
 
 
+def cloud_intake_reason_class(raw: str) -> str:
+    """Shop reason= token or bare failure class for intake titles (FR #11884).
+
+    ``safe_irc_reason`` redacts any substring matching token/password/etc, so
+    legitimate classes like ``no_tokens_remaining`` become useless intake titles
+    ``redacted``. Redact only secret-shaped assignments, not class names.
+    """
+    token = " ".join((raw or "").split())
+    if not token:
+        return ""
+    if re.search(
+        r"(?i)(?:^|[\s;])(?:token|password|passwd|secret|api_key|authorization)\s*=",
+        token,
+    ):
+        return "redacted"
+    if re.search(r"(?i)\b(?:ghp_|github_pat_)\b", token):
+        return "redacted"
+    if "=" in token and _SECRET_KEYS.search(token):
+        return "redacted"
+    return token[:80]
+
+
 def exception_log_fields(exc: BaseException) -> dict[str, object]:
     """Map an exception to cloud-worker log fields (FR #10547).
 
@@ -2062,12 +2084,12 @@ def cloud_intake_why(reason: str, detail: str, *, exc: BaseException | None = No
     """Shop GIVEUP reason= wins; else the exception class (e.g. ConnectionError)."""
     m = re.search(r"(?i)\breason=([^\s]+)", detail or "")
     if m:
-        token = safe_irc_reason(m.group(1))
+        token = cloud_intake_reason_class(m.group(1))
         if token and token.upper() not in _SHOP_VERB_TOKENS:
             return token
     if exc is not None:
         return type(exc).__name__
-    bare = safe_irc_reason(reason) or ""
+    bare = cloud_intake_reason_class(reason) or ""
     if bare and bare.upper() not in _SHOP_VERB_TOKENS:
         return bare
     shop = (detail or "").strip()
