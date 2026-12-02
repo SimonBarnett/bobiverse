@@ -3883,10 +3883,10 @@ function Get-BobiverseRepoPath {
 
 function Get-BobTrayLifecycleDotSourcePath {
     <#
-      FR #12104 / #12109 / #12122 / #12130 / #12146: pre-sync tray ForceNew must dot-source the newest BobTrayLifecycle on disk.
+      FR #12104 / #12109 / #12122 / #12130 / #12144 / #12146: pre-sync tray ForceNew must dot-source the newest BobTrayLifecycle on disk.
       The git worktree under InstallRoot can lead flat tools\ until sync recomposes; scripts\Start-Bob.ps1 can
       also lead the composed copy while no-update suppresses sync (receipts #12104 pid 33104, #12109 pid 30268,
-      #12122 pid 41892, #12130 pid 33112, #12146 pid 13616 flamingo).
+      #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616 flamingo).
     #>
     param(
         [Parameter(Mandatory)][string]$InstallRoot,

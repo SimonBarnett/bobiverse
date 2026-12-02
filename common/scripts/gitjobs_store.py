@@ -224,6 +224,7 @@ def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
             HtmlUrl TEXT NOT NULL DEFAULT '',
             WorkflowPath TEXT NOT NULL DEFAULT '',
             BuildId INTEGER,
+            FailLog TEXT,
             UpdatedAtUtc TEXT NOT NULL,
             UNIQUE (RepoId, Source, ExternalId)
         );

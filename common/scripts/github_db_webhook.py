@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import ci_fail_log
 import gitjobs_http
 import gitjobs_store as store
 
@@ -226,14 +227,17 @@ def _apply_ci(conn, backend: str, payload: dict, event: str, repo_id: int) -> di
     name = str(subject.get("name") or "")[:200]
     path = str(subject.get("path") or "")[:400]
     build_id = _match_build_id(conn, backend, repo_id, name, path)
+    conclusion = str(subject.get("conclusion") or "")[:32]
+    fail_log = ci_fail_log.fail_log_from_subject(subject, conclusion) or None
     fields = (
         name,
         str(subject.get("status") or "")[:32],
-        str(subject.get("conclusion") or "")[:32],
+        conclusion,
         str(subject.get("head_sha") or "")[:64],
         str(subject.get("html_url") or "")[:400],
         path,
         build_id,
+        fail_log,
     )
     cur = conn.execute(
         f"SELECT CiId FROM {table} WHERE RepoId=? AND Source=? AND ExternalId=?",
@@ -244,13 +248,13 @@ def _apply_ci(conn, backend: str, payload: dict, event: str, repo_id: int) -> di
         if backend == "mssql":
             conn.execute(
                 f"UPDATE {table} SET Name=?, Status=?, Conclusion=?, HeadSha=?, HtmlUrl=?, "
-                "WorkflowPath=?, BuildId=?, UpdatedAtUtc=SYSUTCDATETIME() WHERE CiId=?",
+                "WorkflowPath=?, BuildId=?, FailLog=?, UpdatedAtUtc=SYSUTCDATETIME() WHERE CiId=?",
                 (*fields, int(existing[0])),
             )
         else:
             conn.execute(
                 f"UPDATE {table} SET Name=?, Status=?, Conclusion=?, HeadSha=?, HtmlUrl=?, "
-                "WorkflowPath=?, BuildId=?, UpdatedAtUtc=? WHERE CiId=?",
+                "WorkflowPath=?, BuildId=?, FailLog=?, UpdatedAtUtc=? WHERE CiId=?",
                 (*fields, store._utc_now(), int(existing[0])),
             )
         return {
@@ -263,14 +267,16 @@ def _apply_ci(conn, backend: str, payload: dict, event: str, repo_id: int) -> di
     if backend == "mssql":
         conn.execute(
             f"INSERT INTO {table} (RepoId, Source, ExternalId, Name, Status, Conclusion, "
-            "HeadSha, HtmlUrl, WorkflowPath, BuildId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "HeadSha, HtmlUrl, WorkflowPath, BuildId, FailLog) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (repo_id, event, external_id, *fields),
         )
     else:
         conn.execute(
             f"INSERT INTO {table} "
             "(RepoId, Source, ExternalId, Name, Status, Conclusion, HeadSha, HtmlUrl, "
-            "WorkflowPath, BuildId, UpdatedAtUtc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "WorkflowPath, BuildId, FailLog, UpdatedAtUtc) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (repo_id, event, external_id, *fields, store._utc_now()),
         )
     return {
