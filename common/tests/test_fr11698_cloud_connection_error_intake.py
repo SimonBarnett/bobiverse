@@ -11,6 +11,17 @@ def test_cloud_intake_why_prefers_giveup_reason_token():
     assert ecw.cloud_intake_why("GIVEUP", line) == "ConnectionError"
 
 
+def test_cloud_intake_why_falls_back_to_exception_class():
+    err = ConnectionError("irc closed")
+    assert ecw.cloud_intake_why("agent_error", "irc closed", exc=err) == "ConnectionError"
+
+
+def test_set_cloud_active_job_clear_removes_nick():
+    ecw._set_cloud_active_job("marchhare-cloud2", "SimonBarnett/bobiverse#1")
+    ecw._set_cloud_active_job("marchhare-cloud2", "")
+    assert "marchhare-cloud2" not in ecw._CLOUD_ACTIVE_JOB
+
+
 def test_giveup_connection_error_posts_intake_with_class_title(tmp_path):
     sent: dict[str, str] = {}
 
