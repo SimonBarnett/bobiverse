@@ -128,6 +128,44 @@ def test_handle_request_models_not_404(tmp_path: Path):
     assert payload.startswith(b"{")
 
 
+def test_models_get_uses_database_not_catalog_file(tmp_path: Path, monkeypatch):
+    """A digest-home models-catalog.json must not override gitjobs rows."""
+    file_doc = {
+        "version": 1,
+        "agents": [
+            {"agent": "Copilot-MRB", "cli": "Copilot", "model": "old", "context": "", "effort": ""},
+            {"agent": "Copilot-PR", "cli": "Copilot", "model": "old", "context": "", "effort": ""},
+        ],
+        "clis": {"grok": {"models": [{"model": "from-file", "contexts": [], "efforts": []}]}},
+    }
+    (tmp_path / "models-catalog.json").write_text(json.dumps(file_doc), encoding="utf-8")
+    db_doc = {
+        "version": 1,
+        "agents": [
+            {"agent": "Plan", "cli": "Grok Build", "model": "grok-4.7", "context": "256", "effort": "low"},
+            {"agent": "Copilot", "cli": "Copilot", "model": "gpt-5.3-codex", "context": "", "effort": ""},
+        ],
+        "clis": {
+            "copilot": {
+                "models": [
+                    {"model": "gpt-5.3-codex", "contexts": [], "efforts": []},
+                ]
+            }
+        },
+    }
+    monkeypatch.setattr(mc, "_models_sql", lambda: True)
+    monkeypatch.setattr(mc, "_load_models_sql", lambda: db_doc)
+    code, payload = mc.handle_models_get(tmp_path)
+    assert code == 200
+    doc = json.loads(payload.decode("utf-8"))
+    names = [r["agent"] for r in doc["agents"]]
+    assert names == ["Plan", "Copilot"]
+    assert "Copilot-MRB" not in names
+    assert "Copilot-PR" not in names
+    assert "from-file" not in payload.decode("utf-8")
+    assert "gpt-5.3-codex" in doc["clis"]["Copilot"]["models"]
+
+
 def test_example_defaults_file_validates():
     example = (
         Path(__file__).resolve().parents[1] / "defaults" / "models-catalog.example.json"

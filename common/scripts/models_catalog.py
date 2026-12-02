@@ -661,8 +661,51 @@ def catalog_to_json(
     ).encode("utf-8")
 
 
+def _clis_public_from_sql_doc(doc: dict[str, Any]) -> dict[str, Any]:
+    """Nested GET ``clis`` from ``gitjobs.CliModel`` only. No catalog file."""
+    raw = doc.get("clis") if isinstance(doc.get("clis"), dict) else {}
+    out: dict[str, Any] = {}
+    for key, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue
+        name = CLI_KEY_TO_PUBLIC.get(str(key).strip().lower(), str(key).strip())
+        if not name:
+            continue
+        models: dict[str, Any] = {}
+        for row in entry.get("models") or []:
+            if not isinstance(row, dict):
+                continue
+            model = str(row.get("model") or "").strip()
+            if not model:
+                continue
+            efforts = [str(e) for e in (row.get("efforts") or []) if str(e).strip()]
+            contexts: dict[str, Any] = {}
+            for ctx in row.get("contexts") or []:
+                ctx_s = str(ctx or "").strip()
+                if ctx_s:
+                    contexts[ctx_s] = {"efforts": list(efforts)}
+            models[model] = {"contexts": contexts}
+        out[name] = {"models": models}
+    return out
+
+
 def handle_models_get(home: Path | str) -> tuple[int, bytes]:
-    """BobCallback GET /bob/v1/models -> nested clis (FR #8819) + stale agents (FR #8820)."""
+    """BobCallback GET /bob/v1/models.
+
+    When gitjobs is configured, agents and clis come from the database.
+    ``models-catalog.json`` and ``models-valid-combos.json`` are not read.
+    """
+    if _models_sql():
+        doc = _load_models_sql()
+        if doc is not None:
+            rows = _rows_from_payload(doc)
+            clis = _clis_public_from_sql_doc(doc)
+            payload = json.dumps(
+                {"clis": clis, "agents": agents_public_with_stale(rows, clis)},
+                separators=(",", ":"),
+                ensure_ascii=True,
+            ).encode("utf-8")
+            return 200, payload
     rows = load_catalog_file(home)
     return 200, catalog_to_json(rows, home=home)
 
