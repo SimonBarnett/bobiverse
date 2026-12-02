@@ -32,7 +32,7 @@ AGENT_STALL_S = 20 * 60.0
 API_AGENTS = "https://api.cursor.com/v1/agents"
 # Bob skills. The seat loads them from this MCP. It does not clone a skill git repo.
 DAG_MCP_NAME = "skill-dag"
-DAG_MCP_URL = "https://bob.ntsa.uk/mcp"
+DAG_MCP_URL = "https://bob-mcp.ntsa.uk/mcp"
 _SECRET_KEYS = re.compile(r"(?i)(token|password|passwd|secret|api_key|authorization)")
 _ASSIGN_RE = re.compile(
     r"^(?P<nick>[^\s:]+):\s+(?P<task>[A-Za-z]+)\s+(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<num>\d+)\b"
@@ -1134,7 +1134,7 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outb
         f"Do not write ACK or NACK on receipt; the program already did. "
         f"Do not write DONE, NACK, or GIVEUP for any other number. "
         f"The program already wrote ACK {kind} {repo}#{num} to this nick's own outbox. "
-        f"FIRST use the MCP server skill-dag at https://bob.ntsa.uk/mcp. "
+        f"FIRST use the MCP server skill-dag at https://bob-mcp.ntsa.uk/mcp. "
         f"Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path. "
         f"On Cursor, skill-dag joins the dynamic MCP catalog a few seconds after the session starts. "
         f"If GetDynamicTools does not list the skill-dag namespace yet, wait and call GetDynamicTools again "
@@ -1397,8 +1397,8 @@ def decide_assign(parsed: dict[str, str]) -> str:
 
 
 def dag_mcp_server() -> dict[str, str]:
-    if urllib.parse.urlparse(DAG_MCP_URL).hostname != "bob.ntsa.uk":
-        raise ValueError("skill MCP host must be bob.ntsa.uk")
+    if urllib.parse.urlparse(DAG_MCP_URL).hostname != "bob-mcp.ntsa.uk":
+        raise ValueError("skill MCP host must be bob-mcp.ntsa.uk")
     return {"name": DAG_MCP_NAME, "url": DAG_MCP_URL}
 
 

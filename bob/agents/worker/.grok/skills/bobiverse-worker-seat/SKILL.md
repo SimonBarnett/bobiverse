@@ -61,7 +61,7 @@ Keep replies short (one line, under 400 characters). Anything addressed to anoth
 
 ## Bob skill MCP at startup (FR #10102 / Digest #10078)
 
-The public Bob skill catalog at `https://bob.ntsa.uk/mcp` matches the **plan.ntsa.uk** MCP shape: **GET** describes the endpoint and tool names (`list_catalog`, `get_skill`); **POST** JSON-RPC `tools/call` runs those tools. No token on the public Bob MCP.
+The public Bob skill catalog at `https://bob-mcp.ntsa.uk/mcp` matches the **plan.ntsa.uk** MCP shape: **GET** describes the endpoint and tool names (`list_catalog`, `get_skill`); **POST** JSON-RPC `tools/call` runs those tools. No token on the public Bob MCP.
 
 Before the agent starts, `Copy-BobProjectSkills` calls `list_catalog` then `get_skill` over HTTPS and writes bodies into `~/.grok\skills`. **Do not** `git clone`, sparse-checkout, or copy `SKILL.md` from the bobiverse checkout to learn the book — git publishes the catalog; the seat reads it over HTTPS (FR #10081). Product stack: catalog builder #10092, `POST /mcp` #10093, seat loader #10094.
 

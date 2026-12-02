@@ -6,7 +6,7 @@ function Invoke-BobDagMcp {
     param([Parameter(Mandatory)]$Payload, [string]$Url = '')
     if (-not $Url) {
         if ($env:BOB_SKILL_MCP_URL) { $Url = $env:BOB_SKILL_MCP_URL }
-        else { $Url = 'https://bob.ntsa.uk/mcp' }
+        else { $Url = 'https://bob-mcp.ntsa.uk/mcp' }
     }
     $json = $Payload | ConvertTo-Json -Depth 8 -Compress
     return Invoke-RestMethod -Method POST -Uri $Url -ContentType 'application/json; charset=utf-8' -Body $json
@@ -45,5 +45,5 @@ function Copy-BobProjectSkills {
 }
 
 function Get-BobProjectSkillsHint {
-    return 'Worker skills load from https://bob.ntsa.uk/mcp (list_catalog, get_skill) into ~/.grok/skills. Do not clone the skill book from git.'
+    return 'Worker skills load from https://bob-mcp.ntsa.uk/mcp (list_catalog, get_skill) into ~/.grok/skills. Do not clone the skill book from git.'
 }

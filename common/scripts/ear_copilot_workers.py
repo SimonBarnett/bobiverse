@@ -17,7 +17,7 @@ import bob_copilot as bc
 import seat_drain as sd
 
 # FR #11369: remote skill catalog only — no copied skill tree or second catalog.
-COPILOT_SEAT_SKILL_MCP_URL = "https://bob.ntsa.uk/mcp"
+COPILOT_SEAT_SKILL_MCP_URL = "https://bob-mcp.ntsa.uk/mcp"
 COPILOT_SEAT_SKILL_MCP_NAME = "skill-dag"
 COPILOT_SEAT_START_CONFIG = "start-config.json"
 
@@ -37,8 +37,8 @@ SeatLauncher = Callable[..., threading.Thread]
 
 
 def copilot_seat_mcp_server() -> dict[str, str]:
-    if urllib.parse.urlparse(COPILOT_SEAT_SKILL_MCP_URL).hostname != "bob.ntsa.uk":
-        raise ValueError("skill MCP host must be bob.ntsa.uk")
+    if urllib.parse.urlparse(COPILOT_SEAT_SKILL_MCP_URL).hostname != "bob-mcp.ntsa.uk":
+        raise ValueError("skill MCP host must be bob-mcp.ntsa.uk")
     return {"name": COPILOT_SEAT_SKILL_MCP_NAME, "url": COPILOT_SEAT_SKILL_MCP_URL}
 
 

@@ -125,7 +125,7 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
     assert "--trust --force --approve-mcps --workspace" in script
     assert " -p " not in script and "--output-format" not in script and "--worktree-base" not in script
     mcp = json.loads((tmp_path / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
-    assert mcp["mcpServers"]["skill-dag"]["url"] == "https://bob.ntsa.uk/mcp"
+    assert mcp["mcpServers"]["skill-dag"]["url"] == "https://bob-mcp.ntsa.uk/mcp"
     prompt = ecw.job_prompt("assign", "MRB", "SimonBarnett/bobiverse", "9", "#marchhare", r"C:\ai\bob\home\cloud-seats\marchhare-cloud1\outbox.txt")
     assert "list_catalog and get_skill" in prompt
     assert "skill-dag-mcp-down" in prompt
@@ -229,7 +229,7 @@ def test_fr10600_cloud_seat_skill_catalog_mcp(tmp_path):
     mcp_file = ecw.write_skill_dag_mcp(str(tmp_path / "ws"), str(tmp_path / "home"))
     assert mcp_file is not None
     doc = json.loads(mcp_file.read_text(encoding="utf-8"))
-    assert doc["mcpServers"]["skill-dag"] == {"url": "https://bob.ntsa.uk/mcp"}
+    assert doc["mcpServers"]["skill-dag"] == {"url": "https://bob-mcp.ntsa.uk/mcp"}
     prompt = ecw.job_prompt(
         "marchhare-cloud1: FR SimonBarnett/bobiverse#10600",
         "FR",
@@ -239,19 +239,19 @@ def test_fr10600_cloud_seat_skill_catalog_mcp(tmp_path):
         r"C:\ai\bob\home\cloud-seats\marchhare-cloud1\outbox.txt",
         "marchhare-cloud1",
     )
-    assert "skill-dag at https://bob.ntsa.uk/mcp" in prompt
+    assert "skill-dag at https://bob-mcp.ntsa.uk/mcp" in prompt
     assert "Do not git clone a skill book" in prompt
 
 
 def test_launch_payload_requires_dag_mcp(tmp_path):
     body = ecw.launch_payload("composer-2", "SimonBarnett/bobiverse", "marchhare-cloud1: FR SimonBarnett/bobiverse#1")
     servers = body["mcpServers"]
-    assert servers == [{"name": "skill-dag", "url": "https://bob.ntsa.uk/mcp"}]
-    assert "https://bob.ntsa.uk/mcp" in body["prompt"]["text"]
+    assert servers == [{"name": "skill-dag", "url": "https://bob-mcp.ntsa.uk/mcp"}]
+    assert "https://bob-mcp.ntsa.uk/mcp" in body["prompt"]["text"]
     assert "git clone" not in body["prompt"]["text"] or "Do not git clone" in ecw.job_prompt("a", "FR", "o/r", "1")
     cfg = ecw.write_skill_dag_mcp(str(tmp_path), str(tmp_path / "home"))
     written = json.loads(cfg.read_text(encoding="utf-8"))
-    assert written["mcpServers"]["skill-dag"]["url"] == "https://bob.ntsa.uk/mcp"
+    assert written["mcpServers"]["skill-dag"]["url"] == "https://bob-mcp.ntsa.uk/mcp"
     assert body["model"] == {"id": "composer-2"}
 
 
