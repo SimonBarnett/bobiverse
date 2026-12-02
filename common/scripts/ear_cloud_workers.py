@@ -1188,7 +1188,16 @@ def read_new_outbox(path: Path | str, offset: int, flush: bool = False) -> tuple
     return lines, offset + len(complete)
 
 
-def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outbox: str = "", nick: str = "") -> str:
+def job_prompt(
+    assign: str,
+    task: str,
+    repo: str,
+    num: str,
+    shop: str = "",
+    outbox: str = "",
+    nick: str = "",
+    install_root: Path | str | None = None,
+) -> str:
     """Program already ACK'd. This nick finishes only its own job."""
     import bob_worker
     import dotnet_sdk
@@ -1200,7 +1209,10 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outb
     agentirc = dotnet_sdk.mrb_dotnet_extra_lines(kind, repo)
     mrb_exempt = ""
     if kind == "MRB":
-        mrb_exempt = " " + bob_worker.skill_dag_cloud_mrb_exempt_prose()
+        mrb_exempt = " " + bob_worker.skill_dag_cloud_mrb_exempt_prose(
+            repo,
+            install_root=str(install_root) if install_root is not None else None,
+        )
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
@@ -2612,7 +2624,14 @@ def run_one_seat(
                     )
                     continue
                 prompt = job_prompt(
-                    trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox), nick
+                    trailing.strip(),
+                    parsed["task"],
+                    parsed["repo"],
+                    parsed["num"],
+                    shop,
+                    str(outbox),
+                    nick,
+                    install_root=install_root,
                 )
                 if gh_source == "none":
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
