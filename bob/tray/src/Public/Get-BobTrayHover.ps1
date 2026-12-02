@@ -4300,6 +4300,8 @@ function Get-BobCursorPoolsForTray {
     # (Get-BobCursorAgentWeeklyRemaining / GetCurrentPeriodUsage). Never use digest to
     # decide whether a pool exists or to overwrite a known local/cache value. Digest
     # pcent may only FILL a still-null bar (hosts with no Cursor login, e.g. MarchHare).
+    # FR #11703: -LocalOnly engine paint must not fill or republish peer digest pcent.
+    if (-not $LocalOnly) {
     foreach ($pc in @($PcentRows)) {
         if (-not $pc) { continue }
         $src = [string]$pc.source
@@ -4355,6 +4357,7 @@ function Get-BobCursorPoolsForTray {
             }
         }
     }
+    }
     return $pools
 }
 
@@ -4403,8 +4406,9 @@ function Get-BobTrayHover {
       rows cannot burn the 45s update-hover-engine step.
       FR #10807: -LocalOnly also skips Get-BobWeeklyRemaining (unified.jsonl tail +
       SERVICE WMI home resolve); engine paint is digest-only (FR #6285).
-      FR #11703: -LocalOnly also skips Get-BobGhPostingReadiness (gh auth/repo view
-      subprocess every poll) and Get-BobMootRoster; passes -LocalOnly into cursor pools.
+       FR #11703: -LocalOnly also skips Get-BobGhPostingReadiness (gh auth/repo view
+       subprocess every poll) and Get-BobMootRoster; passes -LocalOnly into cursor pools
+       and withholds peer digest pcent rows from engine LocalOnly paint.
       Startup hover must finish inside the 45s engine step.
     #>
     param([switch]$LocalOnly)
@@ -5250,7 +5254,13 @@ function Get-BobTrayHover {
     catch { }
     $digestPools = @()
     if ($reportDigest -and $reportDigest.cursor_pools) { $digestPools = @($reportDigest.cursor_pools) }
-    $cursorPools = @(Get-BobCursorPoolsForTray -MachineId $machineId -LocalCursorDoc $cursorWeek -PcentRows $digestPcentRows -DigestPools $digestPools -LocalOnly:$LocalOnly)
+    $hoverPcentRows = @($digestPcentRows)
+    $hoverDigestPools = @($digestPools)
+    if ($LocalOnly) {
+        $hoverPcentRows = @()
+        $hoverDigestPools = @()
+    }
+    $cursorPools = @(Get-BobCursorPoolsForTray -MachineId $machineId -LocalCursorDoc $cursorWeek -PcentRows $hoverPcentRows -DigestPools $hoverDigestPools -LocalOnly:$LocalOnly)
     $cursorGroups = @()
     foreach ($pool in $cursorPools) {
         if (-not $pool) { continue }
