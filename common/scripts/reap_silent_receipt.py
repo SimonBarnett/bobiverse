@@ -19,6 +19,7 @@ CLOSE_COMMENT = (
     "https://github.com/SimonBarnett/bobiverse/pull/11994. Stale in-process reaper "
     "after sync recompile: tray ForceNew on sync (FR #12017 / #12045). On-disk bob-tray.exe "
     "newer than the live tray: ForceNew on sync (FR #12057). "
+    "Long sync wait: Start-Bob heartbeat during out-of-process sync (FR #12057). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 

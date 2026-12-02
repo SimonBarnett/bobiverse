@@ -99,7 +99,23 @@ if ($noUpdateReason) {
             $p = Start-Process -FilePath $psExe -ArgumentList $argList `
                 -PassThru -NoNewWindow -RedirectStandardOutput $outLog -RedirectStandardError $errLog
             $ms = [Math]::Max(5000, $syncTimeoutSec * 1000)
-            if (-not $p.WaitForExit($ms)) {
+            # FR #12057: out-of-process sync can run past the silent watchdog threshold while this
+            # NSSM wrapper waits with no child stdout visible. Pulse INFO so stale reapers see progress.
+            $beatMs = 30000
+            $deadline = [DateTime]::UtcNow.AddMilliseconds($ms)
+            $timedOut = $false
+            while (-not $p.HasExited) {
+                if ([DateTime]::UtcNow -ge $deadline) {
+                    $timedOut = $true
+                    break
+                }
+                $remainMs = [Math]::Max(1, [int]($deadline - [DateTime]::UtcNow).TotalMilliseconds)
+                $slice = [Math]::Min($beatMs, $remainMs)
+                if (-not $p.WaitForExit($slice)) {
+                    Write-Host ("INFO FR #12057 {0} child pid={1} still running (silent-watchdog heartbeat)" -f $Label, $p.Id)
+                }
+            }
+            if ($timedOut -and -not $p.HasExited) {
                 try {
                     if (-not $p.HasExited) {
                         Start-Process -FilePath "$env:SystemRoot\System32\taskkill.exe" `
