@@ -24446,6 +24446,7 @@ def fetch_gitlocal_work() -> list[dict]:
 
 _ready_lock = threading.Lock()
 _ready_rows: list[dict] = []
+_ready_known = False
 
 
 def _ready_job(row: dict) -> dict | None:
@@ -24472,12 +24473,19 @@ def _ready_key(row: dict) -> tuple[str, str, str]:
     )
 
 
+def ready_work_known() -> bool:
+    """True after a successful /gitlocal/work read, including a real empty list."""
+    return _ready_known
+
+
 def refresh_ready_work() -> int:
     """Reload the hand-out list off the IRC reader. Keeps pins already handed."""
+    global _ready_known
     try:
         fetched = fetch_gitlocal_work()
     except Exception:
         return -1
+    _ready_known = True
     cleaned = [job for job in (_ready_job(row) for row in fetched) if job]
     with _ready_lock:
         held = {
