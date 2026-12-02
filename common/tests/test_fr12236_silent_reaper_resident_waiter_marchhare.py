@@ -51,3 +51,4 @@ def test_fr12236_reap_silent_close_comment_cites_fix():
 
     assert "FR #12250" in rsr.CLOSE_COMMENT
     assert "FR #12236" in rsr.CLOSE_COMMENT
+    assert "17992" in rsr.CLOSE_COMMENT
