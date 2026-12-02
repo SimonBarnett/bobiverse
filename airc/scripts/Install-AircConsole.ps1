@@ -801,6 +801,24 @@ if ($useAircServiceNet -or $useAircExe) {
         $nativeIrcTail += ' --accounts'
         foreach ($a in $Accounts) { $nativeIrcTail += " $a" }
     }
+    # FR #11771: sc config replaces the whole binPath. A shop that already joins on
+    # WSS must keep --transport and --ws-url. Dropping them leaves raw TCP, which
+    # times out on networks that only allow the WSS front door.
+    if ($nativeIrcTail -notmatch '(?i)--transport\s') {
+        $priorImg = ''
+        $svcKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName"
+        if (Test-Path -LiteralPath $svcKey) {
+            $priorProp = Get-ItemProperty -LiteralPath $svcKey -Name ImagePath -ErrorAction SilentlyContinue
+            if ($priorProp) { $priorImg = [string]$priorProp.ImagePath }
+        }
+        if ($priorImg -match '(?i)--transport\s+(\S+)') {
+            $nativeIrcTail += ' --transport ' + $Matches[1].Trim('"')
+        }
+        $priorWs = ''
+        if ($priorImg -match '(?i)--ws-url\s+"([^"]+)"') { $priorWs = $Matches[1] }
+        elseif ($priorImg -match '(?i)--ws-url\s+(\S+)') { $priorWs = $Matches[1].Trim('"') }
+        if ($priorWs) { $nativeIrcTail += " --ws-url `"$priorWs`"" }
+    }
     Write-Host ("INFO FR #3287/#5295 native IRC tail shell={0} jobs={1} update={2} extension={3} require_account={4} accounts={5}" -f $(if ($ShellMode) { $ShellMode } else { '-' }), $(if ($Jobs) { $Jobs } else { '-' }), $(if ($UpdateCap) { $UpdateCap } else { '-' }), $(if ($ExtensionCap) { $ExtensionCap } else { '-' }), [int][bool]$RequireAccount, $Accounts.Count)
 }
 
@@ -948,11 +966,19 @@ if ($env:AIRC_SELFTEST -ne '0') {
     if (-not (Test-Path -LiteralPath $probeExe)) {
         throw "airc connect self-test failed: airc.exe not found (looked under $packRoot). AIRC_SELFTEST=0 skips this step."
     }
-    & $probeExe --connect-selftest
-    if ($LASTEXITCODE -ne 0) {
-        throw "airc connect self-test failed (exit $LASTEXITCODE). See the install log."
+    $probeLines = New-Object System.Collections.Generic.List[string]
+    & $probeExe --connect-selftest 2>&1 | ForEach-Object { $probeLines.Add([string]$_) }
+    $probeCode = $LASTEXITCODE
+    $probeText = ($probeLines -join "`n")
+    if ($probeCode -ne 0 -and $probeText -match '(?i)tcp connect timeout|network firewall') {
+        # FR #11771: this network blocks raw TCP. The live client uses WSS.
+        # A timeout here must not roll the MSI back.
+        Write-Host ("WARN FR #11771 connect-selftest tcp timeout; install continues. " + $probeText.Trim())
+    } elseif ($probeCode -ne 0) {
+        throw "airc connect self-test failed (exit $probeCode). See the install log."
+    } else {
+        Write-Host 'INFO FR #8009 connect self-test ok'
     }
-    Write-Host 'INFO FR #8009 connect self-test ok'
 } else {
     Write-Host 'INFO FR #8009 connect self-test skipped AIRC_SELFTEST=0'
 }
