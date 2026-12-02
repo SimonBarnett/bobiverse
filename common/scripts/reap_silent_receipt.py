@@ -40,6 +40,8 @@ CLOSE_COMMENT = (
     "Marchhare ps-script host reaped before that sync recompile loaded on the host "
     "(FR #12324 pid 16628 marchhare). "
     "Same class on marchhare before the host loaded that build (FR #12322 pid 15080). "
+    "Flamingo D:\\Temp agent-host ps-script host reaped before resident_waiter "
+    "parity was live on the host (FR #12507 pid 45264 flamingo). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
