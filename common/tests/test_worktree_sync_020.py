@@ -396,6 +396,38 @@ def test_opt_out_bobiverse_no_update(world):
     assert not (r / ".git").exists() and (r / "VERSION").read_text().strip() == "0.0.1"
 
 
+def test_fr11873_stale_rebase_quits_and_returns_to_main(world):
+    """FR #11873: abandoned install-root rebase must quit and ff main, not sync-worktree-off-main."""
+    r = world.root("jeeves")
+    assert world.sync("jeeves").returncode == 0
+    git(r, "switch", "-q", "-c", "fr-11605")
+    write(r / "jeeves/scripts/j1.ps1", "# local rebase tip\n")
+    git(r, "commit", "-q", "-am", "local")
+    head_sha = git(r, "rev-parse", "HEAD").stdout.strip()
+    world.upstream("jeeves/scripts/j1.ps1", "# upstream main\n", version="9.9.13")
+    git(r, "fetch", "-q", "origin")
+    onto = git(r, "rev-parse", "origin/main").stdout.strip()
+    git_dir_raw = git(r, "rev-parse", "--git-dir").stdout.strip()
+    git_dir = Path(git_dir_raw) if Path(git_dir_raw).is_absolute() else (r / git_dir_raw).resolve()
+    rb = git_dir / "rebase-merge"
+    rb.mkdir(parents=True, exist_ok=True)
+    write(rb / "head-name", "refs/heads/fr-11605\n")
+    write(rb / "onto", onto + "\n")
+    write(rb / "orig-head", head_sha + "\n")
+    write(rb / "msgnum", "1\n")
+    write(rb / "end", "1\n")
+    git(r, "checkout", "-q", "--detach", onto)
+    assert git(r, "status", "--porcelain").stdout.strip() == ""
+    out = world.sync("jeeves")
+    assert out.returncode == 0, out.text
+    head_br = git(r, "symbolic-ref", "--short", "HEAD", check=False).stdout.strip()
+    assert head_br == "main", (head_br, out.text)
+    assert "worktree-rebase-stale-heal" in out.text
+    assert "sync-worktree-off-main" not in out.text
+    assert (r / "scripts/j1.ps1").read_text() == "# upstream main\n"
+    assert (r / "VERSION").read_text().strip() == "9.9.13"
+
+
 def test_in_progress_merge_is_not_touched(world):
     r = world.root("bob")
     assert world.sync("bob").returncode == 0
@@ -448,6 +480,8 @@ def test_sync_script_precedence_and_safety_contract():
     c = _t("common/scripts/Bobiverse-Common.ps1")
     assert "--ff-only" in c and "sparse-checkout" in c and "'--no-cone'" in c
     sync_fn = c.split("function Sync-BobiverseWorkTree")[1].split("function Test-BobiverseSplitRepo")[0]
+    assert "Test-BobiverseInstallLiveSeatBranch" in c
+    assert "worktree-rebase-stale-heal" in sync_fn
     assert "rev-parse" in sync_fn and "--verify" in sync_fn and "MERGE_HEAD" in sync_fn
     assert "Join-Path $root \".git\\$m\"" not in sync_fn
     assert "Join-Path $root '.git\\$m'" not in sync_fn

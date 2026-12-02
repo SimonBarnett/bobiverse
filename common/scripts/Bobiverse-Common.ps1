@@ -2842,6 +2842,35 @@ function Report-BobiverseSyncFfStall {
     } catch { }
 }
 
+function Test-BobiverseInstallLiveSeatBranch {
+    <#
+      FR #11873: true when a live shop seat still owns git work in the install root
+      (seat marker pid alive and command line cites InstallRoot).
+    #>
+    param(
+        [Parameter(Mandatory)][string]$InstallRoot
+    )
+    try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot).TrimEnd('\') } catch { return $false }
+    foreach ($rel in '.bobiverse-seat', 'worker\.bobiverse-seat') {
+        $marker = Join-Path $InstallRoot $rel
+        if (-not (Test-Path -LiteralPath $marker)) { continue }
+        $seatPid = 0
+        try {
+            $obj = (Get-Content -LiteralPath $marker -Raw -Encoding UTF8) | ConvertFrom-Json
+            if ($obj.PSObject.Properties.Name -contains 'pid') { $seatPid = [int]$obj.pid }
+        } catch { continue }
+        if ($seatPid -le 0) { continue }
+        if ($null -eq (Get-Process -Id $seatPid -ErrorAction SilentlyContinue)) { continue }
+        try {
+            $proc = Get-CimInstance Win32_Process -Filter ("ProcessId={0}" -f $seatPid) -ErrorAction SilentlyContinue
+            $cl = [string]$proc.CommandLine
+            if ($cl -and $cl.IndexOf($InstallRoot, [StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+        } catch { }
+        return $true
+    }
+    return $false
+}
+
 function Sync-BobiverseWorkTree {
     <#
     .SYNOPSIS
@@ -2938,9 +2967,44 @@ function Sync-BobiverseWorkTree {
         foreach ($m in 'rebase-merge', 'rebase-apply') {
             $gp = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('rev-parse', '--git-path', $m)) -TimeoutSec 15
             $p = (($gp.Out | Select-Object -First 1) + '').Trim()
+            if ($p -and -not [IO.Path]::IsPathRooted($p)) {
+                try { $p = [IO.Path]::GetFullPath((Join-Path $root $p)) } catch { }
+            }
             if ($p -and (Test-Path -LiteralPath $p)) {
-                $res.Ok = $true
-                return (Done "operation in progress ($m); not touching the work tree")
+                $rebaseBranch = ''
+                if ($m -eq 'rebase-merge') {
+                    $rbDir = $p
+                    if (-not (Test-Path -LiteralPath $rbDir -PathType Container)) {
+                        $rbDir = Split-Path -Parent $rbDir
+                    }
+                    $hn = Join-Path $rbDir 'head-name'
+                    if (Test-Path -LiteralPath $hn) {
+                        try { $rebaseBranch = (([IO.File]::ReadAllText($hn))).Trim() } catch { $rebaseBranch = '' }
+                    }
+                }
+                if (Test-BobiverseInstallLiveSeatBranch -InstallRoot $root) {
+                    $res.Ok = $true
+                    return (Done "operation in progress ($m); not touching the work tree")
+                }
+                $stRb = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('status', '--porcelain')) -TimeoutSec 20
+                $dirtyRb = ($stRb.Code -eq 0 -and (@($stRb.Out | Where-Object { "$_".Trim() }).Count -gt 0))
+                if ($dirtyRb) {
+                    $res.Ok = $true
+                    return (Done "operation in progress ($m); not touching the work tree")
+                }
+                $rq = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('rebase', '--quit')) -TimeoutSec 60
+                if ($rq.Code -ne 0) {
+                    foreach ($l in ($rq.Out | Select-Object -First 3)) { $log.Add("  $l") }
+                    $res.Ok = $true
+                    return (Done "operation in progress ($m); rebase-quit failed")
+                }
+                $log.Add("INFO worktree-rebase-stale-heal FR#11873 quit $m branch='$rebaseBranch'")
+                $swMain = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('switch', '-q', $Branch)) -TimeoutSec 60
+                if ($swMain.Code -ne 0) {
+                    foreach ($l in ($swMain.Out | Select-Object -First 3)) { $log.Add("  $l") }
+                    $log.Add("WARN worktree-rebase-stale-heal FR#11873 switch $Branch failed; continuing fetch/ff")
+                }
+                break
             }
         }
         # FR #1074: longer default timeout + retries so transient GitHub slowness does not leave offer gates stale.
