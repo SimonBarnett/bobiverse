@@ -1831,6 +1831,31 @@ def outbox_has_ack(path: Path | str, task: str, repo: str, num: str) -> bool:
     return False
 
 
+_CLOUD_ACTIVE_JOB: dict[str, str] = {}
+
+
+def _set_cloud_active_job(nick: str, job: str) -> None:
+    key = (nick or "").strip()
+    if not key:
+        return
+    if (job or "").strip():
+        _CLOUD_ACTIVE_JOB[key] = job.strip()
+    else:
+        _CLOUD_ACTIVE_JOB.pop(key, None)
+
+
+def cloud_intake_why(reason: str, detail: str, *, exc: BaseException | None = None) -> str:
+    """Shop GIVEUP reason= wins; else the exception class (e.g. ConnectionError)."""
+    m = re.search(r"(?i)\breason=([^\s]+)", detail or "")
+    if m:
+        token = safe_irc_reason(m.group(1))
+        if token:
+            return token
+    if exc is not None:
+        return type(exc).__name__
+    return safe_irc_reason(reason) or "agent_error"
+
+
 def _publish_cloud_seat_work(install_root: Path | str, nick: str, body: str, log: Callable[[str], None]) -> None:
     """Job Start, Job End, ACK, and DONE update the digest before the next shop line."""
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
@@ -1856,7 +1881,7 @@ def report_agent_error(
     opener: Callable[..., Any] | None = None,
 ) -> None:
     """CAST IRON: every cloud-agent error is an intake issue on bobiverse."""
-    why = safe_irc_reason(reason) or "agent_error"
+    why = cloud_intake_why(reason, detail)
     evidence = safe_irc_reason(detail)
     payload = {
         "kind": "issue",
@@ -2226,6 +2251,7 @@ def run_one_seat(
                     launcher="agent.cmd", gh=gh_source,
                     session=cursor_session_label(child_env),
                 ))
+                _set_cloud_active_job(nick, job)
                 try:
                     append_agent_log(agent_log, f"launch {parsed['task']} {job}")
                     proc = start_agent_process(
@@ -2447,11 +2473,17 @@ def run_one_seat(
                         pass
                     log(log_line("outbox", nick, job=job, text=finish[:120]))
                     report_agent_error(
-                        nick=nick, job=job, reason="GIVEUP", detail=finish,
-                        install_root=install_root, log=log,
+                        nick=nick,
+                        job=job,
+                        reason=type(exc).__name__,
+                        detail=finish,
+                        install_root=install_root,
+                        log=log,
                     )
                     has_work = False
                     next_bored_at = time.monotonic() + BORED_AFTER_END_S
+                finally:
+                    _set_cloud_active_job(nick, "")
                 # Do not !bored on this line. The recv timeout fires
                 # BORED_AFTER_END_S later, unless the next assign is already in.
     finally:
@@ -2534,6 +2566,22 @@ def run_pair(
                     stop=stop,
                     suppress_check=suppress_check,
                 )
+            except ConnectionError as exc:
+                err_fields = exception_log_fields(exc)
+                msg = str(err_fields.get("reason") or type(exc).__name__)
+                delay = note_connect_failure(msg)
+                write(log_line("cloud-agent-failure", nick, retry_s=int(delay), **err_fields))
+                if safe_irc_reason(str(exc)) != "suppressed":
+                    job = _CLOUD_ACTIVE_JOB.get(nick, "")
+                    if job:
+                        report_agent_error(
+                            nick=nick,
+                            job=job,
+                            reason="ConnectionError",
+                            detail=safe_irc_reason(str(exc)) or msg,
+                            install_root=install_root,
+                            log=write,
+                        )
             except Exception as exc:  # noqa: BLE001 - recycle this nick only
                 err_fields = exception_log_fields(exc)
                 delay = note_connect_failure(str(err_fields.get("reason") or "error"))
