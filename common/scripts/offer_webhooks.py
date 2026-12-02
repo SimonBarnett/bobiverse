@@ -27,3 +27,18 @@ def next_job(store, rows):
         if key not in store:
             return {"job": {"repo": key[0], "task": key[1], "id": key[2]}}
     return {"job": None}
+
+def answer_bored(store, rows, seat):
+    if already_offered(store, seat)["offered"]:
+        return {"assign": None, "reason": "already_offered"}
+    found = next_job(store, rows)["job"]
+    if not found:
+        return {"assign": None}
+    marked = mark_offered(store, found["repo"], found["task"], found["id"], seat)
+    if not marked.get("ok"):
+        return {"assign": None, "reason": marked.get("error")}
+    return {"assign": marked}
+
+
+def on_ready(store, rows, seat):
+    return {"assign": None}
