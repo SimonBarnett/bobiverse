@@ -39,6 +39,7 @@ CLOSE_COMMENT = (
     "changes without a newer bob-tray.exe (FR #12303 pid 20648 marchhare). "
     "Marchhare ps-script host reaped before that sync recompile loaded on the host "
     "(FR #12324 pid 16628 marchhare). "
+    "Same class on marchhare before the host loaded that build (FR #12322 pid 15080). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
