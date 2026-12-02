@@ -220,6 +220,11 @@ def _http_errors_all_auth_denial(http_errors: Sequence[str]) -> bool:
     return all(_http_error_is_auth_denial(e) for e in http_errors)
 
 
+def _auth_missing_from_http_errors(http_errors: Sequence[str]) -> bool:
+    """FR #12039 pin: every listed error is HTTP 401 or 403."""
+    return _http_errors_all_auth_denial(http_errors)
+
+
 def auth_missing_dominated_block(
     *,
     verdict: str,

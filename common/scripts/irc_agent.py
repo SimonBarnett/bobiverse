@@ -5794,21 +5794,51 @@ class Client:
             _rows = [r for r in ((_q or {}).get("unaccepted") or []) if isinstance(r, dict)] if isinstance(_q, dict) else []
             offer_webhooks.on_ready({}, [], src)
             if offer_webhooks.chair_already_offered(self.home, src).get("offered"):
-                info(f"INFO git-claim bored give-once nick={src}")
+                if _rows:
+                    info(f"INFO git-claim bored give-once nick={src}")
+                    return
+                # Queue file no longer has the offer. Do not leave the seat offered.
+                info(f"INFO git-claim bored give-once cleared empty-queue nick={src}")
+                with contextlib.suppress(Exception):
+                    offer_webhooks.chair_clear_seat(self.home, src)
+                try:
+                    self._workers().on_done(src, target)
+                except Exception as exc:  # noqa: BLE001
+                    info(f"WARN workers idle error {type(exc).__name__}")
                 return
             _decided = offer_webhooks.chair_answer_bored(self.home, _rows, src)
             _job = _decided.get("assign") if isinstance(_decided, dict) else None
             if isinstance(_job, dict):
-                _line = gitclaim.format_assign_line(src, _job)
-                self._git_say(target, _line)
-                info(f"INFO git-claim bored webhook {_line} nick={src}")
-                try:  # FR #663: shop line is not enough; digest stays offered until ACK
-                    self._workers().on_offer(
-                        src, target, shop_listen.activity_description(_job)
+                _jid = str(_job.get("id") or "")
+                _jrepo = str(_job.get("repo") or "")
+                _jtask = str(_job.get("task") or "").upper()
+                _still_queued = any(
+                    str(r.get("id") or "") == _jid
+                    and str(r.get("repo") or "") == _jrepo
+                    and str(r.get("task") or "").upper() == _jtask
+                    for r in _rows
+                )
+                # A webhook store can still name a row the queue file dropped.
+                # Fall through so an empty queue paints the seat idle.
+                # Ledger blocks (self-UAT give-up) must not be re-offered here.
+                _ledger_why = ""
+                try:
+                    _ledger_why = gitclaim.ledger_blocks(
+                        gitclaim.ledger_load(self.home), _job, src, None
                     )
-                except Exception as exc:  # noqa: BLE001
-                    info(f"WARN workers offer error {type(exc).__name__}")
-                return
+                except Exception:  # noqa: BLE001
+                    _ledger_why = ""
+                if _still_queued and not _ledger_why:
+                    _line = gitclaim.format_assign_line(src, _job)
+                    self._git_say(target, _line)
+                    info(f"INFO git-claim bored webhook {_line} nick={src}")
+                    try:  # FR #663: shop line is not enough; digest stays offered until ACK
+                        self._workers().on_offer(
+                            src, target, shop_listen.activity_description(_job)
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        info(f"WARN workers offer error {type(exc).__name__}")
+                    return
         except Exception as exc:  # noqa: BLE001
             info(f"WARN offer-webhook bored {type(exc).__name__}")
         gate = gitclaim.bored_gate(
