@@ -1154,8 +1154,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - not-run is not FR8017 deterministic cooldown --- use permanent giveup_seats on unaccepted, not deterministic_nack_until.
 <!-- harvest-tip:intake-in_bdd1ce324b224d82 -->
 - cloud-agent report_agent_error must set dedupe_key to the same cloud-agent:{nick}:{job}:{why} key or stall retries open twin via-intake issues
-<!-- harvest-tip:intake-in_743cc1210c6b4968 -->
-- not-run is not FR8017 deterministic cooldown --- use permanent giveup_seats on unaccepted, not deterministic_nack_until.
 <!-- harvest-tip:intake-in_2d152042afeb4e3b -->
 - reap: silent Start-Bob receipts: close with reap_silent_receipt CLOSE_COMMENT; DONE cites #11989/#11676; open PR #11994 carries tray/test hardening for #11992.
 <!-- harvest-tip:intake-in_241cfbe09aba4ea6 -->
