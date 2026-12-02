@@ -1,4 +1,4 @@
-"""FR #11369: Copilot seats load skills from https://bob.ntsa.uk/mcp only."""
+"""FR #11369: Copilot seats load skills from https://bob-mcp.ntsa.uk/mcp only."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ import bob_copilot as bc
 import ear_copilot_workers as ecw
 
 MACHINE = "flamingo"
-MCP_URL = "https://bob.ntsa.uk/mcp"
+MCP_URL = "https://bob-mcp.ntsa.uk/mcp"
 
 
 @pytest.fixture(autouse=True)

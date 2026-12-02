@@ -8,7 +8,7 @@ import json
 import os
 import urllib.request
 
-DEFAULT_URL = "https://bob.ntsa.uk/mcp"
+DEFAULT_URL = "https://bob-mcp.ntsa.uk/mcp"
 
 
 def fetch_skill(name: str, url: str | None = None, opener=None) -> str:

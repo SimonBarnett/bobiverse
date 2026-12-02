@@ -1251,7 +1251,7 @@ def build_task_body(
     url = str(row.get("url") or "")
     title = str(row.get("title") or "")
     prompt_lines = [
-        "FIRST use the MCP server skill-dag at https://bob.ntsa.uk/mcp.",
+        "FIRST use the MCP server skill-dag at https://bob-mcp.ntsa.uk/mcp.",
         "Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path.",
         "Load the skills that match this job before any edit.",
         "Do not POST or Invoke-RestMethod that URL. Do not WebFetch that URL.",

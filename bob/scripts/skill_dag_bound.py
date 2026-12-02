@@ -401,7 +401,7 @@ def prepare_bound_agent_cwd(
             pass
     (grok_dir / "config.toml").write_text(
         "[mcp_servers.skill-dag]\n"
-        'url = "https://bob.ntsa.uk/mcp"\n',
+        'url = "https://bob-mcp.ntsa.uk/mcp"\n',
         encoding="utf-8",
     )
     # Minimal git metadata helps some harness trust paths; trust file is authoritative.
