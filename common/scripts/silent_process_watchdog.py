@@ -146,6 +146,16 @@ def bobiverse_service_launch_exempt(cmdline: str) -> bool:
     return any(name in low for name in _SERVICE_WRAPPER_SCRIPTS)
 
 
+def bobiverse_monitor_sleeper_exempt(cmdline: str) -> bool:
+    """Do not reap Jeeves monitor one-shot sleep arms (FR #12044 / #12053).
+
+    ``arm-next-tick.ps1`` sleeps up to 15 minutes with no log growth until the
+    wake; the live watchdog otherwise taskkills it before the tick fires.
+    """
+    low = (cmdline or "").lower().replace("/", "\\")
+    return "arm-next-tick.ps1" in low
+
+
 def guess_log_path(cmdline: str) -> Optional[Path]:
     text = cmdline or ""
     m = _REDIRECT_RX.search(text)
@@ -342,6 +352,9 @@ class SilentProcessWatchdog:
                 self._track.pop(pid, None)
                 continue
             if bobiverse_service_launch_exempt(row.cmdline):
+                self._track.pop(pid, None)
+                continue
+            if bobiverse_monitor_sleeper_exempt(row.cmdline):
                 self._track.pop(pid, None)
                 continue
             act = self._read_activity(pid)
