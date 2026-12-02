@@ -233,9 +233,8 @@ def observe_quota(
 ) -> dict:
     """FR #6148: read-only Copilot quota observation (does not enable dispatch).
 
-    FR #6204: the chair calls this only when ``should_observe_quota`` is true
-    (dispatch enabled, or explicit observation opt-in). Direct callers may still
-    use it in tests.
+    The bob ear calls this (``bobreport.fetch_live_copilot_pool``). The Jeeves
+    chair does not. Direct callers may still use it in tests.
 
     Never creates ``copilot-allowance.json`` and never calls mark_tokens_exhausted
     or queue helpers. fetched_at advances only on a successful parse.

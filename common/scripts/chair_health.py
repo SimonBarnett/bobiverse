@@ -1186,9 +1186,9 @@ class ChairJobs:
         FR #5267: release stranded accepts before any Copilot API call, including
         when there is no token (dispatch stays off).
 
-        FR #6148 + FR #6204: dispatch still gated. FR #7255 / #7377: fleet Copilot +
-        OpenCode Go pools are fetched on the dedicated fixed-rate timer
-        (``_maybe_tick_fleet_pools``), not inside this dispatch tick.
+        FR #6148 + FR #6204: dispatch still gated. Copilot quota observation
+        lives on the bob ear (``bobreport.fetch_live_copilot_pool``). The chair
+        does not call ``observe_quota``.
         """
         import copilot_dispatch
 
@@ -1199,8 +1199,6 @@ class ChairJobs:
                 f"released={swept.get('released', 0)}"
             )
         token, _src = self.token_loader()
-        now_f = self.clock()
-        observe = True
         # FR #10013: same-token GitHub calls stop when the shared floor says no.
         if not gab.GithubApiBudget(self.digest_home).allow("copilot"):
             self.log("INFO copilot-tick skipped: github backoff")
@@ -1217,20 +1215,8 @@ class ChairJobs:
             return data
 
         if not token:
-            if observe:
-                def _no_token() -> dict:
-                    raise RuntimeError("no_token")
-
-                copilot_dispatch.observe_quota(
-                    self.digest_home, fetch_user=_no_token, now=now_f
-                )
             self.log("WARN copilot-dispatch skipped: no token")
             return
-
-        if observe:
-            copilot_dispatch.observe_quota(
-                self.digest_home, fetch_user=fetch_user, now=now_f
-            )
 
         def post(path: str, body: dict) -> dict:
             url = path if str(path).startswith("http") else (
@@ -1247,7 +1233,7 @@ class ChairJobs:
                 raise RuntimeError(f"Copilot tracking GET failed ({code})")
             return data
 
-        # FR #10063: !copilot off blocks a new handoff. Quota observe above still runs.
+        # FR #10063: !copilot off blocks a new handoff. Quota observation is the ear's.
         import focus_ignore as _fi
 
         if not _fi.copilot_handoff_allowed(self.home):
