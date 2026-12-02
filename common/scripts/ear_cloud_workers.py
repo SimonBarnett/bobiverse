@@ -844,11 +844,48 @@ def agent_exit_detail(
     return f"exit_{code}"
 
 
+def _model_uses_cursor_agent(model: str) -> bool:
+    """Weights may stamp Grok CLI while the model id is still a Cursor seat (FR #12503)."""
+    mid = str(model or "").strip().lower()
+    if not mid:
+        return False
+    if mid.startswith("composer") or mid.startswith("cursor/"):
+        return True
+    if "grok" in mid or mid.startswith("xai/"):
+        return False
+    return False
+
+
+def _resolve_grok_agent_exe() -> Path | None:
+    """LocalSystem often lacks ``.grok\\bin\\agent.exe``; use the interactive owner (FR #12503)."""
+    homes: list[Path] = []
+    profile = (os.environ.get("USERPROFILE") or "").strip()
+    if profile:
+        homes.append(Path(profile))
+    try:
+        import bobreport
+
+        ihome = bobreport._interactive_grok_user_home()
+        if ihome is not None:
+            homes.append(Path(ihome))
+    except Exception:
+        pass
+    seen: set[str] = set()
+    for home in homes:
+        key = str(home).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        candidate = home / ".grok" / "bin" / "agent.exe"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def _grok_agent_exe() -> str:
-    home = os.environ.get("USERPROFILE") or str(Path.home())
-    candidate = Path(home) / ".grok" / "bin" / "agent.exe"
-    if candidate.is_file():
-        return str(candidate)
+    resolved = _resolve_grok_agent_exe()
+    if resolved is not None:
+        return str(resolved)
     return "agent.exe"
 
 
@@ -860,6 +897,13 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
     launcher = rd / "launch-cursor.ps1"
     via = "agent.cmd"
     if not row or not _cli_is_grok(row.get("cli") or ""):
+        (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+        return via
+    model = str(row.get("model") or "").strip()
+    if _model_uses_cursor_agent(model):
+        (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+        return via
+    if _resolve_grok_agent_exe() is None:
         (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
         return via
     if not launcher.is_file():
