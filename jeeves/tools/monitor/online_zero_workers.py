@@ -13,6 +13,7 @@ when this check alone goes quiet — require digest online + bob-ear child (+
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -39,6 +40,11 @@ REMEDIATION = (
 def fingerprint_for(machine: str) -> str:
     mid = str(machine or "").strip().lower() or "?"
     return f"stall:{FINGERPRINT_ID}:{mid}"
+
+
+def intake_dedupe_key_for_fingerprint(fp: str) -> str:
+    """FR #12116: same key shape as stall_filer / chair intake (sha256 fingerprint, 32 hex)."""
+    return hashlib.sha256(str(fp or "").encode("utf-8")).hexdigest()[:32]
 
 
 def _worker_count(ent: dict) -> int | None:
@@ -84,7 +90,8 @@ def collect_online_zero_machines(
         offerable = 0
     if offerable < 1 or not isinstance(machines, dict):
         return []
-    out: list[dict[str, Any]] = []
+    # FR #12116: one row per canonical machine id (digest keys may differ only by case).
+    by_mid: dict[str, dict[str, Any]] = {}
     for mid, ent in sorted(machines.items(), key=lambda kv: str(kv[0]).lower()):
         if not isinstance(ent, dict):
             continue
@@ -96,16 +103,19 @@ def collect_online_zero_machines(
         if count is None or count > 0:
             continue
         mid_s = str(mid)
-        out.append(
-            {
-                "machine": mid_s,
-                "workers": 0,
-                "offerable_count": offerable,
-                "fingerprint": fingerprint_for(mid_s),
-                "rule": "online_zero_workers",
-            }
-        )
-    return out
+        canon = mid_s.strip().lower() or "?"
+        if canon in by_mid:
+            continue
+        fp = fingerprint_for(mid_s)
+        by_mid[canon] = {
+            "machine": mid_s,
+            "workers": 0,
+            "offerable_count": offerable,
+            "fingerprint": fp,
+            "dedupe_key": intake_dedupe_key_for_fingerprint(fp),
+            "rule": "online_zero_workers",
+        }
+    return [by_mid[k] for k in sorted(by_mid.keys())]
 
 
 def _offerable_from_doc(doc: dict | None) -> int:
@@ -141,7 +151,17 @@ def _payload(
     notes: list[str] | None = None,
     extra: dict | None = None,
 ) -> dict[str, Any]:
-    fps = [str(r.get("fingerprint") or "") for r in empty if r.get("fingerprint")]
+    fps: list[str] = []
+    dkeys: list[str] = []
+    seen_fp: set[str] = set()
+    for r in empty:
+        fp = str(r.get("fingerprint") or "")
+        if fp and fp not in seen_fp:
+            seen_fp.add(fp)
+            fps.append(fp)
+        dk = str(r.get("dedupe_key") or "")
+        if dk and dk not in dkeys:
+            dkeys.append(dk)
     body: dict[str, Any] = {
         "ok": ok,
         "findings": findings,
@@ -149,6 +169,7 @@ def _payload(
         "machine_ids": [str(r.get("machine") or "") for r in empty],
         "offerable_count": int(offerable),
         "fingerprints": fps,
+        "dedupe_keys": dkeys,
         "remediation": REMEDIATION if empty else "",
         "source": source,
         "notes": list(notes or []),
