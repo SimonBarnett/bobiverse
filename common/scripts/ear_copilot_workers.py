@@ -121,13 +121,14 @@ def resolve_copilot_seat_catalog_model(
     ids = copilot_catalog_model_ids(doc)
     if not ids:
         return "", f"missing {PRIMARY_COPILOT_CATALOG_ID}"
-    for want in COPILOT_SEAT_CATALOG_IDS:
-        if want in ids:
-            return want, ""
-    for want in COPILOT_SEAT_CATALOG_IDS:
+    # Weights Copilot row wins. Copilot-MRB remains the fallback the older tests pin.
+    for want in ("Copilot", "Copilot-MRB"):
         model = _agent_row_model(doc, want)
         if model and model in ids:
             return model, ""
+    for want in COPILOT_SEAT_CATALOG_IDS:
+        if want in ids:
+            return want, ""
     for prefer in COPILOT_CLI_START_PREFER:
         if prefer in ids:
             return prefer, ""

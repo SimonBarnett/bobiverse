@@ -806,18 +806,104 @@ def agent_exit_detail(
     return f"exit_{code}"
 
 
+def _grok_agent_exe() -> str:
+    home = os.environ.get("USERPROFILE") or str(Path.home())
+    candidate = Path(home) / ".grok" / "bin" / "agent.exe"
+    if candidate.is_file():
+        return str(candidate)
+    return "agent.exe"
+
+
+def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -> str:
+    """Rewrite launch-cursor.ps1 when the Bob row CLI is Grok Build.
+
+    Returns the launcher name recorded for the route log.
+    """
+    launcher = rd / "launch-cursor.ps1"
+    via = "agent.cmd"
+    if not row or not _cli_is_grok(row.get("cli") or ""):
+        (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+        return via
+    if not launcher.is_file():
+        (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+        return via
+    model = str(row.get("model") or "").strip()
+    effort = str(row.get("effort") or "").strip()
+    context = str(row.get("context") or "").strip()
+    agent = _grok_agent_exe().replace("'", "''")
+    ws = str(cwd).replace("'", "''")
+    flags = f"& '{agent}' --cwd '{ws}' --trust"
+    if model:
+        flags += f" --model '{model.replace(chr(39), chr(39)*2)}'"
+    if effort:
+        flags += f" --reasoning-effort '{effort.replace(chr(39), chr(39)*2)}'"
+    flags += " -- $prompt"
+    lines = launcher.read_text(encoding="utf-8").splitlines()
+    replaced = False
+    out: list[str] = []
+    for line in lines:
+        if line.startswith("& '") and not replaced:
+            out.append(flags)
+            replaced = True
+        else:
+            out.append(line)
+    if context.isdigit():
+        label = int(context)
+        window = label * 1000 if label < 1000 else label
+        cfg = rd / "grok-config.json"
+        cfg.write_text(
+            json.dumps({"model": {model or "default": {"context_window": window}}}) + "\n",
+            encoding="utf-8",
+        )
+        out.insert(1, f"$env:GROK_CONFIG = '{str(cfg).replace(chr(39), chr(39)*2)}'")
+    launcher.write_text("\n".join(out) + "\n", encoding="utf-8")
+    via = "agent.exe"
+    (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+    return via
+
+
 def cursor_worker_argv(exe: str, cwd: str, prompt: str, run_dir: Path | str) -> list[str]:
-    """Same Cursor start as bob-worker build_launch: powershell file, no -p, skill-dag mcp.json."""
+    """Start the cloud seat with the Weights Bob row (CLI, model, context, effort)."""
     if not (cwd or "").strip():
         raise ValueError("cloud seat workspace is empty")
     rd = Path(run_dir)
     prepare_cloud_seat_run_dir(rd)
+    row = weights_agent_row("Bob")
+    saved_model = os.environ.get("BOB_CURSOR_MODEL")
+    saved_grok = os.environ.get("BOB_GROK_MODEL")
+    saved_effort = os.environ.get("BOB_GROK_EFFORT")
+    saved_start_effort = os.environ.get("BOB_WORKER_START_EFFORT")
+    if row.get("model"):
+        os.environ["BOB_CURSOR_MODEL"] = row["model"]
+        os.environ["BOB_GROK_MODEL"] = row["model"]
+    if row.get("effort"):
+        os.environ["BOB_GROK_EFFORT"] = row["effort"]
+        os.environ["BOB_WORKER_START_EFFORT"] = row["effort"]
     import bob_worker
-    spec = bob_worker.build_launch("cursor", "agent", cwd, prompt, exe, rd)
+    try:
+        spec = bob_worker.build_launch("cursor", "agent", cwd, prompt, exe, rd)
+    finally:
+        if saved_model is None:
+            os.environ.pop("BOB_CURSOR_MODEL", None)
+        else:
+            os.environ["BOB_CURSOR_MODEL"] = saved_model
+        if saved_grok is None:
+            os.environ.pop("BOB_GROK_MODEL", None)
+        else:
+            os.environ["BOB_GROK_MODEL"] = saved_grok
+        if saved_effort is None:
+            os.environ.pop("BOB_GROK_EFFORT", None)
+        else:
+            os.environ["BOB_GROK_EFFORT"] = saved_effort
+        if saved_start_effort is None:
+            os.environ.pop("BOB_WORKER_START_EFFORT", None)
+        else:
+            os.environ["BOB_WORKER_START_EFFORT"] = saved_start_effort
     for path, text in spec.files.items():
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(text, encoding="utf-8")
     bob_worker.write_cursor_skill_dag_mcp_config_if_agent(spec)
+    _apply_bob_row_to_cursor_launcher(rd, cwd, row)
     return list(spec.argv)
 
 
@@ -1145,13 +1231,53 @@ def resolve_cursor_cloud_api_key(
     return ""
 
 
+def weights_agent_row(name: str, env: dict[str, str] | None = None) -> dict[str, str]:
+    """Weights agent row from GET /models: cli, model, context, effort.
+
+    The Bob row is the cloud-worker start. The Copilot row is the copilot-seat start.
+    """
+    import models_webhook as mw
+
+    try:
+        mw.clear_models_webhook_cache()
+        doc = mw.fetch_models_get_document(env=env, force=True) or {}
+    except Exception:
+        return {}
+    agents = doc.get("agents") if isinstance(doc, dict) else None
+    rows = []
+    if isinstance(agents, list):
+        rows = [r for r in agents if isinstance(r, dict)]
+    elif isinstance(agents, dict):
+        rows = [r for r in agents.values() if isinstance(r, dict)]
+    want = str(name or "").strip().lower()
+    for row in rows:
+        if str(row.get("agent") or "").strip().lower() != want:
+            continue
+        return {
+            "cli": str(row.get("cli") or "").strip(),
+            "model": str(row.get("model") or "").strip(),
+            "context": str(row.get("context") or "").strip(),
+            "effort": str(row.get("effort") or "").strip(),
+        }
+    return {}
+
+
+def _cli_is_grok(cli: str) -> bool:
+    folded = str(cli or "").strip().lower().replace(" ", "").replace("-", "")
+    return folded in ("grok", "grokbuild")
+
+
 def resolve_cursor_model(env: dict[str, str] | None = None) -> str:
-    """Cursor model from the fleet /models settings, then the Cursor CLI file.
+    """Cloud-worker model from the Weights Bob row, then cursor settings.
 
     Returns '' when neither source has a concrete id. Callers must not start seats.
     """
     import worker_start_model as wsm
 
+    bob = weights_agent_row("Bob", env)
+    model = wsm.concrete_model_id(bob.get("model"))
+    if model:
+        return model
     settings = wsm.resolved_start_settings("cursor", env=env)
     model = wsm.concrete_model_id(settings.get("model"))
     if model:
@@ -2246,9 +2372,13 @@ def run_one_seat(
                 write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
                 agent_log = seat_agent_log(outbox.parent)
                 out_off = outbox.stat().st_size
+                via_path = run_dir / "launch-via.txt"
+                launcher_name = "agent.cmd"
+                if via_path.is_file():
+                    launcher_name = via_path.read_text(encoding="utf-8").strip() or launcher_name
                 log(log_line(
                     "route", nick, task=parsed["task"], job=job, model=model,
-                    launcher="agent.cmd", gh=gh_source,
+                    launcher=launcher_name, gh=gh_source,
                     session=cursor_session_label(child_env),
                 ))
                 _set_cloud_active_job(nick, job)
