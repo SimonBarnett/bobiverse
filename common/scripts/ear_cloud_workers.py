@@ -1859,6 +1859,42 @@ def publish_shop_seat(nick: str, *, state: str = "", work: str = "") -> dict | N
     return payload
 
 
+def publish_seat_closed(nick: str) -> dict | None:
+    """Drop this nick from the digest. Called when the seat connection ends.
+
+    A seat that has left the shop must not stay listed. The ear posts
+    worker-remove itself; it does not wait for the chair to notice.
+    """
+    import bobreport
+
+    n = (nick or "").strip()
+    mid = ""
+    cloud = bobreport.parse_cloud_seat_nick(n)
+    if cloud:
+        mid = cloud[0]
+    else:
+        try:
+            import bob_copilot as bc
+
+            got = bc.parse_copilot_seat_nick(n)
+            if got:
+                mid = str(got[0])
+        except Exception:
+            mid = ""
+        if not mid:
+            seat = bobreport.parse_seat_nick(n)
+            if seat:
+                mid = seat[0]
+    if not mid or not bobreport.is_worker_nick(n):
+        return None
+    payload = {"op": "worker-remove", "machine": mid, "nick": n}
+    try:
+        bobreport.post_report_json(payload, timeout=8)
+    except Exception:
+        return None
+    return payload
+
+
 def register_lines(nick: str, irc_pass: str) -> list[str]:
     """Server PASS, then NICK/USER. The password must not be logged."""
     lines: list[str] = []
@@ -2155,6 +2191,7 @@ def run_one_seat(
                     log(log_line("HELO", nick, model=model, build=build))
                     helo_sent = True
                     note_cloud_connected(nick, True)
+                    publish_shop_seat(nick)
                     _say_bored()
                 if "PRIVMSG" not in line or not helo_sent:
                     continue
@@ -2626,6 +2663,10 @@ def run_one_seat(
                 # BORED_AFTER_END_S later, unless the next assign is already in.
     finally:
         note_cloud_connected(nick, False)
+        try:
+            publish_seat_closed(nick)
+        except Exception:
+            pass
         try:
             sock.close()
         except Exception:

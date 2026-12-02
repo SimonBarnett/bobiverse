@@ -573,6 +573,7 @@ def run_one_copilot_seat(
                     write(log_line("HELO", nick, model=model, build=build))
                     helo_sent = True
                     ecw.note_copilot_connected(nick, True)
+                    ecw_cloud.publish_shop_seat(nick)
                     _say_bored()
                 if "PRIVMSG" not in line or not helo_sent:
                     continue
@@ -601,6 +602,10 @@ def run_one_copilot_seat(
                     next_bored_at = time.monotonic() + ecw_cloud.BORED_AFTER_END_S
     finally:
         ecw.note_copilot_connected(nick, False)
+        try:
+            ecw_cloud.publish_seat_closed(nick)
+        except Exception:  # noqa: BLE001
+            pass
         try:
             sock.close()
         except Exception:  # noqa: BLE001

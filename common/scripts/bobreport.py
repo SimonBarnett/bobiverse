@@ -10315,9 +10315,20 @@ def _pick_grok_session_slot(
         if not token:
             continue
         exp = _parse_auth_expires_at(entry.get("expires_at"))
-        rank = 0
-        if exp is not None and exp <= clock:
+        issuer = str(entry.get("oidc_issuer") or "")
+        blob = (str(slot) + " " + issuer).lower()
+        xai = "auth.x.ai" in blob
+        expired = exp is not None and exp <= clock
+        # Billing must use the xAI session. A longer-lived cursor::session
+        # token is not an xAI login and billing answers 401.
+        if xai and not expired:
+            rank = 0
+        elif xai:
             rank = 1
+        elif not expired:
+            rank = 2
+        else:
+            rank = 3
         label = _label_from_grok_profile(entry)
         candidates.append((rank, str(slot), entry, token, label))
     if not candidates:
