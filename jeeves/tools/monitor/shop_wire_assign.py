@@ -270,7 +270,7 @@ def check(args: argparse.Namespace):
     if not fixture:
         try:
             chair, digest = resolve_homes(args)
-            offerable_fn = ia._offerable_fn_from_homes(chair, digest)
+            offerable_fn = ia.resolve_intervene_offerable_fn(chair, digest, report)
         except Exception:
             offerable_fn = None
     if fixture and offerable_fn is None:
