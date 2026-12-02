@@ -12699,7 +12699,7 @@ def is_seat_crash_giveup_reason(reason: str) -> bool:
 
 
 def is_agent_exit_giveup_reason(reason: str) -> bool:
-    """True for ear ``GIVEUP reason=agent_exit`` (process exited with no terminal line).
+    """True for ear ``GIVEUP reason=agent_exit`` / ``no_shop_done`` (no shop terminal).
 
     That is a seat-process fault, not a product refusal. It must not stamp
     ``needs_human`` (issue #10822). A real ``exit_1`` result stays a product GIVEUP.
@@ -12710,7 +12710,7 @@ def is_agent_exit_giveup_reason(reason: str) -> bool:
     if text.startswith("reason="):
         text = text.split("=", 1)[1].strip()
     head = text.split()[0].split(",")[0]
-    return head in {"agent-exit", "agentexit"}
+    return head in {"agent-exit", "agentexit", "no-shop-done", "noshopdone"}
 
 
 def seat_shop_nick_absent(home: Path, nick: str) -> bool:

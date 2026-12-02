@@ -1154,6 +1154,22 @@ def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> st
     return f"GIVEUP {kind} {repo}#{int(num)}"
 
 
+def seat_outbox_text(path: Path | str) -> str:
+    """Full seat outbox for post-exit shop recovery (FR #12497).
+
+    Agents often append DONE to ``$env:BOB_OUTBOX`` with little or no stdout.
+    Terminal lines can fail ``job_terminal`` during relay (format drift) while
+    ``recover_shop_finish`` would still accept them from the file body.
+    """
+    file = Path(path)
+    if not file.is_file() or file.stat().st_size <= 0:
+        return ""
+    try:
+        return file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def read_new_outbox(path: Path | str, offset: int, flush: bool = False) -> tuple[list[str], int]:
     """Complete new lines and the byte offset after them.
 
@@ -2871,6 +2887,9 @@ def run_one_seat(
                                     )
                         if not finished:
                             finish_blob = list(collected)
+                            outbox_text = seat_outbox_text(outbox)
+                            if outbox_text:
+                                finish_blob.append(outbox_text)
                             try:
                                 if agent_log.is_file():
                                     raw_log = agent_log.read_text(encoding="utf-8", errors="replace")
