@@ -47,7 +47,8 @@ def test_fr11427_import_dotsource_publishes_global_get_airc_service_state():
     block = _block(t, "Import-BobiverseAircFleetServiceControl", "function Get-BobiverseAircFleetServiceState")
     assert ". $ctrl" in block
     assert "Import-BobiverseAircFleetControlPublishGlobal" in block
-    assert "Get-AircServiceState" in block
+    state_block = _block(t, "Get-BobiverseAircFleetServiceState", "function Get-BobiverseAircFleetServiceObject")
+    assert "Get-AircServiceState" in state_block
 
 
 def test_fr11427_control_dot_source_guard_before_status_exit():
