@@ -10,12 +10,12 @@ def test_service_launcher_exempt_start_bob():
         r'C:\ai\bob\.\scripts\Start-Bob.ps1 -MachineId flamingo '
         r'-InstallRoot C:\ai\bob\. -IrcHost irc.ntsa.uk'
     )
-    assert spw.service_launcher_exempt(cmd) is True
+    assert spw.bobiverse_service_launch_exempt(cmd) is True
 
 
 def test_service_launcher_exempt_forward_slash():
     cmd = "powershell.exe -File C:/ai/bob/scripts/Start-Bob.ps1"
-    assert spw.service_launcher_exempt(cmd) is True
+    assert spw.bobiverse_service_launch_exempt(cmd) is True
 
 
 def test_service_launcher_exempt_sibling_products():
@@ -25,17 +25,17 @@ def test_service_launcher_exempt_sibling_products():
         "Start-AircConsole-Fleet.ps1",
         "Start-BobCallbackSupervised.ps1",
     ):
-        assert spw.service_launcher_exempt(f"powershell -File C:\\ai\\jeeves\\scripts\\{name}") is True
+        assert spw.bobiverse_service_launch_exempt(f"powershell -File C:\\ai\\jeeves\\scripts\\{name}") is True
 
 
 def test_service_launcher_exempt_fleet_not_substring_of_console():
     """FR #1545 legacy NSSM AppParameters; not matched by start-aircconsole.ps1 alone."""
     cmd = r"powershell -File C:\ai\airc\scripts\Start-AircConsole-Fleet.ps1 -ServiceMode"
-    assert spw.service_launcher_exempt(cmd) is True
+    assert spw.bobiverse_service_launch_exempt(cmd) is True
 
 
 def test_service_launcher_exempt_rejects_unrelated_ps1():
-    assert spw.service_launcher_exempt(r"powershell -File C:\Temp\wedged.ps1") is False
+    assert spw.bobiverse_service_launch_exempt(r"powershell -File C:\Temp\wedged.ps1") is False
 
 
 def test_start_bob_not_reaped_while_syncing():

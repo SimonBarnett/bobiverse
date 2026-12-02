@@ -39,15 +39,27 @@ namespace BobDialogs
             return low.Contains("run.ps1") || low.Contains("launch-cursor.ps1");
         }
 
-        /// <summary>FR #11992: Start-Bob.ps1 / Start-Jeeves.ps1 — quiet during out-of-process sync.</summary>
-        static bool ServiceLauncherExempt(string cmdline)
+        static readonly string[] ServiceWrapperScripts =
         {
-            string low = (cmdline ?? "").ToLowerInvariant().Replace('/', '\\');
-            return low.Contains("start-bob.ps1")
-                || low.Contains("start-jeeves.ps1")
-                || low.Contains("start-aircconsole.ps1")
-                || low.Contains("start-aircconsole-fleet.ps1")
-                || low.Contains("start-bobcallbacksupervised.ps1");
+            "start-bob.ps1",
+            "start-jeeves.ps1",
+            "start-aircconsole.ps1",
+            "start-aircconsole-fleet.ps1",
+            "start-bobcallbacksupervised.ps1",
+        };
+
+        /// <summary>FR #11987 / #11992: NSSM Start-* wrappers; quiet during sync (no log redirect).</summary>
+        static bool BobiverseServiceLaunchExempt(string cmdline)
+        {
+            if (string.IsNullOrEmpty(cmdline))
+                return false;
+            string low = cmdline.ToLowerInvariant().Replace('/', '\\');
+            foreach (string name in ServiceWrapperScripts)
+            {
+                if (low.Contains(name))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>FR #11717: WMI sometimes returns null CommandLine — do not reap on image name only.</summary>
@@ -104,7 +116,7 @@ namespace BobDialogs
                             continue;
                         seen.Add(pid);
                         string cmd = (mo["CommandLine"] ?? name).ToString();
-                        if (CloudSeatLaunchExempt(cmd) || ServiceLauncherExempt(cmd))
+                        if (CloudSeatLaunchExempt(cmd) || BobiverseServiceLaunchExempt(cmd))
                         {
                             State.Remove(pid);
                             continue;
