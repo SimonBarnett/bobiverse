@@ -2196,6 +2196,22 @@ def announce_seat_error(install_root: Path | str, nick: str, why: str, ref: str)
         return
 
 
+def model_stdout_tail(lines: list[str] | None, limit: int = 4000) -> str:
+    """Last slice of model stdout. Secrets are redacted before it is logged or filed."""
+    blob = "\n".join(lines or []).strip()
+    if not blob:
+        return ""
+    try:
+        import crash_report
+
+        blob = crash_report.redact(blob)
+    except Exception:
+        pass
+    if len(blob) > limit:
+        blob = blob[-limit:]
+    return blob
+
+
 def report_agent_error(
     *,
     nick: str,
@@ -2206,10 +2222,14 @@ def report_agent_error(
     log: Callable[[str], None],
     opener: Callable[..., Any] | None = None,
     exc: BaseException | None = None,
+    stdout: str = "",
 ) -> None:
     """CAST IRON: every cloud-agent error is an intake issue on bobiverse."""
     why = cloud_intake_why(reason, detail, exc=exc)
     evidence = safe_irc_reason(detail)
+    model_out = (stdout or "").strip()
+    if model_out:
+        log(log_line("model-stdout", nick, job=job, text=model_out[:500]))
     intake_key = f"cloud-agent:{nick}:{job}:{why}"[:128]
     payload = {
         "kind": "issue",
@@ -2220,6 +2240,8 @@ def report_agent_error(
             f"where: {nick} job {job}\n"
             f"evidence: {evidence}\n"
             f"agent log: home/cloud-seats/{nick}/agent.log\n"
+            f"--- model stdout ---\n{model_out}\n"
+            f"---\n"
             f"fix: the ear raises {why} with POST /bob/v1/intake"
         ),
         "idempotency_key": intake_key,
@@ -2747,6 +2769,7 @@ def run_one_seat(
                                     report_agent_error(
                                         nick=nick, job=job, reason=payload.split()[0],
                                         detail=payload, install_root=install_root, log=log,
+                                        stdout=model_stdout_tail(collected),
                                     )
                         if (
                             not finished
@@ -2767,6 +2790,7 @@ def run_one_seat(
                                 detail=detail,
                                 install_root=install_root,
                                 log=log,
+                                stdout=model_stdout_tail(collected),
                             )
                             finish = agent_stall_giveup_line(
                                 parsed["task"], parsed["repo"], parsed["num"]
@@ -2816,6 +2840,7 @@ def run_one_seat(
                                     report_agent_error(
                                         nick=nick, job=job, reason=payload.split()[0],
                                         detail=payload, install_root=install_root, log=log,
+                                        stdout=model_stdout_tail(collected),
                                     )
                         if not finished:
                             finish_blob = list(collected)
@@ -2856,6 +2881,7 @@ def run_one_seat(
                                 report_agent_error(
                                     nick=nick, job=job, reason="GIVEUP", detail=finish,
                                     install_root=install_root, log=log,
+                                    stdout=model_stdout_tail(finish_blob),
                                 )
                         if proc.poll() is None:
                             proc.terminate()
@@ -2889,6 +2915,7 @@ def run_one_seat(
                         install_root=install_root,
                         log=log,
                         exc=exc,
+                        stdout=model_stdout_tail(locals().get("collected")),
                     )
                     has_work = False
                     next_bored_at = time.monotonic() + BORED_AFTER_END_S
