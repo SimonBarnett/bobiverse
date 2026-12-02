@@ -6558,7 +6558,8 @@ def build_launch(kind: str, mode: str, cwd: str, prompt: str, exe: str, run_dir:
         files[lfile] = "\n".join(["$ErrorActionPreference = 'Stop'", f"$prompt = [IO.File]::ReadAllText('{esc(pfile)}')",
                                   f"Set-Location -LiteralPath '{esc(cwd)}'", agent_line, "exit $LASTEXITCODE"])
         if str(mode).strip().lower() == "agent":
-            mcp_path = str(Path(cwd) / CURSOR_SKILL_DAG_MCP_RELPATH)
+            project = cursor_git_project_root(cwd)
+            mcp_path = str(Path(project) / CURSOR_SKILL_DAG_MCP_RELPATH)
             files[mcp_path] = json.dumps(
                 cursor_skill_dag_mcp_document(cwd, job_worktree=job_wt), indent=2
             ) + "\n"
@@ -15371,6 +15372,27 @@ def load_opencode_delivery():
     return _OPENCODE_DELIVERY
 
 
+_SILENT_PROCESS_WATCHDOG = None
+_SILENT_PROCESS_WATCHDOG_MTIME = -1.0
+
+
+def load_silent_process_watchdog():
+    """FR #12062: reload silent_process_watchdog when its mtime changes (FR #8283 pattern)."""
+    global _SILENT_PROCESS_WATCHDOG, _SILENT_PROCESS_WATCHDOG_MTIME
+    import importlib
+
+    import silent_process_watchdog as spw
+
+    try:
+        mtime = float(Path(spw.__file__).stat().st_mtime)
+    except OSError:
+        mtime = _SILENT_PROCESS_WATCHDOG_MTIME
+    if _SILENT_PROCESS_WATCHDOG is None or mtime != _SILENT_PROCESS_WATCHDOG_MTIME:
+        _SILENT_PROCESS_WATCHDOG = importlib.reload(spw)
+        _SILENT_PROCESS_WATCHDOG_MTIME = mtime
+    return _SILENT_PROCESS_WATCHDOG
+
+
 def job_task_kind(job_key: str) -> str:
     """FR #8248: FR, MRB, UAT, or FIX from the job key. Empty when unknown."""
     return load_opencode_delivery().job_task_kind(job_key)
@@ -22091,7 +22113,7 @@ class Supervisor:
     def _maybe_silent_process_watchdog(self) -> None:
         """FR #10487: running watchdog reaps host-wedged tool processes (no new shell)."""
         try:
-            import silent_process_watchdog as spw
+            spw = load_silent_process_watchdog()
         except Exception:
             return
         spare = [os.getpid()]

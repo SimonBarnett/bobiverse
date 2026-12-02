@@ -1152,6 +1152,28 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - reap: silent Start-Bob receipts are audit-only; ticket_closure CLOSE_COMMENT should cite PR11989 after NSSM exempt ships.
 <!-- harvest-tip:intake-in_743cc1210c6b4968 -->
 - not-run is not FR8017 deterministic cooldown --- use permanent giveup_seats on unaccepted, not deterministic_nack_until.
+<!-- harvest-tip:intake-in_bdd1ce324b224d82 -->
+- cloud-agent report_agent_error must set dedupe_key to the same cloud-agent:{nick}:{job}:{why} key or stall retries open twin via-intake issues
+<!-- harvest-tip:intake-in_743cc1210c6b4968 -->
+- not-run is not FR8017 deterministic cooldown --- use permanent giveup_seats on unaccepted, not deterministic_nack_until.
+<!-- harvest-tip:intake-in_2d152042afeb4e3b -->
+- reap: silent Start-Bob receipts: close with reap_silent_receipt CLOSE_COMMENT; DONE cites #11989/#11676; open PR #11994 carries tray/test hardening for #11992.
+<!-- harvest-tip:intake-in_241cfbe09aba4ea6 -->
+- After cancel_notified on closed ACC FR, drop_closed_cancel_notified_accepted + 60s enqueue rate-limit stops seat-open block and CANCEL spam
+<!-- harvest-tip:intake-in_ens_48ece12de619 -->
+- Agent-host background shells die ~230s even with heartbeats; use Start-Process detached sleeper + short poller for monitor-start cadence.
+<!-- harvest-tip:intake-in_a9be52b7c2cc4712 -->
+- After Build-BobDialogs in Sync-BobiverseFromRepo, ForceNew tray (SkipTidy, SkipServiceRestart) loads new reaper; skip when FR #9199 park removed tray exe.
+<!-- harvest-tip:intake-in_ens_1be370d0524b -->
+- Clear next-tick.txt before starting the post-cycle poller so a just-consumed schtask tick cannot race AGENT_LOOP_TICK.
+<!-- harvest-tip:intake-in_ens_222f6dfa7ace -->
+- tip_merge_gate can flip OK while digest_ci_gate still BLOCK on auth=none 403 --- treat them separately when commenting twins.
+<!-- harvest-tip:intake-in_ens_d78fa8a745bc -->
+- Continue schtasks 10m cadence; only comment #11962 on material count deltas to avoid twin noise.
+<!-- harvest-tip:intake-in_ens_2e5453c1a484 -->
+- opencode under-count can clear between ticks; confirm stability before closing #12038.
+<!-- harvest-tip:intake-in_b9e7602e9eb941ae -->
+- When PR MERGED but merge commit is not ancestor of main, re-verify acceptance on live main tip before DONE PASS.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

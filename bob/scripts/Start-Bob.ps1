@@ -27,6 +27,7 @@ $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyI
 $MachineId = ($MachineId -replace '[^A-Za-z0-9_-]+', '-').Trim('-_').ToLowerInvariant()
 $nick = "Bob-$MachineId"
 if (-not $InstallRoot) { $InstallRoot = Split-Path -Parent $scriptDir }
+try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { }
 if (-not $BobHome) {
     # Prefer profile home when running as a real user; service-local home under LocalSystem (issue #3).
     if (Test-BobiverseIsLocalSystem) {
@@ -66,6 +67,33 @@ if (Test-Path -LiteralPath $nsFile) {
 #      ff'd tree counts), so the MSI path stays the safety net for boxes where git is unavailable.
 #   Opt out of BOTH with BOBIVERSE_NO_UPDATE=1 (FR #6259: trim Process+Machine via Get-BobiverseNoUpdateReason;
 #   suppress Sync AND Update invocation before either begins). Release-only opt out: BOB_AUTOUPDATE=0.
+function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130: stale bob-tray can reap this NSSM wrapper during sync;
+    # reload before sync even when no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720,
+    # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112 flamingo; class #12072).
+    Write-Host 'INFO FR #12130 pre-sync silent-watchdog tray reload begin'
+    try {
+        $life = ''
+        if (Get-Command Get-BobTrayLifecycleDotSourcePath -ErrorAction SilentlyContinue) {
+            $life = [string](Get-BobTrayLifecycleDotSourcePath -InstallRoot $InstallRoot -ScriptDir $scriptDir)
+        }
+        if (-not $life) { $life = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1' }
+        if (Test-Path -LiteralPath $life) {
+            . $life
+            if (Get-Command Invoke-BobTraySilentWatchdogForceNewIfStale -ErrorAction SilentlyContinue) {
+                $forceStartedUtc = [DateTime]::UtcNow.AddSeconds(-5)
+                $forced = [bool](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12130 pre-sync')
+                if ($forced -and (Get-Command Wait-BobTraySilentWatchdogForceNewSettle -ErrorAction SilentlyContinue)) {
+                    [void](Wait-BobTraySilentWatchdogForceNewSettle -NotBeforeUtc $forceStartedUtc -LogTag 'FR #12130 pre-sync')
+                }
+            }
+        }
+    } catch {
+        Write-Host ("WARN FR #12130 tray reload: {0}" -f $_.Exception.Message)
+    }
+}
+Invoke-BobStartPreSyncSilentWatchdogTrayReload -InstallRoot $InstallRoot
 $noUpdateReason = Get-BobiverseNoUpdateReason -InstallRoot $InstallRoot
 if ($noUpdateReason) {
     Write-Host ("INFO no-update-guard seen=1 effective=1 reason={0} sync=suppressed updater=suppressed" -f $noUpdateReason)
@@ -99,7 +127,23 @@ if ($noUpdateReason) {
             $p = Start-Process -FilePath $psExe -ArgumentList $argList `
                 -PassThru -NoNewWindow -RedirectStandardOutput $outLog -RedirectStandardError $errLog
             $ms = [Math]::Max(5000, $syncTimeoutSec * 1000)
-            if (-not $p.WaitForExit($ms)) {
+            # FR #12057: out-of-process sync can run past the silent watchdog threshold while this
+            # NSSM wrapper waits with no child stdout visible. Pulse INFO so stale reapers see progress.
+            $beatMs = 30000
+            $deadline = [DateTime]::UtcNow.AddMilliseconds($ms)
+            $timedOut = $false
+            while (-not $p.HasExited) {
+                if ([DateTime]::UtcNow -ge $deadline) {
+                    $timedOut = $true
+                    break
+                }
+                $remainMs = [Math]::Max(1, [int]($deadline - [DateTime]::UtcNow).TotalMilliseconds)
+                $slice = [Math]::Min($beatMs, $remainMs)
+                if (-not $p.WaitForExit($slice)) {
+                    Write-Host ("INFO FR #12057 {0} child pid={1} still running (silent-watchdog heartbeat)" -f $Label, $p.Id)
+                }
+            }
+            if ($timedOut -and -not $p.HasExited) {
                 try {
                     if (-not $p.HasExited) {
                         Start-Process -FilePath "$env:SystemRoot\System32\taskkill.exe" `

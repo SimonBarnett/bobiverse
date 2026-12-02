@@ -3881,6 +3881,61 @@ function Get-BobiverseRepoPath {
     return (Join-Path $Root $r)
 }
 
+function Get-BobTrayLifecycleDotSourcePath {
+    <#
+      FR #12104 / #12109 / #12122 / #12130: pre-sync tray ForceNew must dot-source the newest BobTrayLifecycle on disk.
+      The git worktree under InstallRoot can lead flat tools\ until sync recomposes; scripts\Start-Bob.ps1 can
+      also lead the composed copy while no-update suppresses sync (receipts #12104 pid 33104, #12109 pid 30268,
+      #12122 pid 41892, #12130 pid 33112 flamingo).
+    #>
+    param(
+        [Parameter(Mandatory)][string]$InstallRoot,
+        [string]$ScriptDir = ''
+    )
+    $seen = @{}
+    $best = $null
+    $bestUtc = [datetime]::MinValue
+    $addCandidate = {
+        param([string]$Path)
+        if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return }
+        try { $Path = [string](Resolve-Path -LiteralPath $Path).Path } catch { }
+        if ($seen.ContainsKey($Path)) { return }
+        $seen[$Path] = $true
+        try {
+            $utc = (Get-Item -LiteralPath $Path).LastWriteTimeUtc
+            if (-not $best -or $utc -gt $bestUtc) {
+                $best = $Path
+                $bestUtc = $utc
+            }
+        } catch { }
+    }
+    try { $root = [IO.Path]::GetFullPath($InstallRoot) } catch { $root = $InstallRoot }
+    foreach ($rel in @(
+            'bob\tray\tools\BobTrayLifecycle.ps1',
+            'tray\tools\BobTrayLifecycle.ps1',
+            'tools\BobTrayLifecycle.ps1')) {
+        $p = $null
+        try {
+            if (Get-Command Get-BobiverseRepoPath -ErrorAction SilentlyContinue) {
+                $p = Get-BobiverseRepoPath -Root $root -Rel $rel
+            } else {
+                $p = Join-Path $root $rel
+            }
+        } catch { continue }
+        & $addCandidate $p
+    }
+    if ($ScriptDir) {
+        try {
+            $fromScript = [IO.Path]::GetFullPath((Join-Path $ScriptDir '..\tray\tools\BobTrayLifecycle.ps1'))
+            & $addCandidate $fromScript
+        } catch { }
+    }
+    if ($best) { return $best }
+    $flat = Join-Path $root 'tools\BobTrayLifecycle.ps1'
+    if (Test-Path -LiteralPath $flat) { return $flat }
+    return ''
+}
+
 function Get-BobiverseRepoMergedDir {
     # A flat tree: <Root>\<Sub>.  A split repo: a temp dir holding the union of every <service>\<Sub>.
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Sub)
