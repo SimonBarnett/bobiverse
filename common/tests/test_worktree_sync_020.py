@@ -468,10 +468,19 @@ def _t(rel):
 @pytest.mark.parametrize("rel,prod", [("bob/scripts/Start-Bob.ps1", "bob"), ("jeeves/scripts/Start-Jeeves.ps1", "jeeves"), ("airc/scripts/Start-AircConsole.ps1", "airc")])
 def test_start_scripts_ff_first_then_release_check_and_honour_opt_out(rel, prod):
     t = _t(rel)
-    assert f"& $sync -Product {prod}" in t
     assert "BOBIVERSE_REPO -and" not in t                      # no longer an opt-in: every start tries the work tree
     assert "BOBIVERSE_NO_UPDATE" in t
-    assert t.index("& $sync") < t.index("& $updater")   # dev path first, release path second
+    if prod == "bob":
+        # FR #9508: bob runs sync/updater out-of-process via Invoke-BobStartTimedScript.
+        assert "Invoke-BobStartTimedScript -Label 'sync-from-repo'" in t
+        assert "'-Product', 'bob'" in t
+        assert (
+            t.index("Invoke-BobStartTimedScript -Label 'sync-from-repo'")
+            < t.index("Invoke-BobStartTimedScript -Label 'self-update'")
+        )
+    else:
+        assert f"& $sync -Product {prod}" in t
+        assert t.index("& $sync") < t.index("& $updater")   # dev path first, release path second
 
 
 def test_sync_script_precedence_and_safety_contract():
