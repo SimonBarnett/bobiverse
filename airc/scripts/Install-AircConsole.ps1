@@ -772,34 +772,42 @@ if ($useAircServiceNet) {
 $nativeIrcTail = ''
 if ($useAircServiceNet -or $useAircExe) {
     if (-not $AuthMode) { $AuthMode = 'irc_ops' }
-    $nativeIrcTail = "--home `"$ConsoleHome`" --password-file `"$PasswordFile`" --sasl --shop-mode auto --auth-mode $AuthMode"
-    if ($MachineId) { $nativeIrcTail += " --machine `"$MachineId`"" }
-    if (-not $ShellMode -and $priorId -and $priorId.PSObject.Properties['ShellMode'] -and $priorId.ShellMode) {
-        $ShellMode = [string]$priorId.ShellMode
-    }
-    if (-not $Jobs -and $priorId -and $priorId.PSObject.Properties['Jobs'] -and $priorId.Jobs) {
-        $Jobs = [string]$priorId.Jobs
-    }
-    if (-not $UpdateCap -and $priorId -and $priorId.PSObject.Properties['UpdateCap'] -and $priorId.UpdateCap) {
-        $UpdateCap = [string]$priorId.UpdateCap
-    }
-    if (-not $ExtensionCap -and $priorId -and $priorId.PSObject.Properties['ExtensionCap'] -and $priorId.ExtensionCap) {
-        $ExtensionCap = [string]$priorId.ExtensionCap
-    }
-    if ($ShellMode -in @('off', 'operators')) { $nativeIrcTail += " --shell-mode $ShellMode" }
-    if ($Jobs -in @('off', 'on')) { $nativeIrcTail += " --jobs $Jobs" }
-    if ($UpdateCap -in @('off', 'on')) { $nativeIrcTail += " --update $UpdateCap" }
-    if ($ExtensionCap -in @('off', 'on')) { $nativeIrcTail += " --extension $ExtensionCap" }
-    if ($RequireAccount -or ($priorId -and $priorId.PSObject.Properties['RequireAccount'] -and $priorId.RequireAccount)) {
-        $nativeIrcTail += ' --require-account'
-        $RequireAccount = $true
-    }
-    if ($Accounts.Count -eq 0 -and $priorId -and $priorId.PSObject.Properties['Accounts'] -and $priorId.Accounts) {
-        $Accounts = @(([string]$priorId.Accounts) -split '[,;\s]+' | Where-Object { $_ })
-    }
-    if ($Accounts.Count -gt 0) {
-        $nativeIrcTail += ' --accounts'
-        foreach ($a in $Accounts) { $nativeIrcTail += " $a" }
+    # FR #11785: airc-service-net Main only accepts ServiceCli ImagePath whitelist switches.
+    # Capability flags (auth-mode, shell-mode, jobs, update, extension) live in config\airc.json.
+    if ($useAircServiceNet) {
+        $nativeIrcTail = "--home `"$ConsoleHome`" --password-file `"$PasswordFile`" --sasl --shop-mode auto"
+        if ($MachineId) { $nativeIrcTail += " --machine `"$MachineId`"" }
+    } else {
+        $nativeIrcTail = "--home `"$ConsoleHome`" --password-file `"$PasswordFile`" --sasl --shop-mode auto --auth-mode $AuthMode"
+        if ($MachineId) { $nativeIrcTail += " --machine `"$MachineId`"" }
+        if (-not $ShellMode -and $priorId -and $priorId.PSObject.Properties['ShellMode'] -and $priorId.ShellMode) {
+            $ShellMode = [string]$priorId.ShellMode
+        }
+        if (-not $Jobs -and $priorId -and $priorId.PSObject.Properties['Jobs'] -and $priorId.Jobs) {
+            $Jobs = [string]$priorId.Jobs
+        }
+        if (-not $UpdateCap -and $priorId -and $priorId.PSObject.Properties['UpdateCap'] -and $priorId.UpdateCap) {
+            $UpdateCap = [string]$priorId.UpdateCap
+        }
+        if (-not $ExtensionCap -and $priorId -and $priorId.PSObject.Properties['ExtensionCap'] -and $priorId.ExtensionCap) {
+            $ExtensionCap = [string]$priorId.ExtensionCap
+        }
+        if ($ShellMode -in @('off', 'operators')) { $nativeIrcTail += " --shell-mode $ShellMode" }
+        if ($Jobs -in @('off', 'on')) { $nativeIrcTail += " --jobs $Jobs" }
+        if ($UpdateCap -eq 'on') { $nativeIrcTail += " --update on" }
+        elseif ($UpdateCap -eq 'off') { $nativeIrcTail += " --update off" }
+        if ($ExtensionCap -in @('off', 'on')) { $nativeIrcTail += " --extension $ExtensionCap" }
+        if ($RequireAccount -or ($priorId -and $priorId.PSObject.Properties['RequireAccount'] -and $priorId.RequireAccount)) {
+            $nativeIrcTail += ' --require-account'
+            $RequireAccount = $true
+        }
+        if ($Accounts.Count -eq 0 -and $priorId -and $priorId.PSObject.Properties['Accounts'] -and $priorId.Accounts) {
+            $Accounts = @(([string]$priorId.Accounts) -split '[,;\s]+' | Where-Object { $_ })
+        }
+        if ($Accounts.Count -gt 0) {
+            $nativeIrcTail += ' --accounts'
+            foreach ($a in $Accounts) { $nativeIrcTail += " $a" }
+        }
     }
     # FR #11771: sc config replaces the whole binPath. A shop that already joins on
     # WSS must keep --transport and --ws-url. Dropping them leaves raw TCP, which
