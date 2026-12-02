@@ -1,4 +1,4 @@
-"""FR #12091: Start-Bob silent reap on flamingo (pid 47548) — pre-sync tray pin must include bob-tray.exe."""
+"""FR #12091: Start-Bob silent reap on flamingo (pid 47548) — pre-sync ForceNew must not depend on sync allowed."""
 from __future__ import annotations
 
 import sys
@@ -36,22 +36,24 @@ def test_fr12091_issue_cmdline_is_service_launcher_exempt():
     assert spw.bobiverse_service_launch_exempt(FLAMINGO_START_BOB_12091) is True
 
 
-def test_fr12091_start_bob_presync_tray_reload_before_sync():
+def test_fr12091_start_bob_presync_tray_reload_before_no_update_branch():
     t = START.read_text(encoding="utf-8")
-    assert "#12091" in t
-    idx = t.index("#12091")
-    block = t[idx : idx + 900]
+    idx_invoke = t.index("Invoke-BobStartPreSyncSilentWatchdogTrayReload -InstallRoot $InstallRoot")
+    idx_no_update = t.index("$noUpdateReason = Get-BobiverseNoUpdateReason")
+    assert idx_invoke < idx_no_update
+    fn_start = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
+    block = t[fn_start : fn_start + 1200]
     assert "Invoke-BobTraySilentWatchdogForceNewIfStale" in block
-    assert "tools\\bob-tray.exe" in block or "bob-tray.exe" in block
-    sync_idx = t.index("sync-from-repo")
-    assert idx < sync_idx
+    assert "FR #12091 pre-sync" in block
+    assert "no-update" in block.lower()
 
 
-def test_fr12091_lifecycle_pin_includes_bob_tray_exe_stamp():
+def test_fr12091_lifecycle_binary_behind_source_forces_tray_reload():
     t = LIFE.read_text(encoding="utf-8")
-    assert "FR #12091" in t
-    idx = t.index("function Invoke-BobTraySilentWatchdogForceNewIfStale")
-    block = t[idx : idx + 3200]
-    assert "FR #12091" in block
+    fn = "function Invoke-BobTraySilentWatchdogForceNewIfStale"
+    start = t.index(fn)
+    end = t.index("function Test-BobTrayProcessPresent", start)
+    block = t[start:end]
+    assert "reaperBehindBinary" in block
+    assert "SilentProcessReaper.cs" in block
     assert "bob-tray.exe" in block
-    assert "LastWriteTimeUtc" in block
