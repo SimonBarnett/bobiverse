@@ -221,6 +221,33 @@ def ensure_script_dir_on_path(
     return None
 
 
+def resolve_chair_heal_home(
+    chair: Path,
+    digest: Path,
+    payload: dict[str, Any] | None = None,
+) -> tuple[Path, str | None]:
+    """Digest home for ``push_idle_offers_via_chair_outbox`` after live-report starve.
+
+    On non-chair monitors (no local queue), heal must target ``JEEVES_MONITOR_DIGEST_HOME``
+    / ``BOB_DIGEST_HOME`` fleet tree (FR #11709). Returns ``(home, skip_reason)`` when heal
+    cannot run (missing fleet override).
+    """
+    payload = payload if isinstance(payload, dict) else {}
+    qpath = resolve_queue_path(chair, digest)
+    home = ops_home(chair, digest)
+    if qpath.parent != home:
+        home = qpath.parent
+    source = str(payload.get("source") or "")
+    overlay = bool(payload.get("non_chair_overlay"))
+    local_thin = overlay or source.startswith("live_report") or not qpath.is_file()
+    fleet = accepted_digest_home_override()
+    if local_thin and fleet is not None and (fleet / "queue.json").is_file():
+        return Path(fleet), None
+    if local_thin and not qpath.is_file():
+        return home, "non_chair_no_fleet_home"
+    return home, None
+
+
 def ops_home(chair: Path, digest: Path) -> Path:
     """FR #1043 / MRB #1234: best-effort ops root when queue+focus share a home.
 
