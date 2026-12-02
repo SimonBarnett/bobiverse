@@ -408,11 +408,11 @@ function Get-BobTrayPriorProcessHits {
 
 function Invoke-BobTraySilentWatchdogForceNewIfStale {
     <#
-      FR #12069 / #12072 / #12091 / #12106: ForceNew bob-tray when the live tray process started before the
+      FR #12069 / #12072 / #12091 / #12106 / #12109: ForceNew bob-tray when the live tray process started before the
       newest on-disk silent-watchdog pin (Start-Bob.ps1, silent_process_watchdog.py, SilentProcessReaper.cs, bob-tray.exe),
       or when SilentProcessReaper.cs is newer than tools\bob-tray.exe while a live tray is present.
-      Sync-BobiverseFromRepo calls this after pull; Start-Bob.ps1 calls it before out-of-process sync
-      so a stale reaper cannot kill the NSSM wrapper before sync finishes (receipt #12106 flamingo).
+      Sync-BobiverseFromRepo calls this after pull; Start-Bob.ps1 dots the newest lifecycle helper then calls this
+      before out-of-process sync so a stale reaper cannot kill the NSSM wrapper (receipts #12106 / #12109 flamingo).
     #>
     param(
         [Parameter(Mandatory)][string]$InstallRoot,
