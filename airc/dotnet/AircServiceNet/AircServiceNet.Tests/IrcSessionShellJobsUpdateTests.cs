@@ -73,21 +73,28 @@ public sealed class IrcSessionShellJobsUpdateTests
     }
 
     [Fact]
-    public async Task Shell_refused_for_unknown_cmd_on_shop()
+    public async Task Shell_runs_powershell_on_shop()
     {
         var (options, creds, log, fake) = MakeSession();
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var target = new IrcTransportTarget(IrcTransportKind.Tls, options.Host, options.PreferredPort);
         var session = new IrcSession(options, creds, log, fake, target, cts.Token);
         await BootstrapJoinedAsync(session, fake, cts.Token);
 
-        fake.EnqueueServerLine(":opnick!u@h PRIVMSG #testbox :Get-Process");
-        await Task.Delay(500, cts.Token);
+        fake.EnqueueServerLine(":opnick!u@h PRIVMSG #testbox :Write-Output shell-ok");
+        for (var i = 0; i < 40; i++)
+        {
+            await Task.Delay(250, cts.Token);
+            var replies = string.Join("\n", fake.Sent.Where(l => l.StartsWith("PRIVMSG opnick", StringComparison.Ordinal)));
+            if (replies.Contains("DONE", StringComparison.Ordinal) && replies.Contains("shell-ok", StringComparison.Ordinal))
+            {
+                Assert.Contains("exit=0", replies, StringComparison.Ordinal);
+                await cts.CancelAsync();
+                return;
+            }
+        }
 
-        var replies = string.Join("\n", fake.Sent.Where(l => l.StartsWith("PRIVMSG opnick", StringComparison.Ordinal)));
-        Assert.Contains("code=usage shell", replies, StringComparison.Ordinal);
-        Assert.Contains("exit=2", replies, StringComparison.Ordinal);
-        await cts.CancelAsync();
+        Assert.Fail("expected shell DONE with shell-ok output");
     }
 
     [Fact]
@@ -100,13 +107,21 @@ public sealed class IrcSessionShellJobsUpdateTests
         await BootstrapJoinedAsync(session, fake, cts.Token);
 
         fake.EnqueueServerLine(":opnick!u@h PRIVMSG #testbox :id=deadbeef Write-Output ping");
-        await Task.Delay(500, cts.Token);
+        for (var i = 0; i < 40; i++)
+        {
+            await Task.Delay(250, cts.Token);
+            var sent = fake.Sent.Where(l => l.StartsWith("PRIVMSG opnick", StringComparison.Ordinal)).ToList();
+            var joined = string.Join("\n", sent);
+            if (joined.Contains("DONE id=deadbeef exit=0", StringComparison.Ordinal)
+                && joined.Contains(" ping", StringComparison.Ordinal))
+            {
+                Assert.Contains(sent, l => l.Contains("out id=deadbeef", StringComparison.Ordinal));
+                await cts.CancelAsync();
+                return;
+            }
+        }
 
-        var sent = fake.Sent.Where(l => l.StartsWith("PRIVMSG opnick", StringComparison.Ordinal)).ToList();
-        Assert.Contains(sent, l => l.Contains("out id=deadbeef", StringComparison.Ordinal));
-        Assert.Contains(sent, l => l.Contains(" ping", StringComparison.Ordinal));
-        Assert.Contains(sent, l => l.Contains("DONE id=deadbeef exit=0", StringComparison.Ordinal));
-        await cts.CancelAsync();
+        Assert.Fail("expected shell ping DONE");
     }
 
     [Fact]
