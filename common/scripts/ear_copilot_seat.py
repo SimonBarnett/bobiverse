@@ -748,6 +748,30 @@ def process_irc_privmsg(
     )
 
 
+def copilot_seat_block_reason(home: Path | str) -> str:
+    """Empty when this Copilot seat may JOIN and HELO.
+
+    No Copilot reading is ``not_signed_in``. A present reading with no
+    allowance is ``no_tokens_remaining``.
+    """
+    import bob_copilot as bc
+
+    doc = bc.load_copilot_doc(home)
+    if not isinstance(doc, dict):
+        return "not_signed_in"
+    word = bc.token_availability(doc)
+    if word == "Available":
+        return ""
+    if word == "Not Available":
+        return "no_tokens_remaining"
+    try:
+        if cd.has_allowance(Path(home)):
+            return ""
+    except Exception:
+        pass
+    return "no_tokens_remaining"
+
+
 def run_one_copilot_seat(
     *,
     host: str,
@@ -768,9 +792,11 @@ def run_one_copilot_seat(
     """IRC shop client. Idle seats say ``!bored``. An addressed assign dispatches to Copilot."""
     stop = stop or threading.Event()
     write = log
-    block = ecw.copilot_block_reason(install_root)
-    if block:
-        write(log_line("shop-error", nick, reason=block))
+    seat_home = home if home is not None else Path(install_root) / "home"
+    blocked = copilot_seat_block_reason(seat_home)
+    if blocked:
+        ecw_cloud.announce_seat_error(install_root, nick, blocked, "shop")
+        write(log_line("leave", nick, reason=blocked))
         return
     ecw.write_copilot_seat_start_config(install_root, nick)
     write(log_line("connect", nick, model=model, build=build))
