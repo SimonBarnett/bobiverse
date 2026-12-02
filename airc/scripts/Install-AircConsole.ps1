@@ -640,11 +640,17 @@ function Remove-AircConsoleService {
         [Parameter(Mandatory)][string]$Name
     )
     $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
-    if (-not $svc) {
+    # FR #11689: a hidden service has an SCM key when Get-Service returns nothing.
+    $registered = [bool]$svc
+    if (-not $registered -and $Name -match '^[A-Za-z0-9_.-]{1,64}$') {
+        $registered = Test-Path -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
+    }
+    if (-not $registered) {
         Write-Host "INFO no existing $Name service"
         return
     }
-    Write-Host "INFO removing existing $Name (status=$($svc.Status))"
+    $statusText = if ($svc) { [string]$svc.Status } else { 'hidden' }
+    Write-Host "INFO removing existing $Name (status=$statusText)"
     $nssmHosted = $false
     if (Get-Command Test-BobiverseServiceHostedByNssm -ErrorAction SilentlyContinue) {
         $nssmHosted = Test-BobiverseServiceHostedByNssm -Name $Name
@@ -950,6 +956,11 @@ if ($env:AIRC_SELFTEST -ne '0') {
     Write-Host 'INFO FR #8009 connect self-test skipped AIRC_SELFTEST=0'
 }
 
-Get-Service $ServiceName | Format-Table Name, Status, StartType -AutoSize
+$done = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+if ($done) {
+    $done | Format-Table Name, Status, StartType -AutoSize
+} else {
+    Write-Host "INFO service $ServiceName registered (not visible to Get-Service on this token)"
+}
 Write-Host 'INFO Install complete (unattended #277).'
 Write-Host "INFO home=$ConsoleHome auth=control-channel +o/+h (FR #3639) + console.password (NickServ GUID) + ergo.password (from release config\\ergo.password)"
