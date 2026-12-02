@@ -80,9 +80,20 @@ namespace BobDialogs
             return false;
         }
 
+        /// <summary>FR #12044 / #12053: monitor arm-next-tick sleeps minutes before logging.</summary>
+        static bool BobiverseMonitorSleeperExempt(string cmdline)
+        {
+            if (string.IsNullOrEmpty(cmdline))
+                return false;
+            string low = cmdline.ToLowerInvariant().Replace('/', '\\');
+            return low.IndexOf("arm-next-tick.ps1", StringComparison.Ordinal) >= 0;
+        }
+
         static bool SilentReapExempt(string cmdline)
         {
-            return CloudSeatLaunchExempt(cmdline) || BobiverseServiceLaunchExempt(cmdline);
+            return CloudSeatLaunchExempt(cmdline)
+                || BobiverseServiceLaunchExempt(cmdline)
+                || BobiverseMonitorSleeperExempt(cmdline);
         }
         /// <summary>FR #11717: WMI sometimes returns null CommandLine — do not reap on image name only.</summary>
         static bool CmdlineDegraded(string cmdline, string exeName)

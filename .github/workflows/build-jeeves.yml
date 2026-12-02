@@ -44,7 +44,7 @@ on:
 
 # FR #9529: supersede stacked tip builds so hung runners do not pile behind newer pushes.
 concurrency:
-  group: build-jeeves-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: build-jeeves-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 permissions:
@@ -108,16 +108,10 @@ jobs:
           Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop
           git config --global user.email 'ci-bobiverse@users.noreply.github.com'
           git config --global user.name 'bobiverse-ci'
-          $shard = ${{ matrix.shard }}
-          $files = @(Get-ChildItem -Path (Join-Path $root 'jeeves\tests') -Filter 'test_*.py' |
-            Where-Object { $_.Name -notmatch 'webhook|opencode' } |
-            Sort-Object Name)
-          $mine = @()
-          for ($i = 0; $i -lt $files.Count; $i++) {
-            if (($i % 2) -eq $shard) { $mine += $files[$i].FullName }
-          }
-          if ($mine.Count -eq 0) { throw "shard $shard collected no chair tests" }
-          python -m pytest @mine -q --tb=short -rfE -p no:cacheprovider --timeout=180 --timeout-method=thread
+          $env:JEEVES_PYTEST_SHARD = '${{ matrix.shard }}'
+          $env:JEEVES_PYTEST_SHARD_MOD = '2'
+          $env:PYTHONPATH = "$root\jeeves\tests;$env:PYTHONPATH"
+          python -m pytest "$root\jeeves\tests" -q --tb=short -rfE -p no:cacheprovider -p ci_shard --ignore-glob=*webhook* --ignore-glob=*opencode* --timeout=180 --timeout-method=thread
           if ($LASTEXITCODE -ne 0) { throw "jeeves pytest exit $LASTEXITCODE" }
 
       - name: Pytest common models catalog (FR #9746)

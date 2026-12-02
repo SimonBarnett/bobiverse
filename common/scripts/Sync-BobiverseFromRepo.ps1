@@ -843,6 +843,29 @@ if ($Product -eq 'bob') {
                             $rx61 = '(?i)(^bob[\\/]scripts[\\/]start-bob\.ps1$|^common[\\/]scripts[\\/]silent_process_watchdog\.py$|^bob[\\/]tray[\\/]dialogs[\\/]silentprocessreaper\.cs$)'
                             $touched61 = @($names61 | Where-Object { "$_" -match $rx61 })
                             if ($touched61.Count -gt 0) {
+                                # FR #12303: ResidentWaiter lives in SilentProcessReaper.cs (#12250). FR #12061
+                                # ForceNew alone cannot load it when tools\bob-tray.exe predates the pulled .cs
+                                # (marchhare receipt #12303 pid 20648; class #12236).
+                                $reaperTouched61 = @($touched61 | Where-Object { "$_" -match '(?i)silentprocessreaper\.cs$' })
+                                if ($reaperTouched61.Count -gt 0) {
+                                    $dlgDir12303 = Join-Path $InstallRoot 'dialogs'
+                                    $reaperCs12303 = Join-Path $dlgDir12303 'SilentProcessReaper.cs'
+                                    if ((Test-Path -LiteralPath $reaperCs12303) -and (Test-Path -LiteralPath $trayBin61)) {
+                                        try {
+                                            $csUtc12303 = (Get-Item -LiteralPath $reaperCs12303).LastWriteTimeUtc
+                                            $exeUtc12303 = (Get-Item -LiteralPath $trayBin61).LastWriteTimeUtc
+                                            if ($csUtc12303 -gt $exeUtc12303) {
+                                                $bd12303 = Join-Path $InstallRoot 'scripts\Build-BobDialogs.ps1'
+                                                if (Test-Path -LiteralPath $bd12303) {
+                                                    [void](& $bd12303 -RepoRoot $InstallRoot -OutDir (Join-Path $InstallRoot 'tools') -SourceDir $dlgDir12303)
+                                                    Write-Host 'INFO sync FR #12303 compiled bob-tray.exe before FR #12061 ForceNew (SilentProcessReaper.cs in pull)'
+                                                }
+                                            }
+                                        } catch {
+                                            Write-Host ("WARN sync FR #12303 reaper recompile: {0}" -f $_.Exception.Message)
+                                        }
+                                    }
+                                }
                                 & $fleetStart61 -RepoRoot $InstallRoot -ForceNew -SkipTidy -SkipServiceRestart
                                 Write-Host ("INFO sync FR #12061 tray ForceNew (silent-watchdog paths in pull: {0})" -f (($touched61 | Select-Object -First 3) -join ','))
                             }
