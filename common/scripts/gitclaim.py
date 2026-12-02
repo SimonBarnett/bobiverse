@@ -24038,9 +24038,14 @@ def refresh_ready_work() -> int:
         return -1
     cleaned = [job for job in (_ready_job(row) for row in fetched) if job]
     with _ready_lock:
-        held = {_ready_key(row): str(row.get("offered_to") or "") for row in _ready_rows}
+        held = {
+            _ready_key(row): str(row.get("offered_to") or "").strip()
+            for row in _ready_rows
+            if str(row.get("offered_to") or "").strip()
+        }
         for job in cleaned:
-            prior = held.get(_ready_key(job)) or ""
+            key = _ready_key(job)
+            prior = held.get(key) or str(job.get("offered_to") or "").strip()
             if prior:
                 job["offered_to"] = prior
         _ready_rows[:] = cleaned
