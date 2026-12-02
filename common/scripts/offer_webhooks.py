@@ -74,6 +74,10 @@ def bored_seconds(store, rows, seat):
     answer_bored(store, rows, seat)
     return time.monotonic() - start
 
+def chair_clear_done(repo, task, item_id) -> dict:
+    return clear_offered(_chair_store, repo, task, item_id)
+
+
 def clear_offered(store, repo, task, item_id):
     store.pop((str(repo), str(task), str(item_id)), None)
     return {"ok": True, "offered_to": ""}
