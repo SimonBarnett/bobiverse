@@ -1076,6 +1076,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When BOB_GITJOBS_SERVER is set, GET /bob/v1/models must answer from gitjobs.AgentModel and CliModel. A frozen webhooks.exe keeps the old file path until BobWebhooks is replaced. grok update --channel unified will not install a Windows build whose Authenticode signature is not Valid.
 <!-- harvest-tip:intake-in_ens_3d22726f99ad -->
 - When a cloud seat is offered a job it already closed, send NACK and reason=not-run. Do not resend the old DONE line.
+<!-- harvest-tip:intake-in_ens_5fa617bb8360 -->
+- Conflict-FIX when PR already merged: confirm main + tests, DONE FIX with PR URL---no extra fold.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
