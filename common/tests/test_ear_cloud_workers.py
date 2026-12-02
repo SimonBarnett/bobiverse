@@ -106,7 +106,9 @@ def test_agent_error_posts_intake(tmp_path, monkeypatch):
         opener=_open,
     )
     assert sent["url"].endswith("/bob/v1/intake")
-    assert "SimonBarnett/bobiverse" in sent["body"]
+    doc = json.loads(sent["body"])
+    assert doc["repo"] == "SimonBarnett/bobiverse"
+    assert doc["dedupe_key"] == doc["idempotency_key"]
     assert "gh_auth_missing" in sent["body"]
     assert any("step=intake" in line for line in lines)
     ecw.append_agent_log(tmp_path / "agent.log", "password=hunter2")

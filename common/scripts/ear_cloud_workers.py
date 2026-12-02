@@ -2058,6 +2058,7 @@ def report_agent_error(
     """CAST IRON: every cloud-agent error is an intake issue on bobiverse."""
     why = cloud_intake_why(reason, detail, exc=exc)
     evidence = safe_irc_reason(detail)
+    intake_key = f"cloud-agent:{nick}:{job}:{why}"[:128]
     payload = {
         "kind": "issue",
         "repo": "SimonBarnett/bobiverse",
@@ -2070,7 +2071,8 @@ def report_agent_error(
             "fix: after AGENT_STALL_S the ear GIVEUPs reason=agent_stall, terminates the agent, "
             "and files POST /bob/v1/intake"
         ),
-        "idempotency_key": f"cloud-agent:{nick}:{job}:{why}"[:128],
+        "idempotency_key": intake_key,
+        "dedupe_key": intake_key,
         "source": {"machine": nick.split("-")[0], "agent": "ear-cloud", "skill_book": "bobiverse-bob"},
     }
     url = "https://bob.ntsa.uk/bob/v1/intake"
