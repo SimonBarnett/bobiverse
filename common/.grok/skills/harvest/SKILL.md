@@ -1086,6 +1086,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - LocalOnly engine hover: empty hoverPcentRows and guard PcentRows loop in Get-BobCursorPoolsForTray before Save-BobCursorPool*
 <!-- harvest-tip:intake-in_ens_64a0106f29cf -->
 - When hidden own-process services have failure-restart actions, clear actions before sc stop and fail the gone-wait if queryex shows RUNNING during sc delete.
+<!-- harvest-tip:intake-in_ens_430b6068d39d -->
+- WinPS Stop + python 2>&1: wrap native calls in Continue and init script-scoped vars before StrictMode reads
+<!-- harvest-tip:intake-in_ac7b2a95a5f34d8a -->
+- When chair offers a closed verdict board FR, check merged PR before re-implement; stamp closed rows on resync is the fix
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

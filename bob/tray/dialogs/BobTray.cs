@@ -24,6 +24,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Reflection;
 using System.Text;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
@@ -1157,29 +1158,8 @@ namespace BobDialogs
             };
             miAgents.DropDownItems.Add(miPriority);
             ToolStripMenuItem miJeeves = new ToolStripMenuItem("Jeeves");
-            // Agents > Jeeves paints the icon embedded in the vendored jeeves-mcp exe.
-            string jeevesExe = Path.Combine(root, "vendor", "jeeves", "JeevesAgent.exe");
-            bool jeevesIconOk = false;
-            try
-            {
-                if (File.Exists(jeevesExe))
-                {
-                    Icon ico = Icon.ExtractAssociatedIcon(jeevesExe);
-                    if (ico != null)
-                    {
-                        miJeeves.Image = ico.ToBitmap();
-                        jeevesIconOk = miJeeves.Image != null;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                TrayLifecycle.Write("jeeves", "action", "menu-icon failed", "path", jeevesExe, "error", ex.Message, "ok", "0");
-            }
-            if (jeevesIconOk)
-                TrayLifecycle.Write("jeeves", "action", "menu-icon", "path", jeevesExe, "file", "JeevesAgent.exe", "source", "jeeves-mcp", "ok", "1");
-            else
-                TrayLifecycle.Write("jeeves", "action", "menu-icon MISSING", "path", jeevesExe, "file", "JeevesAgent.exe", "ok", "0");
+            // JeevesAgent.exe has no associated icon. Use the butler mark.
+            TryApplyTrayMenuIcon(miJeeves, root, "jeeves-butler.ico", "jeeves");
             miJeeves.Click += delegate {
                 // FR #8686 / BOB-36: require J: before Jeeves starts. Missing map shows a dialog and quits the start.
                 if (!JeevesJDrivePresent(@"J:\"))
@@ -2472,6 +2452,50 @@ namespace BobDialogs
             }
         }
 
+        // grok 2.0.7 has --model and --reasoning-effort, and no context argv.
+        // model.<id>.context_window in GROK_CONFIG is the per-process window (256 -> 256000).
+        static string GrokContextTokens(string label)
+        {
+            string s = (label ?? "").Trim();
+            if (s.Length == 0) return "";
+            int n;
+            if (!int.TryParse(s, out n) || n <= 0) return "";
+            if (n < 1000) return (n * 1000).ToString();
+            return n.ToString();
+        }
+
+        static void ApplyGrokLaunchConfig(ProcessStartInfo psi, string model, string context, string effort)
+        {
+            if (psi == null) return;
+            string tokens = GrokContextTokens(context);
+            string mid = (model ?? "").Trim().Replace("\\", "").Replace("\"", "");
+            string eff = (effort ?? "").Trim().ToLowerInvariant().Replace("\"", "");
+            if (mid.Length == 0 || (tokens.Length == 0 && eff.Length == 0)) return;
+            StringBuilder sb = new StringBuilder();
+            sb.Append("{");
+            if (tokens.Length > 0)
+            {
+                sb.Append("\"model\":{\"");
+                sb.Append(mid);
+                sb.Append("\":{\"context_window\":");
+                sb.Append(tokens);
+                sb.Append("}}");
+            }
+            if (tokens.Length > 0) sb.Append(",");
+            sb.Append("\"models\":{\"default\":\"");
+            sb.Append(mid);
+            sb.Append("\"");
+            if (eff == "low" || eff == "medium" || eff == "high")
+            {
+                sb.Append(",\"default_reasoning_effort\":\"");
+                sb.Append(eff);
+                sb.Append("\"");
+            }
+            sb.Append("}");
+            sb.Append("}");
+            try { psi.EnvironmentVariables["GROK_CONFIG"] = sb.ToString(); } catch { }
+        }
+
         void OnAgentChoiceClick(object sender, EventArgs e)
         {
             ToolStripMenuItem mi = sender as ToolStripMenuItem;
@@ -2773,6 +2797,7 @@ namespace BobDialogs
                 if (context.Length > 0) priArgs += " --context " + context;
                 if (effort.Length > 0) priArgs += " --effort " + effort;
                 psi.Arguments = priArgs;
+                ApplyGrokLaunchConfig(psi, model, context, effort);
                 Process.Start(psi);
             }
             catch (Exception ex)
@@ -2827,14 +2852,14 @@ namespace BobDialogs
             }
             try
             {
+                string jeevesRoot = Path.Combine(root, "vendor", "jeeves", "jeeves-agent");
                 ProcessStartInfo psi = new ProcessStartInfo();
                 psi.FileName = exe;
                 psi.WorkingDirectory = jeevesCwd;
                 psi.UseShellExecute = false;
-                string jArgs = "--install-root \"" + root.Replace("\"", "") + "\" --model " + model;
-                if (context.Length > 0) jArgs += " --context " + context;
-                if (effort.Length > 0) jArgs += " --effort " + effort;
-                psi.Arguments = jArgs;
+                psi.Arguments = "--root \"" + jeevesRoot.Replace("\"", "") + "\"";
+                ApplyGrokLaunchConfig(psi, model, context, effort);
+                TrayLifecycle.Write("jeeves", "action", "start exe", "path", exe, "mcp", "jeeves+plan+bob");
                 try { psi.EnvironmentVariables[JeevesJMcp.EnvName] = JeevesJMcp.SkillsRoot; } catch { }
                 try
                 {
@@ -2970,6 +2995,7 @@ namespace BobDialogs
                 if (context.Length > 0) planArgs += " --context " + context;
                 if (effort.Length > 0) planArgs += " --effort " + effort;
                 psi.Arguments = planArgs;
+                ApplyGrokLaunchConfig(psi, model, context, effort);
                 try { psi.EnvironmentVariables["PLAN_AGENT_ROOT"] = planRoot; } catch { }
                 Process.Start(psi);
             }
