@@ -12222,6 +12222,10 @@ def _purge_dead_fix_accepted(
 
 def format_assign_line(nick: str, row: dict) -> str:
     """Wire line the seats and Watch-AgentHealth parse: ``<nick>: FR|MRB|UAT owner/repo#N url``."""
+    with contextlib.suppress(Exception):
+        import offer_webhooks
+
+        offer_webhooks.chair_mark_offered(row, nick)
     num = str(row.get("id") or "").strip().lstrip("#")
     line = f"{nick}: {_canon_task(row)} {row.get('repo') or ''}#{num} {resolve_assign_url(row)}"
     try:
