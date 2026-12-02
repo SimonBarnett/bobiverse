@@ -12,3 +12,11 @@ def mark_offered(store, repo, task, item_id, seat):
         return {"ok": False, "error": "already_given", "offered_to": store[key]}
     store[key] = str(seat)
     return {"ok": True, "repo": str(repo), "task": str(task), "id": str(item_id), "offered_to": str(seat)}
+
+def already_offered(store, seat):
+    rows = [
+        {"repo": repo, "task": task, "id": item_id, "offered_to": who}
+        for (repo, task, item_id), who in store.items()
+        if who == seat
+    ]
+    return {"offered": bool(rows), "rows": rows}
