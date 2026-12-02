@@ -18196,6 +18196,150 @@ def note_stale_build(nick: str, why: str, *, report=None) -> bool:
     return True
 
 
+def worker_stdout_silence_threshold_s() -> float:
+    """Seconds without stdout growth before intake (FR #10488). Default 180."""
+    return _env_float("BOB_WORKER_STDOUT_SILENCE_S", 180.0, 30.0, 3600.0)
+
+
+def resolve_stdout_monitor_path(run_dir: Path | str, *, env: dict | None = None) -> Path:
+    """Prefer agent-stdout.log, else worker.log, else BOB_WORKER_STDOUT_LOG (FR #10488)."""
+    env = os.environ if env is None else env
+    rd = Path(run_dir)
+    agent = rd / "agent-stdout.log"
+    if agent.is_file():
+        return agent
+    worker = rd / "worker.log"
+    if worker.is_file():
+        return worker
+    override = (env.get("BOB_WORKER_STDOUT_LOG") or "").strip()
+    if override:
+        return Path(override)
+    return worker
+
+
+def stdout_log_fingerprint(path: Path) -> tuple[int, float]:
+    try:
+        st = path.stat()
+        return (int(st.st_size), float(st.st_mtime))
+    except OSError:
+        return (0, 0.0)
+
+
+def read_scrubbed_stdout_tail(path: Path, *, max_bytes: int = 4096) -> str:
+    try:
+        if not path.is_file():
+            return ""
+        size = path.stat().st_size
+        with path.open("rb") as fh:
+            start = max(0, size - max(0, int(max_bytes)))
+            fh.seek(start)
+            raw = fh.read().decode("utf-8", errors="replace")
+        return _scrub(raw)[-max_bytes:]
+    except OSError:
+        return ""
+
+
+@dataclass
+class StdoutSilenceState:
+    fingerprint: tuple[int, float] = (0, 0)
+    quiet_since: float | None = None
+    filed_quiet_fp: tuple[int, float] | None = None
+
+
+def stdout_silence_tick(
+    *,
+    state: StdoutSilenceState | None,
+    now: float,
+    ack_open: bool,
+    path: Path | None,
+    threshold_s: float,
+    job_key: str = "",
+) -> tuple[StdoutSilenceState, bool]:
+    """Return updated state and whether to file intake (one post per quiet episode)."""
+    if not ack_open or not str(job_key or "").strip():
+        return StdoutSilenceState(), False
+    if path is None:
+        return StdoutSilenceState(), False
+    fp = stdout_log_fingerprint(path)
+    st = state or StdoutSilenceState()
+    if fp != st.fingerprint:
+        return StdoutSilenceState(fingerprint=fp, quiet_since=now, filed_quiet_fp=None), False
+    quiet_since = st.quiet_since if st.quiet_since is not None else now
+    if st.filed_quiet_fp == fp:
+        return (
+            StdoutSilenceState(fingerprint=fp, quiet_since=quiet_since, filed_quiet_fp=fp),
+            False,
+        )
+    elapsed = float(now) - float(quiet_since)
+    if elapsed > float(threshold_s):
+        return (
+            StdoutSilenceState(fingerprint=fp, quiet_since=quiet_since, filed_quiet_fp=fp),
+            True,
+        )
+    return (
+        StdoutSilenceState(fingerprint=fp, quiet_since=quiet_since, filed_quiet_fp=st.filed_quiet_fp),
+        False,
+    )
+
+
+def report_worker_stdout_silence(
+    *,
+    job_key: str = "",
+    machine: str = "",
+    nick: str = "",
+    kind: str = "",
+    path: Path | str | None = None,
+    silence_s: float = 0.0,
+    log: Optional[Callable[[str], None]] = None,
+    filer_post: Optional[Callable[..., dict]] = None,
+) -> dict:
+    """FR #10488: one intake per job per stdout-quiet episode while ACK is open."""
+    if filer_post is None and _intake_disabled_by_env():
+        return {"ok": True, "skipped": True, "reason": "pytest"}
+    if not str(job_key or "").strip():
+        return {"ok": True, "skipped": True, "reason": "no-job"}
+    job = " ".join(_scrub(str(job_key or "")).split())[:120] or "(none)"
+    mid = re.sub(r"[^a-z0-9._-]+", "-", str(machine or "unknown").strip().lower()).strip("-") or "unknown"
+    nick_s = _scrub(str(nick or ""))[:80]
+    kind_s = (kind or "").strip().lower() or "unknown"
+    log_path = Path(path) if path is not None else None
+    tail = read_scrubbed_stdout_tail(log_path) if log_path is not None else ""
+    tail = tail[-4096:]
+    fp = stdout_log_fingerprint(log_path) if log_path is not None else (0, 0.0)
+    key = f"stdout-silence|{job}|{fp[0]}|{int(fp[1])}"[:128]
+    title = "bug: seat stdout silent during job (FR #10488)"
+    body = (
+        "What: captured stdout did not grow for more than "
+        f"{worker_stdout_silence_threshold_s():.0f}s while a job was ACKed.\n"
+        f"Where: machine={mid} nick={nick_s} kind={kind_s} job={job}\n"
+        f"log={log_path}\n"
+        f"silence_s={silence_s:.1f}\n"
+        "Stdout tail (scrubbed):\n"
+        f"{tail or '(empty)'}\n"
+        "No secrets."
+    )
+    if log:
+        try:
+            log(f"worker: stdout-silence intake job={job} silence_s={silence_s:.0f} path={log_path}")
+        except Exception:
+            pass
+    if filer_post is not None:
+        try:
+            return filer_post(title, body, repo="SimonBarnett/bobiverse", sig=key, exe="bob-worker") or {
+                "ok": True,
+                "key": key,
+            }
+        except Exception:
+            return {"ok": False, "key": key}
+    try:
+        import crash_report
+
+        crash_report._post_intake(title, body, repo="SimonBarnett/bobiverse", sig=key, exe="bob-worker")
+        return {"ok": True, "key": key}
+    except Exception:
+        return {"ok": False, "key": key}
+
+
 # --------------------------------------------------------------------------------------------- supervisor
 class Supervisor:
     """Owns: the IRC seat, the relay, ONE agent at a time. Everything funnels through shutdown()."""
@@ -18294,6 +18438,9 @@ class Supervisor:
             self.bored.kind = (self.kind or "").strip().lower()
         # FR #2383: assign injected + no run-dir ACK while agent keeps turning → remind then recycle.
         self.ack_miss = AssignAckMiss()
+        # FR #10488: stdout silence intake while ACK is open.
+        self._stdout_silence = StdoutSilenceState()
+        self._stdout_silence_job = ""
         # FR #2875: turn_ended with ACK open and no DONE → remind via run-dir inject, then release.
         if self.bored is not None:
             self.bored.done_miss_remind_fn = self._inject_done_miss_reminder
@@ -21235,6 +21382,45 @@ class Supervisor:
                 continue
             # FR #2383: agent still alive/turning but never ACK'd via run-dir outbox.
             self._check_ack_miss(proc)
+            # FR #10488: stdout capture quiet while job ACKed → one intake with tail.
+            self._check_stdout_silence()
+
+    def _check_stdout_silence(self) -> None:
+        bored = self.bored
+        if bored is None or not getattr(bored, "_ack_open", False):
+            self._stdout_silence = StdoutSilenceState()
+            self._stdout_silence_job = ""
+            return
+        job_key = str(getattr(bored, "_ack_job_key", None) or "").strip()
+        if not job_key:
+            return
+        if job_key != self._stdout_silence_job:
+            self._stdout_silence = StdoutSilenceState()
+            self._stdout_silence_job = job_key
+        path = resolve_stdout_monitor_path(self.run_dir)
+        threshold = worker_stdout_silence_threshold_s()
+        now = float(self.clock())
+        new_state, should_file = stdout_silence_tick(
+            state=self._stdout_silence,
+            now=now,
+            ack_open=True,
+            path=path,
+            threshold_s=threshold,
+            job_key=job_key,
+        )
+        self._stdout_silence = new_state
+        if not should_file:
+            return
+        quiet_since = new_state.quiet_since if new_state.quiet_since is not None else now
+        report_worker_stdout_silence(
+            job_key=job_key,
+            machine=self.machine,
+            nick=self.nick,
+            kind=self.kind,
+            path=path,
+            silence_s=now - quiet_since,
+            log=self.log,
+        )
 
     def _check_grok_shell_hung(self) -> bool:
         """FR #9612: empty ConPTY call logs while shell tools ran → GIVEUP shell-hung + recycle."""
