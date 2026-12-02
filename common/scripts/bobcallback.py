@@ -1275,6 +1275,19 @@ def handle_request(
             return code, payload
         if verb in ("POST", "DELETE"):
             return 405, b""
+    # FR #12390: offer webhooks (mark-offered, etc.) — JSON only, no in-process planner.
+    if route.startswith("/bob/v1/offer"):
+        allow = allow_ips if allow_ips is not None else load_allow_ips()
+        ip = (allow_peer_ip(peer_ip, headers) or "").split("%", 1)[0]
+        if allow and ip not in allow:
+            return 403, b""
+        import offer_webhooks
+
+        code, payload = offer_webhooks.handle_http(verb, route, body, home)
+        if payload is not None:
+            stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
+            return code, payload
+        return code, b""
     # /gitlocal: database API. /bob/v1/git stays the GitHub webhook.
     if route == "/gitlocal" or route.startswith("/gitlocal/"):
         if verb not in ("GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"):
