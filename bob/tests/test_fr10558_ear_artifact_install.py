@@ -16,6 +16,7 @@ def test_fr10558_artifact_installer_pins():
     assert "verify-failed" in t
     assert "rate-limited" in t.lower() or "RateLimit" in t
     assert "Install-BobEarExe.ps1" in t
+    assert "Invoke-BobiverseBypassFileScript" in t
     assert "-SkipSmoke" not in t
 
 

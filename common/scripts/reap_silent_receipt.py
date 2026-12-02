@@ -37,6 +37,8 @@ CLOSE_COMMENT = (
     "Marchhare ps-script host reaped before that tray fix loaded (FR #12236 pid 17992). "
     "Sync must recompile bob-tray.exe before FR #12061 ForceNew when SilentProcessReaper.cs "
     "changes without a newer bob-tray.exe (FR #12303 pid 20648 marchhare). "
+    "Marchhare ps-script host reaped before that sync recompile loaded on the host "
+    "(FR #12324 pid 16628 marchhare). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
