@@ -13262,6 +13262,19 @@ def offer_after_release(
     if delivered:
         with contextlib.suppress(Exception):
             announce_fleet_work(home, "OFFER", nick, job)
+        with contextlib.suppress(Exception):
+            import offer_webhooks
+
+            store = offer_webhooks.load_store(home)
+            offer_webhooks.mark_offered(
+                store,
+                str(job.get("repo") or ""),
+                str(job.get("task") or ""),
+                str(job.get("id") or ""),
+                nick,
+            )
+            offer_webhooks.save_store(home, store)
+            offer_webhooks.chair_used_webhook()
     if not delivered:
         # FR #4089: undelivered push must not leave the seat blocked by its own pin/hold.
         with contextlib.suppress(Exception):
@@ -20196,6 +20209,10 @@ def ledger_note_event(home: Path, nick: str, verb: str, task: str, repo: str, id
         # FR #1323: survive done[] trim / resync races - do not re-offer this MRB.
         stamp_mrb_done(home, repo, ident)
     if verb_u == "DONE":
+        with contextlib.suppress(Exception):
+            import offer_webhooks
+
+            offer_webhooks.chair_clear_done(home, repo, task_u, ident)
         # FR #4642: per-seat DONE stamp. A later ACK of the same job is a duplicate
         # unless an offer was stamped after this DONE.
         with contextlib.suppress(Exception):
@@ -25373,6 +25390,12 @@ def bored_gate(
     shop = worker_shop_channel(nick)
     if shop is None or _channel(channel) != shop:
         return "ignore"
+    # Offer webhooks: a seat that already holds a mark does not get another job.
+    with contextlib.suppress(Exception):
+        import offer_webhooks
+
+        if offer_webhooks.already_offered(offer_webhooks.load_store(home), nick)["offered"]:
+            return "busy"
     # !bored is a new seat process. Do not NAK "wait" from the previous
     # process's activity stamp.
     # FR #4181: out-of-fuel mark blocks !bored offers until clear_seat_out_of_fuel.

@@ -5787,6 +5787,8 @@ class Client:
         session_started = getattr(self, "_irc_session_started", None)
         if session_started is None:
             session_started = getattr(self, "_process_started", None)
+        # The chair planner chooses the job. Offer webhooks record that choice
+        # after delivery. They do not assign the first unaccepted row.
         gate = gitclaim.bored_gate(
             self.home, src, target, now, session_started=session_started
         )
