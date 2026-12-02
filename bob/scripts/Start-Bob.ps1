@@ -27,6 +27,7 @@ $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyI
 $MachineId = ($MachineId -replace '[^A-Za-z0-9_-]+', '-').Trim('-_').ToLowerInvariant()
 $nick = "Bob-$MachineId"
 if (-not $InstallRoot) { $InstallRoot = Split-Path -Parent $scriptDir }
+try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { }
 if (-not $BobHome) {
     # Prefer profile home when running as a real user; service-local home under LocalSystem (issue #3).
     if (Test-BobiverseIsLocalSystem) {
@@ -66,6 +67,47 @@ if (Test-Path -LiteralPath $nsFile) {
 #      ff'd tree counts), so the MSI path stays the safety net for boxes where git is unavailable.
 #   Opt out of BOTH with BOBIVERSE_NO_UPDATE=1 (FR #6259: trim Process+Machine via Get-BobiverseNoUpdateReason;
 #   suppress Sync AND Update invocation before either begins). Release-only opt out: BOB_AUTOUPDATE=0.
+function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130 / #12146: stale bob-tray can reap this NSSM wrapper during sync;
+    # reload before sync even when no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720,
+    # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12146 pid 13616 flamingo; class #12072).
+    Write-Host 'INFO FR #12146 pre-sync silent-watchdog tray reload begin'
+    $preSyncStartedUtc = [DateTime]::UtcNow
+    try {
+        $life = ''
+        if (Get-Command Get-BobTrayLifecycleDotSourcePath -ErrorAction SilentlyContinue) {
+            $life = [string](Get-BobTrayLifecycleDotSourcePath -InstallRoot $InstallRoot -ScriptDir $scriptDir)
+        }
+        if (-not $life) { $life = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1' }
+        if (Test-Path -LiteralPath $life) {
+            . $life
+            if (Get-Command Invoke-BobTraySilentWatchdogForceNewIfStale -ErrorAction SilentlyContinue) {
+                $forceStartedUtc = $preSyncStartedUtc.AddSeconds(-5)
+                $forced = [bool](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12146 pre-sync')
+                $trayPresent = (@(Get-Process -Name 'bob-tray' -ErrorAction SilentlyContinue).Count -gt 0)
+                $needSettle = $forced -or $trayPresent
+                $settleOk = $true
+                if ($needSettle -and (Get-Command Wait-BobTraySilentWatchdogForceNewSettle -ErrorAction SilentlyContinue)) {
+                    $settleOk = [bool](Wait-BobTraySilentWatchdogForceNewSettle -NotBeforeUtc $forceStartedUtc -LogTag 'FR #12146 pre-sync')
+                }
+                $staleRemain = @()
+                if (Get-Command Get-BobTrayStaleSilentReaperProcessIds -ErrorAction SilentlyContinue) {
+                    $staleRemain = @(Get-BobTrayStaleSilentReaperProcessIds -NotBeforeUtc $forceStartedUtc)
+                }
+                if ((-not $settleOk) -or ($staleRemain.Count -gt 0)) {
+                    if (Get-Command Wait-BobStartNssmSilentWatchdogSafePulse -ErrorAction SilentlyContinue) {
+                        Write-Host ("INFO FR #12146 pre-sync safe-pulse stale_tray={0} settle_ok={1}" -f ($staleRemain -join ','), $settleOk)
+                        [void](Wait-BobStartNssmSilentWatchdogSafePulse -LogTag 'FR #12146 pre-sync')
+                    }
+                }
+            }
+        }
+    } catch {
+        Write-Host ("WARN FR #12146 tray reload: {0}" -f $_.Exception.Message)
+    }
+}
+Invoke-BobStartPreSyncSilentWatchdogTrayReload -InstallRoot $InstallRoot
 $noUpdateReason = Get-BobiverseNoUpdateReason -InstallRoot $InstallRoot
 if ($noUpdateReason) {
     Write-Host ("INFO no-update-guard seen=1 effective=1 reason={0} sync=suppressed updater=suppressed" -f $noUpdateReason)
@@ -134,19 +176,6 @@ if ($noUpdateReason) {
         } finally {
             if ($p) { try { $p.Dispose() } catch { } }
         }
-    }
-    # FR #12072: stale bob-tray can reap this NSSM wrapper during sync before sync-end ForceNew
-    # (receipt #12072 pid 24876 flamingo; class #12069). Reload tray from on-disk pins first.
-    try {
-        $life72 = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
-        if (Test-Path -LiteralPath $life72) {
-            . $life72
-            if (Get-Command Invoke-BobTraySilentWatchdogForceNewIfStale -ErrorAction SilentlyContinue) {
-                [void](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12072 pre-sync')
-            }
-        }
-    } catch {
-        Write-Host ("WARN FR #12072 tray reload: {0}" -f $_.Exception.Message)
     }
     $sync = Join-Path $scriptDir 'Sync-BobiverseFromRepo.ps1'
     Invoke-BobStartTimedScript -Label 'sync-from-repo' -FilePath $sync `
