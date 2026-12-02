@@ -163,8 +163,8 @@ def _inbound() -> list[DocEntry]:
             retry_idempotency="GET and HEAD are safe. Writes upsert the same identity.",
             rate_limits="Proxy only.",
             reachability=(
-                "Documented at https://bob.ntsa.uk/docs/webhooks/gitlocal.html. "
-                "BobWebhooks serves /gitlocal. Peers outside the report allow-list receive 403."
+                "Public Cloudflare. IIS BobGitlocalWebhook rewrites to the chair. "
+                "Peers outside the report allow-list receive 403."
             ),
             source="common/scripts/gitjobs_http.py, bobcallback.py",
             fr="gitjobs",
@@ -189,8 +189,7 @@ def _inbound() -> list[DocEntry]:
             retry_idempotency="Safe GET.",
             rate_limits="Proxy only.",
             reachability=(
-                "Documented at https://bob.ntsa.uk/docs/webhooks/gitlocal.html. "
-                "BobWebhooks serves /gitlocal/work."
+                "Public Cloudflare. IIS BobGitlocalWebhook rewrites /gitlocal/work to the chair."
             ),
             source="common/scripts/gitjobs_http.py",
             fr="gitjobs",
@@ -215,7 +214,9 @@ def _inbound() -> list[DocEntry]:
             status_codes="200; 400 missing_note; 403 allow-list; 404; 503 gitjobs_unconfigured.",
             retry_idempotency="POST appends a new note. PATCH and DELETE address one note_id.",
             rate_limits="Proxy only.",
-            reachability="Documented at https://bob.ntsa.uk/docs/webhooks/gitlocal.html.",
+            reachability=(
+                "Public Cloudflare. IIS BobGitlocalWebhook rewrites /gitlocal/notes to the chair."
+            ),
             source="common/scripts/gitjobs_http.py",
             fr="gitjobs",
             html_rel="docs/webhooks/gitlocal.html",
