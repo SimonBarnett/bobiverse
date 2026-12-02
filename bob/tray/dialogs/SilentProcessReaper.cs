@@ -50,7 +50,7 @@ namespace BobDialogs
             "start-bobfleettray.ps1",
         };
 
-        /// <summary>FR #11987 / #11953: NSSM Start-* and fleet tray wrappers block with no log redirect.</summary>
+        /// <summary>FR #11987 / #11992 / #11953: NSSM Start-* and fleet tray wrappers; quiet during sync.</summary>
         static bool BobiverseServiceLaunchExempt(string cmdline)
         {
             if (string.IsNullOrEmpty(cmdline))

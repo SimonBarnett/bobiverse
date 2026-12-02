@@ -116,10 +116,10 @@ _SERVICE_WRAPPER_SCRIPTS = (
 
 
 def bobiverse_service_launch_exempt(cmdline: str) -> bool:
-    """Do not reap NSSM service PowerShell wrappers (FR #11987 / #11953).
+    """Do not reap NSSM service PowerShell wrappers (FR #11987 / #11992 / #11953).
 
-    Start-Bob.ps1 blocks on bob-ear.exe with no cmdline log redirect; the tray
-    watchdog otherwise treats the parent as wedged after ``SILENT_THRESHOLD_S``.
+    Start-* wrappers can sit quiet for minutes during out-of-process git sync
+    (FR #9508) with no stdout redirect for the watchdog to observe.
     """
     low = (cmdline or "").lower().replace("/", "\\")
     return any(name in low for name in _SERVICE_WRAPPER_SCRIPTS)
