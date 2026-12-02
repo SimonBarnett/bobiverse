@@ -52,3 +52,32 @@ def test_native_script_loads_scm_helper_when_needed():
 def test_install_console_still_keeps_service_on_upgrade():
     t = INSTALL.read_text(encoding="utf-8-sig")
     assert "Remove-BobiverseServiceScOnly -Name $Name -KeepService" in t
+
+
+def test_existed_upgrade_imports_scm_helper_before_sc_config():
+    reg = _register_native_body()
+    existed = reg[reg.index("if ($existed)") : reg.index("} else {", reg.index("if ($existed)"))]
+    assert existed.index("Import-BobiverseNativeServiceScmIfNeeded") < existed.index(
+        "Invoke-BobiverseServiceScConfig"
+    )
+
+
+def test_sc_config_system_path_passes_full_config_argv():
+    t = SCM.read_text(encoding="utf-8-sig")
+    block = t[
+        t.index("function Invoke-BobiverseServiceScConfig") : t.index(
+            "function Invoke-BobiverseServiceScSelfTest"
+        )
+    ]
+    assert "Invoke-BobiverseScExeViaSystem -ScArgs $configArgs" in block
+
+
+def test_registry_fallback_maps_start_auto_to_dword_2():
+    t = SCM.read_text(encoding="utf-8-sig")
+    reg_fn = t[
+        t.index("function Set-BobiverseNativeServiceConfigRegistry") : t.index(
+            "function Invoke-BobiverseServiceScConfig"
+        )
+    ]
+    assert "default { 2 }" in reg_fn
+    assert "Start -Value $startDword -Type DWord" in reg_fn
