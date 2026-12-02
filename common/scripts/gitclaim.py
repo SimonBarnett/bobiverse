@@ -7582,16 +7582,27 @@ def worker_working_on(home: Path, nick: str) -> str:
     map still has ``working_on`` / ``running``, heal the map (and machine roll)
     so ``!bored`` does not nak-busy forever after a lost DONE.
     """
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    copilot = bobreport.parse_copilot_seat_nick(nick) if not cloud else None
     parsed = bobreport.parse_seat_nick(nick)
-    if not parsed:
+    if cloud:
+        mid = cloud[0]
+        pid = None
+    elif copilot:
+        mid = copilot[0]
+        pid = None
+    elif parsed:
+        mid, pid = parsed
+    else:
         return ""
-    mid, pid = parsed
     doc = bobreport.load_digest(_root(home))
     machines = doc.get("machines") if isinstance(doc.get("machines"), dict) else {}
     ent = machines.get(mid) if isinstance(machines.get(mid), dict) else {}
     if not isinstance(ent, dict):
         return ""
     list_busy = _worker_list_busy_work(ent, nick)
+    if pid is None:
+        return list_busy
     workers = ent.get("workers") if isinstance(ent.get("workers"), dict) else {}
     row = workers.get(str(pid))
     map_wo = ""
@@ -13280,6 +13291,20 @@ def live_seat_nicks(home: Path, *, now: float | None = None) -> set[str]:
             continue
         # FR #9310: last-good paint / restore is TipForm-only - not offerable.
         if ent.get("workers_stale"):
+            # FR #11709: Cursor cloud / copilot shop nicks in worker_list are live
+            # agents, not last-good pid ghosts — still auto-offer when idle.
+            for r in bobreport._coerce_worker_list(ent.get("worker_list")):
+                nick = str(r.get("nick") or "").strip()
+                if not nick:
+                    continue
+                if not (
+                    bobreport.parse_cloud_seat_nick(nick)
+                    or bobreport.parse_copilot_seat_nick(nick)
+                ):
+                    continue
+                state = str(r.get("state") or "").strip().lower()
+                if state in ("idle", "ready", ""):
+                    out.add(canonical_worker_nick(nick) or nick)
             continue
         rows = bobreport._coerce_worker_list(ent.get("worker_list"))
         if rows:
