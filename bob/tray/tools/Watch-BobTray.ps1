@@ -2618,7 +2618,7 @@ $seen = @{
 
 function Test-JobsWatcherUp {
     # FR #11032: bare Get-CimInstance can exceed the 45s jobs-watcher step (flamingo ex).
-    $rows = @(Get-BobWin32ProcessRows -TimeoutSec 8)
+    $rows = @(Get-BobWin32ProcessRows -TimeoutSec 5)
     return @($rows | Where-Object {
             $_.CommandLine -and
             $_.CommandLine -match 'Watch-BobJobs\.ps1' -and
@@ -2627,7 +2627,8 @@ function Test-JobsWatcherUp {
 }
 
 function Test-IrcAgentUp {
-    $hits = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    # FR #10482: bounded Win32_Process for tray engine health probes.
+    $hits = @(Get-BobWin32ProcessRows -TimeoutSec 5 |
         Where-Object {
             $_.CommandLine -and
             $_.CommandLine -match 'irc_agent\.py' -and
@@ -2637,7 +2638,7 @@ function Test-IrcAgentUp {
 }
 
 function Test-BobiverseWatcherUp {
-    $hits = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    $hits = @(Get-BobWin32ProcessRows -TimeoutSec 5 |
         Where-Object {
             $_.CommandLine -and
             ($_.CommandLine -match 'Watch-Bobiverse\.ps1' -or $_.CommandLine -match '_Watch-Bobiverse')
@@ -5438,7 +5439,7 @@ $poll.Add_Tick({
                 # FR #7594 / #11032: jobs-watcher warm step + bounded WMI (bare CIM blew the 45s budget).
                 $jw = Invoke-BobTrayWarmEngineStep -Name 'jobs-watcher' -Root $RepoRoot -TimeoutSec ([int]$script:BobTrayEngineStepTimeoutSec) -ArgumentList @($RepoRoot, $watchJobs) -Body {
                     param($Root, $WatchJobsPath)
-                    $rows = @(Get-BobWin32ProcessRows -TimeoutSec 8)
+                    $rows = @(Get-BobWin32ProcessRows -TimeoutSec 5)
                     $hits = @($rows | Where-Object {
                             $_.CommandLine -and
                             $_.CommandLine -match 'Watch-BobJobs\.ps1' -and
@@ -5882,7 +5883,7 @@ $startWorkerTimer.Add_Tick({
                                 try { $seatsOff = [bool](Test-BobTraySeatsOff) } catch { $seatsOff = $false }
                             }
                             $pending = @(Get-ChildItem -LiteralPath $script:startWorkerDir -Filter 'req-*.json' -File -ErrorAction SilentlyContinue).Count
-                            $procs = @(Get-CimInstance Win32_Process -Filter "Name like 'bob-worker%'" -ErrorAction SilentlyContinue |
+                            $procs = @(Get-BobWin32ProcessFilteredTimed -Filter "Name like 'bob-worker%'" -TimeoutSec 5 -LogSite 'empty-online-fill' |
                                     Select-Object ProcessId, ParentProcessId, Name, CommandLine)
                             # MRB #8445: CapRefusal union (roots + uncovered IRC markers), not Measure alone.
                             $liveN = [int](Get-BobTrayAgentSeatUnionCount -Procs $procs)
