@@ -305,6 +305,7 @@ def test_fr10682_redispatch_after_done_is_same_job_not_new_ack():
     src = Path(ecw.__file__).read_text(encoding="utf-8")
     assert "offer = parsed or restart" in src
     assert "same_closed_job(closed, offer)" in src
+    assert "reason=not-run" in src
 
 
 def test_busy_accepted_nak_is_a_restart():
