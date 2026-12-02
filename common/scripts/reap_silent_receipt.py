@@ -15,8 +15,10 @@ REAP_SILENT_TITLE_RE = re.compile(r"(?i)^reap:\s*silent\b")
 CLOSE_COMMENT = (
     "Receipt only: FR #10487 silent-process watchdog already reaped this pid on the "
     "filing host. No further shop work. Start-Bob / Start-Jeeves NSSM wrappers: "
-    "https://github.com/SimonBarnett/bobiverse/pull/11989. Watchdog base: "
-    "https://github.com/SimonBarnett/bobiverse/pull/11676"
+    "https://github.com/SimonBarnett/bobiverse/pull/11989 and "
+    "https://github.com/SimonBarnett/bobiverse/pull/11994. Stale in-process reaper "
+    "after sync recompile: https://github.com/SimonBarnett/bobiverse/pull/12035. "
+    "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
 CloseIssue = Callable[[str, int, str], None]
