@@ -69,10 +69,11 @@ if (Test-Path -LiteralPath $nsFile) {
 #   suppress Sync AND Update invocation before either begins). Release-only opt out: BOB_AUTOUPDATE=0.
 function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     param([Parameter(Mandatory)][string]$InstallRoot)
-    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130 / #12144: stale bob-tray can reap this NSSM wrapper during sync;
+    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130 / #12144 / #12146: stale bob-tray can reap this NSSM wrapper during sync;
     # reload before sync even when no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720,
-    # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12144 pid 22104 flamingo; class #12072).
+    # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616 flamingo; class #12072).
     Write-Host 'INFO FR #12144 pre-sync silent-watchdog tray reload begin'
+    $preSyncStartedUtc = [DateTime]::UtcNow
     try {
         $life = ''
         if (Get-Command Get-BobTrayLifecycleDotSourcePath -ErrorAction SilentlyContinue) {
@@ -82,12 +83,25 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
         if (Test-Path -LiteralPath $life) {
             . $life
             if (Get-Command Invoke-BobTraySilentWatchdogForceNewIfStale -ErrorAction SilentlyContinue) {
-                $forceStartedUtc = [DateTime]::UtcNow.AddSeconds(-5)
+                $forceStartedUtc = $preSyncStartedUtc.AddSeconds(-5)
                 $forced = [bool](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12144 pre-sync')
-                if ($forced -and (Get-Command Wait-BobTraySilentWatchdogForceNewSettle -ErrorAction SilentlyContinue)) {
-                    $settled = [bool](Wait-BobTraySilentWatchdogForceNewSettle -NotBeforeUtc $forceStartedUtc -LogTag 'FR #12144 pre-sync')
-                    if (-not $settled) {
-                        Write-Host 'WARN FR #12144 pre-sync tray settle timed out; stale silent reaper may persist'
+                $trayPresent = (@(Get-Process -Name 'bob-tray' -ErrorAction SilentlyContinue).Count -gt 0)
+                $needSettle = $forced -or $trayPresent
+                $settleOk = $true
+                if ($needSettle -and (Get-Command Wait-BobTraySilentWatchdogForceNewSettle -ErrorAction SilentlyContinue)) {
+                    $settleOk = [bool](Wait-BobTraySilentWatchdogForceNewSettle -NotBeforeUtc $forceStartedUtc -LogTag 'FR #12144 pre-sync')
+                }
+                if (-not $settleOk) {
+                    Write-Host 'WARN FR #12144 pre-sync tray settle timed out; stale silent reaper may persist'
+                }
+                $staleRemain = @()
+                if (Get-Command Get-BobTrayStaleSilentReaperProcessIds -ErrorAction SilentlyContinue) {
+                    $staleRemain = @(Get-BobTrayStaleSilentReaperProcessIds -NotBeforeUtc $forceStartedUtc)
+                }
+                if ((-not $settleOk) -or ($staleRemain.Count -gt 0)) {
+                    if (Get-Command Wait-BobStartNssmSilentWatchdogSafePulse -ErrorAction SilentlyContinue) {
+                        Write-Host ("INFO FR #12146 pre-sync safe-pulse stale_tray={0} settle_ok={1}" -f ($staleRemain -join ','), $settleOk)
+                        [void](Wait-BobStartNssmSilentWatchdogSafePulse -LogTag 'FR #12146 pre-sync')
                     }
                 }
             }

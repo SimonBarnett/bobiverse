@@ -427,7 +427,7 @@ function Wait-BobTraySilentWatchdogForceNewSettle {
     <#
       FR #12122 / #12130: after pre-sync ForceNew the old bob-tray can coexist with the new tray and still reap
       Start-Bob.ps1 for up to ~180s (SilentProcessReaper.SilentSec). Pulse stdout and wait until no stale bob-tray
-      remains (receipts #12122 pid 41892, #12130 pid 33112 flamingo).
+      remains (receipts #12122 pid 41892, #12130 pid 33112, #12146 pid 13616 flamingo).
     #>
     param(
         [Parameter(Mandatory)][datetime]$NotBeforeUtc,
@@ -477,6 +477,29 @@ function Wait-BobTraySilentWatchdogForceNewSettle {
         Start-Sleep -Seconds $sleep
     }
     return $false
+}
+
+function Wait-BobStartNssmSilentWatchdogSafePulse {
+    <#
+      FR #12146: when a stale bob-tray with TipForm seats cannot be stopped, pre-sync settle times out
+      but the in-memory SilentProcessReaper can still reap this NSSM Start-Bob wrapper (receipt #12146 pid 13616 flamingo).
+      Pulse stdout until the 180s quiet window clears while old trays with seats remain.
+    #>
+    param(
+        [int]$PulseSec = 25,
+        [int]$TotalSec = 185,
+        [string]$LogTag = 'FR #12146 pre-sync'
+    )
+    if ($PulseSec -lt 5) { $PulseSec = 5 }
+    if ($TotalSec -lt 30) { $TotalSec = 30 }
+    if ($TotalSec -gt 240) { $TotalSec = 240 }
+    $deadline = [DateTime]::UtcNow.AddSeconds($TotalSec)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $remain = [Math]::Max(0, [int]($deadline - [DateTime]::UtcNow).TotalSeconds)
+        Write-Host ("INFO {0} nssm Start-Bob silent-watchdog safe-pulse remain={1}s" -f $LogTag, $remain)
+        $sleep = [Math]::Min($PulseSec, [Math]::Max(1, $remain))
+        Start-Sleep -Seconds $sleep
+    }
 }
 
 function Invoke-BobTraySilentWatchdogForceNewIfStale {
