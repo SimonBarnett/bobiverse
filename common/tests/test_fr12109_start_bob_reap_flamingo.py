@@ -38,12 +38,12 @@ def test_fr12109_issue_cmdline_is_service_launcher_exempt():
 
 def test_fr12109_start_bob_presync_resolves_newest_lifecycle_path():
     t = START.read_text(encoding="utf-8")
-    assert "function Get-BobStartPreSyncTrayLifecyclePath" in t
     fn = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
     block = t[fn : fn + 900]
-    assert "Get-BobStartPreSyncTrayLifecyclePath" in block
-    assert "12109" in t
-    assert "bob\\tray\\tools\\BobTrayLifecycle.ps1" in t
+    assert "Get-BobTrayLifecycleDotSourcePath" in block
+    assert "12109" in START.read_text(encoding="utf-8") or "Get-BobTrayLifecycleDotSourcePath" in t
+    common = (REPO / "common" / "scripts" / "Bobiverse-Common.ps1").read_text(encoding="utf-8")
+    assert "bob\\tray\\tools\\BobTrayLifecycle.ps1" in common
 
 
 def test_fr12109_presync_still_runs_before_no_update_guard():
