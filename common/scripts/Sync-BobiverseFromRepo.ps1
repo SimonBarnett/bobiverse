@@ -787,7 +787,14 @@ if ($Product -eq 'bob') {
                 if (Test-BobTrayIntentionalExeParkPresent -Root $InstallRoot) { $skipReload57 = $true }
             }
             if (-not $skipReload57 -and (Get-Command Get-BobTrayPriorProcessHits -ErrorAction SilentlyContinue)) {
-                $exeUtc57 = (Get-Item -LiteralPath $trayBin57).LastWriteTimeUtc
+                $watchdogStampUtc57 = (Get-Item -LiteralPath $trayBin57).LastWriteTimeUtc
+                # FR #12062: Start-Bob heartbeat/exempt landed via script hotpatch while bob-tray.exe
+                # mtime was unchanged; a pre-reload tray can still reap the NSSM wrapper (pid class #12057).
+                $startBob57 = Join-Path $InstallRoot 'scripts\Start-Bob.ps1'
+                if (Test-Path -LiteralPath $startBob57) {
+                    $sbUtc57 = (Get-Item -LiteralPath $startBob57).LastWriteTimeUtc
+                    if ($sbUtc57 -gt $watchdogStampUtc57) { $watchdogStampUtc57 = $sbUtc57 }
+                }
                 $hits57 = @(Get-BobTrayPriorProcessHits -InstallRoot $InstallRoot)
                 $staleTray57 = $false
                 foreach ($hit57 in $hits57) {
@@ -796,7 +803,7 @@ if ($Product -eq 'bob') {
                     if ($tpid57 -le 4) { continue }
                     try {
                         $born57 = (Get-Process -Id $tpid57 -ErrorAction Stop).StartTime.ToUniversalTime()
-                        if ($born57 -lt $exeUtc57) {
+                        if ($born57 -lt $watchdogStampUtc57) {
                             $staleTray57 = $true
                             break
                         }
@@ -804,7 +811,7 @@ if ($Product -eq 'bob') {
                 }
                 if ($staleTray57) {
                     & $fleetStart57 -RepoRoot $InstallRoot -ForceNew -SkipTidy -SkipServiceRestart
-                    Write-Host 'INFO sync FR #12057 tray ForceNew (on-disk bob-tray.exe newer than live tray)'
+                    Write-Host 'INFO sync FR #12057 / #12062 tray ForceNew (on-disk watchdog stamp newer than live tray)'
                 }
             }
         }
