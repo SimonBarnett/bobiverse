@@ -33,6 +33,7 @@ def test_reap_silent_close_comment_cites_start_bob_fix():
     assert "FR #12057" in rsr.CLOSE_COMMENT
     assert "Start-Bob heartbeat" in rsr.CLOSE_COMMENT
     assert "FR #12061" in rsr.CLOSE_COMMENT
+    assert "FR #12069" in rsr.CLOSE_COMMENT
     assert "pull/11676" in rsr.CLOSE_COMMENT
 
 

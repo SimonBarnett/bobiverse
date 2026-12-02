@@ -21,6 +21,7 @@ CLOSE_COMMENT = (
     "newer than the live tray: ForceNew on sync (FR #12057). "
     "Long sync wait: Start-Bob heartbeat during out-of-process sync (FR #12057). "
     "Script-only watchdog pull without dialog recompile: tray ForceNew on sync (FR #12061). "
+    "Live tray older than on-disk watchdog pins without bob-tray.exe change: ForceNew on sync (FR #12069). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
