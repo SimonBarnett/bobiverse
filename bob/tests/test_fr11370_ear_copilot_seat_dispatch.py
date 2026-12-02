@@ -163,6 +163,39 @@ def _test_launch(
     return th
 
 
+def test_completed_without_pull_giveup_not_done(tmp_path: Path):
+    install, home = _install(tmp_path)
+    import ear_cloud_workers as ecw_cloud
+
+    parsed = ecw_cloud.parse_assign(ASSIGN, NICK)
+    assert parsed is not None
+
+    def ok_post(_path, _body):
+        return {"id": "task-11370", "status": 201}
+
+    def no_pull(_path):
+        return {"state": "completed"}
+
+    out = ecs.dispatch_copilot_job(
+        parsed,
+        nick=NICK,
+        model=MODEL,
+        shop=f"#{MACHINE}",
+        install_root=install,
+        home=home,
+        post=ok_post,
+        get=no_pull,
+        sleep=lambda _s: None,
+        log=lambda _l: None,
+    )
+    text = ecs.seat_outbox_path(install, NICK).read_text(encoding="utf-8")
+    assert out["status"] == "giveup"
+    assert out["reason"] == "no-pull-url"
+    assert "DONE FR" not in text
+    assert f"GIVEUP FR {REPO}#11370" in text
+    assert "reason=no-pull-url" in text
+
+
 def test_dispatch_failure_no_false_done(tmp_path: Path):
     install, home = _install(tmp_path)
     import ear_cloud_workers as ecw_cloud
@@ -225,9 +258,11 @@ def test_rejected_model_retries_without_model_and_acks_on_the_wire(tmp_path: Pat
         send=sent.append,
         log=lambda _l: None,
     )
-    assert out["status"] == "done"
+    assert out["status"] == "giveup"
+    assert out["reason"] == "no-pull-url"
     assert calls[0].get("model") == MODEL
     assert "model" not in calls[1]
     assert any(line.startswith(f"ACK FR {REPO}#11370") for line in sent)
-    assert any(line.startswith("DONE FR") for line in sent)
+    assert any("reason=no-pull-url" in line for line in sent)
+    assert not any(line.startswith("DONE FR") for line in sent)
     assert not any(line.startswith("NACK ") for line in sent)

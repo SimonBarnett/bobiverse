@@ -382,7 +382,15 @@ def dispatch_copilot_job(
                         wire = f"GIVEUP {task} {repo}#{num} reason=left-draft"
                         _emit(wire)
                         return {"status": "left-draft", "pr": ready_num, "ready": ready}
-                done_url = done_url_from_task(info, repo, task, num)
+                    done_url = f"https://github.com/{ready_repo}/pull/{int(ready_num)}"
+                else:
+                    done_url = done_url_from_task(info, repo, task, num)
+                    # DONE with the issue URL leaves the issue open and the chair offers it again.
+                    if "/issues/" in done_url and "/pull/" not in done_url:
+                        wire = f"GIVEUP {task} {repo}#{num} reason=no-pull-url"
+                        _emit(wire)
+                        write(log_line("giveup", nick, task=task, job=job, text=wire))
+                        return {"status": "giveup", "reason": "no-pull-url", "url": done_url, "task_id": task_id}
                 finish = ecw_cloud.done_line(task, repo, num, done_url)
                 _emit(finish)
                 write(log_line("done", nick, task=task, job=job, text=finish[:120]))
