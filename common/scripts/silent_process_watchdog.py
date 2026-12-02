@@ -111,11 +111,12 @@ _SERVICE_WRAPPER_SCRIPTS = (
     "start-aircconsole.ps1",
     "start-aircconsole-fleet.ps1",
     "start-bobcallbacksupervised.ps1",
+    "start-bobfleettray.ps1",
 )
 
 
 def bobiverse_service_launch_exempt(cmdline: str) -> bool:
-    """Do not reap NSSM service PowerShell wrappers (FR #11987 / #11992).
+    """Do not reap NSSM service PowerShell wrappers (FR #11987 / #11992 / #11953).
 
     Start-* wrappers can sit quiet for minutes during out-of-process git sync
     (FR #9508) with no stdout redirect for the watchdog to observe.

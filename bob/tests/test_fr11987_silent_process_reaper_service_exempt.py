@@ -15,8 +15,9 @@ def test_fr11987_reaper_service_launch_exempt():
 
 def test_fr11987_reaper_calls_exempt_before_activity():
     t = REAPER.read_text(encoding="utf-8")
-    idx = t.index("BobiverseServiceLaunchExempt(cmd)")
+    idx = t.index("SilentReapExempt(cmd)")
     assert "TryReadActivity" in t[idx:idx + 400]
+    assert "BobiverseServiceLaunchExempt" in t
 
 
 def test_fr11985_reaper_cloud_seat_exempt_pins():
@@ -25,4 +26,4 @@ def test_fr11985_reaper_cloud_seat_exempt_pins():
     assert "CloudSeatLaunchExempt" in t
     assert "FR #11874" in t
     assert "cloud-seats" in t.lower()
-    assert "CloudSeatLaunchExempt(cmd) || BobiverseServiceLaunchExempt(cmd)" in t
+    assert "SilentReapExempt" in t

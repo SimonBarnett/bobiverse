@@ -22,8 +22,7 @@ def test_fr11992_reaper_cloud_seat_exempt_parity():
 def test_fr11992_reaper_exempt_before_activity_in_tick():
     """Tick must skip tracking before TryReadActivity (FR #11987 pin restored)."""
     t = REAPER.read_text(encoding="utf-8")
-    idx = t.index("CloudSeatLaunchExempt(cmd)")
-    snippet = t[idx : idx + 450]
-    assert "BobiverseServiceLaunchExempt(cmd)" in snippet
+    idx = t.index("SilentReapExempt(cmd)")
+    snippet = t[idx : idx + 400]
     assert "TryReadActivity" in snippet
-    assert snippet.index("BobiverseServiceLaunchExempt") < snippet.index("TryReadActivity")
+    assert snippet.index("SilentReapExempt") < snippet.index("TryReadActivity")
