@@ -10375,13 +10375,91 @@ def _format_auth_expires_at(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _grok_auth_profile_owner(path: Path) -> str | None:
+    """Account name that owns the profile holding ``Users\\<name>\\.grok\\auth.json``.
+
+    Returns ``None`` for any other layout (``GROK_HOME`` elsewhere, the service
+    ``systemprofile``, seat ``grok-home`` copies) so the ACL repair below only ever
+    touches the interactive user's own machine login store.
+    """
+    from pathlib import PureWindowsPath
+
+    parts = PureWindowsPath(str(path)).parts
+    if len(parts) < 4:
+        return None
+    if parts[-1].lower() != "auth.json" or parts[-2].lower() != ".grok":
+        return None
+    if parts[-4].lower() != "users":
+        return None
+    name = parts[-3].strip()
+    if not name or name.lower() in ("default", "default user", "public", "all users"):
+        return None
+    return name
+
+
+def _grok_auth_acl_repair_argv(path: Path) -> list[str] | None:
+    """icacls argv that keeps the profile owner (and SYSTEM) on the live auth.json.
+
+    Additive only: ``/inheritance:e`` re-enables inherited ACEs and ``/grant`` merges
+    FullControl for the profile owner plus SYSTEM. Never ``/inheritance:r``,
+    ``/grant:r``, ``/deny``, ``/remove`` or ``/reset`` so no access is ever stripped.
+    """
+    owner = _grok_auth_profile_owner(path)
+    if not owner:
+        return None
+    return [
+        "icacls",
+        str(path),
+        "/inheritance:e",
+        "/grant",
+        f"{owner}:(F)",
+        "/grant",
+        "*S-1-5-18:(F)",
+    ]
+
+
+def _ensure_grok_auth_user_access(path: Path, *, run=None, is_nt: bool | None = None) -> bool:
+    """Keep the interactive user's FullControl on auth.json after the ear rewrote it.
+
+    The ear runs as LocalSystem. ``os.replace`` of a SYSTEM-created temp file hands the
+    live ``auth.json`` the temp file's security descriptor, which can be SYSTEM-only
+    when the profile ``.grok`` folder has no inheritable ACE for the user. Grok Build
+    then signs in fine but cannot save its login ("store login: Access is denied. (os
+    error 5)"). Best effort, never raises, never logs contents.
+    """
+    nt = (os.name == "nt") if is_nt is None else bool(is_nt)
+    if not nt:
+        return False
+    argv = _grok_auth_acl_repair_argv(path)
+    if argv is None:
+        return False
+    runner = run or subprocess.run
+    try:
+        r = runner(
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return getattr(r, "returncode", 1) == 0
+
+
 def _atomic_write_grok_auth_json(path: Path, doc: dict) -> str | None:
-    """Write auth.json atomically (tmp + replace). Never logs contents."""
+    """Write auth.json atomically (tmp + replace). Never logs contents.
+
+    The ear writes as LocalSystem; afterwards the profile owner's access is repaired
+    (additively) so the interactive Grok CLI can still save its own login.
+    """
     text = json.dumps(doc, indent=2, sort_keys=True) + "\n"
     tmp = path.with_name(path.name + ".bob-refresh.tmp")
     try:
         _write_text_with_retry(tmp, text)
         _replace_with_retry(tmp, path)
+        _ensure_grok_auth_user_access(path)
         return None
     except OSError:
         try:
