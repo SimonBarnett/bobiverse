@@ -33,6 +33,7 @@ def test_fr11058_session_routes_shell_jobs_update():
 
 def test_fr11058_verb_modules_present():
     assert "Write-Output ping" in _t(SHELL)
+    assert "ShellRunner" in _t(SESSION)
     assert "VERSION" in _t(JOBS)
     assert "UPDATE accepted" in _t(UPDATE)
 
