@@ -6558,7 +6558,8 @@ def build_launch(kind: str, mode: str, cwd: str, prompt: str, exe: str, run_dir:
         files[lfile] = "\n".join(["$ErrorActionPreference = 'Stop'", f"$prompt = [IO.File]::ReadAllText('{esc(pfile)}')",
                                   f"Set-Location -LiteralPath '{esc(cwd)}'", agent_line, "exit $LASTEXITCODE"])
         if str(mode).strip().lower() == "agent":
-            mcp_path = str(Path(cwd) / CURSOR_SKILL_DAG_MCP_RELPATH)
+            project = cursor_git_project_root(cwd)
+            mcp_path = str(Path(project) / CURSOR_SKILL_DAG_MCP_RELPATH)
             files[mcp_path] = json.dumps(
                 cursor_skill_dag_mcp_document(cwd, job_worktree=job_wt), indent=2
             ) + "\n"

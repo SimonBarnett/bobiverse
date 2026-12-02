@@ -1439,8 +1439,18 @@ def dag_mcp_server() -> dict[str, str]:
     return {"name": DAG_MCP_NAME, "url": DAG_MCP_URL}
 
 
-def prepare_seat_workspace(source: str, nick: str, num: str) -> str:
-    """Git worktree the agent starts in. Not a skill-repo clone."""
+def prepare_seat_workspace(
+    source: str,
+    nick: str,
+    num: str,
+    *,
+    mcp_home: str | None = None,
+) -> str:
+    """Git worktree the agent starts in. Not a skill-repo clone.
+
+    FR #11988: write project ``.cursor/mcp.json`` and seat-profile MCP approval
+    as soon as the worktree exists so skill-dag is registered before agent.cmd starts.
+    """
     src = Path(source or "")
     if not source or not src.exists():
         return source
@@ -1458,7 +1468,9 @@ def prepare_seat_workspace(source: str, nick: str, num: str) -> str:
             check=False, capture_output=True, text=True, timeout=60,
         )
     if git_marker.exists():
-        return str(dest)
+        path = str(dest)
+        write_skill_dag_mcp(path, mcp_home or "")
+        return path
     return source
 
 
@@ -2414,8 +2426,23 @@ def run_one_seat(
                         install_root=install_root, log=log,
                     )
                     continue
+                child_env = agent_child_env(profile, key_env if key_env is not None else None)
+                cloud_user = str(
+                    child_env.get("BOB_CLOUD_USER") or os.environ.get("BOB_CLOUD_USER") or ""
+                ).strip()
+                if cloud_user:
+                    child_env["BOB_CLOUD_USER"] = cloud_user
+                    child_env.pop("CURSOR_API_KEY", None)
+                    child_env.pop("CURSOR_API_ENDPOINT", None)
+                else:
+                    bind_cursor_cloud_api_key(child_env, install_root)
+                prime_cloud_seat_config(child_env, install_root)
+                gh_source = apply_seat_gh(child_env, install_root=install_root)
                 workspace = prepare_seat_workspace(
-                    workspace_for_repo(parsed["repo"], install_root), nick, parsed["num"]
+                    workspace_for_repo(parsed["repo"], install_root),
+                    nick,
+                    parsed["num"],
+                    mcp_home=child_env.get("USERPROFILE") or None,
                 )
                 if not (workspace or "").strip():
                     wire = (
@@ -2433,18 +2460,6 @@ def run_one_seat(
                 prompt = job_prompt(
                     trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox), nick
                 )
-                child_env = agent_child_env(profile, key_env if key_env is not None else None)
-                cloud_user = str(
-                    child_env.get("BOB_CLOUD_USER") or os.environ.get("BOB_CLOUD_USER") or ""
-                ).strip()
-                if cloud_user:
-                    child_env["BOB_CLOUD_USER"] = cloud_user
-                    child_env.pop("CURSOR_API_KEY", None)
-                    child_env.pop("CURSOR_API_ENDPOINT", None)
-                else:
-                    bind_cursor_cloud_api_key(child_env, install_root)
-                prime_cloud_seat_config(child_env, install_root)
-                gh_source = apply_seat_gh(child_env, install_root=install_root)
                 if gh_source == "none":
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _receipt(wire, "outbox")

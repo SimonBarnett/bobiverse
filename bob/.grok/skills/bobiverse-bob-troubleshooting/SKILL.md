@@ -89,4 +89,5 @@ Finish every session with the harvest step.
 - status-vs-alive is report-only; orphan engine kill must match ParentProcessId to bob-tray.exe not machine-wide Watch-BobTray sweep
 <!-- harvest-tip:intake-in_4d8b069a7d7a4c59 -->
 - FR #10487: reap wedged tool procs from live tray/worker health (Win32 taskkill), never nest PowerShell; worker IO counters backstop toolhelp cmdline gaps.
+- FR #11992: never reap ``Start-Bob.ps1`` / ``Start-Jeeves.ps1`` / ``Start-AircConsole.ps1`` — sync can be quiet 3+ minutes with no log redirect.
 <!-- harvest-lessons-eof -->
