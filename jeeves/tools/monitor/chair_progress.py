@@ -28,21 +28,29 @@ from _common import (
 
 BOBCALLBACK_PORT = 7700
 DEFAULT_HEALTH = "http://127.0.0.1:7700/health"
+CHAIR_LOG_FRESHNESS_MISSING = (
+    "chair_log_freshness_not_found: expected chair_log_freshness.py "
+    "under common/scripts or scripts"
+)
 
 
-def _load_chair_log_freshness():
-    """FR #11965: walk for common/scripts (repo + flat install); no parents[N]."""
+def _try_load_chair_log_freshness():
+    """FR #11965 / #12177: bounded upward walk; no Path.parents[N]."""
     found = ensure_script_dir_on_path(
         "chair_log_freshness.py",
         start=Path(__file__).resolve().parent,
     )
     if found is None:
-        raise ModuleNotFoundError(
-            "No module named 'chair_log_freshness' "
-            "(searched upward for common/scripts/chair_log_freshness.py)"
-        )
+        return None
     import chair_log_freshness as clf  # noqa: WPS433
 
+    return clf
+
+
+def _load_chair_log_freshness():
+    clf = _try_load_chair_log_freshness()
+    if clf is None:
+        raise FileNotFoundError(CHAIR_LOG_FRESHNESS_MISSING)
     return clf
 
 
@@ -118,12 +126,42 @@ def check(args):
     chair, digest = resolve_homes(args)
     findings: list[str] = []
     notes: list[str] = []
-    clf = _load_chair_log_freshness()
-    snap = clf.progress_snapshot(chair)
     svc = _service_state("ircJeeves")
     listen = _port_listening(BOBCALLBACK_PORT)
     health_http_ok, health_doc = probe_local_health()
     health_ok = bool(health_doc.get("ok")) if "ok" in health_doc else health_http_ok
+    chair_up = svc.lower() == "running" or listen or health_http_ok
+
+    clf = _try_load_chair_log_freshness()
+    if clf is None:
+        if not chair_up:
+            notes.append(
+                f"soft-ok chair not local (ircJeeves={svc} listen:{BOBCALLBACK_PORT}={listen} "
+                f"health_http={health_http_ok}); FR #8579"
+            )
+            notes.append(CHAIR_LOG_FRESHNESS_MISSING)
+            overlay = non_chair_overlay(chair, digest, require_missing_queue=False)
+            payload = {
+                "ok": True,
+                "skipped": "chair_not_local",
+                "services": {"ircJeeves": svc},
+                "health_http_ok": health_http_ok,
+                "health_ok": health_ok,
+                "progress_ok": True,
+                "progress_reason": "chair_not_local",
+                "stdout_age_s": None,
+                "cmd_trace_age_s": None,
+                "progress_max_age_s": None,
+                "findings": [],
+                "notes": notes,
+                "marker": "fr9900_chair_progress",
+            }
+            if overlay:
+                payload.update(overlay)
+            return payload, EXIT_OK
+        raise FileNotFoundError(CHAIR_LOG_FRESHNESS_MISSING)
+
+    snap = clf.progress_snapshot(chair)
 
     # Prefer /health progress fields when present; else local snapshot.
     if health_doc.get("progress_ok") is not None:
@@ -139,7 +177,6 @@ def check(args):
         cmd_age = snap.get("cmd_trace_age_s")
         max_age = snap.get("progress_max_age_s")
 
-    chair_up = svc.lower() == "running" or listen or health_http_ok
     if not chair_up:
         notes.append(
             f"soft-ok chair not local (ircJeeves={svc} listen:{BOBCALLBACK_PORT}={listen} "
