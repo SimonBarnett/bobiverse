@@ -109,19 +109,48 @@ def test_fr9633_does_not_clear_accepted_row(home: Path):
     assert gitclaim.bored_gate(home, ME, SHOP, now) == "reoffer"
 
 
-def test_fr9633_does_not_clear_ack_missing_seat_hold(home: Path):
-    """FR #4115 holds must stay busy on !bored (MRB #9709 regression gate)."""
+def test_fr9633_ack_missing_ghost_hold_frees_seat_on_bored(home: Path):
+    """MRB #11572 / #11610: ack-missing with no queue row must not stay busy on !bored."""
     now = datetime.now(timezone.utc).timestamp()
     _queue(home, [])
-    ok = gitclaim.note_seat_hold(
+    assert gitclaim.note_seat_hold(
+        home,
+        ME,
+        {"repo": REPO, "task": "MRB", "id": "#11572", "offered_ts": _ts(5)},
+        via="ack-missing",
+    )
+    assert gitclaim.seat_open_job(home, ME, now) == ""
+    assert gitclaim.release_sticky_offer_on_bored(home, ME, now) == ""
+    assert gitclaim.seat_open_job(home, ME, now) == ""
+    assert gitclaim.bored_gate(home, ME, SHOP, now) == "ok"
+
+
+def test_fr9633_ack_missing_stays_busy_when_row_present(home: Path):
+    """FR #4115 holds must stay busy on !bored when the queue row still exists."""
+    now = datetime.now(timezone.utc).timestamp()
+    _queue(
+        home,
+        [
+            {
+                "repo": REPO,
+                "task": "FR",
+                "id": "#4115",
+                "seq": 4115,
+                "ts": "2026-11-24T13:53:00Z",
+                "line": f"FR {REPO}#4115",
+                "url": f"https://github.com/{REPO}/issues/4115",
+                "title": "FR 4115",
+                "state": "open",
+            }
+        ],
+    )
+    assert gitclaim.note_seat_hold(
         home,
         ME,
         {"repo": REPO, "task": "FR", "id": "#4115", "offered_ts": _ts(5)},
         via="ack-missing",
     )
-    assert ok is True
-    why = gitclaim.seat_open_job(home, ME, now)
-    assert why.startswith("held FR")
+    assert gitclaim.seat_open_job(home, ME, now).startswith("held FR")
     assert gitclaim.release_sticky_offer_on_bored(home, ME, now) == ""
     assert gitclaim.seat_open_job(home, ME, now).startswith("held FR")
     assert gitclaim.bored_gate(home, ME, SHOP, now) == "busy"

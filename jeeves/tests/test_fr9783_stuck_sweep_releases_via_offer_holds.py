@@ -154,7 +154,18 @@ def test_fr9783_keeps_fresh_via_offer_and_ack_missing(home: Path):
                 "state": "open",
                 "offered_to": ME,
                 "offered_ts": _ts(30),
-            }
+            },
+            {
+                "repo": REPO,
+                "task": "FR",
+                "id": "#9002",
+                "seq": 2,
+                "ts": "2026-11-24T18:00:00Z",
+                "line": f"FR {REPO}#9002",
+                "url": f"https://github.com/{REPO}/issues/9002",
+                "title": "FR 9002",
+                "state": "open",
+            },
         ],
     )
     gitclaim.note_seat_hold(

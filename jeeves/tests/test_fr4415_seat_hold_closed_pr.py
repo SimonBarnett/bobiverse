@@ -86,8 +86,28 @@ def test_seat_open_job_voids_offer_hold_when_row_gone(home: Path):
     assert gitclaim.bored_gate(home, ME, SHOP, time.time()) == "ok"
 
 
-def test_ack_missing_hold_still_blocks_without_row(home: Path):
-    """FR #4115: ack-missing holds stay busy even with empty queue."""
+def test_ack_missing_hold_void_when_row_gone(home: Path):
+    """MRB #11572 / #11610: ghost ack-missing hold must not NAK !bored forever."""
+    gitclaim.note_seat_hold(
+        home,
+        ME,
+        {
+            "repo": REPO,
+            "task": "MRB",
+            "id": "#11572",
+            "offered_ts": _ts(30),
+        },
+        via="ack-missing",
+    )
+    _queue(home, [])
+    assert gitclaim.seat_open_job(home, ME) == ""
+    assert gitclaim.bored_gate(home, ME, SHOP, time.time()) == "ok"
+
+
+def test_ack_missing_hold_still_blocks_with_matching_row(home: Path):
+    """FR #4115: ack-missing stays busy while the queue row still exists."""
+    row = _row("FR", 4115)
+    _queue(home, [row])
     gitclaim.note_seat_hold(
         home,
         ME,
@@ -99,7 +119,6 @@ def test_ack_missing_hold_still_blocks_without_row(home: Path):
         },
         via="ack-missing",
     )
-    _queue(home, [])
     why = gitclaim.seat_open_job(home, ME)
     assert why.startswith("held FR")
     assert gitclaim.bored_gate(home, ME, SHOP, time.time()) == "busy"
