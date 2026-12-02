@@ -3918,6 +3918,7 @@ function Get-BobTrayLifecycleDotSourcePath {
       #12122 pid 41892, #12126 pid 47472, #12130 pid 33112, #12136 pid 24520, #12144 pid 22104, #12146 pid 13616 flamingo).
       #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12506 pid 27692, #12647 pid 19020 flamingo).
       #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12506 pid 27692, #12647 pid 19020, #12655 pid 44820 flamingo).
+      #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12506 pid 27692 flamingo).
     #>
     param(
         [Parameter(Mandatory)][string]$InstallRoot,

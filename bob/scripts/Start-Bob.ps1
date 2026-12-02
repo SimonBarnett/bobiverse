@@ -105,6 +105,7 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     # #12673 pid 29604 flamingo; class #12072).
     # #12506 pid 27692, #12647 pid 19020 flamingo; class #12072).
     # #12506 pid 27692, #12647 pid 19020, #12655 pid 44820 flamingo; class #12072).
+    # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12506 pid 27692 flamingo; class #12072).
     Write-Host 'INFO FR #12144 pre-sync silent-watchdog tray reload begin'
     $preSyncStartedUtc = [DateTime]::UtcNow
     try {
@@ -155,6 +156,8 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
                     Write-Host 'INFO FR #12506 pre-sync safe-pulse tray_present settle_ok=1 (receipt pids 27692 / 19020 / 44820 flamingo)'
                     # FR #12506 / #12647: settle can succeed while a live tray still runs a pre-exempt in-memory reaper until sync heartbeat begins.
                     Write-Host 'INFO FR #12506 pre-sync safe-pulse tray_present settle_ok=1 (receipt pids 27692 / 19020 flamingo)'
+                    # FR #12506: settle can succeed while a live tray still runs a pre-exempt in-memory reaper until sync heartbeat begins.
+                    Write-Host 'INFO FR #12506 pre-sync safe-pulse tray_present settle_ok=1 (receipt pid 27692 flamingo)'
                     [void](Wait-BobStartNssmSilentWatchdogSafePulse -LogTag 'FR #12506 pre-sync' -TotalSec 65 -PulseSec 15)
                 }
             }
