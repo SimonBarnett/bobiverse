@@ -58,6 +58,7 @@ public static partial class OperatorShell
         try
         {
             request = ParseBody(jobId, rest);
+            jobId = request.JobId;
             return true;
         }
         catch (OperatorShellParseException ex)

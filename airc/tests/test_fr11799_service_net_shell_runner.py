@@ -31,3 +31,12 @@ def test_fr11799_session_defers_shell():
 def test_fr11799_dotnet_shell_tests_exist():
     assert TEST_CS.is_file()
     assert "Run_powershell_ping" in TEST_CS.read_text(encoding="utf-8")
+
+
+def test_fr11799_tryparse_sets_out_job_id():
+    """Successful TryParse must echo EnsureJobId on the out jobId (wire id= in replies)."""
+    body = OPERATOR.read_text(encoding="utf-8")
+    idx = body.find("request = ParseBody(jobId, rest);")
+    assert idx != -1
+    tail = body[idx : idx + 120]
+    assert "jobId = request.JobId" in tail
