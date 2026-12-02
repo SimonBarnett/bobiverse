@@ -1170,6 +1170,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Continue schtasks 10m cadence; only comment #11962 on material count deltas to avoid twin noise.
 <!-- harvest-tip:intake-in_ens_2e5453c1a484 -->
 - opencode under-count can clear between ticks; confirm stability before closing #12038.
+<!-- harvest-tip:intake-in_b9e7602e9eb941ae -->
+- When PR MERGED but merge commit is not ancestor of main, re-verify acceptance on live main tip before DONE PASS.
+<!-- harvest-tip:intake-in_ae2bedfe4b6e4696 -->
+- Pass machines[].dedupe_key to Report-BobiverseIntakeIssue -DedupeKey for online_zero_workers; matches stall_filer hash
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
