@@ -46,6 +46,7 @@ def test_fr12146_presync_settle_when_tray_present_without_forcenew():
     assert "$needSettle" in block
     assert "Wait-BobTraySilentWatchdogForceNewSettle" in block
     assert "Wait-BobStartNssmSilentWatchdogSafePulse" in block
+    assert "$needSafePulse" in block
     idx_invoke = t.index("Invoke-BobStartPreSyncSilentWatchdogTrayReload -InstallRoot $InstallRoot")
     idx_no_update = t.index("$noUpdateReason = Get-BobiverseNoUpdateReason")
     assert idx_invoke < idx_no_update

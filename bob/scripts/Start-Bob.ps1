@@ -69,9 +69,9 @@ if (Test-Path -LiteralPath $nsFile) {
 #   suppress Sync AND Update invocation before either begins). Release-only opt out: BOB_AUTOUPDATE=0.
 function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     param([Parameter(Mandatory)][string]$InstallRoot)
-    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130 / #12146: stale bob-tray can reap this NSSM wrapper during sync;
+    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130 / #12146 / #12155: stale bob-tray can reap this NSSM wrapper during sync;
     # reload before sync even when no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720,
-    # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12146 pid 13616 flamingo; class #12072).
+    # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12146 pid 13616, #12155 pid 44048 flamingo; class #12072).
     Write-Host 'INFO FR #12146 pre-sync silent-watchdog tray reload begin'
     $preSyncStartedUtc = [DateTime]::UtcNow
     try {
@@ -95,10 +95,12 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
                 if (Get-Command Get-BobTrayStaleSilentReaperProcessIds -ErrorAction SilentlyContinue) {
                     $staleRemain = @(Get-BobTrayStaleSilentReaperProcessIds -NotBeforeUtc $forceStartedUtc)
                 }
-                if ((-not $settleOk) -or ($staleRemain.Count -gt 0)) {
+                $needSafePulse = ((-not $settleOk) -or ($staleRemain.Count -gt 0)) -or ($trayPresent -and -not $forced)
+                if ($needSafePulse) {
                     if (Get-Command Wait-BobStartNssmSilentWatchdogSafePulse -ErrorAction SilentlyContinue) {
-                        Write-Host ("INFO FR #12146 pre-sync safe-pulse stale_tray={0} settle_ok={1}" -f ($staleRemain -join ','), $settleOk)
-                        [void](Wait-BobStartNssmSilentWatchdogSafePulse -LogTag 'FR #12146 pre-sync')
+                        $pulseTag = if ($trayPresent -and -not $forced) { 'FR #12155 pre-sync' } else { 'FR #12146 pre-sync' }
+                        Write-Host ("INFO {0} safe-pulse stale_tray={1} settle_ok={2} forced={3}" -f $pulseTag, ($staleRemain -join ','), $settleOk, $forced)
+                        [void](Wait-BobStartNssmSilentWatchdogSafePulse -LogTag $pulseTag)
                     }
                 }
             }

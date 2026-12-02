@@ -32,6 +32,7 @@ CLOSE_COMMENT = (
     "Settle until stale bob-tray gone, not only new tray born (FR #12130). "
     "Pre-sync settle on any live tray (not only ForceNew) + NSSM safe-pulse when stale trays with seats remain "
     "(FR #12146). "
+    "NSSM safe-pulse when a live tray skipped ForceNew but may still host a stale in-memory reaper (FR #12155). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
