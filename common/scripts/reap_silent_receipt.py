@@ -29,6 +29,7 @@ CLOSE_COMMENT = (
     "Pre-sync dots newest BobTrayLifecycle (repo work tree when tools lag): FR #12109. "
     "Pre-sync lifecycle via Get-BobTrayLifecycleDotSourcePath (FR #12104). "
     "Pre-sync ForceNew settle wait + heartbeat while old tray exits (FR #12122). "
+    "Pre-sync settle until old bob-tray gone + new tray up (>=190s cap; FR #12128). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 

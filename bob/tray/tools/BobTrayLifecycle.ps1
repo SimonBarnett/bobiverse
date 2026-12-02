@@ -408,29 +408,38 @@ function Get-BobTrayPriorProcessHits {
 
 function Wait-BobTraySilentWatchdogForceNewSettle {
     <#
-      FR #12122: after pre-sync ForceNew the old bob-tray process can still reap Start-Bob.ps1 for up to ~180s while
-      exiting. Pulse stdout and wait for a bob-tray born after ForceNew began (receipt #12122 pid 41892 flamingo).
+      FR #12122 / #12128: after pre-sync ForceNew the old bob-tray process can still reap Start-Bob.ps1 for up to
+      ~180s (SilentProcessReaper.SilentSec) while exiting. Pulse stdout and wait until a bob-tray born after ForceNew
+      began AND every older bob-tray is gone (receipts #12122 pid 41892, #12128 pid 25536 flamingo).
     #>
     param(
         [Parameter(Mandatory)][datetime]$NotBeforeUtc,
-        [int]$TimeoutSec = 75,
-        [string]$LogTag = 'FR #12122'
+        [int]$TimeoutSec = 190,
+        [string]$LogTag = 'FR #12128'
     )
     if ($TimeoutSec -lt 15) { $TimeoutSec = 15 }
-    if ($TimeoutSec -gt 120) { $TimeoutSec = 120 }
+    if ($TimeoutSec -gt 210) { $TimeoutSec = 210 }
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
     $beatSec = 30
     while ([DateTime]::UtcNow -lt $deadline) {
+        $newTrayPid = 0
+        $oldTrayCount = 0
         foreach ($p in @(Get-Process -Name 'bob-tray' -ErrorAction SilentlyContinue)) {
             try {
-                if ($p.StartTime.ToUniversalTime() -ge $NotBeforeUtc) {
-                    Write-Host ("INFO {0} pre-sync tray settle ok pid={1}" -f $LogTag, $p.Id)
-                    return $true
+                $born = $p.StartTime.ToUniversalTime()
+                if ($born -lt $NotBeforeUtc) {
+                    $oldTrayCount++
+                } elseif ($born -ge $NotBeforeUtc) {
+                    $newTrayPid = $p.Id
                 }
             } catch { }
         }
+        if ($newTrayPid -gt 0 -and $oldTrayCount -eq 0) {
+            Write-Host ("INFO {0} pre-sync tray settle ok pid={1} (old-tray-count=0)" -f $LogTag, $newTrayPid)
+            return $true
+        }
         $remain = [Math]::Max(0, [int]($deadline - [DateTime]::UtcNow).TotalSeconds)
-        Write-Host ("INFO {0} pre-sync tray settle wait remain={1}s (silent-watchdog heartbeat)" -f $LogTag, $remain)
+        Write-Host ("INFO {0} pre-sync tray settle wait remain={1}s old={2} new={3} (silent-watchdog heartbeat)" -f $LogTag, $remain, $oldTrayCount, $newTrayPid)
         $sleep = [Math]::Min($beatSec, [Math]::Max(1, $remain))
         Start-Sleep -Seconds $sleep
     }
@@ -439,7 +448,7 @@ function Wait-BobTraySilentWatchdogForceNewSettle {
 
 function Invoke-BobTraySilentWatchdogForceNewIfStale {
     <#
-      FR #12069 / #12072 / #12091 / #12106 / #12109 / #12122: ForceNew bob-tray when the live tray process started before the
+      FR #12069 / #12072 / #12091 / #12106 / #12109 / #12122 / #12128: ForceNew bob-tray when the live tray process started before the
       newest on-disk silent-watchdog pin (Start-Bob.ps1, silent_process_watchdog.py, SilentProcessReaper.cs, bob-tray.exe),
       or when SilentProcessReaper.cs is newer than tools\bob-tray.exe while a live tray is present.
       Sync-BobiverseFromRepo calls this after pull; Start-Bob.ps1 dots the newest lifecycle helper then calls this
