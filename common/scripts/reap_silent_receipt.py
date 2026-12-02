@@ -39,6 +39,8 @@ CLOSE_COMMENT = (
     "(FR #12506 pid 27692, FR #12647 pid 19020 flamingo). "
     "(FR #12506 pid 27692 flamingo). "
     "(FR #12146; flamingo pid 5152 class FR #12368). "
+    "NSSM safe-pulse when a live tray skipped ForceNew but may still host a stale in-memory reaper (FR #12155). "
+    "NSSM safe-pulse on every pre-sync while any bob-tray is present, including after ForceNew (FR #12323). "
     "Tray SilentProcessReaper resident_waiter parity with Python watchdog (agent ps-script hosts): FR #12250. "
     "Flamingo idle Start-Bob reap before tray resident_waiter loaded (FR #12238 pid 30176). "
     "Marchhare ps-script host reaped before that tray fix loaded (FR #12236 pid 17992). "
