@@ -5500,6 +5500,40 @@ def _mrb_pass_absent_from_resync_open_set(
     return want not in nums
 
 
+def _drop_resync_open_pull(doc: dict, repo: str, ident: str) -> bool:
+    """Remove one pull id from ``resync_open_pulls`` (FR jeeves-mcp#55 / SimonBarnett/jeeves-mcp#55).
+
+    Hourly resync alone can leave a closed duplicate PR in the snapshot until the next
+    pass; budget-zero ``!bored`` / ``!assign`` then still treat it as open. Patch the
+    snapshot on ``pull_request`` closed so offline purge can drop the MRB immediately.
+    """
+    if not isinstance(doc, dict):
+        return False
+    snap = doc.get("resync_open_pulls")
+    fetched = doc.get("resync_fetched_repos")
+    if not isinstance(snap, dict) or not isinstance(fetched, (list, tuple, set)):
+        return False
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    fetched_keys = {_repo_key(x) for x in fetched}
+    if _repo_key(repo_c) not in fetched_keys and _repo_key(str(repo or "").strip()) not in (
+        fetched_keys
+    ):
+        return False
+    want = _norm_row_id(ident)
+    changed = False
+    for key in (repo_c, str(repo or "").strip()):
+        if key not in snap:
+            continue
+        raw = snap.get(key)
+        if not isinstance(raw, (list, tuple)):
+            continue
+        kept = [_norm_row_id(x) for x in raw if _norm_row_id(x) != want]
+        if len(kept) != len(raw):
+            snap[key] = sorted({x for x in kept if x})
+            changed = True
+    return changed
+
+
 def _finalize_mrb_when_pull_gone(
     doc: dict,
     home: Path | None,
@@ -7206,6 +7240,7 @@ def _apply_claim_to_doc(doc: dict, claim: GitClaim, home: Path | None = None) ->
                     r["implementer_seat"] = implementer
 
     elif ev == "pull_request" and action == "closed":
+        _drop_resync_open_pull(doc, claim.repo, claim.id)
         _remove_unaccepted(doc, claim.repo, "MRB", claim.id)
         # FR #4682: FIX rows target the same PR id; drop them with the pull.
         _remove_unaccepted(doc, claim.repo, "FIX", claim.id)
@@ -10186,6 +10221,7 @@ def mrb_row_offerable(
     row: dict,
     *,
     pr_exists=None,
+    doc: dict | None = None,
 ) -> bool:
     """True when an MRB row has a resolvable pull URL (and optional live PR check).
 
@@ -10204,6 +10240,18 @@ def mrb_row_offerable(
         return False
     if _canon_task(row) != "MRB":
         return True
+    # FR jeeves-mcp#55: last resync snapshot for this repo says pull is gone — not offerable
+    # offline (same rule as ``_purge_dead_mrb_unaccepted`` ``not_in_open_pulls``).
+    if doc is not None:
+        repo = str(row.get("repo") or "").strip()
+        ident = str(row.get("id") or "").strip()
+        if (
+            repo
+            and ident
+            and _mrb_pass_absent_from_resync_open_set(doc, repo, ident)
+            and not _mrb_pass_awaiting_merge(doc, row, home=None, pr_exists=pr_exists)
+        ):
+            return False
     import ci_offer_gate
 
     if ci_offer_gate.ci_reset_reason(row):
@@ -16960,7 +17008,7 @@ def offer_focus_top(
                     return None
                 if mrb_already_done(doc, cand, home=home, pr_exists=pr_exists):
                     return None
-                if not mrb_row_offerable(cand, pr_exists=pr_exists):
+                if not mrb_row_offerable(cand, pr_exists=pr_exists, doc=doc):
                     return None
                 # FR #5317: optional CodeRabbit wait (off by default; timeout still offers).
                 try:
@@ -21476,6 +21524,18 @@ def assign_row(
                 doc = _load_queue_unlocked_for_offer(home)
             except (OSError, json.JSONDecodeError, ValueError, RuntimeError):
                 return "refused", "queue unreadable"
+            # FR jeeves-mcp#55: same dead-MRB hygiene as !bored before handing a row out.
+            assign_purged = bool(
+                _purge_dead_mrb_unaccepted(doc, pr_exists=None, home=home)
+            )
+            assign_purged = bool(
+                _purge_dead_mrb_accepted(doc, pr_exists=None, home=home)
+            ) or assign_purged
+            if assign_purged:
+                try:
+                    _write_queue(queue_path(home), doc)
+                except OSError:
+                    return "refused", "queue write failed"
             idx = None
             for i, row in enumerate(doc["unaccepted"]):
                 if (
@@ -21665,7 +21725,7 @@ def assign_row(
             # FR #740 / #738 / #1585: refuse already-DONE MRB unless the pull is still open.
             if task_u == "MRB" and mrb_already_done(doc, cand, home=home, pr_exists=pr_exists):
                 return "refused", "MRB already DONE for this repo+#id (FR #740)"
-            if not mrb_row_offerable(cand, pr_exists=pr_exists):
+            if not mrb_row_offerable(cand, pr_exists=pr_exists, doc=doc):
                 return "refused", "MRB has no real open pull URL"
             cand_eff = enrich_review_author_fields(doc, cand)
             if review_blocked_for_author(
