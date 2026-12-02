@@ -5802,6 +5802,12 @@ class Client:
                 _line = gitclaim.format_assign_line(src, _job)
                 self._git_say(target, _line)
                 info(f"INFO git-claim bored webhook {_line} nick={src}")
+                try:  # FR #663: shop line is not enough; digest stays offered until ACK
+                    self._workers().on_offer(
+                        src, target, shop_listen.activity_description(_job)
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    info(f"WARN workers offer error {type(exc).__name__}")
                 return
         except Exception as exc:  # noqa: BLE001
             info(f"WARN offer-webhook bored {type(exc).__name__}")

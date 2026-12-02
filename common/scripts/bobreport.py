@@ -5170,7 +5170,12 @@ def apply_git_webhook(home: Path, event: str, payload: dict) -> GitWebhookOutcom
     # FR #3212: stamp delivery time for gap-triggered reconcile.
     # The git payload is stored by the webhook DB writer. Do not repeat
     # push / issue / pull / comment lines on #bobiverse.
+    # A real ping (health-probe zen already returned) still announces.
     gab.stamp_git_webhook(home)
+    if ev == "ping":
+        if enqueue_chair_fleet_privmsg(home, line):
+            return GitWebhookOutcome(ok=True, announced=True)
+        return GitWebhookOutcome(ok=False, err="outbox")
     return GitWebhookOutcome(ok=True, announced=False)
 
 
