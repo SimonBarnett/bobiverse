@@ -145,6 +145,9 @@ def test_source_no_longer_indexes_deep_parents():
         "needs_human_false_positive.py",
         "open_pr_mrb_missing.py",
         "open_pr_stale_base.py",
+        # FR #12177: chair log helpers (no parents[3] on J:\tools\monitor)
+        "cmd_trace_stall.py",
+        "chair_progress.py",
     ):
         text = (MON / name).read_text(encoding="utf-8")
         assert "parents[2]" not in text, name

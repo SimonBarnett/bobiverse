@@ -28,21 +28,29 @@ from _common import (
 )
 
 BOBCALLBACK_PORT = 7700
+CHAIR_LOG_FRESHNESS_MISSING = (
+    "chair_log_freshness_not_found: expected chair_log_freshness.py "
+    "under common/scripts or scripts"
+)
 
 
-def _load_clf():
-    """FR #11965: walk for common/scripts (repo + flat install); no parents[N]."""
+def _try_load_clf():
+    """FR #11965 / #12177: bounded upward walk; no Path.parents[N]."""
     found = ensure_script_dir_on_path(
         "chair_log_freshness.py",
         start=Path(__file__).resolve().parent,
     )
     if found is None:
-        raise ModuleNotFoundError(
-            "No module named 'chair_log_freshness' "
-            "(searched upward for common/scripts/chair_log_freshness.py)"
-        )
+        return None
     import chair_log_freshness as clf  # noqa: WPS433
 
+    return clf
+
+
+def _load_clf():
+    clf = _try_load_clf()
+    if clf is None:
+        raise FileNotFoundError(CHAIR_LOG_FRESHNESS_MISSING)
     return clf
 
 
@@ -105,11 +113,35 @@ def check(args):
     chair, digest = resolve_homes(args)
     findings: list[str] = []
     notes: list[str] = []
-    clf = _load_clf()
-    snap = clf.cmd_trace_stall_snapshot(chair)
     svc = _service_state("ircJeeves")
     listen = _port_listening(BOBCALLBACK_PORT)
     chair_up = svc.lower() == "running" or listen
+
+    clf = _try_load_clf()
+    if clf is None:
+        if not chair_up:
+            notes.append(
+                f"soft-ok chair not local (ircJeeves={svc} listen:{BOBCALLBACK_PORT}={listen}); FR #8579"
+            )
+            notes.append(CHAIR_LOG_FRESHNESS_MISSING)
+            overlay = non_chair_overlay(chair, digest, require_missing_queue=False)
+            payload = {
+                "ok": True,
+                "skipped": "chair_not_local",
+                "services": {"ircJeeves": svc},
+                "stalled": False,
+                "stall": None,
+                "findings": [],
+                "notes": notes,
+                "marker": "fr9871_cmd_trace_stall",
+                "require_machine_live": "walrus",
+            }
+            if overlay:
+                payload.update(overlay)
+            return payload, EXIT_OK
+        raise FileNotFoundError(CHAIR_LOG_FRESHNESS_MISSING)
+
+    snap = clf.cmd_trace_stall_snapshot(chair)
 
     if not chair_up:
         notes.append(
