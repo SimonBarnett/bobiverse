@@ -289,6 +289,50 @@ def heal_start_ircjeeves() -> dict[str, Any]:
         return {"ok": False, "error": f"{type(exc).__name__}:{exc}", "actions": actions}
 
 
+def heal_restart_ircjeeves_mute() -> dict[str, Any]:
+    """Restart Running ircJeeves after DigestLockBusy / shop mute (FR #11966).
+
+    Never touches Ergo or BobIrcd. No-op when service missing/Stopped (use start).
+    """
+    if sys.platform != "win32":
+        return {"ok": False, "skipped": "non_win32"}
+    actions: list[str] = []
+    try:
+        r = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                (
+                    "$ErrorActionPreference='Continue'; "
+                    "$s=Get-Service -Name 'ircJeeves' -ErrorAction SilentlyContinue; "
+                    "if (-not $s) { 'missing' } "
+                    "elseif ($s.Status -ne 'Running') { 'not_running' } "
+                    "else { Restart-Service ircJeeves -Force -ErrorAction SilentlyContinue; "
+                    "  Start-Sleep -Seconds 3; "
+                    "  if ((Get-Service ircJeeves -ErrorAction SilentlyContinue).Status -eq 'Running') { "
+                    "    'service_restart' } else { 'service_restart_failed' } }"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        out = (r.stdout or "").strip()
+        if out:
+            actions.append(out.splitlines()[-1].strip())
+        ok = bool(actions) and actions[-1] == "service_restart"
+        return {
+            "ok": ok,
+            "actions": actions,
+            "rc": r.returncode,
+            "fr": 11966,
+            "fingerprint": "chair_mute_digestlockbusy_restart",
+        }
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}:{exc}", "actions": actions}
+
+
 def heal_bobcallback_local() -> dict[str, Any]:
     """Best-effort BobCallback / :7700 + soft W3SVC heal. Never touches Ergo or BobIrcd."""
     if sys.platform != "win32":
