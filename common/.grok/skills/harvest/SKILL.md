@@ -1104,6 +1104,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Title-only Digest rows with empty labels/body are offer/assign gates until ensure_fr_queue_body repairs labels; BOB-G3 Depends-on fetch stays title-agnostic
 <!-- harvest-tip:intake-in_ens_f9d6a3e674b1 -->
 - When service-net ShellVerb is smoke-only, port airc_console parse_shell_request + run_shell_request before declaring .NET console parity
+<!-- harvest-tip:intake-in_7f2d149654ef4b0e -->
+- When www docs a non-/bob/v1 path, add a Bob*Webhook row to BobOwnedRuleNames and web-routes skill in the same PR
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
