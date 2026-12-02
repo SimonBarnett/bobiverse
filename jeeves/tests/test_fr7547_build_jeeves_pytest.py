@@ -34,7 +34,7 @@ def test_fr7547_build_jeeves_runs_pytest_before_build():
     # FR #7639: a red run must name the failed tests in the log.
     assert "-rfE" in text
     assert "test_fr7547_build_jeeves_pytest.py" in text
-    assert "notmatch 'webhook'" in text
+    assert "notmatch 'webhook|opencode'" in text
     assert "matrix:" in text and "shard:" in text
 
 

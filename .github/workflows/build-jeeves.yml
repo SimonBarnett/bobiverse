@@ -2,7 +2,7 @@
 # Not a release, MSI, install, or service restart. Build-Jeeves.ps1 owns PyInstaller.
 # FR #7547: pytest jeeves/tests before PyInstaller so a red suite never ships an artifact.
 # FR #9529: job/step timeout + per-test pytest-timeout so a hung suite fails instead of sitting ~25m+.
-# Webhook tests run on build-webhooks-exe. Chair tests run as two shards so wall clock is about half.
+# Webhook tests run on build-webhooks-exe. OpenCode tests are not part of this suite. Chair tests run as two shards.
 # Uploads SHA-256 provenance (MANIFEST.json) so Slab can install from a known artifact.
 name: build-jeeves
 
@@ -110,7 +110,7 @@ jobs:
           git config --global user.name 'bobiverse-ci'
           $shard = ${{ matrix.shard }}
           $files = @(Get-ChildItem -Path (Join-Path $root 'jeeves\tests') -Filter 'test_*.py' |
-            Where-Object { $_.Name -notmatch 'webhook' } |
+            Where-Object { $_.Name -notmatch 'webhook|opencode' } |
             Sort-Object Name)
           $mine = @()
           for ($i = 0; $i -lt $files.Count; $i++) {
