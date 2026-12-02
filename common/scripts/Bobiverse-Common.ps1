@@ -1576,6 +1576,7 @@ function Resolve-BobiverseAircServiceControlScript {
 function Resolve-BobiverseServiceScmScript {
     <#
       FR #9129 / FR #11397: locate Invoke-BobiverseServiceScm.ps1 (flat MSI, sparse worktree, split repo).
+      FR #11780: Register loads that helper at file scope; an in-function dot-source does not stick.
       Flat install scripts live at InstallRoot\scripts; tracked common stays at InstallRoot\common\scripts
       (not only <ai root>\common when flat scripts omit the helper).
     #>

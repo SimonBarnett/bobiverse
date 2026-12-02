@@ -187,6 +187,22 @@ function Register-BobiverseNativeOwnProcessServiceSelfTest {
     exit 0
 }
 
+# FR #11780: dot-sourcing inside Import-BobiverseNativeServiceScmIfNeeded defines
+# Invoke-BobiverseServiceScConfig only in that function. The command is gone on
+# return, and Register then throws "missing". Load the helper in this scope.
+if ($MyInvocation.InvocationName -eq '.') {
+    foreach ($scmPath in @(
+        (Join-Path $PSScriptRoot 'Invoke-BobiverseServiceScm.ps1'),
+        (Join-Path $PSScriptRoot '..\common\scripts\Invoke-BobiverseServiceScm.ps1'),
+        (Join-Path $PSScriptRoot '..\..\common\scripts\Invoke-BobiverseServiceScm.ps1')
+    )) {
+        if ($scmPath -and (Test-Path -LiteralPath $scmPath)) {
+            . $scmPath
+            break
+        }
+    }
+}
+
 if ($SelfTest) {
     Register-BobiverseNativeOwnProcessServiceSelfTest
     return

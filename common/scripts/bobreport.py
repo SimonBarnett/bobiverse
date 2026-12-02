@@ -1470,8 +1470,9 @@ _JOB_END_RE = re.compile(
 )
 
 
-_SHOP_TASKS = ("MRB", "FR", "UAT", "FIX")
-_REPO_NUM_RE = re.compile(r"(?i)^([^/\s]+/[^#\s]+)#([A-Za-z0-9][A-Za-z0-9-]{0,40})$")
+_SHOP_TASKS = ("MRB", "FR", "PR", "UAT", "FIX")
+_DIGEST_TASK_TYPES = ("PR", "MRB", "FIX", "UAT")
+_REPO_NUM_RE = re.compile(r"(?i)^([^/\s]+/[^#\s]+)/?#([A-Za-z0-9][A-Za-z0-9-]{0,40})$")
 
 
 def _seat_machine_id(nick: str) -> str:
@@ -1485,18 +1486,26 @@ def _seat_machine_id(nick: str) -> str:
     return ""
 
 
+def digest_task_type(task: str) -> str:
+    """Seat digest work always leads with PR, MRB, FIX, or UAT. FR is a pull request."""
+    task_u = (task or "").strip().upper()
+    if task_u == "FR":
+        return "PR"
+    if task_u in _DIGEST_TASK_TYPES:
+        return task_u
+    return "PR"
+
+
 def shop_task_work(task: str, repo: str, number: str) -> str:
     """``TASK owner/repo[#n](https://github.com/... )``. MRB and FIX link to pulls."""
-    task_u = (task or "").strip().upper()
-    if task_u not in _SHOP_TASKS:
-        task_u = ""
+    task_u = digest_task_type(task)
     repo_s = (repo or "").strip()
     num = str(number or "").strip().lstrip("#")
     if not repo_s or not num:
         return ""
     path = "pull" if task_u in ("MRB", "FIX") else "issues"
     url = f"https://github.com/{repo_s}/{path}/{num}"
-    label = f"{task_u} {repo_s}[#{num}]({url})".strip()
+    label = f"{task_u} {repo_s}[#{num}]({url})"
     return clean_worker_work(label)
 
 
@@ -1512,7 +1521,7 @@ def _linked_shop_work(token: str) -> str:
     m = _REPO_NUM_RE.match(rest)
     if not m:
         return clean_worker_work(text)
-    return shop_task_work(task, m.group(1), m.group(2)) or clean_worker_work(text)
+    return shop_task_work(task, m.group(1).rstrip("/"), m.group(2)) or clean_worker_work(text)
 
 
 def _seat_work_fields(nick: str) -> dict:
