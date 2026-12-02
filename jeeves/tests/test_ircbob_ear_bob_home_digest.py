@@ -261,8 +261,14 @@ def test_overlay_blocked_enospc(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     (tmp_path / ".bobiverse").mkdir(parents=True, exist_ok=True)
     install = tmp_path / "bob-install"
-    (install / "home").mkdir(parents=True)
+    (install / "home").mkdir(parents=True, exist_ok=True)
     mod = _import_ircbob_ear()
+    monkeypatch.setattr(
+        mod.shutil,
+        "disk_usage",
+        lambda _p: SimpleNamespace(free=int(0.5 * 1024**3)),
+    )
+    monkeypatch.setattr(mod, "min_free_gb", lambda: 2.0)
     monkeypatch.setattr(mod, "_service_state", lambda _n: "Running")
     monkeypatch.setattr(mod, "_ear_child_count", lambda: 1)
     monkeypatch.setattr(mod, "_ear_child_alive", lambda: True)
