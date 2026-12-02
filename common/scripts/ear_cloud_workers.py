@@ -2018,6 +2018,11 @@ def cloud_intake_why(reason: str, detail: str, *, exc: BaseException | None = No
     return safe_irc_reason(reason) or "agent_error"
 
 
+def agent_stall_giveup_line(task: str, repo: str, num: str) -> str:
+    """Shop wire when a cloud agent outlives AGENT_STALL_S without DONE/NACK/GIVEUP."""
+    return f"GIVEUP {task} {repo}#{num} reason=agent_stall"
+
+
 def _publish_cloud_seat_work(install_root: Path | str, nick: str, body: str, log: Callable[[str], None]) -> None:
     """Job Start, Job End, ACK, and DONE update the digest before the next shop line."""
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
@@ -2054,7 +2059,8 @@ def report_agent_error(
             f"where: {nick} job {job}\n"
             f"evidence: {evidence}\n"
             f"agent log: home/cloud-seats/{nick}/agent.log\n"
-            "fix: the ear raises this class with POST /bob/v1/intake"
+            "fix: after AGENT_STALL_S the ear GIVEUPs reason=agent_stall, terminates the agent, "
+            "and files POST /bob/v1/intake"
         ),
         "idempotency_key": f"cloud-agent:{nick}:{job}:{why}"[:128],
         "source": {"machine": nick.split("-")[0], "agent": "ear-cloud", "skill_book": "bobiverse-bob"},
@@ -2564,6 +2570,24 @@ def run_one_seat(
                                 install_root=install_root,
                                 log=log,
                             )
+                            finish = agent_stall_giveup_line(
+                                parsed["task"], parsed["repo"], parsed["num"]
+                            )
+                            append_seat_outbox(outbox, shop, finish)
+                            _irc_send(sock, f"PRIVMSG {shop} :{finish}")
+                            _publish_cloud_seat_work(install_root, nick, finish, log)
+                            closed = {
+                                "task": parsed["task"],
+                                "repo": parsed["repo"],
+                                "num": parsed["num"],
+                                "line": finish.strip(),
+                            }
+                            log(log_line("outbox", nick, task=parsed["task"], job=job, text=finish[:120]))
+                            finished = True
+                            job_stop.set()
+                            if proc.poll() is None:
+                                with contextlib.suppress(Exception):
+                                    proc.terminate()
                         if code is None and not finished:
                             sleep(0.2)
                             continue
