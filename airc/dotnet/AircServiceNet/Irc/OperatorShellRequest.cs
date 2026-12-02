@@ -455,6 +455,7 @@ public static partial class OperatorShell
             CancellationToken cancel)
         {
             await Gate.WaitAsync(cancel);
+            var stdout = new StringBuilder();
             try
             {
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -473,7 +474,6 @@ public static partial class OperatorShell
                     + b64
                     + "')))";
                 await _writer!.WriteLineAsync(line).WaitAsync(timeoutCts.Token);
-                var stdout = new StringBuilder();
                 var exit = 0;
                 while (true)
                 {
@@ -525,12 +525,26 @@ public static partial class OperatorShell
             }
             catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
             {
+                var partialOut = stdout.ToString();
+                string partialErr;
+                lock (Err)
+                {
+                    partialErr = Err.ToString();
+                }
+
                 Kill();
+                var extra = $"killed: timeout (timeout after {(int)DefaultTimeout.TotalSeconds}s)";
+                if (string.IsNullOrWhiteSpace(partialOut) && string.IsNullOrWhiteSpace(partialErr))
+                {
+                    extra += "\nkilled: no-output";
+                }
+
                 return new OperatorShellOutcome
                 {
                     JobId = jobId,
                     ExitCode = 124,
-                    Stderr = $"killed: timeout (timeout after {(int)DefaultTimeout.TotalSeconds}s)",
+                    Stdout = partialOut,
+                    Stderr = MergeStderr(PlainTextPowerShellStderr(partialErr), extra),
                 };
             }
             finally
@@ -586,10 +600,7 @@ public static partial class OperatorShell
             psi.ArgumentList.Add("Text");
             psi.ArgumentList.Add("-File");
             psi.ArgumentList.Add(loopPath);
-            if (dir.Length > 0 && Directory.Exists(dir))
-            {
-                psi.WorkingDirectory = dir;
-            }
+            ApplyWorkingDirectory(psi, string.IsNullOrWhiteSpace(dir) ? null : dir);
 
             var proc = new Process { StartInfo = psi };
             if (!proc.Start())
