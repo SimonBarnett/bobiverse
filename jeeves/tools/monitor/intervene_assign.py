@@ -397,20 +397,70 @@ def intervene_from_report(
     return payload
 
 
-def _offerable_fn_from_homes(chair: Path, digest: Path):
-    """Bind gitclaim eligibility using local queue when present."""
-    try:
-        import idle_seats as _is
-        from _common import ops_home, queue_bucket_rows, resolve_queue_path
+def _queue_home_for_offerable(chair: Path, digest: Path) -> tuple[Path, Path] | tuple[None, None]:
+    """Local queue home, else ``JEEVES_MONITOR_DIGEST_HOME`` fleet tree (FR #11741)."""
+    from _common import accepted_digest_home_override, ops_home, resolve_queue_path
 
-        qpath = resolve_queue_path(chair, digest)
-        if not qpath.is_file():
-            return None
-        queue = json.loads(qpath.read_text(encoding="utf-8-sig"))
-        unaccepted = queue_bucket_rows(queue, "unaccepted")
+    qpath = resolve_queue_path(chair, digest)
+    if qpath.is_file():
         home = ops_home(chair, digest)
         if qpath.parent != home:
             home = qpath.parent
+        return home, qpath
+    fleet = accepted_digest_home_override()
+    if fleet is not None and (fleet / "queue.json").is_file():
+        return Path(fleet), Path(fleet) / "queue.json"
+    return None, None
+
+
+def _offerable_fn_from_report(report: dict) -> Callable[[dict, str], bool] | None:
+    """Light gates from live /report fields when no local queue (FR #11741)."""
+    rows = rows_from_report(report)
+    idle = idle_from_report(report)
+    if not rows or not idle:
+        return None
+    gc = None
+    try:
+        import idle_seats as _is
+
+        gc = _is._ensure_gitclaim()
+    except Exception:
+        gc = None
+    now = time.time()
+
+    def _fn(row: dict, nick: str) -> bool:
+        import idle_seats as _is
+
+        return _is.row_offerable_from_report_fields(row, nick, idle, now=now, gc=gc)
+
+    return _fn
+
+
+def resolve_intervene_offerable_fn(
+    chair: Path,
+    digest: Path,
+    report: dict | None = None,
+) -> Callable[[dict, str], bool] | None:
+    """Prefer gitclaim-backed gates; fall back to live-report row fields."""
+    fn = _offerable_fn_from_homes(chair, digest)
+    if fn is not None:
+        return fn
+    if isinstance(report, dict):
+        return _offerable_fn_from_report(report)
+    return None
+
+
+def _offerable_fn_from_homes(chair: Path, digest: Path):
+    """Bind gitclaim eligibility using local or fleet-monitor queue when present."""
+    try:
+        import idle_seats as _is
+        from _common import queue_bucket_rows
+
+        home, qpath = _queue_home_for_offerable(chair, digest)
+        if home is None or qpath is None or not qpath.is_file():
+            return None
+        queue = json.loads(qpath.read_text(encoding="utf-8-sig"))
+        unaccepted = queue_bucket_rows(queue, "unaccepted")
         gc = _is._ensure_gitclaim()
         now = time.time()
         try:
@@ -505,7 +555,7 @@ def check(args: argparse.Namespace):
     if not fixture:
         try:
             chair, digest = resolve_homes(args)
-            offerable_fn = _offerable_fn_from_homes(chair, digest)
+            offerable_fn = resolve_intervene_offerable_fn(chair, digest, report)
         except Exception:
             offerable_fn = None
 
