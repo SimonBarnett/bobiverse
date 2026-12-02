@@ -73,6 +73,53 @@ def test_giveup_posts_intake(tmp_path):
     assert seen["body"]["repo"] == "SimonBarnett/bobiverse"
 
 
+def test_giveup_and_nack_same_job_distinct_idempotency_keys(tmp_path):
+    """GIVEUP must not collide with NACK idempotency (prefix + key_src salt)."""
+    keys: list[str] = []
+
+    def opener(request, timeout=15):
+        keys.append(json.loads(request.data.decode("utf-8"))["idempotency_key"])
+        return _Resp()
+
+    line = "FR SimonBarnett/bobiverse#9 reason=require_machine=walrus"
+    ear_nack_intake.maybe_file_nack(
+        tmp_path,
+        "marchhare-7",
+        "#marchhare",
+        "NACK " + line,
+        opener=opener,
+    )
+    ear_nack_intake.maybe_file_nack(
+        tmp_path,
+        "marchhare-7",
+        "#marchhare",
+        "GIVEUP " + line,
+        opener=opener,
+    )
+    assert len(keys) == 2
+    assert keys[0].startswith("nack-")
+    assert keys[1].startswith("giveup-")
+    assert keys[0] != keys[1]
+
+
+def test_giveup_intake_down_queues_giveup_prefix(tmp_path):
+    def opener(request, timeout=15):
+        raise OSError("down")
+
+    ok = ear_nack_intake.maybe_file_nack(
+        tmp_path,
+        "marchhare-9",
+        "#marchhare",
+        "GIVEUP MRB SimonBarnett/bobiverse#2 reason=exit_1",
+        opener=opener,
+    )
+    assert ok is True
+    queued = list((tmp_path / "report-outbox").glob("giveup-*.json"))
+    assert len(queued) == 1
+    payload = json.loads(queued[0].read_text(encoding="utf-8"))
+    assert payload["idempotency_key"].startswith("giveup-")
+
+
 def test_ack_and_chair_shop_miss_are_skipped():
     assert ear_nack_intake.maybe_file_nack(
         ".", "marchhare-1", "#marchhare", "ACK FR SimonBarnett/bobiverse#1", opener=lambda *a, **k: None
