@@ -114,6 +114,7 @@ Chair note for the three gates (digest go-gate vs hold vs Depends-on CLOSED): [f
 |---|---|---|
 | `BLOCK_DIGEST_CI` | 1 | Any recorded child open/unknown, empty digests cohort, or empty children list for a digest |
 | `ALLOW_DIGEST_CI` | 0 | Every recorded child CLOSED (digest itself may still be open; #9552 auto-close may lag) |
+| `AUTH_MISSING` | 2 | FR #12039: only `state_unknown` from HTTP 401/403 with `auth=none` — fingerprint `digest_ci_auth_missing`; not a CI block. Prefer `GH_TOKEN` on the monitor host. |
 
 Fixture: `JEEVES_MONITOR_DIGEST_CI_GATE_FIXTURE` JSON `{issues:{N:{state}}}`. Overrides: `JEEVES_MONITOR_DIGEST_CI_GATE_DIGESTS`, `JEEVES_MONITOR_DIGEST_CI_GATE_CHILDREN` (`9830:9831|9832;9148:8775`), `JEEVES_MONITOR_DIGEST_CI_GATE_REPO`. Expected `BLOCK_DIGEST_CI` mid-batch: comment on the digest / one dedup tracker; intake for `state_unknown` / `cohort_undefined` / `children_undefined`. Chair note: [fr-digest-vs-hold-vs-depends-on.md](fr-digest-vs-hold-vs-depends-on.md) §4.
 
