@@ -139,6 +139,7 @@ CLOSE_COMMENT = (
     "(receipt #12673 pid 29604): pulse during backoff and ear child wait (FR #12673). "
     "Start-Bob pre-sync ForceNew without recompile (FR #12333 pid 50184 flamingo): "
     "Invoke-BobTrayRecompileSilentReaperIfBehindBinary in BobTrayLifecycle.ps1. "
+    "NSSM safe-pulse when a live tray skipped ForceNew but may still host a stale in-memory reaper (FR #12155, FR #12168). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 

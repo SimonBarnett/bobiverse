@@ -115,6 +115,9 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130 / #12144 / #12146 / #12168 / #12228: stale bob-tray can reap this NSSM wrapper during sync;
     # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12168 pid 33244, #12228 pid 36212 flamingo; class #12072).
     Write-Host 'INFO FR #12144 pre-sync silent-watchdog tray reload begin'
+    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130 / #12146 / #12155 / #12168: stale bob-tray can reap this NSSM wrapper during sync;
+    # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12146 pid 13616, #12155 pid 44048, #12168 pid 33244 flamingo; class #12072).
+    Write-Host 'INFO FR #12146 pre-sync silent-watchdog tray reload begin'
     $preSyncStartedUtc = [DateTime]::UtcNow
     try {
         $life = ''
@@ -168,6 +171,7 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
                         }
                 $needSafePulse = ((-not $settleOk) -or ($staleRemain.Count -gt 0)) -or ($trayPresent -and -not $forced)
                         $pulseTag = if ($trayPresent -and -not $forced) { 'FR #12228 pre-sync' } else { 'FR #12146 pre-sync' }
+                        $pulseTag = if ($trayPresent -and -not $forced) { 'FR #12168 pre-sync' } else { 'FR #12146 pre-sync' }
                         Write-Host ("INFO {0} safe-pulse stale_tray={1} settle_ok={2} forced={3}" -f $pulseTag, ($staleRemain -join ','), $settleOk, $forced)
                         [void](Wait-BobStartNssmSilentWatchdogSafePulse -LogTag $pulseTag)
                     }
