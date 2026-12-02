@@ -1486,7 +1486,8 @@ function Test-BobiverseServiceDeletePending {
 }
 
 function Wait-BobiverseServiceGone {
-    <# True once the SCM entry AND its registry key are gone (a DeleteFlag=1 key means delete is still pending). #>
+    <# True once the SCM entry AND its registry key are gone (a DeleteFlag=1 key means delete is still pending).
+       FR #11730: Airc failure-restart must be cleared before delete or this wait never succeeds. #>
     param([Parameter(Mandatory)][string]$Name, [int]$TimeoutSeconds = 30)
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     do {
