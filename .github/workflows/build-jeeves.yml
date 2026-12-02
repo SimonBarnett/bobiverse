@@ -44,7 +44,7 @@ on:
 
 # FR #9529: supersede stacked tip builds so hung runners do not pile behind newer pushes.
 concurrency:
-  group: build-jeeves-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: build-jeeves-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 permissions:
