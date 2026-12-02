@@ -34,7 +34,9 @@ def test_fr11965_ensure_loads_chair_log_freshness():
     assert (found / "chair_log_freshness.py").is_file()
     cp = _load("chair_progress")
     clf = cp._load_chair_log_freshness()
-    assert hasattr(clf, "cmd_trace_stall_snapshot") or hasattr(clf, "progress_snapshot") or True
+    assert callable(getattr(clf, "cmd_trace_stall_snapshot", None)) or callable(
+        getattr(clf, "progress_snapshot", None)
+    )
 
 
 def test_fr12039_auth_missing_not_block(tmp_path, monkeypatch):
@@ -71,10 +73,20 @@ def test_fr12039_auth_missing_not_block(tmp_path, monkeypatch):
     assert payload.get("verdict") != "BLOCK_DIGEST_CI"
 
 
-def test_fr11963_auth_missing_helper():
+def test_fr12039_auth_missing_from_http_errors_only():
     dig = _load("digest_ci_gate")
     assert dig._auth_missing_from_http_errors(["issue#1:HTTP 403", "issue#2:HTTP 401"])
     assert not dig._auth_missing_from_http_errors(["issue#1:HTTP 403", "issue#2:URLError"])
+
+
+def test_fr11963_idle_seats_non_chair_shop_wire_pin():
+    """FR #11963: overlay without live walrus outbox must not use local shop-wire."""
+    idle_py = MONITOR / "idle_seats.py"
+    text = idle_py.read_text(encoding="utf-8")
+    assert "FR #11963" in text
+    assert "BOB_CHAIR_OUTBOX" in text
+    assert "if overlay and not live_chair_out:" in text
+    assert "prefer_shop = False" in text
 
 
 def test_fr11966_restart_helper_exported():
