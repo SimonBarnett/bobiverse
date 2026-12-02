@@ -1697,11 +1697,17 @@ function Get-BobiverseAircFleetServiceObject {
 }
 
 function Test-BobiverseAircFleetServiceRunning {
-    return (Get-BobiverseAircFleetServiceState -eq 'RUNNING')
+    # FR #11730: a hidden service makes sc query access-denied, and the SYSTEM scheduled-task
+    # fallback timed out for 90s inside the MSI custom action (airc 3.0.2478).
+    $hostProc = Get-Process -Name 'airc-service-net' -ErrorAction SilentlyContinue
+    if ($hostProc) { return $true }
+    try { return (Get-BobiverseAircFleetServiceState -eq 'RUNNING') } catch { return $false }
 }
 
 function Test-BobiverseAircFleetServicePresent {
-    return (Get-BobiverseAircFleetServiceState -ne 'MISSING')
+    $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\Airc'
+    if (Test-Path -LiteralPath $key) { return $true }
+    try { return (Get-BobiverseAircFleetServiceState -ne 'MISSING') } catch { return $false }
 }
 
 function Wait-BobiverseAircFleetServiceState {

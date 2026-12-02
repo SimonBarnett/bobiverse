@@ -670,7 +670,8 @@ function Remove-AircConsoleService {
             throw ("failed to remove existing service {0}; nssm exit={1} out={2}" -f $Name, $rm.ExitCode, ($rm.Output -join ' '))
         }
     } elseif (Get-Command Remove-BobiverseServiceScOnly -ErrorAction SilentlyContinue) {
-        Remove-BobiverseServiceScOnly -Name $Name
+        # FR #11730: keep the SCM entry. sc delete left the key in place on 3.0.2477.
+        Remove-BobiverseServiceScOnly -Name $Name -KeepService
     } else {
         $null = & sc.exe stop $Name 2>&1
         Start-Sleep -Seconds 2

@@ -27,7 +27,11 @@ def test_hidden_service_key_counts_as_registered():
     assert "Test-Path -LiteralPath $key" in body
     assert "FR #11689" in body
     assert "KeepService" in body
-    assert "sc config existing" in native
     install = (ROOT / "airc" / "scripts" / "Install-AircConsole.ps1").read_text(encoding="utf-8-sig")
+    assert "Remove-BobiverseServiceScOnly -Name $Name -KeepService" in install
+    common = (ROOT / "common" / "scripts" / "Bobiverse-Common.ps1").read_text(encoding="utf-8-sig")
+    assert "Get-Process -Name 'airc-service-net'" in common
+    assert "SYSTEM\\CurrentControlSet\\Services\\Airc" in common or "Services\\Airc" in common
+    assert "sc config existing" in native
     assert "status=hidden" in install or "'hidden'" in install
     assert "not visible to Get-Service" in install
