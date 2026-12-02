@@ -30,6 +30,16 @@ namespace BobDialogs
 
         static readonly Regex RedirectRx = new Regex(@"(?:^|\s)(?:\d+)?>{1,2}\s*([^\s&]+)", RegexOptions.Compiled);
 
+        /// <summary>FR #11874: cloud shop seat launchers have no log redirect while agent.cmd starts.</summary>
+        static bool CloudSeatLaunchExempt(string cmdline)
+        {
+            string low = (cmdline ?? "").ToLowerInvariant().Replace('/', '\\');
+            if (low.IndexOf("cloud-seats", StringComparison.Ordinal) < 0)
+                return false;
+            return low.IndexOf("run.ps1", StringComparison.Ordinal) >= 0
+                || low.IndexOf("launch-cursor.ps1", StringComparison.Ordinal) >= 0;
+        }
+
         static readonly string[] ServiceWrapperScripts =
         {
             "start-bob.ps1",
@@ -107,7 +117,7 @@ namespace BobDialogs
                             continue;
                         seen.Add(pid);
                         string cmd = (mo["CommandLine"] ?? name).ToString();
-                        if (BobiverseServiceLaunchExempt(cmd))
+                        if (CloudSeatLaunchExempt(cmd) || BobiverseServiceLaunchExempt(cmd))
                         {
                             State.Remove(pid);
                             continue;
