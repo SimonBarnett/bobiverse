@@ -60,6 +60,19 @@ class FakeChair:
     _clear_channel_console_presence = irc_agent.Client._clear_channel_console_presence
     _maybe_git_claim = irc_agent.Client._maybe_git_claim
     _maybe_shop_listen = irc_agent.Client._maybe_shop_listen
+
+    def _bored_bookkeeping(self, src, target, now, *, chair=False):
+        """Production defers this to a daemon thread; tests stay synchronous."""
+        try:
+            gitclaim.record_last_bored(self.home, src, now)
+        except Exception as exc:  # noqa: BLE001
+            irc_agent.info(f"WARN last-bored stamp {type(exc).__name__}")
+        if chair:
+            try:
+                self._workers().on_bored(src, target)
+            except Exception as exc:  # noqa: BLE001
+                irc_agent.info(f"WARN workers bored error {type(exc).__name__}")
+
     def _refresh_ledger(self): pass          # no GitHub lookups in unit tests
     _git_bored = irc_agent.Client._git_bored
     _git_bored_chair = irc_agent.Client._git_bored_chair
