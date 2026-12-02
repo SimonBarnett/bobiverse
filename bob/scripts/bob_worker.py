@@ -7028,7 +7028,7 @@ def build_launch(kind: str, mode: str, cwd: str, prompt: str, exe: str, run_dir:
             r"                $lastBusyCheck = [datetime]::UtcNow",
             r"                try {",
             # FR #6366 / MRB #6367: walk ALL descendants (pytest under shell is a grandchild).
-            r"                    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)",
+            r"                    $all = @(Get-CimInstance Win32_Process -OperationTimeoutSec 5 -ErrorAction SilentlyContinue)",
             r"                    $desc = New-Object 'System.Collections.Generic.HashSet[int]'",
             r"                    $queue = New-Object System.Collections.Queue",
             r"                    $queue.Enqueue([int]$proc.Id)",
@@ -7039,7 +7039,7 @@ def build_launch(kind: str, mode: str, cwd: str, prompt: str, exe: str, run_dir:
             r"                        }",
             r"                    }",
             r"                    $cpuSum = 0.0",
-            r"                    try { $self = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $proc.Id) -ErrorAction SilentlyContinue; if ($self) { $cpuSum += [double]$self.UserModeTime + [double]$self.KernelModeTime } } catch { }",
+            r"                    try { $self = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $proc.Id) -OperationTimeoutSec 5 -ErrorAction SilentlyContinue; if ($self) { $cpuSum += [double]$self.UserModeTime + [double]$self.KernelModeTime } } catch { }",
             r"                    foreach ($tp in $all) { if ($desc.Contains([int]$tp.ProcessId)) { try { $cpuSum += [double]$tp.UserModeTime + [double]$tp.KernelModeTime } catch { } } }",
             # Alive descendant (e.g. silent pytest grandchild) keeps the run busy even if CPU sum resets.
             r"                    if ($desc.Count -gt 0) { $busy = $true; $lastBeat = [datetime]::UtcNow }",
@@ -23635,7 +23635,7 @@ def describe_process(pid: int) -> tuple:
             # Keep argv short; avoid printing env. Timeout stays low so exit logging never hangs.
             ps = (
                 f"$p = Get-CimInstance Win32_Process -Filter \"ProcessId={want}\" "
-                f"-ErrorAction SilentlyContinue; if ($p) {{ $p.CommandLine }}"
+                f"-OperationTimeoutSec 5 -ErrorAction SilentlyContinue; if ($p) {{ $p.CommandLine }}"
             )
             r = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
