@@ -5792,6 +5792,8 @@ class Client:
 
             _q = gitclaim.load_queue(self.home) if hasattr(gitclaim, "load_queue") else {}
             _rows = [r for r in ((_q or {}).get("unaccepted") or []) if isinstance(r, dict)] if isinstance(_q, dict) else []
+            # Ready does not offer. The old planner is not this path.
+            offer_webhooks.on_ready({}, [], src)
             # Give-once: a seat that already holds a mark is not assigned again.
             if offer_webhooks.chair_already_offered(src).get("offered"):
                 info(f"INFO git-claim bored give-once nick={src}")
