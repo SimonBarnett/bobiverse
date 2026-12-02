@@ -23798,7 +23798,6 @@ def resync_from_github(
                 doc,
                 open_pulls=open_pulls_map,
                 fetched_repos=fetched_set,
-                home=home,
             )
             if purged_n:
                 dropped += purged_n
