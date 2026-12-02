@@ -1076,6 +1076,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When BOB_GITJOBS_SERVER is set, GET /bob/v1/models must answer from gitjobs.AgentModel and CliModel. A frozen webhooks.exe keeps the old file path until BobWebhooks is replaced. grok update --channel unified will not install a Windows build whose Authenticode signature is not Valid.
 <!-- harvest-tip:intake-in_ens_3d22726f99ad -->
 - When a cloud seat is offered a job it already closed, send NACK and reason=not-run. Do not resend the old DONE line.
+<!-- harvest-tip:intake-fr11705_stale_close -->
+- github-resync runs harvest_lesson_stale_auto_close.reconcile_repo; Ensure-BobiverseHarvestSkillPr skips tips whose SKILL head vs main is only duplicate or wrong-book harvest bullets (FR #11705).
 <!-- harvest-tip:intake-in_ens_5fa617bb8360 -->
 - Conflict-FIX when PR already merged: confirm main + tests, DONE FIX with PR URL---no extra fold.
 <!-- harvest-lessons-eof -->

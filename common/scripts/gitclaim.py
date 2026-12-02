@@ -23717,6 +23717,20 @@ def resync_from_github(
             }
             if fr_digest_closed:
                 result["fr_digest_auto_close"] = fr_digest_closed
+            harvest_stale_closed: list[dict] = []
+            with contextlib.suppress(Exception):
+                import harvest_lesson_stale_auto_close as _hlsc
+
+                for _repo in list(fetched or []):
+                    if not isinstance(_repo, str) or "/" not in _repo:
+                        continue
+                    harvest_stale_closed.extend(
+                        r
+                        for r in (_hlsc.reconcile_repo(_repo) or [])
+                        if isinstance(r, dict) and r.get("action") in ("closed", "error")
+                    )
+            if harvest_stale_closed:
+                result["harvest_lesson_stale_auto_close"] = harvest_stale_closed
             return result
     except (TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
         return {"ok": False, "error": str(exc)}
