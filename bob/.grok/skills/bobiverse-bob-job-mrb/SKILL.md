@@ -276,9 +276,6 @@ On review:
 9. **FR #2811 giveup/hold hostile MRB (MRB #2832 / #2842 / #2850):** merge `origin/main` into the FR tip first. Hostile/docs pins: NQ skipped while `hold_assigns_while` is true; docs/mrb contiguous `**FR #2811:** while the harvest hold` window must be wide enough for `held_until_turn_end` / `post_bored`. Product/home text stays in `bobiverse-bob-worker` (+ job-irc as needed). If intake parks this MRB playbook under `harvest`, apply step 0 and move it here — do not leave a second copy in harvest (twin #2850 landed wrong-book; #2842 FAIL-superseded).
 10. **Fold into existing Harvested playbook (MRB #2824 / #2844):** when the target product skill already has a `## Harvested … playbook` (or similar) section — for example `bobiverse-jeeves-monitor` beside FR #2803 Assign — fold thin intake lessons into that section next to the related FR docs; do not open a second thin heading. Still merge `origin/main` first when behind; put hostile pins on `docs/mrb-N` after the skill merge.
 - When a seat finishes work on an intake tip or pin branch, do not file a new Harvested-lessons bullet; stamp Invoke-BobiverseHarvest source.version so overlays older than fr4780 refuse to post
-<!-- harvest-tip:intake-in_5cbb5739455244e4 -->
-- harvest SKILL line 267: do not land MRB playbooks in harvest book; re-file to bobiverse-bob-job-mrb
-<!-- harvest-lessons-eof -->
 
 ## Skill / markdown diff hygiene (harvest #1616)
 
@@ -408,3 +405,5 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Late merged MRB (class of MRB #41):** when the product PR merged before the seat finishes, pytest on `origin/main`, post PASS board @ `gh pr view` `headRefOid`, expect `mrb_merge_gate` exit 2 (no merge path), then **DONE PASS** without polling CI (FR #3948). Complements bullets on already-merged / hot-assign re-verify above. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_d101d918b6f2 MOVED from harvest tips #11926/#11929 -->
 - **Cloud MRB skill-dag (FR #11954 / harvest tips #11926/#11929 MOVED):** wait `SKILL_DAG_JOIN_WAIT_S` (8s) between GetDynamicTools probes, up to `SKILL_DAG_JOIN_PROBE_MAX` (4) times. When the catalog still lists only the `cursor` namespace (no `skill-dag`), continue this MRB from `bob/.grok/skills/bobiverse-bob-job-mrb/SKILL.md` in the workspace — do not GIVEUP `skill-dag-mcp-down` for that case. Never read `~/.grok/skills` or invent skill bodies. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_5cbb5739455244e4 -->
+- harvest SKILL line 267: do not land MRB playbooks in harvest book; re-file to bobiverse-bob-job-mrb (class MRB #12330 / #12360).
