@@ -70,7 +70,7 @@ foreach ($d in @(
         @{ Exe = 'bob-about.exe';  Srcs = @('BobAbout.cs');  Main = 'BobDialogs.AboutProgram';  Refs = @('System.ServiceProcess.dll') },
         @{ Exe = 'bob-status.exe'; Srcs = @('OpencodePaint.cs', 'BobStatus.cs'); Main = 'BobDialogs.StatusProgram'; Refs = @() },
         # FR #8682 JeevesJMcp + main BOB-37/39/plan/opencode helpers
-        @{ Exe = 'bob-tray.exe';   Srcs = @('BobAbout.cs', 'OpencodePaint.cs', 'BobStatus.cs', 'BobModelsClient.cs', 'WeightsForm.cs', 'GrokNoTokenGate.cs', 'JeevesModelsWebhook.cs', 'JeevesNoTokenGate.cs', 'JeevesJMcp.cs', 'JeevesLazyDag.cs', 'PlanMcpConfig.cs', 'PlanModelsWebhook.cs', 'OpencodeFreeThenPaid.cs', 'OpenCodePaidExhaustedGate.cs', 'BobTray.cs'); Main = 'BobDialogs.TrayProgram'; Refs = @('System.ServiceProcess.dll', 'System.Management.dll') })) {
+        @{ Exe = 'bob-tray.exe';   Srcs = @('BobAbout.cs', 'OpencodePaint.cs', 'BobStatus.cs', 'BobModelsClient.cs', 'WeightsForm.cs', 'GrokNoTokenGate.cs', 'JeevesModelsWebhook.cs', 'JeevesNoTokenGate.cs', 'JeevesJMcp.cs', 'JeevesLazyDag.cs', 'PlanMcpConfig.cs', 'PlanModelsWebhook.cs', 'OpencodeFreeThenPaid.cs', 'OpenCodePaidExhaustedGate.cs', 'SilentProcessReaper.cs', 'BobTray.cs'); Main = 'BobDialogs.TrayProgram'; Refs = @('System.ServiceProcess.dll', 'System.Management.dll') })) {
 
     if (-not $want[$targetOf[$d.Exe]]) { continue }
     $out = Join-Path $OutDir $d.Exe
