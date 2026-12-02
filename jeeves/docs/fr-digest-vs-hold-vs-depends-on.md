@@ -10,7 +10,7 @@ Three different gates. Do not collapse them.
 
 | | |
 |---|---|
-| Signals | Label `digest` or `fr-digest` (case-insensitive; string/dict/CSV), or line-anchored body `Kind: digest` / `Kind: fr-digest` (plain or bold). **Never the title alone.** |
+| Signals | Label `digest` or `fr-digest` (case-insensitive; string/dict/CSV), or line-anchored body `Kind: digest` / `Kind: fr-digest` (plain or bold). **Never the title alone** for monitor/Depends-on fetch. **FR #11786:** offer/assign also treat stale queue rows titled `Digest: …` with empty labels/body as gate records until resync/fetch repairs them. |
 | Scope | Issues / FR rows only. MRB and PR-shaped rows are never digests. Never stamp these labels on PRs (filer strips them). |
 | Dispatch | Digests are **gate records**: never offered and never `!assign`ed as work. They stay in the queue. `!list` shows `[digest]`. |
 
