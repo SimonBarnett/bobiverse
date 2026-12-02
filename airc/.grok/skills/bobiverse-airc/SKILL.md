@@ -108,6 +108,11 @@ Self-update on start uses **`Update-BobiverseService.ps1`** (detached Apply - ne
 - When removing a hidden Airc service, clear failure-restart actions and confirm the airc-service-net process is gone before sc delete. Wait-BobiverseServiceGone fails if recovery starts the host again during the 45s wait, and the locked exe makes MSI rollback 1603.
 <!-- harvest-tip:intake-in_ens_9b3c8df107db -->
 - A hidden Airc service denies sc config to the MSI custom-action token (exit 5). The SYSTEM scheduled-task sc helper also does not finish inside that custom action. Presence for install decisions is the SCM registry key, not a 90s SYSTEM query.
+<!-- harvest-tip:intake-in_ens_f6bafa1cd8fe -->
+- Airc install: a TCP connect-selftest timeout must warn, and the SCM helper must be dot-sourced at file scope. The native ImagePath must keep --transport wss and must not set --update on when the shop update is off, or sc start returns 1053 and the MSI rolls back.
+- `build-airc-msi` does not run when the only change is `Register-BobiverseNativeOwnProcessService.ps1`. Touch `common/scripts/Bobiverse-Common.ps1` in that commit so the MSI is packed.
+- Hidden Airc denies `sc config` to an admin token. Restore binPath from a short-lived SYSTEM scheduled task. A failed MSI does not roll the registry ImagePath back with the binaries. The short WSS tail (home, password-file, machine, shop-mode auto, log-file, sasl, transport wss, ws-url) starts and joins. A long tail that adds `--update on` returns sc start 1053 and writes no console log.
+- Quiet install: put the MSI in the directory named by INSTALLDIR, stop with `Invoke-AircServiceControl.ps1`, then `msiexec /qn`. Exit 0 or 3010 is success. The installer turns `update` on; set it back to off. Do not print the password file.
 <!-- harvest-lessons-eof -->
 ## Do not
 
