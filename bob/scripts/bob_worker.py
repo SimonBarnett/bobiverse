@@ -3865,6 +3865,11 @@ def _worker_prompt_from_install_tip(worker_dir: str, home: str, machine: str, ni
         # FR #10268: public https://bob-mcp.ntsa.uk/mcp has no resolve tool; ignore stale tips.
         if "MCP resolve then get_skill" in raw or "(resolve, then get_skill)" in raw:
             continue
+        # FR #11954/#11959: flat install tips lag repo; use builtin join-delay prose until tip-heal.
+        if BOB_SKILL_MCP_URL not in raw:
+            continue
+        if f"wait {SKILL_DAG_JOIN_WAIT_S} seconds" not in raw:
+            continue
         rendered = _apply_worker_prompt_tokens(raw, worker_dir, home, machine, nick)
         if "bob/bob/scripts" in rendered.replace("\\", "/"):
             continue
