@@ -92,3 +92,12 @@ def test_fr11963_idle_seats_non_chair_shop_wire_pin():
 def test_fr11966_restart_helper_exported():
     health = _load("health")
     assert callable(health.heal_restart_ircjeeves_mute)
+
+
+def test_fr11966_cmd_trace_stall_walrus_gate_pin():
+    """Live ordered restart must not run on non_chair_overlay (FR #11966 require_machine=walrus)."""
+    src = (MONITOR / "cmd_trace_stall.py").read_text(encoding="utf-8")
+    assert "non_chair_overlay" in src
+    assert "non_chair_overlay" in src and "require_machine" in src
+    assert "heal_restart_ircjeeves_mute()" in src
+    assert "if overlay:" in src
