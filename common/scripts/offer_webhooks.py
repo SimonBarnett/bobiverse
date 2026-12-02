@@ -11,6 +11,9 @@ _chair_store: dict = {}
 
 def chair_mark_offered(row: dict, seat: str) -> dict:
     """Chair assign path. Same mark the tests call."""
+    picked = next_job(_chair_store, [row or {}])
+    if not (picked or {}).get("job"):
+        return {"ok": False, "error": "already_given"}
     return mark_offered(
         _chair_store,
         (row or {}).get("repo"),
