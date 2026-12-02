@@ -105,6 +105,23 @@ def cloud_seat_launch_exempt(cmdline: str) -> bool:
     return "run.ps1" in low or "launch-cursor.ps1" in low
 
 
+def service_launcher_exempt(cmdline: str) -> bool:
+    """Do not reap product service wrapper scripts (FR #11992).
+
+    ``Start-Bob.ps1`` / ``Start-Jeeves.ps1`` / ``Start-AircConsole.ps1`` can sit
+    quiet for minutes during out-of-process git sync (FR #9508) with no stdout
+    redirect for the watchdog to observe.
+    """
+    low = (cmdline or "").lower().replace("/", "\\")
+    markers = (
+        "start-bob.ps1",
+        "start-jeeves.ps1",
+        "start-aircconsole.ps1",
+        "start-bobcallbacksupervised.ps1",
+    )
+    return any(m in low for m in markers)
+
+
 def guess_log_path(cmdline: str) -> Optional[Path]:
     text = cmdline or ""
     m = _REDIRECT_RX.search(text)
@@ -296,7 +313,7 @@ class SilentProcessWatchdog:
             seen.add(pid)
             if pid in self._spare:
                 continue
-            if cloud_seat_launch_exempt(row.cmdline):
+            if cloud_seat_launch_exempt(row.cmdline) or service_launcher_exempt(row.cmdline):
                 self._track.pop(pid, None)
                 continue
             act = self._read_activity(pid)

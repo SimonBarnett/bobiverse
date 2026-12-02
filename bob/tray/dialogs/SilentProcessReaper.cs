@@ -30,6 +30,25 @@ namespace BobDialogs
 
         static readonly Regex RedirectRx = new Regex(@"(?:^|\s)(?:\d+)?>{1,2}\s*([^\s&]+)", RegexOptions.Compiled);
 
+        /// <summary>FR #11874: cloud shop seat launchers have no log redirect.</summary>
+        static bool CloudSeatLaunchExempt(string cmdline)
+        {
+            string low = (cmdline ?? "").ToLowerInvariant().Replace('/', '\\');
+            if (!low.Contains("cloud-seats"))
+                return false;
+            return low.Contains("run.ps1") || low.Contains("launch-cursor.ps1");
+        }
+
+        /// <summary>FR #11992: Start-Bob.ps1 / Start-Jeeves.ps1 — quiet during out-of-process sync.</summary>
+        static bool ServiceLauncherExempt(string cmdline)
+        {
+            string low = (cmdline ?? "").ToLowerInvariant().Replace('/', '\\');
+            return low.Contains("start-bob.ps1")
+                || low.Contains("start-jeeves.ps1")
+                || low.Contains("start-aircconsole.ps1")
+                || low.Contains("start-bobcallbacksupervised.ps1");
+        }
+
         /// <summary>FR #11717: WMI sometimes returns null CommandLine — do not reap on image name only.</summary>
         static bool CmdlineDegraded(string cmdline, string exeName)
         {
@@ -84,6 +103,11 @@ namespace BobDialogs
                             continue;
                         seen.Add(pid);
                         string cmd = (mo["CommandLine"] ?? name).ToString();
+                        if (CloudSeatLaunchExempt(cmd) || ServiceLauncherExempt(cmd))
+                        {
+                            State.Remove(pid);
+                            continue;
+                        }
                         Activity a;
                         if (!TryReadActivity(pid, out a))
                             continue;
