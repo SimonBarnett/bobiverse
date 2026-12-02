@@ -137,7 +137,9 @@ Chair `gitclaim.digest_issue_reason` / monitor `is_digest_row`: issues-only FR r
 
 ## online_zero_workers (FR #9462)
 
-`Test-JeevesMonitorOnlineZeroWorkers.ps1` / `tools/monitor/online_zero_workers.py` EXIT 1 when an **online** digest/report machine has a known empty `workers` / `worker_list` and fleet `offerable_count > 0`. Payload lists `machine_ids` and fingerprints `stall:online-zero-workers:<machine>` (chair `stall_filer` rate-caps the same id). Local `queue.json` uses digest home; missing queue uses one live `/bob/v1/report` (same non-chair path as idle_seats FR #8866).
+`Test-JeevesMonitorOnlineZeroWorkers.ps1` / `tools/monitor/online_zero_workers.py` EXIT 1 when an **online** digest/report machine has a known empty `workers` / `worker_list` and fleet `offerable_count > 0`. Payload lists `machine_ids`, fingerprints `stall:online-zero-workers:<machine>`, and per-machine `dedupe_keys` (FR #12116: sha256 of the fingerprint, same as chair `stall_filer` intake). Local `queue.json` uses digest home; missing queue uses one live `/bob/v1/report` (same non-chair path as idle_seats FR #8866).
+
+**Intake (FR #12116):** file at most one open issue per stalled machine: pass `machines[].dedupe_key` to `Report-BobiverseIntakeIssue.ps1 -DedupeKey` (title/body may change each cycle). Older incidents without a key still need manual twin search before filing.
 
 **Remediation:** TipForm -> **Agents** on the empty shop (FR #3180). Do **not** silent auto-start seats from monitor. Digest stuck[] already carries `rule=online_zero_workers` (FR #8429 / MRB #8445); this check makes the gap EXIT 1 on monitor hosts that only read `/report`. TipForm paints a durable `online_zero_workers` alert/caption while the condition holds.
 
