@@ -4403,6 +4403,8 @@ function Get-BobTrayHover {
       rows cannot burn the 45s update-hover-engine step.
       FR #10807: -LocalOnly also skips Get-BobWeeklyRemaining (unified.jsonl tail +
       SERVICE WMI home resolve); engine paint is digest-only (FR #6285).
+      FR #11703: -LocalOnly also skips Get-BobGhPostingReadiness (gh auth/repo view
+      subprocess every poll) and Get-BobMootRoster; passes -LocalOnly into cursor pools.
       Startup hover must finish inside the 45s engine step.
     #>
     param([switch]$LocalOnly)
@@ -4644,7 +4646,9 @@ function Get-BobTrayHover {
     }
 
     $moot = $null
-    try { $moot = Get-BobMootRoster } catch { $moot = $null }
+    if (-not $LocalOnly) {
+        try { $moot = Get-BobMootRoster } catch { $moot = $null }
+    }
 
     foreach ($j in $jobs) {
         $mid = [string]$j.machine
@@ -5246,7 +5250,7 @@ function Get-BobTrayHover {
     catch { }
     $digestPools = @()
     if ($reportDigest -and $reportDigest.cursor_pools) { $digestPools = @($reportDigest.cursor_pools) }
-    $cursorPools = @(Get-BobCursorPoolsForTray -MachineId $machineId -LocalCursorDoc $cursorWeek -PcentRows $digestPcentRows -DigestPools $digestPools)
+    $cursorPools = @(Get-BobCursorPoolsForTray -MachineId $machineId -LocalCursorDoc $cursorWeek -PcentRows $digestPcentRows -DigestPools $digestPools -LocalOnly:$LocalOnly)
     $cursorGroups = @()
     foreach ($pool in $cursorPools) {
         if (-not $pool) { continue }
@@ -5270,11 +5274,14 @@ function Get-BobTrayHover {
         if ($pool.heading) { $poolLines += ('  {0}' -f $pool.heading) }
     }
     $ghPosting = $null
-    try { $ghPosting = Get-BobGhPostingReadiness } catch { $ghPosting = $null }
+    $ghPosting = $null
     $ghLine = $null
-    if ($ghPosting) {
-        if ($ghPosting.issue_posting_ready) { $ghLine = 'GitHub issue post: ready' }
-        else { $ghLine = 'GitHub issue post: not ready' }
+    if (-not $LocalOnly) {
+        try { $ghPosting = Get-BobGhPostingReadiness } catch { $ghPosting = $null }
+        if ($ghPosting) {
+            if ($ghPosting.issue_posting_ready) { $ghLine = 'GitHub issue post: ready' }
+            else { $ghLine = 'GitHub issue post: not ready' }
+        }
     }
     # FR #6301 Part C / FR #6285: tray paints OpenCode from the digest only.
     # Do not read or overlay run\opencode-fuel.json (prefer-digest helpers remain unused here).
