@@ -1633,9 +1633,11 @@ function Get-BobiverseAircFleetServiceControlGlobalNames {
 }
 
 function Test-BobiverseAircFleetServiceControlGlobalsComplete {
-    <# FR #11420: call only before dot-source inside Import (Import scope empty). WinPS: not Get-Item function:global: or Get-Command -Scope Global. #>
+    <# FR #11420: call only before dot-source inside Import (Import scope empty). WinPS: not Get-Item function:global: or Get-Command -Scope Global.
+       FR #11626: never read $global: stamp bare — unset throws under Set-StrictMode during first MSI install. #>
     $expected = Get-BobiverseAircFleetServiceControlGlobalNames
-    $stamp = $global:BobiverseAircFleetServiceControlGlobalsPublished
+    $stampVar = Get-Variable -Name BobiverseAircFleetServiceControlGlobalsPublished -Scope Global -ErrorAction SilentlyContinue
+    $stamp = if ($null -eq $stampVar) { $null } else { $stampVar.Value }
     if ($null -eq $stamp -or $stamp.Count -ne $expected.Count) { return $false }
     foreach ($n in $expected) {
         if ($stamp -notcontains $n) { return $false }
