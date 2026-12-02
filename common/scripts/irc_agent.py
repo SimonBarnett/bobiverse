@@ -6257,10 +6257,19 @@ class Client:
             return
         if self._maybe_focus_ignore(src, target, body, to_channel=to_channel):
             return
-        if to_channel and self._maybe_shop_listen(src, target, body):
-            return
+        # !bored is answered before shop-listen. A stuck ACK/DONE must not
+        # leave the seat with no reply.
         if to_channel and self._maybe_git_claim(src, target, body):
             return
+        if to_channel and body.strip().lower() != "!bored":
+            threading.Thread(
+                target=self._maybe_shop_listen,
+                args=(src, target, body),
+                name="shop-listen",
+                daemon=True,
+            ).start()
+            if shop_listen.parse_shop_job_line(body):
+                return
         if to_me:
             self._mark_pm_open(src)
             # FR #1546: capture Airc console Query replies for Invoke-AircRemote -ReplyFile.
@@ -6846,9 +6855,6 @@ class Client:
                         body = wire.split(" :", 1)[1]
                         src_nick = prefix.split("!", 1)[0].lstrip(":")
                         if body.strip().lower() == "!bored":
-                            more = self._recv_ready()
-                            if more:
-                                buf += more
                             if later_same_nick_bored(buf, src_nick):
                                 info(
                                     f"INFO git-claim bored coalesce nick={src_nick}"
