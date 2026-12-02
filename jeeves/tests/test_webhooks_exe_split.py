@@ -37,6 +37,7 @@ def test_pack_stages_webhooks_exe_for_install_contract():
     pack = (ROOT / "common" / "scripts" / "Pack-BobiverseRelease.ps1").read_text(encoding="utf-8")
     install = (ROOT / "jeeves" / "scripts" / "Install-Jeeves.ps1").read_text(encoding="utf-8")
     assert "Build-Webhooks.ps1" in pack
+    assert "$null = & $buildWebhooks" in pack
     assert r"webhooks\webhooks.exe" in pack or "webhooks\\webhooks.exe" in pack
     assert "webhooks\\webhooks.exe" in install
     assert "SkipWebhooksExe" in pack

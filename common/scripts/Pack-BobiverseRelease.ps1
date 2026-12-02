@@ -845,7 +845,8 @@ function Stage-Product([string]$Name) {
                 throw "missing Build-Webhooks.ps1 (FR #10096): $buildWebhooks"
             }
             $whOut = Join-Path $OutDir 'webhooks-freeze'
-            & $buildWebhooks -RepoRoot $RepoRoot -OutDir $whOut
+            # FR #6969 / MRB #11559: assert_jeeves_pyodbc_embed prints to stdout; must not join $stage.
+            $null = & $buildWebhooks -RepoRoot $RepoRoot -OutDir $whOut
             $whSrc = Join-Path $whOut 'webhooks.exe'
             if (-not (Test-Path -LiteralPath $whSrc)) { throw 'Build-Webhooks.ps1 did not produce webhooks.exe' }
             Copy-Item -LiteralPath $whSrc -Destination (Join-Path $webhooksExeDir 'webhooks.exe') -Force
