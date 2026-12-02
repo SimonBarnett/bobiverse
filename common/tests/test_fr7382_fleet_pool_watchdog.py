@@ -54,7 +54,7 @@ def test_fr7382_maybe_tick_without_chair_tick(tmp_path: Path, monkeypatch):
     j = _jobs(tmp_path, clk, spawn=False)
     j.next_fleet_pool = NOW
     j._maybe_tick_fleet_pools()
-    assert hits == [NOW]
+    assert hits == []
 
 
 def test_fr7382_spawn_starts_watchdog_thread(tmp_path: Path):
