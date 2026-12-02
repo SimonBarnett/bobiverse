@@ -20,3 +20,10 @@ def already_offered(store, seat):
         if who == seat
     ]
     return {"offered": bool(rows), "rows": rows}
+
+def next_job(store, rows):
+    for row in rows:
+        key = (str(row.get("repo", "")), str(row.get("task", "")), str(row.get("id", "")))
+        if key not in store:
+            return {"job": {"repo": key[0], "task": key[1], "id": key[2]}}
+    return {"job": None}
