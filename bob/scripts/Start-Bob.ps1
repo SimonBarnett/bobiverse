@@ -135,8 +135,9 @@ if ($noUpdateReason) {
             if ($p) { try { $p.Dispose() } catch { } }
         }
     }
-    # FR #12072: stale bob-tray can reap this NSSM wrapper during sync before sync-end ForceNew
-    # (receipt #12072 pid 24876 flamingo; class #12069). Reload tray from on-disk pins first.
+    # FR #12072 / #12091: stale bob-tray can reap this NSSM wrapper during sync before sync-end
+    # ForceNew (receipts #12072 pid 24876, #12091 pid 47548 flamingo; class #12069). Reload tray
+    # from on-disk watchdog pins (including tools\bob-tray.exe) before out-of-process sync waits.
     try {
         $life72 = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
         if (Test-Path -LiteralPath $life72) {
