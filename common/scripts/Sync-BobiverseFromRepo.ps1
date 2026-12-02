@@ -774,6 +774,41 @@ if ($Product -eq 'bob') {
             }
         }
     } catch { }
+    # FR #12057: live tray can keep a pre-exempt SilentProcessReaper while tools\bob-tray.exe on disk
+    # already has Start-Bob exempt (#11987). FR #12017 ForceNew only follows a compile in this sync.
+    try {
+        $trayBin57 = Join-Path $InstallRoot 'tools\bob-tray.exe'
+        $fleetStart57 = Join-Path $InstallRoot 'tools\Start-BobFleetTray.ps1'
+        $life57 = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
+        if ((Test-Path -LiteralPath $trayBin57) -and (Test-Path -LiteralPath $fleetStart57) -and (Test-Path -LiteralPath $life57)) {
+            . $life57
+            $skipReload57 = $false
+            if (Get-Command Test-BobTrayIntentionalExeParkPresent -ErrorAction SilentlyContinue) {
+                if (Test-BobTrayIntentionalExeParkPresent -Root $InstallRoot) { $skipReload57 = $true }
+            }
+            if (-not $skipReload57 -and (Get-Command Get-BobTrayPriorProcessHits -ErrorAction SilentlyContinue)) {
+                $exeUtc57 = (Get-Item -LiteralPath $trayBin57).LastWriteTimeUtc
+                $hits57 = @(Get-BobTrayPriorProcessHits -InstallRoot $InstallRoot)
+                $staleTray57 = $false
+                foreach ($hit57 in $hits57) {
+                    $tpid57 = 0
+                    try { $tpid57 = [int]$hit57.ProcessId } catch { continue }
+                    if ($tpid57 -le 4) { continue }
+                    try {
+                        $born57 = (Get-Process -Id $tpid57 -ErrorAction Stop).StartTime.ToUniversalTime()
+                        if ($born57 -lt $exeUtc57) {
+                            $staleTray57 = $true
+                            break
+                        }
+                    } catch { }
+                }
+                if ($staleTray57) {
+                    & $fleetStart57 -RepoRoot $InstallRoot -ForceNew -SkipTidy -SkipServiceRestart
+                    Write-Host 'INFO sync FR #12057 tray ForceNew (on-disk bob-tray.exe newer than live tray)'
+                }
+            }
+        }
+    } catch { Write-Host ("WARN sync FR #12057 tray reload: {0}" -f $_.Exception.Message) }
 }
 
 # FR #6924: always refresh deployed identity on bob Sync (script hotpatch without tray rebuild).
