@@ -45,9 +45,11 @@ def test_fr12062_sync_considers_start_bob_mtime_for_stale_tray():
     assert "watchdogStampUtc57" in block
 
 
-def test_fr12062_worker_reloads_silent_watchdog_each_tick():
+def test_fr12062_worker_reloads_silent_watchdog_on_mtime():
     t = WORKER.read_text(encoding="utf-8")
     assert "FR #12062" in t
+    assert "def load_silent_process_watchdog" in t
+    assert "_SILENT_PROCESS_WATCHDOG_MTIME" in t
     idx = t.index("def _maybe_silent_process_watchdog")
-    block = t[idx : idx + 520]
-    assert "importlib.reload(spw)" in block
+    block = t[idx : idx + 320]
+    assert "load_silent_process_watchdog()" in block
