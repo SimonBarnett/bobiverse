@@ -70,7 +70,8 @@ function Get-BobStartPreSyncTrayLifecyclePath {
     <#
       FR #12109: scripts\Start-Bob.ps1 can ff ahead of composed tools\BobTrayLifecycle.ps1 while sync is suppressed.
       Dot-source the newest lifecycle helper (flat tools, sparse repo bob\tray\tools, or scripts-relative tray tree)
-      so pre-sync ForceNew sees reaperBehindBinary pins (receipts #12103 pid 20296, #12109 pid 30268 flamingo).
+      so pre-sync ForceNew sees reaperBehindBinary pins (receipts #12103 pid 20296, #12107 pid 25952,
+      #12109 pid 30268 flamingo).
     #>
     param([Parameter(Mandatory)][string]$InstallRoot)
     $candidates = New-Object 'System.Collections.Generic.List[string]'
@@ -110,7 +111,8 @@ function Get-BobStartPreSyncTrayLifecyclePath {
 function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     param([Parameter(Mandatory)][string]$InstallRoot)
     # FR #12072 / #12091 / #12106 / #12109: stale bob-tray can reap this NSSM wrapper during sync; reload before sync even when
-    # no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720, #12109 pid 30268 flamingo; class #12072).
+    # no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720, #12107 pid 25952,
+    # #12109 pid 30268 flamingo; class #12072).
     try {
         $life = Get-BobStartPreSyncTrayLifecyclePath -InstallRoot $InstallRoot
         if (Test-Path -LiteralPath $life) {

@@ -412,7 +412,7 @@ function Invoke-BobTraySilentWatchdogForceNewIfStale {
       newest on-disk silent-watchdog pin (Start-Bob.ps1, silent_process_watchdog.py, SilentProcessReaper.cs, bob-tray.exe),
       or when SilentProcessReaper.cs is newer than tools\bob-tray.exe while a live tray is present.
       Sync-BobiverseFromRepo calls this after pull; Start-Bob.ps1 dots the newest lifecycle helper then calls this
-      before out-of-process sync so a stale reaper cannot kill the NSSM wrapper (receipts #12106 / #12109 flamingo).
+      before out-of-process sync so a stale reaper cannot kill the NSSM wrapper (receipts #12106 / #12107 / #12109 flamingo).
     #>
     param(
         [Parameter(Mandatory)][string]$InstallRoot,

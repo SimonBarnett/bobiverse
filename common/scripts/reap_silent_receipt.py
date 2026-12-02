@@ -26,7 +26,7 @@ CLOSE_COMMENT = (
     "Pre-sync ForceNew from Start-Bob before out-of-process sync (FR #12072). "
     "Pre-sync ForceNew even when no-update suppresses sync (FR #12091, FR #12106). "
     "In-memory reaper when SilentProcessReaper.cs is newer than bob-tray.exe: ForceNew (FR #12091, FR #12106). "
-    "Pre-sync dots newest BobTrayLifecycle (repo work tree when tools lag): FR #12109. "
+    "Pre-sync dots newest BobTrayLifecycle (repo work tree when tools lag): FR #12109, FR #12107. "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
