@@ -52,3 +52,6 @@ def bored_seconds(store, rows, seat):
 def clear_offered(store, repo, task, item_id):
     store.pop((str(repo), str(task), str(item_id)), None)
     return {"ok": True, "offered_to": ""}
+
+def ear_bored_moments():
+    return ["start", "after_work"]
