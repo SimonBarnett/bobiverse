@@ -30,6 +30,7 @@ CLOSE_COMMENT = (
     "Pre-sync lifecycle via Get-BobTrayLifecycleDotSourcePath (FR #12104). "
     "Pre-sync ForceNew settle wait + heartbeat while old tray exits (FR #12122). "
     "Settle until stale bob-tray gone, not only new tray born (FR #12130). "
+    "Pre-sync pin-stale settle when ForceNew skipped but tray predates watchdog pins (FR #12136). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
