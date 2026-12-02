@@ -1134,6 +1134,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Close jeeves-mcp#35 when Invoke-JeevesAgentBobWebProbe.ps1 exits 0 off-chair after walrus heal
 <!-- harvest-tip:intake-in_af73c2b9d1b84758 -->
 - When two intake receipts land the same harvest-agent-skills bullet, MRB FAIL-supersedes the later DIRTY tip (#67 won DefaultBobUrl); product playbook lines belong in the owning skill book (web-routes #69) not the harvest index.
+<!-- harvest-tip:intake-in_685f3f1cb4e54f55 -->
+- via-intake shop FR receipts for seat GIVEUP: close NOT_PLANNED pointing at covering PR, DONE cite merge URL, no second implement PR
+<!-- harvest-tip:intake-in_ens_78136b139838 -->
+- Cloud MRB seats mandating skill-dag MCP GIVEUP reason=skill-dag-mcp-down when namespace missing; file intake and requeue.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
