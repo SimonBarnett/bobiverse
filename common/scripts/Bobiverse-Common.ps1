@@ -1717,6 +1717,14 @@ function Invoke-BobiverseAircFleetServiceControl {
         [int]$TimeoutSec = 90
     )
     Import-BobiverseAircFleetServiceControl
+    # FR #11573: stamp can outlive removed globals (UPDATE Apply late-dots Common); re-import once.
+    if (-not (Get-Command Invoke-AircServiceControlAction -CommandType Function -ErrorAction SilentlyContinue)) {
+        $global:BobiverseAircFleetServiceControlGlobalsPublished = $null
+        Import-BobiverseAircFleetServiceControl
+    }
+    if (-not (Get-Command Invoke-AircServiceControlAction -CommandType Function -ErrorAction SilentlyContinue)) {
+        throw 'Invoke-AircServiceControlAction missing after Import-BobiverseAircFleetServiceControl (FR #11573)'
+    }
     switch ($Action) {
         'start' {
             $rc = Invoke-AircServiceControlAction -Verb 'start'
