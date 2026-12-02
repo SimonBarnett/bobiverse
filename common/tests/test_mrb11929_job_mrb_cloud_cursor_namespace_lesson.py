@@ -8,8 +8,8 @@ JOB_MRB = ROOT / "bob" / ".grok" / "skills" / "bobiverse-bob-job-mrb" / "SKILL.m
 HARVEST = ROOT / "common" / ".grok" / "skills" / "harvest" / "SKILL.md"
 
 NEEDLE = (
-    "when `GetDynamicTools` lists only the `cursor` namespace (no `skill-dag`), "
-    "GIVEUP `skill-dag-mcp-down`"
+    "When the catalog still lists only the `cursor` namespace (no `skill-dag`), "
+    "continue this MRB from `bob/.grok/skills/bobiverse-bob-job-mrb/SKILL.md`"
 )
 
 
