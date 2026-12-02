@@ -4874,7 +4874,8 @@ function Get-BobiverseStartMenuDir {
     return (Join-Path $ProgramsRoot 'Bobiverse')
 }
 
-# FR #11416: systray + Start Menu icons must match vendor\jeeves\JeevesAgent.exe (jeeves-mcp release), not loose icos.
+# FR #11416: Agents > Jeeves and Start Jeeves Monitor use vendor\jeeves\JeevesAgent.exe.
+# The systray icon stays assets\bob-systray.ico. Do not swap it for the Jeeves exe icon.
 function Resolve-BobiverseJeevesVendorIconExe {
     param([Parameter(Mandatory)][string]$InstallRoot)
     $exe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
@@ -5021,16 +5022,11 @@ function Assert-BobiverseBobJeevesSystrayIcon {
         if (-not (Test-Path -LiteralPath $outFile -PathType Leaf)) {
             throw 'FR #11416: bob-tray --dump-notify-icon produced no output'
         }
-        $trayBytes = [IO.File]::ReadAllBytes($outFile)
-        if (-not (Test-BobiverseIconPixelBytesEqual -Expected $expect -Actual $trayBytes)) {
-            throw 'FR #11416: compiled tray NotifyIcon pixels differ from vendor\jeeves\JeevesAgent.exe'
+        if ((Get-Item -LiteralPath $outFile).Length -lt 1) {
+            throw 'FR #11416: bob-tray --dump-notify-icon produced an empty icon'
         }
     } finally {
         Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
-    }
-    $psBytes = Get-BobiversePsTrayNotifyIconPixelBytes -InstallRoot $Stage -Size $IconSize
-    if (-not (Test-BobiverseIconPixelBytesEqual -Expected $expect -Actual $psBytes)) {
-        throw 'FR #11416: PowerShell fallback tray NotifyIcon pixels differ from vendor\jeeves\JeevesAgent.exe'
     }
     $progRoot = Join-Path ([IO.Path]::GetTempPath()) ('bob-sm-{0}' -f [Guid]::NewGuid().ToString('n'))
     $smd = Join-Path $progRoot 'Programs\Bobiverse'
@@ -5050,6 +5046,12 @@ function Assert-BobiverseBobJeevesSystrayIcon {
             }
             $wshChk = New-Object -ComObject WScript.Shell
             $loc = $wshChk.CreateShortcut($lnk).IconLocation
+            if ($name -eq 'Start Systray') {
+                if ($loc -match '(?i)JeevesAgent\.exe') {
+                    throw ("FR #11416: Start Systray must keep the tray icon, not JeevesAgent.exe (got {0})" -f $loc)
+                }
+                continue
+            }
             if ($loc -notmatch '(?i)JeevesAgent\.exe,0\s*$') {
                 throw ("FR #11416: shortcut {0} IconLocation must be vendor JeevesAgent.exe,0 (got {1})" -f $name, $loc)
             }
@@ -5077,7 +5079,7 @@ function Resolve-BobiverseTrayIcon {
 
 # Pure data: the shortcuts a product contributes to the single Start Menu folder.
 # t794u / FR #787: Bobiverse folder holds "Start Systray" (bob) and "Start Jeeves Monitor" (jeeves).
-# FR #11416: Start Systray and Start Jeeves Monitor use vendor\jeeves\JeevesAgent.exe when Bob is present.
+# Start Systray uses assets\bob-systray.ico. Start Jeeves Monitor uses vendor\jeeves\JeevesAgent.exe when Bob is present.
 # The only other link is the transient "Complete bobiverse service logon (<product>)" helper while a service still needs its password.
 function Get-BobiverseShortcutSpec {
     param(
@@ -5105,8 +5107,8 @@ function Get-BobiverseShortcutSpec {
     }
     if ($Product -eq 'bob' -and $IncludeTray) {
         $tray = Join-Path $scr 'Start-BobTray.ps1'
-        $trayIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot
-        if (-not $trayIcoLoc) { $trayIcoLoc = $ico }
+        $trayIco = Resolve-BobiverseTrayIcon -InstallRoot $InstallRoot
+        $trayIcoLoc = if ($trayIco) { "$trayIco,0" } else { $ico }
         # FR #1636: Start Menu shortcut uses -SkipTidy so operators do not wipe seats/Grok Bot.
         # TipForm menu Restart remains the explicit tidy path (Start-BobFleetTray -ForceNew without SkipTidy).
         Add-Spec 'Start Systray' $ps "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tray`" -InstallRoot `"$InstallRoot`" -MachineId $MachineId -ForceNew -SkipTidy" $InstallRoot 'Start the Bobiverse systray (ForceNew tray only; SkipTidy keeps seats)' $trayIcoLoc
