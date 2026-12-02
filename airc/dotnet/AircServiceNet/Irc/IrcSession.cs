@@ -63,7 +63,8 @@ public sealed class IrcSession
         _auth = new IrcOpsAuth(_memberMap, new[] { _nick, options.ResolvedNick });
         _shellQueue = new OperatorShellJobQueue(
             (n, text) => ReplyToNickAsync(n, text),
-            _log);
+            _log,
+            options.Home);
     }
 
     public async Task RunUntilEndAsync(CancellationToken ct)

@@ -54,4 +54,37 @@ public sealed class OperatorShellTests
         Assert.Equal(0, outcome.ExitCode);
         Assert.Contains("hi-cmd", outcome.Stdout, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void Run_powershell_uses_working_directory_and_stays_warm()
+    {
+        var home = Path.Combine(Path.GetTempPath(), "airc-shell-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(home);
+        try
+        {
+            var first = new OperatorShellRequest
+            {
+                Kind = OperatorShellKind.PowerShell,
+                Body = "(Get-Location).Path",
+                JobId = "cwd00001",
+            };
+            var started = OperatorShell.RunAsync(first, home).GetAwaiter().GetResult();
+            Assert.Equal(0, started.ExitCode);
+            Assert.Contains(Path.GetFileName(home), started.Stdout, StringComparison.OrdinalIgnoreCase);
+
+            var second = new OperatorShellRequest
+            {
+                Kind = OperatorShellKind.PowerShell,
+                Body = "Write-Output warm-ok",
+                JobId = "cwd00002",
+            };
+            var again = OperatorShell.RunAsync(second, home).GetAwaiter().GetResult();
+            Assert.Equal(0, again.ExitCode);
+            Assert.Contains("warm-ok", again.Stdout, StringComparison.Ordinal);
+        }
+        finally
+        {
+            try { Directory.Delete(home, true); } catch { /* temp */ }
+        }
+    }
 }
