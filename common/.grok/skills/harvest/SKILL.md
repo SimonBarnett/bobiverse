@@ -1058,8 +1058,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Post-merge MRB: worktree at merge commit; local sparse install may lag main --- run targeted jeeves bored tests on merge tip not install cwd.
 <!-- harvest-tip:intake-in_ens_4b973c064408 -->
 - Per harvest-tip anchor, pin one needle per tip in a forward window --- never bundle bullets from earlier tips under a later anchor.
-<!-- harvest-tip:intake-in_ens_315df22e82b5 -->
-- When MRB follow-up PR fixes an FR nit, close the intake FR against the fixing PR---no second implementation PR.
 <!-- harvest-tip:intake-in_9daa65a053764fbf -->
 - When mixed harvest tips carry MRB playbooks, guard merge_missing_harvest_tip_blocks, discard stale SkillFile bases, drop_new_mrb_playbook_harvest_tips on harvest book, and strip harvest/SKILL companions on MRB reroutes
 <!-- harvest-tip:intake-in_ens_2a990dba803f -->
