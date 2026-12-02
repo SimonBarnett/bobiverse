@@ -3531,6 +3531,12 @@ def prepare_seat_child_env(base_env: dict | None, extra: dict | None = None) -> 
         env.update(extra)
     out = scrub_agent_host_env(normalize_bob_path_envs(env))
     try:
+        from seat_git import apply_seat_git_env
+
+        out = apply_seat_git_env(out)
+    except Exception:
+        pass
+    try:
         from winps51 import apply_winps51_module_path
         apply_winps51_module_path(out)
     except Exception:
@@ -6305,6 +6311,12 @@ def clear_stale_job_index_lock(
     git_dir = resolve_job_git_dir(job_worktree)
     if git_dir is None:
         return False
+    try:
+        from seat_git import clear_stale_index_lock
+    except Exception:
+        clear_stale_index_lock = None  # type: ignore
+    if clear_stale_index_lock is not None:
+        return clear_stale_index_lock(git_dir, log_fn=log_fn)
     lock = git_dir / "index.lock"
     if not lock.is_file():
         return False
@@ -10626,17 +10638,24 @@ def worktree_is_dirty(worktree: str | Path, *, run=None) -> bool:
     """True when ``git status --porcelain`` is non-empty."""
     import subprocess as _sp
 
-    run = _sp.run if run is None else run
     root = Path(worktree or "")
     if not root.is_dir():
         return False
     try:
-        r = run(
-            ["git", "-C", str(root), "status", "--porcelain"],
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
+        if run is None:
+            from seat_git import run_seat_git
+
+            r = run_seat_git(
+                ["git", "-C", str(root), "status", "--porcelain"],
+                wall_timeout_s=20.0,
+            )
+        else:
+            r = run(
+                ["git", "-C", str(root), "status", "--porcelain"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
     except Exception:
         return False
     if getattr(r, "returncode", 1) != 0:
@@ -15478,7 +15497,15 @@ def opencode_finish_progress_snapshot(
     """
     import subprocess as _sp
 
-    run = _sp.run if run is None else run
+    sp_run = _sp.run
+
+    def _git(args: list[str], timeout: float = 8.0):
+        if run is None:
+            from seat_git import run_seat_git
+
+            return run_seat_git(args, wall_timeout_s=timeout)
+        return run(args, capture_output=True, text=True, timeout=timeout)
+
     root = Path(worktree or "")
     out: dict = {
         "head": "",
@@ -15492,24 +15519,9 @@ def opencode_finish_progress_snapshot(
     if not root.is_dir():
         return out
     try:
-        head = run(
-            ["git", "-C", str(root), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=8,
-        )
-        por = run(
-            ["git", "-C", str(root), "status", "--porcelain"],
-            capture_output=True,
-            text=True,
-            timeout=8,
-        )
-        br = run(
-            ["git", "-C", str(root), "rev-parse", "--abbrev-ref", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=8,
-        )
+        head = _git(["git", "-C", str(root), "rev-parse", "HEAD"])
+        por = _git(["git", "-C", str(root), "status", "--porcelain"])
+        br = _git(["git", "-C", str(root), "rev-parse", "--abbrev-ref", "HEAD"])
         out["head"] = (head.stdout or "").strip()
         out["porcelain"] = (por.stdout or "").strip()
         branch = (br.stdout or "").strip()
@@ -15520,17 +15532,12 @@ def opencode_finish_progress_snapshot(
         if out["ok"] and branch:
             # Prefer origin/<branch>; fall back to upstream.
             for ref in (f"origin/{branch}", "@{u}"):
-                tip = run(
-                    ["git", "-C", str(root), "rev-parse", ref],
-                    capture_output=True,
-                    text=True,
-                    timeout=8,
-                )
+                tip = _git(["git", "-C", str(root), "rev-parse", ref])
                 if tip.returncode == 0:
                     out["origin_head"] = (tip.stdout or "").strip()
                     break
             if check_pr:
-                pr = run(
+                pr = sp_run(
                     [
                         "gh",
                         "pr",

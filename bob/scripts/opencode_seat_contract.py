@@ -916,14 +916,22 @@ def _git_run(run, args: list[str], *, timeout: float = 120.0):
         if clone:
             _wait_until_clone_free(clone)
         try:
-            proc = run(
-                args,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-            )
+            import subprocess as _sp
+
+            if run is _sp.run:
+                # FR #10484: seat pager env + no-output kill for worktree/finish git.
+                from seat_git import run_seat_git
+
+                proc = run_seat_git(args, wall_timeout_s=float(timeout))
+            else:
+                proc = run(
+                    args,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout,
+                )
         except BaseException as exc:
             if (
                 clone
