@@ -1,9 +1,9 @@
 ---
 name: gh-cli-windows
 description: >
-  WinPS 5.1 + gh/git pitfalls for Bobiverse seats: --body-file UTF-8 no BOM, HTTP 500
-  empty-body close fallback via issues PATCH, closingIssuesReferences, merge races.
-  Use when gh fails oddly on Windows PowerShell or MRB board/close is blocked.
+  WinPS 5.1 + gh/git pitfalls for Bobiverse seats: --body-file UTF-8 no BOM, never
+  gh api -f body=@file (posts literal path), HTTP 500 close fallback via issues PATCH,
+  closingIssuesReferences, merge races. Use when gh fails oddly on Windows or MRB board/close is blocked.
 ---
 
 # gh CLI on Windows PowerShell
@@ -44,6 +44,30 @@ gh pr comment N --repo OWNER/REPO --body-file $boardFile
 Evidence (bobiverse#3142 / intake #3160): pulls PATCH + comment POST returned 500; `PATCH .../issues/3142` with `state=closed` succeeded. Rate-limit remaining was healthy (~4875) — treat as transient edge unless request ids recur.
 
 If it keeps happening: file intake with `gh` verbose request ids; keep this skill as the durable playbook (not a harvest tip).
+
+## `gh api -f body=@file` posts the path (FR #11750)
+
+On **bash**, `gh api ... -f body=@/tmp/board.md` reads the file. On **Windows PowerShell 5.1** the same flag sends the **literal string** `@C:\...\board.md` as the JSON `body` (issue comment 7333852954 on MRB #11747).
+
+**Do not** use `-f body=@...` for long comment bodies on WinPS.
+
+### Workarounds (pick one)
+
+```powershell
+# Preferred for PR/issue comments (same UTF-8 no-BOM file as pr create)
+gh pr comment N --repo OWNER/REPO --body-file $boardFile
+gh issue comment N --repo OWNER/REPO --body-file $boardFile
+
+# REST when you must call issues/.../comments directly
+$payload = @{ body = [IO.File]::ReadAllText($boardFile) } | ConvertTo-Json -Compress
+$payload | gh api --method POST repos/OWNER/REPO/issues/N/comments --input -
+
+# Or Python (avoids WinPS JSON escaping)
+python -c "import json,sys; print(json.dumps({'body': open(sys.argv[1],encoding='utf-8').read()}))" $boardFile |
+  gh api --method POST repos/OWNER/REPO/issues/N/comments --input -
+```
+
+`gh_filer.GitHubFiler._api` already uses `json.dumps` + `gh api --input -` for PATCH/POST payloads — reuse that pattern instead of `-f body=@file`.
 
 ## Body file pattern
 
