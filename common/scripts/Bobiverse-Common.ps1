@@ -2504,6 +2504,7 @@ function Invoke-BobiverseGit {
     $q = ($GitArgs | ForEach-Object { if ($_ -match '[\s"]' -or $_ -eq '') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
     $so = [IO.Path]::GetTempFileName(); $se = [IO.Path]::GetTempFileName()
     $prevPrompt = $env:GIT_TERMINAL_PROMPT; $env:GIT_TERMINAL_PROMPT = '0'
+    $prevPager = $env:GIT_PAGER; $env:GIT_PAGER = 'cat'
     try {
         $sp = @{ FilePath = $Git; ArgumentList = $q; NoNewWindow = $true; PassThru = $true; RedirectStandardOutput = $so; RedirectStandardError = $se }
         if ($WorkDir) { $sp.WorkingDirectory = $WorkDir }
@@ -2520,6 +2521,7 @@ function Invoke-BobiverseGit {
         return [pscustomobject]@{ Code = 125; Out = @($_.Exception.Message); TimedOut = $false }
     } finally {
         $env:GIT_TERMINAL_PROMPT = $prevPrompt
+        if ($null -ne $prevPager) { $env:GIT_PAGER = $prevPager } else { Remove-Item Env:\GIT_PAGER -ErrorAction SilentlyContinue }
         Remove-Item -LiteralPath $so, $se -Force -ErrorAction SilentlyContinue
     }
 }

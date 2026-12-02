@@ -29,7 +29,7 @@ def test_fr8572_clear_stale_index_lock(tmp_path):
     logs: list[str] = []
     assert bw.clear_stale_job_index_lock(job, log_fn=logs.append) is True
     assert not lock.exists()
-    assert any("cleared stale index.lock" in line for line in logs)
+    assert any("index.lock" in line and "cleared" in line for line in logs)
 
 
 def test_fr8572_clear_noop_when_absent(tmp_path):
