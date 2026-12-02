@@ -150,21 +150,33 @@ namespace BobDialogs
         }
 
         /// <summary>
-        /// FR #9266: run local ``grok models`` / ``agent models`` / ``opencode models`` on this seat.
-        /// Chair/Ergo must not spawn these CLIs; Weights posts the result to /models/refresh.
+        /// Weights Refresh lists models from two binaries on this seat:
+        /// unified Grok 2.0.7 ``grok models`` (``BOB_GROK_EXE`` or ``~/.grok/bin/grok.exe``)
+        /// and Copilot ``copilot --model`` possible values (``BOB_COPILOT_EXE`` or
+        /// ``%LOCALAPPDATA%\GitHubCopilotCLI\copilot.exe``).
+        /// Cursor agent and OpenCode are not spawned. Chair/Ergo must not spawn these CLIs.
         /// </summary>
         public static BobModelsDiscoverResult DiscoverLocalModels()
         {
             BobModelsDiscoverResult r = new BobModelsDiscoverResult();
-            for (int i = 0; i < RefreshClis.Length; i++)
-            {
-                string cli = RefreshClis[i];
-                string reason;
-                List<string> ids = DiscoverOne(cli, out reason);
-                r.Reasons[cli] = reason ?? "";
-                r.Models[cli] = ids != null ? ids : new List<string>();
-                if (ids != null) r.TotalCount += ids.Count;
-            }
+            string reason;
+            List<string> grok = DiscoverOne("grok", out reason);
+            if (grok == null) grok = new List<string>();
+            r.Reasons["grok"] = reason ?? "";
+            r.Models["grok"] = grok;
+            r.TotalCount += grok.Count;
+
+            string copilotReason;
+            List<string> copilot = DiscoverCopilotModels(out copilotReason);
+            if (copilot == null) copilot = new List<string>();
+            r.Reasons["copilot"] = copilotReason ?? "";
+            r.Models["copilot"] = copilot;
+            r.TotalCount += copilot.Count;
+
+            r.Reasons["cursor"] = "not_used";
+            r.Models["cursor"] = new List<string>();
+            r.Reasons["opencode"] = "not_used";
+            r.Models["opencode"] = new List<string>();
             return r;
         }
 
@@ -284,6 +296,69 @@ namespace BobDialogs
             }
             reason = "ok";
             return ids;
+        }
+
+        /// <summary>
+        /// Copilot CLI has no ``models`` subcommand. ``copilot --model`` with no value
+        /// exits 1 and prints ``[possible values: id, id, ...]`` on stderr.
+        /// </summary>
+        static List<string> DiscoverCopilotModels(out string reason)
+        {
+            reason = "not_installed";
+            string exe = ResolveCopilotExe();
+            if (string.IsNullOrEmpty(exe))
+            {
+                reason = "not_installed";
+                return new List<string>();
+            }
+            string stdout;
+            string stderr;
+            int exitCode;
+            if (!RunListing(exe, "--model", out stdout, out stderr, out exitCode, out reason))
+                return new List<string>();
+            string blob = (stderr ?? "") + "\n" + (stdout ?? "");
+            List<string> ids = ParseCopilotPossibleValues(blob);
+            if (ids == null || ids.Count == 0)
+            {
+                reason = exitCode == 0 ? "empty_listing" : ClassifyListingFailure(stderr, "exit_nonzero");
+                return new List<string>();
+            }
+            reason = "ok";
+            return ids;
+        }
+
+        public static List<string> ParseCopilotPossibleValues(string text)
+        {
+            List<string> outList = new List<string>();
+            if (string.IsNullOrEmpty(text)) return outList;
+            Match m = Regex.Match(text, @"possible values:\s*([^\]]+)", RegexOptions.IgnoreCase);
+            if (!m.Success) return outList;
+            string[] parts = m.Groups[1].Value.Split(new char[] { ',' });
+            Dictionary<string, bool> seen = new Dictionary<string, bool>(StringComparer.Ordinal);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string token = (parts[i] ?? "").Trim();
+                if (token.Length == 0) continue;
+                if (!Regex.IsMatch(token, @"^[\w.\-]+$")) continue;
+                if (seen.ContainsKey(token)) continue;
+                seen[token] = true;
+                outList.Add(token);
+            }
+            return outList;
+        }
+
+        static string ResolveCopilotExe()
+        {
+            string explicitExe = (Environment.GetEnvironmentVariable("BOB_COPILOT_EXE") ?? "").Trim();
+            if (explicitExe.Length > 0 && File.Exists(explicitExe) && !IsBlockedDiscoverPath(explicitExe))
+                return explicitExe;
+            string local = Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "";
+            if (local.Length > 0)
+            {
+                string cand = Path.Combine(local, "GitHubCopilotCLI", "copilot.exe");
+                if (File.Exists(cand) && !IsBlockedDiscoverPath(cand)) return cand;
+            }
+            return WhichOnPath("copilot");
         }
 
         /// <summary>FR #9589: map stderr to a short per-CLI reason for the Weights status line.</summary>
