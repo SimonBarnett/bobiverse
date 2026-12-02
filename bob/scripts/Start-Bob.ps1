@@ -71,7 +71,7 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     param([Parameter(Mandatory)][string]$InstallRoot)
     # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130: stale bob-tray can reap this NSSM wrapper during sync;
     # reload before sync even when no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720,
-    # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112 flamingo; class #12072).
+    # #12109 pid 30268, #12122 pid 41892, #12115 pid 44520, #12130 pid 33112 flamingo; class #12072).
     Write-Host 'INFO FR #12130 pre-sync silent-watchdog tray reload begin'
     try {
         $life = ''

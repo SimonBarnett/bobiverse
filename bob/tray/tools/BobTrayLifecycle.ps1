@@ -409,7 +409,7 @@ function Get-BobTrayPriorProcessHits {
 function Get-BobTrayStaleSilentReaperProcessIds {
     <#
       FR #12130: bob-tray processes born before a pre-sync ForceNew still run the in-memory SilentProcessReaper
-      without Start-Bob.ps1 exempt until they exit (receipt #12130 pid 33112 flamingo; class #12122 / #12126).
+      without Start-Bob.ps1 exempt until they exit (receipts #12115 pid 44520, #12130 pid 33112 flamingo; class #12122 / #12126).
     #>
     param([Parameter(Mandatory)][datetime]$NotBeforeUtc)
     $stale = New-Object System.Collections.Generic.List[int]
@@ -427,7 +427,7 @@ function Wait-BobTraySilentWatchdogForceNewSettle {
     <#
       FR #12122 / #12130: after pre-sync ForceNew the old bob-tray can coexist with the new tray and still reap
       Start-Bob.ps1 for up to ~180s (SilentProcessReaper.SilentSec). Pulse stdout and wait until no stale bob-tray
-      remains (receipts #12122 pid 41892, #12130 pid 33112 flamingo).
+      remains (receipts #12115 pid 44520, #12122 pid 41892, #12130 pid 33112 flamingo).
     #>
     param(
         [Parameter(Mandatory)][datetime]$NotBeforeUtc,
