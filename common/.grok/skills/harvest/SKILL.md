@@ -1114,8 +1114,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After OperatorShell merge, delete ShellRunner.cs and pytest-pin Irc/ for no ShellRunner token --- dotnet grep + fr11812 file-absence test.
 <!-- harvest-tip:intake-in_ens_bc9e3b065f1c -->
 - Pytest pins in airc/tests prevent ShellRunner.cs returning after OperatorShell merge.
-<!-- harvest-tip:intake-in_ens_e577ec2d7efa -->
-- After OperatorShell merge, delete ShellRunner.cs and pytest-pin Irc/ for no ShellRunner token --- dotnet grep + fr11812 file-absence test.
 <!-- harvest-tip:intake-in_d7656ef9a45a4476 -->
 - After IIS rewrite to loopback, gate /gitlocal with allow_peer_ip not raw client_address
 <!-- harvest-lessons-eof -->
