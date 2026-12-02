@@ -126,4 +126,6 @@ Moved so SKILL.md stays under the 65536-byte skill-dag cap (MRB #8632).
 - ops: bob-worker grok-context-unsupported-by-cli is a healthy-seat receipt --- title must match worker_start_model intake byte-for-byte; chair enqueues as shop FR (issue_skip_fr_reason None; not grok_context_ops_receipt skip; FR #10830 / PR #10972)
 <!-- harvest-tip:intake-in_0417fc49940a4ea9 -->
 - After tray Workers removal, guard VISION S2 + bobiverse-bob-worker Start-it with test_fr11372 string tests; umbrella bobiverse-bob skill is a separate doc FR
+<!-- harvest-tip:intake-in_ens_cafb6fd3bd43 -->
+- Agents>Jeeves: JeevesAgent.exe needs --root J:\ only; bob MCP must be bob-mcp.ntsa.uk not bob.ntsa.uk/mcp (502).
 <!-- harvest-lessons-eof -->
