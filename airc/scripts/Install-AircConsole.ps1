@@ -164,6 +164,23 @@ if ((-not $priorAppParams) -and $scriptDirEarly) {
         }
     }
 }
+# FR #11631: airc-service-net ImagePath may be only --service --service-name; still use json identity.
+elseif ($priorAppParams -and $priorId -and -not $priorId.ConsoleHome -and -not $priorId.MachineId -and $scriptDirEarly) {
+    $installRootGuess = Split-Path -Parent $scriptDirEarly
+    $snapPath = Join-Path $installRootGuess 'config\airc-install.json'
+    if (Test-Path -LiteralPath $snapPath) {
+        try {
+            $snap = Get-Content -LiteralPath $snapPath -Raw -Encoding utf8 | ConvertFrom-Json
+            if (-not $priorId.ConsoleHome -and $snap.ConsoleHome) { $priorId.ConsoleHome = [string]$snap.ConsoleHome }
+            if (-not $priorId.MachineId -and $snap.MachineId) { $priorId.MachineId = [string]$snap.MachineId }
+            if (-not $priorId.PasswordFile -and $snap.PasswordFile) { $priorId.PasswordFile = [string]$snap.PasswordFile }
+            if (-not $priorId.Launcher -and $snap.Launcher) { $priorId.Launcher = [string]$snap.Launcher }
+            Write-Host "INFO FR #11631: bare native ImagePath - merged identity from $snapPath"
+        } catch {
+            Write-Host ("WARN airc-install.json read: {0}" -f $_.Exception.Message)
+        }
+    }
+}
 if ($priorId -and ($priorId.ConsoleHome -or $priorId.MachineId -or $priorId.PasswordFile -or $priorId.Launcher -or $priorId.OperatorsFile)) {
     Write-Host "INFO FR #1552: preserving identity from prior $ServiceName install"
     if (-not $ConsoleHome -and $priorId.ConsoleHome) { $ConsoleHome = $priorId.ConsoleHome }
@@ -679,40 +696,6 @@ if ($useAircServiceNet) {
     Write-Host 'INFO Airc SCM host=airc-service-net.exe (FR #11052 / digest #11047 CS-07)'
 } elseif ($useAircExe) {
     $aircExe = (Resolve-Path -LiteralPath $aircExe).Path
-    # FR #3834: bake shop-mode=auto so upgrades never inherit a forced registered JOIN.
-    $appParams = "--home `"$ConsoleHome`" --password-file `"$PasswordFile`" --sasl --shop-mode auto"
-    if ($MachineId) { $appParams += " --machine `"$MachineId`"" }
-    # FR #3639: always irc_ops; never --operators-file.
-    $appParams += " --auth-mode $AuthMode"
-    # FR #3287: bake capability flags into AppParameters (survive NSSM re-register on upgrade).
-    if (-not $ShellMode -and $priorId -and $priorId.PSObject.Properties['ShellMode'] -and $priorId.ShellMode) {
-        $ShellMode = [string]$priorId.ShellMode
-    }
-    if (-not $Jobs -and $priorId -and $priorId.PSObject.Properties['Jobs'] -and $priorId.Jobs) {
-        $Jobs = [string]$priorId.Jobs
-    }
-    if (-not $UpdateCap -and $priorId -and $priorId.PSObject.Properties['UpdateCap'] -and $priorId.UpdateCap) {
-        $UpdateCap = [string]$priorId.UpdateCap
-    }
-    if (-not $ExtensionCap -and $priorId -and $priorId.PSObject.Properties['ExtensionCap'] -and $priorId.ExtensionCap) {
-        $ExtensionCap = [string]$priorId.ExtensionCap
-    }
-    if ($ShellMode -in @('off', 'operators')) { $appParams += " --shell-mode $ShellMode" }
-    if ($Jobs -in @('off', 'on')) { $appParams += " --jobs $Jobs" }
-    if ($UpdateCap -in @('off', 'on')) { $appParams += " --update $UpdateCap" }
-    if ($ExtensionCap -in @('off', 'on')) { $appParams += " --extension $ExtensionCap" }
-    if ($RequireAccount -or ($priorId -and $priorId.PSObject.Properties['RequireAccount'] -and $priorId.RequireAccount)) {
-        $appParams += ' --require-account'
-        $RequireAccount = $true
-    }
-    if ($Accounts.Count -eq 0 -and $priorId -and $priorId.PSObject.Properties['Accounts'] -and $priorId.Accounts) {
-        $Accounts = @(([string]$priorId.Accounts) -split '[,;\s]+' | Where-Object { $_ })
-    }
-    if ($Accounts.Count -gt 0) {
-        $appParams += ' --accounts'
-        foreach ($a in $Accounts) { $appParams += " $a" }
-    }
-    Write-Host ("INFO FR #3287/#5295 AppParameters capabilities shell={0} jobs={1} update={2} extension={3} require_account={4} accounts={5}" -f $(if ($ShellMode) { $ShellMode } else { '-' }), $(if ($Jobs) { $Jobs } else { '-' }), $(if ($UpdateCap) { $UpdateCap } else { '-' }), $(if ($ExtensionCap) { $ExtensionCap } else { '-' }), [int][bool]$RequireAccount, $Accounts.Count)
     $appTarget = $aircExe
     $appDirectory = $packRoot
     Write-Host "INFO Airc Application=airc.exe (FR #2397 / #9130 native SCM)"
@@ -778,6 +761,42 @@ if ($useAircServiceNet) {
     Write-Host 'INFO Airc Application=powershell Start-AircConsole.ps1 (legacy; no airc\airc.exe)'
 }
 
+# FR #11631 / #3834: bake IRC switches into native SCM ImagePath (airc-service-net + airc.exe).
+$nativeIrcTail = ''
+if ($useAircServiceNet -or $useAircExe) {
+    if (-not $AuthMode) { $AuthMode = 'irc_ops' }
+    $nativeIrcTail = "--home `"$ConsoleHome`" --password-file `"$PasswordFile`" --sasl --shop-mode auto --auth-mode $AuthMode"
+    if ($MachineId) { $nativeIrcTail += " --machine `"$MachineId`"" }
+    if (-not $ShellMode -and $priorId -and $priorId.PSObject.Properties['ShellMode'] -and $priorId.ShellMode) {
+        $ShellMode = [string]$priorId.ShellMode
+    }
+    if (-not $Jobs -and $priorId -and $priorId.PSObject.Properties['Jobs'] -and $priorId.Jobs) {
+        $Jobs = [string]$priorId.Jobs
+    }
+    if (-not $UpdateCap -and $priorId -and $priorId.PSObject.Properties['UpdateCap'] -and $priorId.UpdateCap) {
+        $UpdateCap = [string]$priorId.UpdateCap
+    }
+    if (-not $ExtensionCap -and $priorId -and $priorId.PSObject.Properties['ExtensionCap'] -and $priorId.ExtensionCap) {
+        $ExtensionCap = [string]$priorId.ExtensionCap
+    }
+    if ($ShellMode -in @('off', 'operators')) { $nativeIrcTail += " --shell-mode $ShellMode" }
+    if ($Jobs -in @('off', 'on')) { $nativeIrcTail += " --jobs $Jobs" }
+    if ($UpdateCap -in @('off', 'on')) { $nativeIrcTail += " --update $UpdateCap" }
+    if ($ExtensionCap -in @('off', 'on')) { $nativeIrcTail += " --extension $ExtensionCap" }
+    if ($RequireAccount -or ($priorId -and $priorId.PSObject.Properties['RequireAccount'] -and $priorId.RequireAccount)) {
+        $nativeIrcTail += ' --require-account'
+        $RequireAccount = $true
+    }
+    if ($Accounts.Count -eq 0 -and $priorId -and $priorId.PSObject.Properties['Accounts'] -and $priorId.Accounts) {
+        $Accounts = @(([string]$priorId.Accounts) -split '[,;\s]+' | Where-Object { $_ })
+    }
+    if ($Accounts.Count -gt 0) {
+        $nativeIrcTail += ' --accounts'
+        foreach ($a in $Accounts) { $nativeIrcTail += " $a" }
+    }
+    Write-Host ("INFO FR #3287/#5295 native IRC tail shell={0} jobs={1} update={2} extension={3} require_account={4} accounts={5}" -f $(if ($ShellMode) { $ShellMode } else { '-' }), $(if ($Jobs) { $Jobs } else { '-' }), $(if ($UpdateCap) { $UpdateCap } else { '-' }), $(if ($ExtensionCap) { $ExtensionCap } else { '-' }), [int][bool]$RequireAccount, $Accounts.Count)
+}
+
 # FR #1546 / FR #4015: expand DisplayName/Description (never leave literal #machine / #{machine}).
 # Prefer -MachineId / script id; else sanitize COMPUTERNAME. Never fall back to the word 'machine'.
 $dnMachine = if ($MachineId) { $MachineId } elseif ($script:AircConsoleMachineId) { $script:AircConsoleMachineId } else { '' }
@@ -798,11 +817,11 @@ if ($useAircNativeScm) {
         throw 'FR #9130 Register-BobiverseNativeOwnProcessService.ps1 missing beside installer'
     }
     if ($useAircServiceNet) {
-        $nativeArgs = $scmNativeArguments
         $nativeBin = $scmNativeBinary
+        $nativeArgs = "$scmNativeArguments $nativeIrcTail --log-file `"$log`""
     } else {
         $nativeBin = $aircExe
-        $nativeArgs = $appParams + " --log-file `"$log`""
+        $nativeArgs = "$nativeIrcTail --log-file `"$log`""
     }
     Register-BobiverseNativeOwnProcessService -Name $ServiceName -BinaryPath $nativeBin -Arguments $nativeArgs `
         -DisplayName $displayName -Description $description -FailureRestartDelaysMs @(5000, 5000, 10000)

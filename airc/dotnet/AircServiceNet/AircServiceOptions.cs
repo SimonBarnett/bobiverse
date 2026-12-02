@@ -51,6 +51,12 @@ public sealed class AircServiceOptions
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".airc-console");
         var passwordFile = FirstNonEmpty(map, "password-file");
         var logFile = FirstNonEmpty(map, "log-file");
+        // FR #11631: legacy ImagePath with only --service still opens the fleet console log.
+        if (string.IsNullOrWhiteSpace(logFile) && map.ContainsKey("service"))
+        {
+            logFile = ResolveDefaultFleetConsoleLog();
+        }
+
         var sasl = !map.ContainsKey("no-sasl");
         if (map.TryGetValue("sasl", out var saslVal)
             && (saslVal is null || string.Equals(saslVal, "false", StringComparison.OrdinalIgnoreCase)))
@@ -121,6 +127,25 @@ public sealed class AircServiceOptions
         }
 
         return map;
+    }
+
+    private static string? ResolveDefaultFleetConsoleLog()
+    {
+        try
+        {
+            var exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+            if (string.IsNullOrEmpty(exeDir))
+            {
+                return null;
+            }
+
+            var installRoot = Path.GetFullPath(Path.Combine(exeDir, "..", ".."));
+            return Path.Combine(installRoot, "logs", "airc-console.log");
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static string? FirstNonEmpty(Dictionary<string, string?> map, params string[] keys)
