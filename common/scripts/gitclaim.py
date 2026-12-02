@@ -13265,16 +13265,7 @@ def offer_after_release(
         with contextlib.suppress(Exception):
             import offer_webhooks
 
-            store = offer_webhooks.load_store(home)
-            offer_webhooks.mark_offered(
-                store,
-                str(job.get("repo") or ""),
-                str(job.get("task") or ""),
-                str(job.get("id") or ""),
-                nick,
-            )
-            offer_webhooks.save_store(home, store)
-            offer_webhooks.chair_used_webhook()
+            offer_webhooks.chair_record_delivery(home, job, nick)
     if not delivered:
         # FR #4089: undelivered push must not leave the seat blocked by its own pin/hold.
         with contextlib.suppress(Exception):

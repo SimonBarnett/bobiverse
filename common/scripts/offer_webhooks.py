@@ -263,6 +263,22 @@ def chair_clear_seat(home, seat) -> None:
     save_store(home, store)
 
 
+def chair_record_delivery(home, job, nick) -> None:
+    """Persist offer-webhook mark after the chair planner delivered a row."""
+    if not isinstance(job, dict):
+        return
+    store = load_store(home)
+    mark_offered(
+        store,
+        str(job.get("repo") or ""),
+        str(job.get("task") or ""),
+        str(job.get("id") or ""),
+        str(nick or ""),
+    )
+    save_store(home, store)
+    chair_used_webhook()
+
+
 def ear_may_say_bored(moment: str) -> bool:
     return str(moment) in ear_bored_moments()
 

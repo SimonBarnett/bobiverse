@@ -5869,6 +5869,10 @@ class Client:
             info(f"INFO git-claim bored offered {line} nick={src}")
             with contextlib.suppress(Exception):
                 gitclaim.announce_fleet_work(self._digest_home(), "OFFER", src, job)
+            with contextlib.suppress(Exception):
+                import offer_webhooks
+
+                offer_webhooks.chair_record_delivery(self.home, job, src)
             try:  # FR #663: offer is offered (not doing); ACK promotes; DONE/NACK/GIVEUP clear
                 self._workers().on_offer(src, target, shop_listen.activity_description(job))
             except Exception as exc:  # noqa: BLE001
