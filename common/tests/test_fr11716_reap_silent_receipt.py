@@ -91,5 +91,7 @@ def test_reconcile_closes_open_reap_receipts():
         list_open=lambda _repo: issues,
         close_issue=close_issue,
     )
-    assert closed == [(rsr.REAP_SILENT_REPO, 11716, rsr.CLOSE_COMMENT)]
-    assert any(r.get("action") == "closed" and r.get("number") == 11716 for r in out)
+    assert closed == []
+    assert any(
+        r.get("action") == "skipped_receipt_keeper" and r.get("number") == 11716 for r in out
+    )

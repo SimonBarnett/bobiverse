@@ -1,7 +1,7 @@
 """FR #12491: roll noisy intake audit receipts onto one open keeper issue.
 
 When intake files ``reap: silent``, ``seat GIVEUP`` / ``seat NACK`` wire receipts,
-or ``cloud seat …`` agent-error titles, comment the body on the oldest open issue in
+or bare ``cloud seat GIVEUP`` / ``giveup_no_reason`` titles, comment the body on the oldest open issue in
 that class and close the new issue as a duplicate. Product FIX/FR titles that merely
 contain ``GIVEUP`` stay ordinary filings.
 """
@@ -14,7 +14,8 @@ import gitclaim
 from reap_silent_receipt import REAP_SILENT_TITLE_RE
 
 CLOUD_SEAT_GIVEUP_TITLE_RE = re.compile(
-    r"(?i)^(?:cloud seat\b|GIVEUP FR #\d+\s+\S+-cloud)"
+    r"(?i)^cloud seat\b.+\b(?:GIVEUP|giveup_no_reason)\b"
+    r"|^GIVEUP FR #\d+\s+\S+-cloud"
 )
 
 _CLASS_PREDICATES: tuple[tuple[str, Any], ...] = (

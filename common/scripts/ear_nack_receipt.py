@@ -33,6 +33,14 @@ def maybe_close_ear_nack_receipt(
     close_issue: CloseIssue,
 ) -> dict[str, Any]:
     """Close one open ear-nack receipt; no-op when not open / not a receipt."""
+    import intake_receipt_roll
+
+    title = str(issue.get("title") or "").strip()
+    if intake_receipt_roll.receipt_class_for_title(title) == "seat_wire":
+        return {
+            "number": issue.get("number"),
+            "action": "skipped_receipt_keeper",
+        }
     if not _is_ear_nack_receipt(issue):
         return {"number": issue.get("number"), "action": "skipped_not_receipt"}
     st = str(issue.get("state") or "open").strip().lower()
