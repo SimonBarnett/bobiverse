@@ -1145,9 +1145,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_9ee036fe00894834 -->
 - Intake fail bob-ear OSError outbox-loop socket closed on wss is transient --- reconnect at INFO, not FR 5050 intake.
 <!-- harvest-tip:intake-in_ens_f18352568fdb -->
-- Cloud seat FR: if skill-dag MCP missing, GIVEUP skill-dag-mcp-down before coding
-<!-- harvest-tip:intake-in_ens_b5974e5051e8 -->
-- Non-chair monitor: ear-relay !assign only; if flamingo !bored has no Jeeves reply check walrus stdout for DigestLockBusy/socket closed and Restart-Service ircJeeves (never Ergo).
+- Cloud seat FR only: if skill-dag MCP is missing or namespaceStatus=error, GIVEUP skill-dag-mcp-down before coding; MRB after a prior skill-dag-down GIVEUP still follows tip in_ens_0ece15965a77 (FR #11954), not this FR gate.
 <!-- harvest-tip:intake-in_ba6e111dd6a9458a -->
 - reap: silent Start-Bob receipts are audit-only; ticket_closure CLOSE_COMMENT should cite PR11989 after NSSM exempt ships.
 <!-- harvest-tip:intake-in_743cc1210c6b4968 -->
