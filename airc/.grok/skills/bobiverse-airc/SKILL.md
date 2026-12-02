@@ -106,6 +106,8 @@ Self-update on start uses **`Update-BobiverseService.ps1`** (detached Apply - ne
 - Test-BobiverseServiceDeletePending must return false when Get-ItemProperty DeleteFlag yields null, before any .DeleteFlag read under Set-StrictMode. Install-AircConsole must see a hidden Airc service via the fleet SCM helper; sc create 1073 means the service exists. A null service object has no StartType.
 <!-- harvest-tip:intake-in_ens_e54efc5402d2 -->
 - When removing a hidden Airc service, clear failure-restart actions and confirm the airc-service-net process is gone before sc delete. Wait-BobiverseServiceGone fails if recovery starts the host again during the 45s wait, and the locked exe makes MSI rollback 1603.
+<!-- harvest-tip:intake-in_ens_9b3c8df107db -->
+- A hidden Airc service denies sc config to the MSI custom-action token (exit 5). The SYSTEM scheduled-task sc helper also does not finish inside that custom action. Presence for install decisions is the SCM registry key, not a 90s SYSTEM query.
 <!-- harvest-lessons-eof -->
 ## Do not
 
