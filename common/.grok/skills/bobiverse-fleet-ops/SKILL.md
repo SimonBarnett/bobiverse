@@ -221,7 +221,7 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 <!-- harvest-tip:intake-in_547b6bb7e80c42d4 -->
 - ear-pin.marker restore_source uses bob-ear.exe.bak or scripts\bob-ear.exe.bak --- doubled scripts\ prefix creates wrong restore target if a stray scripts\scripts\ tree exists.
 <!-- harvest-tip:intake-in_5f4f0ff6c40e48f1 -->
-- Copilot task prompts start with https://bob.ntsa.uk/mcp list_catalog/get_skill; re-check pool remaining immediately before each of the two slots; !copilot must be in is_focus_family.
+- Copilot task prompts start with https://bob-mcp.ntsa.uk/mcp list_catalog/get_skill; re-check pool remaining immediately before each of the two slots; !copilot must be in is_focus_family.
 <!-- harvest-tip:intake-in_ens_83f04f9679b5 -->
 - A !seats ear hotpatch is bob-ear.exe on the machine that runs ircBob. Walrus chairs ircJeeves only; do not look for ircBob there.
 <!-- harvest-tip:intake-in_3f7f835dc36a42e0 -->

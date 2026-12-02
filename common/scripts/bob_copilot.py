@@ -129,13 +129,71 @@ def is_on(install_root: Path | str) -> bool:
     return int(stored) > 0
 
 
-def status_line(install_root: Path | str) -> str:
-    stored = read_stored_count(install_root)
+def _num(val):
+    if val is None or val is True or val is False:
+        return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
+def token_availability(doc: dict | None) -> str | None:
+    """Available, Not Available, or None when the reading must not turn Copilot off.
+
+    Business quota often reports unlimited=true, remaining=0, percent_remaining=100
+    while Copilot still has tokens. remaining=0 alone is not Not Available.
+    """
+    if not isinstance(doc, dict):
+        return None
+    state = str(doc.get("state") or "").strip().lower()
+    rem = _num(doc.get("remaining"))
+    pct = _num(doc.get("percent_remaining"))
+    unlimited = bool(doc.get("unlimited"))
+    if unlimited or (pct is not None and pct > 0) or (rem is not None and rem > 0):
+        return "Available"
+    if state == "exhausted" and not unlimited and rem is not None and rem <= 0 and (pct is None or pct <= 0):
+        return "Not Available"
+    return None
+
+
+def load_copilot_doc(home: Path | str | None) -> dict | None:
+    """Prefer the published digest copilot block, then the local observation file."""
+    if home is None:
+        return None
+    root = Path(home)
+    try:
+        digest = json.loads((root / "digest.json").read_text(encoding="utf-8"))
+        block = digest.get("copilot") if isinstance(digest, dict) else None
+        if isinstance(block, dict) and block.get("state"):
+            return block
+    except (OSError, ValueError, TypeError):
+        pass
+    path = root / "copilot-observation.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def status_line(
+    install_root: Path | str,
+    doc: dict | None = None,
+    running: int = 0,
+    stored: int | None = None,
+) -> str:
+    """Same shape as ``!seats``: count, usage, then Available or Not Available."""
     if stored is None:
-        return f"copilot: on {DEFAULT_ON}"
-    if stored > 0:
-        return f"copilot: on {int(stored)}"
-    return f"copilot: off 0"
+        stored = read_stored_count(install_root)
+    if stored is None:
+        line = f"seats {int(running)} {usage()}"
+    else:
+        line = f"seats {int(running)}/{int(stored)} {usage()}"
+    word = token_availability(doc)
+    if word not in ("Available", "Not Available"):
+        word = "unknown"
+    return f"{line} {word}"
 
 
 def ack_line(target: int) -> str:
@@ -261,7 +319,19 @@ def decide(
                 else "denied (verified simon, Jeeves or a bob-* ear only)"
             )
             return Decision(False, why or "denied", f"NACK copilot: {text}")
-        return Decision(True, "status", status_line(install_root))
+        doc = load_copilot_doc(home)
+        word = token_availability(doc)
+        if word == "Not Available" and write:
+            last = read_last_target(install_root)
+            if last is None:
+                stored_now = read_stored_count(install_root)
+                if stored_now is not None and int(stored_now) > 0:
+                    last = int(stored_now)
+            store_copilot_count(install_root, 0, home=home, last_target=last)
+        stored = read_stored_count(install_root)
+        if word == "Not Available":
+            stored = 0
+        return Decision(True, "status", status_line(install_root, doc, running=0, stored=stored))
     if parsed == "on":
         target = target_for_on(install_root)
     else:

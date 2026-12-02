@@ -197,7 +197,13 @@ class EarCursorCloudPair:
         if self.state.started:
             return True
         model = None
-        if self._read_models:
+        try:
+            import ear_cloud_workers as ecw
+            bob = ecw.weights_agent_row("Bob")
+            model = (bob.get("model") or "").strip() or None
+        except Exception:
+            model = None
+        if not model and self._read_models:
             try:
                 model = pick_cursor_model_from_models_text(self._read_models())
             except Exception as exc:  # noqa: BLE001

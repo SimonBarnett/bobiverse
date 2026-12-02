@@ -379,6 +379,8 @@ namespace BobDialogs
                 string model = OnlyIfAllowed(BobModelsClient.ModelsForCli(lastClis, cli), Get(rows[i], "model"));
                 string ctx = OnlyIfAllowed(BobModelsClient.ContextsFor(lastClis, cli, model), Get(rows[i], "context"));
                 string effort = OnlyIfAllowed(BobModelsClient.EffortsFor(lastClis, cli, model), Get(rows[i], "effort"));
+                if (ctx.Length == 0) ctx = BobModelsClient.DefaultGrokSetting(cli, model, "context");
+                if (effort.Length == 0) effort = BobModelsClient.DefaultGrokSetting(cli, model, "effort");
                 ApplyComboCell(row, 2, BobModelsClient.ModelsForCli(lastClis, cli), model);
                 ApplyComboCell(row, 3, BobModelsClient.ContextsFor(lastClis, cli, model), ctx);
                 ApplyComboCell(row, 4, BobModelsClient.EffortsFor(lastClis, cli, model), effort);
@@ -458,6 +460,8 @@ namespace BobDialogs
             string model = Cell(row, 2);
             string ctx = OnlyIfAllowed(BobModelsClient.ContextsFor(lastClis, cli, model), Cell(row, 3));
             string effort = OnlyIfAllowed(BobModelsClient.EffortsFor(lastClis, cli, model), Cell(row, 4));
+            if (ctx.Length == 0) ctx = BobModelsClient.DefaultGrokSetting(cli, model, "context");
+            if (effort.Length == 0) effort = BobModelsClient.DefaultGrokSetting(cli, model, "effort");
             ApplyComboCell(row, 3, BobModelsClient.ContextsFor(lastClis, cli, model), ctx);
             ApplyComboCell(row, 4, BobModelsClient.EffortsFor(lastClis, cli, model), effort);
         }

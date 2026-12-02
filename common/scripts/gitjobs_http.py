@@ -23,6 +23,7 @@ NOTES_PATH = "/gitlocal/notes"
 _TASK_RANK = {"MRB": 0, "UAT": 1, "FR": 2, "FIX": 3}
 _BUCKETS = frozenset({"unaccepted", "accepted", "done"})
 _MUTABLE = ("seq", "url", "title", "row_state", "payload", "depends_on", "focus_priority")
+_OFFER_PINS = ("offered_to", "offered_ts", "offered_channel", "offered_via")
 
 
 def _json(code: int, obj: dict) -> tuple[int, bytes]:
@@ -69,6 +70,19 @@ def _identity(src: dict) -> dict | tuple[int, bytes]:
     return {"bucket": bucket, "repo": repo, "task": task, "issue_id": issue_id}
 
 
+def _promote_offer_pins(row: dict[str, Any]) -> None:
+    """Surface queue offer stamps from PayloadJson for /gitlocal/work (FR #11669)."""
+    payload = row.get("payload")
+    if not isinstance(payload, dict):
+        return
+    for key in _OFFER_PINS:
+        if str(row.get(key) or "").strip():
+            continue
+        val = payload.get(key)
+        if val is not None and str(val).strip():
+            row[key] = val
+
+
 def _row_out(rec: tuple) -> dict[str, Any]:
     payload = rec[8]
     parsed: Any = None
@@ -77,7 +91,7 @@ def _row_out(rec: tuple) -> dict[str, Any]:
             parsed = json.loads(payload)
         except json.JSONDecodeError:
             parsed = payload
-    return {
+    row = {
         "job_id": rec[0],
         "bucket": rec[1],
         "repo": rec[2],
@@ -91,6 +105,8 @@ def _row_out(rec: tuple) -> dict[str, Any]:
         "depends_on": json.loads(rec[10]) if rec[10] else [],
         "focus_priority": rec[11],
     }
+    _promote_offer_pins(row)
+    return row
 
 
 def _select_sql(backend: str) -> str:

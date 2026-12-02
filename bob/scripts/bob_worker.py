@@ -208,7 +208,7 @@ def skill_dag_remote_mcp_toml_block() -> str:
 def maybe_sync_install_skills(*, install_root: str | None = None, job_busy: bool = False) -> dict:
     """FR #10146: do not git-overlay `.grok/skills` between jobs.
 
-    The seat book is ``https://bob.ntsa.uk/mcp`` (``list_catalog`` / ``get_skill``).
+    The seat book is ``https://bob-mcp.ntsa.uk/mcp`` (``list_catalog`` / ``get_skill``).
     ``install_root`` and ``job_busy`` are kept so existing callers stay valid.
     """
     del install_root, job_busy
@@ -3531,6 +3531,12 @@ def prepare_seat_child_env(base_env: dict | None, extra: dict | None = None) -> 
         env.update(extra)
     out = scrub_agent_host_env(normalize_bob_path_envs(env))
     try:
+        from seat_git import apply_seat_git_env
+
+        out = apply_seat_git_env(out)
+    except Exception:
+        pass
+    try:
         from winps51 import apply_winps51_module_path
         apply_winps51_module_path(out)
     except Exception:
@@ -3832,7 +3838,7 @@ def _worker_prompt_from_install_tip(worker_dir: str, home: str, machine: str, ni
             continue
         if "bob/bob/scripts" in raw.replace("\\", "/"):
             continue
-        # FR #10268: public https://bob.ntsa.uk/mcp has no resolve tool; ignore stale tips.
+        # FR #10268: public https://bob-mcp.ntsa.uk/mcp has no resolve tool; ignore stale tips.
         if "MCP resolve then get_skill" in raw or "(resolve, then get_skill)" in raw:
             continue
         rendered = _apply_worker_prompt_tokens(raw, worker_dir, home, machine, nick)
@@ -6305,6 +6311,12 @@ def clear_stale_job_index_lock(
     git_dir = resolve_job_git_dir(job_worktree)
     if git_dir is None:
         return False
+    try:
+        from seat_git import clear_stale_index_lock
+    except Exception:
+        clear_stale_index_lock = None  # type: ignore
+    if clear_stale_index_lock is not None:
+        return clear_stale_index_lock(git_dir, log_fn=log_fn)
     lock = git_dir / "index.lock"
     if not lock.is_file():
         return False
@@ -7016,7 +7028,7 @@ def build_launch(kind: str, mode: str, cwd: str, prompt: str, exe: str, run_dir:
             r"                $lastBusyCheck = [datetime]::UtcNow",
             r"                try {",
             # FR #6366 / MRB #6367: walk ALL descendants (pytest under shell is a grandchild).
-            r"                    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)",
+            r"                    $all = @(Get-CimInstance Win32_Process -OperationTimeoutSec 5 -ErrorAction SilentlyContinue)",
             r"                    $desc = New-Object 'System.Collections.Generic.HashSet[int]'",
             r"                    $queue = New-Object System.Collections.Queue",
             r"                    $queue.Enqueue([int]$proc.Id)",
@@ -7027,7 +7039,7 @@ def build_launch(kind: str, mode: str, cwd: str, prompt: str, exe: str, run_dir:
             r"                        }",
             r"                    }",
             r"                    $cpuSum = 0.0",
-            r"                    try { $self = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $proc.Id) -ErrorAction SilentlyContinue; if ($self) { $cpuSum += [double]$self.UserModeTime + [double]$self.KernelModeTime } } catch { }",
+            r"                    try { $self = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $proc.Id) -OperationTimeoutSec 5 -ErrorAction SilentlyContinue; if ($self) { $cpuSum += [double]$self.UserModeTime + [double]$self.KernelModeTime } } catch { }",
             r"                    foreach ($tp in $all) { if ($desc.Contains([int]$tp.ProcessId)) { try { $cpuSum += [double]$tp.UserModeTime + [double]$tp.KernelModeTime } catch { } } }",
             # Alive descendant (e.g. silent pytest grandchild) keeps the run busy even if CPU sum resets.
             r"                    if ($desc.Count -gt 0) { $busy = $true; $lastBeat = [datetime]::UtcNow }",
@@ -7510,6 +7522,7 @@ class ProcHandle:
 
 
 def default_spawn(spec: LaunchSpec, env: dict) -> ProcHandle:
+    ensure_seat_kill_job()  # FR #10486: seat root in job before agent/build children spawn
     for path, text in spec.files.items():
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(text, encoding="utf-8")
@@ -7770,7 +7783,9 @@ def install_ctrl_handler(on_close: Callable[[], None]) -> bool:
 
 class OwnedJob:
     """A Windows job object with KILL_ON_JOB_CLOSE: if this exe dies for ANY reason (killed, crashed) the agent tree it started
-    dies with it - no orphan agent window. Only processes this exe spawns are ever assigned."""
+    dies with it - no orphan agent window. Only processes this exe spawns are ever assigned.
+
+    FR #10486: assign the seat root (this exe) so grandchildren (git/python/dotnet/MSBuild hosts) cannot break away."""
 
     def __init__(self):
         self.handle = None
@@ -7819,8 +7834,22 @@ class OwnedJob:
         except Exception:
             return False
 
+    def assign_current_process(self) -> bool:
+        if not self.handle or os.name != "nt":
+            return False
+        try:
+            from ctypes import wintypes
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            return bool(k32.AssignProcessToJobObject(self.handle, k32.GetCurrentProcess()))
+        except Exception:
+            return False
+
 
 _JOB: Optional[OwnedJob] = None
+_SEAT_KILL_JOB_ROOT = False
 
 
 def owned_job() -> OwnedJob:
@@ -7828,6 +7857,17 @@ def owned_job() -> OwnedJob:
     if _JOB is None:
         _JOB = OwnedJob()
     return _JOB
+
+
+def ensure_seat_kill_job() -> bool:
+    """FR #10486: put the seat root in a kill-on-close job (no breakaway) before build/git/dotnet children run."""
+    global _SEAT_KILL_JOB_ROOT
+    if _SEAT_KILL_JOB_ROOT:
+        return True
+    ok = owned_job().assign_current_process()
+    if ok:
+        _SEAT_KILL_JOB_ROOT = True
+    return ok
 
 _CONSOLE_LOCK = threading.Lock()
 
@@ -10626,17 +10666,24 @@ def worktree_is_dirty(worktree: str | Path, *, run=None) -> bool:
     """True when ``git status --porcelain`` is non-empty."""
     import subprocess as _sp
 
-    run = _sp.run if run is None else run
     root = Path(worktree or "")
     if not root.is_dir():
         return False
     try:
-        r = run(
-            ["git", "-C", str(root), "status", "--porcelain"],
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
+        if run is None:
+            from seat_git import run_seat_git
+
+            r = run_seat_git(
+                ["git", "-C", str(root), "status", "--porcelain"],
+                wall_timeout_s=20.0,
+            )
+        else:
+            r = run(
+                ["git", "-C", str(root), "status", "--porcelain"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
     except Exception:
         return False
     if getattr(r, "returncode", 1) != 0:
@@ -13902,6 +13949,11 @@ _OUT_BORED_RX = re.compile(r"(?i)^!bored\b")
 _OUT_JOB_KEY_RX = re.compile(
     r"(?i)^(ACK|DONE|NACK|GIVEUP)\s+(FR|MRB|UAT|FIX|BUILD|PR)\s+(\S+#\d+)\b"
 )
+# FR #11697: typed NACK/GIVEUP with optional reason (seat NACK intake class).
+_OUT_JOB_NACK_REASON_RX = re.compile(
+    r"(?i)^(NACK|GIVEUP)\s+(FR|MRB|UAT|FIX|BUILD|PR)\s+(\S+#\d+)\s*(.*)$"
+)
+_INCOMPLETE_NACK_REASONS = frozenset({"", "nack", "giveup"})
 
 
 # FR #2383: Jeeves assign body still visible inside a FROM line after compaction footers.
@@ -15478,7 +15530,15 @@ def opencode_finish_progress_snapshot(
     """
     import subprocess as _sp
 
-    run = _sp.run if run is None else run
+    sp_run = _sp.run
+
+    def _git(args: list[str], timeout: float = 8.0):
+        if run is None:
+            from seat_git import run_seat_git
+
+            return run_seat_git(args, wall_timeout_s=timeout)
+        return run(args, capture_output=True, text=True, timeout=timeout)
+
     root = Path(worktree or "")
     out: dict = {
         "head": "",
@@ -15492,24 +15552,9 @@ def opencode_finish_progress_snapshot(
     if not root.is_dir():
         return out
     try:
-        head = run(
-            ["git", "-C", str(root), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=8,
-        )
-        por = run(
-            ["git", "-C", str(root), "status", "--porcelain"],
-            capture_output=True,
-            text=True,
-            timeout=8,
-        )
-        br = run(
-            ["git", "-C", str(root), "rev-parse", "--abbrev-ref", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=8,
-        )
+        head = _git(["git", "-C", str(root), "rev-parse", "HEAD"])
+        por = _git(["git", "-C", str(root), "status", "--porcelain"])
+        br = _git(["git", "-C", str(root), "rev-parse", "--abbrev-ref", "HEAD"])
         out["head"] = (head.stdout or "").strip()
         out["porcelain"] = (por.stdout or "").strip()
         branch = (br.stdout or "").strip()
@@ -15520,17 +15565,12 @@ def opencode_finish_progress_snapshot(
         if out["ok"] and branch:
             # Prefer origin/<branch>; fall back to upstream.
             for ref in (f"origin/{branch}", "@{u}"):
-                tip = run(
-                    ["git", "-C", str(root), "rev-parse", ref],
-                    capture_output=True,
-                    text=True,
-                    timeout=8,
-                )
+                tip = _git(["git", "-C", str(root), "rev-parse", ref])
                 if tip.returncode == 0:
                     out["origin_head"] = (tip.stdout or "").strip()
                     break
             if check_pr:
-                pr = run(
+                pr = sp_run(
                     [
                         "gh",
                         "pr",
@@ -16148,6 +16188,17 @@ def outbox_job_key(payload: str) -> Optional[str]:
     if not m:
         return None
     return f"{m.group(2).upper()} {m.group(3)}"
+
+
+def incomplete_nack_refuse_reason(payload: str) -> Optional[str]:
+    """FR #11697: refuse NACK/GIVEUP job wire with no substantive reason before IRC."""
+    m = _OUT_JOB_NACK_REASON_RX.match((payload or "").strip())
+    if not m:
+        return None
+    rest = (m.group(4) or "").strip().lower()
+    if rest in _INCOMPLETE_NACK_REASONS:
+        return "incomplete NACK (FR #11697)"
+    return None
 
 
 def replay_done_line_for_busy_nak(text: str, last_done_payload: str) -> str:
@@ -18189,6 +18240,150 @@ def note_stale_build(nick: str, why: str, *, report=None) -> bool:
     return True
 
 
+def worker_stdout_silence_threshold_s() -> float:
+    """Seconds without stdout growth before intake (FR #10488). Default 180."""
+    return _env_float("BOB_WORKER_STDOUT_SILENCE_S", 180.0, 30.0, 3600.0)
+
+
+def resolve_stdout_monitor_path(run_dir: Path | str, *, env: dict | None = None) -> Path:
+    """Prefer agent-stdout.log, else worker.log, else BOB_WORKER_STDOUT_LOG (FR #10488)."""
+    env = os.environ if env is None else env
+    rd = Path(run_dir)
+    agent = rd / "agent-stdout.log"
+    if agent.is_file():
+        return agent
+    worker = rd / "worker.log"
+    if worker.is_file():
+        return worker
+    override = (env.get("BOB_WORKER_STDOUT_LOG") or "").strip()
+    if override:
+        return Path(override)
+    return worker
+
+
+def stdout_log_fingerprint(path: Path) -> tuple[int, float]:
+    try:
+        st = path.stat()
+        return (int(st.st_size), float(st.st_mtime))
+    except OSError:
+        return (0, 0.0)
+
+
+def read_scrubbed_stdout_tail(path: Path, *, max_bytes: int = 4096) -> str:
+    try:
+        if not path.is_file():
+            return ""
+        size = path.stat().st_size
+        with path.open("rb") as fh:
+            start = max(0, size - max(0, int(max_bytes)))
+            fh.seek(start)
+            raw = fh.read().decode("utf-8", errors="replace")
+        return _scrub(raw)[-max_bytes:]
+    except OSError:
+        return ""
+
+
+@dataclass
+class StdoutSilenceState:
+    fingerprint: tuple[int, float] = (0, 0)
+    quiet_since: float | None = None
+    filed_quiet_fp: tuple[int, float] | None = None
+
+
+def stdout_silence_tick(
+    *,
+    state: StdoutSilenceState | None,
+    now: float,
+    ack_open: bool,
+    path: Path | None,
+    threshold_s: float,
+    job_key: str = "",
+) -> tuple[StdoutSilenceState, bool]:
+    """Return updated state and whether to file intake (one post per quiet episode)."""
+    if not ack_open or not str(job_key or "").strip():
+        return StdoutSilenceState(), False
+    if path is None:
+        return StdoutSilenceState(), False
+    fp = stdout_log_fingerprint(path)
+    st = state or StdoutSilenceState()
+    if fp != st.fingerprint:
+        return StdoutSilenceState(fingerprint=fp, quiet_since=now, filed_quiet_fp=None), False
+    quiet_since = st.quiet_since if st.quiet_since is not None else now
+    if st.filed_quiet_fp == fp:
+        return (
+            StdoutSilenceState(fingerprint=fp, quiet_since=quiet_since, filed_quiet_fp=fp),
+            False,
+        )
+    elapsed = float(now) - float(quiet_since)
+    if elapsed > float(threshold_s):
+        return (
+            StdoutSilenceState(fingerprint=fp, quiet_since=quiet_since, filed_quiet_fp=fp),
+            True,
+        )
+    return (
+        StdoutSilenceState(fingerprint=fp, quiet_since=quiet_since, filed_quiet_fp=st.filed_quiet_fp),
+        False,
+    )
+
+
+def report_worker_stdout_silence(
+    *,
+    job_key: str = "",
+    machine: str = "",
+    nick: str = "",
+    kind: str = "",
+    path: Path | str | None = None,
+    silence_s: float = 0.0,
+    log: Optional[Callable[[str], None]] = None,
+    filer_post: Optional[Callable[..., dict]] = None,
+) -> dict:
+    """FR #10488: one intake per job per stdout-quiet episode while ACK is open."""
+    if filer_post is None and _intake_disabled_by_env():
+        return {"ok": True, "skipped": True, "reason": "pytest"}
+    if not str(job_key or "").strip():
+        return {"ok": True, "skipped": True, "reason": "no-job"}
+    job = " ".join(_scrub(str(job_key or "")).split())[:120] or "(none)"
+    mid = re.sub(r"[^a-z0-9._-]+", "-", str(machine or "unknown").strip().lower()).strip("-") or "unknown"
+    nick_s = _scrub(str(nick or ""))[:80]
+    kind_s = (kind or "").strip().lower() or "unknown"
+    log_path = Path(path) if path is not None else None
+    tail = read_scrubbed_stdout_tail(log_path) if log_path is not None else ""
+    tail = tail[-4096:]
+    fp = stdout_log_fingerprint(log_path) if log_path is not None else (0, 0.0)
+    key = f"stdout-silence|{job}|{fp[0]}|{int(fp[1])}"[:128]
+    title = "bug: seat stdout silent during job (FR #10488)"
+    body = (
+        "What: captured stdout did not grow for more than "
+        f"{worker_stdout_silence_threshold_s():.0f}s while a job was ACKed.\n"
+        f"Where: machine={mid} nick={nick_s} kind={kind_s} job={job}\n"
+        f"log={log_path}\n"
+        f"silence_s={silence_s:.1f}\n"
+        "Stdout tail (scrubbed):\n"
+        f"{tail or '(empty)'}\n"
+        "No secrets."
+    )
+    if log:
+        try:
+            log(f"worker: stdout-silence intake job={job} silence_s={silence_s:.0f} path={log_path}")
+        except Exception:
+            pass
+    if filer_post is not None:
+        try:
+            return filer_post(title, body, repo="SimonBarnett/bobiverse", sig=key, exe="bob-worker") or {
+                "ok": True,
+                "key": key,
+            }
+        except Exception:
+            return {"ok": False, "key": key}
+    try:
+        import crash_report
+
+        crash_report._post_intake(title, body, repo="SimonBarnett/bobiverse", sig=key, exe="bob-worker")
+        return {"ok": True, "key": key}
+    except Exception:
+        return {"ok": False, "key": key}
+
+
 # --------------------------------------------------------------------------------------------- supervisor
 class Supervisor:
     """Owns: the IRC seat, the relay, ONE agent at a time. Everything funnels through shutdown()."""
@@ -18287,6 +18482,9 @@ class Supervisor:
             self.bored.kind = (self.kind or "").strip().lower()
         # FR #2383: assign injected + no run-dir ACK while agent keeps turning → remind then recycle.
         self.ack_miss = AssignAckMiss()
+        # FR #10488: stdout silence intake while ACK is open.
+        self._stdout_silence = StdoutSilenceState()
+        self._stdout_silence_job = ""
         # FR #2875: turn_ended with ACK open and no DONE → remind via run-dir inject, then release.
         if self.bored is not None:
             self.bored.done_miss_remind_fn = self._inject_done_miss_reminder
@@ -21226,8 +21424,52 @@ class Supervisor:
             # FR #9612: Grok empty terminal/call-*.log after run_terminal_command → shell-hung.
             if self._check_grok_shell_hung():
                 continue
+            # FR #10487: reap wedged git/python/powershell/dotnet from this live host (no new shell).
+            try:
+                self._maybe_silent_process_watchdog()
+            except Exception:
+                pass
             # FR #2383: agent still alive/turning but never ACK'd via run-dir outbox.
             self._check_ack_miss(proc)
+            # FR #10488: stdout capture quiet while job ACKed → one intake with tail.
+            self._check_stdout_silence()
+
+    def _check_stdout_silence(self) -> None:
+        bored = self.bored
+        if bored is None or not getattr(bored, "_ack_open", False):
+            self._stdout_silence = StdoutSilenceState()
+            self._stdout_silence_job = ""
+            return
+        job_key = str(getattr(bored, "_ack_job_key", None) or "").strip()
+        if not job_key:
+            return
+        if job_key != self._stdout_silence_job:
+            self._stdout_silence = StdoutSilenceState()
+            self._stdout_silence_job = job_key
+        path = resolve_stdout_monitor_path(self.run_dir)
+        threshold = worker_stdout_silence_threshold_s()
+        now = float(self.clock())
+        new_state, should_file = stdout_silence_tick(
+            state=self._stdout_silence,
+            now=now,
+            ack_open=True,
+            path=path,
+            threshold_s=threshold,
+            job_key=job_key,
+        )
+        self._stdout_silence = new_state
+        if not should_file:
+            return
+        quiet_since = new_state.quiet_since if new_state.quiet_since is not None else now
+        report_worker_stdout_silence(
+            job_key=job_key,
+            machine=self.machine,
+            nick=self.nick,
+            kind=self.kind,
+            path=path,
+            silence_s=now - quiet_since,
+            log=self.log,
+        )
 
     def _check_grok_shell_hung(self) -> bool:
         """FR #9612: empty ConPTY call logs while shell tools ran → GIVEUP shell-hung + recycle."""
@@ -21810,6 +22052,21 @@ class Supervisor:
         )
         self.restart_agent(reason)
         return True
+
+    def _maybe_silent_process_watchdog(self) -> None:
+        """FR #10487: running watchdog reaps host-wedged tool processes (no new shell)."""
+        try:
+            import silent_process_watchdog as spw
+        except Exception:
+            return
+        spare = [os.getpid()]
+        with self._lock:
+            proc = self.proc
+        if proc is not None and proc.poll() is None:
+            spare.append(int(proc.pid))
+        reaped = spw.maybe_tick_global(spare=spare)
+        if reaped:
+            self.log(f"silent-watchdog: reaped pids={reaped} (FR #10487)")
 
     def _check_ack_miss(self, proc) -> None:
         # FR #4180: out-of-fuel is not an ACK miss — never remind or recycle.
@@ -22424,6 +22681,11 @@ def drain_outbox(
                         except Exception:
                             pass
                     continue
+            inc_nack = incomplete_nack_refuse_reason(payload)
+            if inc_nack:
+                preview = _scrub(one_line(payload, 80))
+                log(f"outbox: refused {inc_nack} ({len(payload)} chars): {preview}")
+                continue
             ok = bool(irc.say(target, text))
             is_job = bool(_OUT_ACK_RX.match(payload) or _OUT_DONE_RX.match(payload) or _OUT_FREE_RX.match(payload))
             if ok:
@@ -23289,6 +23551,10 @@ def run_agent(args, log: Log) -> int:
     ensure_outbox(run_dir / "outbox.txt")  # FR #866: path must exist before first agent write
     log.path = run_dir / "worker.log"
     log(f"worker: pid={pid} nick={nick} shop=#{machine} kind={kind} run_dir={run_dir}")
+    if ensure_seat_kill_job():
+        log("worker: seat kill-job root assigned (FR #10486)")
+    else:
+        log("worker: seat kill-job root assign skipped or failed")
     ensure_console(f"Bob worker {nick} ({kind}) - closing this window ends the agent")
     # FR #9211: Win11 taskbar ignores bare WM_SETICON without AUMID; kind picks OC favicon vs Bob.
     set_console_icon(Path(args.install_root), kind=kind, log=log)
@@ -23628,7 +23894,7 @@ def describe_process(pid: int) -> tuple:
             # Keep argv short; avoid printing env. Timeout stays low so exit logging never hangs.
             ps = (
                 f"$p = Get-CimInstance Win32_Process -Filter \"ProcessId={want}\" "
-                f"-ErrorAction SilentlyContinue; if ($p) {{ $p.CommandLine }}"
+                f"-OperationTimeoutSec 5 -ErrorAction SilentlyContinue; if ($p) {{ $p.CommandLine }}"
             )
             r = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],

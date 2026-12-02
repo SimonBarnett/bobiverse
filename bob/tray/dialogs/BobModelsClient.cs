@@ -150,21 +150,32 @@ namespace BobDialogs
         }
 
         /// <summary>
-        /// FR #9266: run local ``grok models`` / ``agent models`` / ``opencode models`` on this seat.
-        /// Chair/Ergo must not spawn these CLIs; Weights posts the result to /models/refresh.
+        /// Weights Refresh lists models from two binaries on this seat:
+        /// unified Grok 2.0.7 ``grok models`` (``BOB_GROK_EXE`` or ``~/.grok/bin/grok.exe``)
+        /// and Copilot ``copilot --model`` possible values (``BOB_COPILOT_EXE`` or
+        /// ``%LOCALAPPDATA%\GitHubCopilotCLI\copilot.exe``).
+        /// Cursor agent and OpenCode are not spawned. Chair/Ergo must not spawn these CLIs.
         /// </summary>
         public static BobModelsDiscoverResult DiscoverLocalModels()
         {
             BobModelsDiscoverResult r = new BobModelsDiscoverResult();
-            for (int i = 0; i < RefreshClis.Length; i++)
-            {
-                string cli = RefreshClis[i];
-                string reason;
-                List<string> ids = DiscoverOne(cli, out reason);
-                r.Reasons[cli] = reason ?? "";
-                r.Models[cli] = ids != null ? ids : new List<string>();
-                if (ids != null) r.TotalCount += ids.Count;
-            }
+            string reason;
+            List<string> grok = DiscoverOne("grok", out reason);
+            if (grok == null) grok = new List<string>();
+            r.Reasons["grok"] = reason ?? "";
+            r.Models["grok"] = grok;
+            // Chair refresh allow-list is grok and cursor. The same grok 2.0.7
+            // list is posted under both. copilot is not a refresh key (400 unknown_cli).
+            r.Reasons["cursor"] = grok.Count > 0 ? "ok" : (reason ?? "");
+            r.Models["cursor"] = new List<string>(grok);
+            r.TotalCount = grok.Count;
+
+            string copilotReason;
+            List<string> copilot = DiscoverCopilotModels(out copilotReason);
+            r.Reasons["copilot"] = copilot != null && copilot.Count > 0 ? "not_posted" : (copilotReason ?? "");
+            r.Models["copilot"] = new List<string>();
+            r.Reasons["opencode"] = "not_used";
+            r.Models["opencode"] = new List<string>();
             return r;
         }
 
@@ -235,11 +246,151 @@ namespace BobDialogs
                         }
                     }
                     if (ids.Count == 0) continue;
-                    clis[cli] = ids;
+                    Dictionary<string, Dictionary<string, object>> caps = null;
+                    if (cli == "grok" || cli == "cursor")
+                        caps = LoadGrokModelCaps();
+                    ArrayList posted = new ArrayList();
+                    for (int i = 0; i < ids.Count; i++)
+                    {
+                        string m = ids[i].ToString();
+                        Dictionary<string, object> cap;
+                        if (caps != null && caps.TryGetValue(m, out cap))
+                        {
+                            Dictionary<string, object> row = new Dictionary<string, object>();
+                            row["model"] = m;
+                            row["contexts"] = cap["contexts"];
+                            row["efforts"] = cap["efforts"];
+                            posted.Add(row);
+                        }
+                        else
+                        {
+                            posted.Add(m);
+                        }
+                    }
+                    clis[cli] = posted;
                 }
             }
             doc["clis"] = clis;
             return new JavaScriptSerializer().Serialize(doc);
+        }
+
+        /// <summary>
+        /// grok 2.0.7 writes context_windows and reasoning_efforts into
+        /// %USERPROFILE%\.grok\models_cache.json. Context sizes of 256000 and
+        /// 500000 are stored as 256 and 500 (the Weights context values).
+        /// </summary>
+        public static Dictionary<string, Dictionary<string, object>> LoadGrokModelCaps()
+        {
+            Dictionary<string, Dictionary<string, object>> caps =
+                new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            try
+            {
+                string home = Environment.GetEnvironmentVariable("USERPROFILE")
+                    ?? Environment.GetEnvironmentVariable("HOME")
+                    ?? "";
+                if (home.Length == 0) return caps;
+                string path = Path.Combine(home, ".grok", "models_cache.json");
+                if (!File.Exists(path)) return caps;
+                string text = File.ReadAllText(path);
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                ser.MaxJsonLength = 8 * 1024 * 1024;
+                Dictionary<string, object> root = ser.Deserialize<Dictionary<string, object>>(text);
+                if (root == null || !root.ContainsKey("models")) return caps;
+                Dictionary<string, object> models = root["models"] as Dictionary<string, object>;
+                if (models == null) return caps;
+                foreach (KeyValuePair<string, object> kv in models)
+                {
+                    Dictionary<string, object> wrap = kv.Value as Dictionary<string, object>;
+                    if (wrap == null || !wrap.ContainsKey("info")) continue;
+                    Dictionary<string, object> info = wrap["info"] as Dictionary<string, object>;
+                    if (info == null) continue;
+                    string id = kv.Key ?? "";
+                    if (info.ContainsKey("model") && info["model"] != null)
+                    {
+                        string named = info["model"].ToString().Trim();
+                        if (named.Length > 0) id = named;
+                    }
+                    if (id.Length == 0) continue;
+                    ArrayList contexts = new ArrayList();
+                    object windows;
+                    if (info.TryGetValue("context_windows", out windows) && windows is ArrayList)
+                    {
+                        ArrayList list = (ArrayList)windows;
+                        for (int i = 0; i < list.Count; i++)
+                        {
+                            string label = ContextLabel(list[i]);
+                            if (label.Length > 0 && !contexts.Contains(label)) contexts.Add(label);
+                        }
+                    }
+                    ArrayList efforts = new ArrayList();
+                    object supports;
+                    bool effortOn = info.TryGetValue("supports_reasoning_effort", out supports)
+                        && supports is bool && (bool)supports;
+                    object effortList;
+                    if (effortOn && info.TryGetValue("reasoning_efforts", out effortList) && effortList is ArrayList)
+                    {
+                        ArrayList list = (ArrayList)effortList;
+                        for (int i = 0; i < list.Count; i++)
+                        {
+                            Dictionary<string, object> item = list[i] as Dictionary<string, object>;
+                            if (item == null || !item.ContainsKey("value") || item["value"] == null) continue;
+                            string v = item["value"].ToString().Trim();
+                            if (v.Length > 0 && !efforts.Contains(v)) efforts.Add(v);
+                        }
+                    }
+                    if (contexts.Count == 0 && efforts.Count == 0) continue;
+                    Dictionary<string, object> cap = new Dictionary<string, object>();
+                    cap["contexts"] = contexts;
+                    cap["efforts"] = efforts;
+                    string defCtx = "";
+                    object oneWindow;
+                    if (info.TryGetValue("context_window", out oneWindow))
+                        defCtx = ContextLabel(oneWindow);
+                    if (defCtx.Length == 0 && contexts.Count > 0)
+                        defCtx = contexts[0].ToString();
+                    cap["defaultContext"] = defCtx;
+                    string defEff = "";
+                    object oneEffort;
+                    if (info.TryGetValue("reasoning_effort", out oneEffort) && oneEffort != null)
+                        defEff = oneEffort.ToString().Trim();
+                    if (defEff.Length == 0 && efforts.Count > 0)
+                        defEff = efforts[0].ToString();
+                    if (defEff.Length > 0 && !efforts.Contains(defEff))
+                        defEff = efforts.Count > 0 ? efforts[0].ToString() : "";
+                    cap["defaultEffort"] = defEff;
+                    caps[id] = cap;
+                }
+            }
+            catch
+            {
+            }
+            return caps;
+        }
+
+        /// <summary>Default context (256) or effort (high) for a Grok Build model. Empty when the model has none.</summary>
+        public static string DefaultGrokSetting(string cli, string model, string field)
+        {
+            string key = (cli ?? "").Trim().ToLowerInvariant().Replace(' ', '-');
+            if (key != "grok" && key != "grok-build") return "";
+            if (string.IsNullOrEmpty(model)) return "";
+            Dictionary<string, Dictionary<string, object>> caps = LoadGrokModelCaps();
+            Dictionary<string, object> cap;
+            if (caps == null || !caps.TryGetValue(model, out cap) || cap == null) return "";
+            string name = field == "effort" ? "defaultEffort" : "defaultContext";
+            if (!cap.ContainsKey(name) || cap[name] == null) return "";
+            return cap[name].ToString().Trim();
+        }
+
+        static string ContextLabel(object raw)
+        {
+            if (raw == null) return "";
+            long n;
+            if (raw is int) n = (int)raw;
+            else if (raw is long) n = (long)raw;
+            else if (!long.TryParse(raw.ToString(), out n)) return "";
+            if (n <= 0) return "";
+            if (n % 1000 == 0 && n >= 1000) return (n / 1000).ToString();
+            return n.ToString();
         }
 
         static List<string> DiscoverOne(string cli, out string reason)
@@ -284,6 +435,69 @@ namespace BobDialogs
             }
             reason = "ok";
             return ids;
+        }
+
+        /// <summary>
+        /// Copilot CLI has no ``models`` subcommand. ``copilot --model`` with no value
+        /// exits 1 and prints ``[possible values: id, id, ...]`` on stderr.
+        /// </summary>
+        static List<string> DiscoverCopilotModels(out string reason)
+        {
+            reason = "not_installed";
+            string exe = ResolveCopilotExe();
+            if (string.IsNullOrEmpty(exe))
+            {
+                reason = "not_installed";
+                return new List<string>();
+            }
+            string stdout;
+            string stderr;
+            int exitCode;
+            if (!RunListing(exe, "--model", out stdout, out stderr, out exitCode, out reason))
+                return new List<string>();
+            string blob = (stderr ?? "") + "\n" + (stdout ?? "");
+            List<string> ids = ParseCopilotPossibleValues(blob);
+            if (ids == null || ids.Count == 0)
+            {
+                reason = exitCode == 0 ? "empty_listing" : ClassifyListingFailure(stderr, "exit_nonzero");
+                return new List<string>();
+            }
+            reason = "ok";
+            return ids;
+        }
+
+        public static List<string> ParseCopilotPossibleValues(string text)
+        {
+            List<string> outList = new List<string>();
+            if (string.IsNullOrEmpty(text)) return outList;
+            Match m = Regex.Match(text, @"possible values:\s*([^\]]+)", RegexOptions.IgnoreCase);
+            if (!m.Success) return outList;
+            string[] parts = m.Groups[1].Value.Split(new char[] { ',' });
+            Dictionary<string, bool> seen = new Dictionary<string, bool>(StringComparer.Ordinal);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string token = (parts[i] ?? "").Trim();
+                if (token.Length == 0) continue;
+                if (!Regex.IsMatch(token, @"^[\w.\-]+$")) continue;
+                if (seen.ContainsKey(token)) continue;
+                seen[token] = true;
+                outList.Add(token);
+            }
+            return outList;
+        }
+
+        static string ResolveCopilotExe()
+        {
+            string explicitExe = (Environment.GetEnvironmentVariable("BOB_COPILOT_EXE") ?? "").Trim();
+            if (explicitExe.Length > 0 && File.Exists(explicitExe) && !IsBlockedDiscoverPath(explicitExe))
+                return explicitExe;
+            string local = Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "";
+            if (local.Length > 0)
+            {
+                string cand = Path.Combine(local, "GitHubCopilotCLI", "copilot.exe");
+                if (File.Exists(cand) && !IsBlockedDiscoverPath(cand)) return cand;
+            }
+            return WhichOnPath("copilot");
         }
 
         /// <summary>FR #9589: map stderr to a short per-CLI reason for the Weights status line.</summary>
@@ -917,8 +1131,57 @@ namespace BobDialogs
             string key = (cli ?? "").Trim().ToLowerInvariant();
             if (key.Length == 0) return null;
             List<BobModelsComboRow> rows;
-            if (clis.TryGetValue(key, out rows)) return rows;
+            if (clis.TryGetValue(key, out rows)) return FinishRows(key, rows);
+            string hyphen = key.Replace(' ', '-');
+            if (hyphen != key && clis.TryGetValue(hyphen, out rows)) return FinishRows(key, rows);
+            string spaced = key.Replace('-', ' ');
+            if (spaced != key && clis.TryGetValue(spaced, out rows)) return FinishRows(key, rows);
             return null;
+        }
+
+        static List<BobModelsComboRow> FinishRows(string key, List<BobModelsComboRow> rows)
+        {
+            if (key == "grok" || key == "grok build" || key == "grok-build")
+                FillGrokCaps(rows);
+            return rows;
+        }
+
+        /// <summary>
+        /// Live GET stores grok-build models with empty contexts. The local
+        /// grok 2.0.7 cache has the context sizes and reasoning efforts.
+        /// </summary>
+        static void FillGrokCaps(List<BobModelsComboRow> rows)
+        {
+            if (rows == null) return;
+            Dictionary<string, Dictionary<string, object>> caps = LoadGrokModelCaps();
+            if (caps == null || caps.Count == 0) return;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                BobModelsComboRow row = rows[i];
+                if (row == null || string.IsNullOrEmpty(row.Model)) continue;
+                bool needCtx = row.Contexts == null || row.Contexts.Count == 0;
+                bool needEff = row.Efforts == null || row.Efforts.Count == 0;
+                if (!needCtx && !needEff) continue;
+                Dictionary<string, object> cap;
+                if (!caps.TryGetValue(row.Model, out cap) || cap == null) continue;
+                if (needCtx) row.Contexts = ArrayToStrings(cap, "contexts");
+                if (needEff) row.Efforts = ArrayToStrings(cap, "efforts");
+            }
+        }
+
+        static List<string> ArrayToStrings(Dictionary<string, object> cap, string field)
+        {
+            List<string> list = new List<string>();
+            if (cap == null || !cap.ContainsKey(field)) return list;
+            ArrayList raw = cap[field] as ArrayList;
+            if (raw == null) return list;
+            for (int i = 0; i < raw.Count; i++)
+            {
+                if (raw[i] == null) continue;
+                string s = raw[i].ToString().Trim();
+                if (s.Length > 0 && !list.Contains(s)) list.Add(s);
+            }
+            return list;
         }
 
         public static string SerializeAgents(List<Dictionary<string, string>> rows)

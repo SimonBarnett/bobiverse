@@ -57,36 +57,34 @@ def test_fr8819_get_returns_nested_clis_and_agents(tmp_path: Path):
         "Plan",
         "Priority",
         "Jeeves",
-        "Grok",
-        "Cursor",
-        "Opencode",
-        "Opencode-Free",
-        "Copilot-MRB",
-        "Copilot-PR",
+        "Bob",
+        "Copilot",
     ]
     for row in doc["agents"]:
         assert "cli" in row and row["cli"]
         assert set(row.keys()) >= {"agent", "cli", "model", "context", "effort"}
 
     clis = doc["clis"]
-    assert set(clis.keys()) == {"Grok", "Cursor", "Opencode", "Copilot"}
+    assert set(clis.keys()) == {"Grok Build", "Copilot"}
     assert clis["Copilot"]["models"] == {}
-    grok_models = clis["Grok"]["models"]
-    assert list(grok_models.keys()) == ["grok-fixture-a", "grok-fixture-b"]
-    assert grok_models["grok-fixture-a"]["contexts"]["256"]["efforts"] == [
+    gb_models = clis["Grok Build"]["models"]
+    assert list(gb_models.keys()) == [
+        "grok-fixture-a",
+        "grok-fixture-b",
+        "cursor-fixture-x",
+    ]
+    assert gb_models["grok-fixture-a"]["contexts"]["256"]["efforts"] == [
         "high",
         "low",
     ]
-    assert grok_models["grok-fixture-a"]["contexts"]["500"]["efforts"] == [
+    assert gb_models["grok-fixture-a"]["contexts"]["500"]["efforts"] == [
         "high",
         "low",
     ]
-    assert grok_models["grok-fixture-b"]["contexts"] == {
+    assert gb_models["grok-fixture-b"]["contexts"] == {
         "256": {"efforts": ["medium"]}
     }
-    # FR #9258: non-Grok rows keep the model with empty contexts (no offer).
-    assert clis["Cursor"]["models"]["cursor-fixture-x"]["contexts"] == {}
-    assert clis["Opencode"]["models"] == {}
+    assert gb_models["cursor-fixture-x"]["contexts"] == {}
 
 
 def test_fr8819_cli_without_catalog_returns_empty_models_200(tmp_path: Path):
@@ -104,8 +102,8 @@ def test_fr8819_cli_without_catalog_returns_empty_models_200(tmp_path: Path):
     doc = json.loads(payload.decode("utf-8"))
     assert isinstance(doc.get("agents"), list)
     clis = doc["clis"]
-    assert set(clis.keys()) == {"Grok", "Cursor", "Opencode", "Copilot"}
-    for name in ("Grok", "Cursor", "Opencode", "Copilot"):
+    assert set(clis.keys()) == {"Grok Build", "Copilot"}
+    for name in ("Grok Build", "Copilot"):
         assert clis[name] == {"models": {}}
 
 
@@ -144,7 +142,7 @@ def test_fr8819_put_changing_cli_returns_4xx_unchanged(tmp_path: Path):
     )
     assert code2 == 200
     plan = next(r for r in json.loads(payload2.decode("utf-8"))["agents"] if r["agent"] == "Plan")
-    assert plan["cli"] == "Grok"
+    assert plan["cli"] == "Grok Build"
     assert plan["model"] == ""
 
 
@@ -179,7 +177,7 @@ def test_fr8819_put_keeps_cli_and_accepts_selection(tmp_path: Path):
     assert code2 == 200
     doc = json.loads(payload2.decode("utf-8"))
     plan = next(r for r in doc["agents"] if r["agent"] == "Plan")
-    assert plan["cli"] == "Grok"
+    assert plan["cli"] == "Grok Build"
     assert plan["model"] == "build0.1"
     assert plan["context"] == "256"
     assert plan["effort"] == "med"

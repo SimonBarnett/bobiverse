@@ -552,13 +552,12 @@ def apply_fleet_pools_to_digest(home: Path, fleet: dict) -> None:
     copilot = fleet.get(POOL_COPILOT)
     if isinstance(copilot, dict):
         doc["copilot"] = copilot
-    oc = {
-        "go": (fleet.get(POOL_OC_GO) or {}).get("remaining"),
-        "windows": fleet.get("windows") or (fleet.get(POOL_OC_GO) or {}).get("windows"),
-        "fetched_at": (fleet.get(POOL_OC_GO) or {}).get("fetched_at"),
-        POOL_OC_GO: fleet.get(POOL_OC_GO),
-    }
-    doc["opencode"] = oc
+    doc.pop("opencode", None)
+    if isinstance(doc.get("fleet_pools"), dict):
+        doc["fleet_pools"].pop(POOL_OC_GO, None)
+        doc["fleet_pools"].pop(POOL_OC_FREE, None)
+        doc["fleet_pools"].pop("windows", None)
+        doc["fleet_pools"].pop("opencode", None)
     bobreport.save_digest(Path(home), doc)
 
 
@@ -566,7 +565,7 @@ def public_fleet_section(fleet: dict | None) -> dict:
     if not isinstance(fleet, dict):
         return {}
     out = {}
-    for key in (POOL_COPILOT, POOL_OC_GO):
+    for key in (POOL_COPILOT,):
         row = fleet.get(key)
         if isinstance(row, dict):
             out[key] = row

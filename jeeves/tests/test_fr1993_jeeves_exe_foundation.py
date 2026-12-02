@@ -36,10 +36,12 @@ def test_fr1993_wp0_doc_acceptance_phrases():
     assert text.encode("utf-8").endswith(b"\n")
 
 
-def test_fr1993_inproc_queue_lock_skips_disk(tmp_path, monkeypatch):
+def test_fr1993_inproc_queue_lock_dual_with_disk(tmp_path, monkeypatch):
+    """FR #1993 in-proc RLock plus on-disk git-claim.lock (#11604 / one-job-one-seat)."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     jeeves_locks.disable_inproc_locks()
     jeeves_locks.enable_inproc_locks()
+    lock_path = gitclaim._root(tmp_path) / gitclaim.LOCK_NAME
     try:
         assert jeeves_locks.inproc_queue_lock() is not None
         order: list[str] = []
@@ -53,8 +55,9 @@ def test_fr1993_inproc_queue_lock_skips_disk(tmp_path, monkeypatch):
             t = threading.Thread(target=other)
             t.start()
             time.sleep(0.05)
-            assert not (tmp_path / gitclaim.LOCK_NAME).exists()
+            assert lock_path.exists(), "cross-process file lock must be held with in-proc enabled"
         t.join(timeout=2)
+        assert not lock_path.exists()
         assert order == ["a", "b"]
     finally:
         jeeves_locks.disable_inproc_locks()

@@ -100,7 +100,26 @@ Self-update on start uses **`Update-BobiverseService.ps1`** (detached Apply - ne
 - Hide-from-Services DACL makes interactive `sc query` empty or access-denied. Stop, copy, and start `Airc` from a SYSTEM scheduled task. `schtasks /TR` must be a `.cmd` that calls `powershell -File`; a direct `powershell -File` task string drops the script. Copy `airc-service-net.exe` only after the service is stopped. `[SC] ControlService FAILED 1062` on an already-stopped service is harmless. A SYSTEM `dotnet exec` probe that times out is not the service bug when the service process itself reaches `registered` on `transport=wss`.
 - Prove SYSTEM reachability with a scheduled task as `NT AUTHORITY\SYSTEM` against the IPv4 from `Dns.GetHostAddresses`. `BeginConnect` on the hostname can time out when that address is open. `wsirc.ntsa.uk` is the WebSocket host on 443; do not treat a successful TCP check of port 993 as an IRC success.
 - The Airc MSI lays scripts in `<install>\scripts`. `Invoke-AircServiceControl.ps1` is resolved only under `airc\scripts`, then looks for `Invoke-BobiverseServiceScm.ps1` beside itself or under `common\scripts`. A flat install returns msiexec 1603 (FR #11427). Dot-sourcing that control script from inside a function runs its action switch (and exits) and does not leave `Get-AircServiceState` in scope.
-
+<!-- harvest-tip:intake-in_ens_4879bd2464e5 -->
+- When airc-service-net is the SCM host, Install-AircConsole must put --home, --password-file, --machine, --shop-mode auto, --sasl and --log-file on ImagePath. Without --log-file the host writes no console log and Home falls back to the service-account profile. AIRC_SELFTEST=0 skips the removed --connect-selftest flag. First-install strict-mode reads of the fleet globals stamp must use Get-Variable. Stage the MSI in the install root (FR #10030).
+<!-- harvest-tip:intake-in_ens_a6aa80c7fc62 -->
+- Test-BobiverseServiceDeletePending must return false when Get-ItemProperty DeleteFlag yields null, before any .DeleteFlag read under Set-StrictMode. Install-AircConsole must see a hidden Airc service via the fleet SCM helper; sc create 1073 means the service exists. A null service object has no StartType.
+<!-- harvest-tip:intake-in_ens_e54efc5402d2 -->
+- When removing a hidden Airc service, clear failure-restart actions and confirm the airc-service-net process is gone before sc delete. Wait-BobiverseServiceGone fails if recovery starts the host again during the 45s wait, and the locked exe makes MSI rollback 1603.
+<!-- harvest-tip:intake-in_ens_9b3c8df107db -->
+- A hidden Airc service denies sc config to the MSI custom-action token (exit 5). The SYSTEM scheduled-task sc helper also does not finish inside that custom action. Presence for install decisions is the SCM registry key, not a 90s SYSTEM query.
+<!-- harvest-tip:intake-in_ens_f6bafa1cd8fe -->
+- Airc install: a TCP connect-selftest timeout must warn, and the SCM helper must be dot-sourced at file scope. The native ImagePath must keep --transport wss and must not set --update on when the shop update is off, or sc start returns 1053 and the MSI rolls back.
+- `build-airc-msi` does not run when the only change is `Register-BobiverseNativeOwnProcessService.ps1`. Touch `common/scripts/Bobiverse-Common.ps1` in that commit so the MSI is packed.
+- Hidden Airc denies `sc config` to an admin token. Restore binPath from a short-lived SYSTEM scheduled task. A failed MSI does not roll the registry ImagePath back with the binaries. The short WSS tail (home, password-file, machine, shop-mode auto, log-file, sasl, transport wss, ws-url) starts and joins. A long tail that adds `--update on` returns sc start 1053 and writes no console log.
+- Quiet install: put the MSI in the directory named by INSTALLDIR, stop with `Invoke-AircServiceControl.ps1`, then `msiexec /qn`. Exit 0 or 3010 is success. The installer turns `update` on; set it back to off. Do not print the password file.
+<!-- harvest-tip:intake-in_ens_9f35c1c70050 -->
+- Fleet airc install must read config\airc.json update before defaulting the cap to on. --update on in the SCM ImagePath makes sc start return 1053 and rolls the MSI back.
+<!-- harvest-tip:intake-in_ens_a4bd8420c6cc -->
+- airc-service-net remote control from the bob ear accepts STATUS, VERSION, and the allowlisted shell line Write-Output ping. Any other shell text returns code=usage shell Write-Output ping and exit 2. Full PowerShell is not on this host.
+<!-- harvest-tip:intake-in_ens_767178a1dc59 -->
+- On airc-service-net, PRIVMSG to {machine}_console runs PowerShell by default, or cmd.exe when the body starts with cmd: (FR #11799). Authenticated +o/+h PRIVMSG on the shop control channel uses the same shell runner; the Write-Output ping-only tip above was pre-cutover AIRC-CS-04 smoke, not current shell behavior.
+<!-- harvest-lessons-eof -->
 ## Do not
 
 - Run `Airc` and `AircConsole` together; invent an Ergo PASS; stamp UAT; put secrets on IRC; call retired `Check-BobiverseUpdate.ps1` for fleet ops.

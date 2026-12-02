@@ -309,6 +309,22 @@ if (-not $priorAppParams) {
         }
     }
 }
+# FR #11631: bare airc-service-net ImagePath has no --home; merge json when AppParameters omit identity.
+elseif ($priorAppParams -and $priorId -and -not $priorId.ConsoleHome -and -not $priorId.MachineId) {
+    $snapPath = Join-Path $InstallRoot 'config\airc-install.json'
+    if (Test-Path -LiteralPath $snapPath) {
+        try {
+            $snap = Get-Content -LiteralPath $snapPath -Raw -Encoding utf8 | ConvertFrom-Json
+            if (-not $priorId.ConsoleHome -and $snap.ConsoleHome) { $priorId.ConsoleHome = [string]$snap.ConsoleHome }
+            if (-not $priorId.MachineId -and $snap.MachineId) { $priorId.MachineId = [string]$snap.MachineId }
+            if (-not $priorId.PasswordFile -and $snap.PasswordFile) { $priorId.PasswordFile = [string]$snap.PasswordFile }
+            if (-not $priorId.Launcher -and $snap.Launcher) { $priorId.Launcher = [string]$snap.Launcher }
+            Write-Host "INFO FR #11631: bare native ImagePath - merged identity from $snapPath"
+        } catch {
+            Write-Host ("WARN airc-install.json read: {0}" -f $_.Exception.Message)
+        }
+    }
+}
 if ($priorId -and ($priorId.ConsoleHome -or $priorId.MachineId -or $priorId.PasswordFile -or $priorId.Launcher)) {
     Write-Host 'INFO FR #1552: preserving identity fields from prior install'
     if (-not $ConsoleHome -and $priorId.ConsoleHome) {
@@ -574,6 +590,10 @@ elseif ($prof -eq 'client') { $resolvedUpdate = 'on' }  # FR #3401 ops-gated UPD
 elseif ($priorId -and $priorId.PSObject.Properties['UpdateCap'] -and $priorId.UpdateCap) {
     $resolvedUpdate = ([string]$priorId.UpdateCap).Trim().ToLowerInvariant()
     if ($resolvedUpdate -notin @('off', 'on')) { $resolvedUpdate = 'on' }
+} elseif ($priorCap -and $priorCap.PSObject.Properties['update'] -and ([string]$priorCap.update).Trim().ToLowerInvariant() -in @('off', 'on')) {
+    # FR #11785: fleet default "on" wrote --update on into ImagePath. The host
+    # then did not report SERVICE_RUNNING (sc start 1053). Honor airc.json.
+    $resolvedUpdate = ([string]$priorCap.update).Trim().ToLowerInvariant()
 } else { $resolvedUpdate = 'on' }
 
 # FR #5295: EXTENSION cap - client and workstation default off (GPO blast radius).

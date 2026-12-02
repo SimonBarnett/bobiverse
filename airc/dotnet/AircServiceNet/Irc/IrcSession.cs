@@ -28,6 +28,8 @@ public sealed class IrcSession
     private readonly ChannelMemberMap _memberMap = new();
     private IrcOpsAuth _auth = null!;
     private bool _namesRequested;
+    private readonly OperatorShellJobQueue _shellQueue;
+    private readonly CredIrcProtocol _cred;
 
     public bool IsRegistered { get; private set; }
     public bool NamesSynced => _memberMap.Synced;
@@ -60,6 +62,11 @@ public sealed class IrcSession
 
         _memberMap.SetChannel(_channel);
         _auth = new IrcOpsAuth(_memberMap, new[] { _nick, options.ResolvedNick });
+        _shellQueue = new OperatorShellJobQueue(
+            (n, text) => ReplyToNickAsync(n, text),
+            _log,
+            _options.Home);
+        _cred = new CredIrcProtocol();
     }
 
     public async Task RunUntilEndAsync(CancellationToken ct)
@@ -614,7 +621,12 @@ public sealed class IrcSession
             return;
         }
 
-        if (!TryBuildOperatorReply(cleaned, nick, out var reply))
+        if (!TryBuildOperatorReply(cleaned, nick, out var reply, out var deferReply))
+        {
+            return;
+        }
+
+        if (deferReply)
         {
             return;
         }
@@ -622,9 +634,10 @@ public sealed class IrcSession
         _ = ReplyToNickAsync(nick, reply);
     }
 
-    private bool TryBuildOperatorReply(string cleaned, string nick, out string reply)
+    private bool TryBuildOperatorReply(string cleaned, string nick, out string reply, out bool deferReply)
     {
         reply = "";
+        deferReply = false;
 
         if (StatusVerb.TryParse(cleaned, out var jobId, out var isStatus) && isStatus)
         {
@@ -688,7 +701,27 @@ public sealed class IrcSession
             return true;
         }
 
-        if (!ShellVerb.TryParse(cleaned, out jobId, out var shellAllowlisted))
+        // FR #11808: CRED / CRED-SEAL must never reach the PowerShell shell.
+        var credReply = _cred.TryBuildReply(cleaned, nick, _options.Home);
+        if (credReply is not null)
+        {
+            OperatorJobId.Split(cleaned, out jobId, out _);
+            var credReason = _auth.DenyReason(nick);
+            if (!string.IsNullOrEmpty(credReason))
+            {
+                _log.Info($"auth-deny nick={nick} reason={credReason} verb=CRED");
+                reply = ControlVerbReplies.FormatAuthDeny(jobId, credReason);
+            }
+            else
+            {
+                _log.Info($"auth-allow nick={nick} verb=CRED");
+                reply = credReply;
+            }
+
+            return true;
+        }
+
+        if (!ShellVerb.TryParse(cleaned, out jobId))
         {
             return false;
         }
@@ -701,15 +734,13 @@ public sealed class IrcSession
             return true;
         }
 
-        if (shellAllowlisted)
+        _log.Info($"auth-allow nick={nick} verb=shell");
+        deferReply = _shellQueue.TryStart(nick, cleaned);
+        if (!deferReply)
         {
-            _log.Info($"auth-allow nick={nick} verb=shell");
-            reply = ShellVerb.FormatAcceptReply(jobId);
-            return true;
+            reply = ControlVerbReplies.FormatUsage(jobId, "shell", ShellVerb.UsageAllowed);
         }
 
-        _log.Info($"auth-allow nick={nick} verb=shell usage");
-        reply = ControlVerbReplies.FormatUsage(jobId, "shell", ShellVerb.UsageAllowed);
         return true;
     }
 

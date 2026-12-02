@@ -871,6 +871,30 @@ def _maybe_reconcile_stall_receipts() -> list[dict[str, Any]]:
         return []
 
 
+def _maybe_reconcile_reap_silent_receipts() -> list[dict[str, Any]]:
+    """FR #11716: close open reap: silent watchdog receipts (FR #10487)."""
+    try:
+        _ensure_common_scripts_path()
+        import reap_silent_receipt as rsr
+
+        return rsr.reconcile_open_reap_receipts()
+    except Exception as exc:  # noqa: BLE001
+        _log(f"WARN reap-silent-receipt reconcile: {type(exc).__name__}")
+        return []
+
+
+def _maybe_reconcile_ear_nack_receipts() -> list[dict[str, Any]]:
+    """FR #11880: close open seat GIVEUP/NACK ear wire intake receipts."""
+    try:
+        _ensure_common_scripts_path()
+        import ear_nack_receipt as enr
+
+        return enr.reconcile_open_ear_nack_receipts()
+    except Exception as exc:  # noqa: BLE001
+        _log(f"WARN ear-nack-receipt reconcile: {type(exc).__name__}")
+        return []
+
+
 def ingest_github_webhook(
     home: Path | str,
     event: str,
@@ -1061,6 +1085,8 @@ def check(args):
     closed = []
     digest_close_results: list[dict[str, Any]] = []
     stall_close_results: list[dict[str, Any]] = []
+    reap_close_results: list[dict[str, Any]] = []
+    ear_nack_close_results: list[dict[str, Any]] = []
     for ev in events:
         if _already_handled(seen, pending, ev):
             continue
@@ -1082,6 +1108,8 @@ def check(args):
     # FR #9060: reconcile stale stall receipts (subject already closed on GitHub).
     if poll_outcome in {"ok", "fixture", "partial"}:
         stall_close_results.extend(_maybe_reconcile_stall_receipts())
+        reap_close_results.extend(_maybe_reconcile_reap_silent_receipts())
+        ear_nack_close_results.extend(_maybe_reconcile_ear_nack_receipts())
     last_wake_at = state.get("last_wake_at")
     woke_n, skip_n, last_wake_at = _drain_pending_wakes(
         ops, seen=seen, pending=pending, now=now, last_wake_at=last_wake_at
@@ -1142,6 +1170,10 @@ def check(args):
         payload["fr_digest_auto_close"] = digest_close_results
     if stall_close_results:
         payload["stall_receipt_auto_close"] = stall_close_results
+    if reap_close_results:
+        payload["reap_silent_receipt_auto_close"] = reap_close_results
+    if ear_nack_close_results:
+        payload["ear_nack_receipt_auto_close"] = ear_nack_close_results
     return (
         payload,
         EXIT_OK if ok else EXIT_FINDING,

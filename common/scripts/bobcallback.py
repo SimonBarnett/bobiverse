@@ -41,6 +41,7 @@ import bobhours
 import bobreport
 import builds_catalog
 import intake
+import jeeves_settings as jeeves_settings
 import jira_webhook
 import models_catalog
 import models_refresh
@@ -160,6 +161,20 @@ def load_allow_ips() -> set[str]:
     if raw:
         return {p.strip() for p in raw.split(",") if p.strip()}
     return {"127.0.0.1", "::1"}
+
+
+def _header_value(headers: dict[str, str] | None, name: str) -> str:
+    want = name.lower()
+    for key, val in (headers or {}).items():
+        if str(key).lower() == want:
+            return str(val)
+    return ""
+
+
+def allow_peer_ip(peer_ip: str, headers: dict[str, str] | None) -> str:
+    """Allow-list identity: trust X-Forwarded-For only from loopback TCP peers (FR #6757 / #11816)."""
+    xff = _header_value(headers, "X-Forwarded-For")
+    return jeeves_settings.effective_client_ip(peer_ip, xff or None)
 
 
 def resolve_listen_port(port: int) -> int:
@@ -1265,7 +1280,7 @@ def handle_request(
         if verb not in ("GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"):
             return 405, b""
         allow = allow_ips if allow_ips is not None else load_allow_ips()
-        ip = (peer_ip or "").split("%", 1)[0]
+        ip = (allow_peer_ip(peer_ip, headers) or "").split("%", 1)[0]
         if allow and ip not in allow:
             return 403, b""
         import gitjobs_http

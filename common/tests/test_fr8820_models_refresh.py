@@ -59,10 +59,6 @@ def test_refresh_all_three_reports_added_removed(tmp_path: Path):
                 "models": [{"model": "old-c", "contexts": [], "efforts": []}],
                 "refreshed_at": None,
             },
-            "opencode": {
-                "models": [{"model": "keep-o", "contexts": ["x"], "efforts": ["low"]}],
-                "refreshed_at": None,
-            },
         },
     )
     clock, _adv = _fake_clock()
@@ -71,27 +67,21 @@ def test_refresh_all_three_reports_added_removed(tmp_path: Path):
         listers={
             "grok": lambda: ["new-g", "old-g"],
             "cursor": lambda: ["new-c"],
-            "opencode": lambda: ["keep-o", "new-o"],
         },
         clock=clock,
     )
     code, body = ctl.handle(b"")
     assert code == 200
     payload = json.loads(body)
-    assert set(payload["clis"]) >= {"grok", "cursor", "opencode"}
+    assert mc.GROK_BUILD_CATALOG_KEY in payload["clis"]
     assert payload["refresh"]["grok"]["status"] == "refreshed"
     assert payload["refresh"]["grok"]["added"] == ["new-g"]
     assert payload["refresh"]["grok"]["removed"] == []
     assert payload["refresh"]["cursor"]["added"] == ["new-c"]
     assert payload["refresh"]["cursor"]["removed"] == ["old-c"]
-    assert payload["refresh"]["opencode"]["added"] == ["new-o"]
-    assert payload["refresh"]["opencode"]["removed"] == []
-    # Existing keep-o row preserved verbatim (contexts/efforts).
-    oc_models = {m["model"]: m for m in payload["clis"]["opencode"]["models"]}
-    assert oc_models["keep-o"]["contexts"] == ["x"]
-    assert oc_models["keep-o"]["efforts"] == ["low"]
-    assert oc_models["new-o"]["contexts"] == []
-    assert oc_models["new-o"]["efforts"] == []
+    gb_models = {m["model"]: m for m in payload["clis"][mc.GROK_BUILD_CATALOG_KEY]["models"]}
+    assert gb_models["old-g"]["contexts"] == ["1"]
+    assert set(gb_models) == {"new-g", "old-g", "new-c"}
 
 
 def test_one_cli_failure_keeps_prior_catalog(tmp_path: Path):
@@ -120,10 +110,9 @@ def test_one_cli_failure_keeps_prior_catalog(tmp_path: Path):
     assert payload["refresh"]["cursor"]["status"] == "failed"
     assert payload["refresh"]["cursor"]["reason"] == "timeout"
     assert payload["refresh"]["cursor"]["refreshed_at"] == "2021-06-01T00:00:00Z"
-    assert payload["clis"]["cursor"]["models"][0]["model"] == "cursor-keep"
-    assert payload["clis"]["cursor"]["models"][0]["contexts"] == ["64"]
+    gb_models = payload["clis"][mc.GROK_BUILD_CATALOG_KEY]["models"]
+    assert any(m["model"] == "cursor-keep" for m in gb_models)
     assert payload["refresh"]["grok"]["status"] == "refreshed"
-    assert payload["refresh"]["opencode"]["status"] == "refreshed"
 
     # Empty listing also fails closed.
     clock2, _ = _fake_clock(2000.0)
@@ -147,7 +136,8 @@ def test_one_cli_failure_keeps_prior_catalog(tmp_path: Path):
     p2 = json.loads(body2)
     assert p2["refresh"]["cursor"]["status"] == "failed"
     assert p2["refresh"]["cursor"]["reason"] == "empty_listing"
-    assert p2["clis"]["cursor"]["models"][0]["model"] == "cursor-keep"
+    gb_models = p2["clis"][mc.GROK_BUILD_CATALOG_KEY]["models"]
+    assert any(m["model"] == "cursor-keep" for m in gb_models)
 
 
 def test_stale_selection_unchanged_on_get(tmp_path: Path):
@@ -160,7 +150,7 @@ def test_stale_selection_unchanged_on_get(tmp_path: Path):
         tmp_path,
         agents=agents,
         clis={
-            "grok": {
+            mc.GROK_BUILD_CATALOG_KEY: {
                 "models": [{"model": "grok-x", "contexts": [], "efforts": []}],
                 "refreshed_at": None,
             }
@@ -196,7 +186,7 @@ def test_rate_limit_429_no_change(tmp_path: Path):
     _seed_catalog(
         tmp_path,
         clis={
-            "grok": {
+            mc.GROK_BUILD_CATALOG_KEY: {
                 "models": [{"model": "g0", "contexts": [], "efforts": []}],
                 "refreshed_at": "2022-01-01T00:00:00Z",
             }

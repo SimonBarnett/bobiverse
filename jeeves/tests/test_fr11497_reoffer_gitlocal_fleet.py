@@ -12,9 +12,11 @@ def test_gitlocal_offer_enabled_reads_env(monkeypatch):
     monkeypatch.delenv("BOB_GITJOBS_SERVER", raising=False)
     monkeypatch.delenv("BOB_GITLOCAL_URL", raising=False)
     monkeypatch.delenv("BOB_GITJOBS_CONNECTION_STRING", raising=False)
-    assert gitclaim.gitlocal_offer_enabled() is False
-    monkeypatch.setenv("BOB_GITLOCAL_URL", "http://127.0.0.1:7700/bob/v1/gitlocal/work")
+    monkeypatch.delenv("BOB_GITLOCAL_OFF", raising=False)
     assert gitclaim.gitlocal_offer_enabled() is True
+    assert gitclaim.gitlocal_work_url() == "http://127.0.0.1:7700/gitlocal/work"
+    monkeypatch.setenv("BOB_GITLOCAL_OFF", "1")
+    assert gitclaim.gitlocal_offer_enabled() is False
 
 
 def test_prepare_gitlocal_offer_key_mirrors_unaccepted(tmp_path, monkeypatch):
@@ -82,7 +84,7 @@ def test_irc_agent_wires_reoffer_gitlocal_announce():
     src = (Path(__file__).resolve().parents[2] / "common" / "scripts" / "irc_agent.py").read_text(
         encoding="utf-8"
     )
-    assert 'gate == "reoffer"' in src
+    assert 'gate in ("busy", "reoffer")' in src
     assert "gitlocal_offer_enabled" in src
     assert "prepare_gitlocal_offer_key" in src
     assert "announce_fleet_work" in src

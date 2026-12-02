@@ -21,11 +21,9 @@ Staged and installed trees stay flat. The old spellings (`third_party\bob-tray`,
 * **About**: ntsa badge (embedded), "by Simon Barnett", `bob <version>  machine: <id>`, then `plan <version>` and `priority <version>` (FR #8675 / BOB-10); FR #8677 **Show logs** button opens `watch_bob_tray.log`; FR #9264 **OpenCode keys** button opens set/select/remove (TipForm); then one block of install inventory
   (version, BUILD.json date, commit, path, service state - the same text as the old `Format-BobInstallInfo`). The window opens first; the install
   scan (services, BUILD.json, git only when BUILD.json has no commit) runs on a worker thread and fills the box.
-* **Status** (FR #4938 / #5179 / #6214 / #6285 / **#7243** / **#7326** / **#7510** / **#7580**): **xAI weekly** is one line per IRC shop channel (`machines.<m>.xai` / `xai_weekly`) with that machine's Grok/Cursor pool and its workers under it. Fleet paints OpenCode Go and Copilot only (Jeeves). There is no fleet Cursor, Grok chat, or OpenCode Free meter. Stale is `[stale]` (FR #7299), never "(older than 2 min)". Missing fetched readings use `unknown (reason)` (FR #7242). Each machine's
+* **Status** (FR #4938 / #5179 / #6214 / #6285 / **#7243** / **#7326** / **#7510** / **#7580** / **#11403**): **xAI weekly** is one line per IRC shop channel (`machines.<m>.xai` / `xai_weekly`) with that machine's Grok/Cursor pool and its workers under it. Fleet paints OpenCode Go only in the tray (**FR #11403**: Copilot stays on the digest and in snapshots, not TipForm/Status/hover paint). There is no fleet Cursor, Grok chat, or OpenCode Free meter. Stale is `[stale]` (FR #7299), never "(older than 2 min)". Missing fetched readings use `unknown (reason)` (FR #7242). Each machine's
   workers as `{irc nick}: {doing|idle}` from the digest, `alert: <kind>`, version footer. **FR #11418:** digest worker and Copilot task rows that carry `owner/repo[#n](https://github.com/...)` (or bare `FR owner/repo#n`) paint as hyperlinks in TipForm and `bob-status.exe`; activation opens the browser on that issue or pull URL; rows with no number stay plain. Non-pool fields come from `<root>\run\tray-status.json`; **pool %** (grok / OpenCode / Copilot / `digest_pools`) prefer `<root>\run\tray-digest-pools.json` (FR #7510), which `bob-tray.exe` refreshes every 60s from `https://bob.ntsa.uk/bob/v1/report` via `tools\Update-BobTrayDigestPools.ps1` whether the PS engine is alive or not. **FR #9011:** that refresh (and the 15s WMI/heal watchdog) runs on `System.Threading.Timer` / ThreadPool with an Interlocked busy gate — never `WaitForExit` or WMI on the WinForms message pump — so NotifyIcon left/right-click stays live while `digest-fetch-failed` may still log. **FR #7602:** that GET (and `Read-BobReportDigestHttp`) uses `Invoke-BobDigestHttpGet` (`HttpWebRequest` Timeout + ReadWriteTimeout) so a hung or half-closed socket fails within the budget under PS 5.1. **FR #7580:** TipForm/Status paint those pool rows **as the digest publishes them** (no local age/`fetched_at` staleness in the tray); `[stale]` only when the digest meter says so. A digest fetch failure keeps the last rows, sets `digest_ok=false`, and `CrashHook.Report`s once per failure window. The Status exe never touches the network and re-reads both files every 2 s. Parked until X / Esc; drag by the title.
-  One account-wide Copilot tile uses `copilot_pool` / `copilot_line` from the snapshot, showing `unknown` when absent and
-  `unlimited` when reported as such (never as zero/exhausted). Live values require the #5173 `bobreport.py` deployment on
-  the digest host (`https://bob.ntsa.uk/bob/v1/report`); that deployment is separate and needs Simon's go.
+  Snapshot JSON still carries `copilot_pool` / `copilot_line` / `copilot_task_lines` for consumers (**FR #11403** does not paint them).
 * **Single instance**: a named mutex per dialog; a second launch only brings the first window forward and exits.
 * **Tray**: `Start-BobTrayDialog` (`tools\BobTrayDialogs.ps1`) is a plain `Start-Process` - the tray UI thread never waits on a dialog or on the
   install scan (the old in-process About blocked it for seconds). If an exe is missing the tray falls back to the old PowerShell dialogs.
@@ -125,8 +123,7 @@ TipForm, About, and Status show **`bob <MSI VERSION> (<shortsha>)`** when a depl
 - Stale paint: `Copilot - <value> [stale]` only (never `older than 2 min`). **FR #7299 / #7378:** only the exact `[stale]` token is red (RGB 248,81,73) on TipForm `Add-BobTrayUsageRow` and `BobStatus` UsageRow — OpenCode / Copilot / xAI / extra pools; the rest of the heading keeps normal fg. Keep last remaining %; missing/unparseable `fetched_at` is stale. Unlimited Copilot never paints `0%`. **FR #9781:** GitHub `unlimited=true` (even with `remaining=0` / `overage_permitted=false`) paints as unlimited / full bar; digest `state=ok`. Finite exhausted stays `0% left`. Meter stays left-aligned (FR #6317).
 - **FR #6215:** known `reset_at` still paints a countdown using the same `Format-BobResetLabel` convention as other pools (even when stale). Past/missing reset stays omitted.
 - **FR #6215:** when `used` and `max_recorded_usage` are known, remaining % is derived from historical max (high-water mark bumped when usage exceeds it --- **not** a contractual quota). Missing/zero denominator paints `unknown`.
-- Snapshot fields: `copilot_line`, `copilot_stale_line`, `copilot_fresh_until` (unix seconds), `copilot_bar` (`known`/`pct`/`r`/`g`/`b`), plus digest `max_recorded_usage`. Native Status re-ages an open window at the deadline without waiting for a new poll.
-- TipForm always shows a Copilot line (`Copilot - unknown` when absent). Display-only: does not enable Copilot dispatch (`BOB_FUEL_COPILOT` / #6204).
+- Snapshot fields: `copilot_line`, `copilot_stale_line`, `copilot_fresh_until` (unix seconds), `copilot_bar` (`known`/`pct`/`r`/`g`/`b`), plus digest `max_recorded_usage`. **FR #11403:** TipForm/Status/hover do not paint Copilot; helpers remain for snapshot/dispatch consumers.
 
 ## FR #6371 pool tile updated time (and stale)
 
@@ -138,7 +135,7 @@ OpenCode Go window lines and the Copilot meter use remaining percent: `<title> -
 
 ## FR #6317 Copilot layout like OpenCode rows
 
-TipForm and Status paint Copilot as a family header plus one left-aligned UsageRow `Copilot - <current text>` with a remaining-% bar (green-to-red; `0% left` => empty fill; unknown => neutral empty track). Never put the meter on section RightText. **FR #7299:** stale Copilot / digest extra / per-machine xAI headings use red RGB 248,81,73. `Get-BobCopilotMeterBarPct` keeps remaining % when stale (unlimited => 100). Live MarchHare hover screenshot remains Slab.
+Superseded for tray **paint** by **FR #11403** (formatters and snapshot fields remain). Former layout: family header plus one left-aligned UsageRow `Copilot - <current text>` with a remaining-% bar.
 
 **Digest-only OpenCode paint:** `Get-BobTrayHover` must not read or overlay `run\opencode-fuel.json` for Status/hover. Digest-known `opencode_windows` always win. When every window error is `no key set`, show that instead of n/a.
 
@@ -192,7 +189,8 @@ Install the rebuilt `scripts\bob-ear.exe`, pinned `scripts\bobreport.py` (this h
 
 ## FR #9750 Copilot task lines
 
-TipForm paints live CCA jobs from `digest.copilot.tasks` **once** under the
-Copilot pool UsageRow (model + working_on via `Format-BobCopilotTaskLines`).
-Jobs are not painted under `machines.*` / no synthetic `machines.copilot` seat.
-Soft-allow after digest export FR #9748; empty `tasks` paints nothing.
+`Format-BobCopilotTaskLines` exports `copilot_task_lines` on hover/snapshot (**FR #11403**: tray does not paint them). Jobs are not painted under `machines.*` / no synthetic `machines.copilot` seat.
+
+## FR #11403 Remove Copilot from systray digest paint
+
+TipForm (`Rebuild-BobTrayTiles`), compiled Status (`BobStatus.cs` Render), and hover body/jobs omit Copilot pool bars and `digest.copilot.tasks`. Digest export, `tray-status.json`, and `tray-digest-pools.json` keep Copilot fields. Seat dispatch unchanged (#11362). Offline pin: `bob/tests/test_fr11403_tray_no_copilot_paint.py`.

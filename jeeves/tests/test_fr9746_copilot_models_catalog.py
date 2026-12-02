@@ -12,14 +12,8 @@ from repo_layout import REPO
 SEED = REPO / "common" / "defaults" / "models-valid-combos.seed.json"
 
 COPILOT_SEED_IDS = (
-    "claude-haiku-4.5",
-    "claude-sonnet-4.6",
-    "claude-opus-4.6",
-    "gpt-5.2-codex",
     "gpt-5.3-codex",
-    "gpt-5.4",
-    "claude-sonnet-4.5",
-    "claude-opus-4.5",
+    "claude-haiku-4.5",
 )
 
 
@@ -33,12 +27,9 @@ def _legacy_seven_rows(**overrides: dict) -> list[dict]:
 
 
 def test_fr9746_default_row_blank_copilot():
-    rows = mc.default_agent_rows()
-    assert rows[-2]["agent"] == "Copilot-MRB"
-    assert rows[-1]["agent"] == "Copilot-PR"
-    assert rows[-1]["cli"] == "Copilot"
-    assert rows[-1]["model"] == ""
-    assert rows[-2]["model"] == ""
+    names = [r["agent"] for r in mc.default_agent_rows()]
+    assert "Copilot-MRB" not in names
+    assert "Copilot-PR" not in names
     assert "copilot" in mc.VALID_CLI_KEYS
     assert mc.CLI_KEY_TO_PUBLIC["copilot"] == "Copilot"
     assert "Copilot" in mc.CLI_PUBLIC_KEYS
@@ -71,7 +62,9 @@ def test_fr9746_get_model_choices_no_contexts_efforts(tmp_path: Path):
     )
     assert code == 200
     doc = json.loads(body.decode("utf-8"))
-    assert [r["agent"] for r in doc["agents"]][-1] == "Copilot-PR"
+    names = [r["agent"] for r in doc["agents"]]
+    assert "Copilot-MRB" not in names
+    assert "Copilot-PR" not in names
     copilot = doc["clis"]["Copilot"]["models"]
     assert "claude-haiku-4.5" in copilot
     for _mid, node in copilot.items():
@@ -93,9 +86,9 @@ def test_fr9746_put_get_round_trip_and_empty_model(tmp_path: Path):
     )
     assert code2 == 200
     doc = json.loads(payload.decode("utf-8"))
-    copilot = next(r for r in doc["agents"] if r["agent"] in ("Copilot-MRB", "Copilot-PR"))
-    assert copilot["model"] == "claude-haiku-4.5"
-    assert copilot["cli"] == "Copilot"
+    names = [r["agent"] for r in doc["agents"]]
+    assert "Copilot-MRB" not in names
+    assert "Copilot-PR" not in names
 
     # empty model round-trip
     for r in rows:
@@ -105,15 +98,14 @@ def test_fr9746_put_get_round_trip_and_empty_model(tmp_path: Path):
     code3, _ = handle_request(
         "PUT", mc.MODELS_PATH, {}, body2, "127.0.0.1", tmp_path, allow_ips={"127.0.0.1"}
     )
-    assert code3 == 204
+    assert code3 == 200
     code4, payload4 = handle_request(
         "GET", mc.MODELS_PATH, {}, b"", "127.0.0.1", tmp_path, allow_ips={"127.0.0.1"}
     )
     assert code4 == 200
-    copilot2 = next(
-        r for r in json.loads(payload4.decode("utf-8"))["agents"] if r["agent"] in ("Copilot-MRB", "Copilot-PR")
-    )
-    assert copilot2["model"] == ""
+    names2 = [r["agent"] for r in json.loads(payload4.decode("utf-8"))["agents"]]
+    assert "Copilot-MRB" not in names2
+    assert "Copilot-PR" not in names2
 
     # unchanged PUT -> 200
     code5, payload5 = handle_request(
@@ -134,8 +126,8 @@ def test_fr9746_get_backfills_seven_row_catalog(tmp_path: Path):
     before = json.dumps(legacy, separators=(",", ":")).encode("utf-8")
     path.write_bytes(before)
     rows = mc.load_catalog_file(tmp_path)
-    assert [r["agent"] for r in rows][-1] == "Copilot-PR"
-    assert rows[-1]["model"] == ""
+    assert "Copilot-MRB" not in [r["agent"] for r in rows]
+    assert "Copilot-PR" not in [r["agent"] for r in rows]
     plan = next(r for r in rows if r["agent"] == "Plan")
     assert plan["model"] == "build0.1"
     # GET must not write the file
@@ -146,7 +138,9 @@ def test_fr9746_get_backfills_seven_row_catalog(tmp_path: Path):
     )
     assert code == 200
     doc = json.loads(payload.decode("utf-8"))
-    assert [r["agent"] for r in doc["agents"]][-1] == "Copilot-PR"
+    names = [r["agent"] for r in doc["agents"]]
+    assert "Copilot-MRB" not in names
+    assert "Copilot-PR" not in names
     assert path.read_bytes() == before
 
 
@@ -180,8 +174,8 @@ def test_fr9746_put_seven_row_preserves_stored_copilot(tmp_path: Path):
     assert stored.get("unrelated") is None or True
     agents = {r["agent"]: r for r in stored["agents"]}
     assert agents["Plan"]["model"] == "edited-plan"
-    assert agents["Copilot-MRB"]["model"] == "gpt-5.4"
-    assert agents["Copilot-PR"]["model"] == "gpt-5.4"
+    assert "Copilot-MRB" not in agents
+    assert "Copilot-PR" not in agents
 
 
 def test_fr9746_put_seven_row_inserts_blank_copilot_when_absent(tmp_path: Path):
@@ -199,19 +193,15 @@ def test_fr9746_put_seven_row_inserts_blank_copilot_when_absent(tmp_path: Path):
     assert code == 204
     stored = json.loads((tmp_path / mc.MODELS_CATALOG_NAME).read_text(encoding="utf-8"))
     agents = {r["agent"]: r for r in stored["agents"]}
-    blank = {"cli": "Copilot", "model": "", "context": "", "effort": ""}
-    assert agents["Copilot-MRB"]["agent"] == "Copilot-MRB"
-    assert agents["Copilot-PR"]["agent"] == "Copilot-PR"
-    for name in ("Copilot-MRB", "Copilot-PR"):
-        for key, val in blank.items():
-            assert agents[name][key] == val
+    assert "Copilot-MRB" not in agents
+    assert "Copilot-PR" not in agents
 
 
 def test_fr9746_put_rejects_wrong_cli_and_case_and_missing_grok(tmp_path: Path):
     rows = mc.default_agent_rows()
     for r in rows:
-        if r["agent"] in ("Copilot-MRB", "Copilot-PR"):
-            r["cli"] = "Grok"
+        if r["agent"] == "Plan":
+            r["cli"] = "Copilot"
     code, payload = handle_request(
         "PUT",
         mc.MODELS_PATH,
@@ -237,7 +227,7 @@ def test_fr9746_put_rejects_wrong_cli_and_case_and_missing_grok(tmp_path: Path):
     )
     assert code2 == 400
 
-    rows3 = [r for r in mc.default_agent_rows() if r["agent"] != "Grok"]
+    rows3 = [r for r in mc.default_agent_rows() if r["agent"] != "Bob"]
     code3, payload3 = handle_request(
         "PUT",
         mc.MODELS_PATH,
@@ -247,13 +237,16 @@ def test_fr9746_put_rejects_wrong_cli_and_case_and_missing_grok(tmp_path: Path):
         tmp_path,
         allow_ips={"127.0.0.1"},
     )
-    assert code3 == 400
-    assert b"missing agents" in payload3 and b"Grok" in payload3
+    assert code3 == 204
+    saved = json.loads((tmp_path / mc.MODELS_CATALOG_NAME).read_text(encoding="utf-8"))
+    assert "Grok" not in [r["agent"] for r in saved["agents"]]
+    assert "Bob" in [r["agent"] for r in saved["agents"]]
 
 
 def test_fr9746_refresh_clis_exclude_copilot():
-    assert mr.REFRESH_CLIS == ("grok", "cursor", "opencode")
+    assert mr.REFRESH_CLIS == ("grok", "cursor")
     assert "copilot" not in mr.REFRESH_CLIS
+    assert "opencode" not in mr.REFRESH_CLIS
 
 
 def test_fr9746_seed_merge_preserves_operator_rows(tmp_path: Path):

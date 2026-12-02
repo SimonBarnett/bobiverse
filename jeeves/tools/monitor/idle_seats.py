@@ -237,6 +237,38 @@ def _explicit_pin(row: dict) -> str:
     return str(row.get("require_machine") or "").strip()
 
 
+def row_offerable_from_report_fields(
+    row: dict,
+    nick: str,
+    idle_seats: list[dict],
+    *,
+    now: float | None = None,
+    gc=None,
+) -> bool:
+    """Per-row eligibility using only fields present on /bob/v1/report (FR #11741)."""
+    if not isinstance(row, dict):
+        return False
+    now_f = time.time() if now is None else float(now)
+    if row_offer_pending(row, now=now_f):
+        return False
+    if gc is not None:
+        if gc.row_needs_human(row, nick) or gc.row_on_cooldown(row, now_f, nick):
+            return False
+    elif row.get("needs_human"):
+        return False
+    pin = _explicit_pin(row)
+    if pin:
+        machines = {
+            str(s.get("machine") or "").strip().lower()
+            for s in idle_seats
+            if str(s.get("machine") or "").strip()
+        }
+        mid_from_nick = nick.rsplit("-", 1)[0].lower() if "-" in (nick or "") else (nick or "").lower()
+        if pin.lower() not in machines and pin.lower() != mid_from_nick:
+            return False
+    return True
+
+
 def estimate_offerable_from_report(
     rows: list,
     idle_seats: list[dict],
@@ -254,31 +286,15 @@ def estimate_offerable_from_report(
         gc = _ensure_gitclaim()
     except Exception:
         gc = None
-    machines = {
-        str(s.get("machine") or "").strip().lower()
-        for s in idle_seats
-        if str(s.get("machine") or "").strip()
-    }
     nicks = [str(s.get("nick") or "") for s in idle_seats if str(s.get("nick") or "").strip()]
     n = 0
     for row in rows:
         if not isinstance(row, dict):
             continue
-        if row_offer_pending(row, now=now):
-            continue
-        taken = False
-        for nick in nicks:
-            if gc is not None:
-                if gc.row_needs_human(row, nick) or gc.row_on_cooldown(row, now, nick):
-                    continue
-            elif row.get("needs_human"):
-                continue
-            pin = _explicit_pin(row)
-            if pin and pin.lower() not in machines:
-                continue
-            taken = True
-            break
-        if taken:
+        if any(
+            row_offerable_from_report_fields(row, nick, idle_seats, now=now, gc=gc)
+            for nick in nicks
+        ):
             n += 1
     return n
 
@@ -401,6 +417,7 @@ def _check_live_report(chair, digest, qpath, *, require_missing_queue: bool = Tr
     payload = {
         "ok": ok,
         "idle_seats": idle,
+        "unaccepted": rows,
         "unaccepted_count": len(rows),
         "offerable_for_live_seats": int(offerable),
         "pending_offer_count": pending_offers,
@@ -762,12 +779,19 @@ def main(argv=None) -> int:
     should_heal = bool(getattr(args, "chair_heal", True)) and starve
     if should_heal:
         try:
+            import _common as common
+
             chair, digest = resolve_homes(args)
-            qpath = resolve_queue_path(chair, digest)
-            home = ops_home(chair, digest)
-            if qpath.parent != home:
-                home = qpath.parent
-            heal = _chair_heal_idle_offers(home)
+            home, skip = common.resolve_chair_heal_home(chair, digest, payload)
+            if skip:
+                heal = {
+                    "attempted": False,
+                    "pushed": 0,
+                    "skipped": skip,
+                    "home": str(home),
+                }
+            else:
+                heal = _chair_heal_idle_offers(home)
             payload["chair_heal"] = heal
             notes = list(payload.get("notes") or [])
             if heal.get("error"):
@@ -799,7 +823,7 @@ def main(argv=None) -> int:
             outbox = Path(getattr(args, "ear_outbox", "") or ia.default_ear_outbox())
             dry_i = bool(getattr(args, "intervene_dry_run", False))
             chair, digest = resolve_homes(args)
-            offerable_fn = ia._offerable_fn_from_homes(chair, digest)
+            offerable_fn = ia.resolve_intervene_offerable_fn(chair, digest, report)
             chair_out_raw = getattr(args, "chair_outbox", "") or ""
             mute_s = float(getattr(args, "cmd_trace_mute_s", 0.0) or 0.0)
             inter = ia.intervene_from_report(

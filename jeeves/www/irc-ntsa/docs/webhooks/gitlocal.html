@@ -41,7 +41,7 @@ a.brand:focus{outline:2px solid #0645ad;outline-offset:2px}
 <p><strong>Status codes:</strong> 200; 400 missing identity; 403 allow-list; 404; 405; 503 gitjobs_unconfigured.</p>
 <p><strong>Retry / idempotency:</strong> GET and HEAD are safe. Writes upsert the same identity.</p>
 <p><strong>Rate limits:</strong> Proxy only.</p>
-<p><strong>Reachability:</strong> Documented at https://bob.ntsa.uk/docs/webhooks/gitlocal.html. BobWebhooks serves /gitlocal. Peers outside the report allow-list receive 403.</p>
+<p><strong>Reachability:</strong> Public Cloudflare. IIS BobGitlocalWebhook rewrites to the chair. Peers outside the report allow-list receive 403.</p>
 <p><strong>Source:</strong> <code>common/scripts/gitjobs_http.py, bobcallback.py</code> · <strong>Related:</strong> gitjobs</p>
 <p><strong>Redacted example</strong></p>
 <pre>GET https://bob.ntsa.uk/gitlocal?repo=SimonBarnett/bobiverse&amp;bucket=unaccepted</pre>
@@ -57,7 +57,7 @@ a.brand:focus{outline:2px solid #0645ad;outline-offset:2px}
 <p><strong>Status codes:</strong> 200; 403 allow-list; 405 on writes; 503 gitjobs_unconfigured.</p>
 <p><strong>Retry / idempotency:</strong> Safe GET.</p>
 <p><strong>Rate limits:</strong> Proxy only.</p>
-<p><strong>Reachability:</strong> Documented at https://bob.ntsa.uk/docs/webhooks/gitlocal.html. BobWebhooks serves /gitlocal/work.</p>
+<p><strong>Reachability:</strong> Public Cloudflare. IIS BobGitlocalWebhook rewrites /gitlocal/work to the chair.</p>
 <p><strong>Source:</strong> <code>common/scripts/gitjobs_http.py</code> · <strong>Related:</strong> gitjobs</p>
 <p><strong>Redacted example</strong></p>
 <pre>GET https://bob.ntsa.uk/gitlocal/work</pre>
@@ -73,7 +73,7 @@ a.brand:focus{outline:2px solid #0645ad;outline-offset:2px}
 <p><strong>Status codes:</strong> 200; 400 missing_note; 403 allow-list; 404; 503 gitjobs_unconfigured.</p>
 <p><strong>Retry / idempotency:</strong> POST appends a new note. PATCH and DELETE address one note_id.</p>
 <p><strong>Rate limits:</strong> Proxy only.</p>
-<p><strong>Reachability:</strong> Documented at https://bob.ntsa.uk/docs/webhooks/gitlocal.html.</p>
+<p><strong>Reachability:</strong> Public Cloudflare. IIS BobGitlocalWebhook rewrites /gitlocal/notes to the chair.</p>
 <p><strong>Source:</strong> <code>common/scripts/gitjobs_http.py</code> · <strong>Related:</strong> gitjobs</p>
 <p><strong>Redacted example</strong></p>
 <pre>POST https://bob.ntsa.uk/gitlocal/notes

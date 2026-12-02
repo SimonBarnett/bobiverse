@@ -6,30 +6,19 @@ import inspect
 import ear_cloud_workers as ecw
 
 
-def test_mrb10785_success_path_stamps_last_bored_before_break():
+def test_process_end_schedules_bored_one_second_later():
     text = inspect.getsource(ecw.run_one_seat)
-    anchor = "# The 1s recv timeout would otherwise !bored at once."
-    start = text.index(anchor) - 120
-    chunk = text[start : text.index(anchor) + 200]
+    anchor = "# Say !bored 1s after the agent process exits."
+    chunk = text[text.index(anchor) - 80 : text.index(anchor) + 220]
     assert "has_work = False" in chunk
-    assert "last_bored = time.monotonic()" in chunk
-    assert chunk.index("has_work = False") < chunk.index("last_bored = time.monotonic()")
+    assert "next_bored_at = time.monotonic() + BORED_AFTER_END_S" in chunk
+    assert ecw.BORED_AFTER_END_S == 1.0
 
 
-def test_mrb10785_exception_path_stamps_last_bored_without_inline_bored():
+def test_exception_path_schedules_bored_without_inline_send():
     text = inspect.getsource(ecw.run_one_seat)
-    marker = "# Do not !bored here. The next offer is often already in the"
-    before = text[text.index(marker) - 320 : text.index(marker)]
-    after = text[text.index(marker) :]
+    marker = "# Do not !bored on this line."
+    before = text[text.index(marker) - 280 : text.index(marker)]
     assert "has_work = False" in before
-    assert before.rindex("has_work = False") < before.rindex("last_bored = time.monotonic()")
+    assert "next_bored_at = time.monotonic() + BORED_AFTER_END_S" in before
     assert ":!bored" not in before
-    assert "BORED_EVERY_S" in after
-
-
-def test_mrb10785_bored_due_false_immediately_after_stamp():
-    """Stamping last_bored=now must suppress bored for the full BORED_EVERY_S window."""
-    now = 1000.0
-    assert ecw.bored_due(False, now, now + 1, every=ecw.BORED_EVERY_S) is False
-    assert ecw.bored_due(False, now, now + ecw.BORED_EVERY_S - 0.1, every=ecw.BORED_EVERY_S) is False
-    assert ecw.bored_due(False, now, now + ecw.BORED_EVERY_S, every=ecw.BORED_EVERY_S) is True

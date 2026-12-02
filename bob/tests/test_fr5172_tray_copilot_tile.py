@@ -1,4 +1,4 @@
-"""FR #5172 / FR #6148: TipForm shows one Copilot pool line (not per machine)."""
+"""FR #5172 / #6148: Copilot helpers + snapshot; tray paint removed FR #11403."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -20,22 +20,20 @@ def test_format_copilot_pool_line_exists():
     assert "copilot_stale_line" in src
 
 
-def test_rebuild_tiles_one_copilot_row():
+def test_rebuild_tiles_no_copilot_row_fr11403():
     w = WATCH.read_text(encoding="utf-8-sig")
     sec = w[w.index("function Rebuild-BobTrayTiles") : w.index("Atomic swap on the TipForm")]
-    assert "CopilotPool" in sec
-    assert "CopilotLine" in sec
-    assert "Copilot - unknown" in sec
-    # Prefer hover-supplied line; Format-* remains a private fallback only (MRB #6321).
-    assert "$copilotLine = [string]$CopilotLine" in sec
+    assert "CopilotPool" not in sec
+    assert "CopilotLine" not in sec
+    assert "Family 'copilot'" not in sec
 
 
-def test_compiled_card_renders_copilot_and_engine_writes_before_skip_ui():
+def test_compiled_card_snapshot_not_paint_and_engine_writes_before_skip_ui():
     src = (ROOT / "tray" / "dialogs" / "BobStatus.cs").read_text(encoding="utf-8-sig")
     assert 'Common.Str(d, "copilot_line")' in src
     render = src.split("public int Render(Graphics g)", 1)[1].split("protected override", 1)[0]
-    assert "SelectCopilotLine" in render or "paintCopilot" in render
-    assert "Copilot" in render
+    assert 'Section(g, y, "Copilot"' not in render
+    assert "paintCopilot" not in render
     w = WATCH.read_text(encoding="utf-8-sig")
     update = w.split("function Update-Hover", 1)[1]
     assert update.index("New-BobTrayStatusModel -Hover $h") < update.index("if ($SkipUi) { return }")

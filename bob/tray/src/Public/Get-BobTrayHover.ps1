@@ -619,6 +619,8 @@ function Format-BobTrayXaiWeeklyRow {
     }
     $parts = @()
     if ($id) { $parts += [string]$id }
+    # [stale] stays next to the machine name so the red token is on screen.
+    if (-not $fresh) { $parts += (Format-BobTrayStaleToken) }
     # FR #7372: machine, percent left, account, reset only (one xAI weekly pool).
     if ($null -ne $pct) {
         $parts += ('{0}% left' -f [int]$pct)
@@ -635,13 +637,12 @@ function Format-BobTrayXaiWeeklyRow {
     }
     if ($null -ne $pct) {
         $pctBit = ('{0}% left' -f [int]$pct)
-        if (-not $fresh) { $pctBit = ('{0} {1}' -f $pctBit, (Format-BobTrayStaleToken)) }
+        if (-not $fresh) { $pctBit = [string]$pctBit }
         # Replace the percent part already pushed above.
         if ($parts.Count -gt 0 -and [string]$parts[-1] -like '*% left') { $parts[-1] = $pctBit }
         else { $parts += $pctBit }
     } elseif (-not $fresh) {
-        $parts += (Format-BobTrayStaleToken)
-        if ($errDisplay) { $parts += $errDisplay }
+        if ($errDisplay -and ($parts -notcontains $errDisplay)) { $parts += $errDisplay }
     }
     if ($acct) { $parts += [string]$acct }
     if (-not $fresh -and $errDisplay -and ($null -ne $pct)) { $parts += $errDisplay }
@@ -2321,8 +2322,9 @@ function New-BobTrayDigestPoolRow {
 function Get-BobTrayDigestPoolCatalog {
     <#
     .SYNOPSIS
-      FR #7326: fleet catalog is OpenCode go + Copilot only. No Cursor, Grok chat,
-      or OpenCode free meter. Per-machine xAI weekly is a separate block.
+      FR #7326 / FR #11403: fleet catalog is OpenCode go only (Copilot stays in digest,
+      not tray hover/catalog). No Cursor, Grok chat, or OpenCode free meter.
+      Per-machine xAI weekly is a separate block.
     #>
     param(
         $Digest,
@@ -2383,18 +2385,6 @@ function Get-BobTrayDigestPoolCatalog {
         } catch { }
     }
     $ogWhy = if ($noDigest) { 'no digest' } elseif ($null -eq $ogo) { 'digest pcent opencode-go missing' } else { '' }
-    $cop = $null
-    $copObj = $null
-    if ($Digest) {
-        try { $copObj = $Digest.copilot } catch { }
-    }
-    if (Get-Command Get-BobCopilotMeterBarPct -ErrorAction SilentlyContinue) {
-        try { $cop = Get-BobCopilotMeterBarPct -Pool $copObj } catch { $cop = $null }
-    }
-    if ($null -eq $cop -and $copObj) {
-        $cop = ConvertTo-BobTrayIntOrNull $(try { $copObj.remaining } catch { $null })
-    }
-    $cpWhy = if ($noDigest) { 'no digest' } elseif ($null -eq $copObj) { 'digest copilot missing' } elseif ($null -eq $cop) { 'digest copilot remaining missing' } else { '' }
 
     $ogoStale = $false
     if ($null -ne $ogo) {
@@ -2404,16 +2394,8 @@ function Get-BobTrayDigestPoolCatalog {
         $ogoFr = Get-BobPoolReadingFreshness -FetchedAt $ogoFa
         if ($ogoFr.state -ne 'fresh') { $ogoStale = $true }
     }
-    $copStale = $false
-    if ($copObj) {
-        $cpf = Get-BobCopilotFreshness -Pool $copObj
-        if ($cpf.state -ne 'fresh') { $copStale = $true }
-    } elseif ($null -ne $cop) {
-        $copStale = $true
-    }
     $rows = @(
         (New-BobTrayDigestPoolRow -Id 'opencode-go' -Family 'opencode' -Label 'OpenCode go' -RemainingPct $ogo -Reason $ogWhy -Stale:$ogoStale)
-        (New-BobTrayDigestPoolRow -Id 'copilot' -Family 'copilot' -Label 'Copilot' -RemainingPct $cop -Reason $cpWhy -Stale:$copStale)
     )
     $seen = @{
         'grok-build' = $true; 'grok-chat' = $true; 'opencode-free' = $true
@@ -2891,7 +2873,11 @@ function Update-BobTrayDigestPools {
         $json = ConvertTo-Json -InputObject $model -Depth 10 -Compress
         [IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding $false))
         if (Test-Path -LiteralPath $outPath) {
-            [IO.File]::Replace($tmp, $outPath, [NullString]::Value)
+            try { [IO.File]::Replace($tmp, $outPath, [NullString]::Value) }
+            catch {
+                Remove-Item -LiteralPath $outPath -Force
+                [IO.File]::Move($tmp, $outPath)
+            }
         } else {
             [IO.File]::Move($tmp, $outPath)
         }
@@ -3145,11 +3131,16 @@ function Format-BobTrayWorkerLine {
     if (-not $Worker) { return $null }
     $nick = ([string]$Worker.nick).Trim()
     if (-not $nick) { return $null }
+    if ($nick -match '^(?i)w-[a-z0-9]+-\d+$') { return $null }
     $state = ([string]$Worker.state).Trim().ToLowerInvariant()
     $sinceMins = $null
     if ($Worker.PSObject.Properties.Name -contains 'work_since' -and $Worker.work_since) {
         try {
-            $t = [datetime]::Parse([string]$Worker.work_since, $null, [Globalization.DateTimeStyles]::RoundtripKind)
+            $rawSince = $Worker.work_since
+            if ($rawSince -is [datetime]) { $t = [datetime]$rawSince }
+            else {
+                $t = [datetime]::Parse([string]$rawSince, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+            }
             if ($t.Kind -eq [DateTimeKind]::Unspecified) { $t = [datetime]::SpecifyKind($t, [DateTimeKind]::Utc) }
             $delta = [datetime]::UtcNow - $t.ToUniversalTime()
             $mins = [int][Math]::Floor($delta.TotalMinutes)
@@ -3158,42 +3149,40 @@ function Format-BobTrayWorkerLine {
         } catch { $sinceMins = $null }
     }
     $text = 'idle'
-    if ($state -eq 'doing') {
-        $w = ([string]$Worker.work) -replace '[\r\n\t]+', ' '
-        $w = $w.Trim()
-        if (-not $w) { $w = 'working' }
-        $text = $w
-        if ($null -ne $sinceMins) { $text = ('{0} {1}m' -f $text, $sinceMins) }
+    $job = ''
+    if ($Worker.work) { $job = [string]$Worker.work }
+    elseif ($Worker.working_on) { $job = [string]$Worker.working_on }
+    $task = ''
+    $taskMatch = [regex]::Match($job, '(?i)\b(PR|MRB|FIX|UAT|FR)\b')
+    if ($taskMatch.Success) {
+        $task = $taskMatch.Groups[1].Value.ToUpperInvariant()
+        if ($task -eq 'FR') { $task = 'PR' }
     }
-    elseif ($state -eq 'idle' -and $null -ne $sinceMins) {
-        $text = ('idle {0}m' -f $sinceMins)
+    $jobRef = ''
+    $md = [regex]::Match($job, 'https://github\.com/([^/\s]+)/([^/\s]+)/(?:issues|pull)/(\d+)')
+    if ($md.Success) { $jobRef = '{0}/{1}#{2}' -f $md.Groups[1].Value, $md.Groups[2].Value, $md.Groups[3].Value }
+    else {
+        $short = [regex]::Match($job, '(?i)^([A-Za-z0-9_.-]+)\s+(?:MRB|FR|FIX|UAT)\s+#(\d+)')
+        if ($short.Success) { $jobRef = 'SimonBarnett/{0}#{1}' -f $short.Groups[1].Value, $short.Groups[2].Value }
+        else {
+            $bare = [regex]::Match($job, '([A-Za-z0-9_.-]{2,}/[A-Za-z0-9_.-]{2,})#(\d+)')
+            if ($bare.Success) { $jobRef = '{0}#{1}' -f $bare.Groups[1].Value, $bare.Groups[2].Value }
+        }
     }
-    elseif ($state -eq 'offered') {
-        $w = ([string]$Worker.work) -replace '[\r\n\t]+', ' '
-        $w = $w.Trim()
-        if ($w -and $w -ne 'offered') { $text = ('offered: {0}' -f $w) }
-        else { $text = 'offered' }
+    if ($state -eq 'doing' -or $state -eq 'offered' -or $state -eq 'running' -or $state -eq 'waiting') {
+        if ($jobRef) { $text = $(if ($task) { '{0} {1}' -f $task, $jobRef } else { $jobRef }) }
+        elseif ($job) {
+            $text = ($job -replace '[\r\n\t]+', ' ').Trim()
+            if (-not $text) { $text = 'working' }
+        }
+        else { $text = 'working' }
     }
-    $kind = ''
-    if ($Worker.PSObject.Properties.Name -contains 'kind') { $kind = ([string]$Worker.kind).Trim() }
-    elseif ($Worker.PSObject.Properties.Name -contains 'agent') { $kind = ([string]$Worker.agent).Trim() }
-    $sm = ''
-    if ($Worker.PSObject.Properties.Name -contains 'start_model') { $sm = ([string]$Worker.start_model).Trim() }
-    elseif ($Worker.PSObject.Properties.Name -contains 'model') { $sm = ([string]$Worker.model).Trim() }
-    $mismatch = $false
-    if ($Worker.PSObject.Properties.Name -contains 'model_mismatch') {
-        try { $mismatch = [bool]$Worker.model_mismatch } catch { $mismatch = $false }
-    }
-    $effort = ''
-    if ($Worker.PSObject.Properties.Name -contains 'start_effort') { $effort = ([string]$Worker.start_effort).Trim() }
-    if ($kind -or $sm) {
-        $tag = if ($kind -and $sm) { '{0}/{1}' -f $kind, $sm } elseif ($sm) { $sm } else { $kind }
-        if ($effort) { $tag = $tag + '/' + $effort }
-        if ($mismatch -and $sm) { $tag = $tag + '!' }
-        $acct = ''
-        if ($Worker.PSObject.Properties.Name -contains 'cursor_account') { $acct = ([string]$Worker.cursor_account).Trim() }
-        if ($acct -eq 'si@ntsa.uk') { $tag = $tag + ' ' + $acct }
-        $text = ('[{0}] {1}' -f $tag, $text)
+    if ($null -ne $sinceMins) {
+        $h = [int][Math]::Floor($sinceMins / 60)
+        $m = $sinceMins % 60
+        $age = $(if ($h -gt 0) { '{0} h {1} mn' -f $h, $m } else { '{0} mn' -f $m })
+        if ($state -eq 'idle') { $text = ('idle {0}' -f $age) }
+        else { $text = ('{0} {1}' -f $text, $age) }
     }
     return ('{0}: {1}' -f $nick, $text)
 }
@@ -3226,6 +3215,8 @@ function Get-BobTrayDigestWorkers {
                 elseif ($val.job) { $row.work = [string]$val.job }
                 elseif ($val.working_on) { $row.work = [string]$val.working_on }
                 if ($val.updated) { $row.updated = [string]$val.updated }
+                if ($val.work_since) { $row.work_since = [string]$val.work_since }
+                elseif ($val.updated) { $row.work_since = [string]$val.updated }
                 # FR #8155: activity heartbeat fields for tray progress age.
                 if ($val.PSObject.Properties.Name -contains 'last_progress' -and $val.last_progress) {
                     $row.last_progress = [string]$val.last_progress
@@ -3252,7 +3243,10 @@ function Get-BobTrayDigestWorkers {
             if (-not $w -or -not ($w.PSObject.Properties.Name -contains 'nick')) { continue }
             $st = ([string]$w.state).Trim().ToLowerInvariant()
             if ($st -ne 'doing' -and $st -ne 'idle' -and $st -ne 'offered') { continue }
-            $row = [ordered]@{ nick = [string]$w.nick; state = $st; work = [string]$w.work; updated = [string]$w.updated }
+            $since = ''
+            if ($w.work_since) { $since = [string]$w.work_since }
+            elseif ($w.updated) { $since = [string]$w.updated }
+            $row = [ordered]@{ nick = [string]$w.nick; state = $st; work = [string]$w.work; updated = [string]$w.updated; work_since = $since }
             if ($w.kind) { $row.kind = [string]$w.kind }
             elseif ($w.agent) { $row.kind = [string]$w.agent }
             if ($w.start_model) { $row.start_model = [string]$w.start_model }
@@ -3281,8 +3275,8 @@ function Get-BobTrayTitle {
     }
     if (-not $mid -and $env:BOB_MACHINE_ID) { $mid = [string]$env:BOB_MACHINE_ID }
     if (-not $mid) { $mid = 'this-machine' }
-    # FR #10003: top title is Bobiverse #<machine>, not #Bobiverse (mid).
-    return ('Bobiverse #{0}' -f $mid)
+    # Systray heading is #Bobiverse - {MACHINE}. The icon tip stays the weekly short.
+    return ('#Bobiverse - {0}' -f $mid.ToUpperInvariant())
 }
 
 function Test-BobLiveGrokIsFleetSeat {
@@ -4313,6 +4307,8 @@ function Get-BobCursorPoolsForTray {
     # (Get-BobCursorAgentWeeklyRemaining / GetCurrentPeriodUsage). Never use digest to
     # decide whether a pool exists or to overwrite a known local/cache value. Digest
     # pcent may only FILL a still-null bar (hosts with no Cursor login, e.g. MarchHare).
+    # FR #11703: -LocalOnly engine paint must not fill or republish peer digest pcent.
+    if (-not $LocalOnly) {
     foreach ($pc in @($PcentRows)) {
         if (-not $pc) { continue }
         $src = [string]$pc.source
@@ -4368,6 +4364,7 @@ function Get-BobCursorPoolsForTray {
             }
         }
     }
+    }
     return $pools
 }
 
@@ -4416,6 +4413,9 @@ function Get-BobTrayHover {
       rows cannot burn the 45s update-hover-engine step.
       FR #10807: -LocalOnly also skips Get-BobWeeklyRemaining (unified.jsonl tail +
       SERVICE WMI home resolve); engine paint is digest-only (FR #6285).
+       FR #11703: -LocalOnly also skips Get-BobGhPostingReadiness (gh auth/repo view
+       subprocess every poll) and Get-BobMootRoster; passes -LocalOnly into cursor pools
+       and withholds peer digest pcent rows from engine LocalOnly paint.
       Startup hover must finish inside the 45s engine step.
     #>
     param([switch]$LocalOnly)
@@ -4657,7 +4657,9 @@ function Get-BobTrayHover {
     }
 
     $moot = $null
-    try { $moot = Get-BobMootRoster } catch { $moot = $null }
+    if (-not $LocalOnly) {
+        try { $moot = Get-BobMootRoster } catch { $moot = $null }
+    }
 
     foreach ($j in $jobs) {
         $mid = [string]$j.machine
@@ -5259,7 +5261,13 @@ function Get-BobTrayHover {
     catch { }
     $digestPools = @()
     if ($reportDigest -and $reportDigest.cursor_pools) { $digestPools = @($reportDigest.cursor_pools) }
-    $cursorPools = @(Get-BobCursorPoolsForTray -MachineId $machineId -LocalCursorDoc $cursorWeek -PcentRows $digestPcentRows -DigestPools $digestPools)
+    $hoverPcentRows = @($digestPcentRows)
+    $hoverDigestPools = @($digestPools)
+    if ($LocalOnly) {
+        $hoverPcentRows = @()
+        $hoverDigestPools = @()
+    }
+    $cursorPools = @(Get-BobCursorPoolsForTray -MachineId $machineId -LocalCursorDoc $cursorWeek -PcentRows $hoverPcentRows -DigestPools $hoverDigestPools -LocalOnly:$LocalOnly)
     $cursorGroups = @()
     foreach ($pool in $cursorPools) {
         if (-not $pool) { continue }
@@ -5283,11 +5291,13 @@ function Get-BobTrayHover {
         if ($pool.heading) { $poolLines += ('  {0}' -f $pool.heading) }
     }
     $ghPosting = $null
-    try { $ghPosting = Get-BobGhPostingReadiness } catch { $ghPosting = $null }
     $ghLine = $null
-    if ($ghPosting) {
-        if ($ghPosting.issue_posting_ready) { $ghLine = 'GitHub issue post: ready' }
-        else { $ghLine = 'GitHub issue post: not ready' }
+    if (-not $LocalOnly) {
+        try { $ghPosting = Get-BobGhPostingReadiness } catch { $ghPosting = $null }
+        if ($ghPosting) {
+            if ($ghPosting.issue_posting_ready) { $ghLine = 'GitHub issue post: ready' }
+            else { $ghLine = 'GitHub issue post: not ready' }
+        }
     }
     # FR #6301 Part C / FR #6285: tray paints OpenCode from the digest only.
     # Do not read or overlay run\opencode-fuel.json (prefer-digest helpers remain unused here).
@@ -5330,8 +5340,8 @@ function Get-BobTrayHover {
     } else {
         $copilotBar = [pscustomobject]@{ known = $false; pct = 0; r = 88; g = 166; b = 255 }
     }
-    if ($copilotLine) { $jobLines = @(('  {0}' -f $copilotLine)) + $jobLines }
-    # FR #9750: live CCA jobs under digest.copilot.tasks (once; never machines.copilot).
+    # FR #9750: keep digest.copilot.tasks on the hover object.
+    # FR #11403: do not paint Copilot pool or task lines in hover body/jobs.
     $copilotTaskLines = @()
     try {
         $rawTasks = $null
@@ -5340,17 +5350,6 @@ function Get-BobTrayHover {
         }
         $copilotTaskLines = @(Format-BobCopilotTaskLines -Tasks $rawTasks)
     } catch { $copilotTaskLines = @() }
-    if ($copilotTaskLines.Count -gt 0) {
-        $ctBlock = @()
-        foreach ($ctl in @($copilotTaskLines)) { if ($ctl) { $ctBlock += (('  {0}' -f $ctl)) } }
-        if ($ctBlock.Count -gt 0) {
-            $rest = @($jobLines)
-            if ($rest.Count -gt 0 -and [string]$rest[0] -eq ('  {0}' -f $copilotLine)) {
-                $rest = @($rest | Select-Object -Skip 1)
-            }
-            $jobLines = @(('  {0}' -f $copilotLine)) + $ctBlock + $rest
-        }
-    }
     # FR #7243: hover lists every digest pool (six canonical + extra pcent keys).
     $digestPoolCatalog = @()
     try { $digestPoolCatalog = @(Get-BobTrayDigestPoolCatalog -Digest $reportDigest -MachineId $machineId) } catch { $digestPoolCatalog = @() }

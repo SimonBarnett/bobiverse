@@ -32,7 +32,8 @@ def test_fr11058_session_routes_shell_jobs_update():
 
 
 def test_fr11058_verb_modules_present():
-    assert "Write-Output ping" in _t(SHELL)
+    assert "OperatorShell" in _t(SHELL) or "PowerShell" in _t(SHELL)
+    assert "OperatorShellJobQueue" in _t(SESSION)
     assert "VERSION" in _t(JOBS)
     assert "UPDATE accepted" in _t(UPDATE)
 
@@ -41,6 +42,7 @@ def test_fr11058_integration_tests_exist():
     assert TEST_CS.is_file()
     text = _t(TEST_CS)
     assert "Shell_accepted_for_allowlisted_ping" in text
+    assert "Shell_runs_powershell_on_shop" in text
     assert "Shell_refused_for_plain_shop_privmsg" in text
     assert "Version_accepted_for_op" in text
     assert "Update_accepted_for_airc_stub" in text
@@ -57,7 +59,15 @@ def test_fr11058_get_process_not_job_get_verb():
     )
     assert re.match(pattern, "Get-Process", re.IGNORECASE) is None
     assert re.match(pattern, "GET foo", re.IGNORECASE) is not None
-    assert "Get-Process" in _t(TEST_CS)
+    op_shell = (
+        ROOT
+        / "airc"
+        / "dotnet"
+        / "AircServiceNet"
+        / "AircServiceNet.Tests"
+        / "OperatorShellTests.cs"
+    )
+    assert op_shell.is_file()
 
 
 def test_fr11058_evidence_readme_exists():

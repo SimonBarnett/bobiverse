@@ -19,6 +19,7 @@ import socket
 import ssl
 import sys
 import irc_ws_transport  # noqa: F401  frozen ear must embed IRC-over-WebSocket
+import queue
 import threading
 import traceback
 import time
@@ -1379,6 +1380,42 @@ def idle_dead_s() -> float:
     return max(30.0, min(600.0, n))
 
 
+def is_transient_live_tls_io_error(exc: BaseException) -> bool:
+    """True when a live TLS/WebSocket write failed transiently (reconnect in place).
+
+    FR #11624: BAD_LENGTH / BAD_RECORD_MAC on send during chan_privs or outbox drain
+    are not operational defects — they mean the link is half-dead, like keepalive faults.
+    """
+    if isinstance(exc, ssl.SSLError):
+        msg = (str(exc) or "").upper()
+        for marker in (
+            "BAD_LENGTH",
+            "BAD_RECORD_MAC",
+            "DECRYPTION_FAILED",
+            "EOF OCCURRED IN VIOLATION OF PROTOCOL",
+        ):
+            if marker in msg:
+                return True
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, int) and reason in (
+            getattr(ssl, "SSL_ERROR_SSL", 1),
+            getattr(ssl, "SSL_ERROR_SYSCALL", 5),
+        ):
+            return True
+        return False
+    if isinstance(exc, OSError) and not isinstance(exc, ssl.SSLError):
+        cause = exc.__cause__
+        if cause is not None and is_transient_live_tls_io_error(cause):
+            return True
+        winerr = getattr(exc, "winerror", None)
+        if winerr in (10053, 10054):
+            return True
+        errno = getattr(exc, "errno", None)
+        if errno in (32, 54, 104, 110):
+            return True
+    return False
+
+
 def recv_timeout_s() -> float:
     """Socket read timeout so the ear wakes to send client PINGs (FR #4980)."""
     raw = (os.environ.get("BOB_IRC_RECV_TIMEOUT_S") or "30").strip()
@@ -1433,6 +1470,34 @@ def safe_shop_line_resets_bored_clock(body: str) -> bool:
         return False
     return bool(_SHOP_LINE_RESETS_BORED_RE.match(text))
 
+
+
+def later_same_nick_bored(pending: bytes, nick: str) -> bool:
+    """True when unread IRC bytes already hold another ``!bored`` from ``nick``.
+
+    A catch-up burst must get one answer, on the last ``!bored``, not one
+    answer per line the chair missed while the reader was busy.
+    """
+    want = (nick or "").strip().lower()
+    if not want or not pending:
+        return False
+    text = pending.decode("utf-8", "replace")
+    for raw in text.split("\n"):
+        line = raw.strip("\r")
+        if not line:
+            continue
+        if line.startswith("@"):
+            _tag, _, line = line.partition(" ")
+        if " :" not in line:
+            continue
+        head, body = line.split(" :", 1)
+        if body.strip().lower() != "!bored":
+            continue
+        prefix = head[1:].split(" ", 1)[0] if head.startswith(":") else ""
+        src = prefix.split("!", 1)[0].lower()
+        if src == want:
+            return True
+    return False
 
 
 class Client:
@@ -1597,7 +1662,13 @@ class Client:
             info(f"INFO drop-pre-001 cmd={cmd}")
             return
         with self.lock:
-            self.sock.sendall((text + "\r\n").encode("utf-8"))
+            try:
+                self.sock.sendall((text + "\r\n").encode("utf-8"))
+            except OSError as e:
+                # FR #11624: wss/TLS send races (e.g. SSL BAD_LENGTH) -> reconnect in-process.
+                info(f"INFO send-err {type(e).__name__}: {str(e)[:160]}")
+                self.recv_idle_reconnect()
+                raise
 
     def _ssl_recv(self, nbytes: int = 4096) -> bytes:
         """Read one TLS chunk without holding the I/O lock for the whole wait.
@@ -1615,6 +1686,9 @@ class Client:
             if remaining <= 0:
                 raise socket.timeout("irc recv idle")
             slice_s = min(0.2, remaining)
+            # Fresh while this thread is in recv. A stuck shop handler
+            # stops updating this, and the session loop reconnects.
+            self._reader_beat = time.monotonic()
             if not self.lock.acquire(timeout=slice_s):
                 continue
             try:
@@ -5516,16 +5590,10 @@ class Client:
             self._git_bored(src, target, now, chair=True)
             return True
         if gitclaim.is_bored_command(body):
-            try:
-                gitclaim.record_last_bored(self.home, src, now)
-            except Exception as exc:  # noqa: BLE001
-                info(f"WARN last-bored stamp {type(exc).__name__}")
-            if chair:
-                try:
-                    self._workers().on_bored(src, target)
-                except Exception as exc:  # noqa: BLE001
-                    info(f"WARN workers bored error {type(exc).__name__}")
+            # Say the precomputed job before any digest or last-bored file IO.
+            # Those calls have blocked this thread so the next !bored never ran.
             self._git_bored(src, target, now, chair=chair)
+            self._bored_bookkeeping(src, target, now, chair=chair)
             return True
         if gitclaim.is_accept_command(body):
             self._git_accept(src, target, body)
@@ -5557,11 +5625,91 @@ class Client:
                     info(f"WARN git-claim activity | {line}")
         return False
 
+    def _bored_bookkeeping(self, src: str, target: str, now: float, *, chair: bool) -> None:
+        """Last-bored file and worker-upsert. Never on the IRC reader."""
+        def _run() -> None:
+            try:
+                gitclaim.record_last_bored(self.home, src, now)
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN last-bored stamp {type(exc).__name__}")
+            if chair:
+                try:
+                    self._workers().on_bored(src, target)
+                except Exception as exc:  # noqa: BLE001
+                    info(f"WARN workers bored error {type(exc).__name__}")
+        threading.Thread(target=_run, name="bored-book", daemon=True).start()
+
+    def _ensure_privmsg_worker(self) -> None:
+        if getattr(self, "_privmsg_worker_started", False):
+            return
+        self._privmsg_q = queue.Queue()
+        self._privmsg_worker_started = True
+        threading.Thread(target=self._privmsg_worker, name="privmsg", daemon=True).start()
+
+    def _privmsg_worker(self) -> None:
+        """Shop lines other than !bored. A stuck ACK must not stop the reader."""
+        pending = getattr(self, "_privmsg_q", None)
+        while pending is not None and not self.stop.is_set():
+            try:
+                item = pending.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if item is None:
+                return
+            prefix, target, body = item
+            self._call_handler(
+                "handle_privmsg",
+                self.handle_privmsg,
+                prefix,
+                target,
+                body,
+                _dispatch_meta={
+                    "cmd": "PRIVMSG",
+                    "src": prefix.split("!", 1)[0],
+                    "target": target,
+                },
+            )
+
     def _git_bored(self, src: str, target: str, now: float, *, chair: bool = False) -> None:
         # FR #233: ear must not race Jeeves — no OFFER / assign-write from bob-*.
         if not chair:
             info(f"INFO git-claim bored ear-noop nick={src} (Jeeves assigns; gh-Jeeves#106)")
             return
+        # The hand-out list is already in memory. Say the next job before any
+        # queue lock, heal, or HTTP. The stamp runs after the shop line.
+        if gitclaim.gitlocal_offer_enabled():
+            job = gitclaim.take_ready_job(src)
+            if isinstance(job, dict):
+                line = gitclaim.format_assign_line(src, job)
+                self._git_say(target, line)
+                info(f"INFO git-claim bored ready {line} nick={src}")
+                threading.Thread(
+                    target=self._stamp_ready_offer,
+                    args=(src, target, job),
+                    name="ready-offer-stamp",
+                    daemon=True,
+                ).start()
+            else:
+                self._git_say(target, gitclaim.format_nothing_queued(src))
+                info(f"INFO git-claim bored ready-empty nick={src}")
+            return
+        # FR #11620: one shop reply without waiting on git-claim.lock or GitHub.
+        with gitclaim.bored_reader_try_lock():
+            self._git_bored_chair(src, target, now)
+
+    def _stamp_ready_offer(self, src: str, target: str, job: dict) -> None:
+        try:
+            gitclaim.pin_ready_offer(self.home, src, target, job)
+        except Exception as exc:  # noqa: BLE001
+            info(f"WARN ready-offer stamp {type(exc).__name__}")
+        with contextlib.suppress(Exception):
+            gitclaim.announce_fleet_work(self._digest_home(), "OFFER", src, job)
+        try:
+            self._workers().on_offer(src, target, shop_listen.activity_description(job))
+        except Exception as exc:  # noqa: BLE001
+            info(f"WARN workers offer error {type(exc).__name__}")
+
+    def _git_bored_chair(self, src: str, target: str, now: float) -> None:
         # FR #1714 / #1508: heal orphan digest doing BEFORE busy gate — otherwise
         # stale workers-map working_on nak-busys forever and never reaches offer_focus_top.
         # FR #3212: !bored is local-state only — stamped/ledger orphan clear, no live GET.
@@ -5637,38 +5785,26 @@ class Client:
         if gate == "wait":
             # Fresh !bored is not throttled with a NAK. Offer.
             info(f"INFO git-claim bored wait ignored nick={src}")
-        elif gate == "busy":
-            why = ""
+        elif gate in ("busy", "reoffer"):
+            # A !bored seat is waiting. Repeat the job it already holds.
+            # Never NAK !bored.
+            same = None
             with contextlib.suppress(Exception):
-                why = gitclaim.bored_gate_busy_reason(
-                    self.home, src, now, session_started=session_started
-                )
-            line = gitclaim.format_bored_busy_nak(src, why or "busy")
-            self._git_say(target, line)
-            info(f"INFO git-claim bored nack {line} nick={src}")
-            with contextlib.suppress(Exception):
-                gitclaim.announce_fleet_work(
-                    self._digest_home(), "NAK", src, {}, detail=why or "busy"
-                )
-            return
-        elif gate == "reoffer":
-            held = gitclaim.accepted_job_for_seat(self.home, src)
-            if isinstance(held, dict):
-                line = gitclaim.format_assign_line(src, held)
-                self._git_say(target, line)
-                info(f"INFO git-claim bored reoffer {line} nick={src}")
+                same = gitclaim.accepted_job_for_seat(self.home, src)
+            if not isinstance(same, dict):
                 with contextlib.suppress(Exception):
-                    gitclaim.announce_fleet_work(self._digest_home(), "OFFER", src, held)
-                return
-            line = gitclaim.format_bored_busy_nak(src, "accepted row missing")
-            self._git_say(target, line)
-            info(f"INFO git-claim bored nack {line} nick={src}")
-            with contextlib.suppress(Exception):
-                gitclaim.announce_fleet_work(
-                    self._digest_home(), "NAK", src, {}, detail="accepted row missing"
+                    same = gitclaim.seat_pending_offer(self.home, src, now)
+            if isinstance(same, dict):
+                line = gitclaim.format_assign_line(src, same)
+                self._git_say(target, line)
+                info(
+                    f"INFO git-claim bored same-work gate={gate} {line} nick={src}"
                 )
-            return
-        self._refresh_ledger()
+                with contextlib.suppress(Exception):
+                    gitclaim.announce_fleet_work(self._digest_home(), "OFFER", src, same)
+                return
+            info(f"INFO git-claim bored {gate} no held row; offering nick={src}")
+        # FR #11620: ledger refresh runs on chair background resync, not the IRC reader.
         only_key = None
         if gitclaim.gitlocal_offer_enabled():
             only_key = gitclaim.prepare_gitlocal_offer_key(self.home)
@@ -5725,7 +5861,7 @@ class Client:
             except Exception as exc:  # noqa: BLE001
                 info(f"WARN workers offer error {type(exc).__name__}")
             return
-        if status == "empty":
+        if status in ("empty", "lock_busy"):
             gitclaim.note_worker_activity(self.home, src, now)
             try:
                 _live_skip = gitclaim.take_last_offer_empty_skip(self.home, src)
@@ -5744,19 +5880,23 @@ class Client:
                 _detail = gitclaim.format_empty_offer_detail(src, _empty_stats)
             except Exception:  # noqa: BLE001
                 _detail = ""
-            info(f"INFO git-claim bored empty nick={src} {_detail}".rstrip())
+            if status == "lock_busy":
+                info(f"INFO git-claim bored lock-contention nick={src}")
+            else:
+                info(f"INFO git-claim bored empty nick={src} {_detail}".rstrip())
             try:  # t816u: a bored seat with nothing to do is idle
                 self._workers().on_done(src, target)
             except Exception as exc:  # noqa: BLE001
                 info(f"WARN workers idle error {type(exc).__name__}")
             return
-        line = gitclaim.format_bored_busy_nak(src, "offer failed")
-        self._git_say(target, line)
-        info(f"INFO git-claim bored nack {line} nick={src}")
-        with contextlib.suppress(Exception):
-            gitclaim.announce_fleet_work(
-                self._digest_home(), "NAK", src, {}, detail="offer failed"
-            )
+        # Offer did not land. The seat is still waiting: do not NAK !bored.
+        info(f"INFO git-claim bored offer-failed status={status} nick={src}")
+        gitclaim.note_worker_activity(self.home, src, now)
+        self._git_say(target, gitclaim.format_nothing_queued(src))
+        try:
+            self._workers().on_done(src, target)
+        except Exception as exc:  # noqa: BLE001
+            info(f"WARN workers idle error {type(exc).__name__}")
 
     def _refresh_ledger(self) -> None:
         """t852u: learn PR commit authors (seat nicks) for the rows that could be offered next; bounded + cached."""
@@ -6118,13 +6258,18 @@ class Client:
                 inbound_transcript.append_inbound(self.home, target, src, body)
             except Exception:
                 pass
-        # Seat NACK: the ear files an intake issue with the seat log. The chair does not.
+        # Seat NACK or GIVEUP: the ear files an intake issue with the seat log. The chair does not.
         if to_channel and not getattr(self.args, "chair", False):
             try:
                 import ear_nack_intake
 
                 ear_nack_intake.maybe_file_nack(
-                    self.home, src, target, body, log=info
+                    self.home,
+                    src,
+                    target,
+                    body,
+                    log=info,
+                    install_root=(os.environ.get("BOB_INSTALL_ROOT") or ""),
                 )
                 ear_nack_intake.maybe_file_bored_nak(
                     self.home, src, target, body, log=info
@@ -6160,10 +6305,19 @@ class Client:
             return
         if self._maybe_focus_ignore(src, target, body, to_channel=to_channel):
             return
-        if to_channel and self._maybe_shop_listen(src, target, body):
-            return
+        # !bored is answered before shop-listen. A stuck ACK/DONE must not
+        # leave the seat with no reply.
         if to_channel and self._maybe_git_claim(src, target, body):
             return
+        if to_channel and body.strip().lower() != "!bored":
+            threading.Thread(
+                target=self._maybe_shop_listen,
+                args=(src, target, body),
+                name="shop-listen",
+                daemon=True,
+            ).start()
+            if shop_listen.parse_shop_job_line(body):
+                return
         if to_me:
             self._mark_pm_open(src)
             # FR #1546: capture Airc console Query replies for Invoke-AircRemote -ReplyFile.
@@ -6398,6 +6552,35 @@ class Client:
                 target=str(meta.get("target") or ""),
             )
             return None
+
+    def _recv_ready(self) -> bytes:
+        """Bytes already on the socket. Does not wait for the next line."""
+        sock = self.sock
+        if sock is None:
+            return b""
+        chunks: list[bytes] = []
+        total = 0
+        with self.lock:
+            try:
+                sock.settimeout(0)
+                while total < 262144:
+                    try:
+                        data = sock.recv(4096)
+                    except (socket.timeout, TimeoutError, BlockingIOError, ssl.SSLWantReadError):
+                        break
+                    if not data:
+                        break
+                    chunks.append(data)
+                    total += len(data)
+            except OSError:
+                return b"".join(chunks)
+            finally:
+                try:
+                    if self.sock is not None:
+                        self.sock.settimeout(float(recv_timeout_s()))
+                except OSError:
+                    pass
+        return b"".join(chunks)
 
     def reader(self) -> None:
         assert self.sock is not None
@@ -6717,12 +6900,33 @@ class Client:
                             pass
                     if cmd == "PRIVMSG" and " :" in wire:
                         target = parts[1].lstrip(":") if len(parts) > 1 else ""
+                        body = wire.split(" :", 1)[1]
+                        src_nick = prefix.split("!", 1)[0].lstrip(":")
+                        if body.strip().lower() == "!bored":
+                            if later_same_nick_bored(buf, src_nick):
+                                info(
+                                    f"INFO git-claim bored coalesce nick={src_nick}"
+                                )
+                                continue
+                            # Answer on the reader before any other shop line.
+                            # ACK/DONE bookkeeping runs on the privmsg thread.
+                            if getattr(self.args, "chair", False):
+                                now_bored = time.time()
+                                self._git_bored(src_nick, target, now_bored, chair=True)
+                                self._bored_bookkeeping(
+                                    src_nick, target, now_bored, chair=True
+                                )
+                                continue
+                        if getattr(self.args, "chair", False):
+                            self._ensure_privmsg_worker()
+                            self._privmsg_q.put((prefix, target, body))
+                            continue
                         self._call_handler(
                             "handle_privmsg",
                             self.handle_privmsg,
                             prefix,
                             target,
-                            wire.split(" :", 1)[1],
+                            body,
                             _dispatch_meta={
                                 "cmd": "PRIVMSG",
                                 "src": prefix.split("!", 1)[0],
@@ -6933,6 +7137,24 @@ class Client:
             except bobreport.DigestLockBusy as exc:
                 # FR #10455: transient lock contention is normal; bobcallback maps to 503.
                 info(f"INFO outbox-loop digest.lock busy: {exc}"[:220])
+            except OSError as exc:
+                # FR #11624: live TLS send faults (BAD_LENGTH, …) → reconnect, not intake.
+                if is_transient_live_tls_io_error(exc):
+                    detail = str(exc).replace("\n", " ").strip()[:160]
+                    info(
+                        f"INFO outbox-loop transient tls-io {type(exc).__name__}: {detail}"[
+                            :220
+                        ]
+                    )
+                    self.recv_idle_reconnect()
+                else:
+                    info(f"ERROR outbox-loop {type(exc).__name__}: {exc}"[:220])
+                    try:
+                        import runtime_failure
+
+                        runtime_failure.report("bob-ear", exc, site="outbox-loop")
+                    except Exception:
+                        pass
             except Exception as exc:  # noqa: BLE001 -- FR #5157 / #7839: one tick must not kill fuel
                 info(f"ERROR outbox-loop {type(exc).__name__}: {exc}"[:220])
                 try:
@@ -6959,6 +7181,14 @@ class Client:
         self._irc_session_started = time.time()
         if getattr(self.args, "chair", False):
             self._privs().announce()      # created here, before the reader/outbox threads exist
+            if not getattr(self, "_ready_work_started", False):
+                self._ready_work_started = True
+                threading.Thread(
+                    target=gitclaim.ready_work_loop,
+                    args=(self.stop,),
+                    name="ready-work",
+                    daemon=True,
+                ).start()
             # FR #3867: digest working_on may still name a job whose ACK was lost in the
             # restart window — promote matching unaccepted rows to accepted before !bored.
             try:
@@ -7074,12 +7304,32 @@ class Client:
             info("INFO once: session complete")
             debug_log(self.debug, "once: session complete")
             return
+        self._reader_stale_n = 0
         while not self.stop.is_set() and not self.dead.wait(timeout=1):
             if self._consume_control_quit():
                 break
             # FR #7896: bob-* ears do not run seat_liveness_loop. Reclaim and
             # restart a dead publish loop from the session idle tick.
             self.watch_publish_loop()
+            if getattr(self.args, "chair", False) and self.ready.is_set():
+                beat = float(getattr(self, "_reader_beat", 0) or 0)
+                age = time.monotonic() - beat if beat else 0.0
+                if beat and age > 8:
+                    self._reader_stale_n += 1
+                    info(
+                        f"INFO reader-stale age_s={age:.1f} n={self._reader_stale_n}"
+                    )
+                    try:
+                        sock = self.sock
+                        if sock is not None:
+                            sock.close()
+                    except Exception:
+                        pass
+                    if self._reader_stale_n >= 2:
+                        info("INFO reader-stale exit")
+                        os._exit(75)
+                else:
+                    self._reader_stale_n = 0
 
     def _nickserv_password(self) -> str:
         """Load nickserv password for GHOST/RELEASE (never log the value)."""

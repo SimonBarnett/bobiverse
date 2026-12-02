@@ -305,6 +305,13 @@ def test_fr10682_redispatch_after_done_is_same_job_not_new_ack():
     src = Path(ecw.__file__).read_text(encoding="utf-8")
     assert "offer = parsed or restart" in src
     assert "same_closed_job(closed, offer)" in src
+    assert "reason=not-run" in src
+    assert "def publish_seat_closed(" in src
+    assert "publish_shop_seat(nick)" in src
+    assert "publish_seat_closed(nick)" in src
+    assert 'nack_line(offer["task"], offer["repo"], offer["num"]) + " reason=not-run"' in src
+    assert '"nack-skip"' in src
+    assert 'f"PRIVMSG {shop} :reason=not-run"' not in src
 
 
 def test_busy_accepted_nak_is_a_restart():

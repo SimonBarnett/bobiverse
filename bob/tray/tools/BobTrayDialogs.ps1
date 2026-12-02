@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 # t828u: the Acknowledge (About) and Status dialogs are compiled exes (tools\bob-about.exe, tools\bob-status.exe; sources in
-# dialogs\). Status shows Grok accounts and the Copilot pool (no Cursor pool bars). The tray only (a) writes the status snapshot
+# dialogs\). Status shows Grok accounts (no Cursor pool bars; Copilot digest-only FR #11403). The tray only (a) writes the status snapshot
 # <root>\run\tray-status.json after every poll and (b) starts the exe.
 # Start-Process never waits, so the tray UI thread never blocks on a dialog or on the install scan; each exe is single-instance
 # (a second start just brings the open window forward). If an exe is missing the caller falls back to the old in-process dialog.
@@ -151,12 +151,20 @@ function New-BobTrayStatusModel {
                 elseif ($m.fuel_stale) { $barPct = $null }
             } catch { }
             $row = ConvertTo-BobTrayStatusBar -RemainingPct $barPct
-            $row.heading = $heading; $row.red = $false; $row.help = ''
+            $row.heading = $heading
+            $row.red = [bool]($heading -match '\[stale\]' -or $m.fuel_stale)
+            $row.help = ''
             $row.workers = @($m.worker_lines | Where-Object { $_ } | ForEach-Object { [string]$_ })   # "{irc nick}: {doing|idle}" from the digest
             $grok.Add($row)
         }
     }
     $ttl = $Title; if (-not $ttl -and $h) { $ttl = [string]$h.title }
+    if (-not $ttl -or $ttl -match '^(?i)bob\.?$' -or $ttl -eq 'starting') {
+        $midTitle = [string]$Machine
+        if (-not $midTitle -and $h) { $midTitle = [string]$h.machine }
+        if (-not $midTitle) { $midTitle = 'THIS-MACHINE' }
+        $ttl = '#Bobiverse - {0}' -f $midTitle.ToUpperInvariant()
+    }
     $copilotPool = $null; $copilotLine = ''; $copilotStaleLine = ''; $copilotFreshUntil = [int64]0
     $copilotTaskLines = @()
     if ($h) {
@@ -337,6 +345,8 @@ function Format-BobTrayStatusWorkerLine {
     )
     $n = ([string]$Nick).Trim()
     if (-not $n) { return $null }
+    # w-mh-* / w-io-* are short cloud nicks, not live seats. Do not paint them.
+    if ($n -match '^(?i)w-[a-z0-9]+-\d+$') { return $null }
     $st = ([string]$State).Trim().ToLowerInvariant()
     $sinceMins = $null
     $since = ([string]$WorkSince).Trim()
@@ -351,34 +361,39 @@ function Format-BobTrayStatusWorkerLine {
         } catch { $sinceMins = $null }
     }
     $text = 'idle'
-    if ($st -eq 'doing') {
-        $w = ([string]$Work) -replace '[
-
-	]+', ' '
-        $w = $w.Trim()
-        if (-not $w) { $w = 'working' }
-        $text = $w
-        if ($null -ne $sinceMins) { $text = ('{0} {1}m' -f $text, $sinceMins) }
+    $job = [string]$Work
+    $task = ''
+    $taskMatch = [regex]::Match($job, '(?i)\b(PR|MRB|FIX|UAT|FR)\b')
+    if ($taskMatch.Success) {
+        $task = $taskMatch.Groups[1].Value.ToUpperInvariant()
+        if ($task -eq 'FR') { $task = 'PR' }
     }
-    elseif ($st -eq 'idle' -and $null -ne $sinceMins) {
-        $text = ('idle {0}m' -f $sinceMins)
+    $jobRef = ''
+    $md = [regex]::Match($job, 'https://github\.com/([^/\s]+)/([^/\s]+)/(?:issues|pull)/(\d+)')
+    if ($md.Success) { $jobRef = '{0}/{1}#{2}' -f $md.Groups[1].Value, $md.Groups[2].Value, $md.Groups[3].Value }
+    else {
+        $short = [regex]::Match($job, '(?i)^([A-Za-z0-9_.-]+)\s+(?:MRB|FR|FIX|UAT)\s+#(\d+)')
+        if ($short.Success) { $jobRef = 'SimonBarnett/{0}#{1}' -f $short.Groups[1].Value, $short.Groups[2].Value }
+        else {
+            $bare = [regex]::Match($job, '([A-Za-z0-9_.-]{2,}/[A-Za-z0-9_.-]{2,})#(\d+)')
+            if ($bare.Success) { $jobRef = '{0}#{1}' -f $bare.Groups[1].Value, $bare.Groups[2].Value }
+        }
     }
-    elseif ($st -eq 'offered') {
-        $w = ([string]$Work) -replace '[
-
-	]+', ' '
-        $w = $w.Trim()
-        if ($w -and $w -ne 'offered') { $text = ('offered: {0}' -f $w) }
-        else { $text = 'offered' }
+    if ($st -eq 'doing' -or $st -eq 'offered' -or $st -eq 'running' -or $st -eq 'waiting') {
+        if ($jobRef) { $text = $(if ($task) { '{0} {1}' -f $task, $jobRef } else { $jobRef }) }
+        elseif ($job) {
+            $text = ($job -replace '[\r\n\t]+', ' ').Trim()
+            if (-not $text) { $text = 'working' }
+        }
+        else { $text = 'working' }
     }
-    $k = ([string]$Kind).Trim()
-    $sm = ([string]$StartModel).Trim()
-    if ($k -or $sm) {
-        $tag = if ($k -and $sm) { '{0}/{1}' -f $k, $sm } elseif ($sm) { $sm } else { $k }
-        $eff = ([string]$StartEffort).Trim()
-        if ($eff) { $tag = $tag + '/' + $eff }
-        if ($ModelMismatch -and $sm) { $tag = $tag + '!' }
-        $text = ('[{0}] {1}' -f $tag, $text)
+    # Minutes since the last Job Start (ON) or Job End (OFF). No model name.
+    if ($null -ne $sinceMins) {
+        $h = [int][Math]::Floor($sinceMins / 60)
+        $m = $sinceMins % 60
+        $age = $(if ($h -gt 0) { '{0} h {1} mn' -f $h, $m } else { '{0} mn' -f $m })
+        if ($st -eq 'idle') { $text = ('idle {0}' -f $age) }
+        else { $text = ('{0} {1}' -f $text, $age) }
     }
     return ('{0}: {1}' -f $n, $text)
 }

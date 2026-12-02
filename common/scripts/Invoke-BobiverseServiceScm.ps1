@@ -57,44 +57,43 @@ function Invoke-BobiverseScExe {
     return [pscustomobject]@{ ExitCode = $rc; Output = $raw }
 }
 
-function Invoke-BobiverseServiceScViaSystem {
-    <# Run one sc.exe verb as SYSTEM via a short-lived scheduled task. Writes result JSON. #>
+function Invoke-BobiverseScExeViaSystem {
+    <# FR #11757: run arbitrary sc.exe argv as SYSTEM (hidden service DACL). Args via JSON file. #>
     param(
-        [Parameter(Mandatory)][string]$Name,
-        [Parameter(Mandatory)][ValidateSet('query', 'start', 'stop')][string]$Verb,
-        [int]$TimeoutSec = 90
+        [Parameter(Mandatory)][string[]]$ScArgs,
+        [int]$TimeoutSec = 45
     )
-    if ($Name -notmatch '^[A-Za-z0-9_.-]{1,64}$') { throw 'bad service name' }
+    if (-not $ScArgs -or $ScArgs.Count -lt 1) { throw 'sc args required' }
     $base = if ($env:ProgramData) { $env:ProgramData } else { 'C:\ProgramData' }
     $work = Join-Path $base 'Bobiverse\run\airc-scm-system'
     New-Item -ItemType Directory -Force -Path $work | Out-Null
     $stamp = [Guid]::NewGuid().ToString('N')
     $result = Join-Path $work ("result-{0}.json" -f $stamp)
     $wrapper = Join-Path $work ("run-{0}.ps1" -f $stamp)
+    $argsFile = Join-Path $work ("sc-args-{0}.json" -f $stamp)
     $sc = Join-Path $env:SystemRoot 'System32\sc.exe'
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($argsFile, ($ScArgs | ConvertTo-Json -Compress), $utf8)
     $body = @'
 param()
 $ErrorActionPreference = "Stop"
 $sc = "__SC__"
-$Name = "__NAME__"
-$Verb = "__VERB__"
+$ArgsFile = "__ARGS__"
 $Result = "__RESULT__"
-switch ($Verb) {
-    "query" { $raw = & $sc query $Name 2>&1 | Out-String; $rc = $LASTEXITCODE }
-    "start" { $raw = & $sc start $Name 2>&1 | Out-String; $rc = $LASTEXITCODE }
-    "stop" { $raw = & $sc stop $Name 2>&1 | Out-String; $rc = $LASTEXITCODE }
-}
+$scArgs = Get-Content -LiteralPath $ArgsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+$raw = & $sc @scArgs 2>&1 | Out-String
+$rc = $LASTEXITCODE
 $iden = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $obj = @{
     exitCode = $rc
     output = $raw
     identity = $iden
-    verb = $Verb
+    verb = [string]$scArgs[0]
 }
 $utf8 = New-Object System.Text.UTF8Encoding $false
 [System.IO.File]::WriteAllText($Result, ($obj | ConvertTo-Json -Compress), $utf8)
-'@.Replace('__SC__', $sc).Replace('__NAME__', $Name).Replace('__VERB__', $Verb).Replace('__RESULT__', $result)
-    $utf8 = New-Object System.Text.UTF8Encoding $false
+try { Remove-Item -LiteralPath $ArgsFile -Force -ErrorAction SilentlyContinue } catch { }
+'@.Replace('__SC__', $sc).Replace('__ARGS__', $argsFile).Replace('__RESULT__', $result)
     [System.IO.File]::WriteAllText($wrapper, $body, $utf8)
     $taskName = 'bobiverse-airc-scm-control'
     $argLine = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $wrapper
@@ -113,8 +112,9 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
     }
     try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue } catch { }
     try { Remove-Item -LiteralPath $wrapper -Force -ErrorAction SilentlyContinue } catch { }
+    try { Remove-Item -LiteralPath $argsFile -Force -ErrorAction SilentlyContinue } catch { }
     if (-not (Test-Path -LiteralPath $result)) {
-        throw "SYSTEM sc $Verb timed out after ${TimeoutSec}s"
+        throw "SYSTEM sc $($ScArgs[0]) timed out after ${TimeoutSec}s"
     }
     $parsed = Get-Content -LiteralPath $result -Raw -Encoding UTF8 | ConvertFrom-Json
     try { Remove-Item -LiteralPath $result -Force -ErrorAction SilentlyContinue } catch { }
@@ -124,6 +124,101 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
         Identity = [string]$parsed.identity
         Via = 'system'
     }
+}
+
+function Invoke-BobiverseServiceScViaSystem {
+    <# Run one sc.exe verb as SYSTEM via a short-lived scheduled task. Writes result JSON. #>
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][ValidateSet('query', 'start', 'stop')][string]$Verb,
+        [int]$TimeoutSec = 90
+    )
+    if ($Name -notmatch '^[A-Za-z0-9_.-]{1,64}$') { throw 'bad service name' }
+    return Invoke-BobiverseScExeViaSystem -ScArgs @($Verb, $Name) -TimeoutSec $TimeoutSec
+}
+
+function Set-BobiverseNativeServiceConfigRegistry {
+    <# FR #11757: MSI upgrade when sc config is access-denied but the SCM registry key exists. #>
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$BinPath,
+        [ValidateSet('auto', 'demand', 'disabled')][string]$Start = 'auto',
+        [string]$DisplayName = '',
+        [string]$Account = 'LocalSystem'
+    )
+    if ($Name -notmatch '^[A-Za-z0-9_.-]{1,64}$') { throw 'bad service name' }
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
+    if (-not (Test-Path -LiteralPath $key)) { throw "registry key missing for $Name" }
+    $startDword = switch ($Start) {
+        'demand' { 3 }
+        'disabled' { 4 }
+        default { 2 }
+    }
+    Set-ItemProperty -LiteralPath $key -Name ImagePath -Value $BinPath
+    Set-ItemProperty -LiteralPath $key -Name Start -Value $startDword -Type DWord
+    if ($DisplayName) {
+        Set-ItemProperty -LiteralPath $key -Name DisplayName -Value $DisplayName
+    }
+    if ($Account -ieq 'LocalSystem') {
+        Set-ItemProperty -LiteralPath $key -Name ObjectName -Value 'LocalSystem'
+    }
+    Write-Host "INFO FR #11757 registry configured $Name"
+}
+
+function Invoke-BobiverseServiceScConfig {
+    <# sc config with SYSTEM retry and registry fallback for hidden services (FR #11757). #>
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$BinPath,
+        [ValidateSet('auto', 'demand', 'disabled')][string]$Start = 'auto',
+        [string]$DisplayName = '',
+        [string]$Account = 'LocalSystem',
+        [int]$TimeoutSec = 45
+    )
+    if ($Name -notmatch '^[A-Za-z0-9_.-]{1,64}$') { throw 'bad service name' }
+    $startWord = switch ($Start) {
+        'demand' { 'demand' }
+        'disabled' { 'disabled' }
+        default { 'auto' }
+    }
+    $disp = if ($DisplayName) { $DisplayName } else { $Name }
+    $configArgs = @('config', $Name, 'binPath=', $BinPath, 'start=', $startWord, 'DisplayName=', $disp)
+    if ($Account -ieq 'LocalSystem') { $configArgs += @('obj=', 'LocalSystem') }
+    $sc = Join-Path $env:SystemRoot 'System32\sc.exe'
+    $raw = & $sc @configArgs 2>&1 | Out-String
+    $rc = $LASTEXITCODE
+    if ($rc -eq 0) {
+        Write-Host "INFO sc config $Name (direct)"
+        return [pscustomobject]@{ ExitCode = 0; Via = 'direct' }
+    }
+    if (-not (Test-BobiverseScAccessDenied -Out $raw -ExitCode $rc)) {
+        throw "sc config $Name failed ($rc)"
+    }
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
+    try {
+        $sys = Invoke-BobiverseScExeViaSystem -ScArgs $configArgs -TimeoutSec $TimeoutSec
+        if ($sys.ExitCode -eq 0) {
+            Write-Host "INFO sc config $Name via=system"
+            return [pscustomobject]@{ ExitCode = 0; Via = 'system' }
+        }
+        $raw = $sys.Output
+        $rc = $sys.ExitCode
+    } catch {
+        Write-Host ("WARN FR #11757 SYSTEM sc config: {0}" -f $_.Exception.Message)
+    }
+    if (Test-Path -LiteralPath $key) {
+        Set-BobiverseNativeServiceConfigRegistry -Name $Name -BinPath $BinPath -Start $Start `
+            -DisplayName $disp -Account $Account
+        if (Get-Command Get-BobiverseNativeServiceImagePath -ErrorAction SilentlyContinue) {
+            $img = Get-BobiverseNativeServiceImagePath -Name $Name
+        } else {
+            $img = [string](Get-ItemProperty -LiteralPath $key -Name ImagePath -ErrorAction SilentlyContinue).ImagePath
+        }
+        if ($img -and ($img -eq $BinPath)) {
+            return [pscustomobject]@{ ExitCode = 0; Via = 'registry' }
+        }
+    }
+    throw "sc config $Name failed ($rc)"
 }
 
 function Invoke-BobiverseServiceSc {

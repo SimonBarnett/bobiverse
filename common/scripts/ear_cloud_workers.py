@@ -24,6 +24,8 @@ from typing import Any, Callable
 
 ACCEPT_TYPES = frozenset({"FR", "MRB", "FIX"})
 BORED_EVERY_S = 60.0
+# After the agent process exits, say !bored once this delay has passed.
+BORED_AFTER_END_S = 1.0
 # Chair pushes the next job on DONE. !bored in that window is NAK busy (offered).
 PUSH_QUIET_S = 20.0
 AGENT_STALL_S = 20 * 60.0
@@ -805,18 +807,104 @@ def agent_exit_detail(
     return f"exit_{code}"
 
 
+def _grok_agent_exe() -> str:
+    home = os.environ.get("USERPROFILE") or str(Path.home())
+    candidate = Path(home) / ".grok" / "bin" / "agent.exe"
+    if candidate.is_file():
+        return str(candidate)
+    return "agent.exe"
+
+
+def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -> str:
+    """Rewrite launch-cursor.ps1 when the Bob row CLI is Grok Build.
+
+    Returns the launcher name recorded for the route log.
+    """
+    launcher = rd / "launch-cursor.ps1"
+    via = "agent.cmd"
+    if not row or not _cli_is_grok(row.get("cli") or ""):
+        (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+        return via
+    if not launcher.is_file():
+        (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+        return via
+    model = str(row.get("model") or "").strip()
+    effort = str(row.get("effort") or "").strip()
+    context = str(row.get("context") or "").strip()
+    agent = _grok_agent_exe().replace("'", "''")
+    ws = str(cwd).replace("'", "''")
+    flags = f"& '{agent}' --cwd '{ws}' --trust"
+    if model:
+        flags += f" --model '{model.replace(chr(39), chr(39)*2)}'"
+    if effort:
+        flags += f" --reasoning-effort '{effort.replace(chr(39), chr(39)*2)}'"
+    flags += " -- $prompt"
+    lines = launcher.read_text(encoding="utf-8").splitlines()
+    replaced = False
+    out: list[str] = []
+    for line in lines:
+        if line.startswith("& '") and not replaced:
+            out.append(flags)
+            replaced = True
+        else:
+            out.append(line)
+    if context.isdigit():
+        label = int(context)
+        window = label * 1000 if label < 1000 else label
+        cfg = rd / "grok-config.json"
+        cfg.write_text(
+            json.dumps({"model": {model or "default": {"context_window": window}}}) + "\n",
+            encoding="utf-8",
+        )
+        out.insert(1, f"$env:GROK_CONFIG = '{str(cfg).replace(chr(39), chr(39)*2)}'")
+    launcher.write_text("\n".join(out) + "\n", encoding="utf-8")
+    via = "agent.exe"
+    (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+    return via
+
+
 def cursor_worker_argv(exe: str, cwd: str, prompt: str, run_dir: Path | str) -> list[str]:
-    """Same Cursor start as bob-worker build_launch: powershell file, no -p, skill-dag mcp.json."""
+    """Start the cloud seat with the Weights Bob row (CLI, model, context, effort)."""
     if not (cwd or "").strip():
         raise ValueError("cloud seat workspace is empty")
     rd = Path(run_dir)
     prepare_cloud_seat_run_dir(rd)
+    row = weights_agent_row("Bob")
+    saved_model = os.environ.get("BOB_CURSOR_MODEL")
+    saved_grok = os.environ.get("BOB_GROK_MODEL")
+    saved_effort = os.environ.get("BOB_GROK_EFFORT")
+    saved_start_effort = os.environ.get("BOB_WORKER_START_EFFORT")
+    if row.get("model"):
+        os.environ["BOB_CURSOR_MODEL"] = row["model"]
+        os.environ["BOB_GROK_MODEL"] = row["model"]
+    if row.get("effort"):
+        os.environ["BOB_GROK_EFFORT"] = row["effort"]
+        os.environ["BOB_WORKER_START_EFFORT"] = row["effort"]
     import bob_worker
-    spec = bob_worker.build_launch("cursor", "agent", cwd, prompt, exe, rd)
+    try:
+        spec = bob_worker.build_launch("cursor", "agent", cwd, prompt, exe, rd)
+    finally:
+        if saved_model is None:
+            os.environ.pop("BOB_CURSOR_MODEL", None)
+        else:
+            os.environ["BOB_CURSOR_MODEL"] = saved_model
+        if saved_grok is None:
+            os.environ.pop("BOB_GROK_MODEL", None)
+        else:
+            os.environ["BOB_GROK_MODEL"] = saved_grok
+        if saved_effort is None:
+            os.environ.pop("BOB_GROK_EFFORT", None)
+        else:
+            os.environ["BOB_GROK_EFFORT"] = saved_effort
+        if saved_start_effort is None:
+            os.environ.pop("BOB_WORKER_START_EFFORT", None)
+        else:
+            os.environ["BOB_WORKER_START_EFFORT"] = saved_start_effort
     for path, text in spec.files.items():
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(text, encoding="utf-8")
     bob_worker.write_cursor_skill_dag_mcp_config_if_agent(spec)
+    _apply_bob_row_to_cursor_launcher(rd, cwd, row)
     return list(spec.argv)
 
 
@@ -1144,13 +1232,53 @@ def resolve_cursor_cloud_api_key(
     return ""
 
 
+def weights_agent_row(name: str, env: dict[str, str] | None = None) -> dict[str, str]:
+    """Weights agent row from GET /models: cli, model, context, effort.
+
+    The Bob row is the cloud-worker start. The Copilot row is the copilot-seat start.
+    """
+    import models_webhook as mw
+
+    try:
+        mw.clear_models_webhook_cache()
+        doc = mw.fetch_models_get_document(env=env, force=True) or {}
+    except Exception:
+        return {}
+    agents = doc.get("agents") if isinstance(doc, dict) else None
+    rows = []
+    if isinstance(agents, list):
+        rows = [r for r in agents if isinstance(r, dict)]
+    elif isinstance(agents, dict):
+        rows = [r for r in agents.values() if isinstance(r, dict)]
+    want = str(name or "").strip().lower()
+    for row in rows:
+        if str(row.get("agent") or "").strip().lower() != want:
+            continue
+        return {
+            "cli": str(row.get("cli") or "").strip(),
+            "model": str(row.get("model") or "").strip(),
+            "context": str(row.get("context") or "").strip(),
+            "effort": str(row.get("effort") or "").strip(),
+        }
+    return {}
+
+
+def _cli_is_grok(cli: str) -> bool:
+    folded = str(cli or "").strip().lower().replace(" ", "").replace("-", "")
+    return folded in ("grok", "grokbuild")
+
+
 def resolve_cursor_model(env: dict[str, str] | None = None) -> str:
-    """Cursor model from the fleet /models settings, then the Cursor CLI file.
+    """Cloud-worker model from the Weights Bob row, then cursor settings.
 
     Returns '' when neither source has a concrete id. Callers must not start seats.
     """
     import worker_start_model as wsm
 
+    bob = weights_agent_row("Bob", env)
+    model = wsm.concrete_model_id(bob.get("model"))
+    if model:
+        return model
     settings = wsm.resolved_start_settings("cursor", env=env)
     model = wsm.concrete_model_id(settings.get("model"))
     if model:
@@ -1686,6 +1814,88 @@ def bored_due(
     return (float(now) - float(last_bored)) >= float(every)
 
 
+def publish_shop_seat(nick: str, *, state: str = "", work: str = "") -> dict | None:
+    """POST the seat onto the digest. Chair !bored upserts were not landing for this ear.
+
+    Omit state on !bored. A forced idle upsert cleared a seat that was still doing.
+    A non-empty work string uses worker-work so the tray can show owner/repo#n.
+    """
+    import bobreport
+
+    n = (nick or "").strip()
+    mid = ""
+    cloud = bobreport.parse_cloud_seat_nick(n)
+    if cloud:
+        mid = cloud[0]
+    else:
+        try:
+            import bob_copilot as bc
+
+            got = bc.parse_copilot_seat_nick(n)
+            if got:
+                mid = str(got[0])
+        except Exception:
+            mid = ""
+        if not mid:
+            seat = bobreport.parse_seat_nick(n)
+            if seat:
+                mid = seat[0]
+    if not mid or not bobreport.is_worker_nick(n):
+        return None
+    payload: dict = {
+        "op": "worker-upsert",
+        "machine": mid,
+        "nick": n,
+    }
+    if state:
+        payload["state"] = state
+    if work:
+        payload["op"] = "worker-work"
+        payload["work"] = work
+        payload["working_on"] = work
+    try:
+        bobreport.post_report_json(payload, timeout=8)
+    except Exception:
+        return None
+    return payload
+
+
+def publish_seat_closed(nick: str) -> dict | None:
+    """Drop this nick from the digest. Called when the seat connection ends.
+
+    A seat that has left the shop must not stay listed. The ear posts
+    worker-remove itself; it does not wait for the chair to notice.
+    """
+    import bobreport
+
+    n = (nick or "").strip()
+    mid = ""
+    cloud = bobreport.parse_cloud_seat_nick(n)
+    if cloud:
+        mid = cloud[0]
+    else:
+        try:
+            import bob_copilot as bc
+
+            got = bc.parse_copilot_seat_nick(n)
+            if got:
+                mid = str(got[0])
+        except Exception:
+            mid = ""
+        if not mid:
+            seat = bobreport.parse_seat_nick(n)
+            if seat:
+                mid = seat[0]
+    if not mid or not bobreport.is_worker_nick(n):
+        return None
+    payload = {"op": "worker-remove", "machine": mid, "nick": n}
+    try:
+        bobreport.post_report_json(payload, timeout=8)
+    except Exception:
+        return None
+    return payload
+
+
 def register_lines(nick: str, irc_pass: str) -> list[str]:
     """Server PASS, then NICK/USER. The password must not be logged."""
     lines: list[str] = []
@@ -1784,6 +1994,42 @@ def outbox_has_ack(path: Path | str, task: str, repo: str, num: str) -> bool:
     return False
 
 
+_CLOUD_ACTIVE_JOB: dict[str, str] = {}
+
+
+def _set_cloud_active_job(nick: str, job: str) -> None:
+    key = (nick or "").strip()
+    if not key:
+        return
+    if (job or "").strip():
+        _CLOUD_ACTIVE_JOB[key] = job.strip()
+    else:
+        _CLOUD_ACTIVE_JOB.pop(key, None)
+
+
+_SHOP_VERB_TOKENS = frozenset({"ACK", "DONE", "GIVEUP", "NACK"})
+
+
+def cloud_intake_why(reason: str, detail: str, *, exc: BaseException | None = None) -> str:
+    """Shop GIVEUP reason= wins; else the exception class (e.g. ConnectionError)."""
+    m = re.search(r"(?i)\breason=([^\s]+)", detail or "")
+    if m:
+        token = safe_irc_reason(m.group(1))
+        if token and token.upper() not in _SHOP_VERB_TOKENS:
+            return token
+    if exc is not None:
+        return type(exc).__name__
+    bare = safe_irc_reason(reason) or ""
+    if bare and bare.upper() not in _SHOP_VERB_TOKENS:
+        return bare
+    return "agent_error"
+
+
+def agent_stall_giveup_line(task: str, repo: str, num: str) -> str:
+    """Shop wire when a cloud agent outlives AGENT_STALL_S without DONE/NACK/GIVEUP."""
+    return f"GIVEUP {task} {repo}#{num} reason=agent_stall"
+
+
 def _publish_cloud_seat_work(install_root: Path | str, nick: str, body: str, log: Callable[[str], None]) -> None:
     """Job Start, Job End, ACK, and DONE update the digest before the next shop line."""
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
@@ -1807,9 +2053,10 @@ def report_agent_error(
     install_root: Path | str,
     log: Callable[[str], None],
     opener: Callable[..., Any] | None = None,
+    exc: BaseException | None = None,
 ) -> None:
     """CAST IRON: every cloud-agent error is an intake issue on bobiverse."""
-    why = safe_irc_reason(reason) or "agent_error"
+    why = cloud_intake_why(reason, detail, exc=exc)
     evidence = safe_irc_reason(detail)
     payload = {
         "kind": "issue",
@@ -1820,7 +2067,8 @@ def report_agent_error(
             f"where: {nick} job {job}\n"
             f"evidence: {evidence}\n"
             f"agent log: home/cloud-seats/{nick}/agent.log\n"
-            "fix: the ear raises this class with POST /bob/v1/intake"
+            "fix: after AGENT_STALL_S the ear GIVEUPs reason=agent_stall, terminates the agent, "
+            "and files POST /bob/v1/intake"
         ),
         "idempotency_key": f"cloud-agent:{nick}:{job}:{why}"[:128],
         "source": {"machine": nick.split("-")[0], "agent": "ear-cloud", "skill_book": "bobiverse-bob"},
@@ -1833,11 +2081,23 @@ def report_agent_error(
         with open_url(request, timeout=15) as resp:
             log(log_line("intake", nick, job=job, status=getattr(resp, "status", "")))
     except Exception as exc:  # noqa: BLE001 - queue locally, never drop the error
-        root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
-        queued = root / "home" / "report-outbox"
-        queued.mkdir(parents=True, exist_ok=True)
         name = "report-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", f"{nick}-{job}-{why}")[:80] + ".json"
-        (queued / name).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        try:
+            import bob_home
+            import intake
+
+            install = (
+                Path(install_root)
+                if str(install_root or "").strip()
+                else Path(r"C:\ai\bob")
+            )
+            dirs = bob_home.report_outbox_dirs(
+                ear_home=install / "home",
+                install_root=install,
+            )
+            intake.queue_report_outbox_payload(dirs, payload, filename=name)
+        except OSError:
+            pass
         log(log_line("intake", nick, job=job, reason=type(exc).__name__, queued=name))
 
 
@@ -1896,25 +2156,33 @@ def run_one_seat(
         helo_sent = False
         has_work = False
         closed: dict[str, str] | None = None
+        not_run_sent: set[str] = set()
         last_bored = 0.0
+        next_bored_at = 0.0
         released_at = 0.0
         server_error = ""
         buf = ""
 
         def _say_bored(*, force: bool = False) -> None:
-            nonlocal last_bored
+            nonlocal last_bored, next_bored_at
             sup_reason, sup_src = _seat_suppressed()
             if sup_reason:
                 log(log_line("suppressed", nick, reason=sup_reason, source=sup_src))
                 stop.set()
                 raise ConnectionError("suppressed")
-            if not force and not bored_due(
-                has_work, last_bored, time.monotonic(), released_at=released_at
+            now = time.monotonic()
+            after_end = next_bored_at > 0 and now >= next_bored_at
+            if not force and not after_end and not bored_due(
+                has_work, last_bored, now, released_at=released_at
             ):
+                return
+            if has_work and not force:
                 return
             _irc_send(sock, f"PRIVMSG {shop} :!bored")
             log(log_line("!BORED", nick))
-            last_bored = time.monotonic()
+            publish_shop_seat(nick)
+            last_bored = now
+            next_bored_at = 0.0
 
         while not stop.is_set():
             try:
@@ -1949,6 +2217,7 @@ def run_one_seat(
                     log(log_line("HELO", nick, model=model, build=build))
                     helo_sent = True
                     note_cloud_connected(nick, True)
+                    publish_shop_seat(nick)
                     _say_bored()
                 if "PRIVMSG" not in line or not helo_sent:
                     continue
@@ -1972,18 +2241,22 @@ def run_one_seat(
                     log(log_line("drain-nack", nick, task=offer["task"], job=job))
                     continue
                 if offer and same_closed_job(closed, offer):
-                    finish = (closed or {}).get("line") or ""
-                    if finish:
-                        _irc_send(sock, f"PRIVMSG {shop} :{finish}")
+                    # This nick already finished the job and did not start again.
+                    # One NACK carries the reason. Later assigns of that number
+                    # are ignored so !bored does not NAK every minute.
+                    job_key = f"{offer['task']}|{offer['repo']}|{offer['num']}".lower()
+                    job = f"{offer['repo']}#{offer['num']}"
+                    if job_key in not_run_sent:
                         log(log_line(
-                            "resend", nick, task=offer["task"],
-                            job=f"{offer['repo']}#{offer['num']}", text=finish[:120],
+                            "nack-skip", nick, task=offer["task"], job=job, reason="not-run",
                         ))
-                    else:
-                        log(log_line(
-                            "ignore", nick, task=offer["task"],
-                            job=f"{offer['repo']}#{offer['num']}", reason="closed",
-                        ))
+                        continue
+                    not_run_sent.add(job_key)
+                    wire = nack_line(offer["task"], offer["repo"], offer["num"]) + " reason=not-run"
+                    _irc_send(sock, f"PRIVMSG {shop} :{wire}")
+                    log(log_line(
+                        "nack", nick, task=offer["task"], job=job, reason="not-run",
+                    ))
                     continue
                 if restart and not has_work:
                     parsed = restart
@@ -2170,11 +2443,16 @@ def run_one_seat(
                 write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
                 agent_log = seat_agent_log(outbox.parent)
                 out_off = outbox.stat().st_size
+                via_path = run_dir / "launch-via.txt"
+                launcher_name = "agent.cmd"
+                if via_path.is_file():
+                    launcher_name = via_path.read_text(encoding="utf-8").strip() or launcher_name
                 log(log_line(
                     "route", nick, task=parsed["task"], job=job, model=model,
-                    launcher="agent.cmd", gh=gh_source,
+                    launcher=launcher_name, gh=gh_source,
                     session=cursor_session_label(child_env),
                 ))
+                _set_cloud_active_job(nick, job)
                 try:
                     append_agent_log(agent_log, f"launch {parsed['task']} {job}")
                     proc = start_agent_process(
@@ -2300,6 +2578,24 @@ def run_one_seat(
                                 install_root=install_root,
                                 log=log,
                             )
+                            finish = agent_stall_giveup_line(
+                                parsed["task"], parsed["repo"], parsed["num"]
+                            )
+                            append_seat_outbox(outbox, shop, finish)
+                            _irc_send(sock, f"PRIVMSG {shop} :{finish}")
+                            _publish_cloud_seat_work(install_root, nick, finish, log)
+                            closed = {
+                                "task": parsed["task"],
+                                "repo": parsed["repo"],
+                                "num": parsed["num"],
+                                "line": finish.strip(),
+                            }
+                            log(log_line("outbox", nick, task=parsed["task"], job=job, text=finish[:120]))
+                            finished = True
+                            job_stop.set()
+                            if proc.poll() is None:
+                                with contextlib.suppress(Exception):
+                                    proc.terminate()
                         if code is None and not finished:
                             sleep(0.2)
                             continue
@@ -2374,9 +2670,8 @@ def run_one_seat(
                         if proc.poll() is None:
                             proc.terminate()
                         has_work = False
-                        # The 1s recv timeout would otherwise !bored at once.
-                        # The chair often already has the next offer pending.
-                        last_bored = time.monotonic()
+                        # Say !bored 1s after the agent process exits.
+                        next_bored_at = time.monotonic() + BORED_AFTER_END_S
                         break
                 except Exception as exc:  # noqa: BLE001 - one job must not kill the seat
                     try:
@@ -2397,18 +2692,26 @@ def run_one_seat(
                         pass
                     log(log_line("outbox", nick, job=job, text=finish[:120]))
                     report_agent_error(
-                        nick=nick, job=job, reason="GIVEUP", detail=finish,
-                        install_root=install_root, log=log,
+                        nick=nick,
+                        job=job,
+                        reason=type(exc).__name__,
+                        detail=finish,
+                        install_root=install_root,
+                        log=log,
+                        exc=exc,
                     )
                     has_work = False
-                    last_bored = time.monotonic()
-                # Do not !bored here. The next offer is often already in the
-                # socket buffer (chair pending-offer). Reading it ACKs the job.
-                # An immediate !bored is NAK !BORED busy (pending-offer ...).
-                # last_bored is stamped so the 1s recv timeout also waits
-                # BORED_EVERY_S before the next idle !bored.
+                    next_bored_at = time.monotonic() + BORED_AFTER_END_S
+                finally:
+                    _set_cloud_active_job(nick, "")
+                # Do not !bored on this line. The recv timeout fires
+                # BORED_AFTER_END_S later, unless the next assign is already in.
     finally:
         note_cloud_connected(nick, False)
+        try:
+            publish_seat_closed(nick)
+        except Exception:
+            pass
         try:
             sock.close()
         except Exception:
@@ -2487,6 +2790,22 @@ def run_pair(
                     stop=stop,
                     suppress_check=suppress_check,
                 )
+            except ConnectionError as exc:
+                err_fields = exception_log_fields(exc)
+                msg = str(err_fields.get("reason") or type(exc).__name__)
+                delay = note_connect_failure(msg)
+                write(log_line("cloud-agent-failure", nick, retry_s=int(delay), **err_fields))
+                if safe_irc_reason(str(exc)) != "suppressed":
+                    job = _CLOUD_ACTIVE_JOB.get(nick, "")
+                    if job:
+                        report_agent_error(
+                            nick=nick,
+                            job=job,
+                            reason="ConnectionError",
+                            detail=safe_irc_reason(str(exc)) or msg,
+                            install_root=install_root,
+                            log=write,
+                        )
             except Exception as exc:  # noqa: BLE001 - recycle this nick only
                 err_fields = exception_log_fields(exc)
                 delay = note_connect_failure(str(err_fields.get("reason") or "error"))

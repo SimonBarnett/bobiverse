@@ -717,14 +717,10 @@ function New-FaRobotIcon {
 
 function Get-BobTrayVendorNotifyIcon {
     param([string]$Root)
-    $exe = Join-Path $Root 'vendor\jeeves\JeevesAgent.exe'
-    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return $null }
-    try {
-        $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
-        if ($ico) { return $ico }
-    }
-    catch { }
-    return $null
+    $icoPath = Join-Path $Root 'assets\bob-systray.ico'
+    if (-not (Test-Path -LiteralPath $icoPath -PathType Leaf)) { return $null }
+    try { return (New-Object System.Drawing.Icon $icoPath, 16, 16) }
+    catch { return $null }
 }
 
 $script:bobTrayVendorNotifyIcon = Get-BobTrayVendorNotifyIcon -Root $RepoRoot
@@ -733,7 +729,7 @@ if ($script:bobTrayVendorNotifyIcon) {
     $iconAlertA = $script:bobTrayVendorNotifyIcon
     $iconAlertB = $script:bobTrayVendorNotifyIcon
     $iconContext = $script:bobTrayVendorNotifyIcon
-    Write-TrayLog 'tray icon vendor\jeeves\JeevesAgent.exe'
+    Write-TrayLog 'tray icon assets\bob-systray.ico source=https://bob.ntsa.uk/favicon.ico'
 } else {
     $iconIdle = New-FaRobotIcon -Badge ([System.Drawing.Color]::Transparent)
     $iconAlertA = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(220, 50, 47))
@@ -2622,7 +2618,7 @@ $seen = @{
 
 function Test-JobsWatcherUp {
     # FR #11032: bare Get-CimInstance can exceed the 45s jobs-watcher step (flamingo ex).
-    $rows = @(Get-BobWin32ProcessRows -TimeoutSec 8)
+    $rows = @(Get-BobWin32ProcessRows -TimeoutSec 5)
     return @($rows | Where-Object {
             $_.CommandLine -and
             $_.CommandLine -match 'Watch-BobJobs\.ps1' -and
@@ -2631,7 +2627,8 @@ function Test-JobsWatcherUp {
 }
 
 function Test-IrcAgentUp {
-    $hits = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    # FR #10482: bounded Win32_Process for tray engine health probes.
+    $hits = @(Get-BobWin32ProcessRows -TimeoutSec 5 |
         Where-Object {
             $_.CommandLine -and
             $_.CommandLine -match 'irc_agent\.py' -and
@@ -2641,7 +2638,7 @@ function Test-IrcAgentUp {
 }
 
 function Test-BobiverseWatcherUp {
-    $hits = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    $hits = @(Get-BobWin32ProcessRows -TimeoutSec 5 |
         Where-Object {
             $_.CommandLine -and
             ($_.CommandLine -match 'Watch-Bobiverse\.ps1' -or $_.CommandLine -match '_Watch-Bobiverse')
@@ -3084,10 +3081,8 @@ function Update-Hover {
                     # Format-BobCursorAccountLabel will pick tip/overspend when RemainingPct empty
                 }
             }
-            # FR #6317 / MRB #6321: pass hover-formatted Copilot line + bar (Format-BobCopilotPoolLine is module-private).
-            $copilotBarPct = $null
-            try { if ($h.copilot_bar -and $h.copilot_bar.known) { $copilotBarPct = [int]$h.copilot_bar.pct } } catch { $copilotBarPct = $null }
-            Rebuild-BobTrayTiles -Machines @($h.machines) -CursorPools @($h.cursor_pools) -AccountName $h.account_name -AccountPct $h.account_remaining_pct -AccountLabel $h.account_label -AccountReset $h.account_reset_label -AccountOverageGbp $h.account_overage_gbp -ChairChannels @($h.chair_channels) -CopilotPool $h.copilot_pool -CopilotLine ([string]$h.copilot_line) -CopilotBarPct $copilotBarPct -CopilotTaskLines @($h.copilot_task_lines) -OpencodeLine $h.opencode_line -OpencodeFree $h.opencode_free -OpencodeGo $h.opencode_go -OpencodeWindows $h.opencode_windows -OpencodeWindowLines @($h.opencode_window_lines) -DigestPoolRows @($h.digest_pools)
+            # FR #11403: TipForm does not paint Copilot (digest/snapshot fields unchanged).
+            Rebuild-BobTrayTiles -Machines @($h.machines) -CursorPools @($h.cursor_pools) -AccountName $h.account_name -AccountPct $h.account_remaining_pct -AccountLabel $h.account_label -AccountReset $h.account_reset_label -AccountOverageGbp $h.account_overage_gbp -ChairChannels @($h.chair_channels) -OpencodeLine $h.opencode_line -OpencodeFree $h.opencode_free -OpencodeGo $h.opencode_go -OpencodeWindows $h.opencode_windows -OpencodeWindowLines @($h.opencode_window_lines) -DigestPoolRows @($h.digest_pools)
             if ($script:alertLabel) {
                 $script:alertLabel.Text = ('alert: {0}' -f $script:alertKind)
                 $yAlert = 40
@@ -4093,8 +4088,8 @@ function Add-BobTrayUsageRow {
 function Rebuild-BobTrayTiles {
     # FR #4938 / FR #5032: TipForm shows per-machine Grok pool rows (no 'Grok accounts' heading).
     # Obsolete Cursor spending-group bars (high cost / Low cost foreach) stay removed.
-    # FR #7243 / #7326: digest-driven fleet families (OpenCode go + Copilot). xAI weekly is per-shop.
-    param($Machines, $CursorPools, $AccountName, $AccountPct, $AccountLabel, $AccountReset, $AccountOverageGbp, $ChairChannels, $CopilotPool, $CopilotLine = '', $CopilotBarPct = $null, $CopilotTaskLines = @(), $OpencodeLine = '', $OpencodeFree = $null, $OpencodeGo = $null, $OpencodeWindows = $null, $OpencodeWindowLines = @(), $DigestPoolRows = @())
+    # FR #7243 / #7326: digest-driven fleet families (OpenCode go). xAI weekly is per-shop. FR #11403: no Copilot paint.
+    param($Machines, $CursorPools, $AccountName, $AccountPct, $AccountLabel, $AccountReset, $AccountOverageGbp, $ChairChannels, $OpencodeLine = '', $OpencodeFree = $null, $OpencodeGo = $null, $OpencodeWindows = $null, $OpencodeWindowLines = @(), $DigestPoolRows = @())
     if (-not $script:tileHost) { return }
 
     # Format everything first so a throw never leaves a cleared host.
@@ -4189,35 +4184,7 @@ function Rebuild-BobTrayTiles {
             $y = Add-BobTraySectionHeader -X 0 -Y $y -Title '' -Icon $grokIcon -Agent $grokAgent `
                 -RightText $overLine -RightColor $overColor
         }
-        # FR #5172 / FR #6148 / FR #6149 / FR #6301 / FR #6317:
-        # Copilot like OpenCode rows: family header (no RightText), then left-aligned
-        # 'Copilot - <text>' UsageRow + remaining bar. FR #7299: [stale] paints red.
-        # Prefer hover-supplied line/bar (exported Get-BobTrayHover). Module-private
-        # Format-BobCopilotPoolLine is invisible outside BobBridge (MRB #6321 FAIL).
-        $copilotLine = [string]$CopilotLine
-        if (-not $copilotLine) {
-            try { $copilotLine = Format-BobCopilotPoolLine -Pool $CopilotPool } catch { }
-        }
-        if (-not $copilotLine) { $copilotLine = 'Copilot - unknown' }
-        $copilotBar = $CopilotBarPct
-        if ($null -eq $copilotBar) {
-            try { $copilotBar = Get-BobCopilotMeterBarPct -Pool $CopilotPool } catch { $copilotBar = $null }
-        }
-        $y = Add-BobTrayFuelFamilyRow -X 0 -Y $y -Family 'copilot' -Title 'Copilot'
-        # FR #7299: stale label in red (exact [stale] / unlimited [stale]).
-        $copilotHeadingColor = $null
-        if ($copilotLine -match '\[stale\]') {
-            $copilotHeadingColor = [System.Drawing.Color]::FromArgb(248, 81, 73)
-        }
-        $y = Add-BobTrayUsageRow -X 18 -Y $y -Heading $copilotLine -RemainingPct $copilotBar -BarWidth 336 -Icon $null -HeadingColor $copilotHeadingColor
-
-        # FR #9750: job lines once under Copilot pool UsageRow (digest.copilot.tasks).
-        $ctLines = @($CopilotTaskLines | Where-Object { $_ })
-        if ($ctLines.Count -gt 0) {
-            $y = Add-BobTrayDigestTextLines -X (18 + 14) -Y $y -Font $jobFont -Lines $ctLines
-            $y += 6
-        }
-        # FR #7326: extra digest pools; skip Go/Copilot already painted; never paint Cursor / Grok chat / OpenCode free.
+        # FR #7326: extra digest pools; skip Go/Copilot (Copilot unpainted FR #11403); never paint Cursor / Grok chat / OpenCode free.
         $skipIds = @{
             'grok-build' = $true; 'grok-chat' = $true; 'opencode-go' = $true; 'copilot' = $true
             'cursor' = $true; 'opencode-free' = $true; 'cursor-models' = $true
@@ -5143,32 +5110,23 @@ if (Test-Path -LiteralPath $priorityIco) {
     Write-TrayLog ('menu-icon MISSING file=priority.ico path=' + $priorityIco)
 }
 $miJeeves = New-Object System.Windows.Forms.ToolStripMenuItem('Jeeves')
-# FR #9270 / #9587: butler helper may live beside Watch, under tools\, or bob\tray\tools\.
-$butlerHelperCandidates = @(
-    (Join-Path $PSScriptRoot 'BobTrayJeevesButler.ps1'),
-    (Join-Path $RepoRoot 'tools\BobTrayJeevesButler.ps1'),
-    (Join-Path $RepoRoot 'bob\tray\tools\BobTrayJeevesButler.ps1')
-)
-foreach ($butlerHelper in $butlerHelperCandidates) {
-    if (Test-Path -LiteralPath $butlerHelper) { . $butlerHelper; break }
-}
-$butler = $null
-if (Get-Command Resolve-BobTrayJeevesButlerIcon -ErrorAction SilentlyContinue) {
-    $butler = Resolve-BobTrayJeevesButlerIcon -RepoRoot $RepoRoot
-}
-if ($butler -and (Test-Path -LiteralPath $butler)) {
+# Agents > Jeeves uses the icon embedded in the vendored jeeves-mcp exe.
+$jeevesExe = Join-Path $RepoRoot 'vendor\jeeves\JeevesAgent.exe'
+if (Test-Path -LiteralPath $jeevesExe -PathType Leaf) {
     try {
-        $ico = New-Object System.Drawing.Icon $butler, 16, 16
-        $miJeeves.Image = $ico.ToBitmap()
-        $ico.Dispose()
-        Write-TrayLog ('jeeves-icon path={0} source=https://bob.ntsa.uk/jeeves/assets/jeeves-butler.ico' -f $butler)
-        Write-TrayLog ('menu-icon file=jeeves-butler.ico path=' + $butler + ' ok=1')
+        $jeevesIco = [System.Drawing.Icon]::ExtractAssociatedIcon($jeevesExe)
+        if ($jeevesIco) {
+            $miJeeves.Image = $jeevesIco.ToBitmap()
+            Write-TrayLog ('menu-icon file=JeevesAgent.exe path=' + $jeevesExe + ' source=jeeves-mcp ok=1')
+        } else {
+            Write-TrayLog ('menu-icon MISSING file=JeevesAgent.exe path=' + $jeevesExe)
+        }
     } catch {
         Write-TrayLog ('jeeves-icon failed: ' + $_.Exception.Message)
-        Write-TrayLog ('menu-icon MISSING file=jeeves-butler.ico path=' + $butler)
+        Write-TrayLog ('menu-icon MISSING file=JeevesAgent.exe path=' + $jeevesExe)
     }
 } else {
-    Write-TrayLog ('menu-icon MISSING file=jeeves-butler.ico path=' + [string]$butler)
+    Write-TrayLog ('menu-icon MISSING file=JeevesAgent.exe path=' + $jeevesExe)
 }
 [void]$miAgents.DropDownItems.Add($miPlan)
 [void]$miAgents.DropDownItems.Add($miPriority)
@@ -5481,7 +5439,7 @@ $poll.Add_Tick({
                 # FR #7594 / #11032: jobs-watcher warm step + bounded WMI (bare CIM blew the 45s budget).
                 $jw = Invoke-BobTrayWarmEngineStep -Name 'jobs-watcher' -Root $RepoRoot -TimeoutSec ([int]$script:BobTrayEngineStepTimeoutSec) -ArgumentList @($RepoRoot, $watchJobs) -Body {
                     param($Root, $WatchJobsPath)
-                    $rows = @(Get-BobWin32ProcessRows -TimeoutSec 8)
+                    $rows = @(Get-BobWin32ProcessRows -TimeoutSec 5)
                     $hits = @($rows | Where-Object {
                             $_.CommandLine -and
                             $_.CommandLine -match 'Watch-BobJobs\.ps1' -and
@@ -5925,7 +5883,7 @@ $startWorkerTimer.Add_Tick({
                                 try { $seatsOff = [bool](Test-BobTraySeatsOff) } catch { $seatsOff = $false }
                             }
                             $pending = @(Get-ChildItem -LiteralPath $script:startWorkerDir -Filter 'req-*.json' -File -ErrorAction SilentlyContinue).Count
-                            $procs = @(Get-CimInstance Win32_Process -Filter "Name like 'bob-worker%'" -ErrorAction SilentlyContinue |
+                            $procs = @(Get-BobWin32ProcessFilteredTimed -Filter "Name like 'bob-worker%'" -TimeoutSec 5 -LogSite 'empty-online-fill' |
                                     Select-Object ProcessId, ParentProcessId, Name, CommandLine)
                             # MRB #8445: CapRefusal union (roots + uncovered IRC markers), not Measure alone.
                             $liveN = [int](Get-BobTrayAgentSeatUnionCount -Procs $procs)
@@ -6169,7 +6127,7 @@ try {
         $ver = ''
         try { if (Get-Command Get-BobTrayProductVersionLabel -ErrorAction SilentlyContinue) { $ver = Get-BobTrayProductVersionLabel } } catch { }
         $upModel = New-BobTrayStatusModel -Hover $null -AlertKind 'none' -Alerts @() -Version $ver `
-            -Machine $mid -Title 'Bob' -Short 'Bob: engine up' -Attention $false -AttentionSeq 0 -Pulse $false
+            -Machine $mid -Title ('#Bobiverse - {0}' -f $mid.ToUpperInvariant()) -Short 'Bob: engine up' -Attention $false -AttentionSeq 0 -Pulse $false
         [void](Write-BobTrayStatusSnapshot -Root $RepoRoot -Model $upModel)
     }
 } catch { }

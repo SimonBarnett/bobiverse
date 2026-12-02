@@ -584,56 +584,9 @@ def nudge_quiet_idle_offerable(
     cooldown_s: float | None = None,
     log: Callable[[str], None] | None = None,
 ) -> list[str]:
-    """Shop-nudge quiet idle seats (rate-limited). Returns log lines for nudged nicks."""
-    import bobreport
-    import gitclaim
-
-    home = Path(home)
-    now_f = time.time() if now is None else float(now)
-    cool = float(QUIET_IDLE_NUDGE_COOLDOWN_S if cooldown_s is None else cooldown_s)
-    state = _load_quiet_idle_nudge_state(home)
-    nick_ts = state.get("nicks") if isinstance(state.get("nicks"), dict) else {}
-    lines: list[str] = []
-    for item in findings or []:
-        if not isinstance(item, dict):
-            continue
-        if str(item.get("stuck_reason") or "") != "idle_quiet_offerable":
-            continue
-        nick = str(item.get("holder") or "").strip()
-        if not nick:
-            continue
-        canon = (gitclaim.canonical_worker_nick(nick) or nick).strip()
-        prev = float(nick_ts.get(canon) or nick_ts.get(canon.lower()) or 0)
-        if prev and (now_f - prev) < cool:
-            continue
-        shop = gitclaim.worker_shop_channel(canon) or ""
-        if not shop:
-            parsed = bobreport.parse_seat_nick(canon)
-            if parsed:
-                shop = f"#{parsed[0]}"
-        if not shop:
-            continue
-        lag = int(item.get("age_s") or 0)
-        offerable = int(item.get("offerable") or 0)
-        text = (
-            f"nudge: {canon} quiet {lag}s with {offerable} offerable - ask !bored"
-        )
-        ok = False
-        try:
-            ok = bool(bobreport.enqueue_chair_fleet_privmsg(home, text, channel=shop))
-        except Exception:
-            ok = False
-        if not ok:
-            continue
-        nick_ts[canon] = now_f
-        if not _save_quiet_idle_nudge_state(home, {"nicks": nick_ts}):
-            # Do not claim cooldown persisted; allow retry next sweep.
-            nick_ts.pop(canon, None)
-            continue
-        lines.append(f"idle_quiet_offerable nudge={canon} lag_s={lag} offerable={offerable}")
-        if log:
-            log(f"stuck-sweep {lines[-1]}")
-    return lines
+    """Shop nudges are off. Quiet idle seats are not told to say !bored."""
+    del home, findings, now, cooldown_s, log
+    return []
 
 
 def classify_queue_row(

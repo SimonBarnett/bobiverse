@@ -41,8 +41,10 @@ $ErrorActionPreference = 'Stop'
 
 # FR #4917: stamp every harvest receipt (source.version); refuse when seat min is newer.
 # HARVEST_SCRIPT_VERSION constant name kept for pin tests / operator greps.
-$HARVEST_SCRIPT_VERSION = '20261123-fr9180'
+$HARVEST_SCRIPT_VERSION = '20261202-fr11742'
 $script:HarvestScriptVersion = $HARVEST_SCRIPT_VERSION
+# FR #11742: caller reads this under Set-StrictMode; always define before Ensure runs.
+$script:EnsureHarvestSkillPrLast = $null
 $secretRx = '(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?i:(password|passwd|secret|token|apikey|api_key)\s*[:=]\s*[A-Za-z0-9/+_.-]{8,}))'
 $home1 = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
 if (-not $OutboxDir) { $OutboxDir = Join-Path $home1 '.grok\bob\harvest-outbox' }
@@ -183,13 +185,21 @@ if ($Flush) {
         if (-not $OutboxDir) { throw '-NoDefaultOutboxes requires -OutboxDir' }
         $dirs = @($OutboxDir)
     } else {
+        $installRoot = [string]$env:BOB_INSTALL_ROOT
         $dirs = @(
             $OutboxDir,
             (Join-Path (Get-Location).Path 'harvest-outbox'),
             (Join-Path (Get-Location).Path 'report-outbox'),
             (Join-Path $home1 '.grok\bob\report-outbox'),
             (Join-Path $home1 '.grok\bob\harvest-outbox')
-        ) | Select-Object -Unique
+        )
+        if ($installRoot) {
+            $dirs += @(
+                (Join-Path $installRoot 'home\report-outbox'),
+                (Join-Path $installRoot 'report-outbox')
+            )
+        }
+        $dirs = @($dirs | Select-Object -Unique)
     }
     $sent = 0; $kept = 0; $dropped = 0
     foreach ($d in $dirs) {
@@ -1223,10 +1233,19 @@ function Ensure-BobiverseHarvestSkillPr {
     try {
         $payloadJson = ($payloadObj | ConvertTo-Json -Depth 8)
         [IO.File]::WriteAllText($tmp, $payloadJson + "`n", [Text.UTF8Encoding]::new($false))
-        $pyOut = & python $intakePy ensure-skill-pr --home $bobHome --payload-file $tmp 2>&1
-        $exit = $LASTEXITCODE
-        $text = ($pyOut | Out-String)
+        # FR #11742: python traceback on stderr is data; Stop + 2>&1 must not abort harvest.
         $script:EnsureHarvestSkillPrLast = $null
+        $prevEap = $ErrorActionPreference
+        $pyOut = @()
+        $exit = 1
+        try {
+            $ErrorActionPreference = 'Continue'
+            $pyOut = & python $intakePy ensure-skill-pr --home $bobHome --payload-file $tmp 2>&1
+            $exit = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
+        $text = ($pyOut | Out-String)
         if ($exit -ne 0) {
             Write-Host ("WARN FR #9180 Ensure-BobiverseHarvestSkillPr exit={0}: {1}" -f $exit, $text.Substring(0, [Math]::Min(240, $text.Length)))
             return ''

@@ -896,6 +896,24 @@ def seat_machine_ids() -> tuple[str, ...]:
 
 
 _CLOUD_SEAT_RE = re.compile(r"^(.+)-cloud(\d+)$")
+_COPILOT_SEAT_RE = re.compile(r"^(.+)-copilot(\d+)$")
+
+
+def parse_copilot_seat_nick(nick: str) -> tuple[str, str] | None:
+    """``<machine>-copilot<N>`` ear Copilot shop seat. Not a pid and not ``bob-*``."""
+    n = (nick or "").strip().lower()
+    if not n or n.startswith("bob-") or n.startswith("w-"):
+        return None
+    match = _COPILOT_SEAT_RE.match(n)
+    if not match:
+        return None
+    mid = normalize_machine_id(match.group(1))
+    if not mid:
+        return None
+    num = int(match.group(2))
+    if num < 1:
+        return None
+    return mid, f"copilot{num}"
 
 
 def parse_cloud_seat_nick(nick: str) -> tuple[str, str] | None:
@@ -927,7 +945,7 @@ def is_shop_starve_nick(nick: str) -> bool:
     n = (nick or "").strip()
     if not n or n.lower().startswith("w-") or n.lower().startswith("bob-"):
         return False
-    if parse_cloud_seat_nick(n):
+    if parse_cloud_seat_nick(n) or parse_copilot_seat_nick(n):
         return True
     return bool(_SHOP_STARVE_PID_RE.match(n))
 
@@ -1452,8 +1470,9 @@ _JOB_END_RE = re.compile(
 )
 
 
-_SHOP_TASKS = ("MRB", "FR", "UAT", "FIX")
-_REPO_NUM_RE = re.compile(r"(?i)^([^/\s]+/[^#\s]+)#([A-Za-z0-9][A-Za-z0-9-]{0,40})$")
+_SHOP_TASKS = ("MRB", "FR", "PR", "UAT", "FIX")
+_DIGEST_TASK_TYPES = ("PR", "MRB", "FIX", "UAT")
+_REPO_NUM_RE = re.compile(r"(?i)^([^/\s]+/[^#\s]+)/?#([A-Za-z0-9][A-Za-z0-9-]{0,40})$")
 
 
 def _seat_machine_id(nick: str) -> str:
@@ -1467,18 +1486,26 @@ def _seat_machine_id(nick: str) -> str:
     return ""
 
 
+def digest_task_type(task: str) -> str:
+    """Seat digest work always leads with PR, MRB, FIX, or UAT. FR is a pull request."""
+    task_u = (task or "").strip().upper()
+    if task_u == "FR":
+        return "PR"
+    if task_u in _DIGEST_TASK_TYPES:
+        return task_u
+    return "PR"
+
+
 def shop_task_work(task: str, repo: str, number: str) -> str:
     """``TASK owner/repo[#n](https://github.com/... )``. MRB and FIX link to pulls."""
-    task_u = (task or "").strip().upper()
-    if task_u not in _SHOP_TASKS:
-        task_u = ""
+    task_u = digest_task_type(task)
     repo_s = (repo or "").strip()
     num = str(number or "").strip().lstrip("#")
     if not repo_s or not num:
         return ""
     path = "pull" if task_u in ("MRB", "FIX") else "issues"
     url = f"https://github.com/{repo_s}/{path}/{num}"
-    label = f"{task_u} {repo_s}[#{num}]({url})".strip()
+    label = f"{task_u} {repo_s}[#{num}]({url})"
     return clean_worker_work(label)
 
 
@@ -1494,7 +1521,7 @@ def _linked_shop_work(token: str) -> str:
     m = _REPO_NUM_RE.match(rest)
     if not m:
         return clean_worker_work(text)
-    return shop_task_work(task, m.group(1), m.group(2)) or clean_worker_work(text)
+    return shop_task_work(task, m.group(1).rstrip("/"), m.group(2)) or clean_worker_work(text)
 
 
 def _seat_work_fields(nick: str) -> dict:
@@ -6136,6 +6163,9 @@ def _digest_fleet_pools(doc: dict | None) -> dict:
     out.pop("cursor", None)
     out.pop("grok-chat", None)
     out.pop("opencode-free", None)
+    out.pop("opencode-go", None)
+    out.pop("opencode", None)
+    out.pop("windows", None)
     return out
 
 
@@ -6252,8 +6282,6 @@ def _digest_fleet_layout(doc: dict | None) -> dict:
     fleet: dict = {}
     if isinstance(pools.get("copilot"), dict):
         fleet["copilot"] = pools.get("copilot")
-    if isinstance(pools.get("opencode-go"), dict):
-        fleet["opencode-go"] = pools.get("opencode-go")
     return fleet
 
 
@@ -6541,7 +6569,6 @@ def build_digest_object(
         "copilot": copilot,
         "fleet_pools": fleet_pools,
         "fleet": _digest_fleet_layout(fleet_doc),
-        "opencode": doc.get("opencode") if isinstance(doc.get("opencode"), dict) else None,
         "intake_outbox": _intake_outbox_public(home),
         # FR #5204 / #5947: live airc *_console nicks (shops + any chair channel).
         "airc_consoles": _airc_consoles_export(doc, exported),
@@ -10288,9 +10315,20 @@ def _pick_grok_session_slot(
         if not token:
             continue
         exp = _parse_auth_expires_at(entry.get("expires_at"))
-        rank = 0
-        if exp is not None and exp <= clock:
+        issuer = str(entry.get("oidc_issuer") or "")
+        blob = (str(slot) + " " + issuer).lower()
+        xai = "auth.x.ai" in blob
+        expired = exp is not None and exp <= clock
+        # Billing must use the xAI session. A longer-lived cursor::session
+        # token is not an xAI login and billing answers 401.
+        if xai and not expired:
+            rank = 0
+        elif xai:
             rank = 1
+        elif not expired:
+            rank = 2
+        else:
+            rank = 3
         label = _label_from_grok_profile(entry)
         candidates.append((rank, str(slot), entry, token, label))
     if not candidates:

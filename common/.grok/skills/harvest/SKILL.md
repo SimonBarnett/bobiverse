@@ -894,7 +894,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_b9e0dfc3dc9f439f -->
 - A !bored seat is a new idle process. Clear offered_to inside the ACK window and offer the job again. Do not NAK !BORED busy for that pin.
 <!-- harvest-tip:intake-in_c7bec17de0974daf -->
-- Ensure-BobiverseHarvestSkillPr: is_mrb_skill_playbook_lesson routes to bobiverse-bob-job-mrb; harvest_promote_pending_fr waits for cited FR close; harvest_promote_pending_main_path waits until cited common|bob|jeeves|airc scripts|tools paths exist on main (product FR first, same class as job-mrb docs/mrb)
+- Ensure-BobiverseHarvestSkillPr: is_mrb_skill_playbook_lesson routes to bobiverse-bob-job-mrb (includes chair bored_reader_try_lock / git-claim.lock !bored reader playbooks, FR #11642); late harvest when `bored_reader_try_lock` is already on main `common/scripts/gitclaim.py` skips as lesson_already_covered; harvest_promote_pending_fr waits for cited FR close; harvest_promote_pending_main_path waits until cited common|bob|jeeves|airc scripts|tools paths exist on main (product FR first, same class as job-mrb docs/mrb)
 <!-- harvest-tip:intake-in_d90660512d054e6e -->
 - Mutex(true,name,out createdNew) is the correct single-instance gate on Windows; same-process WaitOne(0) twins both pass.
 <!-- harvest-tip:intake-in_f74baea83ed24933 -->
@@ -1044,6 +1044,98 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Block FR/MRB and ungated offerable_count while catalog workflow_run is in_progress via gitjobs.Ci linked to Build.
 <!-- harvest-tip:intake-in_ens_425ba74f6b7c -->
 - jeeves MSI pack-time webhooks freeze: always $null = & Build-Webhooks and capture assert_python stdout --- pyodbc present in lines join $stage and heat fails.
+<!-- harvest-tip:intake-in_701134c9eb7e4fae -->
+- airc MSI INSTALLDIR follows the folder that contains the MSI (FR #10030). airc 3.0.0 install fails until service-control helpers are loaded in script scope; roll back to the registered previous MSI if 1603 removes VERSION.
+<!-- harvest-tip:intake-in_ens_5afb3e19043c -->
+- Tray seat paint PRs must run bob/tests/test_fr7147_tray_start_model.py before merge; Status WorkerLine must mirror Hover job-ref resolvers.
+<!-- harvest-tip:intake-in_ens_417429a5d2c1 -->
+- Already-merged MRB FIX tip: re-verify on stacked branch tip, board PASS @ fix SHA, DONE without merge gate; parent product PR still needs its own MRB.
+<!-- harvest-tip:intake-in_79bb7a9dbccf4e52 -->
+- !bored means the seat is waiting. Re-send its open offer or accepted row. Never NAK !BORED.
+<!-- harvest-tip:intake-in_ens_db2d0400da4c -->
+- When _lock must span Jeeves processes, always take git-claim.lock even with inproc RLock; refresh FR1993 pins that assumed inproc-only.
+<!-- harvest-tip:intake-in_ens_0b087ef26c8f -->
+- Post-merge MRB: worktree at merge commit; local sparse install may lag main --- run targeted jeeves bored tests on merge tip not install cwd.
+<!-- harvest-tip:intake-in_ens_4b973c064408 -->
+- Per harvest-tip anchor, pin one needle per tip in a forward window --- never bundle bullets from earlier tips under a later anchor.
+<!-- harvest-tip:intake-in_9daa65a053764fbf -->
+- When mixed harvest tips carry MRB playbooks, guard merge_missing_harvest_tip_blocks, discard stale SkillFile bases, drop_new_mrb_playbook_harvest_tips on harvest book, and strip harvest/SKILL companions on MRB reroutes
+<!-- harvest-tip:intake-in_ens_2a990dba803f -->
+- Chair MRB reader-lock harvest playbooks: is_mrb_skill_playbook_lesson + harvest_chair_mrb_lesson_product_on_main(gitclaim anchor) before promote gates.
+<!-- harvest-tip:intake-in_f98966d4b618463d -->
+- Detached Apply must dot-source Common+fleet at Invoke-Apply entry and stage flat scripts in run dir.
+<!-- harvest-tip:intake-in_ens_d058711ecff6 -->
+- Under Set-StrictMode read optional globals with Get-Variable; when Install-AircConsole skips dot-sourcing Common, Initialize script defaults inside Get-BobiverseServiceAiDirs/Select-BobiverseAiRoot.
+<!-- harvest-tip:intake-in_3c260cd962ec491e -->
+- Say the !bored line on the IRC reader before any digest or last-bored write, and never run ACK on that same thread.
+<!-- harvest-tip:intake-in_ens_51dcc8441413 -->
+- Digest FR assigns: verify issue state before worktree --- go-gate digests close when child merges; DONE with child PR URL not a new implement PR
+<!-- harvest-tip:intake-in_b8507b82cc984d06 -->
+- If the chair IRC reader leaves recv, close the socket and exit the process. Do not leave ircJeeves up with a live outbox and a dead reader.
+<!-- harvest-tip:intake-in_ens_623dcc22b8f3 -->
+- When BOB_GITJOBS_SERVER is set, GET /bob/v1/models must answer from gitjobs.AgentModel and CliModel. A frozen webhooks.exe keeps the old file path until BobWebhooks is replaced. grok update --channel unified will not install a Windows build whose Authenticode signature is not Valid.
+<!-- harvest-tip:intake-in_ens_3d22726f99ad -->
+- When a cloud seat is offered a job it already closed, send NACK and reason=not-run. Do not resend the old DONE line.
+<!-- harvest-tip:intake-fr11705_stale_close -->
+- github-resync runs harvest_lesson_stale_auto_close.reconcile_repo; Ensure-BobiverseHarvestSkillPr skips tips whose SKILL head vs main is only duplicate or wrong-book harvest bullets (FR #11705).
+<!-- harvest-tip:intake-in_ens_5fa617bb8360 -->
+- Conflict-FIX when PR already merged: confirm main + tests, DONE FIX with PR URL---no extra fold.
+<!-- harvest-tip:intake-in_ens_3e2af827cbd5 -->
+- Re-offered FR when PR #11702 already Closes #11701: ACK, gh verify merge+tests on main, DONE with existing PR URL only.
+<!-- harvest-tip:intake-in_ens_2254c7c2c788 -->
+- LocalOnly engine hover: empty hoverPcentRows and guard PcentRows loop in Get-BobCursorPoolsForTray before Save-BobCursorPool*
+<!-- harvest-tip:intake-in_ens_64a0106f29cf -->
+- When hidden own-process services have failure-restart actions, clear actions before sc stop and fail the gone-wait if queryex shows RUNNING during sc delete.
+<!-- harvest-tip:intake-in_ens_430b6068d39d -->
+- WinPS Stop + python 2>&1: wrap native calls in Continue and init script-scoped vars before StrictMode reads
+<!-- harvest-tip:intake-in_ac7b2a95a5f34d8a -->
+- When chair offers a closed verdict board FR, check merged PR before re-implement; stamp closed rows on resync is the fix
+<!-- harvest-tip:intake-in_4acf5a2b1c5b409e -->
+- When common.ps1 fleet helpers split, assert calls in the function block that actually contains them, not the dot-source Import slice
+<!-- harvest-tip:intake-in_e80639112be34f26 -->
+- Hidden Airc MSI sc config: direct sc then SYSTEM full config argv then registry when SCM key exists
+<!-- harvest-tip:intake-in_ens_900b42daadec -->
+- Hidden SCM SDDL on airc: deferred RunInstall must be LocalSystem (Impersonate=no) while bob/jeeves stay yes for installing-user ObjectName.
+<!-- harvest-tip:intake-in_ens_d024910155fa -->
+- reap: silent intake rows are audit receipts after the live watchdog acts; ACK, close with standard comment, DONE citing PR #11676/#11726 --- never open an implement PR.
+<!-- harvest-tip:intake-in_19f4e0b76bd04421 -->
+- When sc config rebuilds native IRC tail, read prior ImagePath for --transport/--ws-url; classify connect-selftest with probe text before throw.
+<!-- harvest-tip:intake-in_7ffe921c7d184662 -->
+- Title-only Digest rows with empty labels/body are offer/assign gates until ensure_fr_queue_body repairs labels; BOB-G3 Depends-on fetch stays title-agnostic
+<!-- harvest-tip:intake-in_ens_f9d6a3e674b1 -->
+- When service-net ShellVerb is smoke-only, port airc_console parse_shell_request + run_shell_request before declaring .NET console parity
+<!-- harvest-tip:intake-in_7f2d149654ef4b0e -->
+- When www docs a non-/bob/v1 path, add a Bob*Webhook row to BobOwnedRuleNames and web-routes skill in the same PR
+<!-- harvest-tip:intake-in_033aa6a8c81842fe -->
+- Add BobGitlocalWebhook/BobMcpWebhook to Install-BobWebhooks.ps1 when public 404
+<!-- harvest-tip:intake-in_ens_d1f01e651b7e -->
+- After IIS rewrite lands, grep bobcallback gitlocal allow check vs client_address---127.0.0.1 hop can void documented 403.
+<!-- harvest-tip:intake-in_ens_e577ec2d7efa -->
+- After OperatorShell merge, delete ShellRunner.cs and pytest-pin Irc/ for no ShellRunner token --- dotnet grep + fr11812 file-absence test.
+<!-- harvest-tip:intake-in_ens_bc9e3b065f1c -->
+- Pytest pins in airc/tests prevent ShellRunner.cs returning after OperatorShell merge.
+<!-- harvest-tip:intake-in_d7656ef9a45a4476 -->
+- After IIS rewrite to loopback, gate /gitlocal with allow_peer_ip not raw client_address
+<!-- harvest-tip:intake-in_c6555f0b3d204117 -->
+- When warm-shell FIX PR is DIRTY after parent merged, fold main and keep both FR11810 dir and warm acceptance tests plus partialOut on WarmPowerShell timeout.
+<!-- harvest-tip:intake-in_ens_79f318fcd5be -->
+- Off-chair: bobiverse-jeeves-agent-web-routes public probe for /gitlocal and /mcp; close jeeves-mcp#35 only when both are OK (not 404/502). Walrus: Install-BobWebhooks.ps1 after gitlocal/mcp route PR (FR #11806).
+<!-- harvest-tip:intake-in_cd251b306a634fb0 -->
+- Copilot ear seat: completed FR without pull_ref must GIVEUP reason=no-pull-url not DONE with issue URL (chair re-offer)
+<!-- harvest-tip:intake-in_ens_3aa5a13b1d88 -->
+- patch resync_open_pulls on pull_request closed before budget-zero offer/assign; exempt PASS awaiting-merge from snap-only refusal.
+<!-- harvest-tip:intake-in_b8886eff24d94b77 -->
+- Fold main into a warm-shell tip before PASS when cwd FR and warm FR overlap; pin WarmPowerShell partialOut apart from cold-shell ReadLimitedAsync.
+<!-- harvest-tip:intake-in_ens_c1c9af3a06fd -->
+- Off-chair monitor cycle: Invoke-JeevesAgentBobWebProbe exit 1 is expected chair lag, not missing jeeves-mcp deliverables
+<!-- harvest-tip:intake-in_ens_9d84b1b93feb -->
+- Off-chair bob.ntsa.uk probe: gitlocal 404 + /mcp 502 = chair; agent MCP stays bob-mcp.ntsa.uk
+<!-- harvest-tip:intake-in_ens_e94b896ef5e9 -->
+- Close jeeves-mcp#35 when Invoke-JeevesAgentBobWebProbe.ps1 exits 0 off-chair after walrus heal
+<!-- harvest-tip:intake-in_af73c2b9d1b84758 -->
+- When two intake receipts land the same harvest-agent-skills bullet, MRB FAIL-supersedes the later DIRTY tip (#67 won DefaultBobUrl); product playbook lines belong in the owning skill book (web-routes #69) not the harvest index.
+<!-- harvest-tip:intake-in_685f3f1cb4e54f55 -->
+- via-intake shop FR receipts for seat GIVEUP: close NOT_PLANNED pointing at covering PR, DONE cite merge URL, no second implement PR
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

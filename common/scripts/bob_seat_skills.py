@@ -1,4 +1,4 @@
-"""FR #10081: a seat loads a Bob skill from https://bob.ntsa.uk/mcp.
+"""FR #10081: a seat loads a Bob skill from https://bob-mcp.ntsa.uk/mcp.
 
 Git remains the publish source. This read does not clone or fetch .grok/skills.
 """

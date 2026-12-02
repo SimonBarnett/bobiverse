@@ -1,6 +1,6 @@
 """FR #11366: supervise <machine>-copilot1..N on the bob ear when fuel allows.
 
-Seats HELO on the shop without !bored; addressed jobs dispatch via ear_copilot_seat (#11370).
+Idle seats say !bored; addressed jobs dispatch via ear_copilot_seat (#11370).
 """
 from __future__ import annotations
 
@@ -89,17 +89,51 @@ def copilot_catalog_model_ids(doc: dict | None) -> set[str]:
     return set()
 
 
+def _agent_row_model(doc: dict, name: str) -> str:
+    agents = doc.get("agents")
+    if isinstance(agents, list):
+        for row in agents:
+            if isinstance(row, dict) and str(row.get("agent") or "").strip() == name:
+                return str(row.get("model") or "").strip()
+    if isinstance(agents, dict):
+        row = agents.get(name)
+        if isinstance(row, dict):
+            return str(row.get("model") or "").strip()
+    return ""
+
+
+# Start a run with a model that is actually on the Copilot CLI.
+COPILOT_CLI_START_PREFER: tuple[str, ...] = (
+    "gpt-5.3-codex",
+    "claude-haiku-4.5",
+)
+
+
 def resolve_copilot_seat_catalog_model(
     doc: dict | None,
 ) -> tuple[str, str]:
-    """Return ``(catalog_model_id, "")`` or ``("", reason)`` (never substitute)."""
+    """Model id from ``clis.Copilot`` on GET /models. That CLI starts the run."""
+    if doc is None:
+        return "", "models_unavailable"
+    clis = doc.get("clis") if isinstance(doc, dict) else None
+    has_cli = isinstance(clis, dict) and ("Copilot" in clis or "copilot" in clis)
+    if not has_cli:
+        return "", "missing Copilot CLI"
     ids = copilot_catalog_model_ids(doc)
+    if not ids:
+        return "", f"missing {PRIMARY_COPILOT_CATALOG_ID}"
+    # Weights Copilot row wins. Copilot-MRB remains the fallback the older tests pin.
+    for want in ("Copilot", "Copilot-MRB"):
+        model = _agent_row_model(doc, want)
+        if model and model in ids:
+            return model, ""
     for want in COPILOT_SEAT_CATALOG_IDS:
         if want in ids:
             return want, ""
-    if doc is None:
-        return "", "models_unavailable"
-    return "", f"missing {PRIMARY_COPILOT_CATALOG_ID}"
+    for prefer in COPILOT_CLI_START_PREFER:
+        if prefer in ids:
+            return prefer, ""
+    return sorted(ids)[0], ""
 
 
 def fetch_copilot_seat_catalog_model(
@@ -234,8 +268,13 @@ def refresh_peer_copilot_seats(
             live_nicks=supervisor.live_nicks(),
         )
     peer = bobstat.read_peer(home_p, mid) or {"id": mid, "ok": True}
+    prev = peer.get("copilot_seats")
     peer["copilot_seats"] = rows
     bobstat.write_peer(home_p, peer)
+    # A forced fuel POST every tick (1s) flooded /report and seat-work posts
+    # came back 503, so workers[] stopped updating after Copilot was added.
+    if prev == rows:
+        return
     try:
         bobreport.publish_local_peer_fuel(home_p, mid, force=True)
     except Exception:  # noqa: BLE001
@@ -243,11 +282,25 @@ def refresh_peer_copilot_seats(
 
 
 def copilot_start_allowance(home: Path | str, digest_doc: dict | None = None) -> bool:
-    """Authoritative start gate: digest ``copilot.start_allowance`` then chair file."""
-    if isinstance(digest_doc, dict):
-        cop = digest_doc.get("copilot")
-        if isinstance(cop, dict) and "start_allowance" in cop:
-            return bool(cop.get("start_allowance"))
+    """Start when Copilot tokens are Available.
+
+    Digest ``start_allowance`` is false for the business phantom (unlimited,
+    remaining 0, percent 100). That reading still has tokens, so the seat starts.
+    """
+    import bob_copilot as bc
+
+    doc = None
+    if isinstance(digest_doc, dict) and isinstance(digest_doc.get("copilot"), dict):
+        doc = digest_doc.get("copilot")
+    if doc is None:
+        doc = bc.load_copilot_doc(home)
+    word = bc.token_availability(doc if isinstance(doc, dict) else None)
+    if word == "Available":
+        return True
+    if word == "Not Available":
+        return False
+    if isinstance(doc, dict) and "start_allowance" in doc:
+        return bool(doc.get("start_allowance"))
     try:
         import copilot_dispatch as cd
 

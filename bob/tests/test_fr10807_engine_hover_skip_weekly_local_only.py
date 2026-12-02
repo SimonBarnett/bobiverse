@@ -8,7 +8,8 @@ HOVER = Path(__file__).resolve().parents[1] / "tray" / "src" / "Public" / "Get-B
 def test_fr10807_local_only_skips_weekly_remaining():
     body = HOVER.read_text(encoding="utf-8-sig")
     idx = body.index("$skipGitJobs = [bool]$LocalOnly")
-    chunk = body[idx - 400 : idx + 12000]
+    # Longer LocalOnly comment block (FR #11703) sits before $skipGitJobs.
+    chunk = body[idx - 800 : idx + 12000]
     assert "FR #10807" in chunk
     assert "$skipGitJobs = [bool]$LocalOnly" in chunk
     weekly_at = chunk.index("$digestPresent = [bool]$reportDigest")

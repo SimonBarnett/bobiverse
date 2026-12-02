@@ -7,6 +7,7 @@ import urllib.request
 
 import ear_cloud_workers as ecw
 import bob_worker as bw
+from repo_layout import ROOT
 
 
 def test_fr11927_dag_mcp_url_matches_worker_constant():
@@ -44,3 +45,11 @@ def test_fr11927_bob_mcp_host_get_ok():
         return
     doc = json.loads(body)
     assert "list_catalog" in json.dumps(doc).lower()
+
+
+def test_fr11927_worker_prompt_template_matches_constant():
+    template = (ROOT / "bob" / "scripts" / "worker_prompt_template.txt").read_text(
+        encoding="utf-8"
+    )
+    assert bw.BOB_SKILL_MCP_URL in template
+    assert "https://bob.ntsa.uk/mcp" not in template

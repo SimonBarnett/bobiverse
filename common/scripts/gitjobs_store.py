@@ -31,6 +31,15 @@ _PAYLOAD_KEYS = (
     "refs",
     "giveup_ts",
     "offer_ts",
+    # One job, one seat. SQL reload is the offer source. Dropping these
+    # made the next !bored offer the same row to another seat (#11624).
+    "offered_to",
+    "offered_ts",
+    "offered_channel",
+    "offered_via",
+    "nick",
+    "accepted_by",
+    "accepted_ts",
 )
 
 

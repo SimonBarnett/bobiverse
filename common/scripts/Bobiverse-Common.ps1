@@ -1,4 +1,4 @@
-﻿#Requires -Version 4.0
+#Requires -Version 4.0
 <#
 .SYNOPSIS
   Shared helpers for bobiverse Install-*.ps1 (clean reinstall, NSSM, skills, shortcuts).
@@ -1479,17 +1479,23 @@ function Test-BobiverseServiceDeletePending {
     param([Parameter(Mandatory)][string]$Name)
     $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
     if (-not (Test-Path -LiteralPath $k)) { return $false }
-    $df = (Get-ItemProperty -LiteralPath $k -Name DeleteFlag -ErrorAction SilentlyContinue).DeleteFlag
-    return ($df -eq 1)
+    # FR #11684: missing DeleteFlag makes Get-ItemProperty return null. Strict mode throws on .DeleteFlag.
+    $prop = Get-ItemProperty -LiteralPath $k -Name DeleteFlag -ErrorAction SilentlyContinue
+    if ($null -eq $prop) { return $false }
+    return ($prop.DeleteFlag -eq 1)
 }
 
 function Wait-BobiverseServiceGone {
-    <# True once the SCM entry AND its registry key are gone (a DeleteFlag=1 key means delete is still pending). #>
+    <# True once the SCM entry AND its registry key are gone (a DeleteFlag=1 key means delete is still pending).
+       FR #11730 follow-up: native upgrade uses sc config so a stuck delete is not required. #>
     param([Parameter(Mandatory)][string]$Name, [int]$TimeoutSeconds = 30)
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     do {
         $still = Get-Service -Name $Name -ErrorAction SilentlyContinue
         $key = Test-Path -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
+        $qx = & sc.exe queryex $Name 2>&1 | Out-String
+        # FR #11730: failure recovery can restart the host while the SCM key is deleting; not gone.
+        if ($qx -match 'STATE\s*:\s*4\s+RUNNING') { return $false }
         if (-not $still -and -not $key) { return $true }
         Start-Sleep -Milliseconds 500
     } while ((Get-Date) -lt $deadline)
@@ -1570,6 +1576,7 @@ function Resolve-BobiverseAircServiceControlScript {
 function Resolve-BobiverseServiceScmScript {
     <#
       FR #9129 / FR #11397: locate Invoke-BobiverseServiceScm.ps1 (flat MSI, sparse worktree, split repo).
+      FR #11780: Register loads that helper at file scope; an in-function dot-source does not stick.
       Flat install scripts live at InstallRoot\scripts; tracked common stays at InstallRoot\common\scripts
       (not only <ai root>\common when flat scripts omit the helper).
     #>
@@ -1633,9 +1640,12 @@ function Get-BobiverseAircFleetServiceControlGlobalNames {
 }
 
 function Test-BobiverseAircFleetServiceControlGlobalsComplete {
-    <# FR #11420: call only before dot-source inside Import (Import scope empty). WinPS: not Get-Item function:global: or Get-Command -Scope Global. #>
+    <# FR #11420: call only before dot-source inside Import (Import scope empty). WinPS: not Get-Item function:global: or Get-Command -Scope Global.
+       FR #11626: under Set-StrictMode, a direct $global:... read throws when the stamp was never set; use Get-Variable. #>
     $expected = Get-BobiverseAircFleetServiceControlGlobalNames
-    $stamp = $global:BobiverseAircFleetServiceControlGlobalsPublished
+    # FR #11579: bare $global: read throws when unset under ErrorAction Stop (quiet MSI install).
+    $stampVar = Get-Variable -Name BobiverseAircFleetServiceControlGlobalsPublished -Scope Global -ErrorAction SilentlyContinue
+    $stamp = if ($stampVar) { $stampVar.Value } else { $null }
     if ($null -eq $stamp -or $stamp.Count -ne $expected.Count) { return $false }
     foreach ($n in $expected) {
         if ($stamp -notcontains $n) { return $false }
@@ -1688,11 +1698,17 @@ function Get-BobiverseAircFleetServiceObject {
 }
 
 function Test-BobiverseAircFleetServiceRunning {
-    return (Get-BobiverseAircFleetServiceState -eq 'RUNNING')
+    # FR #11730: a hidden service makes sc query access-denied, and the SYSTEM scheduled-task
+    # fallback timed out for 90s inside the MSI custom action (airc 3.0.2478).
+    $hostProc = Get-Process -Name 'airc-service-net' -ErrorAction SilentlyContinue
+    if ($hostProc) { return $true }
+    try { return (Get-BobiverseAircFleetServiceState -eq 'RUNNING') } catch { return $false }
 }
 
 function Test-BobiverseAircFleetServicePresent {
-    return (Get-BobiverseAircFleetServiceState -ne 'MISSING')
+    $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\Airc'
+    if (Test-Path -LiteralPath $key) { return $true }
+    try { return (Get-BobiverseAircFleetServiceState -ne 'MISSING') } catch { return $false }
 }
 
 function Wait-BobiverseAircFleetServiceState {
@@ -1717,6 +1733,14 @@ function Invoke-BobiverseAircFleetServiceControl {
         [int]$TimeoutSec = 90
     )
     Import-BobiverseAircFleetServiceControl
+    # FR #11573: stamp can outlive removed globals (UPDATE Apply late-dots Common); re-import once.
+    if (-not (Get-Command Invoke-AircServiceControlAction -CommandType Function -ErrorAction SilentlyContinue)) {
+        $global:BobiverseAircFleetServiceControlGlobalsPublished = $null
+        Import-BobiverseAircFleetServiceControl
+    }
+    if (-not (Get-Command Invoke-AircServiceControlAction -CommandType Function -ErrorAction SilentlyContinue)) {
+        throw 'Invoke-AircServiceControlAction missing after Import-BobiverseAircFleetServiceControl (FR #11573)'
+    }
     switch ($Action) {
         'start' {
             $rc = Invoke-AircServiceControlAction -Verb 'start'
@@ -2006,6 +2030,17 @@ $script:BobiverseServiceDirs = @('common', 'jeeves', 'bob', 'airc')
 $script:BobiverseAiProducts = @('bob', 'jeeves', 'airc', 'ergo')
 $script:BobiverseAiServices = @('ircBob', 'ircJeeves', 'BobIrcd', 'Airc')
 
+function Initialize-BobiverseAiRootScriptDefaults {
+    <# FR #11627: Install-AircConsole may skip dot-sourcing Common when helpers exist from the caller scope,
+       but $script: variables stay in the dot-sourcing script's scope. #>
+    if (-not (Get-Variable -Name BobiverseAiProducts -Scope Script -ErrorAction SilentlyContinue)) {
+        $script:BobiverseAiProducts = @('bob', 'jeeves', 'airc', 'ergo')
+    }
+    if (-not (Get-Variable -Name BobiverseAiServices -Scope Script -ErrorAction SilentlyContinue)) {
+        $script:BobiverseAiServices = @('ircBob', 'ircJeeves', 'BobIrcd', 'Airc')
+    }
+}
+
 function Select-BobiverseAiRoot {
     # Pure selection (tests inject Disks / ServiceDirs). Disks: objects with .Root (e.g. 'D:\') and .DriveType (3 = fixed).
     param(
@@ -2014,6 +2049,7 @@ function Select-BobiverseAiRoot {
         [string]$SystemDrive = 'C:',
         [string]$Override = ''
     )
+    Initialize-BobiverseAiRootScriptDefaults
     if ($Override) {
         return [pscustomobject]@{ Path = $Override.TrimEnd('\'); Found = $true; Reason = 'BOB_AI_ROOT override'; Candidates = @() }
     }
@@ -2057,6 +2093,7 @@ function Get-BobiverseFixedDisks {
 
 function Get-BobiverseServiceAiDirs {
     # Directories the fleet services already run from (NSSM AppDirectory / service image path), for the tie-break.
+    Initialize-BobiverseAiRootScriptDefaults
     $dirs = @()
     foreach ($n in $script:BobiverseAiServices) {
         try {
@@ -2481,6 +2518,7 @@ function Invoke-BobiverseGit {
     $q = ($GitArgs | ForEach-Object { if ($_ -match '[\s"]' -or $_ -eq '') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
     $so = [IO.Path]::GetTempFileName(); $se = [IO.Path]::GetTempFileName()
     $prevPrompt = $env:GIT_TERMINAL_PROMPT; $env:GIT_TERMINAL_PROMPT = '0'
+    $prevPager = $env:GIT_PAGER; $env:GIT_PAGER = 'cat'
     try {
         $sp = @{ FilePath = $Git; ArgumentList = $q; NoNewWindow = $true; PassThru = $true; RedirectStandardOutput = $so; RedirectStandardError = $se }
         if ($WorkDir) { $sp.WorkingDirectory = $WorkDir }
@@ -2497,6 +2535,7 @@ function Invoke-BobiverseGit {
         return [pscustomobject]@{ Code = 125; Out = @($_.Exception.Message); TimedOut = $false }
     } finally {
         $env:GIT_TERMINAL_PROMPT = $prevPrompt
+        if ($null -ne $prevPager) { $env:GIT_PAGER = $prevPager } else { Remove-Item Env:\GIT_PAGER -ErrorAction SilentlyContinue }
         Remove-Item -LiteralPath $so, $se -Force -ErrorAction SilentlyContinue
     }
 }
@@ -4350,7 +4389,9 @@ function Restore-BobiverseServiceAfterFailedInstall {
     $startErr = ''
     if ($svc) {
         try {
-            if ([string]$svc.StartType -eq 'Disabled') {
+            # FR #11689: fleet probe objects have Status and no StartType. Strict mode throws on the missing property.
+            $startProp = $svc.PSObject.Properties['StartType']
+            if ($startProp -and [string]$startProp.Value -eq 'Disabled') {
                 try { Set-Service -Name $ServiceName -StartupType Automatic -ErrorAction SilentlyContinue } catch { }
             }
             if ($StartService) { & $StartService $ServiceName }

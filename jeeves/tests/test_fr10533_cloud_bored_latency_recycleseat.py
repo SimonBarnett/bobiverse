@@ -40,10 +40,11 @@ def test_fr10533_heal_bored_latency_cloud_nudge_not_recycle(tmp_path, monkeypatc
         now=now,
         install_root=install,
     )
-    assert any(f"bored-latency nudge={nick}" in x for x in lines), lines
+    assert any("nudge_removed" in x for x in lines), lines
+    assert not any(f"nudge={nick}" in x for x in lines), lines
     text = (tmp_path / "chair-outbox.txt")
     if not text.is_file():
         text = Path(bobreport.fleet_digest_home(tmp_path)) / "chair-outbox.txt"
     out = text.read_text(encoding="utf-8") if text.is_file() else ""
-    assert f"nudge: {nick}" in out
+    assert "nudge:" not in out
     assert "!recycleseat" not in out

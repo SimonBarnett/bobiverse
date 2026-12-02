@@ -52,6 +52,28 @@ LEGACY_ACCEPTED = "git-accepted.jsonl"
 
 # FR #10995: bored/assign must not open queue.json when SQL projects JSON SoT.
 _OFFER_QUEUE_SOT = contextvars.ContextVar("gitclaim_offer_queue_sot", default=False)
+# FR #11620: IRC !bored reader uses one immediate lock attempt (no wait on git-claim.lock).
+_BORED_READER_TRY_LOCK = contextvars.ContextVar(
+    "gitclaim_bored_reader_try_lock", default=False
+)
+
+
+def _effective_lock_timeout(timeout: float | None) -> float | None:
+    if timeout is not None:
+        return max(0.0, float(timeout))
+    if _BORED_READER_TRY_LOCK.get():
+        return 0.0
+    return None
+
+
+@contextmanager
+def bored_reader_try_lock():
+    """FR #11620: bound queue lock waits on the shop !bored reader thread."""
+    token = _BORED_READER_TRY_LOCK.set(True)
+    try:
+        yield
+    finally:
+        _BORED_READER_TRY_LOCK.reset(token)
 
 
 def queue_offer_sot_from_sql() -> bool:
@@ -684,6 +706,62 @@ def row_is_digest_issue(row: dict) -> bool:
     return digest_issue_reason(row) is not None
 
 
+# FR #11786: intake digest titles when resync left labels/body empty on the row.
+STALE_DIGEST_TITLE_RE = re.compile(r"(?i)^Digest:\s+\S")
+
+
+def row_stale_digest_gate_reason(row: dict) -> str | None:
+    """FR #11786: stale queue rows for go-gate digests without labels or Kind: body.
+
+    BOB-G3 still avoids title heuristics for monitor/Depends-on parsing; offer/assign
+    additionally refuse ``Digest: …`` FR rows that have no label/kind metadata so
+    implement seats are not handed a go-gate epic (class of #11390 / #11786).
+    """
+    if not isinstance(row, dict) or _canon_task(row) != "FR":
+        return None
+    if _row_is_pr_shaped_issue(row):
+        return None
+    if digest_issue_reason(row):
+        return None
+    title = str(row.get("title") or "").strip() or str(row.get("line") or "").strip()
+    if not STALE_DIGEST_TITLE_RE.match(title):
+        return None
+    if _depend_row_label_names(row):
+        return None
+    body = str(row.get("body") or "")
+    if DIGEST_KIND_BODY_RE.search(body) or FR_DIGEST_KIND_BODY_RE.search(body):
+        return None
+    return "stale_digest_gate"
+
+
+def row_digest_gate_reason(row: dict) -> str | None:
+    """Offer/assign skip reason for digest gate rows (labels/kind or stale title)."""
+    why = digest_issue_reason(row)
+    if why:
+        return why
+    return row_stale_digest_gate_reason(row)
+
+
+def row_is_digest_gate(row: dict) -> bool:
+    return row_digest_gate_reason(row) is not None
+
+
+def clear_digest_gate_sticky_offers(doc: dict) -> bool:
+    """Clear offered_to pins on digest gate rows (FR #11786 heal class of #11390)."""
+    if not isinstance(doc, dict):
+        return False
+    changed = False
+    for row in doc.get("unaccepted") or []:
+        if not isinstance(row, dict):
+            continue
+        if not row_is_digest_gate(row):
+            continue
+        if str(row.get("offered_to") or "").strip():
+            clear_sticky_offer_fields(row)
+            changed = True
+    return changed
+
+
 def clear_sticky_offer_fields(row: dict) -> None:
     """Drop offered_to / offered_ts / offered_channel / offered_via on one row."""
     if not isinstance(row, dict):
@@ -719,7 +797,7 @@ def clear_held_fr_sticky_offers(doc: dict) -> list[str]:
         had_offer = bool(str(row.get("offered_to") or "").strip())
         clear_sticky_offer_fields(row)
         # BOB-G3: digest gate records stay queued even when held.
-        if digest_issue_reason(row):
+        if row_is_digest_gate(row):
             keep.append(row)
             if had_offer:
                 dropped.append(f"{_row_drop_label(row)} fr_hold_clear_offer")
@@ -1844,6 +1922,63 @@ def open_fr_issue_keys(doc: dict) -> set[tuple[str, int]]:
     return keys
 
 
+def _open_issue_id_index(
+    open_issue_ids: dict[str, set[str]],
+) -> dict[str, set[str]]:
+    """Case-insensitive repo -> normalized issue id set (FR #11740)."""
+    out: dict[str, set[str]] = {}
+    for repo, ids in (open_issue_ids or {}).items():
+        if not isinstance(ids, (set, list, tuple)):
+            continue
+        key = _repo_key(str(repo or ""))
+        if not key:
+            continue
+        bucket = out.setdefault(key, set())
+        for raw in ids:
+            ident = _norm_row_id(str(raw or ""))
+            if ident:
+                bucket.add(ident)
+    return out
+
+
+def stamp_fr_rows_closed_from_open_issues(
+    doc: dict,
+    *,
+    open_issue_ids: dict[str, set[str]],
+    fetched_repos: set[str] | None = None,
+) -> int:
+    """FR #11740: stamp ``state=closed`` on queued FRs absent from GitHub's open-issue set.
+
+    Resync lists only open issues; unaccepted rows can keep stale ``state=open`` after a
+    verdict board (mrb/mrb-fail) closes. Budget-0 ``!bored`` then offers them until stamped.
+    """
+    if not isinstance(doc, dict):
+        return 0
+    idx = _open_issue_id_index(open_issue_ids)
+    fetched_keys = {_repo_key(str(r or "")) for r in (fetched_repos or ())}
+    stamped = 0
+    for row in doc.get("unaccepted") or []:
+        if not isinstance(row, dict) or _canon_task(row) != "FR":
+            continue
+        if str(row.get("state") or "").strip().lower() == "closed":
+            continue
+        repo = str(row.get("repo") or "").strip()
+        if not repo:
+            continue
+        repo_k = _repo_key(repo)
+        if fetched_keys and repo_k not in fetched_keys:
+            continue
+        open_set = idx.get(repo_k)
+        if open_set is None:
+            continue
+        ident = _norm_row_id(str(row.get("id") or ""))
+        if not ident or ident in open_set:
+            continue
+        row["state"] = "closed"
+        stamped += 1
+    return stamped
+
+
 def depends_issue_open_checker(issue_open=None):
     """Unbudgeted ``issue_open`` for heal/sweep paths (FR #8754).
 
@@ -2429,7 +2564,7 @@ def format_list_line(
     title = _job_title(row)
     # Fixed prefix must never be truncated away.
     mark = "[critical] " if _fi_list.row_is_priority_critical(row) else ""
-    if digest_issue_reason(row):
+    if row_is_digest_gate(row):
         mark = f"{mark}[digest] "
     head = f"#{index} {mark}{task} {repo}{ident} {age}"
     budget = max(8, int(line_max) - len(head.encode("utf-8")) - 1)
@@ -3403,6 +3538,15 @@ def tipform_restore_escalate_reason(
     return None
 
 
+# FR #11716 / #10487: silent-process watchdog intake receipts, not shop FR work.
+REAP_SILENT_TITLE_RE = re.compile(r"(?i)^reap:\s*silent\b")
+
+# FR #11880: ear ``ear_nack_intake`` seat wire receipts (NACK/GIVEUP/!bored NAK), not shop FR work.
+SEAT_WIRE_RECEIPT_TITLE_RE = re.compile(
+    r"(?i)^seat\s+(?:GIVEUP|NACK)\s+"
+    r"|^seat\s+NAK\s+\S+\s+!bored\b"
+)
+
 # FR #10239: receipt-shaped titles of a give-up / refusal record, not new work.
 _GIVEUP_RECEIPT_TITLE_RE = re.compile(
     r"(?i)^(?:FR|FIX|MRB|UAT)\s*#?\d+\s*(?:\([^)]*\)\s*)?(?:GIVEUP|NACK)\b"
@@ -3432,6 +3576,12 @@ def issue_skip_fr_reason(
     if hit:
         return f"label:{sorted(hit)[0]}"
     title_s = (title or "").strip()
+    # FR #11716: watchdog already reaped the pid; intake is an audit receipt only.
+    if REAP_SILENT_TITLE_RE.match(title_s):
+        return "silent_reap_receipt"
+    # FR #11880: bob-ear already filed the shop NACK/GIVEUP line; intake is audit only.
+    if SEAT_WIRE_RECEIPT_TITLE_RE.match(title_s):
+        return "seat_wire_intake_receipt"
     # Open stall:, GIVEUP/NACK receipts, CLI-exit receipts, and grok-context
     # ops issues are shop jobs. Resync must enqueue them.
     # FR #3658 / #3317: owner-missing hold titles (even with empty labels).
@@ -5326,6 +5476,139 @@ def finalize_mrb_merged_done(
     return True
 
 
+def _resync_open_pull_sets(
+    doc: dict | None,
+) -> tuple[dict[str, set[str]], set[str]] | None:
+    """Last resync open-pull snapshot persisted on queue.json (FR #11701)."""
+    if not isinstance(doc, dict):
+        return None
+    snap = doc.get("resync_open_pulls")
+    fetched = doc.get("resync_fetched_repos")
+    if not isinstance(snap, dict) or not isinstance(fetched, (list, tuple, set)):
+        return None
+    out: dict[str, set[str]] = {}
+    for k, v in snap.items():
+        if isinstance(v, (list, tuple, set)):
+            out[str(k)] = {_norm_row_id(x) for x in v}
+    return out, {str(x) for x in fetched}
+
+
+def _mrb_pass_absent_from_resync_open_set(
+    doc: dict | None, repo: str, ident: str
+) -> bool:
+    """True when queue snapshot says this pull is no longer open for a fetched repo."""
+    parsed = _resync_open_pull_sets(doc)
+    if not parsed:
+        return False
+    open_map, fetched = parsed
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    if repo_c not in fetched and str(repo or "").strip() not in fetched:
+        return False
+    want = _norm_row_id(ident)
+    nums = open_map.get(repo_c) or open_map.get(str(repo or "").strip()) or set()
+    return want not in nums
+
+
+def _drop_resync_open_pull(doc: dict, repo: str, ident: str) -> bool:
+    """Remove one pull id from ``resync_open_pulls`` (FR jeeves-mcp#55 / SimonBarnett/jeeves-mcp#55).
+
+    Hourly resync alone can leave a closed duplicate PR in the snapshot until the next
+    pass; budget-zero ``!bored`` / ``!assign`` then still treat it as open. Patch the
+    snapshot on ``pull_request`` closed so offline purge can drop the MRB immediately.
+    """
+    if not isinstance(doc, dict):
+        return False
+    snap = doc.get("resync_open_pulls")
+    fetched = doc.get("resync_fetched_repos")
+    if not isinstance(snap, dict) or not isinstance(fetched, (list, tuple, set)):
+        return False
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    fetched_keys = {_repo_key(x) for x in fetched}
+    if _repo_key(repo_c) not in fetched_keys and _repo_key(str(repo or "").strip()) not in (
+        fetched_keys
+    ):
+        return False
+    want = _norm_row_id(ident)
+    changed = False
+    for key in (repo_c, str(repo or "").strip()):
+        if key not in snap:
+            continue
+        raw = snap.get(key)
+        if not isinstance(raw, (list, tuple)):
+            continue
+        kept = [_norm_row_id(x) for x in raw if _norm_row_id(x) != want]
+        if len(kept) != len(raw):
+            snap[key] = sorted({x for x in kept if x})
+            changed = True
+    return changed
+
+
+def _finalize_mrb_when_pull_gone(
+    doc: dict,
+    home: Path | None,
+    repo: str,
+    ident: str,
+    *,
+    url: str = "",
+    merged: bool = True,
+) -> bool:
+    """FR #11701 / #10501: stamp terminal MRB when GitHub no longer lists the pull open."""
+    want = _norm_row_id(ident)
+    if not _mrb_review_finished(doc, home, repo, want):
+        return False
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    url_u = str(url or "").strip()
+    if not url_u:
+        num = want.lstrip("#")
+        if num.isdigit() and repo_c:
+            url_u = f"https://github.com/{repo_c}/pull/{num}"
+    changed = finalize_mrb_merged_done(
+        doc, repo_c, want, url=url_u, merged=bool(merged)
+    )
+    if changed and home is not None:
+        with contextlib.suppress(Exception):
+            stamp_mrb_done(home, repo_c, want)
+    return changed
+
+
+def _finalize_done_mrb_off_open_set(
+    doc: dict,
+    home: Path | None,
+    open_pulls: dict | None,
+    fetched_repos: set | None,
+) -> int:
+    """Promote done[] MRB PASS/FAIL to MERGED/CLOSED when the pull left the open set."""
+    if not isinstance(doc.get("done"), list):
+        return 0
+    fetched = {str(x) for x in (fetched_repos or ())}
+    n = 0
+    for row in list(doc["done"]):
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("task") or "").upper() != "MRB":
+            continue
+        result = str(row.get("result") or "").strip().upper()
+        if result not in ("PASS", "FAIL"):
+            continue
+        repo = str(row.get("repo") or "").strip()
+        ident = _norm_row_id(row.get("id"))
+        if not repo or not ident or repo not in fetched:
+            continue
+        if ident in (open_pulls or {}).get(repo, set()):
+            continue
+        merged = result == "PASS"
+        if _finalize_mrb_when_pull_gone(
+            doc,
+            home,
+            repo,
+            ident,
+            url=str(row.get("url") or ""),
+            merged=merged,
+        ):
+            n += 1
+    return n
+
+
 def pop_done_mrb_rows(doc: dict, repo: str, ident: str) -> list[dict]:
     """Remove matching MRB rows from ``done`` (FR #4929 head-move requeue).
 
@@ -5559,6 +5842,57 @@ def clear_fr_done_stamp(home: Path, repo: str, ident) -> bool:
     return cleared["v"]
 
 
+def stamp_issue_closed_local(home: Path, repo: str, ident) -> None:
+    """FR #11201: durable offline CLOSED gate when queue row state is still open.
+
+    Webhook ``issues closed`` stamps the ledger and a short-lived issue_open
+    cache entry so budget-0 ``!bored`` / ``!assign`` can purge or refuse a
+    stale unaccepted FR without live GitHub.
+    """
+    repo_s = str(repo or "").strip()
+    num = str(ident or "").strip().lstrip("#")
+    if repo_s and num:
+        ISSUE_OPEN_SHARED_CACHE[f"issue_open:{repo_s}#{num}"] = False
+
+    def _fn(doc: dict) -> None:
+        doc.setdefault("issue_closed", {})[_lkey(repo, ident)] = _utc_now()
+
+    with contextlib.suppress(OSError):
+        _ledger_update(home, _fn)
+
+
+def clear_issue_closed_stamp(home: Path, repo: str, ident) -> bool:
+    """Drop ``issue_closed`` when GitHub reopens the issue (FR #11201)."""
+    key = _lkey(repo, ident)
+    cleared = {"v": False}
+
+    def _fn(doc: dict) -> None:
+        ic = doc.setdefault("issue_closed", {})
+        if key in ic:
+            ic.pop(key, None)
+            cleared["v"] = True
+
+    try:
+        _ledger_update(home, _fn)
+    except OSError:
+        return False
+    if cleared["v"]:
+        num = str(ident or "").strip().lstrip("#")
+        print(f"INFO reopen cleared issue_closed {repo}#{num}", flush=True)
+    return cleared["v"]
+
+
+def issue_closed_in_ledger(home: Path | None, row: dict) -> bool:
+    if home is None or not isinstance(row, dict):
+        return False
+    repo = str(row.get("repo") or "").strip()
+    ident = row.get("id")
+    if not repo or not ident:
+        return False
+    led = ledger_load(home)
+    return _lkey(repo, ident) in (led.get("issue_closed") or {})
+
+
 def requeue_reopened_issue(
     doc: dict,
     claim: GitClaim,
@@ -5613,6 +5947,7 @@ def requeue_reopened_issue(
             changed = "updated"
     if home is not None and changed in ("added", "updated", "duplicate"):
         clear_fr_done_stamp(home, claim.repo, claim.id)
+        clear_issue_closed_stamp(home, claim.repo, claim.id)
     return changed
 
 def fr_superseded_by_open_closes_pr(
@@ -6914,6 +7249,7 @@ def _apply_claim_to_doc(doc: dict, claim: GitClaim, home: Path | None = None) ->
                     r["implementer_seat"] = implementer
 
     elif ev == "pull_request" and action == "closed":
+        _drop_resync_open_pull(doc, claim.repo, claim.id)
         _remove_unaccepted(doc, claim.repo, "MRB", claim.id)
         # FR #4682: FIX rows target the same PR id; drop them with the pull.
         _remove_unaccepted(doc, claim.repo, "FIX", claim.id)
@@ -7115,6 +7451,23 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                     # FR #10110: a closed PR with no queue row still idles stale digest seats.
                     with contextlib.suppress(Exception):
                         _sweep_closed_pr_digest_doing(home, claim.repo, claim.id)
+                elif claim.event == "issues" and claim.action == "closed":
+                    # FR #11201 / #4624: ledger stamps even when the queue had no row.
+                    with contextlib.suppress(Exception):
+                        stamp_issue_closed_local(home, claim.repo, claim.id)
+
+                    def _fd_noop(led: dict) -> None:
+                        led.setdefault("fr_done", {})[
+                            _lkey(claim.repo, claim.id)
+                        ] = _utc_now()
+
+                    with contextlib.suppress(OSError):
+                        _ledger_update(home, _fd_noop)
+                    with contextlib.suppress(Exception):
+                        for _t in ("FR", "PR", "UAT"):
+                            _clear_job_seat_holds_unlocked(
+                                home, claim.repo, _t, claim.id
+                            )
                 return changed
             try:
                 _write_queue(queue_path(home), doc)
@@ -7172,6 +7525,9 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                 with contextlib.suppress(Exception):
                     for _t in ("FR", "PR", "UAT"):
                         _clear_job_seat_holds_unlocked(home, claim.repo, _t, claim.id)
+                # FR #11201: offline closed gate for stale state=open rows (cache + ledger).
+                with contextlib.suppress(Exception):
+                    stamp_issue_closed_local(home, claim.repo, claim.id)
                 # FR #4624: ledger fr_done so a leaked unaccepted row cannot survive
                 # resync while the issue stays closed (mirrors stamp_mrb_done on PR close).
                 with contextlib.suppress(Exception):
@@ -7211,6 +7567,9 @@ def canonical_worker_nick(nick: str) -> str | None:
     cloud = bobreport.parse_cloud_seat_nick(nick)
     if cloud:
         return f"{cloud[0]}-{cloud[1]}"
+    copilot = bobreport.parse_copilot_seat_nick(nick)
+    if copilot:
+        return f"{copilot[0]}-{copilot[1]}"
     seat = bobreport.parse_seat_nick(nick)
     if seat:
         return f"{seat[0]}-{seat[1]}"
@@ -7344,7 +7703,11 @@ def _channel(target: str) -> str:
 
 
 def worker_shop_channel(nick: str) -> str | None:
-    parsed = bobreport.parse_seat_nick(nick) or bobreport.parse_cloud_seat_nick(nick)
+    parsed = (
+        bobreport.parse_seat_nick(nick)
+        or bobreport.parse_cloud_seat_nick(nick)
+        or bobreport.parse_copilot_seat_nick(nick)
+    )
     if not parsed:
         return None
     try:
@@ -7382,16 +7745,27 @@ def worker_working_on(home: Path, nick: str) -> str:
     map still has ``working_on`` / ``running``, heal the map (and machine roll)
     so ``!bored`` does not nak-busy forever after a lost DONE.
     """
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    copilot = bobreport.parse_copilot_seat_nick(nick) if not cloud else None
     parsed = bobreport.parse_seat_nick(nick)
-    if not parsed:
+    if cloud:
+        mid = cloud[0]
+        pid = None
+    elif copilot:
+        mid = copilot[0]
+        pid = None
+    elif parsed:
+        mid, pid = parsed
+    else:
         return ""
-    mid, pid = parsed
     doc = bobreport.load_digest(_root(home))
     machines = doc.get("machines") if isinstance(doc.get("machines"), dict) else {}
     ent = machines.get(mid) if isinstance(machines.get(mid), dict) else {}
     if not isinstance(ent, dict):
         return ""
     list_busy = _worker_list_busy_work(ent, nick)
+    if pid is None:
+        return list_busy
     workers = ent.get("workers") if isinstance(ent.get("workers"), dict) else {}
     row = workers.get(str(pid))
     map_wo = ""
@@ -7663,6 +8037,10 @@ def _lock_wait_budget(timeout: float | None) -> float:
 def _lock(home: Path, *, timeout: float | None = None):
     # FR #1993: same-process chair+HTTP share an RLock (no 30s disk wait between threads).
     # FR #2729: ``timeout`` (seconds) bounds the wait; TimeoutError when the lock is busy.
+    # FR #11620: ``bored_reader_try_lock()`` forces timeout=0 when ``timeout`` is None.
+    # The file lock is always taken too. Two jeeves processes do not share the RLock,
+    # and each was offering the same row before either pin reached SQL (#11588).
+    timeout = _effective_lock_timeout(timeout)
     try:
         import jeeves_locks
 
@@ -7671,44 +8049,41 @@ def _lock(home: Path, *, timeout: float | None = None):
         inproc = None
     if inproc is not None:
         if timeout is None:
-            with inproc:
-                yield
-            return
-        if not inproc.acquire(timeout=max(0.0, float(timeout))):
+            inproc.acquire()
+        elif not inproc.acquire(timeout=max(0.0, float(timeout))):
             raise TimeoutError("git-claim lock busy")
-        try:
-            yield
-        finally:
-            inproc.release()
-        return
-    root = _root(home)
-    root.mkdir(parents=True, exist_ok=True)
-    path = root / LOCK_NAME
-    wait_s = _lock_wait_budget(timeout)
-    deadline = time.time() + wait_s
     fd: int | None = None
-    while fd is None:
-        try:
-            fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            try:
-                if time.time() - path.stat().st_mtime > max(30.0, LOCK_WAIT_S):
-                    path.unlink()
-                    continue
-            except OSError:
-                pass
-            if time.time() > deadline:
-                raise TimeoutError("git-claim lock")
-            time.sleep(0.02)
+    path: Path | None = None
     try:
+        root = _root(home)
+        root.mkdir(parents=True, exist_ok=True)
+        path = root / LOCK_NAME
+        wait_s = _lock_wait_budget(timeout)
+        deadline = time.time() + wait_s
+        while fd is None:
+            try:
+                fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                try:
+                    if time.time() - path.stat().st_mtime > max(30.0, LOCK_WAIT_S):
+                        path.unlink()
+                        continue
+                except OSError:
+                    pass
+                if time.time() > deadline:
+                    raise TimeoutError("git-claim lock")
+                time.sleep(0.02)
         yield
     finally:
         if fd is not None:
             os.close(fd)
-        try:
-            path.unlink()
-        except OSError:
-            pass
+        if path is not None:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        if inproc is not None:
+            inproc.release()
 
 
 def _empty_queue() -> dict:
@@ -8493,6 +8868,13 @@ def _read_queue_file(path: Path) -> dict:
     notes = doc.get("stand_down")
     if isinstance(notes, list):
         out["stand_down"] = [n for n in notes if isinstance(n, dict)]
+    # FR #11701: last resync open-pull snapshot for offer purge without live GitHub.
+    snap = doc.get("resync_open_pulls")
+    if isinstance(snap, dict):
+        out["resync_open_pulls"] = snap
+    fetched = doc.get("resync_fetched_repos")
+    if isinstance(fetched, (list, tuple)):
+        out["resync_fetched_repos"] = list(fetched)
     # FR #6407: rewrite retired ce-priority-dev1 stamps to any on every load.
     out["_retired_pin_rewrites"] = _rewrite_retired_require_machine_rows(out)
     # FR #7121: persist canonical repo names after alias rewrite.
@@ -8967,12 +9349,109 @@ def last_worker_activity(home: Path, nick: str) -> float | None:
 
 
 OFFER_TIMEOUT_S = 90.0
+
+
+def job_held_by_other(doc: dict, cand: dict, nick: str, now: float) -> str:
+    """Nick that already holds this repo/task/id, or empty.
+
+    Accepted rows count with no time window. An unanswered offer counts while
+    ``offer_pin_holds``. The same seat may keep its own row.
+    """
+    repo = canonical_queue_repo(str((cand or {}).get("repo") or ""))
+    task = str((cand or {}).get("task") or "").strip().upper()
+    ident = str((cand or {}).get("id") or "").strip().lstrip("#")
+    if not repo or not task or not ident:
+        return ""
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+
+    def _holder(row: dict) -> str:
+        return str(
+            row.get("nick") or row.get("accepted_by") or row.get("offered_to") or ""
+        ).strip()
+
+    for row in (doc or {}).get("accepted") or []:
+        if not isinstance(row, dict) or not _same(row, repo, task, ident):
+            continue
+        holder = _holder(row)
+        if holder and (canonical_worker_nick(holder) or holder).strip().lower() != me:
+            return holder
+    for row in (doc or {}).get("unaccepted") or []:
+        if not isinstance(row, dict) or row is cand or not _same(row, repo, task, ident):
+            continue
+        holder = str(row.get("offered_to") or "").strip()
+        if not holder or (canonical_worker_nick(holder) or holder).strip().lower() == me:
+            continue
+        if offer_pin_holds(row, now):
+            return holder
+    return ""
+
+
+def offer_pin_holds(row: dict, now: float) -> bool:
+    """True while this row is still one seat's job.
+
+    A missing timestamp stays held. Releasing it would let the next seat take
+    the same job. Shop-snapshot misses do not end the pin early.
+    """
+    to = str((row or {}).get("offered_to") or "").strip()
+    if not to:
+        return False
+    raw = str((row or {}).get("offered_ts") or "").strip()
+    if not raw:
+        return True
+    try:
+        age = float(now) - datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return True
+    return age < offer_timeout_s(row)
 # FR #2811 / FR #3893: giveup/done-push offers stay sticky through harvest_hold_s so a held assign is not stolen.
 GIVEUP_OFFER_EXTRA_S = 90.0
 # FR #2309: max same-nick rebroadcasts without ACK before clearing the pin.
 OFFER_STICKY_MAX = 3
 # FR #7966: unanswered offers to one seat (timeout, no ACK/NACK/GIVEUP) stop at this count.
 OFFER_UNANSWERED_MAX = 3
+
+
+def _clear_sticky_max_same_seat_offer(doc: dict, nick: str) -> bool:
+    """FR #2309: at rebroadcast cap, drop pin so other seats can take the row.
+
+    FR #11574: caller must still return empty (this seat must not get a second job).
+    """
+    me = str(nick or "").strip()
+    if not me:
+        return False
+    changed = False
+    for cand in doc.get("unaccepted") or []:
+        if not isinstance(cand, dict):
+            continue
+        to = str(cand.get("offered_to") or "").strip()
+        if not to:
+            continue
+        ca = (canonical_worker_nick(to) or to).strip().lower()
+        cb = (canonical_worker_nick(me) or me).strip().lower()
+        if not ca or ca != cb:
+            continue
+        try:
+            oc = int(cand.get("offered_count") or 0)
+        except (TypeError, ValueError):
+            oc = 0
+        if oc < OFFER_STICKY_MAX:
+            continue
+        cand.pop("offered_to", None)
+        cand.pop("offered_ts", None)
+        cand.pop("offered_channel", None)
+        skip_list = [
+            str(x).strip()
+            for x in (cand.get("sticky_skip_seats") or [])
+            if str(x).strip()
+        ]
+        if me not in skip_list and me.lower() not in {
+            (canonical_worker_nick(x) or x).strip().lower() for x in skip_list
+        }:
+            skip_list.append(me)
+        cand["sticky_skip_seats"] = skip_list
+        changed = True
+        break
+    return changed
 # FR #8924: one cooldown expiry may clear an offer-timeout refusal. The next
 # expiry escalates once and leaves the seat refused.
 OFFER_REFUSAL_EXPIRE_MAX = 1
@@ -9495,6 +9974,10 @@ def mrb_already_done(
     want = ident if ident.startswith("#") else f"#{ident.lstrip('#')}"
     # Finished review wins over GitHub-open (ci-wait). Check before pr_exists.
     if _mrb_review_finished(doc, home, repo, want):
+        # FR #11701: last resync says merged/closed — block every seat, not only PASS nick.
+        if _mrb_pass_verdict_on_record(doc, home, repo, want):
+            if _mrb_pass_absent_from_resync_open_set(doc, repo, want):
+                return True
         # FR #9885: open clean mergeable tip stays offerable until merged (FR #4661
         # still blocks the seat that PASSed).
         if _mrb_pass_awaiting_merge(doc, row, home=home, pr_exists=pr_exists):
@@ -9747,6 +10230,7 @@ def mrb_row_offerable(
     row: dict,
     *,
     pr_exists=None,
+    doc: dict | None = None,
 ) -> bool:
     """True when an MRB row has a resolvable pull URL (and optional live PR check).
 
@@ -9765,6 +10249,18 @@ def mrb_row_offerable(
         return False
     if _canon_task(row) != "MRB":
         return True
+    # FR jeeves-mcp#55: last resync snapshot for this repo says pull is gone — not offerable
+    # offline (same rule as ``_purge_dead_mrb_unaccepted`` ``not_in_open_pulls``).
+    if doc is not None:
+        repo = str(row.get("repo") or "").strip()
+        ident = str(row.get("id") or "").strip()
+        if (
+            repo
+            and ident
+            and _mrb_pass_absent_from_resync_open_set(doc, repo, ident)
+            and not _mrb_pass_awaiting_merge(doc, row, home=None, pr_exists=pr_exists)
+        ):
+            return False
     import ci_offer_gate
 
     if ci_offer_gate.ci_reset_reason(row):
@@ -9843,7 +10339,13 @@ _PR_SHAPED_FR_TITLE_RE = re.compile(
 
 
 def fr_row_offerable(
-    row: dict, *, pr_exists=None, is_pull=None, issue_open=None, merged_twin=None
+    row: dict,
+    *,
+    pr_exists=None,
+    is_pull=None,
+    issue_open=None,
+    merged_twin=None,
+    home: Path | None = None,
 ) -> bool:
     """True when an FR row may be offered (FR #846 / #1313 / #2340 / #4257).
 
@@ -9886,6 +10388,10 @@ def fr_row_offerable(
     if not clearly_issue and _PR_SHAPED_FR_TITLE_RE.match(title):
         return False
     if str(row.get("state") or "").strip().lower() == "closed":
+        return False
+    if fr_issue_open_cached_false(row):
+        return False
+    if issue_closed_in_ledger(home, row):
         return False
     checker = is_pull if is_pull is not None else pr_exists
     repo = str(row.get("repo") or "").strip()
@@ -10785,11 +11291,15 @@ def _purge_fr_that_are_pulls(doc: dict, *, is_pull=None, issue_open=None) -> int
     return before - len(kept)
 
 
-def _fr_issue_is_closed(row: dict, *, issue_open=None) -> bool:
+def _fr_issue_is_closed(row: dict, *, issue_open=None, home: Path | None = None) -> bool:
     """True when an FR row's GitHub issue is CLOSED (stamped and/or live check)."""
     if _canon_task(row) != "FR":
         return False
     if str(row.get("state") or "").strip().lower() == "closed":
+        return True
+    if fr_issue_open_cached_false(row):
+        return True
+    if issue_closed_in_ledger(home, row):
         return True
     if issue_open is None:
         return False
@@ -10834,11 +11344,18 @@ def _purge_closed_fr_unaccepted(
     for row in doc.get("unaccepted") or []:
         if not isinstance(row, dict):
             continue
-        if _fr_issue_is_closed(row, issue_open=issue_open):
+        if _fr_issue_is_closed(row, issue_open=issue_open, home=home):
             repo = str(row.get("repo") or "").strip()
             ident = str(row.get("id") or "").strip()
             stamped = str(row.get("state") or "").strip().lower() == "closed"
-            why = "stamped-state=closed" if stamped else "issue_open=False"
+            if stamped:
+                why = "stamped-state=closed"
+            elif fr_issue_open_cached_false(row):
+                why = "issue_open_cached=False"
+            elif issue_closed_in_ledger(home, row):
+                why = "issue_closed-ledger"
+            else:
+                why = "issue_open=False"
             _log_queue_purge(
                 f"INFO git-claim purge closed-fr {repo}{ident} reason={why}",
                 log=log,
@@ -10871,7 +11388,7 @@ def _purge_closed_fr_accepted(doc: dict, *, issue_open=None, home: Path | None =
     for row in doc.get("accepted") or []:
         if not isinstance(row, dict):
             continue
-        if _fr_issue_is_closed(row, issue_open=issue_open):
+        if _fr_issue_is_closed(row, issue_open=issue_open, home=home):
             seat = _seat_holder_nick(row)
             if seat:
                 row["state"] = "closed"
@@ -10910,9 +11427,16 @@ def _purge_dead_mrb_unaccepted(
     rows whose id is absent from that repo's open-pull set (merged/closed webhook miss).
 
     FR #4968: every drop logs ``repo`` + ``#id`` + reason (not only a bare count).
+
+    FR #11701: when ``open_pulls`` was not passed (``!bored`` budget-zero path), use the
+    last resync snapshot on ``queue.json`` so merged PASS rows cannot re-offer cross-seat.
     """
     before = len(doc.get("unaccepted") or [])
     kept: list[dict] = []
+    if open_pulls is None and fetched_repos is None:
+        parsed = _resync_open_pull_sets(doc)
+        if parsed:
+            open_pulls, fetched_repos = parsed
     fetched = {str(x) for x in (fetched_repos or ())}
     for row in doc.get("unaccepted") or []:
         if not isinstance(row, dict):
@@ -10927,6 +11451,13 @@ def _purge_dead_mrb_unaccepted(
                 _log_queue_purge(
                     f"INFO git-claim purge_dead_mrb {label} reason=already_done",
                     log=log,
+                )
+                _finalize_mrb_when_pull_gone(
+                    doc,
+                    home,
+                    repo,
+                    ident,
+                    url=str(row.get("url") or ""),
                 )
                 continue
             # FR #4968: purge uses mrb_row_purge_dead_reason so lesson_of_lesson
@@ -10950,6 +11481,13 @@ def _purge_dead_mrb_unaccepted(
                 _log_queue_purge(
                     f"INFO git-claim purge_dead_mrb {label} reason=not_in_open_pulls",
                     log=log,
+                )
+                _finalize_mrb_when_pull_gone(
+                    doc,
+                    home,
+                    repo,
+                    ident,
+                    url=str(row.get("url") or ""),
                 )
                 continue
             if home is not None and row_pr is not None:
@@ -12929,6 +13467,20 @@ def live_seat_nicks(home: Path, *, now: float | None = None) -> set[str]:
             continue
         # FR #9310: last-good paint / restore is TipForm-only - not offerable.
         if ent.get("workers_stale"):
+            # FR #11709: Cursor cloud / copilot shop nicks in worker_list are live
+            # agents, not last-good pid ghosts — still auto-offer when idle.
+            for r in bobreport._coerce_worker_list(ent.get("worker_list")):
+                nick = str(r.get("nick") or "").strip()
+                if not nick:
+                    continue
+                if not (
+                    bobreport.parse_cloud_seat_nick(nick)
+                    or bobreport.parse_copilot_seat_nick(nick)
+                ):
+                    continue
+                state = str(r.get("state") or "").strip().lower()
+                if state in ("idle", "ready", ""):
+                    out.add(canonical_worker_nick(nick) or nick)
             continue
         rows = bobreport._coerce_worker_list(ent.get("worker_list"))
         if rows:
@@ -14924,8 +15476,8 @@ def _note_seat_hold_unlocked(
         "task": task,
         "id": ident,
         "ts": str(job.get("offered_ts") or _utc_now()),
-        # FR #4415: ``offer`` holds void when the queue row is gone; ``ack-missing``
-        # (FR #4115) stays busy without a row until DONE/NACK/GIVEUP/QUIT.
+        # FR #4415 / #11572: void when the queue row is gone (offer and ack-missing).
+        # While the row still exists, FR #4115 ack-missing stays until DONE/NACK/GIVEUP/QUIT.
         "via": via_s,
     }
     with contextlib.suppress(OSError):
@@ -15082,7 +15634,8 @@ def clear_job_seat_holds(
 def _purge_orphan_seat_holds_unlocked(home: Path, doc: dict) -> int:
     """FR #9558: drop offer holds when ACC/offered_to nick is someone else.
 
-    ``ack-missing`` holds stay until DONE/NACK/GIVEUP/QUIT (FR #4115).
+    ``ack-missing`` holds with a live queue row stay until DONE/NACK/GIVEUP/QUIT (FR #4115).
+    Row-gone ack-missing clears in ``seat_open_job`` (#11572).
     """
     holds = _load_seat_holds_unlocked(home)
     if not holds:
@@ -15685,7 +16238,6 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
             ):
                 continue
             return f"accepted {row.get('task')} {row.get('repo')}{_norm_row_id(row.get('id'))}"
-    sticky_maxed: list[dict] = []
     for row in doc.get("unaccepted") or []:
         if not isinstance(row, dict):
             continue
@@ -15695,24 +16247,11 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
             # must not nak !bored as busy.
             if _is_lost_done_reoffer_to(row, nick):
                 continue
-            try:
-                oc = int(row.get("offered_count") or 0)
-            except (TypeError, ValueError):
-                oc = 0
-            if oc >= OFFER_STICKY_MAX:
-                # FR #2309 escape: offered OFFER_STICKY_MAX times without ACK -> the
-                # sticky-clear path frees it (and this seat) instead of blocking forever.
-                sticky_maxed.append(row)
-                continue
-            # No time window: an offer the seat has not answered still counts.
+            # No time window and no sticky-max escape: an unanswered offer is
+            # still this seat's job. A second row must not be stamped.
             return f"offered {row.get('task')} {row.get('repo')}{_norm_row_id(row.get('id'))}"
     holds = _load_seat_holds_unlocked(home, now)
     h = holds.get(key)
-    if isinstance(h, dict) and any(
-        _same(r, str(h.get("repo") or ""), str(h.get("task") or ""), str(h.get("id") or ""))
-        for r in sticky_maxed
-    ):
-        h = None
     if isinstance(h, dict):
         # FR #4564: a hold for the lost-DONE re-offer is not busy.
         h_repo = str(h.get("repo") or "")
@@ -15759,24 +16298,23 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
                         _save_seat_holds_unlocked(home, holds)
                     h = None
                     break
-        # FR #4415: offer-via hold is void when the queue row is gone (closed/merged
-        # drop). ack-missing holds (FR #4115) stay until DONE/NACK/GIVEUP/QUIT.
+        # A hold for a row that is gone (merged, purged, never queued) must not
+        # NAK !bored forever. ack-missing included: the seat cannot DONE a job
+        # that is no longer in the queue (#11572).
         if isinstance(h, dict):
-            via = str(h.get("via") or "offer").strip().lower() or "offer"
-            if via != "ack-missing":
-                present = False
-                for bucket in (doc.get("unaccepted") or [], doc.get("accepted") or []):
-                    for row in bucket:
-                        if isinstance(row, dict) and _same(row, h_repo, h_task, h_id):
-                            present = True
-                            break
-                    if present:
+            present = False
+            for bucket in (doc.get("unaccepted") or [], doc.get("accepted") or []):
+                for row in bucket:
+                    if isinstance(row, dict) and _same(row, h_repo, h_task, h_id):
+                        present = True
                         break
-                if not present:
-                    holds.pop(key, None)
-                    with contextlib.suppress(OSError):
-                        _save_seat_holds_unlocked(home, holds)
-                    h = None
+                if present:
+                    break
+            if not present:
+                holds.pop(key, None)
+                with contextlib.suppress(OSError):
+                    _save_seat_holds_unlocked(home, holds)
+                h = None
     if isinstance(h, dict):
         live_l = {_seat_key(n) for n in (live or set()) if _seat_key(n)}
         if live_l and key not in live_l:
@@ -15990,7 +16528,7 @@ def _first_live_offer_skip(
         skip_why = row_skip_fr_reason(cand)
         if skip_why:
             return f"{key}:{skip_why}"
-        if digest_issue_reason(cand):
+        if row_is_digest_gate(cand):
             return f"{key}:digest-gate"
         skip_why = row_fr_skip_offer_reason(cand)
         if skip_why:
@@ -16043,8 +16581,8 @@ def offer_focus_top(
     "ok" job | "empty" (nothing queued / nothing eligible under strict focus or ignore) | "error".
     A row offered to another seat within OFFER_TIMEOUT_S is skipped.
     FR #3192: a seat that still holds a live ``offered_to`` is not rebroadcast a second job
-    (``bored_gate`` busy + early empty return); sticky-max clear (FR #2309) still runs so
-    another seat can take a dead pin after ``OFFER_STICKY_MAX`` no-ACK attempts.
+    (``bored_gate`` busy + early empty return). FR #2309: at ``OFFER_STICKY_MAX`` the
+    bored gate still clears the pin for other seats without handing this seat a second row.
     ``pr_exists`` (optional) skips MRB rows whose pull URL 404s (FR #595 / #247).
     ``issue_open`` (optional) purges/skips FR rows whose issue is CLOSED (FR #2340).
     ``fetch_issue`` (optional) BOB-D6 / FR #8810: hydrate empty FR ``body`` before Depends-on
@@ -16134,6 +16672,9 @@ def offer_focus_top(
             # FR #9402 / #9406: drop hold-gated FR sticky offers before pick.
             if clear_held_fr_sticky_offers(doc):
                 purged = True
+            # FR #11786: digest go-gates must not keep a sticky offer pin.
+            if clear_digest_gate_sticky_offers(doc):
+                purged = True
             # FR #9835: drop stamped CLOSED FR sticky offers/holds before pick.
             if clear_closed_fr_sticky_offers(doc, home):
                 purged = True
@@ -16207,6 +16748,8 @@ def offer_focus_top(
                 ):
                     # FR #8442: grok paste / submit-verify is still in flight.
                     continue
+                if offer_pin_holds(cand, now_f):
+                    continue
                 if dead_pin or age >= offer_timeout_s(cand):
                     # FR #7966: a silent seat is a recorded refusal, not a fresh offer.
                     if not dead_pin:
@@ -16246,6 +16789,9 @@ def offer_focus_top(
             # in seat-holds.json is never offered a second job.
             open_job = _seat_open_job_in(home, doc, me, now_f, live)
             if open_job:
+                if open_job.startswith("offered "):
+                    if _clear_sticky_max_same_seat_offer(doc, me):
+                        purged = True
                 note_offer_empty_skip(home, me, f"seat-open:{open_job}")
                 with contextlib.suppress(Exception):
                     _log_queue_purge(
@@ -16275,6 +16821,17 @@ def offer_focus_top(
                     if _drop_unaccepted_row(doc, cand, kind="ignored", reason="repo-ignored"):
                         purged = True
                     return None
+                # One job, one seat. Accepted work and a live offer block every other seat.
+                holder = job_held_by_other(doc, cand, me, now_f)
+                if holder:
+                    with contextlib.suppress(Exception):
+                        _log_queue_purge(
+                            "INFO offer-held"
+                            f" seat={me} holder={holder}"
+                            f" task={str(cand.get('task') or '').upper()}"
+                            f" id={cand.get('id') or ''}"
+                        )
+                    return None
                 # FR #9875 / #9833: dispatch-lock belt-and-braces (even if sort filter missed).
                 try:
                     import dispatch_lock as _dl
@@ -16296,9 +16853,19 @@ def offer_focus_top(
                         ):
                             purged = True
                     return None
-                # BOB-G3 / FR #9108: Digest gate records stay queued (even when held);
+                # BOB-D6 / FR #8810 / FR #11786: hydrate empty body/labels before digest gate.
+                if _canon_task(cand) == "FR":
+                    _body_before = str(cand.get("body") or "")
+                    _labels_before = list(cand.get("labels") or [])
+                    ensure_fr_queue_body(cand, fetch_issue=fetch_issue)
+                    if (
+                        str(cand.get("body") or "") != _body_before
+                        or list(cand.get("labels") or []) != _labels_before
+                    ):
+                        purged = True
+                # BOB-G3 / FR #9108 / FR #11786: Digest gate rows stay queued (even when held);
                 # never offer as work. Held digests must remain for Depends-on go-gate.
-                if digest_issue_reason(cand):
+                if row_is_digest_gate(cand):
                     return None
                 # FR #4009 / #8741: hold or park-only FR - skip offer; purge so it leaves unaccepted.
                 # FR #9402: pass home so offered_to seat-holds clear with the drop.
@@ -16318,13 +16885,6 @@ def offer_focus_top(
                     ):
                         purged = True
                     return None
-                # BOB-D6 / FR #8810: empty queue body → fetch issue body before Depends-on parse
-                # (fail-when: silent offer with empty body). Persist stamp when filled.
-                if _canon_task(cand) == "FR":
-                    _body_before = str(cand.get("body") or "")
-                    ensure_fr_queue_body(cand, fetch_issue=fetch_issue)
-                    if str(cand.get("body") or "") != _body_before:
-                        purged = True
                 # FR #9455 bob_g1_shared_gate: one Depends-on gate (offer = assign = stuck).
                 if depends_gate_reason(
                     cand,
@@ -16413,7 +16973,7 @@ def offer_focus_top(
                 # FR #9411 / #2340: unbudgeted live open-check; definitive closed -> purge.
                 # (Budgeted issue_open is a no-op when BORED_GITHUB_CALL_BUDGET=0.)
                 if _canon_task(cand) == "FR" and _fr_issue_is_closed(
-                    cand, issue_open=fr_closed_issue_open
+                    cand, issue_open=fr_closed_issue_open, home=home
                 ):
                     repo = str(cand.get("repo") or "").strip()
                     num = str(cand.get("id") or "").strip().lstrip("#")
@@ -16437,6 +16997,7 @@ def offer_focus_top(
                     pr_exists=pr_exists,
                     issue_open=fr_closed_issue_open,
                     merged_twin=fr_merged_twin,
+                    home=home,
                 ):
                     return None
                 if str(cand.get("task") or "").upper() == "UAT" and not is_repo_uat(cand):
@@ -16456,7 +17017,7 @@ def offer_focus_top(
                     return None
                 if mrb_already_done(doc, cand, home=home, pr_exists=pr_exists):
                     return None
-                if not mrb_row_offerable(cand, pr_exists=pr_exists):
+                if not mrb_row_offerable(cand, pr_exists=pr_exists, doc=doc):
                     return None
                 # FR #5317: optional CodeRabbit wait (off by default; timeout still offers).
                 try:
@@ -16504,28 +17065,10 @@ def offer_focus_top(
                 # that held it when the chair restarted.
                 if _is_lost_done_reoffer_to(cand, me):
                     return None
-                # FR #2309: sticky same-nick pin past OFFER_STICKY_MAX -> clear for other seats.
+                # A pin to this seat is already busy via _seat_open_job_in.
+                # Do not clear it here and continue on to a different row.
                 if to and _same_seat(to, me):
-                    try:
-                        oc = int(cand.get("offered_count") or 0)
-                    except (TypeError, ValueError):
-                        oc = 0
-                    if oc >= OFFER_STICKY_MAX:
-                        cand.pop("offered_to", None)
-                        cand.pop("offered_ts", None)
-                        cand.pop("offered_channel", None)
-                        skip_list = [
-                            str(x).strip()
-                            for x in (cand.get("sticky_skip_seats") or [])
-                            if str(x).strip()
-                        ]
-                        if me not in skip_list and me.lower() not in {
-                            (canonical_worker_nick(x) or x).strip().lower() for x in skip_list
-                        }:
-                            skip_list.append(me)
-                        cand["sticky_skip_seats"] = skip_list
-                        purged = True
-                        return None
+                    return None
                 cand_eff = enrich_review_author_fields(doc, cand)
                 if review_blocked_for_author(cand_eff, me, live, ledger=ledger, free=free):
                     if str(cand.get("task") or "").upper() in ("MRB", "UAT"):
@@ -16711,6 +17254,16 @@ def offer_focus_top(
                     # FR #618: persist enriched author stamps (pick may be enrich_uat_author_fields copy).
                     job = dict(pick)
                     # Prefer live queue row fields (pick may be enrich copy without offered_*).
+                    holder = job_held_by_other(doc, job, me, now_f)
+                    if holder and not _same_seat(holder, me):
+                        with contextlib.suppress(Exception):
+                            _log_queue_purge(
+                                "INFO offer-held"
+                                f" seat={me} holder={holder}"
+                                f" task={str(job.get('task') or '').upper()}"
+                                f" id={job.get('id') or ''}"
+                            )
+                        return "empty", None
                     prev_to = str(row.get("offered_to") or job.get("offered_to") or "").strip()
                     prev_ts = str(row.get("offered_ts") or job.get("offered_ts") or "").strip()
                     try:
@@ -16777,7 +17330,13 @@ def offer_focus_top(
             with contextlib.suppress(Exception):
                 _note_seat_hold_unlocked(home, me, job)  # FR #4089
             return "ok", job
-    except (TimeoutError, OSError):
+    except TimeoutError:
+        if _BORED_READER_TRY_LOCK.get():
+            with contextlib.suppress(Exception):
+                note_offer_empty_skip(home, me, "lock-contention")
+            return "lock_busy", None
+        return "error", None
+    except OSError:
         return "error", None
 
 
@@ -16866,8 +17425,8 @@ def offer_top(
                             continue
                     i += 1
                     continue
-                # BOB-G3: held digests stay as gate records (skip only).
-                if digest_issue_reason(row):
+                # BOB-G3 / FR #11786: digests stay as gate records (skip only).
+                if row_is_digest_gate(row):
                     i += 1
                     continue
                 # FR #4009 / #8741: hold or park-only FR - skip and purge from unaccepted.
@@ -16915,7 +17474,7 @@ def offer_top(
                     continue  # FR #254
                 # FR #9411: unbudgeted CLOSED check (see offer_focus_top).
                 if _canon_task(row) == "FR" and _fr_issue_is_closed(
-                    row, issue_open=fr_closed_issue_open
+                    row, issue_open=fr_closed_issue_open, home=home
                 ):
                     repo = str(row.get("repo") or "").strip()
                     num = str(row.get("id") or "").strip().lstrip("#")
@@ -16939,6 +17498,7 @@ def offer_top(
                     pr_exists=pr_exists,
                     issue_open=fr_closed_issue_open,
                     merged_twin=fr_merged_twin,
+                    home=home,
                 ):
                     i += 1
                     continue  # FR #846 / #838 / #2340 / #10235
@@ -17063,8 +17623,9 @@ def ledger_load(home: Path) -> dict:
     doc.setdefault("giveup", {})
     doc.setdefault("uat_cycle", {})
     doc.setdefault("fr_done", {})
+    doc.setdefault("issue_closed", {})
     doc.setdefault("no_clone_repos", {})
-    for bucket in ("touch", "giveup", "uat_cycle", "fr_done", "mrb_done"):
+    for bucket in ("touch", "giveup", "uat_cycle", "fr_done", "mrb_done", "issue_closed"):
         raw = doc.get(bucket)
         if not isinstance(raw, dict):
             continue
@@ -17622,24 +18183,9 @@ def enqueue_cloud_bored_nudge(
     *,
     lag_s: int | None = None,
 ) -> str | None:
-    """FR #10534: nudge an ear cloud shop client to reconnect / say !bored.
-
-    Tray ``!recycleseat`` does not restart IRC cloud seats; fleet privmsg nudge is
-    the bored-latency heal path for ``<machine>-cloud<N>``.
-    """
-    cloud = bobreport.parse_cloud_seat_nick(seat_nick)
-    if not cloud:
-        return "nudge_skipped:not_cloud"
-    canon = (canonical_worker_nick(seat_nick) or seat_nick or "").strip()
-    shop = worker_shop_channel(canon)
-    if not shop:
-        return "nudge_skipped:no_shop"
-    extra = ""
-    if lag_s is not None:
-        extra = f" bored-latency lag_s={int(lag_s)}"
-    cmd = f"nudge: {canon}{extra} ask !bored"
-    bobreport.enqueue_chair_fleet_privmsg(home, cmd, channel=shop)
-    return None
+    """Shop nudges are off. Cloud bored-latency does not PRIVMSG ``nudge:``."""
+    del home, seat_nick, lag_s
+    return "nudge_removed"
 
 
 def enqueue_recycleseat_shop_only(
@@ -19853,7 +20399,11 @@ def seat_shop_member_snapshot(
     FR #7186 / #10822: same snapshot ``assign_row`` uses after NAMES reconcile.
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
-    seat_mid = bobreport.parse_seat_nick(me)
+    seat_mid = (
+        bobreport.parse_seat_nick(me)
+        or bobreport.parse_cloud_seat_nick(me)
+        or bobreport.parse_copilot_seat_nick(me)
+    )
     if not seat_mid:
         return None, ""
     try:
@@ -19912,6 +20462,9 @@ def purge_offered_to_shop_absent(
             if not to:
                 continue
             if seat_in_shop_snapshot(home, to):
+                continue
+            # One job, one seat. A snapshot miss must not free a live pin.
+            if offer_pin_holds(cand, now_f):
                 continue
             to_c = (canonical_worker_nick(to) or to).strip()
             with contextlib.suppress(Exception):
@@ -20275,6 +20828,39 @@ FR_BODY_FETCH_CACHE_TTL_S = 60.0
 FR_BODY_FETCH_SHARED_CACHE = TTLCache(FR_BODY_FETCH_CACHE_TTL_S)
 
 
+def _labels_from_issue_dict(issue: dict) -> list[str]:
+    """Normalize GitHub issue label names from REST / seam dicts."""
+    out: list[str] = []
+    if not isinstance(issue, dict):
+        return out
+    for item in issue.get("labels") or []:
+        if isinstance(item, dict):
+            name = str(item.get("name") or "").strip()
+        elif isinstance(item, str):
+            name = item.strip()
+        else:
+            name = ""
+        if name:
+            out.append(name)
+    return out
+
+
+def _apply_fetched_issue_stamps(row: dict, issue: dict) -> None:
+    """Stamp body and labels from a fetched issue dict (FR #8810 / #11786)."""
+    if not isinstance(row, dict) or not isinstance(issue, dict):
+        return
+    body = str(issue.get("body") or "")
+    if body.strip():
+        row["body"] = _body_for_queue(body)
+    if not _depend_row_label_names(row):
+        labs = _labels_from_issue_dict(issue)
+        if labs:
+            row["labels"] = list(labs)
+    title = str(issue.get("title") or "").strip()
+    if title and not str(row.get("title") or "").strip():
+        row["title"] = title
+
+
 def ensure_fr_queue_body(
     row: dict,
     *,
@@ -20284,13 +20870,18 @@ def ensure_fr_queue_body(
     """BOB-D6 / FR #8810: fetch GitHub issue body when the queue row body is empty.
 
     Stamps ``row["body"]`` via ``_body_for_queue`` so Depends-on parse sees the stamp.
+    FR #11786: also stamps empty ``labels`` from the same fetch when the row lacked them.
     Non-FR rows and rows that already have a non-blank body are unchanged (no fetch).
     ``fetch_issue(repo, num)`` is the test seam; offline paths pass None (FR #10998).
     """
     if not isinstance(row, dict) or _canon_task(row) != "FR":
         return str((row or {}).get("body") or "") if isinstance(row, dict) else ""
     existing = str(row.get("body") or "")
-    if existing.strip():
+    raw_labels = row.get("labels")
+    labels_missing = isinstance(raw_labels, (list, tuple, str)) and not _depend_row_label_names(
+        row
+    )
+    if existing.strip() and not labels_missing:
         return existing
     repo = str(row.get("repo") or "").strip()
     num = str(row.get("id") or "").strip().lstrip("#")
@@ -20300,6 +20891,9 @@ def ensure_fr_queue_body(
     key = f"fr_body:{repo}#{num}"
     hit = store.get(key, _CACHE_MISS) if hasattr(store, "get") else _CACHE_MISS
     if hit is not _CACHE_MISS:
+        if isinstance(hit, dict):
+            _apply_fetched_issue_stamps(row, hit)
+            return str(row.get("body") or "") or existing
         body_hit = str(hit or "")
         if body_hit.strip():
             row["body"] = _body_for_queue(body_hit)
@@ -20313,16 +20907,20 @@ def ensure_fr_queue_body(
         issue = getter(repo, num)
     except Exception:
         issue = None
-    fetched = ""
     if isinstance(issue, dict):
-        fetched = str(issue.get("body") or "")
-    try:
-        store[key] = fetched
-    except Exception:
-        if isinstance(store, dict):
-            store[key] = fetched
-    if fetched.strip():
-        row["body"] = _body_for_queue(fetched)
+        _apply_fetched_issue_stamps(row, issue)
+        try:
+            store[key] = issue
+        except Exception:
+            if isinstance(store, dict):
+                store[key] = issue
+    else:
+        try:
+            store[key] = ""
+        except Exception:
+            if isinstance(store, dict):
+                store[key] = ""
+    if str(row.get("body") or "").strip():
         return str(row.get("body") or "")
     return existing
 
@@ -20935,6 +21533,18 @@ def assign_row(
                 doc = _load_queue_unlocked_for_offer(home)
             except (OSError, json.JSONDecodeError, ValueError, RuntimeError):
                 return "refused", "queue unreadable"
+            # FR jeeves-mcp#55: same dead-MRB hygiene as !bored before handing a row out.
+            assign_purged = bool(
+                _purge_dead_mrb_unaccepted(doc, pr_exists=None, home=home)
+            )
+            assign_purged = bool(
+                _purge_dead_mrb_accepted(doc, pr_exists=None, home=home)
+            ) or assign_purged
+            if assign_purged:
+                try:
+                    _write_queue(queue_path(home), doc)
+                except OSError:
+                    return "refused", "queue write failed"
             idx = None
             for i, row in enumerate(doc["unaccepted"]):
                 if (
@@ -21033,7 +21643,7 @@ def assign_row(
             if hold_why:
                 prefix = "row park-only" if hold_why.startswith("park-only") else "row on hold"
                 return "refused", f"{prefix}: {hold_why}"
-            digest_why = digest_issue_reason(cand)
+            digest_why = row_digest_gate_reason(cand)
             if digest_why:
                 return "refused", f"row is digest gate (not work): {digest_why}"
             # FR #9833 / #9875: !assign obeys build-jeeves dispatch lock (same as !bored / !list).
@@ -21107,7 +21717,11 @@ def assign_row(
             # FR #10009: omitted checkers stay offline. Stamped state is the gate.
             _fr_open = issue_open
             if task_u == "FR" and not fr_row_offerable(
-                cand, is_pull=is_pull, pr_exists=pr_exists, issue_open=_fr_open
+                cand,
+                is_pull=is_pull,
+                pr_exists=pr_exists,
+                issue_open=_fr_open,
+                home=home,
             ):
                 return "refused", "row is a pull or CLOSED issue (not an offerable FR; #846/#838/#2340)"
             # FR #818 / t853u: refuse manual assign of legacy per-PR / non-#0 UAT.
@@ -21120,7 +21734,7 @@ def assign_row(
             # FR #740 / #738 / #1585: refuse already-DONE MRB unless the pull is still open.
             if task_u == "MRB" and mrb_already_done(doc, cand, home=home, pr_exists=pr_exists):
                 return "refused", "MRB already DONE for this repo+#id (FR #740)"
-            if not mrb_row_offerable(cand, pr_exists=pr_exists):
+            if not mrb_row_offerable(cand, pr_exists=pr_exists, doc=doc):
                 return "refused", "MRB has no real open pull URL"
             cand_eff = enrich_review_author_fields(doc, cand)
             if review_blocked_for_author(
@@ -21321,7 +21935,7 @@ def prune_unassignable_queue(home: Path) -> dict:
                 task = str(row.get("task") or "").upper()
                 # BOB-G3 / FR #9821: keep digest gate rows even when fr-digest is
                 # SKIP_FR or the digest carries hold (token-free Depends-on gate).
-                if task == "FR" and digest_issue_reason(row):
+                if task == "FR" and row_is_digest_gate(row):
                     keep.append(row)
                     continue
                 if task == "FR" and row_skip_fr_reason(row):
@@ -22818,9 +23432,21 @@ def resync_from_github(
                         return bool(clear)
                 return True
 
+            stamped_closed = stamp_fr_rows_closed_from_open_issues(
+                doc,
+                open_issue_ids=open_issue_ids,
+                fetched_repos=fetched_set,
+            )
+            if stamped_closed:
+                dropped_detail_pre: list[str] = [
+                    f"stamp_closed_fr x{stamped_closed}"
+                ]
+            else:
+                dropped_detail_pre = []
+
             before = len(doc["unaccepted"])
             keep = []
-            dropped_detail: list[str] = []
+            dropped_detail: list[str] = list(dropped_detail_pre)
             if collapsed_n:
                 dropped_detail.append(f"case_twin_collapse x{collapsed_n}")
             missing_repo_keys = {_repo_key(r) for r in missing_repos}
@@ -22964,10 +23590,21 @@ def resync_from_github(
                 doc,
                 open_pulls=open_pulls_map,
                 fetched_repos=fetched_set,
+                home=home,
             )
             if purged_n:
                 dropped += purged_n
                 dropped_detail.append(f"purge_dead_mrb x{purged_n}")
+            fin_n = _finalize_done_mrb_off_open_set(
+                doc, home, open_pulls_map, fetched_set
+            )
+            if fin_n:
+                dropped_detail.append(f"finalize_merged_mrb x{fin_n}")
+            doc["resync_open_pulls"] = {
+                repo: sorted(open_pulls_map.get(repo) or ())
+                for repo in fetched
+            }
+            doc["resync_fetched_repos"] = sorted(fetched)
             # FR #4682: drop unaccepted FIX and finish accepted FIX when the PR
             # is no longer open (merged/closed webhook miss left the seat NAK busy).
             # FR #4911: also retire main-red FIX when main is green / signature SHA moved.
@@ -23356,6 +23993,20 @@ def resync_from_github(
             }
             if fr_digest_closed:
                 result["fr_digest_auto_close"] = fr_digest_closed
+            harvest_stale_closed: list[dict] = []
+            with contextlib.suppress(Exception):
+                import harvest_lesson_stale_auto_close as _hlsc
+
+                for _repo in list(fetched or []):
+                    if not isinstance(_repo, str) or "/" not in _repo:
+                        continue
+                    harvest_stale_closed.extend(
+                        r
+                        for r in (_hlsc.reconcile_repo(_repo) or [])
+                        if isinstance(r, dict) and r.get("action") in ("closed", "error")
+                    )
+            if harvest_stale_closed:
+                result["harvest_lesson_stale_auto_close"] = harvest_stale_closed
             return result
     except (TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
         return {"ok": False, "error": str(exc)}
@@ -23572,18 +24223,19 @@ def _seat_has_accepted(home: Path, nick: str) -> bool:
 
 
 def gitlocal_offer_enabled() -> bool:
-    """True when !bored must take the next new job from GET /gitlocal/work."""
-    return bool(
-        os.environ.get("BOB_GITJOBS_SERVER")
-        or os.environ.get("BOB_GITLOCAL_URL")
-        or os.environ.get("BOB_GITJOBS_CONNECTION_STRING")
-    )
+    """True when !bored must take the next new job from GET /gitlocal/work.
+
+    The hand-out list is that endpoint. The claim queue is only the stamp
+    mirror (offered_to / ACK). Set BOB_GITLOCAL_OFF=1 to use the claim queue.
+    """
+    off = (os.environ.get("BOB_GITLOCAL_OFF") or "").strip().lower()
+    return off not in ("1", "true", "yes", "on")
 
 
 def gitlocal_work_url() -> str:
     return (
         os.environ.get("BOB_GITLOCAL_URL")
-        or "http://127.0.0.1:7700/bob/v1/gitlocal/work"
+        or "http://127.0.0.1:7700/gitlocal/work"
     ).strip()
 
 
@@ -23599,6 +24251,120 @@ def fetch_gitlocal_work() -> list[dict]:
     if not isinstance(work, list):
         return []
     return [row for row in work if isinstance(row, dict)]
+
+
+_ready_lock = threading.Lock()
+_ready_rows: list[dict] = []
+
+
+def _ready_job(row: dict) -> dict | None:
+    repo = str(row.get("repo") or "").strip()
+    task = str(row.get("task") or "FR").strip().upper()
+    issue = str(row.get("issue_id") or row.get("id") or "").strip().lstrip("#")
+    if not repo or not issue:
+        return None
+    return {
+        "repo": repo,
+        "task": task,
+        "id": "#" + issue,
+        "url": str(row.get("url") or ""),
+        "title": str(row.get("title") or ""),
+        "offered_to": str(row.get("offered_to") or ""),
+    }
+
+
+def _ready_key(row: dict) -> tuple[str, str, str]:
+    return (
+        str(row.get("repo") or "").lower(),
+        str(row.get("task") or "").upper(),
+        str(row.get("id") or "").lstrip("#"),
+    )
+
+
+def refresh_ready_work() -> int:
+    """Reload the hand-out list off the IRC reader. Keeps pins already handed."""
+    try:
+        fetched = fetch_gitlocal_work()
+    except Exception:
+        return -1
+    cleaned = [job for job in (_ready_job(row) for row in fetched) if job]
+    with _ready_lock:
+        held = {
+            _ready_key(row): str(row.get("offered_to") or "").strip()
+            for row in _ready_rows
+            if str(row.get("offered_to") or "").strip()
+        }
+        for job in cleaned:
+            key = _ready_key(job)
+            prior = held.get(key) or str(job.get("offered_to") or "").strip()
+            if prior:
+                job["offered_to"] = prior
+        _ready_rows[:] = cleaned
+    return len(cleaned)
+
+
+def take_ready_job(nick: str) -> dict | None:
+    """Next precomputed job for this nick. Same nick keeps the job it was handed."""
+    me = (nick or "").strip()
+    if not me:
+        return None
+    with _ready_lock:
+        for row in _ready_rows:
+            if str(row.get("offered_to") or "").lower() == me.lower():
+                return dict(row)
+        for row in _ready_rows:
+            if str(row.get("offered_to") or "").strip():
+                continue
+            row["offered_to"] = me
+            return dict(row)
+    return None
+
+
+def ready_work_loop(stop: threading.Event, every: float = 2.0) -> None:
+    """Keep /gitlocal/work in memory so !bored does not wait on HTTP."""
+    while not stop.is_set():
+        refresh_ready_work()
+        stop.wait(every)
+
+
+def pin_ready_offer(home: Path, nick: str, channel: str, job: dict) -> None:
+    """Stamp offered_to after the shop line has already been sent."""
+    repo = str(job.get("repo") or "")
+    task = str(job.get("task") or "").upper()
+    ident = str(job.get("id") or "")
+    issue = ident.lstrip("#")
+    if not repo or not issue:
+        return
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    with _lock(home):
+        doc = _load_queue_unlocked(home)
+        found = None
+        for cand in doc.get("unaccepted") or []:
+            if not isinstance(cand, dict):
+                continue
+            if (
+                canonical_queue_repo(str(cand.get("repo") or ""))
+                == canonical_queue_repo(repo)
+                and str(cand.get("task") or "").strip().upper() == task
+                and str(cand.get("id") or "").lstrip("#") == issue
+            ):
+                found = cand
+                break
+        if found is None:
+            found = {
+                "repo": repo,
+                "task": task,
+                "id": ident if ident.startswith("#") else "#" + issue,
+                "url": str(job.get("url") or ""),
+                "title": str(job.get("title") or ""),
+                "state": "open",
+            }
+            doc.setdefault("unaccepted", []).append(found)
+        found["offered_to"] = nick
+        found["offered_channel"] = channel
+        if now:
+            found["offered_ts"] = now
+        _write_queue(queue_path(home), doc)
 
 
 def prepare_gitlocal_offer_key(home: Path) -> tuple[str, str, str] | None:

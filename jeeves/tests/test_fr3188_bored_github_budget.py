@@ -173,7 +173,7 @@ def test_irc_bored_is_local_state_only():
     import inspect
     import irc_agent
 
-    src = inspect.getsource(irc_agent.Client._git_bored)
+    src = inspect.getsource(irc_agent.Client._git_bored_chair)
     assert "pr_exists=None" in src
     assert "issue_open=None" in src
     assert "is_pull=None" in src

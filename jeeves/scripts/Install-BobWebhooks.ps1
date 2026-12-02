@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
   Idempotent IIS URL Rewrite rules for bobcallback on 127.0.0.1:7700
-  (report, digest, git, intake, jira, hours, models, jeeves appliance). Site default: irc-ntsa.
+  (report, digest, git, intake, jira, hours, models, gitlocal, mcp, jeeves appliance). Site default: irc-ntsa.
   FR #9246: after rules, GET Backend/bob/v1/report (WARN when down; -RequireBackend fails; -SkipBackendProbe for tests).
   FR #9273 / #9585: BobModelsWebhook forwards GET|HEAD|POST|PUT (grouped); post-install also probes PUT /bob/v1/models (Weights Save; live IIS HTML 404 means re-run this script on walrus).
 #>
@@ -53,6 +53,8 @@ $rules = @(
     @{ Name = 'BobJiraWebhook'; Match = '^bob/v1/jira'; Url = "$Backend/bob/v1/jira" },
     @{ Name = 'BobHoursWebhook'; Match = '^bob/v1/hours'; Url = "$Backend/bob/v1/hours" },
     @{ Name = 'BobModelsWebhook'; Match = '^bob/v1/models'; Url = "$Backend/bob/v1/models" },
+    @{ Name = 'BobGitlocalWebhook'; Match = '^gitlocal(.*)'; Url = "$Backend/gitlocal{R:1}" },
+    @{ Name = 'BobMcpWebhook'; Match = '^mcp(.*)'; Url = "$Backend/mcp{R:1}" },
     @{ Name = 'BobJeevesAppliance'; Match = '^jeeves(/.*)?$'; Url = "$Backend/jeeves" }
 )
 
@@ -98,6 +100,14 @@ $rewriteXml = @"
             <add input="{REQUEST_METHOD}" pattern="^(GET|HEAD|POST|PUT)$" />
           </conditions>
           <action type="Rewrite" url="$Backend/bob/v1/models{R:1}" />
+        </rule>
+        <rule name="BobGitlocalWebhook" stopProcessing="true">
+          <match url="^gitlocal(.*)" ignoreCase="true" />
+          <action type="Rewrite" url="$Backend/gitlocal{R:1}" />
+        </rule>
+        <rule name="BobMcpWebhook" stopProcessing="true">
+          <match url="^mcp(.*)" ignoreCase="true" />
+          <action type="Rewrite" url="$Backend/mcp{R:1}" />
         </rule>
         <rule name="BobJeevesAppliance" stopProcessing="true">
           <match url="^jeeves(/.*)?$" ignoreCase="true" />
@@ -391,6 +401,24 @@ function Get-BobOwnedRuleXml {
         </rule>
 "@
         }
+        'BobGitlocalWebhook' {
+            # FR #11806: gitjobs SQL API (/gitlocal, /gitlocal/work, /gitlocal/notes).
+            return @"
+        <rule name="BobGitlocalWebhook" stopProcessing="true">
+          <match url="^gitlocal(.*)" ignoreCase="true" />
+          <action type="Rewrite" url="$BackendUrl/gitlocal{R:1}" />
+        </rule>
+"@
+        }
+        'BobMcpWebhook' {
+            # FR #11806: Bob skill-dag MCP (GET discover + POST JSON-RPC).
+            return @"
+        <rule name="BobMcpWebhook" stopProcessing="true">
+          <match url="^mcp(.*)" ignoreCase="true" />
+          <action type="Rewrite" url="$BackendUrl/mcp{R:1}" />
+        </rule>
+"@
+        }
         'BobJeevesAppliance' {
             return @"
         <rule name="BobJeevesAppliance" stopProcessing="true">
@@ -485,6 +513,8 @@ $script:BobOwnedRuleNames = @(
     'BobJiraWebhook',
     'BobHoursWebhook',
     'BobModelsWebhook',
+    'BobGitlocalWebhook',
+    'BobMcpWebhook',
     'BobJeevesAppliance'
 )
 

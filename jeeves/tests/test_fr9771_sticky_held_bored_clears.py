@@ -112,9 +112,24 @@ def test_fr9771_cleargiveup_clears_seat_hold(home: Path):
 
 
 def test_fr9771_ack_missing_hold_stays_on_bored(home: Path):
-    """FR #4115 ack-missing must remain busy (do not regress #9633/#9709 gate)."""
+    """FR #4115 ack-missing must remain busy while the row is still queued."""
     now = datetime.now(timezone.utc).timestamp()
-    _queue(home, [])
+    _queue(
+        home,
+        [
+            {
+                "repo": REPO,
+                "task": "FR",
+                "id": "#4115",
+                "seq": 4115,
+                "ts": "2026-11-24T18:06:00Z",
+                "line": f"FR {REPO}#4115",
+                "url": f"https://github.com/{REPO}/issues/4115",
+                "title": "FR 4115",
+                "state": "open",
+            }
+        ],
+    )
     assert gitclaim.note_seat_hold(
         home,
         ME,

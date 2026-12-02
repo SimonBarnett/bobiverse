@@ -62,9 +62,9 @@ def test_fr7000_once_resolve_and_get_skill(tmp_path: Path):
 
 
 def test_fr7000_worker_prompt_documents_once_fallback():
-    """Seats must use https://bob.ntsa.uk/mcp and must not launch the local CLI."""
+    """Seats must use https://bob-mcp.ntsa.uk/mcp and must not launch the local CLI."""
     prompt = bw.worker_prompt(r"C:\ai\bob\worker", r"C:\ai\bob\home", "marchhare", "marchhare-1")
-    assert "https://bob.ntsa.uk/mcp" in prompt
+    assert "https://bob-mcp.ntsa.uk/mcp" in prompt
     assert "do not run skill_dag_mcp.py" in prompt.lower()
     assert "--once resolve" not in prompt
     assert "ConvertFrom-Json" not in prompt

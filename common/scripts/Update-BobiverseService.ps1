@@ -672,6 +672,26 @@ if (`$svc -and `$svc.Status -eq 'Stopped') {
     }
 }
 
+function Import-BobiverseUpdateApplyCommon {
+    <# FR #11573: detached Apply runs from ProgramData\run; airc start/stop/heal needs fleet helpers
+       before the first Stop-ProductService / Ensure-ServiceRunning (not only after Set-Failure intake). #>
+    if (Get-Command Send-BobiverseUpdateFailureIntake -ErrorAction SilentlyContinue) { return }
+    $common = ''
+    if ($InstallRoot) {
+        $fromInstall = Join-Path $InstallRoot 'scripts\Bobiverse-Common.ps1'
+        if (Test-Path -LiteralPath $fromInstall) { $common = $fromInstall }
+    }
+    if (-not $common) {
+        $fromScript = Join-Path $PSScriptRoot 'Bobiverse-Common.ps1'
+        if (Test-Path -LiteralPath $fromScript) { $common = $fromScript }
+    }
+    if (-not $common) { return }
+    . $common
+    if ($Product -eq 'airc' -and (Get-Command Import-BobiverseAircFleetServiceControl -ErrorAction SilentlyContinue)) {
+        Import-BobiverseAircFleetServiceControl
+    }
+}
+
 function Start-DetachedApply {
     param([string]$Plan)
     $runDir = Join-Path $StateDir 'run'
@@ -679,6 +699,15 @@ function Start-DetachedApply {
     # Run from a copy: the MSI replaces <InstallRoot>\scripts while the helper is still running.
     $helper = Join-Path $runDir 'Update-BobiverseService.ps1'
     Copy-Item -LiteralPath $PSCommandPath -Destination $helper -Force
+    # FR #11573: co-locate flat scripts so Import works when InstallRoot\scripts is mid-replace.
+    if ($Product -eq 'airc' -and $InstallRoot) {
+        foreach ($leaf in @('Bobiverse-Common.ps1', 'Invoke-AircServiceControl.ps1', 'Invoke-BobiverseServiceScm.ps1')) {
+            $src = Join-Path $InstallRoot "scripts\$leaf"
+            if (Test-Path -LiteralPath $src) {
+                Copy-Item -LiteralPath $src -Destination (Join-Path $runDir $leaf) -Force
+            }
+        }
+    }
     $psArgs = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Product {1} -Mode Apply -InstallRoot "{2}" -ServiceName {3} -StateDir "{4}" -PlanFile "{5}" -Repo {6}' -f `
         $helper, $Product, $InstallRoot, $ServiceName, $StateDir, $Plan, $Repo
     $taskName = "bobiverse-update-$Product"
@@ -1066,6 +1095,8 @@ function Invoke-Apply {
     $tag = [string]$plan.tag
     $target = ConvertTo-Ver ([string]$plan.version)
     if (-not $target) { Write-UpdLog 'apply-abort bad plan version'; return }
+
+    Import-BobiverseUpdateApplyCommon
 
     $mutex = New-Object System.Threading.Mutex($false, "Global\bobiverse-update-$Product")
     $held = $false

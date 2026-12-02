@@ -63,11 +63,44 @@ def usage() -> str:
     return "usage: !seats ON|OFF|<n>"
 
 
-def status_line(running: int, stored: int | None) -> str:
-    """Bare ``!seats``: current running count, stored max when set, and syntax."""
+def status_line(running: int, stored: int | None, xai_left: int | None = None) -> str:
+    """Bare ``!seats``: count, syntax, and this machine's weekly xAI percent left."""
     if stored is None:
-        return f"seats {int(running)} {usage()}"
-    return f"seats {int(running)}/{int(stored)} {usage()}"
+        line = f"seats {int(running)} {usage()}"
+    else:
+        line = f"seats {int(running)}/{int(stored)} {usage()}"
+    if xai_left is None:
+        return line
+    return f"{line} xai weekly {int(xai_left)}% left"
+
+
+def weekly_xai_left_pct(home: Path | None, machine: str) -> int | None:
+    """``digest.json`` machines.<id>.xai_weekly.remaining_pct for this ear."""
+    if home is None or not machine:
+        return None
+    path = Path(home) / "digest.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    machines = doc.get("machines") if isinstance(doc, dict) else None
+    if not isinstance(machines, dict):
+        return None
+    node = machines.get(machine.strip().lower())
+    if not isinstance(node, dict):
+        return None
+    weekly = node.get("xai_weekly")
+    if not isinstance(weekly, dict):
+        weekly = node.get("xai")
+    if not isinstance(weekly, dict):
+        return None
+    pct = weekly.get("remaining_pct")
+    try:
+        if pct is None or pct is True or pct is False:
+            return None
+        return int(pct)
+    except (TypeError, ValueError):
+        return None
 
 
 def cloud_seat_nick(machine: str, index: int) -> str:
@@ -471,7 +504,7 @@ def decide(
         return Decision(
             True,
             "status",
-            status_line(running, stored),
+            status_line(running, stored, weekly_xai_left_pct(home, local)),
             target=0 if stored is None else int(stored),
             running=running,
         )

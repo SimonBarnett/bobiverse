@@ -8,6 +8,20 @@
 #   <root>\run\startworker\res-<id>.json  {id, ok, reason, pid}               audit trail written here
 # A request is DELETED before it is acted on (at-most-once) and ignored once expired. No credentials in any file.
 
+function Get-BobTrayWorkerProcessRowsHealth {
+    # FR #10482: bob-worker seat probes cap Win32_Process CIM at 5s.
+    if (Get-Command Get-BobWin32ProcessFilteredTimed -ErrorAction SilentlyContinue) {
+        return @(Get-BobWin32ProcessFilteredTimed -Filter "Name like 'bob-worker%'" -TimeoutSec 5 -LogSite 'agent-seat-count')
+    }
+    try {
+        return @(Get-CimInstance Win32_Process -Filter "Name like 'bob-worker%'" -OperationTimeoutSec 5 -ErrorAction Stop)
+    }
+    catch {
+        Write-Output 'cim-skip site=agent-seat-count class=Win32_Process timeoutSec=5'
+        return @()
+    }
+}
+
 function Get-BobTrayStartWorkerDir {
     param([Parameter(Mandatory)][string]$Root)
     return (Join-Path (Join-Path $Root 'run') 'startworker')
@@ -603,7 +617,7 @@ function Get-BobTrayAgentSeatUnionCount {
         [object[]]$Procs = $null
     )
     if ($null -eq $Procs) {
-        $Procs = @(Get-CimInstance Win32_Process -Filter "Name like 'bob-worker%'" -ErrorAction SilentlyContinue |
+        $Procs = @(Get-BobTrayWorkerProcessRowsHealth |
                 Select-Object ProcessId, ParentProcessId, Name, CommandLine)
     }
     $markers = New-Object 'System.Collections.Generic.HashSet[int]'
@@ -1062,7 +1076,7 @@ function Get-BobTrayWorkerCapRefusal {
     # are not the onefile child of one of those roots. Math.Max undercounts when the sets
     # are disjoint (IRC-marked seat with unknown cmdline + another live --mode agent).
     if ($null -eq $Procs) {
-        $Procs = @(Get-CimInstance Win32_Process -Filter "Name like 'bob-worker%'" -ErrorAction SilentlyContinue |
+        $Procs = @(Get-BobTrayWorkerProcessRowsHealth |
                 Select-Object ProcessId, ParentProcessId, Name, CommandLine)
     }
     $markers = New-Object 'System.Collections.Generic.HashSet[int]'
