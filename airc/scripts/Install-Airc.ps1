@@ -590,6 +590,10 @@ elseif ($prof -eq 'client') { $resolvedUpdate = 'on' }  # FR #3401 ops-gated UPD
 elseif ($priorId -and $priorId.PSObject.Properties['UpdateCap'] -and $priorId.UpdateCap) {
     $resolvedUpdate = ([string]$priorId.UpdateCap).Trim().ToLowerInvariant()
     if ($resolvedUpdate -notin @('off', 'on')) { $resolvedUpdate = 'on' }
+} elseif ($priorCap -and $priorCap.PSObject.Properties['update'] -and ([string]$priorCap.update).Trim().ToLowerInvariant() -in @('off', 'on')) {
+    # FR #11785: fleet default "on" wrote --update on into ImagePath. The host
+    # then did not report SERVICE_RUNNING (sc start 1053). Honor airc.json.
+    $resolvedUpdate = ([string]$priorCap.update).Trim().ToLowerInvariant()
 } else { $resolvedUpdate = 'on' }
 
 # FR #5295: EXTENSION cap - client and workstation default off (GPO blast radius).
