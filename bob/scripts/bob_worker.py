@@ -193,7 +193,7 @@ def resolve_install_root(raw: str | None = None) -> str:
 
 
 # FR #10146: worker seats call the public skill catalog. Do not launch a local stdio MCP.
-BOB_SKILL_MCP_URL = "https://bob.ntsa.uk/mcp"
+BOB_SKILL_MCP_URL = "https://bob-mcp.ntsa.uk/mcp"
 
 
 def skill_dag_remote_mcp_entry() -> dict:
@@ -208,7 +208,7 @@ def skill_dag_remote_mcp_toml_block() -> str:
 def maybe_sync_install_skills(*, install_root: str | None = None, job_busy: bool = False) -> dict:
     """FR #10146: do not git-overlay `.grok/skills` between jobs.
 
-    The seat book is ``https://bob.ntsa.uk/mcp`` (``list_catalog`` / ``get_skill``).
+    The seat book is ``https://bob-mcp.ntsa.uk/mcp`` (``list_catalog`` / ``get_skill``).
     ``install_root`` and ``job_busy`` are kept so existing callers stay valid.
     """
     del install_root, job_busy
@@ -3838,7 +3838,7 @@ def _worker_prompt_from_install_tip(worker_dir: str, home: str, machine: str, ni
             continue
         if "bob/bob/scripts" in raw.replace("\\", "/"):
             continue
-        # FR #10268: public https://bob.ntsa.uk/mcp has no resolve tool; ignore stale tips.
+        # FR #10268: public https://bob-mcp.ntsa.uk/mcp has no resolve tool; ignore stale tips.
         if "MCP resolve then get_skill" in raw or "(resolve, then get_skill)" in raw:
             continue
         rendered = _apply_worker_prompt_tokens(raw, worker_dir, home, machine, nick)
@@ -3861,7 +3861,7 @@ def _worker_prompt_builtin(worker_dir: str, home: str, machine: str, nick: str) 
     outbox = str(outbox_path_for_run(home))
     return (
         f"You are a NEW Bobiverse worker agent (fresh session - never resume or continue an older one). "
-        f"Your working folder is {worker_dir}. FIRST use the MCP server skill-dag at https://bob.ntsa.uk/mcp. "
+        f"Your working folder is {worker_dir}. FIRST use the MCP server skill-dag at https://bob-mcp.ntsa.uk/mcp. "
         f"Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path. "
         f"On Cursor, skill-dag joins the dynamic MCP catalog a few seconds after the session starts. "
         f"If GetDynamicTools does not list the skill-dag namespace yet, wait and call GetDynamicTools again "
@@ -4141,7 +4141,7 @@ def rules_text(folder: str, kind: str) -> str:
         skill_line = f"Read the skills in {folder}\\.grok\\skills and {folder}\\AGENTS.md before doing anything. "
     else:
         skill_line = (
-            f"Read {folder}\\AGENTS.md. CAST IRON: every CLI loads Bob skills only from https://bob.ntsa.uk/mcp "
+            f"Read {folder}\\AGENTS.md. CAST IRON: every CLI loads Bob skills only from https://bob-mcp.ntsa.uk/mcp "
             f"(list_catalog and get_skill; there is no resolve tool on the public MCP). "
             f"Do not run skill_dag_mcp.py and do not read {folder}\\.grok\\skills. "
             f"If that MCP is down, GIVEUP skill-dag-mcp-down — never continue FR/MRB/UAT from disk. "
