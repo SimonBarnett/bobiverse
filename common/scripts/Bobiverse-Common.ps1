@@ -1636,6 +1636,7 @@ function Test-BobiverseAircFleetServiceControlGlobalsComplete {
     <# FR #11420: call only before dot-source inside Import (Import scope empty). WinPS: not Get-Item function:global: or Get-Command -Scope Global.
        FR #11626: under Set-StrictMode, a direct $global:... read throws when the stamp was never set; use Get-Variable. #>
     $expected = Get-BobiverseAircFleetServiceControlGlobalNames
+    # FR #11579: bare $global: read throws when unset under ErrorAction Stop (quiet MSI install).
     $stampVar = Get-Variable -Name BobiverseAircFleetServiceControlGlobalsPublished -Scope Global -ErrorAction SilentlyContinue
     $stamp = if ($stampVar) { $stampVar.Value } else { $null }
     if ($null -eq $stamp -or $stamp.Count -ne $expected.Count) { return $false }
