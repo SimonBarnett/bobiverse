@@ -19,6 +19,7 @@ import socket
 import ssl
 import sys
 import irc_ws_transport  # noqa: F401  frozen ear must embed IRC-over-WebSocket
+import queue
 import threading
 import traceback
 import time
@@ -5586,16 +5587,10 @@ class Client:
             self._git_bored(src, target, now, chair=True)
             return True
         if gitclaim.is_bored_command(body):
-            try:
-                gitclaim.record_last_bored(self.home, src, now)
-            except Exception as exc:  # noqa: BLE001
-                info(f"WARN last-bored stamp {type(exc).__name__}")
-            if chair:
-                try:
-                    self._workers().on_bored(src, target)
-                except Exception as exc:  # noqa: BLE001
-                    info(f"WARN workers bored error {type(exc).__name__}")
+            # Say the precomputed job before any digest or last-bored file IO.
+            # Those calls have blocked this thread so the next !bored never ran.
             self._git_bored(src, target, now, chair=chair)
+            self._bored_bookkeeping(src, target, now, chair=chair)
             return True
         if gitclaim.is_accept_command(body):
             self._git_accept(src, target, body)
@@ -5626,6 +5621,51 @@ class Client:
                 for line in traceback.format_exc().strip().splitlines():
                     info(f"WARN git-claim activity | {line}")
         return False
+
+    def _bored_bookkeeping(self, src: str, target: str, now: float, *, chair: bool) -> None:
+        """Last-bored file and worker-upsert. Never on the IRC reader."""
+        def _run() -> None:
+            try:
+                gitclaim.record_last_bored(self.home, src, now)
+            except Exception as exc:  # noqa: BLE001
+                info(f"WARN last-bored stamp {type(exc).__name__}")
+            if chair:
+                try:
+                    self._workers().on_bored(src, target)
+                except Exception as exc:  # noqa: BLE001
+                    info(f"WARN workers bored error {type(exc).__name__}")
+        threading.Thread(target=_run, name="bored-book", daemon=True).start()
+
+    def _ensure_privmsg_worker(self) -> None:
+        if getattr(self, "_privmsg_worker_started", False):
+            return
+        self._privmsg_q = queue.Queue()
+        self._privmsg_worker_started = True
+        threading.Thread(target=self._privmsg_worker, name="privmsg", daemon=True).start()
+
+    def _privmsg_worker(self) -> None:
+        """Shop lines other than !bored. A stuck ACK must not stop the reader."""
+        pending = getattr(self, "_privmsg_q", None)
+        while pending is not None and not self.stop.is_set():
+            try:
+                item = pending.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if item is None:
+                return
+            prefix, target, body = item
+            self._call_handler(
+                "handle_privmsg",
+                self.handle_privmsg,
+                prefix,
+                target,
+                body,
+                _dispatch_meta={
+                    "cmd": "PRIVMSG",
+                    "src": prefix.split("!", 1)[0],
+                    "target": target,
+                },
+            )
 
     def _git_bored(self, src: str, target: str, now: float, *, chair: bool = False) -> None:
         # FR #233: ear must not race Jeeves — no OFFER / assign-write from bob-*.
@@ -6860,12 +6900,25 @@ class Client:
                                     f"INFO git-claim bored coalesce nick={src_nick}"
                                 )
                                 continue
+                            # Answer on the reader before any other shop line.
+                            # ACK/DONE bookkeeping runs on the privmsg thread.
+                            if getattr(self.args, "chair", False):
+                                now_bored = time.time()
+                                self._git_bored(src_nick, target, now_bored, chair=True)
+                                self._bored_bookkeeping(
+                                    src_nick, target, now_bored, chair=True
+                                )
+                                continue
+                        if getattr(self.args, "chair", False):
+                            self._ensure_privmsg_worker()
+                            self._privmsg_q.put((prefix, target, body))
+                            continue
                         self._call_handler(
                             "handle_privmsg",
                             self.handle_privmsg,
                             prefix,
                             target,
-                            wire.split(" :", 1)[1],
+                            body,
                             _dispatch_meta={
                                 "cmd": "PRIVMSG",
                                 "src": prefix.split("!", 1)[0],
