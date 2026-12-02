@@ -45,6 +45,7 @@ CLOSE_COMMENT = (
     "Flamingo Start-Bob reaped before FR #12146 pre-sync settle/safe-pulse loaded on host "
     "(FR #12510 pid 43240). "
     "Same class on flamingo before that build loaded (FR #12562 pid 45124). "
+    "Same class on flamingo before that build loaded (FR #12569 pid 5008). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
