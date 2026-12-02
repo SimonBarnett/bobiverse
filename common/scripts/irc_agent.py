@@ -6264,7 +6264,12 @@ class Client:
                 import ear_nack_intake
 
                 ear_nack_intake.maybe_file_nack(
-                    self.home, src, target, body, log=info
+                    self.home,
+                    src,
+                    target,
+                    body,
+                    log=info,
+                    install_root=(os.environ.get("BOB_INSTALL_ROOT") or ""),
                 )
                 ear_nack_intake.maybe_file_bored_nak(
                     self.home, src, target, body, log=info

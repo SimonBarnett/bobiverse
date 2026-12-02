@@ -92,6 +92,19 @@ def cmdline_degraded(cmdline: str, exe_name: str) -> bool:
     return c.lower() == n.lower()
 
 
+def cloud_seat_launch_exempt(cmdline: str) -> bool:
+    """Do not reap cloud shop seat launchers (FR #11874).
+
+    Session schtasks run ``powershell -File ...\\cloud-seats\\...\\run.ps1`` or
+    ``launch-cursor.ps1`` without a cmd redirect. The tray watchdog otherwise
+    treats them as wedged and kills the seat before agent.cmd starts.
+    """
+    low = (cmdline or "").lower().replace("/", "\\")
+    if "cloud-seats" not in low:
+        return False
+    return "run.ps1" in low or "launch-cursor.ps1" in low
+
+
 def guess_log_path(cmdline: str) -> Optional[Path]:
     text = cmdline or ""
     m = _REDIRECT_RX.search(text)
@@ -282,6 +295,9 @@ class SilentProcessWatchdog:
             pid = int(row.pid)
             seen.add(pid)
             if pid in self._spare:
+                continue
+            if cloud_seat_launch_exempt(row.cmdline):
+                self._track.pop(pid, None)
                 continue
             act = self._read_activity(pid)
             if act is None:
