@@ -42,3 +42,9 @@ def answer_bored(store, rows, seat):
 
 def on_ready(store, rows, seat):
     return {"assign": None}
+
+def bored_seconds(store, rows, seat):
+    import time
+    start = time.monotonic()
+    answer_bored(store, rows, seat)
+    return time.monotonic() - start
