@@ -32,7 +32,8 @@ def test_fr11058_session_routes_shell_jobs_update():
 
 
 def test_fr11058_verb_modules_present():
-    assert "ShellVerb" in _t(SHELL)
+    assert "OperatorShell" in _t(SHELL) or "PowerShell" in _t(SHELL)
+    assert "OperatorShellJobQueue" in _t(SESSION)
     assert "VERSION" in _t(JOBS)
     assert "UPDATE accepted" in _t(UPDATE)
 
