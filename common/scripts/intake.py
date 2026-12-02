@@ -2055,6 +2055,76 @@ def filter_lessons_not_on_main_harvest_tip_markers(
     return out
 
 
+def _harvest_tip_bullet_wrong_book(bullet: str, skill_path: str) -> bool:
+    """True when a lesson bullet must not land under harvest/SKILL.md (FR #11653 / #11705)."""
+    path_n = _norm_repo_rel_path(skill_path)
+    harvest_path = SKILL_BOOK_PATHS.get("harvest") or (
+        "common/.grok/skills/harvest/SKILL.md"
+    )
+    if path_n != harvest_path or not str(bullet or "").strip():
+        return False
+    if is_mrb_skill_playbook_lesson(bullet):
+        return True
+    low = str(bullet).lower()
+    if "mrb follow-up pr fixes an fr nit" in low:
+        return True
+    if "close the intake fr against the fixing pr" in low:
+        return True
+    return False
+
+
+def harvest_lesson_pr_superseded_vs_main(
+    main_md: str, head_md: str, skill_path: str
+) -> tuple[bool, str]:
+    """FR #11705: True when PR head adds only duplicate or wrong-book harvest tips vs main."""
+    path_n = _norm_repo_rel_path(skill_path)
+    main_blocks = harvest_tip_blocks_in_text(main_md)
+    head_blocks = harvest_tip_blocks_in_text(head_md)
+    main_anchor_counts: dict[str, int] = {}
+    for aid in harvest_tip_anchor_ids_in_order(main_md):
+        main_anchor_counts[aid] = main_anchor_counts.get(aid, 0) + 1
+    stale_parts: list[str] = []
+    net_new = 0
+    for anchor in harvest_tip_anchors_newly_duplicated(main_md, head_md):
+        stale_parts.append(f"duplicate_anchor:{anchor}")
+    seen_anchors: set[str] = set()
+    for anchor in harvest_tip_anchor_ids_in_order(head_md):
+        if anchor in seen_anchors:
+            continue
+        seen_anchors.add(anchor)
+        block = head_blocks.get(anchor, "")
+        if not block:
+            continue
+        bullet = _tip_block_lesson_text(block)
+        on_main = anchor in main_blocks
+        if on_main:
+            if main_blocks[anchor].strip() != block.strip():
+                stale_parts.append(f"rebundle:{anchor}")
+            else:
+                stale_parts.append(f"duplicate_anchor:{anchor}")
+            continue
+        head_n = sum(
+            1 for a in harvest_tip_anchor_ids_in_order(head_md) if a == anchor
+        )
+        if anchor in main_anchor_counts and head_n > main_anchor_counts[anchor]:
+            stale_parts.append(f"rebundle:{anchor}")
+            continue
+        if _harvest_tip_bullet_wrong_book(bullet, path_n):
+            stale_parts.append(f"wrong_book:{anchor}")
+            continue
+        if bullet and lesson_covered_by_existing_md(main_md, bullet):
+            stale_parts.append(f"duplicate_lesson:{anchor}")
+            continue
+        net_new += 1
+    if net_new > 0:
+        return False, ""
+    if stale_parts:
+        return True, ";".join(dict.fromkeys(stale_parts))
+    if str(head_md or "").strip() == str(main_md or "").strip():
+        return True, "no_net_delta"
+    return False, ""
+
+
 def harvest_lessons_added_by_tip_anchors(
     before_md: str,
     after_md: str,
@@ -4111,6 +4181,18 @@ def file_submission(
                     new_md = drop_new_mrb_playbook_harvest_tips(
                         main_branch_md, new_md
                     )
+                # FR #11705: refuse a tip whose SKILL patch vs main is only stale bullets.
+                stale_ok, stale_reason = harvest_lesson_pr_superseded_vs_main(
+                    main_branch_md, new_md, append_path
+                )
+                if stale_ok:
+                    rec["state"] = "lesson_already_covered"
+                    rec["skill_book"] = book
+                    rec["lesson_count"] = 0
+                    rec["queued"] = False
+                    rec["superseded_vs_main"] = stale_reason
+                    _save_record(home, rec)
+                    return rec
                 # FR #9180: SkillFile companions under .grok/skills join the tip files[].
                 # FR #9303 / SV #198: skills-visionary tips also mirror apps/mcp-catalog.
                 # FR #9329: catalog meta.json + docs/skill-sources _dag patch when readable.

@@ -279,6 +279,38 @@ class GhCliFiler:
             err = (proc.stderr or proc.stdout or "gh issue reopen failed").strip()
             raise GitHubDown(err[:500])
 
+    def close_pull(
+        self,
+        repo: str,
+        number: int,
+        comment: str = "",
+    ) -> None:
+        """FR #11705: close an open pull (harvest-lesson stale auto-close)."""
+        ensure_gh_token_env()
+        if not shutil.which(self.gh_bin) and self.gh_bin == "gh":
+            raise GitHubDown("gh not found")
+        repo_s = str(repo or "").strip()
+        num = int(number)
+        if not repo_s or "/" not in repo_s or num < 1:
+            raise GitHubDown("close_pull: bad repo/number")
+        body = str(comment or "").strip()
+        if body:
+            try:
+                self._api(
+                    "PATCH",
+                    f"repos/{repo_s}/issues/{num}",
+                    {"state": "closed"},
+                )
+                self.comment_issue(repo_s, num, body)
+                return
+            except GitHubDown:
+                pass
+        self._api(
+            "PATCH",
+            f"repos/{repo_s}/pulls/{num}",
+            {"state": "closed"},
+        )
+
     def close_issue(
         self,
         repo: str,
