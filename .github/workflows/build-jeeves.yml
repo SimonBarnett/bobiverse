@@ -2,6 +2,7 @@
 # Not a release, MSI, install, or service restart. Build-Jeeves.ps1 owns PyInstaller.
 # FR #7547: pytest jeeves/tests before PyInstaller so a red suite never ships an artifact.
 # FR #9529: job/step timeout + per-test pytest-timeout so a hung suite fails instead of sitting ~25m+.
+# Webhook tests run on build-webhooks-exe. Chair tests run as two shards so wall clock is about half.
 # Uploads SHA-256 provenance (MANIFEST.json) so Slab can install from a known artifact.
 name: build-jeeves
 
@@ -52,7 +53,92 @@ permissions:
   pull-requests: read
 
 jobs:
+  pytest-jeeves:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pytest and Bob Python deps
+        run: |
+          python -m pip install --upgrade pip pytest pytest-timeout
+          if ($LASTEXITCODE -ne 0) { throw "pip install pytest failed: $LASTEXITCODE" }
+          . .\common\scripts\Bobiverse-Common.ps1
+          Install-BobiversePythonDeps -Python (Get-Command python).Source
+
+      - name: Open-children gate (CI-G1 / FR #8841)
+        if: github.event_name == 'pull_request' && matrix.shard == 0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PYTHONPATH: ${{ github.workspace }}/common/scripts
+        run: |
+          $root = (Get-Location).Path
+          $repo = "${{ github.repository }}"
+          $pr = "${{ github.event.pull_request.number }}"
+          python "$root\common\scripts\open_children_gate.py" --repo $repo --pr $pr
+          if ($LASTEXITCODE -ne 0) { throw "open-children-gate exit $LASTEXITCODE" }
+
+      - name: Pytest jeeves/tests (FR #7547 / #9529)
+        timeout-minutes: 20
+        env:
+          WORKFLOW_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          PYTHONPATH: ${{ github.workspace }}/jeeves/scripts;${{ github.workspace }}/common/scripts;${{ github.workspace }}/common/tests;${{ github.workspace }}/jeeves/tests
+          PSModuleAutoLoadingPreference: All
+          PYTHONFAULTHANDLER: "1"
+          PYTHONUNBUFFERED: "1"
+        run: |
+          $root = (Get-Location).Path
+          $head = (git rev-parse HEAD).Trim()
+          if ($head -ne $env:WORKFLOW_COMMIT) { throw "checkout $head is not $env:WORKFLOW_COMMIT" }
+          Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop
+          git config --global user.email 'ci-bobiverse@users.noreply.github.com'
+          git config --global user.name 'bobiverse-ci'
+          $shard = ${{ matrix.shard }}
+          $files = @(Get-ChildItem -Path (Join-Path $root 'jeeves\tests') -Filter 'test_*.py' |
+            Where-Object { $_.Name -notmatch 'webhook' } |
+            Sort-Object Name)
+          $mine = @()
+          for ($i = 0; $i -lt $files.Count; $i++) {
+            if (($i % 2) -eq $shard) { $mine += $files[$i].FullName }
+          }
+          if ($mine.Count -eq 0) { throw "shard $shard collected no chair tests" }
+          python -m pytest @mine -q --tb=short -rfE -p no:cacheprovider --timeout=180 --timeout-method=thread
+          if ($LASTEXITCODE -ne 0) { throw "jeeves pytest exit $LASTEXITCODE" }
+
+      - name: Pytest common models catalog (FR #9746)
+        if: matrix.shard == 0
+        timeout-minutes: 10
+        env:
+          PYTHONPATH: ${{ github.workspace }}/jeeves/scripts;${{ github.workspace }}/common/scripts;${{ github.workspace }}/common/tests;${{ github.workspace }}/jeeves/tests
+          PYTHONUNBUFFERED: "1"
+        run: |
+          $root = (Get-Location).Path
+          python -m pytest `
+            "$root\common\tests\test_bob03_models_catalog.py" `
+            "$root\common\tests\test_fr8707_models_webhook_get.py" `
+            "$root\common\tests\test_fr8708_models_webhook_put.py" `
+            "$root\common\tests\test_fr8819_models_webhook_clis.py" `
+            "$root\common\tests\test_fr8820_models_refresh.py" `
+            -q --tb=short -rfE -p no:cacheprovider --timeout=180 --timeout-method=thread
+          if ($LASTEXITCODE -ne 0) { throw "common models catalog pytest exit $LASTEXITCODE" }
+
   build-jeeves:
+    needs: pytest-jeeves
     runs-on: windows-latest
     # Healthy tip ~18m; fail the job if hung well before the default 6h runner limit.
     timeout-minutes: 45
@@ -78,64 +164,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "pip install pyinstaller/pytest failed: $LASTEXITCODE" }
           . .\common\scripts\Bobiverse-Common.ps1
           Install-BobiversePythonDeps -Python (Get-Command python).Source
-
-      # CI-G2 / FR #8841: run CI-G1 open-children gate on pull_request only.
-      # Reuse: same script for other SimonBarnett repos via --repo / --pr (or --parent).
-      # Fail-when: open issues still Depends-on a Closes parent of this PR.
-      - name: Open-children gate (CI-G1 / FR #8841)
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PYTHONPATH: ${{ github.workspace }}/common/scripts
-        run: |
-          $root = (Get-Location).Path
-          $repo = "${{ github.repository }}"
-          $pr = "${{ github.event.pull_request.number }}"
-          python "$root\common\scripts\open_children_gate.py" --repo $repo --pr $pr
-          if ($LASTEXITCODE -ne 0) { throw "open-children-gate exit $LASTEXITCODE" }
-
-      - name: Pytest jeeves/tests (FR #7547 / #9529)
-        # FR #9529: step cap tighter than job so a silent hang fails before PyInstaller waits.
-        timeout-minutes: 30
-        env:
-          WORKFLOW_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-          PYTHONPATH: ${{ github.workspace }}/jeeves/scripts;${{ github.workspace }}/common/scripts;${{ github.workspace }}/common/tests;${{ github.workspace }}/jeeves/tests
-          # FR #7355 / MRB #7550: never leave Get-FileHash missing under Autoload=None.
-          PSModuleAutoLoadingPreference: All
-          PYTHONFAULTHANDLER: "1"
-          PYTHONUNBUFFERED: "1"
-        run: |
-          $root = (Get-Location).Path
-          $head = (git rev-parse HEAD).Trim()
-          if ($head -ne $env:WORKFLOW_COMMIT) { throw "checkout $head is not $env:WORKFLOW_COMMIT" }
-          # CI bootstrap: Utility cmdlets + git identity for allow-empty fixture commits (MRB #7550).
-          Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop
-          if (-not (Get-Command Get-FileHash -ErrorAction SilentlyContinue)) {
-            throw 'Get-FileHash missing after Import-Module Microsoft.PowerShell.Utility'
-          }
-          git config --global user.email 'ci-bobiverse@users.noreply.github.com'
-          git config --global user.name 'bobiverse-ci'
-          # -q prints the collected/passed count in the log (acceptance: count visible on main).
-          # FR #9529: --timeout=180 per test (thread method on Windows); dump hangs via faulthandler.
-          python -m pytest "$root\jeeves\tests" -q --tb=short -rfE -p no:cacheprovider --timeout=180 --timeout-method=thread
-          if ($LASTEXITCODE -ne 0) { throw "jeeves pytest exit $LASTEXITCODE" }
-
-      - name: Pytest common models catalog (FR #9746)
-        timeout-minutes: 10
-        env:
-          PYTHONPATH: ${{ github.workspace }}/jeeves/scripts;${{ github.workspace }}/common/scripts;${{ github.workspace }}/common/tests;${{ github.workspace }}/jeeves/tests
-          PYTHONUNBUFFERED: "1"
-        run: |
-          $root = (Get-Location).Path
-          python -m pytest `
-            "$root\common\tests\test_bob03_models_catalog.py" `
-            "$root\common\tests\test_fr8707_models_webhook_get.py" `
-            "$root\common\tests\test_fr8708_models_webhook_put.py" `
-            "$root\common\tests\test_fr8819_models_webhook_clis.py" `
-            "$root\common\tests\test_fr8820_models_refresh.py" `
-            -q --tb=short -rfE -p no:cacheprovider --timeout=180 --timeout-method=thread
-          if ($LASTEXITCODE -ne 0) { throw "common models catalog pytest exit $LASTEXITCODE" }
 
       - name: Build jeeves.exe with Build-Jeeves.ps1
         env:
