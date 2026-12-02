@@ -3541,6 +3541,12 @@ def tipform_restore_escalate_reason(
 # FR #11716 / #10487: silent-process watchdog intake receipts, not shop FR work.
 REAP_SILENT_TITLE_RE = re.compile(r"(?i)^reap:\s*silent\b")
 
+# FR #11880: ear ``ear_nack_intake`` seat wire receipts (NACK/GIVEUP/!bored NAK), not shop FR work.
+SEAT_WIRE_RECEIPT_TITLE_RE = re.compile(
+    r"(?i)^seat\s+(?:GIVEUP|NACK)\s+"
+    r"|^seat\s+NAK\s+\S+\s+!bored\b"
+)
+
 # FR #10239: receipt-shaped titles of a give-up / refusal record, not new work.
 _GIVEUP_RECEIPT_TITLE_RE = re.compile(
     r"(?i)^(?:FR|FIX|MRB|UAT)\s*#?\d+\s*(?:\([^)]*\)\s*)?(?:GIVEUP|NACK)\b"
@@ -3573,6 +3579,9 @@ def issue_skip_fr_reason(
     # FR #11716: watchdog already reaped the pid; intake is an audit receipt only.
     if REAP_SILENT_TITLE_RE.match(title_s):
         return "silent_reap_receipt"
+    # FR #11880: bob-ear already filed the shop NACK/GIVEUP line; intake is audit only.
+    if SEAT_WIRE_RECEIPT_TITLE_RE.match(title_s):
+        return "seat_wire_intake_receipt"
     # Open stall:, GIVEUP/NACK receipts, CLI-exit receipts, and grok-context
     # ops issues are shop jobs. Resync must enqueue them.
     # FR #3658 / #3317: owner-missing hold titles (even with empty labels).
