@@ -40,3 +40,13 @@ def test_fr12145_docs_name_transient_skip():
     skill = SKILL.read_text(encoding="utf-8")
     assert "12145" in skill
     assert "skipped-transient" in skill or "do **not** file" in skill
+
+
+def test_fr12145_permanent_kinds_not_in_transient_skip():
+    """http-N and no-matching-release must still open FR #5279 intake (else branch)."""
+    t = UPD.read_text(encoding="utf-8")
+    block_start = t.index("try { $rel = Get-LatestRelease } catch {")
+    block = t[block_start : block_start + 1200]
+    skip_if = block[block.index("FR #12145") : block.index("} else {")]
+    assert "no-matching-release" not in skip_if
+    assert "http-" not in skip_if
