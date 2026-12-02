@@ -1190,8 +1190,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Run each Invoke-JeevesMonitorCheck in its own process. exit in that script ends the Windows PowerShell session, so a foreach cycle stops at the first EXIT 1.
 <!-- harvest-tip:intake-in_ens_327f2d2818bd -->
 - After Bob restart heal, ircbob_ear ENOSPC can stay EXIT1 on historical stderr while FreeGB is healthy --- age-gate before filing new disk FRs.
-<!-- harvest-tip:intake-in_b0f2e5009d9a47bd -->
-- Stale open FR tip behind main: verify origin/main before merge; supersede-close when later PRs landed acceptance.
 <!-- harvest-tip:intake-in_38ced39bf652473d -->
 - silent_reap receipts: CLOSE_COMMENT must cite FR #n not receipt #n; pin pid in hostile test
 <!-- harvest-lessons-eof -->
