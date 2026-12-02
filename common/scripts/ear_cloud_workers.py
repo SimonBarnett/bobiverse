@@ -2067,11 +2067,23 @@ def report_agent_error(
         with open_url(request, timeout=15) as resp:
             log(log_line("intake", nick, job=job, status=getattr(resp, "status", "")))
     except Exception as exc:  # noqa: BLE001 - queue locally, never drop the error
-        root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
-        queued = root / "home" / "report-outbox"
-        queued.mkdir(parents=True, exist_ok=True)
         name = "report-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", f"{nick}-{job}-{why}")[:80] + ".json"
-        (queued / name).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        try:
+            import bob_home
+            import intake
+
+            install = (
+                Path(install_root)
+                if str(install_root or "").strip()
+                else Path(r"C:\ai\bob")
+            )
+            dirs = bob_home.report_outbox_dirs(
+                ear_home=install / "home",
+                install_root=install,
+            )
+            intake.queue_report_outbox_payload(dirs, payload, filename=name)
+        except OSError:
+            pass
         log(log_line("intake", nick, job=job, reason=type(exc).__name__, queued=name))
 
 

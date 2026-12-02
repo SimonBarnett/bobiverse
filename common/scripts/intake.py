@@ -5032,6 +5032,26 @@ def build_report_payload(
     return payload
 
 
+def queue_report_outbox_payload(
+    outbox_dirs: list[Path] | tuple[Path, ...],
+    payload: dict[str, Any],
+    *,
+    prefix: str = "",
+    filename: str | None = None,
+) -> list[Path]:
+    """Write the same queued intake JSON to every flush directory (FR #11874)."""
+    idem = str(payload.get("idempotency_key") or "").strip()
+    if not filename and prefix and idem:
+        filename = f"{prefix}-{idem}.json"
+    written: list[Path] = []
+    for base in outbox_dirs:
+        root = Path(base)
+        if root.name.lower() != "report-outbox":
+            root = root / "report-outbox"
+        written.append(write_local_report_outbox(root, payload, filename=filename))
+    return written
+
+
 def write_local_report_outbox(
     outbox_dir: Path,
     payload: dict[str, Any],

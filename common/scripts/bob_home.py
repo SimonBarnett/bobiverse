@@ -101,6 +101,43 @@ def install_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def resolve_install_root(explicit: Path | str = "") -> Path:
+    """Fleet install root: explicit argument, ``BOB_INSTALL_ROOT``, else script parent."""
+    if str(explicit or "").strip():
+        return Path(explicit).expanduser()
+    raw = (os.environ.get("BOB_INSTALL_ROOT") or "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    return install_root()
+
+
+def report_outbox_dirs(*, ear_home: Path | str = "", install_root: Path | str = "") -> list[Path]:
+    """Directories ``Invoke-BobiverseHarvest -Flush`` scans for queued intake POSTs."""
+    out: list[Path] = []
+    seen: set[str] = set()
+
+    def add(path: Path) -> None:
+        key = str(path).replace("/", "\\").lower()
+        if key in seen:
+            return
+        seen.add(key)
+        out.append(path)
+
+    ear = Path(ear_home).expanduser() if str(ear_home or "").strip() else None
+    root = resolve_install_root(install_root)
+    if ear is not None:
+        add(ear / "report-outbox")
+    if str(install_root or "").strip() or (os.environ.get("BOB_INSTALL_ROOT") or "").strip():
+        add(root / "home" / "report-outbox")
+        add(root / "report-outbox")
+    elif root.is_dir():
+        add(root / "home" / "report-outbox")
+        add(root / "report-outbox")
+    profile = _profile()
+    add(profile / ".grok" / "bob" / "report-outbox")
+    return out
+
+
 def config_dir() -> Path:
     raw = (os.environ.get("BOB_CONFIG_DIR") or "").strip()
     return Path(raw).expanduser() if raw else install_root() / "config"

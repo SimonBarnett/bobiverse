@@ -227,6 +227,7 @@ if ($OutboxDir) { [void]$outDirs.Add($OutboxDir) }
 if ($InstallRoot) {
     [void]$outDirs.Add((Join-Path $InstallRoot 'install-outbox'))
     [void]$outDirs.Add((Join-Path $InstallRoot 'report-outbox'))
+    [void]$outDirs.Add((Join-Path $InstallRoot 'home\report-outbox'))
 }
 else {
     # Repo / CWD fallback when InstallRoot unset
