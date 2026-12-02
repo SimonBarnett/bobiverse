@@ -61,6 +61,7 @@ def test_reap_silent_close_comment_cites_start_bob_fix():
     assert "FR #12647" in rsr.CLOSE_COMMENT
     assert "FR #12655" in rsr.CLOSE_COMMENT
     assert "FR #12368" in rsr.CLOSE_COMMENT
+    assert "FR #12333" in rsr.CLOSE_COMMENT
     assert "pull/11676" in rsr.CLOSE_COMMENT
     assert "FR #12789" in rsr.CLOSE_COMMENT
     assert "FR #12791" in rsr.CLOSE_COMMENT

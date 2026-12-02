@@ -848,22 +848,8 @@ if ($Product -eq 'bob') {
                                 # (marchhare receipt #12303 pid 20648; class #12236).
                                 $reaperTouched61 = @($touched61 | Where-Object { "$_" -match '(?i)silentprocessreaper\.cs$' })
                                 if ($reaperTouched61.Count -gt 0) {
-                                    $dlgDir12303 = Join-Path $InstallRoot 'dialogs'
-                                    $reaperCs12303 = Join-Path $dlgDir12303 'SilentProcessReaper.cs'
-                                    if ((Test-Path -LiteralPath $reaperCs12303) -and (Test-Path -LiteralPath $trayBin61)) {
-                                        try {
-                                            $csUtc12303 = (Get-Item -LiteralPath $reaperCs12303).LastWriteTimeUtc
-                                            $exeUtc12303 = (Get-Item -LiteralPath $trayBin61).LastWriteTimeUtc
-                                            if ($csUtc12303 -gt $exeUtc12303) {
-                                                $bd12303 = Join-Path $InstallRoot 'scripts\Build-BobDialogs.ps1'
-                                                if (Test-Path -LiteralPath $bd12303) {
-                                                    [void](& $bd12303 -RepoRoot $InstallRoot -OutDir (Join-Path $InstallRoot 'tools') -SourceDir $dlgDir12303)
-                                                    Write-Host 'INFO sync FR #12303 compiled bob-tray.exe before FR #12061 ForceNew (SilentProcessReaper.cs in pull)'
-                                                }
-                                            }
-                                        } catch {
-                                            Write-Host ("WARN sync FR #12303 reaper recompile: {0}" -f $_.Exception.Message)
-                                        }
+                                    if (Get-Command Invoke-BobTrayRecompileSilentReaperIfBehindBinary -ErrorAction SilentlyContinue) {
+                                        [void](Invoke-BobTrayRecompileSilentReaperIfBehindBinary -InstallRoot $InstallRoot -LogTag 'sync FR #12303')
                                     }
                                 }
                                 & $fleetStart61 -RepoRoot $InstallRoot -ForceNew -SkipTidy -SkipServiceRestart

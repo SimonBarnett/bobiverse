@@ -554,9 +554,55 @@ function Wait-BobStartNssmSilentWatchdogSafePulse {
     }
 }
 
+function Invoke-BobTrayRecompileSilentReaperIfBehindBinary {
+    <#
+      FR #12303 / FR #12333: compile bob-tray.exe when SilentProcessReaper.cs on disk is newer than tools\bob-tray.exe.
+      ForceNew alone keeps the old in-memory reaper (receipts #12303 marchhare pid 20648; #12333 flamingo pid 50184
+      class #12091/#12106 Start-Bob pre-sync ForceNew without recompile).
+    #>
+    param(
+        [Parameter(Mandatory)][string]$InstallRoot,
+        [string]$LogTag = 'FR #12333'
+    )
+    if (-not (Get-Command Get-BobiverseRepoPath -ErrorAction SilentlyContinue)) { return $false }
+    $trayBin = Join-Path $InstallRoot 'tools\bob-tray.exe'
+    if (-not (Test-Path -LiteralPath $trayBin)) { return $false }
+    $reaperCs = $null
+    foreach ($relCs in @('bob/tray/dialogs/SilentProcessReaper.cs', 'dialogs/SilentProcessReaper.cs')) {
+        $csPath = Get-BobiverseRepoPath -Root $InstallRoot -Rel $relCs
+        if (Test-Path -LiteralPath $csPath) {
+            $reaperCs = $csPath
+            break
+        }
+    }
+    if (-not $reaperCs) { return $false }
+    try {
+        $csUtc = (Get-Item -LiteralPath $reaperCs).LastWriteTimeUtc
+        $exeUtc = (Get-Item -LiteralPath $trayBin).LastWriteTimeUtc
+        if ($csUtc -le $exeUtc) { return $false }
+    } catch { return $false }
+    $bd = Join-Path $InstallRoot 'scripts\Build-BobDialogs.ps1'
+    if (-not (Test-Path -LiteralPath $bd)) {
+        $bd = Get-BobiverseRepoPath -Root $InstallRoot -Rel 'bob/scripts/Build-BobDialogs.ps1'
+    }
+    if (-not (Test-Path -LiteralPath $bd)) { return $false }
+    $dlgDir = Join-Path $InstallRoot 'dialogs'
+    if (-not (Test-Path -LiteralPath $dlgDir)) {
+        $dlgDir = Split-Path -Parent $reaperCs
+    }
+    try {
+        [void](& $bd -RepoRoot $InstallRoot -OutDir (Join-Path $InstallRoot 'tools') -SourceDir $dlgDir)
+        Write-Host ("INFO {0} compiled bob-tray.exe (SilentProcessReaper.cs newer than tray binary)" -f $LogTag)
+        return $true
+    } catch {
+        Write-Host ("WARN {0} reaper recompile: {1}" -f $LogTag, $_.Exception.Message)
+        return $false
+    }
+}
+
 function Invoke-BobTraySilentWatchdogForceNewIfStale {
     <#
-      FR #12069 / #12072 / #12091 / #12106 / #12109 / #12122 / #12144: ForceNew bob-tray when the live tray process started before the
+      FR #12069 / #12072 / #12091 / #12106 / #12109 / #12122 / #12144 / #12333: ForceNew bob-tray when the live tray process started before the
       newest on-disk silent-watchdog pin (Start-Bob.ps1, silent_process_watchdog.py, SilentProcessReaper.cs, BobTrayLifecycle.ps1,
       Bobiverse-Common.ps1, bob-tray.exe), or when SilentProcessReaper.cs is newer than tools\bob-tray.exe while a live tray is present.
       Sync-BobiverseFromRepo calls this after pull; Start-Bob.ps1 dots the newest lifecycle helper then calls this
@@ -614,6 +660,10 @@ function Invoke-BobTraySilentWatchdogForceNewIfStale {
         if ($hits91.Count -gt 0) { $staleTray = $true }
     }
     if (-not $staleTray) { return $false }
+    # FR #12333: pre-sync ForceNew must not spawn another binary missing Start-Bob service exempt (flamingo pid 50184).
+    if ($reaperBehindBinary) {
+        [void](Invoke-BobTrayRecompileSilentReaperIfBehindBinary -InstallRoot $InstallRoot -LogTag $LogTag)
+    }
     & $fleetStart -RepoRoot $InstallRoot -ForceNew -SkipTidy -SkipServiceRestart
     $why = if ($reaperBehindBinary) {
         'SilentProcessReaper.cs newer than bob-tray.exe on disk'

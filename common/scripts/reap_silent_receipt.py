@@ -136,6 +136,8 @@ CLOSE_COMMENT = (
     "Same class on flamingo before that build loaded (FR #12478 pid 15008). "
     "Flamingo Start-Bob reaped while waiting on bob-ear or FR #10558 backoff with no stdout redirect "
     "(receipt #12673 pid 29604): pulse during backoff and ear child wait (FR #12673). "
+    "Start-Bob pre-sync ForceNew without recompile (FR #12333 pid 50184 flamingo): "
+    "Invoke-BobTrayRecompileSilentReaperIfBehindBinary in BobTrayLifecycle.ps1. "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
