@@ -109,15 +109,19 @@ jobs:
           git config --global user.email 'ci-bobiverse@users.noreply.github.com'
           git config --global user.name 'bobiverse-ci'
           $shard = ${{ matrix.shard }}
-          $files = @(Get-ChildItem -Path (Join-Path $root 'jeeves\tests') -Filter 'test_*.py' |
-            Where-Object { $_.Name -notmatch 'webhook|opencode' } |
-            Sort-Object Name)
-          $mine = @()
-          for ($i = 0; $i -lt $files.Count; $i++) {
-            if (($i % 2) -eq $shard) { $mine += $files[$i].FullName }
-          }
-          if ($mine.Count -eq 0) { throw "shard $shard collected no chair tests" }
-          python -m pytest @mine -q --tb=short -rfE -p no:cacheprovider --timeout=180 --timeout-method=thread
+          $plugin = Join-Path $env:RUNNER_TEMP 'jeeves_shard.py'
+          @'
+import os
+def pytest_collection_modifyitems(config, items):
+    shard = int(os.environ.get("JEEVES_PYTEST_SHARD", "0"))
+    mod = int(os.environ.get("JEEVES_PYTEST_SHARD_MOD", "1")) or 1
+    items[:] = [item for i, item in enumerate(items) if i % mod == shard]
+'@ | Set-Content -Encoding ascii $plugin
+          $env:JEEVES_PYTEST_SHARD = "$shard"
+          $env:JEEVES_PYTEST_SHARD_MOD = '2'
+          $env:PYTHONPATH = "$(Split-Path $plugin);$env:PYTHONPATH"
+          # webhook|opencode stay off this suite. Shard in-process so the command line stays short.
+          python -m pytest "$root\jeeves\tests" -q --tb=short -rfE -p no:cacheprovider -p jeeves_shard --ignore-glob=*webhook* --ignore-glob=*opencode* --timeout=180 --timeout-method=thread
           if ($LASTEXITCODE -ne 0) { throw "jeeves pytest exit $LASTEXITCODE" }
 
       - name: Pytest common models catalog (FR #9746)
