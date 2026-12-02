@@ -2983,6 +2983,9 @@ function Sync-BobiverseWorkTree {
         foreach ($m in 'rebase-merge', 'rebase-apply') {
             $gp = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('rev-parse', '--git-path', $m)) -TimeoutSec 15
             $p = (($gp.Out | Select-Object -First 1) + '').Trim()
+            if ($p -and -not [IO.Path]::IsPathRooted($p)) {
+                try { $p = [IO.Path]::GetFullPath((Join-Path $root $p)) } catch { }
+            }
             if ($p -and (Test-Path -LiteralPath $p)) {
                 $rebaseKind = $m
                 break
@@ -3016,6 +3019,11 @@ function Sync-BobiverseWorkTree {
                         } else {
                             $log.Add("INFO worktree-rebase-quit stale $rebaseKind (not live seat; FR #11873)")
                             $rebaseCleared = $true
+                            $swMain = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('switch', '-q', $Branch)) -TimeoutSec 60
+                            if ($swMain.Code -ne 0) {
+                                foreach ($l in ($swMain.Out | Select-Object -First 3)) { $log.Add("  $l") }
+                                $log.Add("WARN worktree-rebase-quit FR#11873 switch $Branch failed; continuing fetch/ff")
+                            }
                         }
                     }
                 }

@@ -40,7 +40,9 @@ def plant_stale_rebase_install(r: Path, branch: str = "fr-stale-11873") -> None:
     git(r, "commit", "-q", "-m", "stale rebase tip")
     head = git(r, "rev-parse", "HEAD").stdout.strip()
     onto = git(r, "rev-parse", "main").stdout.strip()
-    rb = Path(git(r, "rev-parse", "--git-path", "rebase-merge").stdout.strip())
+    git_dir_raw = git(r, "rev-parse", "--git-dir").stdout.strip()
+    git_dir = Path(git_dir_raw) if Path(git_dir_raw).is_absolute() else (r / git_dir_raw).resolve()
+    rb = git_dir / "rebase-merge"
     rb.mkdir(parents=True, exist_ok=True)
     (rb / "head-name").write_text(f"refs/heads/{branch}\n", encoding="utf-8", newline="\n")
     (rb / "onto").write_text(onto + "\n", encoding="utf-8", newline="\n")

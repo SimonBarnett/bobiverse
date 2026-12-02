@@ -11,11 +11,11 @@ PRODUCT_TESTS = ROOT / "tests" / "test_worktree_sync_020.py"
 def test_fr11873_common_pins_rebase_quit():
     text = COMMON.read_text(encoding="utf-8")
     assert not text.startswith("\ufeff")
-    idx = text.find("FR #11873")
-    assert idx > 0
-    window = text[idx : idx + 2200]
-    assert "@('rebase', '--quit')" in window
-    assert "@('rebase', '--abort')" in window
+    assert "FR #11873" in text
+    sync_fn = text.split("function Sync-BobiverseWorkTree")[1].split("function Test-BobiverseSplitRepo")[0]
+    assert "@('rebase', '--quit')" in sync_fn
+    assert "@('rebase', '--abort')" in sync_fn
+    assert "switch', '-q', $Branch" in sync_fn
     assert "Test-BobiverseLiveJobSeatAtRoot" in text
 
 
