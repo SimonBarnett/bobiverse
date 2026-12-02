@@ -39,7 +39,7 @@ def test_fr12057_sync_force_new_when_on_disk_tray_exe_newer_than_live():
     t = SYNC.read_text(encoding="utf-8")
     assert "FR #12057" in t
     idx = t.index("FR #12057")
-    block = t[idx : idx + 1800]
+    block = t[idx : idx + 2600]
     assert "LastWriteTimeUtc" in block
     assert "Get-BobTrayPriorProcessHits" in block
     assert "Start-BobFleetTray" in block

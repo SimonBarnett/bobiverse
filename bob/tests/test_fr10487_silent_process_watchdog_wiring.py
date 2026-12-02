@@ -32,3 +32,4 @@ def test_fr10487_worker_health_calls_watchdog():
     assert "_maybe_silent_process_watchdog" in t
     assert "silent_process_watchdog" in t
     assert "10487" in t
+    assert "importlib.reload(spw)" in t
