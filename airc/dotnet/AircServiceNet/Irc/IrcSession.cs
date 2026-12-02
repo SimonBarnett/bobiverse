@@ -29,6 +29,7 @@ public sealed class IrcSession
     private IrcOpsAuth _auth = null!;
     private bool _namesRequested;
     private readonly OperatorShellJobQueue _shellQueue;
+    private readonly CredIrcProtocol _cred;
 
     public bool IsRegistered { get; private set; }
     public bool NamesSynced => _memberMap.Synced;
@@ -65,6 +66,7 @@ public sealed class IrcSession
             (n, text) => ReplyToNickAsync(n, text),
             _log,
             _options.Home);
+        _cred = new CredIrcProtocol();
     }
 
     public async Task RunUntilEndAsync(CancellationToken ct)
@@ -696,6 +698,26 @@ public sealed class IrcSession
 
             _log.Info($"auth-allow nick={nick} verb=JOB usage");
             reply = ControlVerbReplies.FormatUsage(jobId, "JOB", JobsVerb.UsageAllowed);
+            return true;
+        }
+
+        // FR #11808: CRED / CRED-SEAL must never reach the PowerShell shell.
+        var credReply = _cred.TryBuildReply(cleaned, nick, _options.Home);
+        if (credReply is not null)
+        {
+            OperatorJobId.Split(cleaned, out jobId, out _);
+            var credReason = _auth.DenyReason(nick);
+            if (!string.IsNullOrEmpty(credReason))
+            {
+                _log.Info($"auth-deny nick={nick} reason={credReason} verb=CRED");
+                reply = ControlVerbReplies.FormatAuthDeny(jobId, credReason);
+            }
+            else
+            {
+                _log.Info($"auth-allow nick={nick} verb=CRED");
+                reply = credReply;
+            }
+
             return true;
         }
 
