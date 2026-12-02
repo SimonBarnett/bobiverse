@@ -1192,6 +1192,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After Bob restart heal, ircbob_ear ENOSPC can stay EXIT1 on historical stderr while FreeGB is healthy --- age-gate before filing new disk FRs.
 <!-- harvest-tip:intake-in_38ced39bf652473d -->
 - silent_reap receipts: CLOSE_COMMENT must cite FR #n not receipt #n; pin pid in hostile test
+<!-- harvest-tip:intake-in_b0f2e5009d9a47bd -->
+- Stale open FR tip behind main: verify origin/main before merge; supersede-close when later PRs landed acceptance.
+<!-- harvest-tip:intake-in_9e5d9fa6d26849bb -->
+- reap: silent intake rows are audit receipts; cloud seat closes with standard comment and DONE cites PR #11676.
+<!-- harvest-tip:intake-in_2555cbca8ab64a65 -->
+- Offer webhook mark-offered: direct queue stamp via bobcallback /bob/v1/offer; EOF newline is a hygiene gate
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
