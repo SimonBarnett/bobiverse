@@ -289,6 +289,68 @@ def heal_start_ircjeeves() -> dict[str, Any]:
         return {"ok": False, "error": f"{type(exc).__name__}:{exc}", "actions": actions}
 
 
+def heal_restart_ircjeeves_mute() -> dict[str, Any]:
+    """Ordered DigestLockBusy mute heal (FR #11966): clear locks, BobWebhooks, ircJeeves.
+
+    Never touches Ergo or BobIrcd. Stops both digest writers, removes empty/stale
+    digest.lock + git-claim.lock, starts BobWebhooks then ircJeeves.
+    """
+    if sys.platform != "win32":
+        return {"ok": False, "skipped": "non_win32"}
+    actions: list[str] = []
+    try:
+        r = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                (
+                    "$ErrorActionPreference='Continue'; "
+                    "$acts=@(); "
+                    "Stop-Service ircJeeves -Force -ErrorAction SilentlyContinue; "
+                    "Stop-Service BobWebhooks -Force -ErrorAction SilentlyContinue; "
+                    "Start-Sleep -Seconds 2; "
+                    "Get-Process jeeves,webhooks -ErrorAction SilentlyContinue | "
+                    "  Stop-Process -Force -ErrorAction SilentlyContinue; "
+                    "$homeDir = Join-Path $env:USERPROFILE '.bobiverse'; "
+                    "if (-not (Test-Path $homeDir)) { "
+                    "  $homeDir = 'C:\\Users\\Administrator\\.bobiverse' }; "
+                    "foreach ($n in @('digest.lock','git-claim.lock')) { "
+                    "  $p = Join-Path $homeDir $n; "
+                    "  if (Test-Path $p) { Remove-Item $p -Force -ErrorAction SilentlyContinue; "
+                    "    $acts += ('cleared_' + $n) } }; "
+                    "Start-Service BobWebhooks -ErrorAction SilentlyContinue; "
+                    "Start-Sleep -Seconds 3; "
+                    "Start-Service ircJeeves -ErrorAction SilentlyContinue; "
+                    "Start-Sleep -Seconds 4; "
+                    "$j=(Get-Service ircJeeves -ErrorAction SilentlyContinue).Status; "
+                    "$w=(Get-Service BobWebhooks -ErrorAction SilentlyContinue).Status; "
+                    "if ($j -eq 'Running' -and $w -eq 'Running') { $acts += 'ordered_restart_ok' } "
+                    "else { $acts += ('ordered_restart_partial_j=' + $j + '_w=' + $w) }; "
+                    "$acts[-1]"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        out = (r.stdout or "").strip()
+        if out:
+            for line in out.splitlines():
+                if line.strip():
+                    actions.append(line.strip())
+        ok = bool(actions) and actions[-1] == "ordered_restart_ok"
+        return {
+            "ok": ok,
+            "actions": actions,
+            "rc": r.returncode,
+            "fr": 11966,
+            "fingerprint": "chair_mute_digestlockbusy_ordered_restart",
+        }
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}:{exc}", "actions": actions}
+
+
 def heal_bobcallback_local() -> dict[str, Any]:
     """Best-effort BobCallback / :7700 + soft W3SVC heal. Never touches Ergo or BobIrcd."""
     if sys.platform != "win32":

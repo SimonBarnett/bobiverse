@@ -13,10 +13,13 @@ cohort) so operators can gate digest-level ``!build`` / release receipts
 without waiting on unrelated tip PRs.
 
 EXIT 0: ``ALLOW_DIGEST_CI`` (every recorded child CLOSED).
-EXIT 1: ``BLOCK_DIGEST_CI`` (any open / unknown / empty cohort).
+EXIT 1: ``BLOCK_DIGEST_CI`` (any open child / empty cohort with known states).
+EXIT 2: ``digest_ci_auth_missing`` when live GETs are dominated by HTTP 403 /
+unauthenticated ``auth=none`` (FR #12039) — never stamp BLOCK_DIGEST_CI from
+unknown-from-403 alone.
 
 Token-free: unauthenticated public REST, or
-``JEEVES_MONITOR_DIGEST_CI_GATE_FIXTURE`` JSON for tests. Never returns soft_ok.
+``JEEVES_MONITOR_DIGEST_CI_GATE_FIXTURE`` JSON for tests.
 Does not call ``!build``, install, or WinRM.
 """
 from __future__ import annotations
@@ -28,7 +31,7 @@ import urllib.request
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
-from _common import EXIT_FINDING, EXIT_OK, run_check
+from _common import EXIT_ERROR, EXIT_FINDING, EXIT_OK, run_check
 
 DEFAULT_REPO = "SimonBarnett/bobiverse"
 
@@ -193,8 +196,32 @@ def evaluate_gate(
     }
 
 
+def _github_headers() -> dict[str, str]:
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": _UA}
+    token = (
+        os.environ.get("GH_TOKEN")
+        or os.environ.get("GITHUB_TOKEN")
+        or os.environ.get("JEEVES_MONITOR_GH_TOKEN")
+        or ""
+    ).strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _auth_label() -> str:
+    if (
+        os.environ.get("GH_TOKEN")
+        or os.environ.get("GITHUB_TOKEN")
+        or os.environ.get("JEEVES_MONITOR_GH_TOKEN")
+        or ""
+    ).strip():
+        return "token"
+    return "none"
+
+
 def _http_json(url: str, timeout: float = 30.0) -> tuple[dict[str, Any] | None, str | None]:
-    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": _UA})
+    req = urllib.request.Request(url, headers=_github_headers())
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
@@ -224,6 +251,18 @@ def _live_fetch(
         else:
             issue_states[int(n)] = classify_issue(doc)
     return issue_states, http_errors
+
+
+def _auth_missing_from_http_errors(http_errors: Sequence[str]) -> bool:
+    """True when every recorded HTTP failure is 401/403 (FR #12039)."""
+    if not http_errors:
+        return False
+    for err in http_errors:
+        s = str(err)
+        if "HTTP 403" in s or "HTTP 401" in s:
+            continue
+        return False
+    return True
 
 
 def _load_fixture(path: str) -> dict[int, str]:
@@ -288,7 +327,46 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
         digest_children=digest_children,
         issue_states=issue_states,
     )
+    auth = _auth_label() if source == "live" else "fixture"
+    # FR #12039: unauthenticated 403 → EXIT 2 auth_missing, never BLOCK_DIGEST_CI.
+    if (
+        source == "live"
+        and http_errors
+        and _auth_missing_from_http_errors(http_errors)
+        and (
+            "state_unknown" in (ev.get("reasons") or [])
+            or ev["verdict"] == "ALLOW_DIGEST_CI"
+        )
+        and not ev.get("open_children")
+    ):
+        payload = {
+            "ok": False,
+            "verdict": "AUTH_MISSING",
+            "reasons": ["digest_ci_auth_missing"],
+            "findings": [
+                "digest_ci_auth_missing: live GitHub GETs returned HTTP 403/401; "
+                "refusing BLOCK_DIGEST_CI on unknown-from-403 alone (FR #12039)"
+            ]
+            + list(http_errors)[:8],
+            "digests": ev["digests"],
+            "children": ev["children"],
+            "open_children": [],
+            "fr": 9877,
+            "fr_followup": 12039,
+            "repo": repo,
+            "source": source,
+            "auth": auth,
+            "observed_at": observed_at,
+            "http_errors": http_errors,
+            "soft_ok": False,
+            "fingerprint": "digest_ci_auth_missing",
+            "docs": "jeeves/docs/fr-digest-vs-hold-vs-depends-on.md",
+            "hint": "Set GH_TOKEN / GITHUB_TOKEN on the monitor host; do not treat as BLOCK_DIGEST_CI",
+        }
+        return payload, EXIT_ERROR
+
     if http_errors and ev["verdict"] == "ALLOW_DIGEST_CI":
+        # Non-403 transport errors still fail closed for receipt safety.
         ev = {
             **ev,
             "verdict": "BLOCK_DIGEST_CI",
@@ -308,7 +386,7 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
         "fr": 9877,
         "repo": repo,
         "source": source,
-        "auth": "none",
+        "auth": auth,
         "observed_at": observed_at,
         "http_errors": http_errors,
         "soft_ok": False,
