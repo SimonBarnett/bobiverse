@@ -1411,6 +1411,8 @@ namespace BobDialogs
             try { ObserveWorkerSeats(); } catch { }
             try { HealIrcBobIfIdle(); } catch { }
             try { DetectDuplicateBobEar(); } catch { }
+            // FR #10487: reap silent wedged tool processes (Win32 only — never spawn PowerShell).
+            try { SilentProcessReaper.Tick(); } catch { }
         }
 
         // FR #5195: if ircBob is Stopped and no update is in progress, start it (do not heal worker seats).

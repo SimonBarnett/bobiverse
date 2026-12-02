@@ -2026,18 +2026,15 @@ def run_one_seat(
                     log(log_line("drain-nack", nick, task=offer["task"], job=job))
                     continue
                 if offer and same_closed_job(closed, offer):
-                    finish = (closed or {}).get("line") or ""
-                    if finish:
-                        _irc_send(sock, f"PRIVMSG {shop} :{finish}")
-                        log(log_line(
-                            "resend", nick, task=offer["task"],
-                            job=f"{offer['repo']}#{offer['num']}", text=finish[:120],
-                        ))
-                    else:
-                        log(log_line(
-                            "ignore", nick, task=offer["task"],
-                            job=f"{offer['repo']}#{offer['num']}", reason="closed",
-                        ))
+                    # This nick already finished the job and did not start again.
+                    # Replaying DONE looks like a new PASS. NACK with a reason.
+                    wire = nack_line(offer["task"], offer["repo"], offer["num"])
+                    _irc_send(sock, f"PRIVMSG {shop} :{wire}")
+                    _irc_send(sock, f"PRIVMSG {shop} :reason=not-run")
+                    log(log_line(
+                        "nack", nick, task=offer["task"],
+                        job=f"{offer['repo']}#{offer['num']}", reason="not-run",
+                    ))
                     continue
                 if restart and not has_work:
                     parsed = restart

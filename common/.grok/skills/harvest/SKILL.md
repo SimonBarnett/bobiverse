@@ -1058,12 +1058,24 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Post-merge MRB: worktree at merge commit; local sparse install may lag main --- run targeted jeeves bored tests on merge tip not install cwd.
 <!-- harvest-tip:intake-in_ens_4b973c064408 -->
 - Per harvest-tip anchor, pin one needle per tip in a forward window --- never bundle bullets from earlier tips under a later anchor.
-<!-- harvest-tip:intake-in_ens_315df22e82b5 -->
-- When MRB follow-up PR fixes an FR nit, close the intake FR against the fixing PR---no second implementation PR.
 <!-- harvest-tip:intake-in_9daa65a053764fbf -->
 - When mixed harvest tips carry MRB playbooks, guard merge_missing_harvest_tip_blocks, discard stale SkillFile bases, drop_new_mrb_playbook_harvest_tips on harvest book, and strip harvest/SKILL companions on MRB reroutes
 <!-- harvest-tip:intake-in_ens_2a990dba803f -->
 - Chair MRB reader-lock harvest playbooks: is_mrb_skill_playbook_lesson + harvest_chair_mrb_lesson_product_on_main(gitclaim anchor) before promote gates.
+<!-- harvest-tip:intake-in_f98966d4b618463d -->
+- Detached Apply must dot-source Common+fleet at Invoke-Apply entry and stage flat scripts in run dir.
+<!-- harvest-tip:intake-in_ens_d058711ecff6 -->
+- Under Set-StrictMode read optional globals with Get-Variable; when Install-AircConsole skips dot-sourcing Common, Initialize script defaults inside Get-BobiverseServiceAiDirs/Select-BobiverseAiRoot.
+<!-- harvest-tip:intake-in_3c260cd962ec491e -->
+- Say the !bored line on the IRC reader before any digest or last-bored write, and never run ACK on that same thread.
+<!-- harvest-tip:intake-in_ens_51dcc8441413 -->
+- Digest FR assigns: verify issue state before worktree --- go-gate digests close when child merges; DONE with child PR URL not a new implement PR
+<!-- harvest-tip:intake-in_b8507b82cc984d06 -->
+- If the chair IRC reader leaves recv, close the socket and exit the process. Do not leave ircJeeves up with a live outbox and a dead reader.
+<!-- harvest-tip:intake-in_ens_623dcc22b8f3 -->
+- When BOB_GITJOBS_SERVER is set, GET /bob/v1/models must answer from gitjobs.AgentModel and CliModel. A frozen webhooks.exe keeps the old file path until BobWebhooks is replaced. grok update --channel unified will not install a Windows build whose Authenticode signature is not Valid.
+<!-- harvest-tip:intake-in_ens_3d22726f99ad -->
+- When a cloud seat is offered a job it already closed, send NACK and reason=not-run. Do not resend the old DONE line.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

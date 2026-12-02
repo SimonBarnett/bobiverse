@@ -671,7 +671,7 @@ def _json_bytes(obj: Any) -> bytes:
     return json.dumps(obj, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
 
 
-COPILOT_REFRESH_SEED = ("claude-haiku-4.5",)
+COPILOT_REFRESH_SEED = ("gpt-5.3-codex", "claude-haiku-4.5")
 
 
 def seed_copilot_on_refresh(clis: dict, refreshed_at: str) -> str:

@@ -38,8 +38,20 @@ if (-not (Test-Path -LiteralPath $startWorker)) {
 
 $cap = [int]$script:BobTrayHardMaxWorkers
 if ($cap -lt 1) { $cap = 2 }
-$procs = @(Get-CimInstance Win32_Process -Filter "Name like 'bob-worker%'" -ErrorAction SilentlyContinue |
-        Select-Object ProcessId, ParentProcessId, Name, CommandLine)
+$procs = @()
+if (Get-Command Get-BobTrayWorkerProcessRowsHealth -ErrorAction SilentlyContinue) {
+    $procs = @(Get-BobTrayWorkerProcessRowsHealth | Select-Object ProcessId, ParentProcessId, Name, CommandLine)
+}
+if ($procs.Count -eq 0 -and -not (Get-Command Get-BobTrayWorkerProcessRowsHealth -ErrorAction SilentlyContinue)) {
+    try {
+        $procs = @(Get-CimInstance Win32_Process -Filter "Name like 'bob-worker%'" -OperationTimeoutSec 5 -ErrorAction Stop |
+                Select-Object ProcessId, ParentProcessId, Name, CommandLine)
+    }
+    catch {
+        Write-Output 'cim-skip site=Ensure-BobWorkerSeats class=Win32_Process timeoutSec=5'
+        $procs = @()
+    }
+}
 # Agent seats only (plan/maintenance do not consume the cap) - measure only.
 $n = Measure-BobTrayWorkerSeats -Procs $procs -Modes @('agent')
 $missing = [Math]::Max(0, $cap - $n)

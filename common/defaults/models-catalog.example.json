@@ -22,42 +22,14 @@
       "effort": ""
     },
     {
-      "agent": "Grok",
+      "agent": "Bob",
       "cli": "Grok",
       "model": "",
       "context": "",
       "effort": ""
     },
     {
-      "agent": "Cursor",
-      "cli": "Cursor",
-      "model": "",
-      "context": "",
-      "effort": ""
-    },
-    {
-      "agent": "Opencode",
-      "cli": "Opencode",
-      "model": "",
-      "context": "",
-      "effort": ""
-    },
-    {
-      "agent": "Opencode-Free",
-      "cli": "Opencode",
-      "model": "",
-      "context": "",
-      "effort": ""
-    },
-    {
-      "agent": "Copilot-MRB",
-      "cli": "Copilot",
-      "model": "",
-      "context": "",
-      "effort": ""
-    },
-    {
-      "agent": "Copilot-PR",
+      "agent": "Copilot",
       "cli": "Copilot",
       "model": "",
       "context": "",

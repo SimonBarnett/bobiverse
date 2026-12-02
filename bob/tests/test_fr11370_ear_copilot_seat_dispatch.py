@@ -172,6 +172,7 @@ def test_dispatch_failure_no_false_done(tmp_path: Path):
     def bad_post(_path, _body):
         return {"status": 500, "message": "boom"}
 
+    sent: list[str] = []
     out = ecs.dispatch_copilot_job(
         parsed,
         nick=NICK,
@@ -182,9 +183,51 @@ def test_dispatch_failure_no_false_done(tmp_path: Path):
         post=bad_post,
         get=lambda _p: {},
         sleep=lambda _s: None,
+        send=sent.append,
         log=lambda _l: None,
     )
     assert out["status"] == "error"
     blob = ecs.seat_outbox_path(install, NICK).read_text(encoding="utf-8")
     assert "DONE FR" not in blob
-    assert f"NACK FR {REPO}#11370" in blob
+    nacks = [line for line in sent if line.startswith("NACK ")]
+    assert len(nacks) == 1
+    assert "reason=boom" in nacks[0]
+    assert "\n" not in nacks[0]
+
+
+def test_rejected_model_retries_without_model_and_acks_on_the_wire(tmp_path: Path):
+    install, home = _install(tmp_path)
+    import ear_cloud_workers as ecw_cloud
+
+    parsed = ecw_cloud.parse_assign(ASSIGN, NICK)
+    calls: list[dict] = []
+    sent: list[str] = []
+
+    def fake_post(_path: str, body: dict) -> dict:
+        calls.append(dict(body))
+        if body.get("model"):
+            return {
+                "status": 400,
+                "message": 'model not found or not enabled for user: "claude-sonnet-4.6"',
+            }
+        return {"id": "task-auto", "status": 201}
+
+    out = ecs.dispatch_copilot_job(
+        parsed,
+        nick=NICK,
+        model=MODEL,
+        shop=f"#{MACHINE}",
+        install_root=install,
+        home=home,
+        post=fake_post,
+        get=lambda _p: {"state": "completed"},
+        sleep=lambda _s: None,
+        send=sent.append,
+        log=lambda _l: None,
+    )
+    assert out["status"] == "done"
+    assert calls[0].get("model") == MODEL
+    assert "model" not in calls[1]
+    assert any(line.startswith(f"ACK FR {REPO}#11370") for line in sent)
+    assert any(line.startswith("DONE FR") for line in sent)
+    assert not any(line.startswith("NACK ") for line in sent)

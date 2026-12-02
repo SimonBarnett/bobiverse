@@ -79,19 +79,26 @@ class CatalogUnavailable(Exception):
     """HTTP 503 when models-catalog.json is unreadable/malformed for writers."""
 
 
-# Agent / CLI pairs from Weights mock (BOB-01 placeholders for model/context/effort).
-# FR #9995: Copilot-MRB and Copilot-PR (cli Copilot). Empty model stays allowed.
-_COPILOT_KIND_AGENTS: tuple[str, ...] = ("Copilot-MRB", "Copilot-PR")
+# Weights agents. Bob ear starts workers from Bob and Copilot seats from Copilot.
+# Cursor, OpenCode, the Grok agent row, and Copilot-MRB/PR are not agents.
+_REMOVED_COPILOT_AGENTS = frozenset({"Copilot-MRB", "Copilot-PR"})
+_DROPPED_AGENTS = frozenset({
+    "Grok",
+    "Cursor",
+    "Opencode",
+    "Opencode-Free",
+    "Copilot-MRB",
+    "Copilot-PR",
+})
+_COPILOT_KIND_AGENTS: tuple[str, ...] = ()
+# GitHub coding-agent accepts these for this account. Others 400 "model not found".
+USABLE_COPILOT_MODELS: tuple[str, ...] = ("gpt-5.3-codex", "claude-haiku-4.5")
 _DEFAULT_ROWS: tuple[tuple[str, str], ...] = (
-    ("Plan", "Grok"),
-    ("Priority", "Grok"),
-    ("Jeeves", "Grok"),
-    ("Grok", "Grok"),
-    ("Cursor", "Cursor"),
-    ("Opencode", "Opencode"),
-    ("Opencode-Free", "Opencode"),
-    ("Copilot-MRB", "Copilot"),
-    ("Copilot-PR", "Copilot"),
+    ("Plan", "Grok Build"),
+    ("Priority", "Grok Build"),
+    ("Jeeves", "Grok Build"),
+    ("Bob", "Grok Build"),
+    ("Copilot", "Copilot"),
 )
 
 _ROW_KEYS = ("agent", "cli", "model", "context", "effort")
@@ -108,6 +115,61 @@ def default_agent_rows() -> list[dict[str, str]]:
         }
         for agent, cli in _DEFAULT_ROWS
     ]
+
+
+def _blank_row(agent: str, cli: str) -> dict[str, str]:
+    return {"agent": agent, "cli": cli, "model": "", "context": "", "effort": ""}
+
+
+def project_agent_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Keep Plan, Priority, Jeeves, Bob, and Copilot.
+
+    A stored Grok agent row becomes Bob. Copilot-MRB/PR fold into Copilot.
+    A Copilot model GitHub rejects is replaced with the first usable id.
+    """
+    kept: dict[str, dict[str, str]] = {}
+    bob_from_grok: dict[str, str] | None = None
+    copilot_models: list[str] = []
+    for raw in rows or []:
+        if not isinstance(raw, dict):
+            continue
+        agent = str(raw.get("agent") or "").strip()
+        row = {k: str(raw.get(k) or "") for k in _ROW_KEYS}
+        row["agent"] = agent
+        if agent == "Grok":
+            bob_from_grok = {
+                "agent": "Bob",
+                "cli": "Grok Build",
+                "model": row["model"],
+                "context": row["context"],
+                "effort": row["effort"],
+            }
+            continue
+        if agent in ("Copilot", "Copilot-MRB", "Copilot-PR"):
+            if row["model"]:
+                copilot_models.append(row["model"])
+            continue
+        if agent in _DROPPED_AGENTS:
+            continue
+        if agent in _AGENT_CLI:
+            row["cli"] = _AGENT_CLI[agent]
+            kept[agent] = row
+    if "Bob" not in kept:
+        kept["Bob"] = bob_from_grok or _blank_row("Bob", "Grok Build")
+    else:
+        kept["Bob"]["cli"] = "Grok Build"
+    chosen = next((m for m in USABLE_COPILOT_MODELS if m in copilot_models), "")
+    if not chosen and copilot_models:
+        chosen = USABLE_COPILOT_MODELS[0]
+    prior = kept.get("Copilot")
+    kept["Copilot"] = {
+        "agent": "Copilot",
+        "cli": "Copilot",
+        "model": chosen or (prior or {}).get("model") or "",
+        "context": "",
+        "effort": "",
+    }
+    return [kept[a] if a in kept else _blank_row(a, cli) for a, cli in _DEFAULT_ROWS]
 
 
 def catalog_path(home: Path | str) -> Path:
@@ -428,6 +490,8 @@ def agents_public_with_stale(
             ids = model_ids_for_cli(clis, public["cli"])
             if ids and model not in ids:
                 public["stale"] = True
+        if str(public.get("agent") or "") in _REMOVED_COPILOT_AGENTS:
+            continue
         agents.append(public)
     return agents
 
@@ -443,19 +507,8 @@ def _blank_copilot_kind(agent: str, model: str = "") -> dict[str, str]:
 
 
 def _expand_legacy_copilot(rows: list[dict[str, str]]) -> list[dict[str, str]]:
-    """FR #9995: one saved Copilot row becomes Copilot-MRB and Copilot-PR."""
-    if not rows:
-        return rows
-    legacy = next((r for r in rows if r.get("agent") == "Copilot"), None)
-    if legacy is None:
-        return rows
-    model = str(legacy.get("model") or "")
-    kept = [r for r in rows if r.get("agent") != "Copilot"]
-    names = {r.get("agent") for r in kept}
-    for agent in _COPILOT_KIND_AGENTS:
-        if agent not in names:
-            kept.append(_blank_copilot_kind(agent, model))
-    return kept
+    """Drop Copilot-MRB and Copilot-PR. They are not on the CLI list."""
+    return [r for r in rows if str(r.get("agent") or "") not in _REMOVED_COPILOT_AGENTS]
 
 
 def _maybe_backfill_copilot_row(rows: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -484,7 +537,10 @@ def load_catalog_file(home: Path | str) -> list[dict[str, str]]:
     doc = load_catalog_document(home, for_write=False)
     rows = _rows_from_payload(doc)
     if rows:
-        return _maybe_backfill_copilot_row(rows)
+        names = {str(r.get("agent") or "") for r in rows}
+        if names & _DROPPED_AGENTS:
+            return project_agent_rows(rows)
+        return rows
     return default_agent_rows()
 
 
@@ -605,8 +661,51 @@ def catalog_to_json(
     ).encode("utf-8")
 
 
+def _clis_public_from_sql_doc(doc: dict[str, Any]) -> dict[str, Any]:
+    """Nested GET ``clis`` from ``gitjobs.CliModel`` only. No catalog file."""
+    raw = doc.get("clis") if isinstance(doc.get("clis"), dict) else {}
+    out: dict[str, Any] = {}
+    for key, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue
+        name = CLI_KEY_TO_PUBLIC.get(str(key).strip().lower(), str(key).strip())
+        if not name:
+            continue
+        models: dict[str, Any] = {}
+        for row in entry.get("models") or []:
+            if not isinstance(row, dict):
+                continue
+            model = str(row.get("model") or "").strip()
+            if not model:
+                continue
+            efforts = [str(e) for e in (row.get("efforts") or []) if str(e).strip()]
+            contexts: dict[str, Any] = {}
+            for ctx in row.get("contexts") or []:
+                ctx_s = str(ctx or "").strip()
+                if ctx_s:
+                    contexts[ctx_s] = {"efforts": list(efforts)}
+            models[model] = {"contexts": contexts}
+        out[name] = {"models": models}
+    return out
+
+
 def handle_models_get(home: Path | str) -> tuple[int, bytes]:
-    """BobCallback GET /bob/v1/models -> nested clis (FR #8819) + stale agents (FR #8820)."""
+    """BobCallback GET /bob/v1/models.
+
+    When gitjobs is configured, agents and clis come from the database.
+    ``models-catalog.json`` and ``models-valid-combos.json`` are not read.
+    """
+    if _models_sql():
+        doc = _load_models_sql()
+        if doc is not None:
+            rows = _rows_from_payload(doc)
+            clis = _clis_public_from_sql_doc(doc)
+            payload = json.dumps(
+                {"clis": clis, "agents": agents_public_with_stale(rows, clis)},
+                separators=(",", ":"),
+                ensure_ascii=True,
+            ).encode("utf-8")
+            return 200, payload
     rows = load_catalog_file(home)
     return 200, catalog_to_json(rows, home=home)
 
@@ -998,38 +1097,17 @@ def validate_put_agents(raw: Any) -> tuple[list[dict[str, str]] | None, str]:
         row, why = validate_agent_row(item)
         if row is None:
             return None, why or "invalid agent row"
-        if row["agent"] == "Copilot":
-            # FR #9995: accept a legacy Copilot row and split before known-agent checks.
-            row = _blank_copilot_kind("Copilot", str(row.get("model") or ""))
-            row["context"] = str(item.get("context") or "") if isinstance(item, dict) else ""
-            row["effort"] = str(item.get("effort") or "") if isinstance(item, dict) else ""
-            pending = []
-            for agent in _COPILOT_KIND_AGENTS:
-                twin = dict(row)
-                twin["agent"] = agent
-                pending.append(twin)
-        else:
-            pending = [row]
-        for row in pending:
-            if row["agent"] not in _KNOWN_AGENTS:
-                return None, f"unknown agent {row['agent']}"
-            expected_cli = _AGENT_CLI.get(row["agent"])
-            if expected_cli is not None and row["cli"] != expected_cli:
-                # FR #8819: agent row cli is read-only (Weights binds dropdowns from clis[row.cli]).
-                return None, f"cli is read-only for {row['agent']}"
-            if row["agent"] in seen:
-                return None, f"duplicate agent {row['agent']}"
-            if _row_secretish(row):
-                return None, "malformed JSON"
-            seen.add(row["agent"])
-            out.append(row)
-    missing = [a for a, _ in _DEFAULT_ROWS if a not in seen]
-    # Legacy PUT may omit only the Copilot kind rows (merged on replace).
-    if missing and missing != list(_COPILOT_KIND_AGENTS):
-        return None, "missing agents: " + ",".join(missing)
-    # Stable order matching defaults (Copilot may be absent until replace merge).
-    by_name = {r["agent"]: r for r in out}
-    ordered = [by_name[a] for a, _ in _DEFAULT_ROWS if a in by_name]
+        if row["agent"] in _AGENT_CLI and row["cli"] != _AGENT_CLI[row["agent"]]:
+            return None, f"cli is read-only for {row['agent']}"
+        if row["agent"] not in _KNOWN_AGENTS and row["agent"] not in _DROPPED_AGENTS:
+            return None, f"unknown agent {row['agent']}"
+        if _row_secretish(row):
+            return None, "malformed JSON"
+        out.append(row)
+    ordered = project_agent_rows(out)
+    missing = [r["agent"] for r in ordered if not r["agent"]]
+    if missing:
+        return None, "missing agents"
     return ordered, ""
 
 

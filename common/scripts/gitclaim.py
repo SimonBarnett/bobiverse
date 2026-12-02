@@ -5348,6 +5348,105 @@ def finalize_mrb_merged_done(
     return True
 
 
+def _resync_open_pull_sets(
+    doc: dict | None,
+) -> tuple[dict[str, set[str]], set[str]] | None:
+    """Last resync open-pull snapshot persisted on queue.json (FR #11701)."""
+    if not isinstance(doc, dict):
+        return None
+    snap = doc.get("resync_open_pulls")
+    fetched = doc.get("resync_fetched_repos")
+    if not isinstance(snap, dict) or not isinstance(fetched, (list, tuple, set)):
+        return None
+    out: dict[str, set[str]] = {}
+    for k, v in snap.items():
+        if isinstance(v, (list, tuple, set)):
+            out[str(k)] = {_norm_row_id(x) for x in v}
+    return out, {str(x) for x in fetched}
+
+
+def _mrb_pass_absent_from_resync_open_set(
+    doc: dict | None, repo: str, ident: str
+) -> bool:
+    """True when queue snapshot says this pull is no longer open for a fetched repo."""
+    parsed = _resync_open_pull_sets(doc)
+    if not parsed:
+        return False
+    open_map, fetched = parsed
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    if repo_c not in fetched and str(repo or "").strip() not in fetched:
+        return False
+    want = _norm_row_id(ident)
+    nums = open_map.get(repo_c) or open_map.get(str(repo or "").strip()) or set()
+    return want not in nums
+
+
+def _finalize_mrb_when_pull_gone(
+    doc: dict,
+    home: Path | None,
+    repo: str,
+    ident: str,
+    *,
+    url: str = "",
+    merged: bool = True,
+) -> bool:
+    """FR #11701 / #10501: stamp terminal MRB when GitHub no longer lists the pull open."""
+    want = _norm_row_id(ident)
+    if not _mrb_review_finished(doc, home, repo, want):
+        return False
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    url_u = str(url or "").strip()
+    if not url_u:
+        num = want.lstrip("#")
+        if num.isdigit() and repo_c:
+            url_u = f"https://github.com/{repo_c}/pull/{num}"
+    changed = finalize_mrb_merged_done(
+        doc, repo_c, want, url=url_u, merged=bool(merged)
+    )
+    if changed and home is not None:
+        with contextlib.suppress(Exception):
+            stamp_mrb_done(home, repo_c, want)
+    return changed
+
+
+def _finalize_done_mrb_off_open_set(
+    doc: dict,
+    home: Path | None,
+    open_pulls: dict | None,
+    fetched_repos: set | None,
+) -> int:
+    """Promote done[] MRB PASS/FAIL to MERGED/CLOSED when the pull left the open set."""
+    if not isinstance(doc.get("done"), list):
+        return 0
+    fetched = {str(x) for x in (fetched_repos or ())}
+    n = 0
+    for row in list(doc["done"]):
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("task") or "").upper() != "MRB":
+            continue
+        result = str(row.get("result") or "").strip().upper()
+        if result not in ("PASS", "FAIL"):
+            continue
+        repo = str(row.get("repo") or "").strip()
+        ident = _norm_row_id(row.get("id"))
+        if not repo or not ident or repo not in fetched:
+            continue
+        if ident in (open_pulls or {}).get(repo, set()):
+            continue
+        merged = result == "PASS"
+        if _finalize_mrb_when_pull_gone(
+            doc,
+            home,
+            repo,
+            ident,
+            url=str(row.get("url") or ""),
+            merged=merged,
+        ):
+            n += 1
+    return n
+
+
 def pop_done_mrb_rows(doc: dict, repo: str, ident: str) -> list[dict]:
     """Remove matching MRB rows from ``done`` (FR #4929 head-move requeue).
 
@@ -5581,6 +5680,57 @@ def clear_fr_done_stamp(home: Path, repo: str, ident) -> bool:
     return cleared["v"]
 
 
+def stamp_issue_closed_local(home: Path, repo: str, ident) -> None:
+    """FR #11201: durable offline CLOSED gate when queue row state is still open.
+
+    Webhook ``issues closed`` stamps the ledger and a short-lived issue_open
+    cache entry so budget-0 ``!bored`` / ``!assign`` can purge or refuse a
+    stale unaccepted FR without live GitHub.
+    """
+    repo_s = str(repo or "").strip()
+    num = str(ident or "").strip().lstrip("#")
+    if repo_s and num:
+        ISSUE_OPEN_SHARED_CACHE[f"issue_open:{repo_s}#{num}"] = False
+
+    def _fn(doc: dict) -> None:
+        doc.setdefault("issue_closed", {})[_lkey(repo, ident)] = _utc_now()
+
+    with contextlib.suppress(OSError):
+        _ledger_update(home, _fn)
+
+
+def clear_issue_closed_stamp(home: Path, repo: str, ident) -> bool:
+    """Drop ``issue_closed`` when GitHub reopens the issue (FR #11201)."""
+    key = _lkey(repo, ident)
+    cleared = {"v": False}
+
+    def _fn(doc: dict) -> None:
+        ic = doc.setdefault("issue_closed", {})
+        if key in ic:
+            ic.pop(key, None)
+            cleared["v"] = True
+
+    try:
+        _ledger_update(home, _fn)
+    except OSError:
+        return False
+    if cleared["v"]:
+        num = str(ident or "").strip().lstrip("#")
+        print(f"INFO reopen cleared issue_closed {repo}#{num}", flush=True)
+    return cleared["v"]
+
+
+def issue_closed_in_ledger(home: Path | None, row: dict) -> bool:
+    if home is None or not isinstance(row, dict):
+        return False
+    repo = str(row.get("repo") or "").strip()
+    ident = row.get("id")
+    if not repo or not ident:
+        return False
+    led = ledger_load(home)
+    return _lkey(repo, ident) in (led.get("issue_closed") or {})
+
+
 def requeue_reopened_issue(
     doc: dict,
     claim: GitClaim,
@@ -5635,6 +5785,7 @@ def requeue_reopened_issue(
             changed = "updated"
     if home is not None and changed in ("added", "updated", "duplicate"):
         clear_fr_done_stamp(home, claim.repo, claim.id)
+        clear_issue_closed_stamp(home, claim.repo, claim.id)
     return changed
 
 def fr_superseded_by_open_closes_pr(
@@ -7137,6 +7288,23 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                     # FR #10110: a closed PR with no queue row still idles stale digest seats.
                     with contextlib.suppress(Exception):
                         _sweep_closed_pr_digest_doing(home, claim.repo, claim.id)
+                elif claim.event == "issues" and claim.action == "closed":
+                    # FR #11201 / #4624: ledger stamps even when the queue had no row.
+                    with contextlib.suppress(Exception):
+                        stamp_issue_closed_local(home, claim.repo, claim.id)
+
+                    def _fd_noop(led: dict) -> None:
+                        led.setdefault("fr_done", {})[
+                            _lkey(claim.repo, claim.id)
+                        ] = _utc_now()
+
+                    with contextlib.suppress(OSError):
+                        _ledger_update(home, _fd_noop)
+                    with contextlib.suppress(Exception):
+                        for _t in ("FR", "PR", "UAT"):
+                            _clear_job_seat_holds_unlocked(
+                                home, claim.repo, _t, claim.id
+                            )
                 return changed
             try:
                 _write_queue(queue_path(home), doc)
@@ -7194,6 +7362,9 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                 with contextlib.suppress(Exception):
                     for _t in ("FR", "PR", "UAT"):
                         _clear_job_seat_holds_unlocked(home, claim.repo, _t, claim.id)
+                # FR #11201: offline closed gate for stale state=open rows (cache + ledger).
+                with contextlib.suppress(Exception):
+                    stamp_issue_closed_local(home, claim.repo, claim.id)
                 # FR #4624: ledger fr_done so a leaked unaccepted row cannot survive
                 # resync while the issue stays closed (mirrors stamp_mrb_done on PR close).
                 with contextlib.suppress(Exception):
@@ -8523,6 +8694,13 @@ def _read_queue_file(path: Path) -> dict:
     notes = doc.get("stand_down")
     if isinstance(notes, list):
         out["stand_down"] = [n for n in notes if isinstance(n, dict)]
+    # FR #11701: last resync open-pull snapshot for offer purge without live GitHub.
+    snap = doc.get("resync_open_pulls")
+    if isinstance(snap, dict):
+        out["resync_open_pulls"] = snap
+    fetched = doc.get("resync_fetched_repos")
+    if isinstance(fetched, (list, tuple)):
+        out["resync_fetched_repos"] = list(fetched)
     # FR #6407: rewrite retired ce-priority-dev1 stamps to any on every load.
     out["_retired_pin_rewrites"] = _rewrite_retired_require_machine_rows(out)
     # FR #7121: persist canonical repo names after alias rewrite.
@@ -9622,6 +9800,10 @@ def mrb_already_done(
     want = ident if ident.startswith("#") else f"#{ident.lstrip('#')}"
     # Finished review wins over GitHub-open (ci-wait). Check before pr_exists.
     if _mrb_review_finished(doc, home, repo, want):
+        # FR #11701: last resync says merged/closed — block every seat, not only PASS nick.
+        if _mrb_pass_verdict_on_record(doc, home, repo, want):
+            if _mrb_pass_absent_from_resync_open_set(doc, repo, want):
+                return True
         # FR #9885: open clean mergeable tip stays offerable until merged (FR #4661
         # still blocks the seat that PASSed).
         if _mrb_pass_awaiting_merge(doc, row, home=home, pr_exists=pr_exists):
@@ -9970,7 +10152,13 @@ _PR_SHAPED_FR_TITLE_RE = re.compile(
 
 
 def fr_row_offerable(
-    row: dict, *, pr_exists=None, is_pull=None, issue_open=None, merged_twin=None
+    row: dict,
+    *,
+    pr_exists=None,
+    is_pull=None,
+    issue_open=None,
+    merged_twin=None,
+    home: Path | None = None,
 ) -> bool:
     """True when an FR row may be offered (FR #846 / #1313 / #2340 / #4257).
 
@@ -10013,6 +10201,10 @@ def fr_row_offerable(
     if not clearly_issue and _PR_SHAPED_FR_TITLE_RE.match(title):
         return False
     if str(row.get("state") or "").strip().lower() == "closed":
+        return False
+    if fr_issue_open_cached_false(row):
+        return False
+    if issue_closed_in_ledger(home, row):
         return False
     checker = is_pull if is_pull is not None else pr_exists
     repo = str(row.get("repo") or "").strip()
@@ -10912,11 +11104,15 @@ def _purge_fr_that_are_pulls(doc: dict, *, is_pull=None, issue_open=None) -> int
     return before - len(kept)
 
 
-def _fr_issue_is_closed(row: dict, *, issue_open=None) -> bool:
+def _fr_issue_is_closed(row: dict, *, issue_open=None, home: Path | None = None) -> bool:
     """True when an FR row's GitHub issue is CLOSED (stamped and/or live check)."""
     if _canon_task(row) != "FR":
         return False
     if str(row.get("state") or "").strip().lower() == "closed":
+        return True
+    if fr_issue_open_cached_false(row):
+        return True
+    if issue_closed_in_ledger(home, row):
         return True
     if issue_open is None:
         return False
@@ -10961,11 +11157,18 @@ def _purge_closed_fr_unaccepted(
     for row in doc.get("unaccepted") or []:
         if not isinstance(row, dict):
             continue
-        if _fr_issue_is_closed(row, issue_open=issue_open):
+        if _fr_issue_is_closed(row, issue_open=issue_open, home=home):
             repo = str(row.get("repo") or "").strip()
             ident = str(row.get("id") or "").strip()
             stamped = str(row.get("state") or "").strip().lower() == "closed"
-            why = "stamped-state=closed" if stamped else "issue_open=False"
+            if stamped:
+                why = "stamped-state=closed"
+            elif fr_issue_open_cached_false(row):
+                why = "issue_open_cached=False"
+            elif issue_closed_in_ledger(home, row):
+                why = "issue_closed-ledger"
+            else:
+                why = "issue_open=False"
             _log_queue_purge(
                 f"INFO git-claim purge closed-fr {repo}{ident} reason={why}",
                 log=log,
@@ -10998,7 +11201,7 @@ def _purge_closed_fr_accepted(doc: dict, *, issue_open=None, home: Path | None =
     for row in doc.get("accepted") or []:
         if not isinstance(row, dict):
             continue
-        if _fr_issue_is_closed(row, issue_open=issue_open):
+        if _fr_issue_is_closed(row, issue_open=issue_open, home=home):
             seat = _seat_holder_nick(row)
             if seat:
                 row["state"] = "closed"
@@ -11037,9 +11240,16 @@ def _purge_dead_mrb_unaccepted(
     rows whose id is absent from that repo's open-pull set (merged/closed webhook miss).
 
     FR #4968: every drop logs ``repo`` + ``#id`` + reason (not only a bare count).
+
+    FR #11701: when ``open_pulls`` was not passed (``!bored`` budget-zero path), use the
+    last resync snapshot on ``queue.json`` so merged PASS rows cannot re-offer cross-seat.
     """
     before = len(doc.get("unaccepted") or [])
     kept: list[dict] = []
+    if open_pulls is None and fetched_repos is None:
+        parsed = _resync_open_pull_sets(doc)
+        if parsed:
+            open_pulls, fetched_repos = parsed
     fetched = {str(x) for x in (fetched_repos or ())}
     for row in doc.get("unaccepted") or []:
         if not isinstance(row, dict):
@@ -11054,6 +11264,13 @@ def _purge_dead_mrb_unaccepted(
                 _log_queue_purge(
                     f"INFO git-claim purge_dead_mrb {label} reason=already_done",
                     log=log,
+                )
+                _finalize_mrb_when_pull_gone(
+                    doc,
+                    home,
+                    repo,
+                    ident,
+                    url=str(row.get("url") or ""),
                 )
                 continue
             # FR #4968: purge uses mrb_row_purge_dead_reason so lesson_of_lesson
@@ -11077,6 +11294,13 @@ def _purge_dead_mrb_unaccepted(
                 _log_queue_purge(
                     f"INFO git-claim purge_dead_mrb {label} reason=not_in_open_pulls",
                     log=log,
+                )
+                _finalize_mrb_when_pull_gone(
+                    doc,
+                    home,
+                    repo,
+                    ident,
+                    url=str(row.get("url") or ""),
                 )
                 continue
             if home is not None and row_pr is not None:
@@ -16542,7 +16766,7 @@ def offer_focus_top(
                 # FR #9411 / #2340: unbudgeted live open-check; definitive closed -> purge.
                 # (Budgeted issue_open is a no-op when BORED_GITHUB_CALL_BUDGET=0.)
                 if _canon_task(cand) == "FR" and _fr_issue_is_closed(
-                    cand, issue_open=fr_closed_issue_open
+                    cand, issue_open=fr_closed_issue_open, home=home
                 ):
                     repo = str(cand.get("repo") or "").strip()
                     num = str(cand.get("id") or "").strip().lstrip("#")
@@ -16566,6 +16790,7 @@ def offer_focus_top(
                     pr_exists=pr_exists,
                     issue_open=fr_closed_issue_open,
                     merged_twin=fr_merged_twin,
+                    home=home,
                 ):
                     return None
                 if str(cand.get("task") or "").upper() == "UAT" and not is_repo_uat(cand):
@@ -17042,7 +17267,7 @@ def offer_top(
                     continue  # FR #254
                 # FR #9411: unbudgeted CLOSED check (see offer_focus_top).
                 if _canon_task(row) == "FR" and _fr_issue_is_closed(
-                    row, issue_open=fr_closed_issue_open
+                    row, issue_open=fr_closed_issue_open, home=home
                 ):
                     repo = str(row.get("repo") or "").strip()
                     num = str(row.get("id") or "").strip().lstrip("#")
@@ -17066,6 +17291,7 @@ def offer_top(
                     pr_exists=pr_exists,
                     issue_open=fr_closed_issue_open,
                     merged_twin=fr_merged_twin,
+                    home=home,
                 ):
                     i += 1
                     continue  # FR #846 / #838 / #2340 / #10235
@@ -17190,8 +17416,9 @@ def ledger_load(home: Path) -> dict:
     doc.setdefault("giveup", {})
     doc.setdefault("uat_cycle", {})
     doc.setdefault("fr_done", {})
+    doc.setdefault("issue_closed", {})
     doc.setdefault("no_clone_repos", {})
-    for bucket in ("touch", "giveup", "uat_cycle", "fr_done", "mrb_done"):
+    for bucket in ("touch", "giveup", "uat_cycle", "fr_done", "mrb_done", "issue_closed"):
         raw = doc.get(bucket)
         if not isinstance(raw, dict):
             continue
@@ -21226,7 +21453,11 @@ def assign_row(
             # FR #10009: omitted checkers stay offline. Stamped state is the gate.
             _fr_open = issue_open
             if task_u == "FR" and not fr_row_offerable(
-                cand, is_pull=is_pull, pr_exists=pr_exists, issue_open=_fr_open
+                cand,
+                is_pull=is_pull,
+                pr_exists=pr_exists,
+                issue_open=_fr_open,
+                home=home,
             ):
                 return "refused", "row is a pull or CLOSED issue (not an offerable FR; #846/#838/#2340)"
             # FR #818 / t853u: refuse manual assign of legacy per-PR / non-#0 UAT.
@@ -23083,10 +23314,21 @@ def resync_from_github(
                 doc,
                 open_pulls=open_pulls_map,
                 fetched_repos=fetched_set,
+                home=home,
             )
             if purged_n:
                 dropped += purged_n
                 dropped_detail.append(f"purge_dead_mrb x{purged_n}")
+            fin_n = _finalize_done_mrb_off_open_set(
+                doc, home, open_pulls_map, fetched_set
+            )
+            if fin_n:
+                dropped_detail.append(f"finalize_merged_mrb x{fin_n}")
+            doc["resync_open_pulls"] = {
+                repo: sorted(open_pulls_map.get(repo) or ())
+                for repo in fetched
+            }
+            doc["resync_fetched_repos"] = sorted(fetched)
             # FR #4682: drop unaccepted FIX and finish accepted FIX when the PR
             # is no longer open (merged/closed webhook miss left the seat NAK busy).
             # FR #4911: also retire main-red FIX when main is green / signature SHA moved.
