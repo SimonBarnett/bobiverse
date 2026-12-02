@@ -3,13 +3,15 @@ function Get-BobWin32ProcessRows {
       FR #8888: an unfiltered process census can sit past the 45s stall-alerts step.
       EnumerationOptions.Timeout returns what it has, or nothing.
     #>
-    param([int]$TimeoutSec = 8)
+    # FR #10482: default health/tray-engine WMI budget is 5s (never above 5).
+    param([int]$TimeoutSec = 5)
     $rows = New-Object System.Collections.Generic.List[object]
     try {
         $scope = New-Object System.Management.ManagementScope
         $query = New-Object System.Management.ObjectQuery 'SELECT ProcessId, Name, CommandLine, ExecutablePath, CreationDate FROM Win32_Process'
         $opt = New-Object System.Management.EnumerationOptions
-        $opt.Timeout = [TimeSpan]::FromSeconds([Math]::Max(1, $TimeoutSec))
+        $cap = [Math]::Max(1, [Math]::Min(5, $TimeoutSec))
+        $opt.Timeout = [TimeSpan]::FromSeconds($cap)
         $opt.ReturnImmediately = $false
         $searcher = New-Object System.Management.ManagementObjectSearcher($scope, $query, $opt)
         foreach ($mo in @($searcher.Get())) {
@@ -38,7 +40,7 @@ function Test-BobJobProcess {
         }
         return $false
     }
-    $hits = @(Get-BobWin32ProcessRows -TimeoutSec 8 |
+    $hits = @(Get-BobWin32ProcessRows -TimeoutSec 5 |
         Where-Object { $_.CommandLine -and $_.CommandLine -match $esc })
     return ($hits.Count -gt 0)
 }
@@ -98,7 +100,7 @@ function Get-BobStallAlerts {
     # FR #7998: local watcher and last-seen only. The full health command
     # runs the grok CLI and a bot health call at 30s each and blows the 45s step.
     if ($null -eq $ProcessRows) {
-        $ProcessRows = @(Get-BobWin32ProcessRows -TimeoutSec 8)
+        $ProcessRows = @(Get-BobWin32ProcessRows -TimeoutSec 5)
     }
     $lines = New-Object System.Collections.Generic.List[string]
     $watcherUp = $false

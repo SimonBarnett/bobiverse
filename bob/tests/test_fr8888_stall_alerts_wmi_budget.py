@@ -9,4 +9,4 @@ def test_fr8888_stall_alerts_bounds_win32_process():
     assert "function Get-BobWin32ProcessRows" in text
     assert "EnumerationOptions" in text
     assert "Get-CimInstance" not in text
-    assert "Get-BobWin32ProcessRows -TimeoutSec 8" in text
+    assert "Get-BobWin32ProcessRows -TimeoutSec 5" in text

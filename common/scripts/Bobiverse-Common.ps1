@@ -1633,9 +1633,11 @@ function Get-BobiverseAircFleetServiceControlGlobalNames {
 }
 
 function Test-BobiverseAircFleetServiceControlGlobalsComplete {
-    <# FR #11420: call only before dot-source inside Import (Import scope empty). WinPS: not Get-Item function:global: or Get-Command -Scope Global. #>
+    <# FR #11420: call only before dot-source inside Import (Import scope empty). WinPS: not Get-Item function:global: or Get-Command -Scope Global.
+       FR #11626: under Set-StrictMode, a direct $global:... read throws when the stamp was never set; use Get-Variable. #>
     $expected = Get-BobiverseAircFleetServiceControlGlobalNames
-    $stamp = $global:BobiverseAircFleetServiceControlGlobalsPublished
+    $stampVar = Get-Variable -Name BobiverseAircFleetServiceControlGlobalsPublished -Scope Global -ErrorAction SilentlyContinue
+    $stamp = if ($stampVar) { $stampVar.Value } else { $null }
     if ($null -eq $stamp -or $stamp.Count -ne $expected.Count) { return $false }
     foreach ($n in $expected) {
         if ($stamp -notcontains $n) { return $false }
@@ -2014,6 +2016,17 @@ $script:BobiverseServiceDirs = @('common', 'jeeves', 'bob', 'airc')
 $script:BobiverseAiProducts = @('bob', 'jeeves', 'airc', 'ergo')
 $script:BobiverseAiServices = @('ircBob', 'ircJeeves', 'BobIrcd', 'Airc')
 
+function Initialize-BobiverseAiRootScriptDefaults {
+    <# FR #11627: Install-AircConsole may skip dot-sourcing Common when helpers exist from the caller scope,
+       but $script: variables stay in the dot-sourcing script's scope. #>
+    if (-not (Get-Variable -Name BobiverseAiProducts -Scope Script -ErrorAction SilentlyContinue)) {
+        $script:BobiverseAiProducts = @('bob', 'jeeves', 'airc', 'ergo')
+    }
+    if (-not (Get-Variable -Name BobiverseAiServices -Scope Script -ErrorAction SilentlyContinue)) {
+        $script:BobiverseAiServices = @('ircBob', 'ircJeeves', 'BobIrcd', 'Airc')
+    }
+}
+
 function Select-BobiverseAiRoot {
     # Pure selection (tests inject Disks / ServiceDirs). Disks: objects with .Root (e.g. 'D:\') and .DriveType (3 = fixed).
     param(
@@ -2022,6 +2035,7 @@ function Select-BobiverseAiRoot {
         [string]$SystemDrive = 'C:',
         [string]$Override = ''
     )
+    Initialize-BobiverseAiRootScriptDefaults
     if ($Override) {
         return [pscustomobject]@{ Path = $Override.TrimEnd('\'); Found = $true; Reason = 'BOB_AI_ROOT override'; Candidates = @() }
     }
@@ -2065,6 +2079,7 @@ function Get-BobiverseFixedDisks {
 
 function Get-BobiverseServiceAiDirs {
     # Directories the fleet services already run from (NSSM AppDirectory / service image path), for the tie-break.
+    Initialize-BobiverseAiRootScriptDefaults
     $dirs = @()
     foreach ($n in $script:BobiverseAiServices) {
         try {
@@ -2489,6 +2504,7 @@ function Invoke-BobiverseGit {
     $q = ($GitArgs | ForEach-Object { if ($_ -match '[\s"]' -or $_ -eq '') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
     $so = [IO.Path]::GetTempFileName(); $se = [IO.Path]::GetTempFileName()
     $prevPrompt = $env:GIT_TERMINAL_PROMPT; $env:GIT_TERMINAL_PROMPT = '0'
+    $prevPager = $env:GIT_PAGER; $env:GIT_PAGER = 'cat'
     try {
         $sp = @{ FilePath = $Git; ArgumentList = $q; NoNewWindow = $true; PassThru = $true; RedirectStandardOutput = $so; RedirectStandardError = $se }
         if ($WorkDir) { $sp.WorkingDirectory = $WorkDir }
@@ -2505,6 +2521,7 @@ function Invoke-BobiverseGit {
         return [pscustomobject]@{ Code = 125; Out = @($_.Exception.Message); TimedOut = $false }
     } finally {
         $env:GIT_TERMINAL_PROMPT = $prevPrompt
+        if ($null -ne $prevPager) { $env:GIT_PAGER = $prevPager } else { Remove-Item Env:\GIT_PAGER -ErrorAction SilentlyContinue }
         Remove-Item -LiteralPath $so, $se -Force -ErrorAction SilentlyContinue
     }
 }
