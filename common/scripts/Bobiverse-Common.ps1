@@ -1,4 +1,4 @@
-﻿#Requires -Version 4.0
+#Requires -Version 4.0
 <#
 .SYNOPSIS
   Shared helpers for bobiverse Install-*.ps1 (clean reinstall, NSSM, skills, shortcuts).
@@ -1492,6 +1492,9 @@ function Wait-BobiverseServiceGone {
     do {
         $still = Get-Service -Name $Name -ErrorAction SilentlyContinue
         $key = Test-Path -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
+        $qx = & sc.exe queryex $Name 2>&1 | Out-String
+        # FR #11730: failure recovery can restart the host while the SCM key is deleting; not gone.
+        if ($qx -match 'STATE\s*:\s*4\s+RUNNING') { return $false }
         if (-not $still -and -not $key) { return $true }
         Start-Sleep -Milliseconds 500
     } while ((Get-Date) -lt $deadline)
