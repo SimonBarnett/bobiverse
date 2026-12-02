@@ -104,6 +104,8 @@ Self-update on start uses **`Update-BobiverseService.ps1`** (detached Apply - ne
 - When airc-service-net is the SCM host, Install-AircConsole must put --home, --password-file, --machine, --shop-mode auto, --sasl and --log-file on ImagePath. Without --log-file the host writes no console log and Home falls back to the service-account profile. AIRC_SELFTEST=0 skips the removed --connect-selftest flag. First-install strict-mode reads of the fleet globals stamp must use Get-Variable. Stage the MSI in the install root (FR #10030).
 <!-- harvest-tip:intake-in_ens_a6aa80c7fc62 -->
 - Test-BobiverseServiceDeletePending must return false when Get-ItemProperty DeleteFlag yields null, before any .DeleteFlag read under Set-StrictMode. Install-AircConsole must see a hidden Airc service via the fleet SCM helper; sc create 1073 means the service exists. A null service object has no StartType.
+<!-- harvest-tip:intake-in_ens_e54efc5402d2 -->
+- When removing a hidden Airc service, clear failure-restart actions and confirm the airc-service-net process is gone before sc delete. Wait-BobiverseServiceGone fails if recovery starts the host again during the 45s wait, and the locked exe makes MSI rollback 1603.
 <!-- harvest-lessons-eof -->
 ## Do not
 
