@@ -117,3 +117,9 @@ def test_report_skips_without_job_key(tmp_path: Path):
     )
     assert r.get("skipped") is True
     assert posts == []
+
+
+def test_fr10488_health_loop_wires_stdout_silence():
+    """Supervisor.health_loop must tick stdout silence (not only unit-tested helpers)."""
+    names = bw.Supervisor.health_loop.__code__.co_names
+    assert "_check_stdout_silence" in names
