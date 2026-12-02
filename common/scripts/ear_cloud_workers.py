@@ -852,6 +852,20 @@ def _grok_agent_exe() -> str:
     return "agent.exe"
 
 
+def ensure_cloud_grok_skill_dag_mcp(workspace: str) -> Path | None:
+    """FR #12418: Grok agent.exe loads project ``.grok/config.toml``, not Cursor ``mcp.json``.
+
+    When the Weights Bob row routes a cloud seat to ``agent.exe``, seed the HTTP
+    skill-dag catalog so GetDynamicTools exposes the ``skill-dag`` namespace.
+    """
+    root = (workspace or "").strip()
+    if not root:
+        return None
+    import bob_worker as bw
+
+    return bw.write_skill_dag_mcp_config(root)
+
+
 def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -> str:
     """Rewrite launch-cursor.ps1 when the Bob row CLI is Grok Build.
 
@@ -865,6 +879,7 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
     if not launcher.is_file():
         (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
         return via
+    ensure_cloud_grok_skill_dag_mcp(cwd)
     model = str(row.get("model") or "").strip()
     effort = str(row.get("effort") or "").strip()
     context = str(row.get("context") or "").strip()
