@@ -169,6 +169,10 @@ class WorkerTracker:
         mid = speaker_machine(self.home, nick, channel)
         if not mid:
             return None
+        with contextlib.suppress(Exception):
+            import offer_webhooks
+
+            offer_webhooks.chair_clear_seat(self.home, nick)
         return self.post(payload_for("worker-work", mid, nick, "idle"))
 
     def on_leave(self, nick: str, channel: str) -> int | None:

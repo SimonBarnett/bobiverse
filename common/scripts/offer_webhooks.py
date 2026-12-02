@@ -1,6 +1,9 @@
 """Offer webhooks. FR #12389: pool-remaining digest lines are not posted."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 
 def pool_digest_announce_lines(_doc: dict | None = None) -> list[str]:
     """Pool-remaining digest lines are not posted. OpenCode and Copilot stay elsewhere."""
@@ -75,3 +78,61 @@ def format_build_line(payload):
         if conclusion in ("failure", "cancelled", "canceled", "timed_out", "startup_failure"):
             return "Build %s FAIL" % name
     return ""
+
+
+def _store_path(home) -> Path:
+    return Path(home) / "offer-webhooks.json"
+
+
+def load_store(home) -> dict:
+    path = _store_path(home)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    store = {}
+    if isinstance(raw, list):
+        for row in raw:
+            if not isinstance(row, dict):
+                continue
+            key = (str(row.get("repo") or ""), str(row.get("task") or ""), str(row.get("id") or ""))
+            who = str(row.get("offered_to") or "")
+            if who:
+                store[key] = who
+    return store
+
+
+def save_store(home, store) -> None:
+    rows = [
+        {"repo": repo, "task": task, "id": item_id, "offered_to": who}
+        for (repo, task, item_id), who in store.items()
+    ]
+    path = _store_path(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(rows), encoding="utf-8")
+
+
+def chair_answer_bored(home, rows, seat) -> dict:
+    """!bored goes through already-offered, next-job, and mark. The chair does not write offered_to itself."""
+    store = load_store(home)
+    body = answer_bored(store, rows or [], seat)
+    save_store(home, store)
+    return body
+
+
+def chair_clear_done(home, repo, task, item_id) -> dict:
+    store = load_store(home)
+    body = clear_offered(store, repo, task, item_id)
+    save_store(home, store)
+    return body
+
+
+def chair_clear_seat(home, seat) -> None:
+    store = load_store(home)
+    for row in list(already_offered(store, str(seat))["rows"]):
+        clear_offered(store, row["repo"], row["task"], row["id"])
+    save_store(home, store)
+
+
+def ear_may_say_bored(moment: str) -> bool:
+    return str(moment) in ear_bored_moments()

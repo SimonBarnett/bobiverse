@@ -2371,6 +2371,14 @@ def run_one_seat(
                 return
             if has_work and not force:
                 return
+            moment = "after_work" if after_end else "start"
+            try:
+                import offer_webhooks
+
+                if not offer_webhooks.ear_may_say_bored(moment):
+                    return
+            except Exception:
+                pass
             try:
                 _irc_send(sock, f"PRIVMSG {shop} :!bored")
             except OSError as exc:

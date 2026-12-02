@@ -13252,6 +13252,14 @@ def offer_after_release(
                 return 0, None
         except Exception:
             pass
+    with contextlib.suppress(Exception):
+        import offer_webhooks
+
+        decided = offer_webhooks.chair_answer_bored(home, [job], nick)
+        if not decided.get("assign"):
+            with contextlib.suppress(Exception):
+                clear_seat_offer(home, nick, job)
+            return 0, None
     line = format_assign_line(nick, job)
     delivered = False
     try:
@@ -25373,6 +25381,12 @@ def bored_gate(
     shop = worker_shop_channel(nick)
     if shop is None or _channel(channel) != shop:
         return "ignore"
+    # Offer webhooks: a seat that already holds a mark does not get another job.
+    with contextlib.suppress(Exception):
+        import offer_webhooks
+
+        if offer_webhooks.already_offered(offer_webhooks.load_store(home), nick)["offered"]:
+            return "busy"
     # !bored is a new seat process. Do not NAK "wait" from the previous
     # process's activity stamp.
     # FR #4181: out-of-fuel mark blocks !bored offers until clear_seat_out_of_fuel.
