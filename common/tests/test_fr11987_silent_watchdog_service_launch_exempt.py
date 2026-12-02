@@ -54,3 +54,6 @@ def test_service_wrapper_names_include_jeeves_and_supervised():
     assert spw.bobiverse_service_launch_exempt(
         r"powershell -File C:\ai\common\scripts\Start-BobCallbackSupervised.ps1"
     )
+    assert spw.bobiverse_service_launch_exempt(
+        r"powershell -File C:\ai\bob\tools\Start-BobFleetTray.ps1"
+    )

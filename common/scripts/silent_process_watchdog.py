@@ -111,11 +111,12 @@ _SERVICE_WRAPPER_SCRIPTS = (
     "start-aircconsole.ps1",
     "start-aircconsole-fleet.ps1",
     "start-bobcallbacksupervised.ps1",
+    "start-bobfleettray.ps1",
 )
 
 
 def bobiverse_service_launch_exempt(cmdline: str) -> bool:
-    """Do not reap NSSM service PowerShell wrappers (FR #11987).
+    """Do not reap NSSM service PowerShell wrappers (FR #11987 / #11953).
 
     Start-Bob.ps1 blocks on bob-ear.exe with no cmdline log redirect; the tray
     watchdog otherwise treats the parent as wedged after ``SILENT_THRESHOLD_S``.
