@@ -1383,8 +1383,9 @@ def idle_dead_s() -> float:
 def is_transient_live_tls_io_error(exc: BaseException) -> bool:
     """True when a live TLS/WebSocket write failed transiently (reconnect in place).
 
-    FR #11624: BAD_LENGTH / BAD_RECORD_MAC on send during chan_privs or outbox drain
-    are not operational defects — they mean the link is half-dead, like keepalive faults.
+    FR #11624 / #11855: BAD_LENGTH / BAD_RECORD_MAC or irc_ws_transport ``socket closed``
+    on send during chan_privs or outbox drain are not operational defects — the link is
+    half-dead, like keepalive faults; reconnect in place.
     """
     if isinstance(exc, ssl.SSLError):
         msg = (str(exc) or "").upper()
@@ -1412,6 +1413,8 @@ def is_transient_live_tls_io_error(exc: BaseException) -> bool:
             return True
         errno = getattr(exc, "errno", None)
         if errno in (32, 54, 104, 110):
+            return True
+        if "socket closed" in (str(exc) or "").lower():
             return True
     return False
 
