@@ -30,6 +30,29 @@ namespace BobDialogs
 
         static readonly Regex RedirectRx = new Regex(@"(?:^|\s)(?:\d+)?>{1,2}\s*([^\s&]+)", RegexOptions.Compiled);
 
+        static readonly string[] ServiceWrapperScripts =
+        {
+            "start-bob.ps1",
+            "start-jeeves.ps1",
+            "start-aircconsole.ps1",
+            "start-aircconsole-fleet.ps1",
+            "start-bobcallbacksupervised.ps1",
+        };
+
+        /// <summary>FR #11987: NSSM Start-* wrappers block on the ear; no cmdline log redirect.</summary>
+        static bool BobiverseServiceLaunchExempt(string cmdline)
+        {
+            if (string.IsNullOrEmpty(cmdline))
+                return false;
+            string low = cmdline.ToLowerInvariant().Replace('/', '\\');
+            foreach (string name in ServiceWrapperScripts)
+            {
+                if (low.Contains(name))
+                    return true;
+            }
+            return false;
+        }
+
         /// <summary>FR #11717: WMI sometimes returns null CommandLine — do not reap on image name only.</summary>
         static bool CmdlineDegraded(string cmdline, string exeName)
         {
@@ -84,6 +107,11 @@ namespace BobDialogs
                             continue;
                         seen.Add(pid);
                         string cmd = (mo["CommandLine"] ?? name).ToString();
+                        if (BobiverseServiceLaunchExempt(cmd))
+                        {
+                            State.Remove(pid);
+                            continue;
+                        }
                         Activity a;
                         if (!TryReadActivity(pid, out a))
                             continue;
