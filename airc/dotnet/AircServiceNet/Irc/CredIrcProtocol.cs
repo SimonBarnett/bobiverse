@@ -198,7 +198,7 @@ public sealed class CredIrcProtocol
             X25519.DeriveSecret(shared, session.PrivateKey, ephPub);
             var key = DeriveAeadKey(shared, session.Token, session.Target, session.ExpUnix);
             var aad = Encoding.UTF8.GetBytes($"{session.Token}|{session.Target}|{session.ExpUnix}|{Alg}");
-            var plain = new ChaCha20Poly1305(key).Decrypt(nonce, ct, aad);
+            var plain = AeadDecrypt(key, nonce, ct, aad);
             using var doc = JsonDocument.Parse(plain);
             var user = (doc.RootElement.TryGetProperty("username", out var u) ? u.GetString()
                 : doc.RootElement.TryGetProperty("user", out var u2) ? u2.GetString() : "") ?? "";
@@ -255,7 +255,7 @@ public sealed class CredIrcProtocol
         var plain = JsonSerializer.SerializeToUtf8Bytes(
             new Dictionary<string, string> { ["username"] = username, ["password"] = password });
         var nonce = RandomNumberGenerator.GetBytes(12);
-        var ct = new ChaCha20Poly1305(key).Encrypt(nonce, plain, aad);
+        var ct = AeadEncrypt(key, nonce, plain, aad);
         var blob = new byte[ephPub.Length + nonce.Length + ct.Length];
         ephPub.CopyTo(blob, 0);
         nonce.CopyTo(blob, ephPub.Length);
@@ -295,7 +295,34 @@ public sealed class CredIrcProtocol
     {
         var info = Encoding.UTF8.GetBytes($"bobiverse-cred-irc|v1|{token}|{target}|{expUnix}");
         var salt = Encoding.UTF8.GetBytes("bobiverse-cred-irc-v1");
-        return HKDF.DeriveKey(HashAlgorithmName.SHA256, shared, 32, salt, info);
+        return HKDF.DeriveKey(HashAlgorithmName.SHA256, shared.ToArray(), 32, salt, info);
+    }
+
+    private static byte[] AeadEncrypt(byte[] key, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plain, ReadOnlySpan<byte> aad)
+    {
+        var ct = new byte[plain.Length];
+        var tag = new byte[16];
+        using var aead = new ChaCha20Poly1305(key);
+        aead.Encrypt(nonce.ToArray(), plain.ToArray(), ct, tag, aad.ToArray());
+        var both = new byte[ct.Length + tag.Length];
+        ct.CopyTo(both, 0);
+        tag.CopyTo(both, ct.Length);
+        return both;
+    }
+
+    private static byte[] AeadDecrypt(byte[] key, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ctAndTag, ReadOnlySpan<byte> aad)
+    {
+        if (ctAndTag.Length < 16)
+        {
+            throw new CryptographicException("aead short");
+        }
+
+        var ct = ctAndTag[..^16];
+        var tag = ctAndTag[^16..];
+        var plain = new byte[ct.Length];
+        using var aead = new ChaCha20Poly1305(key);
+        aead.Decrypt(nonce.ToArray(), ct.ToArray(), tag.ToArray(), plain, aad.ToArray());
+        return plain;
     }
 
     private static bool TryParseSeq(string seq, out int n, out int total)
