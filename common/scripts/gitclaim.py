@@ -12222,6 +12222,10 @@ def _purge_dead_fix_accepted(
 
 def format_assign_line(nick: str, row: dict) -> str:
     """Wire line the seats and Watch-AgentHealth parse: ``<nick>: FR|MRB|UAT owner/repo#N url``."""
+    with contextlib.suppress(Exception):
+        import offer_webhooks
+
+        offer_webhooks.chair_mark_offered(row, nick)
     num = str(row.get("id") or "").strip().lstrip("#")
     line = f"{nick}: {_canon_task(row)} {row.get('repo') or ''}#{num} {resolve_assign_url(row)}"
     try:
@@ -25367,6 +25371,11 @@ def bored_gate(
     accepted row ACKed before this session is healed on ``!bored`` without waiting
     ``BUSY_STALE_S`` (lost DONE while the chair was down).
     """
+    with contextlib.suppress(Exception):
+        import offer_webhooks
+
+        if offer_webhooks.chair_already_offered(nick).get("offered"):
+            return "busy"
     # FR #3867: heal lost-ACK rows from digest before busy/ok decisions.
     with contextlib.suppress(Exception):
         reconcile_lost_ack_from_digest(home)
