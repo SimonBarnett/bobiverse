@@ -44,6 +44,7 @@ CLOSE_COMMENT = (
     "parity was live on the host (FR #12507 pid 45264 flamingo). "
     "Flamingo Start-Bob reaped before FR #12146 pre-sync settle/safe-pulse loaded on host "
     "(FR #12510 pid 43240). "
+    "Same class on flamingo before that build loaded (FR #12562 pid 45124). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
