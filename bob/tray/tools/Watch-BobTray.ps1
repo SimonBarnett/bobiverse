@@ -735,7 +735,7 @@ if ($script:bobTrayVendorNotifyIcon) {
     $iconAlertA = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(220, 50, 47))
     $iconAlertB = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(255, 180, 0))
     $iconContext = New-FaRobotIcon -Badge ([System.Drawing.Color]::FromArgb(210, 153, 34))
-    Write-TrayLog 'tray icon Font Awesome robot (vendor JeevesAgent.exe missing)'
+    Write-TrayLog 'tray icon Font Awesome robot (assets\bob-systray.ico missing)'
 }
 
 # --- Agents submenu (AgentMonitor watch seats) -----------------------------

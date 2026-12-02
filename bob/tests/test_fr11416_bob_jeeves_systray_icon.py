@@ -1,4 +1,4 @@
-"""FR #11416: bob pack fails when systray / Start Menu icons drift from vendor JeevesAgent.exe."""
+"""FR #11416: Jeeves shortcuts use vendor JeevesAgent.exe. The systray keeps bob-systray.ico."""
 from __future__ import annotations
 
 import json
@@ -31,16 +31,19 @@ def test_fr11416_common_has_icon_assert_helpers():
     assert "function Resolve-BobiverseJeevesVendorIconLocation" in text
     assert "vendor\\jeeves\\JeevesAgent.exe" in text
     assert "Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot" in text
+    assert "Resolve-BobiverseTrayIcon -InstallRoot $InstallRoot" in text
+    assert "compiled tray NotifyIcon pixels differ" not in text
 
 
-def test_fr11416_tray_sources_use_vendor_jeeves_exe():
+def test_fr11416_tray_sources_keep_bob_systray_icon():
     cs = CS.read_text(encoding="utf-8-sig")
     assert "TrayVendorIcon" in cs
     assert "--dump-notify-icon" in cs
-    assert "vendor" in cs and "jeeves" in cs and "JeevesAgent.exe" in cs
+    assert 'Path.Combine(root, "assets", "bob-systray.ico")' in cs
     watch = WATCH.read_text(encoding="utf-8-sig")
     assert "Get-BobTrayVendorNotifyIcon" in watch
-    assert "vendor\\jeeves\\JeevesAgent.exe" in watch
+    assert "assets\\bob-systray.ico" in watch
+    assert "tray icon vendor\\jeeves\\JeevesAgent.exe" not in watch
 
 
 @WIN
@@ -76,7 +79,7 @@ $s | ConvertTo-Json -Compress -Depth 4
     specs = json.loads(run.stdout)
     specs = specs if isinstance(specs, list) else [specs]
     by_name = {s["Name"]: s for s in specs}
-    assert by_name["Start Systray"]["Icon"].lower().endswith("jeevesagent.exe,0")
+    assert "jeevesagent.exe" not in by_name["Start Systray"]["Icon"].lower()
     assert by_name["Start Jeeves Monitor"]["Icon"].lower().endswith("jeevesagent.exe,0")
 
 
