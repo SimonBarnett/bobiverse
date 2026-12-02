@@ -100,6 +100,9 @@ Self-update on start uses **`Update-BobiverseService.ps1`** (detached Apply - ne
 - Hide-from-Services DACL makes interactive `sc query` empty or access-denied. Stop, copy, and start `Airc` from a SYSTEM scheduled task. `schtasks /TR` must be a `.cmd` that calls `powershell -File`; a direct `powershell -File` task string drops the script. Copy `airc-service-net.exe` only after the service is stopped. `[SC] ControlService FAILED 1062` on an already-stopped service is harmless. A SYSTEM `dotnet exec` probe that times out is not the service bug when the service process itself reaches `registered` on `transport=wss`.
 - Prove SYSTEM reachability with a scheduled task as `NT AUTHORITY\SYSTEM` against the IPv4 from `Dns.GetHostAddresses`. `BeginConnect` on the hostname can time out when that address is open. `wsirc.ntsa.uk` is the WebSocket host on 443; do not treat a successful TCP check of port 993 as an IRC success.
 - The Airc MSI lays scripts in `<install>\scripts`. `Invoke-AircServiceControl.ps1` is resolved only under `airc\scripts`, then looks for `Invoke-BobiverseServiceScm.ps1` beside itself or under `common\scripts`. A flat install returns msiexec 1603 (FR #11427). Dot-sourcing that control script from inside a function runs its action switch (and exits) and does not leave `Get-AircServiceState` in scope.
+<!-- harvest-tip:intake-in_ens_4879bd2464e5 -->
+- When airc-service-net is the SCM host, Install-AircConsole must put --home, --password-file, --machine, --shop-mode auto, --sasl and --log-file on ImagePath. Without --log-file the host writes no console log and Home falls back to the service-account profile. AIRC_SELFTEST=0 skips the removed --connect-selftest flag. First-install strict-mode reads of the fleet globals stamp must use Get-Variable. Stage the MSI in the install root (FR #10030).
+<!-- harvest-lessons-eof -->
 
 ## Do not
 
