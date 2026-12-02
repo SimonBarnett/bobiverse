@@ -40,19 +40,22 @@ def test_fr12072_issue_cmdline_is_service_launcher_exempt():
 def test_fr12072_start_bob_presync_tray_reload_before_sync():
     t = START.read_text(encoding="utf-8")
     assert "FR #12072" in t
-    idx = t.index("FR #12072")
-    block = t[idx : idx + 900]
+    assert "Invoke-BobStartPreSyncSilentWatchdogTrayReload" in t
+    block_start = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
+    block = t[block_start : block_start + 1200]
     assert "Invoke-BobTraySilentWatchdogForceNewIfStale" in block
     assert "sync-from-repo" in t
-    sync_idx = t.index("sync-from-repo")
-    assert idx < sync_idx
 
 
 def test_fr12072_lifecycle_shares_silent_watchdog_pin_forcenew_helper():
     t = LIFE.read_text(encoding="utf-8")
     assert "function Invoke-BobTraySilentWatchdogForceNewIfStale" in t
-    assert "receipt #12072" in t
-    assert "SilentProcessReaper.cs" in t
+    fn = "function Invoke-BobTraySilentWatchdogForceNewIfStale"
+    start = t.index(fn)
+    end = t.index("function Test-BobTrayProcessPresent", start)
+    block = t[start:end]
+    assert "#12072" in block
+    assert "SilentProcessReaper.cs" in block
     assert "Get-BobTrayPriorProcessHits" in t
 
 

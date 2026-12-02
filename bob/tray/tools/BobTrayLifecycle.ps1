@@ -408,11 +408,11 @@ function Get-BobTrayPriorProcessHits {
 
 function Invoke-BobTraySilentWatchdogForceNewIfStale {
     <#
-      FR #12069 / #12072 / #12091: ForceNew bob-tray when the live tray process started before the
-      newest on-disk silent-watchdog pin (tools\bob-tray.exe, Start-Bob.ps1,
-      silent_process_watchdog.py, SilentProcessReaper.cs).
+      FR #12069 / #12072 / #12091 / #12106: ForceNew bob-tray when the live tray process started before the
+      newest on-disk silent-watchdog pin (Start-Bob.ps1, silent_process_watchdog.py, SilentProcessReaper.cs, bob-tray.exe),
+      or when SilentProcessReaper.cs is newer than tools\bob-tray.exe while a live tray is present.
       Sync-BobiverseFromRepo calls this after pull; Start-Bob.ps1 calls it before out-of-process sync
-      so a stale reaper cannot kill the NSSM wrapper before sync finishes (receipt #12072; receipt #12091 flamingo).
+      so a stale reaper cannot kill the NSSM wrapper before sync finishes (receipt #12106 flamingo).
     #>
     param(
         [Parameter(Mandatory)][string]$InstallRoot,
@@ -444,15 +444,27 @@ function Invoke-BobTraySilentWatchdogForceNewIfStale {
         $m = (Get-Item -LiteralPath $pp).LastWriteTimeUtc
         if (-not $pinNewest -or $m -gt $pinNewest) { $pinNewest = $m }
     }
-    # FR #12091: on-disk bob-tray.exe can carry a newer SilentProcessReaper while script pins are unchanged.
-    $trayKey = ''
-    try { $trayKey = [string](Resolve-Path -LiteralPath $trayBin).Path } catch { $trayKey = [string]$trayBin }
-    if (-not $seenPin.ContainsKey($trayKey)) {
-        $seenPin[$trayKey] = $true
-        $mTray = (Get-Item -LiteralPath $trayBin).LastWriteTimeUtc
-        if (-not $pinNewest -or $mTray -gt $pinNewest) { $pinNewest = $mTray }
-    }
+    $trayMtime = $null
+    try {
+        $trayMtime = (Get-Item -LiteralPath $trayBin).LastWriteTimeUtc
+        if (-not $pinNewest -or $trayMtime -gt $pinNewest) { $pinNewest = $trayMtime }
+    } catch { }
     if (-not $pinNewest) { return $false }
+    $reaperBehindBinary = $false
+    if ($trayMtime) {
+        foreach ($relCs in @('bob/tray/dialogs/SilentProcessReaper.cs', 'dialogs/SilentProcessReaper.cs')) {
+            $csPath = Get-BobiverseRepoPath -Root $InstallRoot -Rel $relCs
+            if (-not (Test-Path -LiteralPath $csPath)) { continue }
+            try {
+                $csUtc = (Get-Item -LiteralPath $csPath).LastWriteTimeUtc
+                # FR #12091 / #12106: young tray process with pre-exempt in-memory reaper while cs hotpatch landed without recompile.
+                if ($csUtc -gt $trayMtime) {
+                    $reaperBehindBinary = $true
+                    break
+                }
+            } catch { }
+        }
+    }
     $staleTray = $false
     foreach ($hit in @(Get-BobTrayPriorProcessHits -InstallRoot $InstallRoot)) {
         $tpid = 0
@@ -466,9 +478,18 @@ function Invoke-BobTraySilentWatchdogForceNewIfStale {
             }
         } catch { }
     }
+    if ($reaperBehindBinary -and -not $staleTray) {
+        $hits91 = @(Get-BobTrayPriorProcessHits -InstallRoot $InstallRoot)
+        if ($hits91.Count -gt 0) { $staleTray = $true }
+    }
     if (-not $staleTray) { return $false }
     & $fleetStart -RepoRoot $InstallRoot -ForceNew -SkipTidy -SkipServiceRestart
-    Write-Host ("INFO {0} tray ForceNew (live tray older than silent-watchdog pins on disk)" -f $LogTag)
+    $why = if ($reaperBehindBinary) {
+        'SilentProcessReaper.cs newer than bob-tray.exe on disk'
+    } else {
+        'live tray older than silent-watchdog pins on disk'
+    }
+    Write-Host ("INFO {0} tray ForceNew ({1})" -f $LogTag, $why)
     return $true
 }
 
