@@ -95,6 +95,7 @@ if (Test-Path -LiteralPath $nsFile) {
 #   Opt out of BOTH with BOBIVERSE_NO_UPDATE=1 (FR #6259: trim Process+Machine via Get-BobiverseNoUpdateReason;
 #   suppress Sync AND Update invocation before either begins). Release-only opt out: BOB_AUTOUPDATE=0.
 function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
+    # FR #12153 pid 51320 flamingo (pin-stale pre-sync). FR #12153 pre-sync.
     param([Parameter(Mandatory)][string]$InstallRoot)
     # FR #12060 / #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12126 / #12130 / #12136 / #12144 / #12146: stale bob-tray can reap this NSSM wrapper during sync;
     # reload before sync even when no-update suppresses ff/sync (receipts #12060 pid 47640, #12091 pid 47548, #12106 pid 18720, #12107 pid 25952,

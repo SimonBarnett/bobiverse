@@ -3911,6 +3911,7 @@ function Get-BobiverseRepoPath {
 }
 
 function Get-BobTrayLifecycleDotSourcePath {
+    # FR #12153 pid 51320 flamingo.
     <#
       FR #12104 / #12109 / #12122 / #12126 / #12130 / #12136 / #12144 / #12146: pre-sync tray ForceNew must dot-source the newest BobTrayLifecycle on disk.
       The git worktree under InstallRoot can lead flat tools\ until sync recomposes; scripts\Start-Bob.ps1 can

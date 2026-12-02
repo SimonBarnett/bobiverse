@@ -41,7 +41,7 @@ def test_fr12146_presync_settle_when_tray_present_without_forcenew():
     assert "12146" in t
     assert "13616" in t
     fn = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
-    block = t[fn : fn + 2800]
+    block = t[fn : fn + 4000]
     assert "$trayPresent" in block
     assert "$needSettle" in block
     assert "Wait-BobTraySilentWatchdogForceNewSettle" in block

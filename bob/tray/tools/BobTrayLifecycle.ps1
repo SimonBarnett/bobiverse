@@ -614,6 +614,7 @@ function Invoke-BobTrayRecompileSilentReaperIfBehindBinary {
     }
 }
 
+# FR #12153 pid 51320 flamingo.
 function Invoke-BobTraySilentWatchdogForceNewIfStale {
     <#
       FR #12069 / #12072 / #12091 / #12106 / #12109 / #12122 / #12144 / #12333: ForceNew bob-tray when the live tray process started before the

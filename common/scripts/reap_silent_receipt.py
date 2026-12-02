@@ -140,6 +140,7 @@ CLOSE_COMMENT = (
     "Start-Bob pre-sync ForceNew without recompile (FR #12333 pid 50184 flamingo): "
     "Invoke-BobTrayRecompileSilentReaperIfBehindBinary in BobTrayLifecycle.ps1. "
     "NSSM safe-pulse when a live tray skipped ForceNew but may still host a stale in-memory reaper (FR #12155, FR #12168). "
+    "Pre-sync pin-stale settle (FR #12153 pid 51320 flamingo). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
