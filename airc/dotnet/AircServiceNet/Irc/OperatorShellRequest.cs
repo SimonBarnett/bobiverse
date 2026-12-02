@@ -160,9 +160,14 @@ public static partial class OperatorShell
         return psInfo;
     }
 
+    public static Task<OperatorShellOutcome> RunAsync(
+        OperatorShellRequest req,
+        CancellationToken cancel = default) =>
+        RunAsync(req, null, cancel);
+
     public static async Task<OperatorShellOutcome> RunAsync(
         OperatorShellRequest req,
-        string? workingDirectory = null,
+        string? workingDirectory,
         CancellationToken cancel = default)
     {
         if (req.Kind is OperatorShellKind.PowerShell or OperatorShellKind.PsB64)
