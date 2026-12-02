@@ -733,6 +733,7 @@ if ($Product -eq 'bob') {
             }
             Write-Host 'INFO sync compiled bob-about.exe + bob-status.exe + bob-tray.exe'
             # FR #9199: intentional clickfalse/clicktrue park => remove live bob-tray.exe (Watch-only).
+            $trayExeRemovedForPark = $false
             try {
                 $lifeSync = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
                 if (Test-Path -LiteralPath $lifeSync) {
@@ -740,11 +741,24 @@ if ($Product -eq 'bob') {
                     if (Get-Command Remove-BobTrayLiveExeWhileParked -ErrorAction SilentlyContinue) {
                         $parked = Remove-BobTrayLiveExeWhileParked -Root $InstallRoot
                         if ($parked.Parked -and $parked.Removed) {
+                            $trayExeRemovedForPark = $true
                             Write-Host 'INFO sync FR #9199 removed live bob-tray.exe (intentional park present; Watch-only)'
                         }
                     }
                 }
             } catch { Write-Host ("WARN sync FR #9199 park re-check: {0}" -f $_.Exception.Message) }
+            # FR #12017: a long-lived bob-tray.exe keeps the in-process SilentProcessReaper from before
+            # recompile; ForceNew loads bob-tray.exe with Start-Bob exempt (#11987) without recycling seats.
+            if (-not $trayExeRemovedForPark) {
+                try {
+                    $trayBin = Join-Path $InstallRoot 'tools\bob-tray.exe'
+                    $fleetStart = Join-Path $InstallRoot 'tools\Start-BobFleetTray.ps1'
+                    if ((Test-Path -LiteralPath $trayBin) -and (Test-Path -LiteralPath $fleetStart)) {
+                        & $fleetStart -RepoRoot $InstallRoot -ForceNew -SkipTidy -SkipServiceRestart
+                        Write-Host 'INFO sync FR #12017 tray ForceNew after dialog recompile (silent-process-watchdog)'
+                    }
+                } catch { Write-Host ("WARN sync FR #12017 tray restart: {0}" -f $_.Exception.Message) }
+            }
         }
     } catch { Write-Host ("WARN sync dialogs not compiled: {0}" -f $_.Exception.Message) }
     # FR #9199: robocopy/stage may drop bob-tray.exe beside clickfalse-park even when compile skipped.
