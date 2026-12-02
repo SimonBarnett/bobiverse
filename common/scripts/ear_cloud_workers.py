@@ -1486,11 +1486,61 @@ def dag_mcp_server() -> dict[str, str]:
     return {"name": DAG_MCP_NAME, "url": DAG_MCP_URL}
 
 
+def _job_repo_origin_url(repo: str) -> str:
+    from repo_clone_store import owner_repo
+
+    slug = owner_repo(repo)
+    if not slug:
+        return ""
+    return f"https://github.com/{slug}.git"
+
+
+def ensure_worktree_origin(worktree: Path, repo: str) -> None:
+    """FR SimonBarnett/jeeves-mcp#91: ``origin`` must match the assigned job repo.
+
+    Cloud worktrees are often linked from the bobiverse install; inherited ``origin``
+    would otherwise point at ``SimonBarnett/bobiverse`` and ``git push`` hits the wrong
+    repo (and workflow scope).
+    """
+    if _repo_is_bobiverse(repo):
+        return
+    want = _job_repo_origin_url(repo)
+    if not want or not worktree.is_dir():
+        return
+    get = subprocess.run(
+        ["git", "-C", str(worktree), "remote", "get-url", "origin"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    if get.returncode != 0:
+        subprocess.run(
+            ["git", "-C", str(worktree), "remote", "add", "origin", want],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return
+    have = (get.stdout or "").strip()
+    if have.casefold() == want.casefold():
+        return
+    subprocess.run(
+        ["git", "-C", str(worktree), "remote", "set-url", "origin", want],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
 def prepare_seat_workspace(
     source: str,
     nick: str,
     num: str,
     *,
+    repo: str = "",
     mcp_home: str | None = None,
 ) -> str:
     """Git worktree the agent starts in. Not a skill-repo clone.
@@ -1515,6 +1565,7 @@ def prepare_seat_workspace(
             check=False, capture_output=True, text=True, timeout=60,
         )
     if git_marker.exists():
+        ensure_worktree_origin(dest, repo)
         path = str(dest)
         write_skill_dag_mcp(path, mcp_home or "")
         return path
@@ -2608,6 +2659,7 @@ def run_one_seat(
                     workspace_for_repo(parsed["repo"], install_root),
                     nick,
                     parsed["num"],
+                    repo=parsed["repo"],
                     mcp_home=child_env.get("USERPROFILE") or None,
                 )
                 if not (workspace or "").strip():
