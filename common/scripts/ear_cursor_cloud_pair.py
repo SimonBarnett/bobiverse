@@ -14,7 +14,7 @@ from typing import Callable
 
 import bobreport
 
-CLOUD_SUFFIXES = ("cloud1", "cloud2")
+CLOUD_SUFFIXES = ("cursor1", "cursor2")
 ROUTED_JOB_TYPES = frozenset({"FR", "MRB", "FIX"})
 ASSIGN_HEAD = re.compile(
     r"^(?P<dst>[A-Za-z0-9._-]+)\s*:\s*(?P<kind>FR|MRB|FIX|UAT)\s+"
@@ -42,7 +42,7 @@ def machine_id_from_bob_nick(bob_nick: str) -> str | None:
 
 def cloud_shop_nicks(machine_id: str) -> tuple[str, str]:
     mid = (machine_id or "").strip().lower()
-    return (f"{mid}-cloud1", f"{mid}-cloud2")
+    return (f"{mid}-cursor1", f"{mid}-cursor2")
 
 
 def is_cloud_shop_nick(nick: str, machine_id: str) -> bool:

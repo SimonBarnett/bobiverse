@@ -768,6 +768,10 @@ def run_one_copilot_seat(
     """IRC shop client. Idle seats say ``!bored``. An addressed assign dispatches to Copilot."""
     stop = stop or threading.Event()
     write = log
+    block = ecw.copilot_block_reason(install_root)
+    if block:
+        write(log_line("shop-error", nick, reason=block))
+        return
     ecw.write_copilot_seat_start_config(install_root, nick)
     write(log_line("connect", nick, model=model, build=build))
     ws_url = str(os.environ.get("BOB_IRC_WS_URL") or "").strip()

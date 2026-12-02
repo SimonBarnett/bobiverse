@@ -47,6 +47,7 @@ def _set_target(kind: str, arg: str) -> tuple | str:
     if _INT_RE.match(arg):
         return ("set", kind, int(arg))
     return "usage"
+_CLOUD_INDEX_RE = re.compile(r"-(?:cloud|cursor)(\d+)$", re.I)
 
 
 def parse(body: str):

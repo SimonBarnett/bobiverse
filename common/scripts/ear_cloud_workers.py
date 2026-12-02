@@ -113,6 +113,7 @@ def connected_cloud_nicks(machine: str = "") -> list[str]:
         return nicks
     prefixes = (mid + "-cursor", mid + "-cloud")
     return [n for n in nicks if n.startswith(prefixes)]
+    return [n for n in nicks if n.startswith(mid + "-cursor") or n.startswith(mid + "-cloud")]
 
 
 def helo_line(model: str, nick: str, build: str) -> str:
@@ -279,12 +280,28 @@ def cursor_tokens_message(exe: str, install_root: Path | str) -> str:
     return ""
 
 
+def agent_exe_unsigned(env: dict[str, str] | None = None) -> bool:
+    """True when this launch is agent.exe and it is not signed in."""
+    e = env if env is not None else os.environ
+    exe = (e.get("BOB_CLOUD_EXE") or "").strip()
+    if not exe:
+        exe, _profile = resolve_agent_cmd(e)
+    if Path(exe).name.lower() != "agent.exe":
+        return False
+    flag = (e.get("BOB_AGENT_EXE_SIGNED") or "").strip().lower()
+    return flag not in ("1", "true", "yes")
+
+
 def cloud_seat_block_reason(
     install_root: Path | str,
     env: dict[str, str] | None = None,
 ) -> str:
-    """Non-empty when this cloud seat must not join IRC or the digest."""
+    """Non-empty when this seat must not join IRC or send HELO."""
+    if agent_exe_unsigned(env):
+        return "unsigned"
     exe, _profile = resolve_agent_cmd(env)
+    if not exe:
+        exe = str((env or {}).get("BOB_CLOUD_EXE") or "agent.cmd")
     return cursor_tokens_message(exe or "agent.cmd", install_root)
 
 
