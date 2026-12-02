@@ -42,6 +42,8 @@ CLOSE_COMMENT = (
     "Same class on marchhare before the host loaded that build (FR #12322 pid 15080). "
     "Flamingo D:\\Temp agent-host ps-script host reaped before resident_waiter "
     "parity was live on the host (FR #12507 pid 45264 flamingo). "
+    "Flamingo Start-Bob reaped before FR #12146 pre-sync settle/safe-pulse loaded on host "
+    "(FR #12510 pid 43240). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
