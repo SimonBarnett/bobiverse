@@ -6163,6 +6163,9 @@ def _digest_fleet_pools(doc: dict | None) -> dict:
     out.pop("cursor", None)
     out.pop("grok-chat", None)
     out.pop("opencode-free", None)
+    out.pop("opencode-go", None)
+    out.pop("opencode", None)
+    out.pop("windows", None)
     return out
 
 
@@ -6279,8 +6282,6 @@ def _digest_fleet_layout(doc: dict | None) -> dict:
     fleet: dict = {}
     if isinstance(pools.get("copilot"), dict):
         fleet["copilot"] = pools.get("copilot")
-    if isinstance(pools.get("opencode-go"), dict):
-        fleet["opencode-go"] = pools.get("opencode-go")
     return fleet
 
 
@@ -6568,7 +6569,6 @@ def build_digest_object(
         "copilot": copilot,
         "fleet_pools": fleet_pools,
         "fleet": _digest_fleet_layout(fleet_doc),
-        "opencode": doc.get("opencode") if isinstance(doc.get("opencode"), dict) else None,
         "intake_outbox": _intake_outbox_public(home),
         # FR #5204 / #5947: live airc *_console nicks (shops + any chair channel).
         "airc_consoles": _airc_consoles_export(doc, exported),

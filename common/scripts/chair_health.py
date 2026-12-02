@@ -1143,13 +1143,12 @@ class ChairJobs:
             self._fleet_pool_busy.release()
 
     def _run_fleet_pools(self) -> None:
-        """Run ``tick_fleet_pools`` with a short timeout; log duration (no secrets).
+        """Jeeves does not write the digest. Ears publish machine rows.
 
-        Uses a daemon worker so a hung provider cannot hold the next 60s slot
-        (``ThreadPoolExecutor.__exit__`` would wait out the hang).
+        Fleet OpenCode and Copilot meters are not fetched or saved here.
         """
-        import fleet_pool_fetch
-
+        self.log("INFO fleet-pools skipped: jeeves does not write the digest")
+        return
         now_f = float(self.clock())
         t0 = time.perf_counter()
         timeout_s = float(FLEET_POOL_FETCH_TIMEOUT_S)
