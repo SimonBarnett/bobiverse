@@ -8,6 +8,21 @@ param(
 
 Set-StrictMode -Version Latest
 
+function Import-BobiverseNativeServiceScmIfNeeded {
+    if (Get-Command Invoke-BobiverseServiceScConfig -ErrorAction SilentlyContinue) { return }
+    $candidates = @(
+        (Join-Path $PSScriptRoot 'Invoke-BobiverseServiceScm.ps1'),
+        (Join-Path $PSScriptRoot '..\common\scripts\Invoke-BobiverseServiceScm.ps1'),
+        (Join-Path $PSScriptRoot '..\..\common\scripts\Invoke-BobiverseServiceScm.ps1')
+    )
+    foreach ($p in $candidates) {
+        if ($p -and (Test-Path -LiteralPath $p)) {
+            . $p
+            return
+        }
+    }
+}
+
 function Get-BobiverseNativeServiceImagePath {
     param([Parameter(Mandatory)][string]$Name)
     if ($Name -notmatch '^[A-Za-z0-9_.-]{1,64}$') { return '' }
@@ -132,11 +147,13 @@ function Register-BobiverseNativeOwnProcessService {
     if ($existed) {
         # FR #11730: 3.0.2477 cleared failure actions and stopped, then sc delete left the key for 45s.
         Remove-BobiverseServiceScOnly -Name $Name -KeepService
-        $configArgs = @('config', $Name, 'binPath=', $binPath, 'start=', $startWord, 'DisplayName=', $disp)
-        if ($Account -ieq 'LocalSystem') { $configArgs += @('obj=', 'LocalSystem') }
-        & sc.exe @configArgs | Out-String | ForEach-Object { if ($_.Trim()) { Write-Host $_ } }
-        if ($LASTEXITCODE -ne 0) { throw "sc config $Name failed ($LASTEXITCODE)" }
-        Write-Host "INFO FR #11730 sc config existing $Name"
+        Import-BobiverseNativeServiceScmIfNeeded
+        if (-not (Get-Command Invoke-BobiverseServiceScConfig -ErrorAction SilentlyContinue)) {
+            throw 'Invoke-BobiverseServiceScConfig missing (FR #11757)'
+        }
+        $cfg = Invoke-BobiverseServiceScConfig -Name $Name -BinPath $binPath -Start $Start `
+            -DisplayName $disp -Account $Account -TimeoutSec 45
+        Write-Host ("INFO FR #11730 sc config existing $Name via={0}" -f $cfg.Via)
     } else {
         Remove-BobiverseServiceScOnly -Name $Name
         $createArgs = @('create', $Name, 'binPath=', $binPath, 'start=', $startWord, 'DisplayName=', $disp)
