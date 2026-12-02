@@ -34,3 +34,7 @@ def test_take_ready_job_is_prefetched_and_one_seat(monkeypatch):
     gitclaim.refresh_ready_work()
     assert gitclaim.take_ready_job("marchhare-cloud1")["id"] == "#11635"
     assert gitclaim.take_ready_job("redqueen-cloud1") is None
+
+    # In-memory pin survives another refresh before the second seat speaks.
+    assert gitclaim.refresh_ready_work() == 2
+    assert gitclaim.take_ready_job("flamingo-cloud1")["id"] == "#11640"
