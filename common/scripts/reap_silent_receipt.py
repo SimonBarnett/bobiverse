@@ -23,6 +23,7 @@ CLOSE_COMMENT = (
     "Shop seat reload of silent_process_watchdog + sync Start-Bob stamp ForceNew (FR #12062). "
     "Script-only watchdog pull without dialog recompile: tray ForceNew on sync (FR #12061). "
     "Live tray older than on-disk watchdog pins without bob-tray.exe change: ForceNew on sync (FR #12069). "
+    "Pre-sync ForceNew from Start-Bob before out-of-process sync (FR #12072). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 

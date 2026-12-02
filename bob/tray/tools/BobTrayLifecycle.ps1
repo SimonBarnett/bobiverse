@@ -406,6 +406,63 @@ function Get-BobTrayPriorProcessHits {
     return @($hits.ToArray())
 }
 
+function Invoke-BobTraySilentWatchdogForceNewIfStale {
+    <#
+      FR #12069 / #12072: ForceNew bob-tray when the live tray process started before the newest
+      on-disk silent-watchdog pin (Start-Bob.ps1, silent_process_watchdog.py, SilentProcessReaper.cs).
+      Sync-BobiverseFromRepo calls this after pull; Start-Bob.ps1 calls it before out-of-process sync
+      so a stale reaper cannot kill the NSSM wrapper before sync finishes (receipt #12072 flamingo).
+    #>
+    param(
+        [Parameter(Mandatory)][string]$InstallRoot,
+        [string]$LogTag = 'FR #12069'
+    )
+    $trayBin = Join-Path $InstallRoot 'tools\bob-tray.exe'
+    $fleetStart = Join-Path $InstallRoot 'tools\Start-BobFleetTray.ps1'
+    if (-not (Test-Path -LiteralPath $trayBin)) { return $false }
+    if (-not (Test-Path -LiteralPath $fleetStart)) { return $false }
+    if (Get-Command Test-BobTrayIntentionalExeParkPresent -ErrorAction SilentlyContinue) {
+        if (Test-BobTrayIntentionalExeParkPresent -Root $InstallRoot) { return $false }
+    }
+    if (-not (Get-Command Get-BobTrayPriorProcessHits -ErrorAction SilentlyContinue)) { return $false }
+    if (-not (Get-Command Get-BobiverseRepoPath -ErrorAction SilentlyContinue)) { return $false }
+    $pinNewest = $null
+    $seenPin = @{}
+    foreach ($rel in @(
+            'bob/scripts/Start-Bob.ps1',
+            'common/scripts/silent_process_watchdog.py',
+            'bob/tray/dialogs/SilentProcessReaper.cs',
+            'scripts/Start-Bob.ps1',
+            'scripts/silent_process_watchdog.py',
+            'dialogs/SilentProcessReaper.cs')) {
+        $pp = Get-BobiverseRepoPath -Root $InstallRoot -Rel $rel
+        if (-not (Test-Path -LiteralPath $pp)) { continue }
+        $ppKey = [string](Resolve-Path -LiteralPath $pp).Path
+        if ($seenPin.ContainsKey($ppKey)) { continue }
+        $seenPin[$ppKey] = $true
+        $m = (Get-Item -LiteralPath $pp).LastWriteTimeUtc
+        if (-not $pinNewest -or $m -gt $pinNewest) { $pinNewest = $m }
+    }
+    if (-not $pinNewest) { return $false }
+    $staleTray = $false
+    foreach ($hit in @(Get-BobTrayPriorProcessHits -InstallRoot $InstallRoot)) {
+        $tpid = 0
+        try { $tpid = [int]$hit.ProcessId } catch { continue }
+        if ($tpid -le 4) { continue }
+        try {
+            $born = (Get-Process -Id $tpid -ErrorAction Stop).StartTime.ToUniversalTime()
+            if ($born -lt $pinNewest) {
+                $staleTray = $true
+                break
+            }
+        } catch { }
+    }
+    if (-not $staleTray) { return $false }
+    & $fleetStart -RepoRoot $InstallRoot -ForceNew -SkipTidy -SkipServiceRestart
+    Write-Host ("INFO {0} tray ForceNew (live tray older than silent-watchdog pins on disk)" -f $LogTag)
+    return $true
+}
+
 function Test-BobTrayProcessPresent {
     # True when bob-tray.exe or Watch-BobTray / seat-wrapper is alive (FR #1642 watchdog).
     # FR #2585: Name -eq bob-tray.exe is enough (ExecutablePath may be null); already-running

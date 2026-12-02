@@ -39,10 +39,11 @@ def test_fr12069_sync_force_new_when_live_tray_older_than_watchdog_pins():
     t = SYNC.read_text(encoding="utf-8")
     assert "FR #12069" in t
     idx = t.index("FR #12069")
-    block = t[idx : idx + 3200]
-    assert "Get-BobTrayPriorProcessHits" in block
-    assert "LastWriteTimeUtc" in block
-    assert "silent_process_watchdog" in block
-    assert "Start-BobFleetTray" in block
-    assert "-ForceNew" in block
-    assert "Test-BobTrayIntentionalExeParkPresent" in block
+    block = t[idx : idx + 600]
+    assert "Invoke-BobTraySilentWatchdogForceNewIfStale" in block
+    life = (REPO / "bob" / "tray" / "tools" / "BobTrayLifecycle.ps1").read_text(encoding="utf-8")
+    assert "function Invoke-BobTraySilentWatchdogForceNewIfStale" in life
+    assert "Get-BobTrayPriorProcessHits" in life
+    assert "Start-BobFleetTray" in life
+    assert "-ForceNew" in life
+    assert "Test-BobTrayIntentionalExeParkPresent" in life
