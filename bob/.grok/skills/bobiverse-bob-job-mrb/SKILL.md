@@ -399,3 +399,5 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - When tightening `_seat_open_job_in` sticky-max busy, move FR #2309 pin clear to bored gate (`_clear_sticky_max_same_seat_offer`) --- do not only delete `offer_focus_top` clear path (MRB #11574 regression; class of fix #11577). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_315df22e82b5 -->
 - When MRB follow-up PR fixes an FR nit, close the intake FR against the fixing PR---no second implementation PR (harvest tip #11646 MOVED; class of FR #11584 fixed by #11577). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_ens_eb301329387e -->
+- After MOVED MRB playbook to bobiverse-bob-job-mrb, pin harvest absence with pytest asserting TIP/NEEDLE absent from common harvest SKILL (class of MRB #11687 / FR #11653). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
