@@ -16513,10 +16513,15 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
                 if present:
                     break
             if not present:
-                holds.pop(key, None)
-                with contextlib.suppress(OSError):
-                    _save_seat_holds_unlocked(home, holds)
-                h = None
+                # #11572: an ack-missing MRB with no queue row must not NAK !bored.
+                # A FIX/FR ack-missing hold stays (FR #4115 / #6583).
+                via_h = str(h.get("via") or "offer").strip().lower() or "offer"
+                task_h = str(h.get("task") or "").upper()
+                if via_h != "ack-missing" or task_h == "MRB":
+                    holds.pop(key, None)
+                    with contextlib.suppress(OSError):
+                        _save_seat_holds_unlocked(home, holds)
+                    h = None
     if isinstance(h, dict):
         live_l = {_seat_key(n) for n in (live or set()) if _seat_key(n)}
         if live_l and key not in live_l:
