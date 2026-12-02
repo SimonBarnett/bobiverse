@@ -86,7 +86,7 @@ def test_dispatch_enabled_implies_should_observe(tmp_path, monkeypatch):
     assert cd.should_observe_quota(tmp_path) is True
 
 
-def test_chair_tick_dispatch_enabled_still_observes(tmp_path, monkeypatch):
+def test_chair_tick_dispatch_enabled_does_not_observe(tmp_path, monkeypatch):
     monkeypatch.delenv("BOB_COPILOT_OBSERVE", raising=False)
     monkeypatch.delenv("BOB_FUEL_COPILOT", raising=False)
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
@@ -119,6 +119,5 @@ def test_chair_tick_dispatch_enabled_still_observes(tmp_path, monkeypatch):
     j._github_json = github_json  # type: ignore[method-assign]
     assert cd.dispatch_enabled(tmp_path) is True
     j._copilot_tick()
-    assert cd.observation_path(tmp_path).is_file()
-    assert cd.load_observation(tmp_path)["fetched_at"] == _iso(NOW)
+    assert not cd.observation_path(tmp_path).is_file()
     assert calls["n"] >= 1
