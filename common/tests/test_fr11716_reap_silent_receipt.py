@@ -1,0 +1,50 @@
+"""FR #11716: reap: silent watchdog receipts skip FR and auto-close."""
+from __future__ import annotations
+
+import gitclaim
+import reap_silent_receipt as rsr
+
+
+def test_reap_silent_title_is_skip_fr():
+    assert (
+        gitclaim.issue_skip_fr_reason(
+            title="reap: silent 17368 (marchhare)",
+            labels=("via-intake",),
+            body="what: silent process reaped by running watchdog (FR #10487)",
+        )
+        == "silent_reap_receipt"
+    )
+
+
+def test_real_fr_title_stays_offerable():
+    assert (
+        gitclaim.issue_skip_fr_reason(
+            title="FR: skip reap silent intake as FR",
+            labels=("feature-request",),
+        )
+        is None
+    )
+
+
+def test_reconcile_closes_open_reap_receipts():
+    closed: list[tuple[str, int, str]] = []
+
+    def close_issue(repo: str, number: int, comment: str) -> None:
+        closed.append((repo, int(number), comment))
+
+    issues = [
+        {
+            "number": 11716,
+            "title": "reap: silent 17368 (marchhare)",
+            "state": "open",
+            "body": "_via-intake FR=#10487 silent-process-watchdog_",
+        },
+        {"number": 99, "title": "FR: real work", "state": "open", "body": ""},
+    ]
+
+    out = rsr.reconcile_open_reap_receipts(
+        list_open=lambda _repo: issues,
+        close_issue=close_issue,
+    )
+    assert closed == [(rsr.REAP_SILENT_REPO, 11716, rsr.CLOSE_COMMENT)]
+    assert any(r.get("action") == "closed" and r.get("number") == 11716 for r in out)
