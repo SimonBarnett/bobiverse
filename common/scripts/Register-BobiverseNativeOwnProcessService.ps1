@@ -28,6 +28,35 @@ function Test-BobiverseServiceHostedByNssm {
     return ($leaf -ieq 'nssm.exe')
 }
 
+function Wait-BobiverseNativeServiceHostGone {
+    <# FR #11730: own-process host must be stopped before sc delete; failure-restart must not count as gone. #>
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [string]$HostExePath = '',
+        [int]$TimeoutSeconds = 45
+    )
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        $qx = & sc.exe queryex $Name 2>&1 | Out-String
+        if ($qx -match 'STATE\s*:\s*4\s+RUNNING') {
+            Start-Sleep -Milliseconds 500
+            continue
+        }
+        $hostGone = $true
+        if ($HostExePath) {
+            $procs = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+                    $_.Path -and ($_.Path -ieq $HostExePath)
+                })
+            if ($procs.Count -gt 0) { $hostGone = $false }
+        } elseif ($qx -match 'PID\s*:\s*(\d+)') {
+            if ([int]$Matches[1] -gt 0) { $hostGone = $false }
+        }
+        if ($hostGone) { return $true }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
 function Remove-BobiverseServiceScOnly {
     <# Stop/delete without nssm (native or sc fallback). #>
     param(
@@ -48,9 +77,17 @@ function Remove-BobiverseServiceScOnly {
         Write-Host "INFO service $Name absent"
         return
     }
+    $hostExe = ''
+    $img = Get-BobiverseNativeServiceImagePath -Name $Name
+    if ($img) { $hostExe = ($img -split '\s+', 2)[0].Trim('"') }
+    Write-Host "INFO clearing failure actions for $Name (FR #11730)"
+    $null = & sc.exe failure $Name reset= 0 actions= "" 2>&1
     Write-Host "INFO stopping $Name (native sc path)"
     $null = & sc.exe stop $Name 2>&1
     Start-Sleep -Seconds 2
+    if (-not (Wait-BobiverseNativeServiceHostGone -Name $Name -HostExePath $hostExe -TimeoutSeconds $TimeoutSeconds)) {
+        throw "service $Name host process still running after stop ($TimeoutSeconds s)"
+    }
     $null = & sc.exe delete $Name 2>&1
     if (Get-Command Wait-BobiverseServiceGone -ErrorAction SilentlyContinue) {
         if (-not (Wait-BobiverseServiceGone -Name $Name -TimeoutSeconds $TimeoutSeconds)) {

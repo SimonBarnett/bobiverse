@@ -1,0 +1,39 @@
+"""FR #11730: hidden Airc restarts during sc delete when failure actions are still set."""
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _remove_sc_only_body() -> str:
+    native = (ROOT / "common" / "scripts" / "Register-BobiverseNativeOwnProcessService.ps1").read_text(
+        encoding="utf-8-sig"
+    )
+    start = native.index("function Remove-BobiverseServiceScOnly")
+    return native[start : native.index("function Register-BobiverseNativeOwnProcessService", start)]
+
+
+def test_clears_failure_actions_before_stop():
+    body = _remove_sc_only_body()
+    assert "sc.exe failure" in body
+    assert 'actions= ""' in body or "actions= ''" in body or 'actions=""' in body
+    stop_idx = body.index("sc.exe stop")
+    fail_idx = body.index("sc.exe failure")
+    assert fail_idx < stop_idx
+
+
+def test_waits_for_host_process_gone_before_delete():
+    body = _remove_sc_only_body()
+    assert "Wait-BobiverseNativeServiceHostGone" in body
+    delete_idx = body.index("sc.exe delete")
+    wait_idx = body.index("Wait-BobiverseNativeServiceHostGone")
+    assert wait_idx < delete_idx
+
+
+def test_wait_service_gone_rejects_restarted_host():
+    text = (ROOT / "common" / "scripts" / "Bobiverse-Common.ps1").read_text(encoding="utf-8-sig")
+    start = text.index("function Wait-BobiverseServiceGone")
+    body = text[start : text.index("function Get-BobiverseThisMachineId", start)]
+    assert "FR #11730" in body or "queryex" in body
+    assert "RUNNING" in body
