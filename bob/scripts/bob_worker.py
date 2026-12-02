@@ -22092,7 +22092,13 @@ class Supervisor:
     def _maybe_silent_process_watchdog(self) -> None:
         """FR #10487: running watchdog reaps host-wedged tool processes (no new shell)."""
         try:
+            import importlib
+
             import silent_process_watchdog as spw
+
+            # FR #12062: a long-lived shop seat keeps the module from install-before-sync; reload
+            # so Start-Bob / Start-Jeeves exempt rules on disk apply without recycling the seat.
+            importlib.reload(spw)
         except Exception:
             return
         spare = [os.getpid()]
