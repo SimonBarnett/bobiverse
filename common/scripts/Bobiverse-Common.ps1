@@ -1479,8 +1479,10 @@ function Test-BobiverseServiceDeletePending {
     param([Parameter(Mandatory)][string]$Name)
     $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
     if (-not (Test-Path -LiteralPath $k)) { return $false }
-    $df = (Get-ItemProperty -LiteralPath $k -Name DeleteFlag -ErrorAction SilentlyContinue).DeleteFlag
-    return ($df -eq 1)
+    # FR #11684: missing DeleteFlag makes Get-ItemProperty return null. Strict mode throws on .DeleteFlag.
+    $prop = Get-ItemProperty -LiteralPath $k -Name DeleteFlag -ErrorAction SilentlyContinue
+    if ($null -eq $prop) { return $false }
+    return ($prop.DeleteFlag -eq 1)
 }
 
 function Wait-BobiverseServiceGone {
@@ -4376,7 +4378,9 @@ function Restore-BobiverseServiceAfterFailedInstall {
     $startErr = ''
     if ($svc) {
         try {
-            if ([string]$svc.StartType -eq 'Disabled') {
+            # FR #11689: fleet probe objects have Status and no StartType. Strict mode throws on the missing property.
+            $startProp = $svc.PSObject.Properties['StartType']
+            if ($startProp -and [string]$startProp.Value -eq 'Disabled') {
                 try { Set-Service -Name $ServiceName -StartupType Automatic -ErrorAction SilentlyContinue } catch { }
             }
             if ($StartService) { & $StartService $ServiceName }
