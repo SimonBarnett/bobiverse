@@ -18,14 +18,14 @@ def test_ci_complete_and_failure_lines():
             },
         }
     )
-    assert ok.startswith("CI complete SimonBarnett/bobiverse build-jeeves success abcdef123456")
+    assert ok == "Build build-jeeves PASS"
     bad = bobreport.format_ci_fleet_line(
         {
             "action": "completed",
             "workflow_run": {"name": "build-jeeves", "conclusion": "failure", "status": "completed"},
         }
     )
-    assert bad.startswith("CI failure build-jeeves failure")
+    assert bad == "Build build-jeeves FAIL"
     assert bobreport.format_ci_fleet_line({"action": "requested", "workflow_run": {"status": "queued"}}) == ""
 
 
@@ -83,4 +83,4 @@ def test_workflow_run_announces_ci_complete(tmp_path, monkeypatch):
     }
     out = bobreport.apply_git_webhook(tmp_path, "workflow_run", payload)
     assert out.ok and out.announced is True
-    assert announced and announced[0].startswith("CI complete")
+    assert announced and announced[0] == "Build build-jeeves PASS"

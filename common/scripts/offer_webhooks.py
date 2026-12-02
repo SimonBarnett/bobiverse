@@ -55,3 +55,23 @@ def clear_offered(store, repo, task, item_id):
 
 def ear_bored_moments():
     return ["start", "after_work"]
+
+
+def format_build_line(payload):
+    wr = payload.get("workflow_run") if isinstance(payload.get("workflow_run"), dict) else {}
+    name = str(wr.get("name") or "").strip()
+    if not name:
+        return ""
+    action = str(payload.get("action") or "").strip().lower()
+    status = str(wr.get("status") or "").strip().lower()
+    conclusion = str(wr.get("conclusion") or "").strip().lower()
+    if action in ("requested", "in_progress") or status in ("queued", "in_progress", "waiting"):
+        if conclusion:
+            return ""
+        return "Build %s START" % name
+    if action == "completed" or status == "completed":
+        if conclusion == "success":
+            return "Build %s PASS" % name
+        if conclusion in ("failure", "cancelled", "canceled", "timed_out", "startup_failure"):
+            return "Build %s FAIL" % name
+    return ""
