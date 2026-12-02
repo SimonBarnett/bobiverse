@@ -5602,7 +5602,15 @@ class Client:
             self._git_accept(src, target, body)
             return True
         if gitclaim.parse_worker_ack(body):
-            self._git_ack(src, target, now)
+            # FR #12275: bob-* ear must not accept_offered on the local non-chair
+            # queue (always "ack no offer"). Jeeves chair accepts; ear only relays.
+            if not chair:
+                info(
+                    f"INFO git-claim ack ear-noop nick={src} "
+                    "(Jeeves accepts; FR #12275 / gh-Jeeves#106)"
+                )
+                return True
+            self._git_ack(src, target, now, body=body)
             try:
                 gitclaim.record_last_bored(self.home, src, now)
             except Exception as exc:  # noqa: BLE001
@@ -5916,12 +5924,46 @@ class Client:
         except Exception as exc:  # noqa: BLE001 - never block an offer on a lookup
             info(f"WARN ledger refresh error {type(exc).__name__}"[:120])
 
-    def _git_ack(self, src: str, target: str, now: float) -> None:
-        """ACK in #{machine} marks the offered job accepted on the webhook mirror."""
+    def _git_ack(self, src: str, target: str, now: float, body: str = "") -> None:
+        """ACK in #{machine} marks the offered job accepted on the webhook mirror.
+
+        FR #12275: ``_maybe_git_claim`` returns before shop-listen runs, so a full
+        ``ACK FR owner/repo#n`` line never reached ``accept_job_by_ref`` when
+        ``offered_to`` raced clear. Fall back to shop-listen accept-by-ref.
+        """
         shop = gitclaim.worker_shop_channel(src)
         if shop is None or bobreport.normalize_channel(target).lower() != shop:
             return
-        status, job = gitclaim.accept_offered(self.home, src, bobreport.normalize_channel(target))
+        channel = bobreport.normalize_channel(target)
+        status, job = gitclaim.accept_offered(self.home, src, channel)
+        # FR #12275: offered_to race — accept by ACK job ref (shop-listen path).
+        if status == "empty" and (body or "").strip():
+            parsed = shop_listen.parse_shop_job_line(body)
+            if parsed is not None and str(parsed.verb or "").upper() == "ACK":
+                try:
+                    st2, job2 = shop_listen.accept_job_by_ref(
+                        self.home,
+                        nick=src,
+                        channel=channel,
+                        repo=parsed.repo,
+                        task=parsed.task,
+                        ident=parsed.id,
+                        title=parsed.title,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    info(f"WARN git-claim ack by-ref {type(exc).__name__}")
+                    st2, job2 = "error", None
+                if st2 in ("ok", "duplicate") and isinstance(job2, dict):
+                    status, job = "ok", job2
+                elif st2 == "missing":
+                    # Seat is doing the ACKed job; stamp hold like shop-listen.
+                    status, job = "missing", {
+                        "task": parsed.task,
+                        "repo": parsed.repo,
+                        "id": parsed.id,
+                    }
+                    with contextlib.suppress(Exception):
+                        gitclaim.note_seat_hold(self.home, src, job, via="ack-missing")
         if status == "ok" and isinstance(job, dict):
             gitclaim.note_worker_activity(self.home, src, now)
             with contextlib.suppress(Exception):
@@ -5937,11 +5979,39 @@ class Client:
             with contextlib.suppress(Exception):
                 gitclaim.announce_fleet_work(self._digest_home(), "ACK", src, job)
             return
+        if status == "missing" and isinstance(job, dict):
+            if getattr(self.args, "chair", False):
+                try:
+                    self._workers().on_ack(
+                        src, target, shop_listen.activity_description(job)
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    info(f"WARN workers ack error {type(exc).__name__}")
+            info(
+                f"INFO git-claim ack missing-hold "
+                f"{job.get('task')} {job.get('repo')}{job.get('id')} nick={src}"
+            )
+            return
         # FR #9254: twin ACK while seat already accepted elsewhere — refuse, keep first.
         if status == "twin" and isinstance(job, dict):
             line = gitclaim.format_claimed(job)
             info(f"INFO git-claim ack twin-refuse holding={line} nick={src}")
             return
+        # Already accepted for this nick (shop-listen or prior ACK) — not a miss.
+        if status == "empty":
+            with contextlib.suppress(Exception):
+                doc = gitclaim.load_queue(self.home)
+                me = (gitclaim.canonical_worker_nick(src) or src).strip().lower()
+                for row in doc.get("accepted") or []:
+                    if not isinstance(row, dict):
+                        continue
+                    raw = str(
+                        row.get("nick") or row.get("accepted_by") or row.get("offered_to") or ""
+                    ).strip()
+                    them = (gitclaim.canonical_worker_nick(raw) or raw).strip().lower()
+                    if them and me and them == me:
+                        info(f"INFO git-claim ack already-accepted nick={src}")
+                        return
         info(f"INFO git-claim ack no offer nick={src}")
 
     def _git_accept(self, src: str, target: str, body: str) -> None:
