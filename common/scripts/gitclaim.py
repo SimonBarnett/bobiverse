@@ -706,6 +706,62 @@ def row_is_digest_issue(row: dict) -> bool:
     return digest_issue_reason(row) is not None
 
 
+# FR #11786: intake digest titles when resync left labels/body empty on the row.
+STALE_DIGEST_TITLE_RE = re.compile(r"(?i)^Digest:\s+\S")
+
+
+def row_stale_digest_gate_reason(row: dict) -> str | None:
+    """FR #11786: stale queue rows for go-gate digests without labels or Kind: body.
+
+    BOB-G3 still avoids title heuristics for monitor/Depends-on parsing; offer/assign
+    additionally refuse ``Digest: …`` FR rows that have no label/kind metadata so
+    implement seats are not handed a go-gate epic (class of #11390 / #11786).
+    """
+    if not isinstance(row, dict) or _canon_task(row) != "FR":
+        return None
+    if _row_is_pr_shaped_issue(row):
+        return None
+    if digest_issue_reason(row):
+        return None
+    title = str(row.get("title") or "").strip() or str(row.get("line") or "").strip()
+    if not STALE_DIGEST_TITLE_RE.match(title):
+        return None
+    if _depend_row_label_names(row):
+        return None
+    body = str(row.get("body") or "")
+    if DIGEST_KIND_BODY_RE.search(body) or FR_DIGEST_KIND_BODY_RE.search(body):
+        return None
+    return "stale_digest_gate"
+
+
+def row_digest_gate_reason(row: dict) -> str | None:
+    """Offer/assign skip reason for digest gate rows (labels/kind or stale title)."""
+    why = digest_issue_reason(row)
+    if why:
+        return why
+    return row_stale_digest_gate_reason(row)
+
+
+def row_is_digest_gate(row: dict) -> bool:
+    return row_digest_gate_reason(row) is not None
+
+
+def clear_digest_gate_sticky_offers(doc: dict) -> bool:
+    """Clear offered_to pins on digest gate rows (FR #11786 heal class of #11390)."""
+    if not isinstance(doc, dict):
+        return False
+    changed = False
+    for row in doc.get("unaccepted") or []:
+        if not isinstance(row, dict):
+            continue
+        if not row_is_digest_gate(row):
+            continue
+        if str(row.get("offered_to") or "").strip():
+            clear_sticky_offer_fields(row)
+            changed = True
+    return changed
+
+
 def clear_sticky_offer_fields(row: dict) -> None:
     """Drop offered_to / offered_ts / offered_channel / offered_via on one row."""
     if not isinstance(row, dict):
@@ -741,7 +797,7 @@ def clear_held_fr_sticky_offers(doc: dict) -> list[str]:
         had_offer = bool(str(row.get("offered_to") or "").strip())
         clear_sticky_offer_fields(row)
         # BOB-G3: digest gate records stay queued even when held.
-        if digest_issue_reason(row):
+        if row_is_digest_gate(row):
             keep.append(row)
             if had_offer:
                 dropped.append(f"{_row_drop_label(row)} fr_hold_clear_offer")
@@ -2508,7 +2564,7 @@ def format_list_line(
     title = _job_title(row)
     # Fixed prefix must never be truncated away.
     mark = "[critical] " if _fi_list.row_is_priority_critical(row) else ""
-    if digest_issue_reason(row):
+    if row_is_digest_gate(row):
         mark = f"{mark}[digest] "
     head = f"#{index} {mark}{task} {repo}{ident} {age}"
     budget = max(8, int(line_max) - len(head.encode("utf-8")) - 1)
@@ -16415,7 +16471,7 @@ def _first_live_offer_skip(
         skip_why = row_skip_fr_reason(cand)
         if skip_why:
             return f"{key}:{skip_why}"
-        if digest_issue_reason(cand):
+        if row_is_digest_gate(cand):
             return f"{key}:digest-gate"
         skip_why = row_fr_skip_offer_reason(cand)
         if skip_why:
@@ -16558,6 +16614,9 @@ def offer_focus_top(
                 purged = True
             # FR #9402 / #9406: drop hold-gated FR sticky offers before pick.
             if clear_held_fr_sticky_offers(doc):
+                purged = True
+            # FR #11786: digest go-gates must not keep a sticky offer pin.
+            if clear_digest_gate_sticky_offers(doc):
                 purged = True
             # FR #9835: drop stamped CLOSED FR sticky offers/holds before pick.
             if clear_closed_fr_sticky_offers(doc, home):
@@ -16737,9 +16796,19 @@ def offer_focus_top(
                         ):
                             purged = True
                     return None
-                # BOB-G3 / FR #9108: Digest gate records stay queued (even when held);
+                # BOB-D6 / FR #8810 / FR #11786: hydrate empty body/labels before digest gate.
+                if _canon_task(cand) == "FR":
+                    _body_before = str(cand.get("body") or "")
+                    _labels_before = list(cand.get("labels") or [])
+                    ensure_fr_queue_body(cand, fetch_issue=fetch_issue)
+                    if (
+                        str(cand.get("body") or "") != _body_before
+                        or list(cand.get("labels") or []) != _labels_before
+                    ):
+                        purged = True
+                # BOB-G3 / FR #9108 / FR #11786: Digest gate rows stay queued (even when held);
                 # never offer as work. Held digests must remain for Depends-on go-gate.
-                if digest_issue_reason(cand):
+                if row_is_digest_gate(cand):
                     return None
                 # FR #4009 / #8741: hold or park-only FR - skip offer; purge so it leaves unaccepted.
                 # FR #9402: pass home so offered_to seat-holds clear with the drop.
@@ -16759,13 +16828,6 @@ def offer_focus_top(
                     ):
                         purged = True
                     return None
-                # BOB-D6 / FR #8810: empty queue body → fetch issue body before Depends-on parse
-                # (fail-when: silent offer with empty body). Persist stamp when filled.
-                if _canon_task(cand) == "FR":
-                    _body_before = str(cand.get("body") or "")
-                    ensure_fr_queue_body(cand, fetch_issue=fetch_issue)
-                    if str(cand.get("body") or "") != _body_before:
-                        purged = True
                 # FR #9455 bob_g1_shared_gate: one Depends-on gate (offer = assign = stuck).
                 if depends_gate_reason(
                     cand,
@@ -17306,8 +17368,8 @@ def offer_top(
                             continue
                     i += 1
                     continue
-                # BOB-G3: held digests stay as gate records (skip only).
-                if digest_issue_reason(row):
+                # BOB-G3 / FR #11786: digests stay as gate records (skip only).
+                if row_is_digest_gate(row):
                     i += 1
                     continue
                 # FR #4009 / #8741: hold or park-only FR - skip and purge from unaccepted.
@@ -20709,6 +20771,39 @@ FR_BODY_FETCH_CACHE_TTL_S = 60.0
 FR_BODY_FETCH_SHARED_CACHE = TTLCache(FR_BODY_FETCH_CACHE_TTL_S)
 
 
+def _labels_from_issue_dict(issue: dict) -> list[str]:
+    """Normalize GitHub issue label names from REST / seam dicts."""
+    out: list[str] = []
+    if not isinstance(issue, dict):
+        return out
+    for item in issue.get("labels") or []:
+        if isinstance(item, dict):
+            name = str(item.get("name") or "").strip()
+        elif isinstance(item, str):
+            name = item.strip()
+        else:
+            name = ""
+        if name:
+            out.append(name)
+    return out
+
+
+def _apply_fetched_issue_stamps(row: dict, issue: dict) -> None:
+    """Stamp body and labels from a fetched issue dict (FR #8810 / #11786)."""
+    if not isinstance(row, dict) or not isinstance(issue, dict):
+        return
+    body = str(issue.get("body") or "")
+    if body.strip():
+        row["body"] = _body_for_queue(body)
+    if not _depend_row_label_names(row):
+        labs = _labels_from_issue_dict(issue)
+        if labs:
+            row["labels"] = list(labs)
+    title = str(issue.get("title") or "").strip()
+    if title and not str(row.get("title") or "").strip():
+        row["title"] = title
+
+
 def ensure_fr_queue_body(
     row: dict,
     *,
@@ -20718,13 +20813,18 @@ def ensure_fr_queue_body(
     """BOB-D6 / FR #8810: fetch GitHub issue body when the queue row body is empty.
 
     Stamps ``row["body"]`` via ``_body_for_queue`` so Depends-on parse sees the stamp.
+    FR #11786: also stamps empty ``labels`` from the same fetch when the row lacked them.
     Non-FR rows and rows that already have a non-blank body are unchanged (no fetch).
     ``fetch_issue(repo, num)`` is the test seam; offline paths pass None (FR #10998).
     """
     if not isinstance(row, dict) or _canon_task(row) != "FR":
         return str((row or {}).get("body") or "") if isinstance(row, dict) else ""
     existing = str(row.get("body") or "")
-    if existing.strip():
+    raw_labels = row.get("labels")
+    labels_missing = isinstance(raw_labels, (list, tuple, str)) and not _depend_row_label_names(
+        row
+    )
+    if existing.strip() and not labels_missing:
         return existing
     repo = str(row.get("repo") or "").strip()
     num = str(row.get("id") or "").strip().lstrip("#")
@@ -20734,6 +20834,9 @@ def ensure_fr_queue_body(
     key = f"fr_body:{repo}#{num}"
     hit = store.get(key, _CACHE_MISS) if hasattr(store, "get") else _CACHE_MISS
     if hit is not _CACHE_MISS:
+        if isinstance(hit, dict):
+            _apply_fetched_issue_stamps(row, hit)
+            return str(row.get("body") or "") or existing
         body_hit = str(hit or "")
         if body_hit.strip():
             row["body"] = _body_for_queue(body_hit)
@@ -20747,16 +20850,20 @@ def ensure_fr_queue_body(
         issue = getter(repo, num)
     except Exception:
         issue = None
-    fetched = ""
     if isinstance(issue, dict):
-        fetched = str(issue.get("body") or "")
-    try:
-        store[key] = fetched
-    except Exception:
-        if isinstance(store, dict):
-            store[key] = fetched
-    if fetched.strip():
-        row["body"] = _body_for_queue(fetched)
+        _apply_fetched_issue_stamps(row, issue)
+        try:
+            store[key] = issue
+        except Exception:
+            if isinstance(store, dict):
+                store[key] = issue
+    else:
+        try:
+            store[key] = ""
+        except Exception:
+            if isinstance(store, dict):
+                store[key] = ""
+    if str(row.get("body") or "").strip():
         return str(row.get("body") or "")
     return existing
 
@@ -21467,7 +21574,7 @@ def assign_row(
             if hold_why:
                 prefix = "row park-only" if hold_why.startswith("park-only") else "row on hold"
                 return "refused", f"{prefix}: {hold_why}"
-            digest_why = digest_issue_reason(cand)
+            digest_why = row_digest_gate_reason(cand)
             if digest_why:
                 return "refused", f"row is digest gate (not work): {digest_why}"
             # FR #9833 / #9875: !assign obeys build-jeeves dispatch lock (same as !bored / !list).
@@ -21759,7 +21866,7 @@ def prune_unassignable_queue(home: Path) -> dict:
                 task = str(row.get("task") or "").upper()
                 # BOB-G3 / FR #9821: keep digest gate rows even when fr-digest is
                 # SKIP_FR or the digest carries hold (token-free Depends-on gate).
-                if task == "FR" and digest_issue_reason(row):
+                if task == "FR" and row_is_digest_gate(row):
                     keep.append(row)
                     continue
                 if task == "FR" and row_skip_fr_reason(row):
