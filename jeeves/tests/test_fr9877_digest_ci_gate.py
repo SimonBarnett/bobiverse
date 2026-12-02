@@ -147,7 +147,7 @@ def test_fixture_open_child_finding(tmp_path, monkeypatch):
     assert payload["verdict"] == "BLOCK_DIGEST_CI"
     assert payload["soft_ok"] is False
     assert payload["source"] == "fixture"
-    assert payload["auth"] == "none"
+    assert payload["auth"] == "fixture"
     assert "digest_child_open" in payload["reasons"]
 
 

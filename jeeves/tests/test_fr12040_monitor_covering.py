@@ -34,7 +34,7 @@ def test_fr11965_ensure_loads_chair_log_freshness():
     assert (found / "chair_log_freshness.py").is_file()
     cp = _load("chair_progress")
     clf = cp._load_chair_log_freshness()
-    assert hasattr(clf, "cmd_trace_stall_snapshot") or hasattr(clf, "progress_snapshot") or True
+    assert hasattr(clf, "cmd_trace_stall_snapshot") or hasattr(clf, "progress_snapshot")
 
 
 def test_fr12039_auth_missing_not_block(tmp_path, monkeypatch):
