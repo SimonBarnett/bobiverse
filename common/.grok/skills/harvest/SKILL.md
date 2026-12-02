@@ -1150,6 +1150,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Non-chair monitor: ear-relay !assign only; if flamingo !bored has no Jeeves reply check walrus stdout for DigestLockBusy/socket closed and Restart-Service ircJeeves (never Ergo).
 <!-- harvest-tip:intake-in_ba6e111dd6a9458a -->
 - reap: silent Start-Bob receipts are audit-only; ticket_closure CLOSE_COMMENT should cite PR11989 after NSSM exempt ships.
+<!-- harvest-tip:intake-in_743cc1210c6b4968 -->
+- not-run is not FR8017 deterministic cooldown --- use permanent giveup_seats on unaccepted, not deterministic_nack_until.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
