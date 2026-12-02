@@ -5274,7 +5274,6 @@ function Get-BobTrayHover {
         if ($pool.heading) { $poolLines += ('  {0}' -f $pool.heading) }
     }
     $ghPosting = $null
-    $ghPosting = $null
     $ghLine = $null
     if (-not $LocalOnly) {
         try { $ghPosting = Get-BobGhPostingReadiness } catch { $ghPosting = $null }
