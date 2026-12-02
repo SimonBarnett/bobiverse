@@ -2483,6 +2483,7 @@ function Assert-BobiverseJobWorktreePath {
 # .git\info\exclude, so `git status` shows only real edits under <product>\ and common\.
 # FR #1157 / #4895: leftover fix/* tips (merged / upstream gone) auto-switch back to main before ff;
 # #4895 also when dirty vs HEAD but work tree already equals origin/main (hotpatch). BOBIVERSE_KEEP_BRANCH=1 opts out.
+# FR #11873: stale mid-rebase install roots (not a live seat) run rebase --quit/--abort then continue return-to-main ff.
 # ---------------------------------------------------------------------------------------------------------------------------
 $script:BobiverseDefaultRemote = 'https://github.com/SimonBarnett/bobiverse.git'
 
@@ -2842,6 +2843,49 @@ function Report-BobiverseSyncFfStall {
     } catch { }
 }
 
+function Test-BobiverseLiveJobSeatAtRoot {
+    <# FR #11873 / #3641: true when a fresh or live .bobiverse-seat protects this checkout from install heal. #>
+    param([Parameter(Mandatory)][string]$Root)
+    $marker = Join-Path $Root '.bobiverse-seat'
+    if (-not (Test-Path -LiteralPath $marker)) { return $false }
+    try {
+        $raw = [IO.File]::ReadAllText($marker)
+        $obj = $raw | ConvertFrom-Json
+        $seatPid = 0
+        if ($obj.PSObject.Properties.Name -contains 'pid') { $seatPid = [int]$obj.pid }
+        if ($seatPid -gt 0) {
+            $alive = Get-Process -Id $seatPid -ErrorAction SilentlyContinue
+            if ($null -ne $alive) {
+                try {
+                    $fullRoot = [IO.Path]::GetFullPath($Root).TrimEnd('\')
+                    $proc = Get-CimInstance Win32_Process -Filter ("ProcessId={0}" -f $seatPid) -ErrorAction SilentlyContinue
+                    if ($proc) {
+                        $cl = [string]$proc.CommandLine
+                        if ($cl -and $cl.IndexOf($fullRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+                    }
+                } catch { return $true }
+            }
+        }
+        $mtime = (Get-Item -LiteralPath $marker).LastWriteTimeUtc
+        if (([datetime]::UtcNow - $mtime).TotalHours -lt 48) { return $true }
+    } catch { return $true }
+    return $false
+}
+
+function Test-BobiverseSeatOnlyPorcelainDirty {
+    param([AllowEmptyCollection()][string[]]$Lines)
+    $lines = @($Lines | Where-Object { "$_".Trim() })
+    if (-not $lines.Count) { return $true }
+    foreach ($line in $lines) {
+        $raw = "$line"
+        if ($raw.Length -lt 4) { return $false }
+        $path = $raw.Substring(3).Trim()
+        if ($path.Contains(' -> ')) { $path = ($path -split ' -> ', 2)[1].Trim() }
+        if ($path -ne '.bobiverse-seat') { return $false }
+    }
+    return $true
+}
+
 function Sync-BobiverseWorkTree {
     <#
     .SYNOPSIS
@@ -2935,12 +2979,50 @@ function Sync-BobiverseWorkTree {
                 return (Done "operation in progress ($m); not touching the work tree")
             }
         }
+        $rebaseKind = ''
         foreach ($m in 'rebase-merge', 'rebase-apply') {
             $gp = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('rev-parse', '--git-path', $m)) -TimeoutSec 15
             $p = (($gp.Out | Select-Object -First 1) + '').Trim()
             if ($p -and (Test-Path -LiteralPath $p)) {
+                $rebaseKind = $m
+                break
+            }
+        }
+        if ($rebaseKind) {
+            $rebaseCleared = $false
+            if ($env:BOBIVERSE_KEEP_BRANCH -ne '1') {
+                $stRb = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('status', '--porcelain')) -TimeoutSec 20
+                $porcelainRb = @($stRb.Out | Where-Object { "$_".Trim() })
+                $liveSeat = Test-BobiverseLiveJobSeatAtRoot -Root $root
+                $seatOnlyDirty = Test-BobiverseSeatOnlyPorcelainDirty -Lines $porcelainRb
+                $cleanEnough = (-not $porcelainRb.Count) -or $seatOnlyDirty
+                if ($cleanEnough -and (-not $liveSeat)) {
+                    $rq = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('rebase', '--quit')) -TimeoutSec 120
+                    $cleared = ($rq.Code -eq 0)
+                    if (-not $cleared) {
+                        foreach ($l in ($rq.Out | Select-Object -First 3)) { $log.Add("  $l") }
+                        $ra = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('rebase', '--abort')) -TimeoutSec 120
+                        $cleared = ($ra.Code -eq 0)
+                        if (-not $cleared) {
+                            foreach ($l in ($ra.Out | Select-Object -First 3)) { $log.Add("  $l") }
+                        }
+                    }
+                    if ($cleared) {
+                        $chk = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('rev-parse', '--git-path', $rebaseKind)) -TimeoutSec 15
+                        $cp = (($chk.Out | Select-Object -First 1) + '').Trim()
+                        if ($cp -and (Test-Path -LiteralPath $cp)) {
+                            $cleared = $false
+                            $log.Add("WARN worktree-rebase-quit FR#11873: $rebaseKind still present after quit/abort")
+                        } else {
+                            $log.Add("INFO worktree-rebase-quit stale $rebaseKind (not live seat; FR #11873)")
+                            $rebaseCleared = $true
+                        }
+                    }
+                }
+            }
+            if (-not $rebaseCleared) {
                 $res.Ok = $true
-                return (Done "operation in progress ($m); not touching the work tree")
+                return (Done "operation in progress ($rebaseKind); not touching the work tree")
             }
         }
         # FR #1074: longer default timeout + retries so transient GitHub slowness does not leave offer gates stale.

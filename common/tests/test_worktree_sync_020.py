@@ -32,6 +32,25 @@ def write(p: Path, text: str):
     p.write_text(text, encoding="utf-8", newline="\n")
 
 
+def plant_stale_rebase_install(r: Path, branch: str = "fr-stale-11873") -> None:
+    """Leave a clean detached checkout mid-rebase (install-root stale state)."""
+    git(r, "switch", "-q", "-c", branch)
+    write(r / "bob/scripts/stale_rebase.ps1", "# stale rebase\n")
+    git(r, "add", "-A")
+    git(r, "commit", "-q", "-m", "stale rebase tip")
+    head = git(r, "rev-parse", "HEAD").stdout.strip()
+    onto = git(r, "rev-parse", "main").stdout.strip()
+    rb = Path(git(r, "rev-parse", "--git-path", "rebase-merge").stdout.strip())
+    rb.mkdir(parents=True, exist_ok=True)
+    (rb / "head-name").write_text(f"refs/heads/{branch}\n", encoding="utf-8", newline="\n")
+    (rb / "onto").write_text(onto + "\n", encoding="utf-8", newline="\n")
+    (rb / "orig-head").write_text(head + "\n", encoding="utf-8", newline="\n")
+    (rb / "msgnum").write_text("1\n", encoding="utf-8", newline="\n")
+    (rb / "end").write_text("1\n", encoding="utf-8", newline="\n")
+    (rb / "git-rebase-todo").write_text(f"pick {head} stale\n", encoding="utf-8", newline="\n")
+    git(r, "checkout", "--detach", head)
+
+
 @pytest.fixture()
 def world(tmp_path):
     """seed clone -> bare 'remote' with the split layout; ai root + install dirs under tmp."""
@@ -428,6 +447,44 @@ def test_in_progress_merge_on_linked_worktree_is_not_touched(world):
     assert (wt / "bob/scripts/b2.ps1").read_text() != "# upstream b2\n"
 
 
+def test_fr11873_stale_detached_rebase_returns_to_main(world):
+    """FR #11873: stale install rebase (not a live seat) quits and ff composes main."""
+    r = world.root("bob")
+    assert world.sync("bob").returncode == 0
+    plant_stale_rebase_install(r)
+    assert git(r, "rev-parse", "--git-path", "rebase-merge").returncode == 0
+    world.upstream("bob/scripts/b1.ps1", "# upstream after heal\n", msg="after heal")
+    out = world.sync("bob")
+    assert out.returncode == 0, out.text
+    assert "worktree-rebase-quit" in out.text and "11873" in out.text
+    assert git(r, "symbolic-ref", "--short", "HEAD", check=False).stdout.strip() == "main"
+    assert (r / "bob/scripts/b1.ps1").read_text() == "# upstream after heal\n"
+
+
+def test_fr11873_fresh_seat_marker_leaves_rebase(world):
+    """FR #11873: protected fresh .bobiverse-seat still blocks install heal."""
+    r = world.root("bob")
+    assert world.sync("bob").returncode == 0
+    plant_stale_rebase_install(r)
+    write(r / ".bobiverse-seat", '{"nick":"seat","pid":0,"issue":1,"repo":"SimonBarnett/bobiverse"}\n')
+    world.upstream("bob/scripts/b1.ps1", "# upstream blocked\n", msg="blocked upstream")
+    out = world.sync("bob")
+    assert out.returncode == 0 and "operation in progress" in out.text
+    assert (r / "bob/scripts/b1.ps1").read_text() != "# upstream blocked\n"
+
+
+def test_fr11873_dirty_rebase_left_alone(world):
+    """FR #11873: dirty mid-rebase work is not auto-quit."""
+    r = world.root("bob")
+    assert world.sync("bob").returncode == 0
+    plant_stale_rebase_install(r)
+    write(r / "bob/scripts/b1.ps1", "# dirty conflict work\n")
+    world.upstream("bob/scripts/b1.ps1", "# upstream dirty\n", msg="dirty upstream")
+    out = world.sync("bob")
+    assert out.returncode == 0 and "operation in progress" in out.text
+    assert (r / "bob/scripts/b1.ps1").read_text() == "# dirty conflict work\n"
+
+
 # ---------------------------------------------------------------- wiring / docs
 def _t(rel):
     return (REPO / rel).read_text(encoding="utf-8-sig")
@@ -449,6 +506,7 @@ def test_sync_script_precedence_and_safety_contract():
     assert "--ff-only" in c and "sparse-checkout" in c and "'--no-cone'" in c
     sync_fn = c.split("function Sync-BobiverseWorkTree")[1].split("function Test-BobiverseSplitRepo")[0]
     assert "rev-parse" in sync_fn and "--verify" in sync_fn and "MERGE_HEAD" in sync_fn
+    assert "worktree-rebase-quit" in sync_fn and "FR #11873" in sync_fn
     assert "Join-Path $root \".git\\$m\"" not in sync_fn
     assert "Join-Path $root '.git\\$m'" not in sync_fn
     for forbidden in ("reset --hard", "'reset'", "'stash'", "'clean'", "checkout', '-f'", "'--force'"):
