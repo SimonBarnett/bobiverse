@@ -105,6 +105,26 @@ def cloud_seat_launch_exempt(cmdline: str) -> bool:
     return "run.ps1" in low or "launch-cursor.ps1" in low
 
 
+_SERVICE_WRAPPER_SCRIPTS = (
+    "start-bob.ps1",
+    "start-jeeves.ps1",
+    "start-aircconsole.ps1",
+    "start-aircconsole-fleet.ps1",
+    "start-bobcallbacksupervised.ps1",
+    "start-bobfleettray.ps1",
+)
+
+
+def bobiverse_service_launch_exempt(cmdline: str) -> bool:
+    """Do not reap NSSM service PowerShell wrappers (FR #11987 / #11992 / #11953).
+
+    Start-* wrappers can sit quiet for minutes during out-of-process git sync
+    (FR #9508) with no stdout redirect for the watchdog to observe.
+    """
+    low = (cmdline or "").lower().replace("/", "\\")
+    return any(name in low for name in _SERVICE_WRAPPER_SCRIPTS)
+
+
 def guess_log_path(cmdline: str) -> Optional[Path]:
     text = cmdline or ""
     m = _REDIRECT_RX.search(text)
@@ -297,6 +317,9 @@ class SilentProcessWatchdog:
             if pid in self._spare:
                 continue
             if cloud_seat_launch_exempt(row.cmdline):
+                self._track.pop(pid, None)
+                continue
+            if bobiverse_service_launch_exempt(row.cmdline):
                 self._track.pop(pid, None)
                 continue
             act = self._read_activity(pid)

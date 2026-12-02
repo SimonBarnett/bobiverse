@@ -194,6 +194,30 @@ def resolve_install_root(raw: str | None = None) -> str:
 
 # FR #10146: worker seats call the public skill catalog. Do not launch a local stdio MCP.
 BOB_SKILL_MCP_URL = "https://bob-mcp.ntsa.uk/mcp"
+# FR #11954: bounded GetDynamicTools retries before skill-dag-mcp-down on Cursor seats.
+SKILL_DAG_JOIN_WAIT_S = 8
+SKILL_DAG_JOIN_PROBE_MAX = 4
+
+
+def skill_dag_join_delay_prose() -> str:
+    """How long cloud/desktop Cursor seats wait for skill-dag in GetDynamicTools (FR #11954)."""
+    return (
+        "On Cursor, skill-dag joins the dynamic MCP catalog a few seconds after the session starts. "
+        f"If GetDynamicTools does not list the skill-dag namespace yet, wait {SKILL_DAG_JOIN_WAIT_S} seconds "
+        f"and call GetDynamicTools again, up to {SKILL_DAG_JOIN_PROBE_MAX} times, "
+        "before treating the MCP as down."
+    )
+
+
+def skill_dag_cloud_mrb_exempt_prose() -> str:
+    """MRB may continue when skill-dag never joins but the cursor namespace is present (FR #11954)."""
+    return (
+        f"Cloud MRB (FR #11954): after those probes, if GetDynamicTools still lists only the "
+        "`cursor` namespace (no `skill-dag`), continue this MRB from "
+        "`bob/.grok/skills/bobiverse-bob-job-mrb/SKILL.md` in the workspace "
+        "— do not GIVEUP skill-dag-mcp-down for that case. "
+        "FR/FIX/UAT seats still GIVEUP when skill-dag never joins."
+    )
 
 
 def skill_dag_remote_mcp_entry() -> dict:
@@ -3841,6 +3865,11 @@ def _worker_prompt_from_install_tip(worker_dir: str, home: str, machine: str, ni
         # FR #10268: public https://bob-mcp.ntsa.uk/mcp has no resolve tool; ignore stale tips.
         if "MCP resolve then get_skill" in raw or "(resolve, then get_skill)" in raw:
             continue
+        # FR #11954/#11959: flat install tips lag repo; use builtin join-delay prose until tip-heal.
+        if BOB_SKILL_MCP_URL not in raw:
+            continue
+        if f"wait {SKILL_DAG_JOIN_WAIT_S} seconds" not in raw:
+            continue
         rendered = _apply_worker_prompt_tokens(raw, worker_dir, home, machine, nick)
         if "bob/bob/scripts" in rendered.replace("\\", "/"):
             continue
@@ -3863,9 +3892,7 @@ def _worker_prompt_builtin(worker_dir: str, home: str, machine: str, nick: str) 
         f"You are a NEW Bobiverse worker agent (fresh session - never resume or continue an older one). "
         f"Your working folder is {worker_dir}. FIRST use the MCP server skill-dag at {BOB_SKILL_MCP_URL}. "
         f"Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path. "
-        f"On Cursor, skill-dag joins the dynamic MCP catalog a few seconds after the session starts. "
-        f"If GetDynamicTools does not list the skill-dag namespace yet, wait and call GetDynamicTools again "
-        f"before treating the MCP as down. Do not POST or Invoke-RestMethod that URL. "
+        f"{skill_dag_join_delay_prose()} Do not POST or Invoke-RestMethod that URL. "
         f"Do not read a process-local skill-dag-core stub. Do not WebFetch that URL. "
         f"Do not run skill_dag_mcp.py, do not run a command from .cursor\\mcp.json, "
         f"and do not read {worker_dir}\\.grok\\skills. "
@@ -4517,10 +4544,18 @@ def write_cursor_skill_dag_mcp_config(
     return cfg
 
 
-def write_cursor_skill_dag_mcp_config_if_agent(spec: LaunchSpec) -> None:
+def write_cursor_skill_dag_mcp_config_if_agent(
+    spec: LaunchSpec,
+    *,
+    home: str | Path | None = None,
+) -> None:
     if not getattr(spec, "write_cursor_skill_dag_mcp", False):
         return
-    write_cursor_skill_dag_mcp_config(spec.cwd, job_worktree=getattr(spec, "skill_dag_job_worktree", None))
+    write_cursor_skill_dag_mcp_config(
+        spec.cwd,
+        job_worktree=getattr(spec, "skill_dag_job_worktree", None),
+        home=home,
+    )
 
 
 def refresh_live_skill_dag_mcp_files(
@@ -6523,7 +6558,8 @@ def build_launch(kind: str, mode: str, cwd: str, prompt: str, exe: str, run_dir:
         files[lfile] = "\n".join(["$ErrorActionPreference = 'Stop'", f"$prompt = [IO.File]::ReadAllText('{esc(pfile)}')",
                                   f"Set-Location -LiteralPath '{esc(cwd)}'", agent_line, "exit $LASTEXITCODE"])
         if str(mode).strip().lower() == "agent":
-            mcp_path = str(Path(cwd) / CURSOR_SKILL_DAG_MCP_RELPATH)
+            project = cursor_git_project_root(cwd)
+            mcp_path = str(Path(project) / CURSOR_SKILL_DAG_MCP_RELPATH)
             files[mcp_path] = json.dumps(
                 cursor_skill_dag_mcp_document(cwd, job_worktree=job_wt), indent=2
             ) + "\n"
@@ -15336,6 +15372,27 @@ def load_opencode_delivery():
     return _OPENCODE_DELIVERY
 
 
+_SILENT_PROCESS_WATCHDOG = None
+_SILENT_PROCESS_WATCHDOG_MTIME = -1.0
+
+
+def load_silent_process_watchdog():
+    """FR #12062: reload silent_process_watchdog when its mtime changes (FR #8283 pattern)."""
+    global _SILENT_PROCESS_WATCHDOG, _SILENT_PROCESS_WATCHDOG_MTIME
+    import importlib
+
+    import silent_process_watchdog as spw
+
+    try:
+        mtime = float(Path(spw.__file__).stat().st_mtime)
+    except OSError:
+        mtime = _SILENT_PROCESS_WATCHDOG_MTIME
+    if _SILENT_PROCESS_WATCHDOG is None or mtime != _SILENT_PROCESS_WATCHDOG_MTIME:
+        _SILENT_PROCESS_WATCHDOG = importlib.reload(spw)
+        _SILENT_PROCESS_WATCHDOG_MTIME = mtime
+    return _SILENT_PROCESS_WATCHDOG
+
+
 def job_task_kind(job_key: str) -> str:
     """FR #8248: FR, MRB, UAT, or FIX from the job key. Empty when unknown."""
     return load_opencode_delivery().job_task_kind(job_key)
@@ -22056,7 +22113,7 @@ class Supervisor:
     def _maybe_silent_process_watchdog(self) -> None:
         """FR #10487: running watchdog reaps host-wedged tool processes (no new shell)."""
         try:
-            import silent_process_watchdog as spw
+            spw = load_silent_process_watchdog()
         except Exception:
             return
         spare = [os.getpid()]

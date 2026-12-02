@@ -34,6 +34,8 @@ API_AGENTS = "https://api.cursor.com/v1/agents"
 DAG_MCP_NAME = "skill-dag"
 DAG_MCP_URL = "https://bob-mcp.ntsa.uk/mcp"
 SKILL_MCP_HOSTS = frozenset({"bob.ntsa.uk", "bob-mcp.ntsa.uk"})
+# FR #11954 / copilot parity: handoff document under home/cloud-seats/<nick>/.
+CLOUD_SEAT_START_CONFIG = "start-config.json"
 _SECRET_KEYS = re.compile(r"(?i)(token|password|passwd|secret|api_key|authorization)")
 _ASSIGN_RE = re.compile(
     r"^(?P<nick>[^\s:]+):\s+(?P<task>[A-Za-z]+)\s+(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<num>\d+)\b"
@@ -863,7 +865,38 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
     return via
 
 
-def cursor_worker_argv(exe: str, cwd: str, prompt: str, run_dir: Path | str) -> list[str]:
+def cloud_seat_home(install_root: Path | str, nick: str) -> Path:
+    safe = re.sub(r"[^a-z0-9-]", "", (nick or "").strip().lower()) or "cloud-seat"
+    return Path(install_root) / "home" / "cloud-seats" / safe
+
+
+def cloud_seat_start_config_document() -> dict[str, list[dict[str, str]]]:
+    """Remote skill-dag MCP for cloud shop seats (FR #11954; parity with copilot start-config)."""
+    return {"mcpServers": [dag_mcp_server()]}
+
+
+def write_cloud_seat_start_config(install_root: Path | str, nick: str) -> Path | None:
+    dest = cloud_seat_home(install_root, nick)
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        path = dest / CLOUD_SEAT_START_CONFIG
+        path.write_text(
+            json.dumps(cloud_seat_start_config_document(), indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return path
+    except OSError:
+        return None
+
+
+def cursor_worker_argv(
+    exe: str,
+    cwd: str,
+    prompt: str,
+    run_dir: Path | str,
+    *,
+    mcp_home: str | None = None,
+) -> list[str]:
     """Start the cloud seat with the Weights Bob row (CLI, model, context, effort)."""
     if not (cwd or "").strip():
         raise ValueError("cloud seat workspace is empty")
@@ -903,7 +936,7 @@ def cursor_worker_argv(exe: str, cwd: str, prompt: str, run_dir: Path | str) -> 
     for path, text in spec.files.items():
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(text, encoding="utf-8")
-    bob_worker.write_cursor_skill_dag_mcp_config_if_agent(spec)
+    bob_worker.write_cursor_skill_dag_mcp_config_if_agent(spec, home=mcp_home)
     _apply_bob_row_to_cursor_launcher(rd, cwd, row)
     return list(spec.argv)
 
@@ -1122,6 +1155,7 @@ def read_new_outbox(path: Path | str, offset: int, flush: bool = False) -> tuple
 
 def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outbox: str = "", nick: str = "") -> str:
     """Program already ACK'd. This nick finishes only its own job."""
+    import bob_worker
     import dotnet_sdk
 
     kind = (task or "FR").upper()
@@ -1129,6 +1163,9 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outb
     who = nick or "this seat"
     channel = shop or "the machine shop"
     agentirc = dotnet_sdk.mrb_dotnet_extra_lines(kind, repo)
+    mrb_exempt = ""
+    if kind == "MRB":
+        mrb_exempt = " " + bob_worker.skill_dag_cloud_mrb_exempt_prose()
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
@@ -1137,13 +1174,12 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outb
         f"The program already wrote ACK {kind} {repo}#{num} to this nick's own outbox. "
         f"FIRST use the MCP server skill-dag at {DAG_MCP_URL}. "
         f"Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path. "
-        f"On Cursor, skill-dag joins the dynamic MCP catalog a few seconds after the session starts. "
-        f"If GetDynamicTools does not list the skill-dag namespace yet, wait and call GetDynamicTools again "
-        f"before treating the MCP as down. Do not POST or Invoke-RestMethod that URL. "
+        f"{bob_worker.skill_dag_join_delay_prose()} Do not POST or Invoke-RestMethod that URL. "
         f"Do not read a process-local skill-dag-core stub. Do not WebFetch that URL. "
         f"Do not run skill_dag_mcp.py, do not run a command from .cursor\\mcp.json, "
-        f"and do not read .grok\\skills. "
-        f"If that MCP is missing or dead, GIVEUP with reason skill-dag-mcp-down. "
+        f"and do not read ~/.grok\\skills.{mrb_exempt} "
+        "If skill-dag is still missing or dead after those probes, GIVEUP with reason skill-dag-mcp-down "
+        "(Cloud MRB: not when only the cursor namespace remains — see FR #11954 above). "
         f"Do not invent skill bodies. Do not git clone a skill book. "
         f"Finish only by appending to {box}. Never write the ear home outbox. "
         f"Each line is PRIVMSG {channel} :<text>. "
@@ -1403,8 +1439,18 @@ def dag_mcp_server() -> dict[str, str]:
     return {"name": DAG_MCP_NAME, "url": DAG_MCP_URL}
 
 
-def prepare_seat_workspace(source: str, nick: str, num: str) -> str:
-    """Git worktree the agent starts in. Not a skill-repo clone."""
+def prepare_seat_workspace(
+    source: str,
+    nick: str,
+    num: str,
+    *,
+    mcp_home: str | None = None,
+) -> str:
+    """Git worktree the agent starts in. Not a skill-repo clone.
+
+    FR #11988: write project ``.cursor/mcp.json`` and seat-profile MCP approval
+    as soon as the worktree exists so skill-dag is registered before agent.cmd starts.
+    """
     src = Path(source or "")
     if not source or not src.exists():
         return source
@@ -1422,7 +1468,9 @@ def prepare_seat_workspace(source: str, nick: str, num: str) -> str:
             check=False, capture_output=True, text=True, timeout=60,
         )
     if git_marker.exists():
-        return str(dest)
+        path = str(dest)
+        write_skill_dag_mcp(path, mcp_home or "")
+        return path
     return source
 
 
@@ -2063,6 +2111,7 @@ def report_agent_error(
     """CAST IRON: every cloud-agent error is an intake issue on bobiverse."""
     why = cloud_intake_why(reason, detail, exc=exc)
     evidence = safe_irc_reason(detail)
+    intake_key = f"cloud-agent:{nick}:{job}:{why}"[:128]
     payload = {
         "kind": "issue",
         "repo": "SimonBarnett/bobiverse",
@@ -2074,7 +2123,8 @@ def report_agent_error(
             f"agent log: home/cloud-seats/{nick}/agent.log\n"
             f"fix: the ear raises {why} with POST /bob/v1/intake"
         ),
-        "idempotency_key": f"cloud-agent:{nick}:{job}:{why}"[:128],
+        "idempotency_key": intake_key,
+        "dedupe_key": intake_key,
         "source": {"machine": nick.split("-")[0], "agent": "ear-cloud", "skill_book": "bobiverse-bob"},
     }
     url = "https://bob.ntsa.uk/bob/v1/intake"
@@ -2216,6 +2266,9 @@ def run_one_seat(
                     server_error = safe_irc_reason(line)
                     raise ConnectionError(server_error)
                 if " 001 " in line and not helo_sent:
+                    cfg = write_cloud_seat_start_config(install_root, nick)
+                    if cfg is not None:
+                        log(log_line("start-config", nick, path=str(cfg)))
                     _irc_send(sock, f"JOIN {shop}")
                     _irc_send(sock, f"PRIVMSG {shop} :{helo_line(model, nick, build)}")
                     log(log_line("HELO", nick, model=model, build=build))
@@ -2373,8 +2426,23 @@ def run_one_seat(
                         install_root=install_root, log=log,
                     )
                     continue
+                child_env = agent_child_env(profile, key_env if key_env is not None else None)
+                cloud_user = str(
+                    child_env.get("BOB_CLOUD_USER") or os.environ.get("BOB_CLOUD_USER") or ""
+                ).strip()
+                if cloud_user:
+                    child_env["BOB_CLOUD_USER"] = cloud_user
+                    child_env.pop("CURSOR_API_KEY", None)
+                    child_env.pop("CURSOR_API_ENDPOINT", None)
+                else:
+                    bind_cursor_cloud_api_key(child_env, install_root)
+                prime_cloud_seat_config(child_env, install_root)
+                gh_source = apply_seat_gh(child_env, install_root=install_root)
                 workspace = prepare_seat_workspace(
-                    workspace_for_repo(parsed["repo"], install_root), nick, parsed["num"]
+                    workspace_for_repo(parsed["repo"], install_root),
+                    nick,
+                    parsed["num"],
+                    mcp_home=child_env.get("USERPROFILE") or None,
                 )
                 if not (workspace or "").strip():
                     wire = (
@@ -2392,18 +2460,6 @@ def run_one_seat(
                 prompt = job_prompt(
                     trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox), nick
                 )
-                child_env = agent_child_env(profile, key_env if key_env is not None else None)
-                cloud_user = str(
-                    child_env.get("BOB_CLOUD_USER") or os.environ.get("BOB_CLOUD_USER") or ""
-                ).strip()
-                if cloud_user:
-                    child_env["BOB_CLOUD_USER"] = cloud_user
-                    child_env.pop("CURSOR_API_KEY", None)
-                    child_env.pop("CURSOR_API_ENDPOINT", None)
-                else:
-                    bind_cursor_cloud_api_key(child_env, install_root)
-                prime_cloud_seat_config(child_env, install_root)
-                gh_source = apply_seat_gh(child_env, install_root=install_root)
                 if gh_source == "none":
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _receipt(wire, "outbox")
@@ -2428,7 +2484,13 @@ def run_one_seat(
                     continue
                 run_dir = outbox.parent / "run"
                 launcher = run_dir / "launch-cursor.ps1"
-                argv = cursor_worker_argv(exe, workspace, prompt, run_dir)
+                argv = cursor_worker_argv(
+                    exe,
+                    workspace,
+                    prompt,
+                    run_dir,
+                    mcp_home=child_env.get("USERPROFILE") or None,
+                )
                 if not launcher.is_file():
                     wire = (
                         f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "

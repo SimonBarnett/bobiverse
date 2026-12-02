@@ -7597,6 +7597,30 @@ def giveup_seat_set(row: dict) -> set[str]:
     return out
 
 
+def append_nick_to_giveup_seats(row: dict, nick: str) -> None:
+    """Append one seat to ``giveup_seats`` if not already listed."""
+    me = (canonical_worker_nick(nick) or nick or "").strip()
+    if not me or not isinstance(row, dict):
+        return
+    seats: list[str] = []
+    seen: set[str] = set()
+    for raw in str(row.get("giveup_seats") or "").split(","):
+        raw = raw.strip()
+        if not raw:
+            continue
+        canon = (canonical_worker_nick(raw) or raw).strip()
+        key = canon.lower()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        seats.append(canon)
+    key = me.lower()
+    if key not in seen:
+        seats.append(me)
+    if seats:
+        row["giveup_seats"] = ",".join(seats)
+
+
 def drop_nick_from_giveup_seats(row: dict, nick: str) -> None:
     """Remove one seat from giveup_seats. FR #8344: ACK means they took the work.
 
@@ -8319,6 +8343,9 @@ def _coerce_row(row: dict) -> dict | None:
         out["closed_by"] = str(row.get("closed_by"))
     if row.get("cancel_reason"):
         out["cancel_reason"] = str(row.get("cancel_reason"))[:200]
+    # FR #11979: rate-limit CANCEL re-enqueue when outbox skipped the first attempt.
+    if row.get("cancel_enqueue_ts"):
+        out["cancel_enqueue_ts"] = str(row.get("cancel_enqueue_ts"))[:40]
     # FR #5317 / #5865 / #6434: CodeRabbit wait stamps must survive queue reload.
     if row.get("coderabbit"):
         out["coderabbit"] = str(row.get("coderabbit"))
@@ -11371,18 +11398,96 @@ def _purge_closed_fr_unaccepted(
     return before - len(kept)
 
 
+def _finish_closed_cancel_accepted_row(row: dict) -> dict:
+    """Accepted CLOSED FR after shop CANCEL delivered (FR #11979 / #4851)."""
+    fin = dict(row)
+    holder = _seat_holder_nick(row)
+    fin["result"] = "CLOSED"
+    fin["done_ts"] = _utc_now()
+    fin["state"] = "closed"
+    if holder:
+        fin["done_by"] = holder
+    for k in (
+        "nick",
+        "accepted_ts",
+        "accepted_by",
+        "offered_to",
+        "offered_ts",
+        "offered_channel",
+        "cancel_pending",
+        "cancel_notified",
+        "cancel_enqueue_ts",
+        "cancel_reason",
+    ):
+        fin.pop(k, None)
+    return fin
+
+
+def drop_closed_cancel_notified_accepted(
+    doc: dict, home: Path | None = None, *, log=None
+) -> int:
+    """FR #11979: after one shop CANCEL, drop closed nick-held FR from accepted.
+
+    Clears seat-holds and digest doing so ``offer_to_idle`` / ``!bored`` are not
+    blocked by ``seat-open:accepted`` while the issue is already CLOSED upstream.
+    """
+    before = len(doc.get("accepted") or [])
+    kept: list[dict] = []
+    done = doc.setdefault("done", [])
+    for row in doc.get("accepted") or []:
+        if not isinstance(row, dict):
+            continue
+        if _canon_task(row) != "FR":
+            kept.append(row)
+            continue
+        seat = _seat_holder_nick(row)
+        if not seat:
+            kept.append(row)
+            continue
+        if not (
+            str(row.get("state") or "").strip().lower() == "closed"
+            or row.get("cancel_pending")
+        ):
+            kept.append(row)
+            continue
+        if not row.get("cancel_notified"):
+            kept.append(row)
+            continue
+        repo = str(row.get("repo") or "").strip()
+        ident = str(row.get("id") or "").strip()
+        fin = _finish_closed_cancel_accepted_row(row)
+        done.append(fin)
+        if home is not None and repo and ident:
+            num = ident.lstrip("#")
+            with contextlib.suppress(Exception):
+                _clear_job_seat_holds_unlocked(home, repo, "FR", ident)
+                _clear_job_seat_holds_unlocked(home, repo, "PR", ident)
+                _clear_job_seat_holds_unlocked(home, repo, "UAT", ident)
+                bobreport.clear_seat_doing(
+                    home, seat, only_if_work_contains=num or "x"
+                )
+        _log_queue_purge(
+            f"INFO git-claim drop closed-cancel-acc {repo}{ident} seat={seat}",
+            log=log,
+        )
+        continue
+    doc["accepted"] = kept
+    return before - len(kept)
+
+
 def _purge_closed_fr_accepted(doc: dict, *, issue_open=None, home: Path | None = None) -> int:
     """Move orphan accepted FR rows whose GitHub issue is CLOSED into done (FR #2361).
 
     Unaccepted CLOSED purge (#2348 / FR #2340) left ACC rows (e.g. #2340 on
     marchhare) stuck forever. Mirrors ``_purge_dead_mrb_accepted`` for FR.
 
-    FR #4851: nick-held ACC (nick / accepted_by / offered_to) stays in accepted with
-    ``cancel_pending`` until the seat NACKs. Do **not** ``clear_seat_doing`` for those
-    rows - digest idle while the seat still holds ACK is the #4851 defect class.
+    FR #4851: nick-held ACC gets one shop CANCEL then ``cancel_pending`` until
+    ``cancel_notified``. FR #11979: once CANCEL is delivered, finalize to ``done``
+    (no eternal ``seat-open:accepted`` / CANCEL storm on reconcile).
     Orphan ACC (no seat holder) still moves to done CLOSED as before.
     """
     before = len(doc.get("accepted") or [])
+    drop_closed_cancel_notified_accepted(doc, home=home)
     kept: list[dict] = []
     done = doc.setdefault("done", [])
     for row in doc.get("accepted") or []:
@@ -12160,6 +12265,14 @@ def enqueue_seat_cancel(
         return False
     if row.get("cancel_notified"):
         return False
+    now_f = time.time()
+    try:
+        last_s = float(row.get("cancel_enqueue_ts") or 0)
+    except (TypeError, ValueError):
+        last_s = 0.0
+    if last_s and (now_f - last_s) < CANCEL_ENQUEUE_MIN_INTERVAL_S:
+        return False
+    row["cancel_enqueue_ts"] = now_f
     seat = _seat_holder_nick(row)
     if not seat:
         return False
@@ -12455,6 +12568,8 @@ def format_nothing_queued(nick: str, stats: dict | None = None) -> str:
 # FR #2803: seats told "nothing queued" - push the next offerable row without waiting for !bored.
 IDLE_AFTER_EMPTY_MAX_AGE_S = 900.0  # 15 minutes
 IDLE_PUSH_MIN_INTERVAL_S = 5.0
+# FR #11979: at most one shop CANCEL attempt per row per interval when notify is pending.
+CANCEL_ENQUEUE_MIN_INTERVAL_S = 60.0
 
 
 def idle_after_empty_path(home: Path) -> Path:
@@ -14634,6 +14749,11 @@ def is_deterministic_nack_reason(reason: str) -> bool:
     )
 
 
+def is_not_run_nack_reason(reason: str) -> bool:
+    """True when the ear refused a re-offer of a job this seat already closed (FR #10682)."""
+    return _deterministic_nack_token(reason) == "not-run"
+
+
 def is_no_terminal_reply_reason(reason: str) -> bool:
     """True for a seat that went silent after ACK and never finished (FR #8298)."""
     return _deterministic_nack_token(reason) == "no-terminal-reply"
@@ -14807,6 +14927,73 @@ def stamp_deterministic_nack_on_unaccepted(
                         kept[canon] = str(val)
             kept[me] = until_s
             found["deterministic_nack_until"] = kept
+            if reason:
+                found["giveup_reason"] = str(reason).strip()[:200]
+                note_offer_outcome(found, me, "nack", found["giveup_reason"])
+            for k in ("offered_to", "offered_ts", "offered_channel", "offered_via"):
+                found.pop(k, None)
+            try:
+                _write_queue(queue_path(home), doc)
+            except OSError:
+                return None
+            return dict(found)
+    except (TimeoutError, OSError):
+        return None
+
+
+def stamp_giveup_seat_on_unaccepted(
+    home: Path,
+    *,
+    nick: str,
+    repo: str,
+    task: str,
+    ident: str,
+    reason: str = "",
+) -> dict | None:
+    """Record a seat on an unaccepted row after pre-ACK NACK/GIVEUP (jeeves-mcp FR #65).
+
+    Cloud ears answer ``reason=not-run`` when Jeeves re-offers a job the seat
+    already closed. ``return_job_to_unaccepted`` returns ``missing`` (no accepted
+    row). Permanent ``giveup_seats`` exclusion stops the assign loop without burning
+    ``giveup_count`` / ``needs_human``.
+    """
+    me = (canonical_worker_nick(nick) or nick or "").strip()
+    if not me:
+        return None
+    want_repo = (repo or "").strip()
+    want_task = (task or "FR").strip().upper()
+    if want_task == "PR":
+        want_task = "FR"
+    want_id = str(ident or "").strip()
+    if want_id and not want_id.startswith("#"):
+        want_id = f"#{want_id}"
+    try:
+        with _lock(home):
+            try:
+                doc = _load_queue_unlocked(home)
+            except (OSError, ValueError):
+                return None
+            found = None
+            for row in doc.get("unaccepted") or []:
+                if not isinstance(row, dict):
+                    continue
+                if not repo_alias.repos_equivalent(str(row.get("repo") or ""), want_repo):
+                    continue
+                rt = str(row.get("task") or "FR").strip().upper()
+                if rt == "PR":
+                    rt = "FR"
+                if rt != want_task:
+                    continue
+                rid = str(row.get("id") or "").strip()
+                if rid and not rid.startswith("#"):
+                    rid = f"#{rid}"
+                if rid != want_id:
+                    continue
+                found = row
+                break
+            if found is None:
+                return None
+            append_nick_to_giveup_seats(found, me)
             if reason:
                 found["giveup_reason"] = str(reason).strip()[:200]
                 note_offer_outcome(found, me, "nack", found["giveup_reason"])
@@ -16226,6 +16413,8 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
     clear_held_fr_sticky_offers(doc)
     # FR #9835: stamped CLOSED FR sticky offered_to / holds must not busy the seat.
     clear_closed_fr_sticky_offers(doc, home)
+    # FR #11979: finalize closed FR after shop CANCEL before accepted busy check.
+    drop_closed_cancel_notified_accepted(doc, home)
     for row in doc.get("accepted") or []:
         if not isinstance(row, dict):
             continue
@@ -16468,6 +16657,7 @@ def seat_open_job(home: Path, nick: str, now: float | None = None) -> str:
             # FR #9558: drop offer holds left when ACC/offered_to moved to another nick.
             with contextlib.suppress(Exception):
                 purge_orphan_seat_holds(home, now=now_f, locked_doc=doc)
+            before_acc = len(doc.get("accepted") or [])
             out = _seat_open_job_in(home, doc, nick, now_f, live)
             after_offers = [
                 str(r.get("offered_to") or "")
@@ -16477,6 +16667,7 @@ def seat_open_job(home: Path, nick: str, now: float | None = None) -> str:
             if (
                 cleared
                 or len(doc.get("unaccepted") or []) != before_n
+                or len(doc.get("accepted") or []) != before_acc
                 or before_offers != after_offers
             ):
                 with contextlib.suppress(OSError):

@@ -30,6 +30,44 @@ namespace BobDialogs
 
         static readonly Regex RedirectRx = new Regex(@"(?:^|\s)(?:\d+)?>{1,2}\s*([^\s&]+)", RegexOptions.Compiled);
 
+        /// <summary>FR #11874: cloud shop seat launchers have no log redirect while agent.cmd starts.</summary>
+        static bool CloudSeatLaunchExempt(string cmdline)
+        {
+            string low = (cmdline ?? "").ToLowerInvariant().Replace('/', '\\');
+            if (low.IndexOf("cloud-seats", StringComparison.Ordinal) < 0)
+                return false;
+            return low.IndexOf("run.ps1", StringComparison.Ordinal) >= 0
+                || low.IndexOf("launch-cursor.ps1", StringComparison.Ordinal) >= 0;
+        }
+
+        static readonly string[] ServiceWrapperScripts =
+        {
+            "start-bob.ps1",
+            "start-jeeves.ps1",
+            "start-aircconsole.ps1",
+            "start-aircconsole-fleet.ps1",
+            "start-bobcallbacksupervised.ps1",
+            "start-bobfleettray.ps1",
+        };
+
+        /// <summary>FR #11987 / #11992 / #11953: NSSM Start-* and fleet tray wrappers; quiet during sync.</summary>
+        static bool BobiverseServiceLaunchExempt(string cmdline)
+        {
+            if (string.IsNullOrEmpty(cmdline))
+                return false;
+            string low = cmdline.ToLowerInvariant().Replace('/', '\\');
+            foreach (string name in ServiceWrapperScripts)
+            {
+                if (low.Contains(name))
+                    return true;
+            }
+            return false;
+        }
+
+        static bool SilentReapExempt(string cmdline)
+        {
+            return CloudSeatLaunchExempt(cmdline) || BobiverseServiceLaunchExempt(cmdline);
+        }
         /// <summary>FR #11717: WMI sometimes returns null CommandLine — do not reap on image name only.</summary>
         static bool CmdlineDegraded(string cmdline, string exeName)
         {
@@ -84,6 +122,11 @@ namespace BobDialogs
                             continue;
                         seen.Add(pid);
                         string cmd = (mo["CommandLine"] ?? name).ToString();
+                        if (SilentReapExempt(cmd))
+                        {
+                            State.Remove(pid);
+                            continue;
+                        }
                         Activity a;
                         if (!TryReadActivity(pid, out a))
                             continue;
