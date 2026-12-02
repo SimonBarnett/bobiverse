@@ -3925,6 +3925,8 @@ function Get-BobTrayLifecycleDotSourcePath {
       #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12168 pid 33244, #12228 pid 36212 flamingo).
       FR #12104 / #12109 / #12122 / #12130 / #12146 / #12155 / #12168: pre-sync tray ForceNew must dot-source the newest BobTrayLifecycle on disk.
       #12122 pid 41892, #12130 pid 33112, #12146 pid 13616, #12155 pid 44048, #12168 pid 33244 flamingo).
+      FR #12104 / #12109 / #12122 / #12130 / #12146 / #12155: pre-sync tray ForceNew must dot-source the newest BobTrayLifecycle on disk.
+      #12122 pid 41892, #12130 pid 33112, #12146 pid 13616, #12155 pid 44048 flamingo).
     #>
     param(
         [Parameter(Mandatory)][string]$InstallRoot,

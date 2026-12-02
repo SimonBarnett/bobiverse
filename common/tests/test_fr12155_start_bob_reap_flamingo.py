@@ -45,6 +45,8 @@ def test_fr12155_presync_safe_pulse_when_tray_without_forcenew():
     assert "$needSafePulse" in block
     assert "-or $trayPresent" in block
     assert "FR #12155 pre-sync" in block
+    block = t[fn : fn + 3000]
+    assert "$trayPresent -and -not $forced" in block
     assert "Wait-BobStartNssmSilentWatchdogSafePulse" in block
     idx_invoke = t.index("Invoke-BobStartPreSyncSilentWatchdogTrayReload -InstallRoot $InstallRoot")
     idx_no_update = t.index("$noUpdateReason = Get-BobiverseNoUpdateReason")
