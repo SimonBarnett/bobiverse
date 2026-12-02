@@ -1096,8 +1096,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Hidden Airc MSI sc config: direct sc then SYSTEM full config argv then registry when SCM key exists
 <!-- harvest-tip:intake-in_ens_900b42daadec -->
 - Hidden SCM SDDL on airc: deferred RunInstall must be LocalSystem (Impersonate=no) while bob/jeeves stay yes for installing-user ObjectName.
-<!-- harvest-tip:intake-in_ens_5df2f7b8fbcc -->
-- Already-merged MRB assign: ACK, pytest on full origin/main worktree (not sparse install skew), concurs sibling PASS board, skip merge gate
 <!-- harvest-tip:intake-in_ens_d024910155fa -->
 - reap: silent intake rows are audit receipts after the live watchdog acts; ACK, close with standard comment, DONE citing PR #11676/#11726 --- never open an implement PR.
 <!-- harvest-lessons-eof -->
