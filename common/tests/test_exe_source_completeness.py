@@ -84,6 +84,7 @@ EXE_INPUTS: dict[str, tuple[str, ...]] = {
         "third_party/bob-tray/dialogs/BobAbout.cs",
         "third_party/bob-tray/dialogs/BobStatus.cs",
         "third_party/bob-tray/dialogs/BobTray.cs",
+        "third_party/bob-tray/dialogs/SilentProcessReaper.cs",
         "third_party/bob-tray/dialogs/CrashHook.cs",
         "third_party/bob-tray/dialogs/bob-dialogs.manifest",
         "third_party/bob-tray/assets/bob-systray.ico",

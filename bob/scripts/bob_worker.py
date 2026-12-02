@@ -21233,6 +21233,11 @@ class Supervisor:
             # FR #9612: Grok empty terminal/call-*.log after run_terminal_command → shell-hung.
             if self._check_grok_shell_hung():
                 continue
+            # FR #10487: reap wedged git/python/powershell/dotnet from this live host (no new shell).
+            try:
+                self._maybe_silent_process_watchdog()
+            except Exception:
+                pass
             # FR #2383: agent still alive/turning but never ACK'd via run-dir outbox.
             self._check_ack_miss(proc)
 
@@ -21817,6 +21822,21 @@ class Supervisor:
         )
         self.restart_agent(reason)
         return True
+
+    def _maybe_silent_process_watchdog(self) -> None:
+        """FR #10487: running watchdog reaps host-wedged tool processes (no new shell)."""
+        try:
+            import silent_process_watchdog as spw
+        except Exception:
+            return
+        spare = [os.getpid()]
+        with self._lock:
+            proc = self.proc
+        if proc is not None and proc.poll() is None:
+            spare.append(int(proc.pid))
+        reaped = spw.maybe_tick_global(spare=spare)
+        if reaped:
+            self.log(f"silent-watchdog: reaped pids={reaped} (FR #10487)")
 
     def _check_ack_miss(self, proc) -> None:
         # FR #4180: out-of-fuel is not an ACK miss — never remind or recycle.
