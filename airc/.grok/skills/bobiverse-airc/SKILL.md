@@ -115,6 +115,8 @@ Self-update on start uses **`Update-BobiverseService.ps1`** (detached Apply - ne
 - Quiet install: put the MSI in the directory named by INSTALLDIR, stop with `Invoke-AircServiceControl.ps1`, then `msiexec /qn`. Exit 0 or 3010 is success. The installer turns `update` on; set it back to off. Do not print the password file.
 <!-- harvest-tip:intake-in_ens_9f35c1c70050 -->
 - Fleet airc install must read config\airc.json update before defaulting the cap to on. --update on in the SCM ImagePath makes sc start return 1053 and rolls the MSI back.
+<!-- harvest-tip:intake-in_ens_a4bd8420c6cc -->
+- airc-service-net remote control from the bob ear accepts STATUS, VERSION, and the allowlisted shell line Write-Output ping. Any other shell text returns code=usage shell Write-Output ping and exit 2. Full PowerShell is not on this host.
 <!-- harvest-lessons-eof -->
 ## Do not
 
