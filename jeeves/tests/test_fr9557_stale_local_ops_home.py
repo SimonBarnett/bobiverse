@@ -229,6 +229,7 @@ def test_idle_seats_soft_skip_when_live_unusable(tmp_path, monkeypatch):
         "local_ops_stale_vs_live_report",
         lambda *_a, **_k: "empty_local_queue",
     )
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", "none")
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: None)
     payload, code = idle_seats.check(_args(chair, digest))
     assert code == common.EXIT_OK

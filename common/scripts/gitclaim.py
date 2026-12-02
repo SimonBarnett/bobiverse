@@ -16513,10 +16513,11 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
                 if present:
                     break
             if not present:
-                # Offer pins die with the row. ack-missing stays so a FIX hold
-                # survives an earlier MRB PASS when no queue row exists (FR #4415 / #6583).
+                # #11572: an ack-missing MRB with no queue row must not NAK !bored.
+                # A FIX/FR ack-missing hold stays (FR #4115 / #6583).
                 via_h = str(h.get("via") or "offer").strip().lower() or "offer"
-                if via_h != "ack-missing":
+                task_h = str(h.get("task") or "").upper()
+                if via_h != "ack-missing" or task_h == "MRB":
                     holds.pop(key, None)
                     with contextlib.suppress(OSError):
                         _save_seat_holds_unlocked(home, holds)
