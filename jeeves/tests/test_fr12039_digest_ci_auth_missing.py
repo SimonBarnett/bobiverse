@@ -77,6 +77,7 @@ def test_open_child_still_blocks_on_403_mix(monkeypatch):
     monkeypatch.setenv("JEEVES_MONITOR_DIGEST_CI_GATE_CHILDREN", "9001:9002|9003")
     monkeypatch.delenv("JEEVES_MONITOR_DIGEST_CI_GATE_FIXTURE", raising=False)
     monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.setattr(dcg, "_live_fetch", _fake_live)
 
     payload, code = dcg.check(None)
@@ -86,5 +87,6 @@ def test_open_child_still_blocks_on_403_mix(monkeypatch):
 
 
 def test_github_token_sets_auth_env(monkeypatch):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.setenv("GH_TOKEN", "test-token-not-used")
     assert dcg._github_token() == ("test-token-not-used", "env")
