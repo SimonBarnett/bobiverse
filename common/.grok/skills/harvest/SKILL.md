@@ -1142,6 +1142,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - bob-mcp.ntsa.uk is canonical skill-dag MCP; interpolate constants in prompts
 <!-- harvest-tip:intake-in_ens_0ece15965a77 -->
 - Cloud seat skill-dag down: prior GIVEUP may be superseded when a second ACK arrives---complete MRB with targeted pytest, board, merge gate
+<!-- harvest-tip:intake-in_9ee036fe00894834 -->
+- Intake fail bob-ear OSError outbox-loop socket closed on wss is transient --- reconnect at INFO, not FR 5050 intake.
+<!-- harvest-tip:intake-in_ens_31ccade57ed1 -->
+- Do not install or release jeeves.exe from a red or cancelled build-jeeves run. Wait for one green run on a tip that contains the change.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
