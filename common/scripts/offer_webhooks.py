@@ -49,6 +49,10 @@ def next_job(store, rows):
             return {"job": {"repo": key[0], "task": key[1], "id": key[2]}}
     return {"job": None}
 
+def chair_answer_bored(rows, seat: str) -> dict:
+    return answer_bored(_chair_store, rows or [], seat)
+
+
 def answer_bored(store, rows, seat):
     if already_offered(store, seat)["offered"]:
         return {"assign": None, "reason": "already_offered"}
