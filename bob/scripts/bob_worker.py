@@ -7522,6 +7522,7 @@ class ProcHandle:
 
 
 def default_spawn(spec: LaunchSpec, env: dict) -> ProcHandle:
+    ensure_seat_kill_job()  # FR #10486: seat root in job before agent/build children spawn
     for path, text in spec.files.items():
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(text, encoding="utf-8")
@@ -7782,7 +7783,9 @@ def install_ctrl_handler(on_close: Callable[[], None]) -> bool:
 
 class OwnedJob:
     """A Windows job object with KILL_ON_JOB_CLOSE: if this exe dies for ANY reason (killed, crashed) the agent tree it started
-    dies with it - no orphan agent window. Only processes this exe spawns are ever assigned."""
+    dies with it - no orphan agent window. Only processes this exe spawns are ever assigned.
+
+    FR #10486: assign the seat root (this exe) so grandchildren (git/python/dotnet/MSBuild hosts) cannot break away."""
 
     def __init__(self):
         self.handle = None
@@ -7831,8 +7834,22 @@ class OwnedJob:
         except Exception:
             return False
 
+    def assign_current_process(self) -> bool:
+        if not self.handle or os.name != "nt":
+            return False
+        try:
+            from ctypes import wintypes
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            return bool(k32.AssignProcessToJobObject(self.handle, k32.GetCurrentProcess()))
+        except Exception:
+            return False
+
 
 _JOB: Optional[OwnedJob] = None
+_SEAT_KILL_JOB_ROOT = False
 
 
 def owned_job() -> OwnedJob:
@@ -7840,6 +7857,17 @@ def owned_job() -> OwnedJob:
     if _JOB is None:
         _JOB = OwnedJob()
     return _JOB
+
+
+def ensure_seat_kill_job() -> bool:
+    """FR #10486: put the seat root in a kill-on-close job (no breakaway) before build/git/dotnet children run."""
+    global _SEAT_KILL_JOB_ROOT
+    if _SEAT_KILL_JOB_ROOT:
+        return True
+    ok = owned_job().assign_current_process()
+    if ok:
+        _SEAT_KILL_JOB_ROOT = True
+    return ok
 
 _CONSOLE_LOCK = threading.Lock()
 
@@ -23316,6 +23344,10 @@ def run_agent(args, log: Log) -> int:
     ensure_outbox(run_dir / "outbox.txt")  # FR #866: path must exist before first agent write
     log.path = run_dir / "worker.log"
     log(f"worker: pid={pid} nick={nick} shop=#{machine} kind={kind} run_dir={run_dir}")
+    if ensure_seat_kill_job():
+        log("worker: seat kill-job root assigned (FR #10486)")
+    else:
+        log("worker: seat kill-job root assign skipped or failed")
     ensure_console(f"Bob worker {nick} ({kind}) - closing this window ends the agent")
     # FR #9211: Win11 taskbar ignores bare WM_SETICON without AUMID; kind picks OC favicon vs Bob.
     set_console_icon(Path(args.install_root), kind=kind, log=log)
