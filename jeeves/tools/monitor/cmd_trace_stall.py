@@ -133,6 +133,7 @@ def check(args):
 
     heal = None
     restart = None
+    overlay = non_chair_overlay(chair, digest, require_missing_queue=False)
     do_heal = not bool(getattr(args, "no_heal", False))
     if snap.get("stalled"):
         findings.append(
@@ -148,14 +149,27 @@ def check(args):
             except Exception as e:
                 heal = {"attempted": True, "error": f"{type(e).__name__}:{e}"}
                 notes.append(f"heal error: {heal['error']}")
-            # FR #11966: Running + mute/stall → Restart-Service ircJeeves (never Ergo).
+            # FR #11966: ordered restart only on chair-local host (walrus). Non-chair
+            # overlay must not Stop/Start local BobWebhooks+ircJeeves (flamingo :7700 up).
             try:
                 import health as health_mod
 
-                restart = health_mod.heal_restart_ircjeeves_mute()
-                notes.append(
-                    f"FR #11966 restart ircJeeves actions={restart.get('actions')} ok={restart.get('ok')}"
-                )
+                if overlay:
+                    restart = {
+                        "attempted": False,
+                        "skipped": "non_chair_overlay",
+                        "require_machine": "walrus",
+                        "fr": 11966,
+                    }
+                    notes.append(
+                        "FR #11966 skip local ordered restart on non_chair_overlay; "
+                        "live heal require_machine=walrus"
+                    )
+                else:
+                    restart = health_mod.heal_restart_ircjeeves_mute()
+                    notes.append(
+                        f"FR #11966 restart ircJeeves actions={restart.get('actions')} ok={restart.get('ok')}"
+                    )
             except Exception as e:
                 restart = {"attempted": True, "error": f"{type(e).__name__}:{e}"}
                 notes.append(f"FR #11966 restart error: {restart['error']}")
