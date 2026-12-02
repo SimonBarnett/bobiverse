@@ -26,6 +26,9 @@ def test_hidden_service_key_counts_as_registered():
     body = native[start:native.index("function Register-BobiverseNativeOwnProcessService", start)]
     assert "Test-Path -LiteralPath $key" in body
     assert "FR #11689" in body
+    assert "FR #11730" in body
+    assert 'actions= ""' in body
+    assert "queryex" in body
     install = (ROOT / "airc" / "scripts" / "Install-AircConsole.ps1").read_text(encoding="utf-8-sig")
     assert "status=hidden" in install or "'hidden'" in install
     assert "not visible to Get-Service" in install

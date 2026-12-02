@@ -49,8 +49,22 @@ function Remove-BobiverseServiceScOnly {
         return
     }
     Write-Host "INFO stopping $Name (native sc path)"
+    # FR #11730: failure restart (5s) brings the host back during sc delete, so the key never leaves and the exe stays locked.
+    & sc.exe failure $Name reset= 0 actions= "" 2>&1 | Out-Null
     $null = & sc.exe stop $Name 2>&1
-    Start-Sleep -Seconds 2
+    $stopDeadline = (Get-Date).AddSeconds(20)
+    do {
+        $q = & sc.exe query $Name 2>&1 | Out-String
+        if ($q -match 'STATE\s+:\s+\d+\s+STOPPED' -or $q -match '1060' -or $q -match 'does not exist') { break }
+        $qx = & sc.exe queryex $Name 2>&1 | Out-String
+        if ($qx -match 'PID\s+:\s+(\d+)') {
+            $hostPid = [int]$Matches[1]
+            if ($hostPid -gt 0) {
+                try { Stop-Process -Id $hostPid -Force -ErrorAction SilentlyContinue } catch { }
+            }
+        }
+        Start-Sleep -Milliseconds 400
+    } while ((Get-Date) -lt $stopDeadline)
     $null = & sc.exe delete $Name 2>&1
     if (Get-Command Wait-BobiverseServiceGone -ErrorAction SilentlyContinue) {
         if (-not (Wait-BobiverseServiceGone -Name $Name -TimeoutSeconds $TimeoutSeconds)) {
