@@ -25,6 +25,7 @@ CLOSE_COMMENT = (
     "Live tray older than on-disk watchdog pins without bob-tray.exe change: ForceNew on sync (FR #12069). "
     "Pre-sync ForceNew from Start-Bob before out-of-process sync (FR #12072). "
     "Pre-sync pin check includes on-disk bob-tray.exe stamp (FR #12091). "
+    "Start-Bob inline bob-tray.exe pre-sync ForceNew without stale lifecycle (FR #12103). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 

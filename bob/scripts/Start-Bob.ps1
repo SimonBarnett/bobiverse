@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
   Launch Bob-{MachineId} ear (NSSM ircBob). Self-update check then bob-ear.exe (FR #1481) or irc_agent.py.
@@ -81,6 +81,40 @@ if ($noUpdateReason) {
     if ($syncTimeoutSec -lt 15) { $syncTimeoutSec = 15 }
     if ($syncTimeoutSec -gt 300) { $syncTimeoutSec = 300 }
     $psExe = (Get-Command powershell.exe -ErrorAction Stop).Source
+    function Invoke-BobStartPreSyncTrayExeForceNewIfStale {
+        <#
+          FR #12103: pre-sync must not rely on BobTrayLifecycle.ps1 on disk carrying #12091
+          bob-tray.exe pins — compare tools\bob-tray.exe stamp vs live tray before sync waits
+          (receipt #12103 pid 20296 flamingo; class #12091 chicken-and-egg during sync).
+        #>
+        param([Parameter(Mandatory)][string]$InstallRoot)
+        $trayBin = Join-Path $InstallRoot 'tools\bob-tray.exe'
+        $fleetStart = Join-Path $InstallRoot 'tools\Start-BobFleetTray.ps1'
+        if (-not (Test-Path -LiteralPath $trayBin)) { return $false }
+        if (-not (Test-Path -LiteralPath $fleetStart)) { return $false }
+        if (Get-Command Test-BobTrayIntentionalExeParkPresent -ErrorAction SilentlyContinue) {
+            if (Test-BobTrayIntentionalExeParkPresent -Root $InstallRoot) { return $false }
+        }
+        if (-not (Get-Command Get-BobTrayPriorProcessHits -ErrorAction SilentlyContinue)) { return $false }
+        $pinNewest = (Get-Item -LiteralPath $trayBin).LastWriteTimeUtc
+        $staleTray = $false
+        foreach ($hit in @(Get-BobTrayPriorProcessHits -InstallRoot $InstallRoot)) {
+            $tpid = 0
+            try { $tpid = [int]$hit.ProcessId } catch { continue }
+            if ($tpid -le 4) { continue }
+            try {
+                $born = (Get-Process -Id $tpid -ErrorAction Stop).StartTime.ToUniversalTime()
+                if ($born -lt $pinNewest) {
+                    $staleTray = $true
+                    break
+                }
+            } catch { }
+        }
+        if (-not $staleTray) { return $false }
+        & $fleetStart -RepoRoot $InstallRoot -ForceNew -SkipTidy -SkipServiceRestart
+        Write-Host 'INFO FR #12103 pre-sync tray ForceNew (live tray older than on-disk bob-tray.exe)'
+        return $true
+    }
     function Invoke-BobStartTimedScript {
         param(
             [Parameter(Mandatory)][string]$Label,
@@ -135,9 +169,9 @@ if ($noUpdateReason) {
             if ($p) { try { $p.Dispose() } catch { } }
         }
     }
-    # FR #12072 / #12091: stale bob-tray can reap this NSSM wrapper during sync before sync-end
-    # ForceNew (receipts #12072 pid 24876, #12091 pid 47548 flamingo; class #12069). Reload tray
-    # from on-disk watchdog pins (including tools\bob-tray.exe) before out-of-process sync waits.
+    # FR #12072 / #12091 / #12103: stale bob-tray can reap this NSSM wrapper during sync before sync-end
+    # ForceNew (receipts #12072 pid 24876, #12091 pid 47548, #12103 pid 20296 flamingo; class #12069).
+    # Reload tray from on-disk watchdog pins (including tools\bob-tray.exe) before out-of-process sync.
     try {
         $life72 = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
         if (Test-Path -LiteralPath $life72) {
@@ -146,6 +180,7 @@ if ($noUpdateReason) {
                 [void](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12072 pre-sync')
             }
         }
+        [void](Invoke-BobStartPreSyncTrayExeForceNewIfStale -InstallRoot $InstallRoot)
     } catch {
         Write-Host ("WARN FR #12072 tray reload: {0}" -f $_.Exception.Message)
     }
