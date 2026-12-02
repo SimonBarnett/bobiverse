@@ -27,6 +27,10 @@ def mark_offered(store, repo, task, item_id, seat):
     store[key] = str(seat)
     return {"ok": True, "repo": str(repo), "task": str(task), "id": str(item_id), "offered_to": str(seat)}
 
+def chair_already_offered(seat: str) -> dict:
+    return already_offered(_chair_store, seat)
+
+
 def already_offered(store, seat):
     rows = [
         {"repo": repo, "task": task, "id": item_id, "offered_to": who}

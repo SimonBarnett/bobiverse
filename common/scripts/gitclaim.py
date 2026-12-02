@@ -25371,6 +25371,11 @@ def bored_gate(
     accepted row ACKed before this session is healed on ``!bored`` without waiting
     ``BUSY_STALE_S`` (lost DONE while the chair was down).
     """
+    with contextlib.suppress(Exception):
+        import offer_webhooks
+
+        if offer_webhooks.chair_already_offered(nick).get("offered"):
+            return "busy"
     # FR #3867: heal lost-ACK rows from digest before busy/ok decisions.
     with contextlib.suppress(Exception):
         reconcile_lost_ack_from_digest(home)
