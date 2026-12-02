@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -159,11 +160,24 @@ public static partial class OperatorShell
         return psInfo;
     }
 
+    public static Task<OperatorShellOutcome> RunAsync(
+        OperatorShellRequest req,
+        CancellationToken cancel = default) =>
+        RunAsync(req, null, cancel);
+
     public static async Task<OperatorShellOutcome> RunAsync(
         OperatorShellRequest req,
-        string? workingDirectory = null,
+        string? workingDirectory,
         CancellationToken cancel = default)
     {
+        if (req.Kind is OperatorShellKind.PowerShell or OperatorShellKind.PsB64)
+        {
+            var script = req.Kind == OperatorShellKind.PsB64
+                ? DecodePsB64Script(req.Body)
+                : req.Body;
+            return await WarmPowerShell.RunAsync(req.JobId, script, workingDirectory, cancel);
+        }
+
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         timeoutCts.CancelAfter(DefaultTimeout);
         var psi = BuildStartInfo(req, workingDirectory);
@@ -391,7 +405,10 @@ public static partial class OperatorShell
 
     private static string WrapPsScript(string script) => PsUtf8Preamble + (script ?? "");
 
-    private static string PreparePsB64(string payload)
+    private static string PreparePsB64(string payload) =>
+        EncodePsCommand(DecodePsB64Script(payload));
+
+    private static string DecodePsB64Script(string payload)
     {
         byte[] raw;
         try
@@ -403,24 +420,267 @@ public static partial class OperatorShell
             throw new OperatorShellParseException("malformed psb64");
         }
 
-        string script;
         if (LooksLikeUtf16Le(raw))
         {
-            script = Encoding.Unicode.GetString(raw);
+            return Encoding.Unicode.GetString(raw);
         }
-        else
+
+        try
         {
+            return Encoding.UTF8.GetString(raw);
+        }
+        catch
+        {
+            throw new OperatorShellParseException("malformed psb64");
+        }
+    }
+
+    /// <summary>
+    /// One PowerShell process for the console. The next command skips process startup.
+    /// </summary>
+    private static class WarmPowerShell
+    {
+        private static readonly SemaphoreSlim Gate = new(1, 1);
+        private static readonly StringBuilder Err = new();
+        private static Process? _proc;
+        private static NamedPipeServerStream? _pipe;
+        private static StreamWriter? _writer;
+        private static string _dir = "";
+        private static string _loopPath = "";
+
+        public static async Task<OperatorShellOutcome> RunAsync(
+            string jobId,
+            string script,
+            string? workingDirectory,
+            CancellationToken cancel)
+        {
+            await Gate.WaitAsync(cancel);
+            var stdout = new StringBuilder();
             try
             {
-                script = Encoding.UTF8.GetString(raw);
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                timeoutCts.CancelAfter(DefaultTimeout);
+                var dir = string.IsNullOrWhiteSpace(workingDirectory) ? "" : workingDirectory;
+                EnsureStarted(dir);
+                lock (Err)
+                {
+                    Err.Clear();
+                }
+
+                var wrapped = WrapPsScript(script);
+                var b64 = Convert.ToBase64String(Encoding.Unicode.GetBytes(wrapped));
+                var line =
+                    "Invoke-Expression ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('"
+                    + b64
+                    + "')))";
+                await _writer!.WriteLineAsync(line).WaitAsync(timeoutCts.Token);
+                var exit = 0;
+                while (true)
+                {
+                    var read = await _proc!.StandardOutput.ReadLineAsync(timeoutCts.Token);
+                    if (read is null)
+                    {
+                        Kill();
+                        return new OperatorShellOutcome
+                        {
+                            JobId = jobId,
+                            ExitCode = 1,
+                            Stdout = stdout.ToString(),
+                            Stderr = "shell exited before DONE",
+                        };
+                    }
+
+                    if (read.StartsWith("__AIRC_DONE_", StringComparison.Ordinal))
+                    {
+                        var digits = read["__AIRC_DONE_".Length..].TrimEnd('_');
+                        if (!int.TryParse(digits, out exit))
+                        {
+                            exit = 0;
+                        }
+
+                        break;
+                    }
+
+                    if (stdout.Length > 0)
+                    {
+                        stdout.Append('\n');
+                    }
+
+                    stdout.Append(read);
+                }
+
+                string stderr;
+                lock (Err)
+                {
+                    stderr = Err.ToString();
+                }
+
+                return new OperatorShellOutcome
+                {
+                    JobId = jobId,
+                    ExitCode = exit,
+                    Stdout = stdout.ToString(),
+                    Stderr = PlainTextPowerShellStderr(stderr),
+                };
             }
-            catch
+            catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
             {
-                throw new OperatorShellParseException("malformed psb64");
+                var partialOut = stdout.ToString();
+                string partialErr;
+                lock (Err)
+                {
+                    partialErr = Err.ToString();
+                }
+
+                Kill();
+                var extra = $"killed: timeout (timeout after {(int)DefaultTimeout.TotalSeconds}s)";
+                if (string.IsNullOrWhiteSpace(partialOut) && string.IsNullOrWhiteSpace(partialErr))
+                {
+                    extra += "\nkilled: no-output";
+                }
+
+                return new OperatorShellOutcome
+                {
+                    JobId = jobId,
+                    ExitCode = 124,
+                    Stdout = partialOut,
+                    Stderr = MergeStderr(PlainTextPowerShellStderr(partialErr), extra),
+                };
+            }
+            finally
+            {
+                Gate.Release();
             }
         }
 
-        return EncodePsCommand(script);
+        private static void EnsureStarted(string dir)
+        {
+            if (_proc is { HasExited: false } && string.Equals(_dir, dir, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            Kill();
+            var pipeName = "airc-sh-" + Guid.NewGuid().ToString("N");
+            var pipe = new NamedPipeServerStream(
+                pipeName,
+                PipeDirection.Out,
+                1,
+                PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous);
+            var psi = new ProcessStartInfo
+            {
+                FileName = ResolvePowerShell(),
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            psi.ArgumentList.Add("-NoLogo");
+            psi.ArgumentList.Add("-NoProfile");
+            psi.ArgumentList.Add("-NonInteractive");
+            psi.ArgumentList.Add("-ExecutionPolicy");
+            psi.ArgumentList.Add("Bypass");
+            var loopPath = Path.Combine(Path.GetTempPath(), pipeName + ".ps1");
+            File.WriteAllText(loopPath,
+                "$ProgressPreference='SilentlyContinue'\r\n" +
+                "$c = New-Object System.IO.Pipes.NamedPipeClientStream('.', '" + pipeName + "', 'In')\r\n" +
+                "$c.Connect(5000)\r\n" +
+                "$sr = New-Object System.IO.StreamReader($c)\r\n" +
+                "while ($true) {\r\n" +
+                "  $l = $sr.ReadLine()\r\n" +
+                "  if ($null -eq $l) { break }\r\n" +
+                "  $global:__ec=0\r\n" +
+                "  try { $o = Invoke-Expression $l | Out-String -Width 200; [Console]::Write($o) }\r\n" +
+                "  catch { $global:__ec=1; [Console]::WriteLine($_.Exception.Message) }\r\n" +
+                "  [Console]::WriteLine(('__AIRC_DONE_' + $global:__ec + '__'))\r\n" +
+                "  [Console]::Out.Flush()\r\n" +
+                "}\r\n");
+            psi.ArgumentList.Add("-OutputFormat");
+            psi.ArgumentList.Add("Text");
+            psi.ArgumentList.Add("-File");
+            psi.ArgumentList.Add(loopPath);
+            ApplyWorkingDirectory(psi, string.IsNullOrWhiteSpace(dir) ? null : dir);
+
+            var proc = new Process { StartInfo = psi };
+            if (!proc.Start())
+            {
+                pipe.Dispose();
+                throw new InvalidOperationException("failed to start shell");
+            }
+
+            if (!pipe.WaitForConnectionAsync().Wait(TimeSpan.FromSeconds(15)))
+            {
+                var err = proc.HasExited ? proc.StandardError.ReadToEnd() : "still-running";
+                try { proc.Kill(entireProcessTree: true); } catch { /* gone */ }
+                pipe.Dispose();
+                throw new InvalidOperationException("shell pipe did not connect " + err);
+            }
+
+            var writer = new StreamWriter(pipe) { AutoFlush = true };
+            _proc = proc;
+            _pipe = pipe;
+            _writer = writer;
+            _dir = dir;
+            _loopPath = loopPath;
+            var errReader = proc.StandardError;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    while (await errReader.ReadLineAsync() is { } line)
+                    {
+                        lock (Err)
+                        {
+                            if (Err.Length > 0)
+                            {
+                                Err.Append('\n');
+                            }
+
+                            Err.Append(line);
+                        }
+                    }
+                }
+                catch
+                {
+                    // process gone
+                }
+            });
+        }
+
+        private static void Kill()
+        {
+            try
+            {
+                if (_proc is { HasExited: false })
+                {
+                    _proc.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+                // already gone
+            }
+
+            try { _pipe?.Dispose(); } catch { /* gone */ }
+            _proc = null;
+            _pipe = null;
+            _writer = null;
+            _dir = "";
+            try
+            {
+                if (_loopPath.Length > 0 && File.Exists(_loopPath))
+                {
+                    File.Delete(_loopPath);
+                }
+            }
+            catch
+            {
+                // temp script
+            }
+
+            _loopPath = "";
+        }
     }
 
     private static bool LooksLikeUtf16Le(byte[] raw)
