@@ -13252,14 +13252,6 @@ def offer_after_release(
                 return 0, None
         except Exception:
             pass
-    with contextlib.suppress(Exception):
-        import offer_webhooks
-
-        decided = offer_webhooks.chair_answer_bored(home, [job], nick)
-        if not decided.get("assign"):
-            with contextlib.suppress(Exception):
-                clear_seat_offer(home, nick, job)
-            return 0, None
     line = format_assign_line(nick, job)
     delivered = False
     try:
@@ -13270,6 +13262,19 @@ def offer_after_release(
     if delivered:
         with contextlib.suppress(Exception):
             announce_fleet_work(home, "OFFER", nick, job)
+        with contextlib.suppress(Exception):
+            import offer_webhooks
+
+            store = offer_webhooks.load_store(home)
+            offer_webhooks.mark_offered(
+                store,
+                str(job.get("repo") or ""),
+                str(job.get("task") or ""),
+                str(job.get("id") or ""),
+                nick,
+            )
+            offer_webhooks.save_store(home, store)
+            offer_webhooks.chair_used_webhook()
     if not delivered:
         # FR #4089: undelivered push must not leave the seat blocked by its own pin/hold.
         with contextlib.suppress(Exception):
