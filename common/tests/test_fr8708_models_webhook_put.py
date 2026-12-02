@@ -14,12 +14,8 @@ REQUIRED = (
     "Plan",
     "Priority",
     "Jeeves",
-    "Grok",
-    "Cursor",
-    "Opencode",
-    "Opencode-Free",
-    "Copilot-MRB",
-    "Copilot-PR",
+    "Bob",
+    "Copilot",
 )
 
 
@@ -175,7 +171,7 @@ def test_loopback_listener_put_get_persists(tmp_path: Path, monkeypatch):
     assert ready.wait(5)
     try:
         body = json.dumps(
-            _full_agents(Grok={"model": "grok-live", "effort": "high"})
+            _full_agents(Bob={"model": "grok-live", "effort": "high"})
         ).encode("utf-8")
         conn = HTTPConnection("127.0.0.1", port, timeout=5)
         conn.request("PUT", "/bob/v1/models", body=body, headers={"Content-Type": "application/json"})
@@ -186,8 +182,8 @@ def test_loopback_listener_put_get_persists(tmp_path: Path, monkeypatch):
         resp2 = conn.getresponse()
         assert resp2.status == 200
         doc = json.loads(resp2.read().decode("utf-8"))
-        grok = next(r for r in doc["agents"] if r["agent"] == "Grok")
-        assert grok["model"] == "grok-live"
+        bob = next(r for r in doc["agents"] if r["agent"] == "Bob")
+        assert bob["model"] == "grok-live"
         conn.close()
         # Persist on disk after clear of in-memory — only file store.
         on_disk = json.loads((tmp_path / mc.MODELS_CATALOG_NAME).read_text(encoding="utf-8"))

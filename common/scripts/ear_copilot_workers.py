@@ -103,10 +103,8 @@ def _agent_row_model(doc: dict, name: str) -> str:
 
 # Start a run with a model that is actually on the Copilot CLI.
 COPILOT_CLI_START_PREFER: tuple[str, ...] = (
-    "claude-sonnet-4.6",
-    "gpt-5.4",
     "gpt-5.3-codex",
-    "claude-sonnet-4.5",
+    "claude-haiku-4.5",
 )
 
 

@@ -241,6 +241,37 @@ def done_url_from_task(task_info: dict | None, repo: str, task: str, num: str) -
     return f"https://github.com/{repo}/pull/{int(num)}"
 
 
+def _task_id_of(resp: dict) -> str:
+    for key in ("id", "task_id"):
+        val = str(resp.get(key) or "").strip()
+        if val and val.lower() not in ("none", "null"):
+            return val
+    for nest in ("task", "session", "data"):
+        inner = resp.get(nest)
+        if isinstance(inner, dict):
+            val = str(inner.get("id") or inner.get("task_id") or "").strip()
+            if val and val.lower() not in ("none", "null"):
+                return val
+    return ""
+
+
+def _model_rejected(resp: dict) -> bool:
+    msg = str(resp.get("message") or "").lower()
+    return "model not found" in msg or "not enabled" in msg
+
+
+def nack_with_reason(task: str, repo: str, num: str, reason: str) -> str:
+    """One shop line. The chair reads reason only from this line, not the next."""
+    text = " ".join(str(reason or "error").replace("\r", " ").replace("\n", " ").split())
+    if not text:
+        text = "error"
+    if len(text) > 160:
+        text = text[:157] + "..."
+    if not text.lower().startswith("reason="):
+        text = "reason=" + text
+    return f"{ecw_cloud.nack_line(task, repo, num)} {text}"
+
+
 def dispatch_copilot_job(
     parsed: dict[str, str],
     *,
@@ -253,6 +284,8 @@ def dispatch_copilot_job(
     post: Callable[[str, dict], dict] | None = None,
     get: Callable[[str], dict] | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    pump: Callable[[], None] | None = None,
+    send: Callable[[str], None] | None = None,
     stop: threading.Event | None = None,
     log: Callable[[str], None] | None = None,
 ) -> dict:
@@ -265,15 +298,24 @@ def dispatch_copilot_job(
     job = f"{repo}#{num}"
     outbox = seat_outbox_path(install_root, nick)
 
+    def _emit(payload: str) -> None:
+        ecw_cloud.append_seat_outbox(outbox, shop, payload)
+        if send is not None:
+            send(payload)
+        write(log_line("outbox", nick, task=task, job=job, text=payload[:120]))
+
+    def _wait() -> None:
+        if pump is not None:
+            pump()
+        else:
+            sleep(TASK_POLL_S)
+
     if ecw_cloud.decide_assign(parsed) != "ack":
-        wire = ecw_cloud.nack_line(task, repo, num)
-        ecw_cloud.append_seat_outbox(outbox, shop, wire)
-        write(log_line("outbox", nick, task=task, job=job, text=wire))
+        _emit(nack_with_reason(task, repo, num, "reason=kind"))
         return {"status": "nack", "reason": "kind"}
 
     ack = ecw_cloud.ack_line(task, repo, num)
-    ecw_cloud.append_seat_outbox(outbox, shop, ack)
-    write(log_line("outbox", nick, task=task, job=job, text=ack))
+    _emit(ack)
     ecw.note_copilot_busy(nick, True)
     try:
         title = ""
@@ -293,23 +335,28 @@ def dispatch_copilot_job(
         write(log_line("dispatch", nick, task=task, job=job, model=body.get("model", "")))
         try:
             resp = poster(api_path, body) or {}
+            if _model_rejected(resp) and body.get("model"):
+                write(log_line(
+                    "dispatch-model-retry", nick, task=task, job=job,
+                    model=str(body.get("model") or ""),
+                ))
+                body = {k: v for k, v in body.items() if k != "model"}
+                resp = poster(api_path, body) or {}
         except Exception as exc:  # noqa: BLE001
-            wire = ecw_cloud.nack_line(task, repo, num)
-            ecw_cloud.append_seat_outbox(outbox, shop, wire)
+            wire = nack_with_reason(task, repo, num, f"reason=dispatch-failed:{type(exc).__name__}")
+            _emit(wire)
             write(log_line("dispatch-fail", nick, task=task, job=job, reason=type(exc).__name__))
-            ecw_cloud.append_seat_outbox(outbox, shop, f"reason=dispatch-failed")
             return {"status": "send-failed", "error": type(exc).__name__}
         if cd.is_exhausted(resp):
-            wire = ecw_cloud.nack_line(task, repo, num)
-            ecw_cloud.append_seat_outbox(outbox, shop, wire)
-            ecw_cloud.append_seat_outbox(outbox, shop, "reason=copilot-exhausted")
+            _emit(nack_with_reason(task, repo, num, "reason=copilot-exhausted"))
             return {"status": "exhausted"}
         status = int(resp.get("status") or resp.get("status_code") or 0)
-        task_id = str(resp.get("id") or resp.get("task_id") or "")
+        task_id = _task_id_of(resp)
         if status >= 400 or not task_id:
-            wire = ecw_cloud.nack_line(task, repo, num)
-            ecw_cloud.append_seat_outbox(outbox, shop, wire)
-            ecw_cloud.append_seat_outbox(outbox, shop, "reason=no-task-id")
+            reason = str(resp.get("message") or "no-task-id")
+            wire = nack_with_reason(task, repo, num, reason)
+            _emit(wire)
+            write(log_line("dispatch-api", nick, task=task, job=job, status=status, reason=reason[:160]))
             return {"status": "error", "response": resp}
 
         getter = get or (lambda path: default_get(path, install_root=install_root))
@@ -318,7 +365,7 @@ def dispatch_copilot_job(
             try:
                 info = getter(poll_path) or {}
             except Exception as exc:  # noqa: BLE001
-                sleep(TASK_POLL_S)
+                _wait()
                 write(log_line("poll-error", nick, task=task, job=job, reason=type(exc).__name__))
                 continue
             state = str(info.get("state") or info.get("status") or "").lower()
@@ -333,26 +380,20 @@ def dispatch_copilot_job(
                     write(log_line("ready", nick, task=task, job=job, pr=str(ready_num), result=ready))
                     if ready not in ("ready", "already-ready"):
                         wire = f"GIVEUP {task} {repo}#{num} reason=left-draft"
-                        ecw_cloud.append_seat_outbox(outbox, shop, wire)
+                        _emit(wire)
                         return {"status": "left-draft", "pr": ready_num, "ready": ready}
                 done_url = done_url_from_task(info, repo, task, num)
                 finish = ecw_cloud.done_line(task, repo, num, done_url)
-                ecw_cloud.append_seat_outbox(outbox, shop, finish)
+                _emit(finish)
                 write(log_line("done", nick, task=task, job=job, text=finish[:120]))
                 return {"status": "done", "url": done_url, "task_id": task_id}
             if state in FAIL_STATES:
                 quota = cd.session_quota_error(info)
-                wire = (
-                    f"GIVEUP {task} {repo}#{num}"
-                    if quota
-                    else ecw_cloud.nack_line(task, repo, num)
-                )
-                ecw_cloud.append_seat_outbox(outbox, shop, wire)
-                if quota:
-                    ecw_cloud.append_seat_outbox(outbox, shop, f"reason={quota}")
-                write(log_line("fail", nick, task=task, job=job, state=state))
+                why = quota or str(info.get("message") or info.get("error") or state or "failed")
+                _emit(nack_with_reason(task, repo, num, why))
+                write(log_line("fail", nick, task=task, job=job, state=state, reason=why[:160]))
                 return {"status": "failed", "state": state}
-            sleep(TASK_POLL_S)
+            _wait()
         return {"status": "stopped"}
     finally:
         ecw.note_copilot_busy(nick, False)
@@ -371,6 +412,8 @@ def process_irc_privmsg(
     sleep: Callable[[float], None],
     stop: threading.Event,
     log: Callable[[str], None],
+    send: Callable[[str], None] | None = None,
+    pump: Callable[[], None] | None = None,
 ) -> None:
     """Handle one shop PRIVMSG addressed to this seat."""
     if ecw.is_copilot_busy(nick):
@@ -391,6 +434,8 @@ def process_irc_privmsg(
         post=post,
         get=get,
         sleep=sleep,
+        send=send,
+        pump=pump,
         stop=stop,
         log=log,
     )
@@ -432,11 +477,20 @@ def run_one_copilot_seat(
     helo_sent = False
     last_bored = 0.0
     next_bored_at = 0.0
+    held_ack = ""
     buf = ""
+
+    def _send(payload: str) -> None:
+        nonlocal held_ack
+        ecw_cloud._irc_send(sock, f"PRIVMSG {shop} :{payload}")
+        if payload.startswith("ACK "):
+            held_ack = payload
+        elif payload.startswith(("NACK ", "DONE ", "GIVEUP ")):
+            held_ack = ""
 
     def _say_bored() -> None:
         nonlocal last_bored, next_bored_at
-        if ecw.is_copilot_busy(nick):
+        if held_ack or ecw.is_copilot_busy(nick):
             return
         now = time.monotonic()
         after_end = next_bored_at > 0 and now >= next_bored_at
@@ -447,6 +501,36 @@ def run_one_copilot_seat(
         ecw_cloud.publish_shop_seat(nick)
         last_bored = now
         next_bored_at = 0.0
+
+    def _pump() -> None:
+        """Service IRC while a Copilot task is in flight. Resend ACK. Never !bored."""
+        nonlocal buf
+        deadline = time.monotonic() + TASK_POLL_S
+        while time.monotonic() < deadline and not stop.is_set():
+            try:
+                chunk = sock.recv(4096)
+            except socket.timeout:
+                continue
+            if not chunk:
+                raise ConnectionError("irc closed")
+            buf += chunk.decode("utf-8", errors="replace")
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                line = line.rstrip("\r")
+                if line.startswith("PING ") or line.startswith("PING:"):
+                    token = line.split(" ", 1)[-1] if " " in line else line[5:]
+                    ecw_cloud._irc_send(sock, f"PONG {token}")
+                    continue
+                if "PRIVMSG" not in line:
+                    continue
+                _prefix, _, rest = line.partition("PRIVMSG")
+                _target, sep, trailing = rest.partition(":")
+                if not sep:
+                    continue
+                again = ecw_cloud.parse_assign(trailing.strip(), nick)
+                if again and held_ack:
+                    ecw_cloud._irc_send(sock, f"PRIVMSG {shop} :{held_ack}")
+                    write(log_line("resend-ack", nick, text=held_ack))
 
     try:
         for wire in ecw_cloud.register_lines(nick, irc_pass):
@@ -502,6 +586,8 @@ def run_one_copilot_seat(
                     sleep=sleep,
                     stop=stop,
                     log=log,
+                    send=_send,
+                    pump=_pump,
                 )
                 if was_busy and not ecw.is_copilot_busy(nick):
                     next_bored_at = time.monotonic() + ecw_cloud.BORED_AFTER_END_S

@@ -12,12 +12,8 @@ REQUIRED_AGENTS = (
     "Plan",
     "Priority",
     "Jeeves",
-    "Grok",
-    "Cursor",
-    "Opencode",
-    "Opencode-Free",
-    "Copilot-MRB",
-    "Copilot-PR",
+    "Bob",
+    "Copilot",
 )
 
 
@@ -80,7 +76,8 @@ def test_load_catalog_file_reads_valid_rows(tmp_path: Path):
 
 def test_catalog_to_json_compact_public_shape():
     raw = mc.catalog_to_json(mc.default_agent_rows())
-    assert b" " not in raw
+    assert b", " not in raw
+    assert b": " not in raw
     doc = json.loads(raw.decode("utf-8"))
     assert isinstance(doc, dict)
     assert "agents" in doc

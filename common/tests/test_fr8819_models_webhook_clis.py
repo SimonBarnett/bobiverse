@@ -57,12 +57,8 @@ def test_fr8819_get_returns_nested_clis_and_agents(tmp_path: Path):
         "Plan",
         "Priority",
         "Jeeves",
-        "Grok",
-        "Cursor",
-        "Opencode",
-        "Opencode-Free",
-        "Copilot-MRB",
-        "Copilot-PR",
+        "Bob",
+        "Copilot",
     ]
     for row in doc["agents"]:
         assert "cli" in row and row["cli"]
@@ -146,7 +142,7 @@ def test_fr8819_put_changing_cli_returns_4xx_unchanged(tmp_path: Path):
     )
     assert code2 == 200
     plan = next(r for r in json.loads(payload2.decode("utf-8"))["agents"] if r["agent"] == "Plan")
-    assert plan["cli"] == "Grok"
+    assert plan["cli"] == "Grok Build"
     assert plan["model"] == ""
 
 
@@ -181,7 +177,7 @@ def test_fr8819_put_keeps_cli_and_accepts_selection(tmp_path: Path):
     assert code2 == 200
     doc = json.loads(payload2.decode("utf-8"))
     plan = next(r for r in doc["agents"] if r["agent"] == "Plan")
-    assert plan["cli"] == "Grok"
+    assert plan["cli"] == "Grok Build"
     assert plan["model"] == "build0.1"
     assert plan["context"] == "256"
     assert plan["effort"] == "med"
