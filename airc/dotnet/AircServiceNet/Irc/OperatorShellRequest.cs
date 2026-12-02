@@ -116,7 +116,7 @@ public static partial class OperatorShell
         return $"{err}\r\nDONE id={qid} exit=2";
     }
 
-    internal static ProcessStartInfo BuildStartInfo(OperatorShellRequest req)
+    internal static ProcessStartInfo BuildStartInfo(OperatorShellRequest req, string? workingDirectory = null)
     {
         if (req.Kind == OperatorShellKind.Cmd)
         {
@@ -131,6 +131,7 @@ public static partial class OperatorShell
                 RedirectStandardError = true,
                 CreateNoWindow = true,
             };
+            ApplyWorkingDirectory(psi, workingDirectory);
             return psi;
         }
 
@@ -138,7 +139,7 @@ public static partial class OperatorShell
             ? PreparePsB64(req.Body)
             : EncodePsCommand(req.Body);
         var ps = ResolvePowerShell();
-        return new ProcessStartInfo
+        var psInfo = new ProcessStartInfo
         {
             FileName = ps,
             ArgumentList =
@@ -155,16 +156,13 @@ public static partial class OperatorShell
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
+        ApplyWorkingDirectory(psInfo, workingDirectory);
+        return psInfo;
     }
-
-    public static Task<OperatorShellOutcome> RunAsync(
-        OperatorShellRequest req,
-        CancellationToken cancel = default) =>
-        RunAsync(req, null, cancel);
 
     public static async Task<OperatorShellOutcome> RunAsync(
         OperatorShellRequest req,
-        string? workingDirectory,
+        string? workingDirectory = null,
         CancellationToken cancel = default)
     {
         if (req.Kind is OperatorShellKind.PowerShell or OperatorShellKind.PsB64)
@@ -177,11 +175,7 @@ public static partial class OperatorShell
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         timeoutCts.CancelAfter(DefaultTimeout);
-        var psi = BuildStartInfo(req);
-        if (!string.IsNullOrWhiteSpace(workingDirectory) && Directory.Exists(workingDirectory))
-        {
-            psi.WorkingDirectory = workingDirectory;
-        }
+        var psi = BuildStartInfo(req, workingDirectory);
         using var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
         if (!proc.Start())
         {
@@ -369,6 +363,27 @@ public static partial class OperatorShell
             ? c
             : "cmd.exe";
 
+    internal static void ApplyWorkingDirectory(ProcessStartInfo psi, string? workingDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(workingDirectory))
+        {
+            return;
+        }
+
+        try
+        {
+            var full = Path.GetFullPath(workingDirectory.Trim());
+            if (Directory.Exists(full))
+            {
+                psi.WorkingDirectory = full;
+            }
+        }
+        catch
+        {
+            // FR #11810: keep OS default when home path is unusable.
+        }
+    }
+
     private static string PrepareCmdBody(string body)
     {
         var text = body ?? "";
@@ -435,6 +450,7 @@ public static partial class OperatorShell
             CancellationToken cancel)
         {
             await Gate.WaitAsync(cancel);
+            var stdout = new StringBuilder();
             try
             {
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -453,7 +469,6 @@ public static partial class OperatorShell
                     + b64
                     + "')))";
                 await _writer!.WriteLineAsync(line).WaitAsync(timeoutCts.Token);
-                var stdout = new StringBuilder();
                 var exit = 0;
                 while (true)
                 {
@@ -505,12 +520,26 @@ public static partial class OperatorShell
             }
             catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
             {
+                var partialOut = stdout.ToString();
+                string partialErr;
+                lock (Err)
+                {
+                    partialErr = Err.ToString();
+                }
+
                 Kill();
+                var extra = $"killed: timeout (timeout after {(int)DefaultTimeout.TotalSeconds}s)";
+                if (string.IsNullOrWhiteSpace(partialOut) && string.IsNullOrWhiteSpace(partialErr))
+                {
+                    extra += "\nkilled: no-output";
+                }
+
                 return new OperatorShellOutcome
                 {
                     JobId = jobId,
                     ExitCode = 124,
-                    Stderr = $"killed: timeout (timeout after {(int)DefaultTimeout.TotalSeconds}s)",
+                    Stdout = partialOut,
+                    Stderr = MergeStderr(PlainTextPowerShellStderr(partialErr), extra),
                 };
             }
             finally
@@ -566,10 +595,7 @@ public static partial class OperatorShell
             psi.ArgumentList.Add("Text");
             psi.ArgumentList.Add("-File");
             psi.ArgumentList.Add(loopPath);
-            if (dir.Length > 0 && Directory.Exists(dir))
-            {
-                psi.WorkingDirectory = dir;
-            }
+            ApplyWorkingDirectory(psi, string.IsNullOrWhiteSpace(dir) ? null : dir);
 
             var proc = new Process { StartInfo = psi };
             if (!proc.Start())

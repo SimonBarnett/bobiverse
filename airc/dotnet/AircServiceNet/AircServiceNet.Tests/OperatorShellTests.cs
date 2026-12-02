@@ -56,6 +56,30 @@ public sealed class OperatorShellTests
     }
 
     [Fact]
+    public void Run_powershell_dir_uses_console_home_fr11810()
+    {
+        var home = Path.Combine(Path.GetTempPath(), "airc-fr11810-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(home);
+        try
+        {
+            File.WriteAllText(Path.Combine(home, "fr11810-marker.txt"), "ok");
+            var req = new OperatorShellRequest
+            {
+                Kind = OperatorShellKind.PowerShell,
+                Body = "dir",
+                JobId = "abcd1180",
+            };
+            var outcome = OperatorShell.RunAsync(req, home).GetAwaiter().GetResult();
+            Assert.Equal(0, outcome.ExitCode);
+            Assert.Contains("fr11810-marker.txt", outcome.Stdout, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            try { Directory.Delete(home, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
     public void Run_powershell_uses_working_directory_and_stays_warm()
     {
         var home = Path.Combine(Path.GetTempPath(), "airc-shell-" + Guid.NewGuid().ToString("N"));

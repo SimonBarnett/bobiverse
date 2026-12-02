@@ -619,6 +619,8 @@ function Format-BobTrayXaiWeeklyRow {
     }
     $parts = @()
     if ($id) { $parts += [string]$id }
+    # [stale] stays next to the machine name so the red token is on screen.
+    if (-not $fresh) { $parts += (Format-BobTrayStaleToken) }
     # FR #7372: machine, percent left, account, reset only (one xAI weekly pool).
     if ($null -ne $pct) {
         $parts += ('{0}% left' -f [int]$pct)
@@ -635,13 +637,12 @@ function Format-BobTrayXaiWeeklyRow {
     }
     if ($null -ne $pct) {
         $pctBit = ('{0}% left' -f [int]$pct)
-        if (-not $fresh) { $pctBit = ('{0} {1}' -f $pctBit, (Format-BobTrayStaleToken)) }
+        if (-not $fresh) { $pctBit = [string]$pctBit }
         # Replace the percent part already pushed above.
         if ($parts.Count -gt 0 -and [string]$parts[-1] -like '*% left') { $parts[-1] = $pctBit }
         else { $parts += $pctBit }
     } elseif (-not $fresh) {
-        $parts += (Format-BobTrayStaleToken)
-        if ($errDisplay) { $parts += $errDisplay }
+        if ($errDisplay -and ($parts -notcontains $errDisplay)) { $parts += $errDisplay }
     }
     if ($acct) { $parts += [string]$acct }
     if (-not $fresh -and $errDisplay -and ($null -ne $pct)) { $parts += $errDisplay }
@@ -3151,6 +3152,12 @@ function Format-BobTrayWorkerLine {
     $job = ''
     if ($Worker.work) { $job = [string]$Worker.work }
     elseif ($Worker.working_on) { $job = [string]$Worker.working_on }
+    $task = ''
+    $taskMatch = [regex]::Match($job, '(?i)\b(PR|MRB|FIX|UAT|FR)\b')
+    if ($taskMatch.Success) {
+        $task = $taskMatch.Groups[1].Value.ToUpperInvariant()
+        if ($task -eq 'FR') { $task = 'PR' }
+    }
     $jobRef = ''
     $md = [regex]::Match($job, 'https://github\.com/([^/\s]+)/([^/\s]+)/(?:issues|pull)/(\d+)')
     if ($md.Success) { $jobRef = '{0}/{1}#{2}' -f $md.Groups[1].Value, $md.Groups[2].Value, $md.Groups[3].Value }
@@ -3163,7 +3170,7 @@ function Format-BobTrayWorkerLine {
         }
     }
     if ($state -eq 'doing' -or $state -eq 'offered' -or $state -eq 'running' -or $state -eq 'waiting') {
-        if ($jobRef) { $text = $jobRef }
+        if ($jobRef) { $text = $(if ($task) { '{0} {1}' -f $task, $jobRef } else { $jobRef }) }
         elseif ($job) {
             $text = ($job -replace '[\r\n\t]+', ' ').Trim()
             if (-not $text) { $text = 'working' }
@@ -3268,7 +3275,7 @@ function Get-BobTrayTitle {
     }
     if (-not $mid -and $env:BOB_MACHINE_ID) { $mid = [string]$env:BOB_MACHINE_ID }
     if (-not $mid) { $mid = 'this-machine' }
-    # Systray heading is #Bobiverse - {MACHINE}.
+    # Systray heading is #Bobiverse - {MACHINE}. The icon tip stays the weekly short.
     return ('#Bobiverse - {0}' -f $mid.ToUpperInvariant())
 }
 

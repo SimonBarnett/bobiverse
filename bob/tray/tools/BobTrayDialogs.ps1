@@ -151,12 +151,20 @@ function New-BobTrayStatusModel {
                 elseif ($m.fuel_stale) { $barPct = $null }
             } catch { }
             $row = ConvertTo-BobTrayStatusBar -RemainingPct $barPct
-            $row.heading = $heading; $row.red = $false; $row.help = ''
+            $row.heading = $heading
+            $row.red = [bool]($heading -match '\[stale\]' -or $m.fuel_stale)
+            $row.help = ''
             $row.workers = @($m.worker_lines | Where-Object { $_ } | ForEach-Object { [string]$_ })   # "{irc nick}: {doing|idle}" from the digest
             $grok.Add($row)
         }
     }
     $ttl = $Title; if (-not $ttl -and $h) { $ttl = [string]$h.title }
+    if (-not $ttl -or $ttl -match '^(?i)bob\.?$' -or $ttl -eq 'starting') {
+        $midTitle = [string]$Machine
+        if (-not $midTitle -and $h) { $midTitle = [string]$h.machine }
+        if (-not $midTitle) { $midTitle = 'THIS-MACHINE' }
+        $ttl = '#Bobiverse - {0}' -f $midTitle.ToUpperInvariant()
+    }
     $copilotPool = $null; $copilotLine = ''; $copilotStaleLine = ''; $copilotFreshUntil = [int64]0
     $copilotTaskLines = @()
     if ($h) {
@@ -354,6 +362,12 @@ function Format-BobTrayStatusWorkerLine {
     }
     $text = 'idle'
     $job = [string]$Work
+    $task = ''
+    $taskMatch = [regex]::Match($job, '(?i)\b(PR|MRB|FIX|UAT|FR)\b')
+    if ($taskMatch.Success) {
+        $task = $taskMatch.Groups[1].Value.ToUpperInvariant()
+        if ($task -eq 'FR') { $task = 'PR' }
+    }
     $jobRef = ''
     $md = [regex]::Match($job, 'https://github\.com/([^/\s]+)/([^/\s]+)/(?:issues|pull)/(\d+)')
     if ($md.Success) { $jobRef = '{0}/{1}#{2}' -f $md.Groups[1].Value, $md.Groups[2].Value, $md.Groups[3].Value }
@@ -366,7 +380,7 @@ function Format-BobTrayStatusWorkerLine {
         }
     }
     if ($st -eq 'doing' -or $st -eq 'offered' -or $st -eq 'running' -or $st -eq 'waiting') {
-        if ($jobRef) { $text = $jobRef }
+        if ($jobRef) { $text = $(if ($task) { '{0} {1}' -f $task, $jobRef } else { $jobRef }) }
         elseif ($job) {
             $text = ($job -replace '[\r\n\t]+', ' ').Trim()
             if (-not $text) { $text = 'working' }

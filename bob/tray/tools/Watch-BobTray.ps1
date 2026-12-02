@@ -6127,7 +6127,7 @@ try {
         $ver = ''
         try { if (Get-Command Get-BobTrayProductVersionLabel -ErrorAction SilentlyContinue) { $ver = Get-BobTrayProductVersionLabel } } catch { }
         $upModel = New-BobTrayStatusModel -Hover $null -AlertKind 'none' -Alerts @() -Version $ver `
-            -Machine $mid -Title ('#Bobiverse - {0}' -f $mid.ToUpperInvariant()) -Short ('#Bobiverse - {0}' -f $mid.ToUpperInvariant()) -Attention $false -AttentionSeq 0 -Pulse $false
+            -Machine $mid -Title ('#Bobiverse - {0}' -f $mid.ToUpperInvariant()) -Short 'Bob: engine up' -Attention $false -AttentionSeq 0 -Pulse $false
         [void](Write-BobTrayStatusSnapshot -Root $RepoRoot -Model $upModel)
     }
 } catch { }
