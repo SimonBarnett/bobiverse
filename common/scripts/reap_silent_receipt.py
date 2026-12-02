@@ -33,6 +33,7 @@ CLOSE_COMMENT = (
     "Pin BobTrayLifecycle/Bobiverse-Common mtimes in tray ForceNew (FR #12144). "
     "Pre-sync settle on any live tray (not only ForceNew) + NSSM safe-pulse when stale trays with seats remain "
     "(FR #12146). "
+    "Python/tray resident_waiter spares idle Start-Bob and agent-host ps-script shells (FR #12238 / PR #12240). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 

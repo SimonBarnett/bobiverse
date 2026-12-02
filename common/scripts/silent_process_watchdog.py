@@ -100,7 +100,7 @@ def format_intake_body(
 
 
 def resident_waiter(cmdline: str) -> bool:
-    """Fleet starters and agent-host shells that sit idle. Do not taskkill them."""
+    """Fleet starters and agent-host shells that sit idle (FR #12238 / pid 30176 flamingo)."""
     return _RESIDENT_WAITER_RX.search(cmdline or "") is not None
 
 
