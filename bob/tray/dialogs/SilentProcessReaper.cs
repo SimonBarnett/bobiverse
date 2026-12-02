@@ -47,9 +47,10 @@ namespace BobDialogs
             "start-aircconsole.ps1",
             "start-aircconsole-fleet.ps1",
             "start-bobcallbacksupervised.ps1",
+            "start-bobfleettray.ps1",
         };
 
-        /// <summary>FR #11987: NSSM Start-* wrappers block on the ear; no cmdline log redirect.</summary>
+        /// <summary>FR #11987 / #11953: NSSM Start-* and fleet tray wrappers block with no log redirect.</summary>
         static bool BobiverseServiceLaunchExempt(string cmdline)
         {
             if (string.IsNullOrEmpty(cmdline))
@@ -63,6 +64,10 @@ namespace BobDialogs
             return false;
         }
 
+        static bool SilentReapExempt(string cmdline)
+        {
+            return CloudSeatLaunchExempt(cmdline) || BobiverseServiceLaunchExempt(cmdline);
+        }
         /// <summary>FR #11717: WMI sometimes returns null CommandLine — do not reap on image name only.</summary>
         static bool CmdlineDegraded(string cmdline, string exeName)
         {
@@ -117,7 +122,7 @@ namespace BobDialogs
                             continue;
                         seen.Add(pid);
                         string cmd = (mo["CommandLine"] ?? name).ToString();
-                        if (CloudSeatLaunchExempt(cmd) || BobiverseServiceLaunchExempt(cmd))
+                        if (SilentReapExempt(cmd))
                         {
                             State.Remove(pid);
                             continue;
