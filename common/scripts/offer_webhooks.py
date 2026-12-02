@@ -48,3 +48,7 @@ def bored_seconds(store, rows, seat):
     start = time.monotonic()
     answer_bored(store, rows, seat)
     return time.monotonic() - start
+
+def clear_offered(store, repo, task, item_id):
+    store.pop((str(repo), str(task), str(item_id)), None)
+    return {"ok": True, "offered_to": ""}
