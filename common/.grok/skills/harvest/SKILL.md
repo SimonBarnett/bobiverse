@@ -1094,8 +1094,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When common.ps1 fleet helpers split, assert calls in the function block that actually contains them, not the dot-source Import slice
 <!-- harvest-tip:intake-in_e80639112be34f26 -->
 - Hidden Airc MSI sc config: direct sc then SYSTEM full config argv then registry when SCM key exists
-<!-- harvest-tip:intake-in_ens_5df2f7b8fbcc -->
-- Already-merged MRB assign: ACK, pytest on full origin/main worktree (not sparse install skew), concurs sibling PASS board, skip merge gate
 <!-- harvest-tip:intake-in_ens_900b42daadec -->
 - Hidden SCM SDDL on airc: deferred RunInstall must be LocalSystem (Impersonate=no) while bob/jeeves stay yes for installing-user ObjectName.
 <!-- harvest-lessons-eof -->
