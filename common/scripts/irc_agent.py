@@ -6258,7 +6258,7 @@ class Client:
                 inbound_transcript.append_inbound(self.home, target, src, body)
             except Exception:
                 pass
-        # Seat NACK: the ear files an intake issue with the seat log. The chair does not.
+        # Seat NACK or GIVEUP: the ear files an intake issue with the seat log. The chair does not.
         if to_channel and not getattr(self.args, "chair", False):
             try:
                 import ear_nack_intake
