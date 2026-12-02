@@ -2022,6 +2022,11 @@ def cloud_intake_why(reason: str, detail: str, *, exc: BaseException | None = No
     bare = safe_irc_reason(reason) or ""
     if bare and bare.upper() not in _SHOP_VERB_TOKENS:
         return bare
+    shop = (detail or "").strip()
+    if shop.upper().startswith("GIVEUP") and not re.search(r"(?i)\breason=", detail or ""):
+        return "giveup_no_reason"
+    if shop.upper().startswith("NACK") and not re.search(r"(?i)\breason=", detail or ""):
+        return "nack_no_reason"
     return "agent_error"
 
 
@@ -2067,8 +2072,7 @@ def report_agent_error(
             f"where: {nick} job {job}\n"
             f"evidence: {evidence}\n"
             f"agent log: home/cloud-seats/{nick}/agent.log\n"
-            "fix: after AGENT_STALL_S the ear GIVEUPs reason=agent_stall, terminates the agent, "
-            "and files POST /bob/v1/intake"
+            f"fix: the ear raises {why} with POST /bob/v1/intake"
         ),
         "idempotency_key": f"cloud-agent:{nick}:{job}:{why}"[:128],
         "source": {"machine": nick.split("-")[0], "agent": "ear-cloud", "skill_book": "bobiverse-bob"},
