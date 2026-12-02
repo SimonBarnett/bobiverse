@@ -62,6 +62,7 @@ def test_fr12364_bob_ear_doc_documents_operator_path():
 
 @win
 def test_fr12364_cmd_forwards_installroot_arg(tmp_path):
+    """Proves Install-BobEarExe.cmd runs the ps1 under Bypass (no PSSecurityException)."""
     proc = subprocess.run(
         [
             str(INSTALL_CMD),
@@ -77,4 +78,9 @@ def test_fr12364_cmd_forwards_installroot_arg(tmp_path):
         timeout=60,
         cwd=str(INSTALL_PS1.parent),
     )
-    assert "missing source exe" in (proc.stdout + proc.stderr).lower()
+    combined = (proc.stdout + proc.stderr).lower()
+    assert proc.returncode != 0
+    assert "psscurityexception" not in combined
+    assert "cannot be loaded because running scripts is disabled" not in combined
+    # FR #10601 guard may run before missing-source on fleet boxes with no-update set
+    assert "missing source exe" in combined or "install refused" in combined
