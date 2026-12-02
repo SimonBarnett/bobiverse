@@ -331,6 +331,11 @@ def handle_digest_get(home: Path, briefer_nick: str = "") -> tuple[int, bytes]:
                 "degraded": True,
                 "degraded_parts": ["build"],
             }
+    with contextlib.suppress(Exception):
+        import offer_webhooks
+
+        # FR #12389: the report path asks the pool helper. It posts no pool-remaining lines.
+        offer_webhooks.pool_digest_announce_lines(doc if isinstance(doc, dict) else {})
     body = json.dumps(doc, separators=(",", ":")).encode("utf-8")
     if not doc.get("degraded"):
         bobreport.remember_last_good_report(doc, body)

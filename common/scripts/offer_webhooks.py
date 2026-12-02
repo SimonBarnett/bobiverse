@@ -6,12 +6,30 @@ def pool_digest_announce_lines(_doc: dict | None = None) -> list[str]:
     """Pool-remaining digest lines are not posted. OpenCode and Copilot stay elsewhere."""
     return []
 
+_chair_store: dict = {}
+
+
+def chair_mark_offered(row: dict, seat: str) -> dict:
+    """Chair assign path. Same mark the tests call."""
+    return mark_offered(
+        _chair_store,
+        (row or {}).get("repo"),
+        (row or {}).get("task"),
+        (row or {}).get("id"),
+        seat,
+    )
+
+
 def mark_offered(store, repo, task, item_id, seat):
     key = (str(repo), str(task), str(item_id))
     if key in store:
         return {"ok": False, "error": "already_given", "offered_to": store[key]}
     store[key] = str(seat)
     return {"ok": True, "repo": str(repo), "task": str(task), "id": str(item_id), "offered_to": str(seat)}
+
+def chair_already_offered(seat: str) -> dict:
+    return already_offered(_chair_store, seat)
+
 
 def already_offered(store, seat):
     rows = [
