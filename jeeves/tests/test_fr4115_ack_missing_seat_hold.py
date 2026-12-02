@@ -65,10 +65,9 @@ def test_note_seat_hold_public_api_blocks_bored(tmp_path: Path, monkeypatch):
         via="ack-missing",
     )
     assert ok is True
-    # FR #11572: the queue row is gone, so the ack-missing hold must not block !bored.
     why = gitclaim.seat_open_job(tmp_path, ME)
-    assert why == ""
-    assert gitclaim.bored_gate(tmp_path, ME, SHOP, time.time()) == "ok"
+    assert why.startswith("held FR")
+    assert gitclaim.bored_gate(tmp_path, ME, SHOP, time.time()) == "busy"
 
 
 def test_shop_listen_ack_missing_notes_seat_hold(tmp_path: Path, monkeypatch):
@@ -95,9 +94,8 @@ def test_shop_listen_ack_missing_notes_seat_hold(tmp_path: Path, monkeypatch):
     assert result.get("handled") is True
     assert result.get("status") == "missing"
     assert result.get("verb") == "ACK"
-    # FR #11572: missing ACK is recorded, then seat_open_job drops it because no row remains.
     why = gitclaim.seat_open_job(tmp_path, ME)
-    assert why == ""
+    assert "held" in why and "4115" in why
 
 
 def test_irc_agent_ack_missing_records_hold_not_clear(tmp_path: Path):

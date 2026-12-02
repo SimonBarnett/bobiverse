@@ -1228,6 +1228,15 @@ def handle_shop_worker_line(
         # FR #7598: missing lookup must not write a ledger giveup block, wake Bob,
         # or idle the seat (accept was never stored / row already gone).
         if st == "missing":
+            # A transient NACK of an offer that was never ACKed is not in accepted[].
+            # Drop that seat's offered_to pin or the next !bored sees seat-open.
+            if parsed.verb == "NACK":
+                with contextlib.suppress(Exception):
+                    gitclaim.clear_seat_offer(
+                        home,
+                        nick,
+                        {"repo": parsed.repo, "task": parsed.task, "id": parsed.id},
+                    )
             with contextlib.suppress(Exception):
                 gitclaim.clear_seat_hold(
                     home,

@@ -180,6 +180,7 @@ def test_pack_stages_monitor_tools_butler_and_start_script(tmp_path):
             "-SkipMsi",
             "-KeepStage",
             "-SkipWorkerExe",
+            "-SkipJeevesExe",
             "-OutDir",
             str(out),
         ],

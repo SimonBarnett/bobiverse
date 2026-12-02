@@ -106,6 +106,7 @@ jobs:
           $head = (git rev-parse HEAD).Trim()
           if ($head -ne $env:WORKFLOW_COMMIT) { throw "checkout $head is not $env:WORKFLOW_COMMIT" }
           Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop
+          Get-Command Get-FileHash | Out-Null
           git config --global user.email 'ci-bobiverse@users.noreply.github.com'
           git config --global user.name 'bobiverse-ci'
           $env:JEEVES_PYTEST_SHARD = '${{ matrix.shard }}'
