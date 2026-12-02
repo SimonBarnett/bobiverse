@@ -28,6 +28,7 @@ public sealed class IrcSession
     private readonly ChannelMemberMap _memberMap = new();
     private IrcOpsAuth _auth = null!;
     private bool _namesRequested;
+    private readonly OperatorShellJobQueue _shellQueue;
 
     public bool IsRegistered { get; private set; }
     public bool NamesSynced => _memberMap.Synced;
@@ -60,6 +61,9 @@ public sealed class IrcSession
 
         _memberMap.SetChannel(_channel);
         _auth = new IrcOpsAuth(_memberMap, new[] { _nick, options.ResolvedNick });
+        _shellQueue = new OperatorShellJobQueue(
+            (n, text) => ReplyToNickAsync(n, text),
+            _log);
     }
 
     public async Task RunUntilEndAsync(CancellationToken ct)
@@ -614,8 +618,12 @@ public sealed class IrcSession
             return;
         }
 
-        var runShell = string.Equals(target, consoleNick, StringComparison.OrdinalIgnoreCase);
-        if (!TryBuildOperatorReply(cleaned, nick, runShell, out var reply))
+        if (!TryBuildOperatorReply(cleaned, nick, out var reply, out var deferReply))
+        {
+            return;
+        }
+
+        if (deferReply)
         {
             return;
         }
@@ -623,9 +631,10 @@ public sealed class IrcSession
         _ = ReplyToNickAsync(nick, reply);
     }
 
-    private bool TryBuildOperatorReply(string cleaned, string nick, bool runShell, out string reply)
+    private bool TryBuildOperatorReply(string cleaned, string nick, out string reply, out bool deferReply)
     {
         reply = "";
+        deferReply = false;
 
         if (StatusVerb.TryParse(cleaned, out var jobId, out var isStatus) && isStatus)
         {
@@ -689,7 +698,7 @@ public sealed class IrcSession
             return true;
         }
 
-        if (!ShellVerb.TryParse(cleaned, out jobId, out var shellBody, out var shellAllowlisted))
+        if (!ShellVerb.TryParse(cleaned, out jobId))
         {
             return false;
         }
@@ -702,23 +711,13 @@ public sealed class IrcSession
             return true;
         }
 
-        if (shellAllowlisted)
+        _log.Info($"auth-allow nick={nick} verb=shell");
+        deferReply = _shellQueue.TryStart(nick, cleaned);
+        if (!deferReply)
         {
-            _log.Info($"auth-allow nick={nick} verb=shell");
-            reply = ShellVerb.FormatAcceptReply(jobId);
-            return true;
+            reply = ControlVerbReplies.FormatUsage(jobId, "shell", ShellVerb.UsageAllowed);
         }
 
-        // FR #11799: only a query to the console nick runs a shell. Shop text stays usage.
-        if (runShell)
-        {
-            _log.Info($"auth-allow nick={nick} verb=shell run");
-            reply = ShellRunner.Execute(jobId, shellBody);
-            return true;
-        }
-
-        _log.Info($"auth-allow nick={nick} verb=shell usage");
-        reply = ControlVerbReplies.FormatUsage(jobId, "shell", ShellVerb.UsageAllowed);
         return true;
     }
 

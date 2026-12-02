@@ -1,29 +1,19 @@
-using System.Text.RegularExpressions;
-
 namespace Bobiverse.AircServiceNet.Irc;
 
-/// <summary>FR #11058: allowlisted shell smoke only (full runner is Python cutover).</summary>
-public static partial class ShellVerb
+/// <summary>FR #11799: operator shell (PowerShell default, cmd:, psb64:).</summary>
+public static class ShellVerb
 {
-    public const string AllowlistedBody = "Write-Output ping";
-    public const string UsageAllowed = "Write-Output ping";
+    public const string UsageAllowed = "PowerShell | cmd: ... | psb64: ...";
 
-    [GeneratedRegex(@"(?i)^\s*Write-Output\s+ping\s*$", RegexOptions.Compiled)]
-    private static partial Regex AllowlistedPing();
-
-    public static bool TryParse(string sanitized, out string jobId, out string body, out bool isAllowlisted)
+    public static bool TryParse(string sanitized, out string jobId)
     {
+        jobId = "";
         OperatorJobId.Split(sanitized, out jobId, out var rest);
-        body = (rest ?? "").Trim();
-        isAllowlisted = body.Length > 0 && AllowlistedPing().IsMatch(body);
-        if (isAllowlisted && string.IsNullOrEmpty(jobId))
+        if (string.IsNullOrWhiteSpace(rest))
         {
-            jobId = OperatorJobId.EnsureJobId("");
+            return false;
         }
 
-        return body.Length > 0;
+        return !JobsVerb.LooksLikeJobVerb(rest);
     }
-
-    public static string FormatAcceptReply(string jobId) =>
-        $"out id={jobId} seq=1 ping\r\nDONE id={jobId} exit=0";
 }
