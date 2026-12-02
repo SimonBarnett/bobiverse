@@ -13,13 +13,13 @@ cohort) so operators can gate digest-level ``!build`` / release receipts
 without waiting on unrelated tip PRs.
 
 EXIT 0: ``ALLOW_DIGEST_CI`` (every recorded child CLOSED).
-EXIT 1: ``BLOCK_DIGEST_CI`` (any open / unknown / empty cohort).
-EXIT 2: auth missing — unauthenticated GitHub REST returned HTTP 403 for children
-that would otherwise gate; fingerprint ``digest_ci_auth_missing`` (FR #12039).
-Never map 403-unknown alone to ``BLOCK_DIGEST_CI``.
+EXIT 1: ``BLOCK_DIGEST_CI`` (any open child / unknown from non-auth errors / empty cohort).
+EXIT 2: ``AUTH_MISSING`` (fingerprint ``digest_ci_auth_missing``, FR #12039) when live
+GETs are only HTTP 401/403 with ``auth=none`` — never stamp ``BLOCK_DIGEST_CI`` from
+unknown-from-auth-denial alone.
 
-Token-free default: unauthenticated public REST, or ``GH_TOKEN`` / ``GITHUB_TOKEN``
-when set on the monitor host. Or
+Token-free default: unauthenticated public REST, or ``GH_TOKEN`` / ``GITHUB_TOKEN`` /
+``JEEVES_MONITOR_GH_TOKEN`` when set on the monitor host. Or
 ``JEEVES_MONITOR_DIGEST_CI_GATE_FIXTURE`` JSON for tests. Never returns soft_ok.
 Does not call ``!build``, install, or WinRM.
 """
@@ -200,18 +200,24 @@ def evaluate_gate(
 
 
 def _github_token() -> tuple[str, str]:
-    tok = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+    tok = (
+        os.environ.get("GITHUB_TOKEN")
+        or os.environ.get("GH_TOKEN")
+        or os.environ.get("JEEVES_MONITOR_GH_TOKEN")
+        or ""
+    ).strip()
     return (tok, "env") if tok else ("", "none")
 
 
-def _http_error_is_403(err: str) -> bool:
-    return "HTTP 403" in str(err or "")
+def _http_error_is_auth_denial(err: str) -> bool:
+    s = str(err or "")
+    return "HTTP 403" in s or "HTTP 401" in s
 
 
-def _http_errors_all_403(http_errors: Sequence[str]) -> bool:
+def _http_errors_all_auth_denial(http_errors: Sequence[str]) -> bool:
     if not http_errors:
         return False
-    return all(_http_error_is_403(e) for e in http_errors)
+    return all(_http_error_is_auth_denial(e) for e in http_errors)
 
 
 def auth_missing_dominated_block(
@@ -221,18 +227,16 @@ def auth_missing_dominated_block(
     http_errors: Sequence[str],
     auth: str,
 ) -> bool:
-    """True when BLOCK is only from 403-unknown children with no token (FR #12039)."""
+    """True when BLOCK is only from 401/403-unknown children with no token (FR #12039)."""
     if verdict != "BLOCK_DIGEST_CI" or auth != "none" or not http_errors:
         return False
-    if not _http_errors_all_403(http_errors):
+    if not _http_errors_all_auth_denial(http_errors):
         return False
     hard = frozenset({"cohort_undefined", "children_undefined", "digest_child_open"})
     if hard & frozenset(reasons):
         return False
     only = frozenset(reasons)
-    return only == frozenset({"state_unknown"}) or (
-        not only and bool(http_errors)
-    )
+    return only == frozenset({"state_unknown"}) or (not only and bool(http_errors))
 
 
 def _http_json(
@@ -310,11 +314,12 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
     fix = (os.environ.get("JEEVES_MONITOR_DIGEST_CI_GATE_FIXTURE") or "").strip()
     http_errors: list[str] = []
     source = "live"
-    token, auth = _github_token()
+    token, live_auth = _github_token()
     observed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     if fix:
         source = "fixture"
+        auth = "fixture"
         try:
             issue_states = _load_fixture(fix)
         except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
@@ -337,6 +342,7 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
         for n in need_issues:
             issue_states.setdefault(int(n), "unknown")
     else:
+        auth = live_auth
         issue_states, http_errors = _live_fetch(repo, digests, digest_children, token=token)
 
     ev = evaluate_gate(
@@ -364,7 +370,7 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
             "verdict": "AUTH_MISSING",
             "reasons": ["digest_ci_auth_missing"],
             "findings": list(http_errors) + [
-                "GitHub issue GETs returned HTTP 403 with auth=none — gate not provable; "
+                "GitHub issue GETs returned HTTP 403/401 with auth=none — gate not provable; "
                 "set GH_TOKEN on the monitor host or fix API access"
             ],
             "digests": ev["digests"],

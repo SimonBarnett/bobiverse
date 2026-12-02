@@ -37,6 +37,12 @@ def test_auth_missing_dominated_block_pure():
         http_errors=["issue#9837:HTTP 429"],
         auth="none",
     )
+    assert dcg.auth_missing_dominated_block(
+        verdict="BLOCK_DIGEST_CI",
+        reasons=["state_unknown"],
+        http_errors=["issue#9837:HTTP 401", "issue#9838:HTTP 403"],
+        auth="none",
+    )
 
 
 def test_all_children_unknown_403_returns_exit_error(monkeypatch):
