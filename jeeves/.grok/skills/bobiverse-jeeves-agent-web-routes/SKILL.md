@@ -2,8 +2,9 @@
 name: bobiverse-jeeves-agent-web-routes
 description: >
   Document and check the IIS front door on walrus (site irc-ntsa) rewrite rules
-  to 127.0.0.1:7700 for report, digest, git, intake, jira, builds, hours, models
-  and the /jeeves appliance; compare local, LAN and public hosts. Use for IIS
+  to 127.0.0.1:7700 for report, digest, git, gitcust, intake, jira, builds, hours,
+  models, gitlocal, /mcp and the /jeeves appliance; compare local, LAN and public
+  hosts. Use for IIS
   webhook routes, 502/404 on bob.ntsa.uk, or /bobiverse-jeeves-agent-web-routes.
 depends_on:
   - bobiverse-jeeves-agent-monitor
@@ -30,11 +31,14 @@ No webhook keys or secrets in checks. No public DNS changes from this skill.
 | `/bob/v1/report` | BobReportWebhook | `127.0.0.1:7700/bob/v1/report` | 200 JSON |
 | `/bob/v1/digest` | BobDigestWebhook | redirect to report | 301/200 |
 | `/bob/v1/git` | BobGitWebhook | `.../bob/v1/git` | 200/4xx per auth |
+| `/bob/v1/gitcust` | BobGitcustWebhook | `.../bob/v1/gitcust` | 200 JSON catalog |
 | `/bob/v1/intake` | BobIntakeWebhook | `.../bob/v1/intake` | 200/4xx |
 | `/bob/v1/jira` | BobJiraWebhook | `.../bob/v1/jira` | 200/4xx |
 | `/bob/v1/builds` | BobBuildsWebhook | `.../bob/v1/builds` | 200 JSON array |
 | `/bob/v1/hours` | BobHoursWebhook | `.../bob/v1/hours` | 200/4xx |
 | `/bob/v1/models` | BobModelsWebhook | `.../bob/v1/models` | 200 (see #8766 if HTML 404) |
+| `/gitlocal` | BobGitlocalWebhook | `.../gitlocal` (+ `/work`, `/notes`) | 200 JSON; 403 off allow-list |
+| `/mcp` | BobMcpWebhook | `.../mcp` | 200 GET discover; POST JSON-RPC |
 | `/jeeves` | BobJeevesAppliance | `.../jeeves` | 200 UI |
 | IRC WebSocket :7999 | site WS rules | local WS backend | LAN use |
 
