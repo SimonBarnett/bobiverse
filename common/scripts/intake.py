@@ -932,10 +932,18 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"invoke_gh_pr_merge|"
     r"assert_mrb_merge_allowed|"
     r"no-pass-board|"
+    r"bored_reader_try_lock|"
+    r"\bbored_reader\b|"
     r"re-offered\s+or\s+already[- ]merged\s+mrb|"
     r"already[- ]merged\s+mrb"
     r")"
 )
+
+# FR #11642: chair !bored / IRC reader lock playbooks ship in product code first.
+_CHAIR_MRB_ON_MAIN_ANCHOR_RE = re.compile(
+    r"(?i)bored_reader_try_lock|\bbored_reader\b"
+)
+_CHAIR_MRB_ON_MAIN_ANCHOR_PATH = "common/scripts/gitclaim.py"
 
 _FR_CITE_RE = re.compile(
     r"(?i)(?:\bFR\s*#|SimonBarnett/bobiverse#)(\d+)\b"
@@ -1022,6 +1030,17 @@ def lesson_cited_product_script_paths(text: str) -> list[str]:
         seen.add(p)
         out.append(p)
     return out
+
+
+def harvest_chair_mrb_lesson_product_on_main(filer: Any, repo: str, text: str) -> bool:
+    """FR #11642: skip chair bored_reader MRB harvest when gitclaim already on main."""
+    t = str(text or "")
+    if not _CHAIR_MRB_ON_MAIN_ANCHOR_RE.search(t):
+        return False
+    if not is_mrb_skill_playbook_lesson(t):
+        return False
+    body = str(_filer_get_file(filer, repo, _CHAIR_MRB_ON_MAIN_ANCHOR_PATH) or "")
+    return "bored_reader_try_lock" in body
 
 
 def harvest_promote_pending_missing_main_path(
@@ -3882,6 +3901,14 @@ def file_submission(
                     elif mrb_reroute_lessons:
                         lessons = kept
                 lesson_blob = "\n".join(lessons) + "\n" + raw_body + "\n" + title
+                if harvest_chair_mrb_lesson_product_on_main(filer, repo, lesson_blob):
+                    rec["state"] = "lesson_already_covered"
+                    rec["skill_book"] = book
+                    rec["lesson_count"] = 0
+                    rec["queued"] = False
+                    rec["chair_mrb_on_main"] = True
+                    _save_record(home, rec)
+                    return rec
                 pending_fr = harvest_promote_pending_open_fr(filer, repo, lesson_blob)
                 if pending_fr:
                     rec["state"] = "harvest_promote_pending_fr"
