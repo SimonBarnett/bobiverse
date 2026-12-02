@@ -401,3 +401,5 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - When MRB follow-up PR fixes an FR nit, close the intake FR against the fixing PR---no second implementation PR (harvest tip #11646 MOVED; class of FR #11584 fixed by #11577). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_eb301329387e -->
 - After MOVED MRB playbook to bobiverse-bob-job-mrb, pin harvest absence with pytest asserting TIP/NEEDLE absent from common harvest SKILL (class of MRB #11687 / FR #11653). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_ens_7b000b22a36f -->
+- **Late merged MRB (class of MRB #41):** when the product PR merged before the seat finishes, pytest on `origin/main`, post PASS board @ `gh pr view` `headRefOid`, expect `mrb_merge_gate` exit 2 (no merge path), then **DONE PASS** without polling CI (FR #3948). Complements bullets on already-merged / hot-assign re-verify above. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
