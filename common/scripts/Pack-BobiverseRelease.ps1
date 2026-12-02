@@ -1476,6 +1476,9 @@ function Build-Msi([string]$Name, [string]$Stage) {
     # FR #4432: airc MajorUpgrade afterInstallValidate so RemoveExistingProducts runs
     # before InstallInitialize (avoids Error 2613 when any deferred CA would precede REP).
     $majorUpgradeSchedule = if ($Name -eq 'airc') { 'afterInstallValidate' } else { 'afterInstallInitialize' }
+    # FR #11757: airc's hidden SCM SDDL denies the installing user (sc config exit 5).
+    # Bob/jeeves stay Impersonate=yes so ObjectName is that user (issue #3).
+    $runInstallImpersonate = if ($Name -eq 'airc') { 'no' } else { 'yes' }
     $productWxs = @"
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
@@ -1500,9 +1503,9 @@ $msiProps
     <!-- FR #3741: QuietExec requires the first token quoted; bare cmd.exe => 0x80070057 / msiexec 1603. -->
     <CustomAction Id="SetInstallCmd" Property="RunInstall" Value="&quot;[System64Folder]cmd.exe&quot; /d /c call &quot;[INSTALLDIR]scripts\$installCmd&quot;$installArgs" Execute="immediate" />
     <!-- #70: RunInstall forwards OPERFILE/SKIPERGO/MACHINEID/... via public Property Ids. -->
-    <!-- Impersonate=yes so ObjectName resolves to the installing user (issue #3 LocalSystem). -->
+    <!-- Impersonate=yes so ObjectName resolves to the installing user (issue #3 LocalSystem). Airc is no (FR #11757). -->
     <!-- Return=check: nonzero Install-*.cmd must fail the MSI (1603) and roll back (FR #3685 / #2564). -->
-    <CustomAction Id="RunInstall" BinaryKey="WixCA" DllEntry="CAQuietExec64" Execute="deferred" Impersonate="yes" Return="check" />
+    <CustomAction Id="RunInstall" BinaryKey="WixCA" DllEntry="CAQuietExec64" Execute="deferred" Impersonate="$runInstallImpersonate" Return="check" />
 $uninstallCaDecls
 $rollbackCaDecls
     <InstallUISequence>
