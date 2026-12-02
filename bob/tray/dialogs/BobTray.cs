@@ -1238,7 +1238,7 @@ namespace BobDialogs
             MenuItems.Add("Exit");
             menu.Items.Add(miExitMenu);
             notify.ContextMenuStrip = menu;
-            notify.Icon = idle; notify.Text = "Bob";
+            notify.Icon = idle; notify.Text = SystrayHeading();
             notify.MouseClick += delegate (object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) { Acknowledge(); ShowStatus(); } };
             notify.MouseDoubleClick += delegate (object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ShowStatus(); };
 
@@ -2011,11 +2011,18 @@ namespace BobDialogs
 
         bool Flashing { get { return state.Attention && !acked && ackedSeq != state.AttentionSeq; } }
 
+        string SystrayHeading()
+        {
+            string mid = string.IsNullOrEmpty(machine) ? "THIS-MACHINE" : machine.ToUpperInvariant();
+            string t = "#Bobiverse - " + mid;
+            return t.Length > 63 ? t.Substring(0, 63) : t;
+        }
+
         void ApplyIcon()
         {
             try
             {
-                notify.Text = state.Tip(!Flashing);
+                notify.Text = SystrayHeading();
                 if (!Flashing) notify.Icon = state.Pulse ? context : idle;
             }
             catch { }

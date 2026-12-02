@@ -16,7 +16,7 @@ def test_ack_links_issue_and_pull_and_marks_cursor():
     assert fr["state"] == "doing"
     assert fr["kind"] == "cursor"
     assert fr["work"] == (
-        "FR SimonBarnett/bobiverse[#11105]"
+        "PR SimonBarnett/bobiverse[#11105]"
         "(https://github.com/SimonBarnett/bobiverse/issues/11105)"
     )
     assert "progress" not in fr["work"]

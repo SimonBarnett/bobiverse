@@ -3268,8 +3268,8 @@ function Get-BobTrayTitle {
     }
     if (-not $mid -and $env:BOB_MACHINE_ID) { $mid = [string]$env:BOB_MACHINE_ID }
     if (-not $mid) { $mid = 'this-machine' }
-    # FR #10003: top title is Bobiverse #<machine>, not #Bobiverse (mid).
-    return ('Bobiverse #{0}' -f $mid)
+    # Systray heading is #Bobiverse - {MACHINE}.
+    return ('#Bobiverse - {0}' -f $mid.ToUpperInvariant())
 }
 
 function Test-BobLiveGrokIsFleetSeat {
