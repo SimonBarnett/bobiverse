@@ -37,3 +37,23 @@ def test_wait_service_gone_rejects_restarted_host():
     body = text[start : text.index("function Get-BobiverseThisMachineId", start)]
     assert "FR #11730" in body or "queryex" in body
     assert "RUNNING" in body
+
+
+def test_present_uses_registry_before_state_helper():
+    text = (ROOT / "common" / "scripts" / "Bobiverse-Common.ps1").read_text(encoding="utf-8-sig")
+    start = text.index("function Test-BobiverseAircFleetServicePresent")
+    body = text[start : text.index("function Wait-BobiverseAircFleetServiceState", start)]
+    key_idx = body.index("Test-Path -LiteralPath $key")
+    state_idx = body.index("Get-BobiverseAircFleetServiceState")
+    assert key_idx < state_idx
+    assert "catch { return $false }" in body
+
+
+def test_running_checks_host_process_before_state_helper():
+    text = (ROOT / "common" / "scripts" / "Bobiverse-Common.ps1").read_text(encoding="utf-8-sig")
+    start = text.index("function Test-BobiverseAircFleetServiceRunning")
+    body = text[start : text.index("function Test-BobiverseAircFleetServicePresent", start)]
+    proc_idx = body.index("Get-Process -Name 'airc-service-net'")
+    state_idx = body.index("Get-BobiverseAircFleetServiceState")
+    assert proc_idx < state_idx
+    assert "catch { return $false }" in body
