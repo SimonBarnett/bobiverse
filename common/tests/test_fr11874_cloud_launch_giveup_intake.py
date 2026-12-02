@@ -26,6 +26,14 @@ def test_cloud_seat_launch_exempt_from_silent_reap():
     assert spw.cloud_seat_launch_exempt("powershell.exe -File C:\\Temp\\other.ps1") is False
 
 
+def test_cloud_seat_launch_exempt_forward_slash_paths():
+    """Hostile pin: normalize / before cloud-seats match (FR #11874 / MRB)."""
+    cmd = (
+        "powershell.exe -File C:/ai/bob/home/cloud-seats/wonderland-cloud1/run.ps1"
+    )
+    assert spw.cloud_seat_launch_exempt(cmd) is True
+
+
 def test_cloud_seat_powershell_not_reaped_while_starting():
     clock = [0.0]
     cmd = (
