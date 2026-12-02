@@ -1072,8 +1072,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Digest FR assigns: verify issue state before worktree --- go-gate digests close when child merges; DONE with child PR URL not a new implement PR
 <!-- harvest-tip:intake-in_b8507b82cc984d06 -->
 - If the chair IRC reader leaves recv, close the socket and exit the process. Do not leave ircJeeves up with a live outbox and a dead reader.
-<!-- harvest-tip:intake-in_ens_315df22e82b5 -->
-- When MRB follow-up PR fixes an FR nit, close the intake FR against the fixing PR---no second implementation PR.
 <!-- harvest-tip:intake-in_ens_623dcc22b8f3 -->
 - When BOB_GITJOBS_SERVER is set, GET /bob/v1/models must answer from gitjobs.AgentModel and CliModel. A frozen webhooks.exe keeps the old file path until BobWebhooks is replaced. grok update --channel unified will not install a Windows build whose Authenticode signature is not Valid.
 <!-- harvest-tip:intake-in_ens_3d22726f99ad -->
