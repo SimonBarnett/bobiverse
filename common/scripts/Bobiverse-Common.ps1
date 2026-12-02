@@ -3881,6 +3881,47 @@ function Get-BobiverseRepoPath {
     return (Join-Path $Root $r)
 }
 
+function Get-BobTrayLifecycleDotSourcePath {
+    <#
+      FR #12104: pre-sync tray ForceNew must dot-source the newest BobTrayLifecycle on disk.
+      The git worktree under InstallRoot can lead flat tools\ until sync recomposes; a stale
+      flat copy hid the bob-tray.exe pin (FR #12091) and let a stale tray reap Start-Bob
+      (receipts #12091 pid 47548, #12104 pid 33104 flamingo).
+    #>
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    $seen = @{}
+    $best = $null
+    $bestUtc = [datetime]::MinValue
+    foreach ($rel in @(
+            'bob\tray\tools\BobTrayLifecycle.ps1',
+            'tray\tools\BobTrayLifecycle.ps1',
+            'tools\BobTrayLifecycle.ps1')) {
+        $p = $null
+        try {
+            if (Get-Command Get-BobiverseRepoPath -ErrorAction SilentlyContinue) {
+                $p = Get-BobiverseRepoPath -Root $InstallRoot -Rel $rel
+            } else {
+                $p = Join-Path $InstallRoot $rel
+            }
+        } catch { continue }
+        if (-not $p -or -not (Test-Path -LiteralPath $p)) { continue }
+        try { $p = [string](Resolve-Path -LiteralPath $p).Path } catch { }
+        if ($seen.ContainsKey($p)) { continue }
+        $seen[$p] = $true
+        try {
+            $utc = (Get-Item -LiteralPath $p).LastWriteTimeUtc
+            if (-not $best -or $utc -gt $bestUtc) {
+                $best = $p
+                $bestUtc = $utc
+            }
+        } catch { }
+    }
+    if ($best) { return $best }
+    $flat = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
+    if (Test-Path -LiteralPath $flat) { return $flat }
+    return ''
+}
+
 function Get-BobiverseRepoMergedDir {
     # A flat tree: <Root>\<Sub>.  A split repo: a temp dir holding the union of every <service>\<Sub>.
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Sub)

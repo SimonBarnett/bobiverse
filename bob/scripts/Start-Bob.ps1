@@ -135,19 +135,24 @@ if ($noUpdateReason) {
             if ($p) { try { $p.Dispose() } catch { } }
         }
     }
-    # FR #12072 / #12091: stale bob-tray can reap this NSSM wrapper during sync before sync-end
-    # ForceNew (receipts #12072 pid 24876, #12091 pid 47548 flamingo; class #12069). Reload tray
-    # from on-disk watchdog pins (including tools\bob-tray.exe) before out-of-process sync waits.
+    # FR #12072 / #12091 / #12104: stale bob-tray can reap this NSSM wrapper during sync before
+    # sync-end ForceNew (receipts #12072 pid 24876, #12091 pid 47548, #12104 pid 33104 flamingo;
+    # class #12069). Dot-source the newest lifecycle (worktree can lead flat until sync);
+    # pins still include tools\bob-tray.exe (FR #12091).
     try {
-        $life72 = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
+        $life72 = ''
+        if (Get-Command Get-BobTrayLifecycleDotSourcePath -ErrorAction SilentlyContinue) {
+            $life72 = [string](Get-BobTrayLifecycleDotSourcePath -InstallRoot $InstallRoot)
+        }
+        if (-not $life72) { $life72 = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1' }
         if (Test-Path -LiteralPath $life72) {
             . $life72
             if (Get-Command Invoke-BobTraySilentWatchdogForceNewIfStale -ErrorAction SilentlyContinue) {
-                [void](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12072 pre-sync')
+                [void](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12104 pre-sync')
             }
         }
     } catch {
-        Write-Host ("WARN FR #12072 tray reload: {0}" -f $_.Exception.Message)
+        Write-Host ("WARN FR #12104 tray reload: {0}" -f $_.Exception.Message)
     }
     $sync = Join-Path $scriptDir 'Sync-BobiverseFromRepo.ps1'
     Invoke-BobStartTimedScript -Label 'sync-from-repo' -FilePath $sync `
