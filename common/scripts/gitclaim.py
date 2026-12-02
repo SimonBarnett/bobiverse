@@ -14407,6 +14407,20 @@ def is_already_finished_nack_reason(reason: str) -> bool:
     return "already finished" in text
 
 
+def is_not_run_nack_reason(reason: str) -> bool:
+    """True when the cloud ear NACKs an assign it already closed locally (jeeves-mcp #65).
+
+    FR #10682 / same_closed_job: the ear refuses another ACK but the chair may
+    still re-offer an unaccepted row every ``!bored`` cycle until this seat is
+    in ``giveup_seats``.
+    """
+    token = _deterministic_nack_token(reason)
+    if token == "not-run":
+        return True
+    text = (reason or "").strip().lower().replace("_", "-")
+    return "not-run" in text
+
+
 def mrb_verdict_covers_current_head(
     row: dict,
     doc: dict | None = None,
@@ -14801,6 +14815,86 @@ def stamp_deterministic_nack_on_unaccepted(
             if reason:
                 found["giveup_reason"] = str(reason).strip()[:200]
                 note_offer_outcome(found, me, "nack", found["giveup_reason"])
+            for k in ("offered_to", "offered_ts", "offered_channel", "offered_via"):
+                found.pop(k, None)
+            try:
+                _write_queue(queue_path(home), doc)
+            except OSError:
+                return None
+            return dict(found)
+    except (TimeoutError, OSError):
+        return None
+
+
+def stamp_giveup_seat_on_unaccepted(
+    home: Path,
+    *,
+    nick: str,
+    repo: str,
+    task: str,
+    ident: str,
+    reason: str = "",
+    verb: str = "nack",
+) -> dict | None:
+    """Append the IRC speaker to ``giveup_seats`` on an unaccepted row (jeeves-mcp #65).
+
+    Used when ``return_job_to_unaccepted`` is ``missing`` (row never in accepted[],
+    or already returned) but the seat still NACK/GIVEUPs on shop wire — e.g.
+    ``reason=not-run`` after FR #10682 ``same_closed_job``.
+    """
+    me = (canonical_worker_nick(nick) or nick or "").strip()
+    if not me:
+        return None
+    want_repo = (repo or "").strip()
+    want_task = (task or "FR").strip().upper()
+    if want_task == "PR":
+        want_task = "FR"
+    want_id = str(ident or "").strip()
+    if want_id and not want_id.startswith("#"):
+        want_id = f"#{want_id}"
+    try:
+        with _lock(home):
+            try:
+                doc = _load_queue_unlocked(home)
+            except (OSError, ValueError):
+                return None
+            found = None
+            for row in doc.get("unaccepted") or []:
+                if not isinstance(row, dict):
+                    continue
+                if not repo_alias.repos_equivalent(str(row.get("repo") or ""), want_repo):
+                    continue
+                rt = str(row.get("task") or "FR").strip().upper()
+                if rt == "PR":
+                    rt = "FR"
+                if rt != want_task:
+                    continue
+                rid = str(row.get("id") or "").strip()
+                if rid and not rid.startswith("#"):
+                    rid = f"#{rid}"
+                if rid != want_id:
+                    continue
+                found = row
+                break
+            if found is None:
+                return None
+            seats = [
+                s.strip()
+                for s in str(found.get("giveup_seats") or "").split(",")
+                if s.strip()
+            ]
+            seen = {(canonical_worker_nick(s) or s).strip().lower() for s in seats}
+            if me.lower() not in seen:
+                seats.append(me)
+                found["giveup_seats"] = ",".join(seats)
+            if reason:
+                found["giveup_reason"] = str(reason).strip()[:200]
+            note_offer_outcome(
+                found,
+                me,
+                str(verb or "nack").strip().lower() or "nack",
+                str(reason or "").strip()[:200],
+            )
             for k in ("offered_to", "offered_ts", "offered_channel", "offered_via"):
                 found.pop(k, None)
             try:

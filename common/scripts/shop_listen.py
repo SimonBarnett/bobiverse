@@ -753,6 +753,7 @@ def return_job_to_unaccepted(
     now: float | None = None,
     reason: str = "",
     expected_nick: str = "",
+    speaker_nick: str = "",
 ) -> tuple[str, dict | None]:
     """Return an accepted job to unaccepted after NACK/GIVEUP (FR #180 cooldown + needs_human)."""
     import time as _time
@@ -793,7 +794,7 @@ def return_job_to_unaccepted(
             if expected_nick and str(doc["accepted"][ai].get("nick") or "").lower() != expected_nick.lower():
                 return "missing", None
             job = dict(doc["accepted"].pop(ai))
-            gave_up_by = str(job.get("nick") or "").strip()
+            gave_up_by = str(job.get("nick") or speaker_nick or "").strip()
             # FR #11541: missing product repo - drop permanently; do not re-offer from SQL.
             if gitclaim.is_product_repo_missing_reason(reason):
                 gitclaim.note_repo_github_missing(str(job.get("repo") or repo))
@@ -1216,6 +1217,8 @@ def handle_shop_worker_line(
             task=parsed.task,
             ident=parsed.id,
             reason=reason,
+            expected_nick=nick,
+            speaker_nick=nick,
         )
         out["status"] = st
         out["job"] = job
@@ -1237,9 +1240,29 @@ def handle_shop_worker_line(
                 )
             # FR #8017: pre-ACK deterministic NACK (worktree-create-failed, …) still
             # cools that seat for the offered unaccepted row so !bored cannot loop.
+            # jeeves-mcp #65 / FR #10682: not-run and stray GIVEUP on an unaccepted
+            # row must stamp giveup_seats from the IRC speaker so !bored stops looping.
             # FR #8153: no-clone also stamps seat-ledger "cannot serve repo" (all
             # jobs for that repo) until JOIN/hello clears it — even when the row
             # stamp misses (alias / race).
+            stamp_giveup = parsed.verb == "GIVEUP" or gitclaim.is_not_run_nack_reason(
+                reason
+            )
+            if stamp_giveup:
+                stamped_row = None
+                with contextlib.suppress(Exception):
+                    stamped_row = gitclaim.stamp_giveup_seat_on_unaccepted(
+                        home,
+                        nick=nick,
+                        repo=parsed.repo,
+                        task=parsed.task,
+                        ident=parsed.id,
+                        reason=reason,
+                        verb=parsed.verb.lower(),
+                    )
+                if stamped_row is not None:
+                    out["job"] = stamped_row
+                    out["giveup_seat_stamped"] = True
             if parsed.verb == "NACK":
                 stamped = None
                 with contextlib.suppress(Exception):
