@@ -2126,6 +2126,24 @@ def _set_cloud_active_job(nick: str, job: str) -> None:
 
 _SHOP_VERB_TOKENS = frozenset({"ACK", "DONE", "GIVEUP", "NACK"})
 
+# Prose tail on shop GIVEUP without reason= (class of #12495 / flamingo-cloud1 #9143).
+_DIGEST_GO_GATE_GIVEUP_RE = re.compile(r"(?i)\b(?:digest\s+)?go[- ]gate(?:\s+only)?\b")
+
+
+def normalize_giveup_reason(detail: str) -> str:
+    """Rewrite legacy ``digest go-gate only`` tails to ``reason=digest_go_gate_only``."""
+    line = (detail or "").strip()
+    if not line.upper().startswith("GIVEUP"):
+        return line
+    if re.search(r"(?i)\breason=", line):
+        return line
+    if not _DIGEST_GO_GATE_GIVEUP_RE.search(line):
+        return line
+    m = re.match(r"(?i)^(GIVEUP\s+(?:FR|MRB|FIX|UAT)\s+\S+#\d+)", line)
+    if m:
+        return f"{m.group(1)} reason=digest_go_gate_only"
+    return f"{line} reason=digest_go_gate_only"
+
 
 def cloud_intake_why(reason: str, detail: str, *, exc: BaseException | None = None) -> str:
     """Shop GIVEUP reason= wins; else the exception class (e.g. ConnectionError)."""
@@ -2140,6 +2158,8 @@ def cloud_intake_why(reason: str, detail: str, *, exc: BaseException | None = No
     if bare and bare.upper() not in _SHOP_VERB_TOKENS:
         return bare
     shop = (detail or "").strip()
+    if shop.upper().startswith("GIVEUP") and _DIGEST_GO_GATE_GIVEUP_RE.search(shop):
+        return "digest_go_gate_only"
     if shop.upper().startswith("GIVEUP") and not re.search(r"(?i)\breason=", detail or ""):
         return "giveup_no_reason"
     if shop.upper().startswith("NACK") and not re.search(r"(?i)\breason=", detail or ""):
@@ -2887,6 +2907,7 @@ def run_one_seat(
                             except OSError:
                                 pass
                             finish = seat_finish_line(finish_blob, parsed["task"], parsed["repo"], parsed["num"])
+                            finish = normalize_giveup_reason(finish)
                             if finish.upper().startswith("GIVEUP") and not re.search(r"(?i)\breason=", finish):
                                 if reader_error["name"]:
                                     finish = f"{finish} reason={reader_error['name']}"
