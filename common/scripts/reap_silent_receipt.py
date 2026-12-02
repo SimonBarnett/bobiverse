@@ -34,6 +34,7 @@ CLOSE_COMMENT = (
     "Pre-sync settle on any live tray (not only ForceNew) + NSSM safe-pulse when stale trays with seats remain "
     "(FR #12146). "
     "Tray SilentProcessReaper resident_waiter parity with Python watchdog (agent ps-script hosts): FR #12250. "
+    "Marchhare ps-script host reaped before that tray fix loaded (receipt #12236 pid 17992). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
