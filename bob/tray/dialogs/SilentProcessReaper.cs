@@ -30,13 +30,14 @@ namespace BobDialogs
 
         static readonly Regex RedirectRx = new Regex(@"(?:^|\s)(?:\d+)?>{1,2}\s*([^\s&]+)", RegexOptions.Compiled);
 
-        /// <summary>FR #11874: cloud shop seat launchers have no log redirect.</summary>
+        /// <summary>FR #11874: cloud shop seat launchers have no log redirect while agent.cmd starts.</summary>
         static bool CloudSeatLaunchExempt(string cmdline)
         {
             string low = (cmdline ?? "").ToLowerInvariant().Replace('/', '\\');
-            if (!low.Contains("cloud-seats"))
+            if (low.IndexOf("cloud-seats", StringComparison.Ordinal) < 0)
                 return false;
-            return low.Contains("run.ps1") || low.Contains("launch-cursor.ps1");
+            return low.IndexOf("run.ps1", StringComparison.Ordinal) >= 0
+                || low.IndexOf("launch-cursor.ps1", StringComparison.Ordinal) >= 0;
         }
 
         static readonly string[] ServiceWrapperScripts =

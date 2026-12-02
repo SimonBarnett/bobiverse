@@ -26,6 +26,11 @@ def test_real_fr_title_stays_offerable():
     )
 
 
+def test_reap_silent_close_comment_cites_start_bob_fix():
+    assert "pull/11989" in rsr.CLOSE_COMMENT
+    assert "pull/11676" in rsr.CLOSE_COMMENT
+
+
 def test_reconcile_closes_open_reap_receipts():
     closed: list[tuple[str, int, str]] = []
 
