@@ -7588,6 +7588,30 @@ def giveup_seat_set(row: dict) -> set[str]:
     return out
 
 
+def append_nick_to_giveup_seats(row: dict, nick: str) -> None:
+    """Append one seat to ``giveup_seats`` if not already listed."""
+    me = (canonical_worker_nick(nick) or nick or "").strip()
+    if not me or not isinstance(row, dict):
+        return
+    seats: list[str] = []
+    seen: set[str] = set()
+    for raw in str(row.get("giveup_seats") or "").split(","):
+        raw = raw.strip()
+        if not raw:
+            continue
+        canon = (canonical_worker_nick(raw) or raw).strip()
+        key = canon.lower()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        seats.append(canon)
+    key = me.lower()
+    if key not in seen:
+        seats.append(me)
+    if seats:
+        row["giveup_seats"] = ",".join(seats)
+
+
 def drop_nick_from_giveup_seats(row: dict, nick: str) -> None:
     """Remove one seat from giveup_seats. FR #8344: ACK means they took the work.
 
@@ -14625,6 +14649,11 @@ def is_deterministic_nack_reason(reason: str) -> bool:
     )
 
 
+def is_not_run_nack_reason(reason: str) -> bool:
+    """True when the ear refused a re-offer of a job this seat already closed (FR #10682)."""
+    return _deterministic_nack_token(reason) == "not-run"
+
+
 def is_no_terminal_reply_reason(reason: str) -> bool:
     """True for a seat that went silent after ACK and never finished (FR #8298)."""
     return _deterministic_nack_token(reason) == "no-terminal-reply"
@@ -14798,6 +14827,73 @@ def stamp_deterministic_nack_on_unaccepted(
                         kept[canon] = str(val)
             kept[me] = until_s
             found["deterministic_nack_until"] = kept
+            if reason:
+                found["giveup_reason"] = str(reason).strip()[:200]
+                note_offer_outcome(found, me, "nack", found["giveup_reason"])
+            for k in ("offered_to", "offered_ts", "offered_channel", "offered_via"):
+                found.pop(k, None)
+            try:
+                _write_queue(queue_path(home), doc)
+            except OSError:
+                return None
+            return dict(found)
+    except (TimeoutError, OSError):
+        return None
+
+
+def stamp_giveup_seat_on_unaccepted(
+    home: Path,
+    *,
+    nick: str,
+    repo: str,
+    task: str,
+    ident: str,
+    reason: str = "",
+) -> dict | None:
+    """Record a seat on an unaccepted row after pre-ACK NACK/GIVEUP (jeeves-mcp FR #65).
+
+    Cloud ears answer ``reason=not-run`` when Jeeves re-offers a job the seat
+    already closed. ``return_job_to_unaccepted`` returns ``missing`` (no accepted
+    row). Permanent ``giveup_seats`` exclusion stops the assign loop without burning
+    ``giveup_count`` / ``needs_human``.
+    """
+    me = (canonical_worker_nick(nick) or nick or "").strip()
+    if not me:
+        return None
+    want_repo = (repo or "").strip()
+    want_task = (task or "FR").strip().upper()
+    if want_task == "PR":
+        want_task = "FR"
+    want_id = str(ident or "").strip()
+    if want_id and not want_id.startswith("#"):
+        want_id = f"#{want_id}"
+    try:
+        with _lock(home):
+            try:
+                doc = _load_queue_unlocked(home)
+            except (OSError, ValueError):
+                return None
+            found = None
+            for row in doc.get("unaccepted") or []:
+                if not isinstance(row, dict):
+                    continue
+                if not repo_alias.repos_equivalent(str(row.get("repo") or ""), want_repo):
+                    continue
+                rt = str(row.get("task") or "FR").strip().upper()
+                if rt == "PR":
+                    rt = "FR"
+                if rt != want_task:
+                    continue
+                rid = str(row.get("id") or "").strip()
+                if rid and not rid.startswith("#"):
+                    rid = f"#{rid}"
+                if rid != want_id:
+                    continue
+                found = row
+                break
+            if found is None:
+                return None
+            append_nick_to_giveup_seats(found, me)
             if reason:
                 found["giveup_reason"] = str(reason).strip()[:200]
                 note_offer_outcome(found, me, "nack", found["giveup_reason"])
