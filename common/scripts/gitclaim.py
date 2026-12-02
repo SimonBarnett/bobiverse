@@ -15051,8 +15051,8 @@ def _note_seat_hold_unlocked(
         "task": task,
         "id": ident,
         "ts": str(job.get("offered_ts") or _utc_now()),
-        # FR #4415: ``offer`` holds void when the queue row is gone; ``ack-missing``
-        # (FR #4115) stays busy without a row until DONE/NACK/GIVEUP/QUIT.
+        # FR #4415 / #11572: void when the queue row is gone (offer and ack-missing).
+        # While the row still exists, FR #4115 ack-missing stays until DONE/NACK/GIVEUP/QUIT.
         "via": via_s,
     }
     with contextlib.suppress(OSError):
@@ -15209,7 +15209,8 @@ def clear_job_seat_holds(
 def _purge_orphan_seat_holds_unlocked(home: Path, doc: dict) -> int:
     """FR #9558: drop offer holds when ACC/offered_to nick is someone else.
 
-    ``ack-missing`` holds stay until DONE/NACK/GIVEUP/QUIT (FR #4115).
+    ``ack-missing`` holds with a live queue row stay until DONE/NACK/GIVEUP/QUIT (FR #4115).
+    Row-gone ack-missing clears in ``seat_open_job`` (#11572).
     """
     holds = _load_seat_holds_unlocked(home)
     if not holds:
