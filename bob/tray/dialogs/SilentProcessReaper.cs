@@ -46,6 +46,7 @@ namespace BobDialogs
             return low.Contains("start-bob.ps1")
                 || low.Contains("start-jeeves.ps1")
                 || low.Contains("start-aircconsole.ps1")
+                || low.Contains("start-aircconsole-fleet.ps1")
                 || low.Contains("start-bobcallbacksupervised.ps1");
         }
 

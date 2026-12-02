@@ -19,8 +19,19 @@ def test_service_launcher_exempt_forward_slash():
 
 
 def test_service_launcher_exempt_sibling_products():
-    for name in ("Start-Jeeves.ps1", "Start-AircConsole.ps1", "Start-BobCallbackSupervised.ps1"):
+    for name in (
+        "Start-Jeeves.ps1",
+        "Start-AircConsole.ps1",
+        "Start-AircConsole-Fleet.ps1",
+        "Start-BobCallbackSupervised.ps1",
+    ):
         assert spw.service_launcher_exempt(f"powershell -File C:\\ai\\jeeves\\scripts\\{name}") is True
+
+
+def test_service_launcher_exempt_fleet_not_substring_of_console():
+    """FR #1545 legacy NSSM AppParameters; not matched by start-aircconsole.ps1 alone."""
+    cmd = r"powershell -File C:\ai\airc\scripts\Start-AircConsole-Fleet.ps1 -ServiceMode"
+    assert spw.service_launcher_exempt(cmd) is True
 
 
 def test_service_launcher_exempt_rejects_unrelated_ps1():
