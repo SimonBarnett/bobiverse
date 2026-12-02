@@ -61,7 +61,9 @@ function Remove-BobiverseServiceScOnly {
     <# Stop/delete without nssm (native or sc fallback). #>
     param(
         [Parameter(Mandatory)][string]$Name,
-        [int]$TimeoutSeconds = 45
+        [int]$TimeoutSeconds = 45,
+        # FR #11730: upgrade keeps the SCM entry. sc delete leaves the key while a handle is open, and sc create then returns 1072/1073.
+        [switch]$KeepService
     )
     if ($Name -notmatch '^[A-Za-z0-9_.-]{1,64}$') { throw 'bad service name' }
     $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
@@ -87,6 +89,10 @@ function Remove-BobiverseServiceScOnly {
     Start-Sleep -Seconds 2
     if (-not (Wait-BobiverseNativeServiceHostGone -Name $Name -HostExePath $hostExe -TimeoutSeconds $TimeoutSeconds)) {
         throw "service $Name host process still running after stop ($TimeoutSeconds s)"
+    }
+    if ($KeepService) {
+        Write-Host "INFO stopped $Name; keeping SCM entry (FR #11730)"
+        return
     }
     $null = & sc.exe delete $Name 2>&1
     if (Get-Command Wait-BobiverseServiceGone -ErrorAction SilentlyContinue) {
@@ -115,19 +121,31 @@ function Register-BobiverseNativeOwnProcessService {
     $argLine = ([string]$Arguments).Trim()
     $binPath = '"' + $exe + '"'
     if ($argLine) { $binPath += ' ' + $argLine }
-    Remove-BobiverseServiceScOnly -Name $Name
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name"
+    $existed = (Test-Path -LiteralPath $key) -or [bool](Get-Service -Name $Name -ErrorAction SilentlyContinue)
     $startWord = switch ($Start) {
         'demand' { 'demand' }
         'disabled' { 'disabled' }
         default { 'auto' }
     }
     $disp = if ($DisplayName) { $DisplayName } else { $Name }
-    $createArgs = @('create', $Name, 'binPath=', $binPath, 'start=', $startWord, 'DisplayName=', $disp)
-    if ($Account -ieq 'LocalSystem') {
-        $createArgs += @('obj=', 'LocalSystem')
+    if ($existed) {
+        # FR #11730: 3.0.2477 cleared failure actions and stopped, then sc delete left the key for 45s.
+        Remove-BobiverseServiceScOnly -Name $Name -KeepService
+        $configArgs = @('config', $Name, 'binPath=', $binPath, 'start=', $startWord, 'DisplayName=', $disp)
+        if ($Account -ieq 'LocalSystem') { $configArgs += @('obj=', 'LocalSystem') }
+        & sc.exe @configArgs | Out-String | ForEach-Object { if ($_.Trim()) { Write-Host $_ } }
+        if ($LASTEXITCODE -ne 0) { throw "sc config $Name failed ($LASTEXITCODE)" }
+        Write-Host "INFO FR #11730 sc config existing $Name"
+    } else {
+        Remove-BobiverseServiceScOnly -Name $Name
+        $createArgs = @('create', $Name, 'binPath=', $binPath, 'start=', $startWord, 'DisplayName=', $disp)
+        if ($Account -ieq 'LocalSystem') {
+            $createArgs += @('obj=', 'LocalSystem')
+        }
+        & sc.exe @createArgs | Out-String | ForEach-Object { if ($_.Trim()) { Write-Host $_ } }
+        if ($LASTEXITCODE -ne 0) { throw "sc create $Name failed ($LASTEXITCODE)" }
     }
-    & sc.exe @createArgs | Out-String | ForEach-Object { if ($_.Trim()) { Write-Host $_ } }
-    if ($LASTEXITCODE -ne 0) { throw "sc create $Name failed ($LASTEXITCODE)" }
     if ($Description) {
         & sc.exe description $Name $Description 2>&1 | Out-Null
     }
