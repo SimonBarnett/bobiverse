@@ -1866,6 +1866,63 @@ def open_fr_issue_keys(doc: dict) -> set[tuple[str, int]]:
     return keys
 
 
+def _open_issue_id_index(
+    open_issue_ids: dict[str, set[str]],
+) -> dict[str, set[str]]:
+    """Case-insensitive repo -> normalized issue id set (FR #11740)."""
+    out: dict[str, set[str]] = {}
+    for repo, ids in (open_issue_ids or {}).items():
+        if not isinstance(ids, (set, list, tuple)):
+            continue
+        key = _repo_key(str(repo or ""))
+        if not key:
+            continue
+        bucket = out.setdefault(key, set())
+        for raw in ids:
+            ident = _norm_row_id(str(raw or ""))
+            if ident:
+                bucket.add(ident)
+    return out
+
+
+def stamp_fr_rows_closed_from_open_issues(
+    doc: dict,
+    *,
+    open_issue_ids: dict[str, set[str]],
+    fetched_repos: set[str] | None = None,
+) -> int:
+    """FR #11740: stamp ``state=closed`` on queued FRs absent from GitHub's open-issue set.
+
+    Resync lists only open issues; unaccepted rows can keep stale ``state=open`` after a
+    verdict board (mrb/mrb-fail) closes. Budget-0 ``!bored`` then offers them until stamped.
+    """
+    if not isinstance(doc, dict):
+        return 0
+    idx = _open_issue_id_index(open_issue_ids)
+    fetched_keys = {_repo_key(str(r or "")) for r in (fetched_repos or ())}
+    stamped = 0
+    for row in doc.get("unaccepted") or []:
+        if not isinstance(row, dict) or _canon_task(row) != "FR":
+            continue
+        if str(row.get("state") or "").strip().lower() == "closed":
+            continue
+        repo = str(row.get("repo") or "").strip()
+        if not repo:
+            continue
+        repo_k = _repo_key(repo)
+        if fetched_keys and repo_k not in fetched_keys:
+            continue
+        open_set = idx.get(repo_k)
+        if open_set is None:
+            continue
+        ident = _norm_row_id(str(row.get("id") or ""))
+        if not ident or ident in open_set:
+            continue
+        row["state"] = "closed"
+        stamped += 1
+    return stamped
+
+
 def depends_issue_open_checker(issue_open=None):
     """Unbudgeted ``issue_open`` for heal/sweep paths (FR #8754).
 
@@ -23199,9 +23256,21 @@ def resync_from_github(
                         return bool(clear)
                 return True
 
+            stamped_closed = stamp_fr_rows_closed_from_open_issues(
+                doc,
+                open_issue_ids=open_issue_ids,
+                fetched_repos=fetched_set,
+            )
+            if stamped_closed:
+                dropped_detail_pre: list[str] = [
+                    f"stamp_closed_fr x{stamped_closed}"
+                ]
+            else:
+                dropped_detail_pre = []
+
             before = len(doc["unaccepted"])
             keep = []
-            dropped_detail: list[str] = []
+            dropped_detail: list[str] = list(dropped_detail_pre)
             if collapsed_n:
                 dropped_detail.append(f"case_twin_collapse x{collapsed_n}")
             missing_repo_keys = {_repo_key(r) for r in missing_repos}
