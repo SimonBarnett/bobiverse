@@ -2375,7 +2375,7 @@ def run_one_seat(
             try:
                 import offer_webhooks
 
-                if not offer_webhooks.ear_may_say_bored(moment):
+                if moment not in offer_webhooks.ear_bored_moments():
                     return
             except Exception:
                 pass

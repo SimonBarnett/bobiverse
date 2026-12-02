@@ -136,3 +136,26 @@ def chair_clear_seat(home, seat) -> None:
 
 def ear_may_say_bored(moment: str) -> bool:
     return str(moment) in ear_bored_moments()
+
+
+_last_bored_s = 0.0
+_webhook_assigns = 0
+
+
+def note_bored_elapsed(seconds: float) -> None:
+    global _last_bored_s
+    _last_bored_s = float(seconds)
+
+
+def last_bored_elapsed() -> float:
+    return _last_bored_s
+
+
+def chair_used_webhook() -> None:
+    """The chair offered from the webhook instead of the old planner."""
+    global _webhook_assigns
+    _webhook_assigns += 1
+
+
+def webhook_assign_count() -> int:
+    return _webhook_assigns

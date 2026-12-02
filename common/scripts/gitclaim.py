@@ -20204,6 +20204,10 @@ def ledger_note_event(home: Path, nick: str, verb: str, task: str, repo: str, id
         # FR #1323: survive done[] trim / resync races - do not re-offer this MRB.
         stamp_mrb_done(home, repo, ident)
     if verb_u == "DONE":
+        with contextlib.suppress(Exception):
+            import offer_webhooks
+
+            offer_webhooks.chair_clear_done(home, repo, task_u, ident)
         # FR #4642: per-seat DONE stamp. A later ACK of the same job is a duplicate
         # unless an offer was stamped after this DONE.
         with contextlib.suppress(Exception):
