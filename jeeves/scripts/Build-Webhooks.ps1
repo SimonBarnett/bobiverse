@@ -13,6 +13,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\common\scripts\Bobiverse-Common.ps1')
+. (Join-Path $PSScriptRoot '..\..\common\scripts\Bobiverse-FetchHelpers.ps1')
 if (-not $RepoRoot) { $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }
 $entry = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'common\scripts\webhooks_main.py'
 if (-not (Test-Path -LiteralPath $entry)) { throw "missing $entry" }
@@ -68,7 +69,7 @@ if ($acode -ne 0) {
     throw "assert_jeeves_pyodbc_embed failed for webhooks.exe (exit $acode)"
 }
 Copy-Item $exe (Join-Path $OutDir 'webhooks.exe') -Force
-$hash = (Get-FileHash -Algorithm SHA256 (Join-Path $OutDir 'webhooks.exe')).Hash.ToLowerInvariant()
+$hash = Get-BobiverseFileSha256 -Path (Join-Path $OutDir 'webhooks.exe')
 $manifest = @{
     kit = 'webhooks'
     role = 'api-and-webhooks'

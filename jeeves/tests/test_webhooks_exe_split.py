@@ -30,6 +30,7 @@ def test_freeze_lists_pyodbc_for_webhooks():
     assert "pyodbc>=" in freeze
     assert "'pyodbc'" in build_hooks or '"pyodbc"' in build_hooks
     assert "assert_jeeves_pyodbc_embed" in build_hooks
+    assert "Get-BobiverseFileSha256" in build_hooks
 
 
 def test_pack_stages_webhooks_exe_for_install_contract():
