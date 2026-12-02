@@ -409,7 +409,7 @@ function Get-BobTrayPriorProcessHits {
 function Get-BobTrayStaleSilentReaperProcessIds {
     <#
       FR #12130: bob-tray processes born before a pre-sync ForceNew still run the in-memory SilentProcessReaper
-      without Start-Bob.ps1 exempt until they exit (receipt #12130 pid 33112 flamingo; class #12122 / #12126).
+      without Start-Bob.ps1 exempt until they exit (receipts #12130 pid 33112, #12144 pid 22104 flamingo; class #12122 / #12126).
     #>
     param([Parameter(Mandatory)][datetime]$NotBeforeUtc)
     $stale = New-Object System.Collections.Generic.List[int]
@@ -481,11 +481,11 @@ function Wait-BobTraySilentWatchdogForceNewSettle {
 
 function Invoke-BobTraySilentWatchdogForceNewIfStale {
     <#
-      FR #12069 / #12072 / #12091 / #12106 / #12109 / #12122: ForceNew bob-tray when the live tray process started before the
-      newest on-disk silent-watchdog pin (Start-Bob.ps1, silent_process_watchdog.py, SilentProcessReaper.cs, bob-tray.exe),
-      or when SilentProcessReaper.cs is newer than tools\bob-tray.exe while a live tray is present.
+      FR #12069 / #12072 / #12091 / #12106 / #12109 / #12122 / #12144: ForceNew bob-tray when the live tray process started before the
+      newest on-disk silent-watchdog pin (Start-Bob.ps1, silent_process_watchdog.py, SilentProcessReaper.cs, BobTrayLifecycle.ps1,
+      Bobiverse-Common.ps1, bob-tray.exe), or when SilentProcessReaper.cs is newer than tools\bob-tray.exe while a live tray is present.
       Sync-BobiverseFromRepo calls this after pull; Start-Bob.ps1 dots the newest lifecycle helper then calls this
-      before out-of-process sync so a stale reaper cannot kill the NSSM wrapper (receipts #12106 / #12109 / #12122 / #12130 flamingo).
+      before out-of-process sync so a stale reaper cannot kill the NSSM wrapper (receipts #12106 / #12109 / #12122 / #12130 / #12144 flamingo).
     #>
     param(
         [Parameter(Mandatory)][string]$InstallRoot,
@@ -505,9 +505,13 @@ function Invoke-BobTraySilentWatchdogForceNewIfStale {
     foreach ($rel in @(
             'bob/scripts/Start-Bob.ps1',
             'common/scripts/silent_process_watchdog.py',
+            'common/scripts/Bobiverse-Common.ps1',
+            'bob/tray/tools/BobTrayLifecycle.ps1',
             'bob/tray/dialogs/SilentProcessReaper.cs',
             'scripts/Start-Bob.ps1',
             'scripts/silent_process_watchdog.py',
+            'scripts/Bobiverse-Common.ps1',
+            'tools/BobTrayLifecycle.ps1',
             'dialogs/SilentProcessReaper.cs')) {
         $pp = Get-BobiverseRepoPath -Root $InstallRoot -Rel $rel
         if (-not (Test-Path -LiteralPath $pp)) { continue }
