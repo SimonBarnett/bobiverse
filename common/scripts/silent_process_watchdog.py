@@ -83,6 +83,15 @@ def format_intake_body(
     )
 
 
+def cmdline_degraded(cmdline: str, exe_name: str) -> bool:
+    """True when Win32 toolhelp/WMI only exposed the image name (FR #11717)."""
+    c = (cmdline or "").strip()
+    n = (exe_name or "").strip()
+    if not c or not n:
+        return True
+    return c.lower() == n.lower()
+
+
 def guess_log_path(cmdline: str) -> Optional[Path]:
     text = cmdline or ""
     m = _REDIRECT_RX.search(text)
@@ -208,13 +217,13 @@ def kill_tree_default(pid: int) -> bool:
     if int(pid) <= 4 or int(pid) == os.getpid():
         return False
     try:
-        subprocess.run(
+        r = subprocess.run(
             ["taskkill", "/PID", str(int(pid)), "/T", "/F"],
             capture_output=True,
             timeout=30,
             creationflags=0x08000000 if os.name == "nt" else 0,
         )
-        return True
+        return r.returncode == 0
     except Exception:
         return False
 
@@ -299,6 +308,8 @@ class SilentProcessWatchdog:
                 )
                 continue
             if now - tr.quiet_since >= self._silent_s:
+                if cmdline_degraded(row.cmdline, row.name) and guess_log_path(row.cmdline) is None:
+                    continue
                 log_path = guess_log_path(row.cmdline)
                 body = format_intake_body(
                     pid=pid,

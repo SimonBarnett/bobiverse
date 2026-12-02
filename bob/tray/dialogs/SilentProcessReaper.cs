@@ -30,6 +30,16 @@ namespace BobDialogs
 
         static readonly Regex RedirectRx = new Regex(@"(?:^|\s)(?:\d+)?>{1,2}\s*([^\s&]+)", RegexOptions.Compiled);
 
+        /// <summary>FR #11717: WMI sometimes returns null CommandLine — do not reap on image name only.</summary>
+        static bool CmdlineDegraded(string cmdline, string exeName)
+        {
+            string c = (cmdline ?? "").Trim();
+            string n = (exeName ?? "").Trim();
+            if (c.Length == 0 || n.Length == 0)
+                return true;
+            return string.Equals(c, n, StringComparison.OrdinalIgnoreCase);
+        }
+
         sealed class Track
         {
             internal long Cpu;
@@ -103,6 +113,8 @@ namespace BobDialogs
                         }
                         if (now - tr.QuietSince < SilentSec)
                             continue;
+                        if (CmdlineDegraded(cmd, name) && string.IsNullOrEmpty(GuessLogPath(cmd)))
+                            continue;
                         string tail = "";
                         string logPath = GuessLogPath(cmd);
                         if (!string.IsNullOrEmpty(logPath) && File.Exists(logPath))
@@ -115,12 +127,14 @@ namespace BobDialogs
                             }
                             catch { }
                         }
+                        tail = CrashHook.Redact(tail);
+                        string redCmd = CrashHook.Redact(cmd.Length > 500 ? cmd.Substring(0, 500) : cmd);
                         if (KillTree(pid))
                         {
                             string body =
                                 "what: silent process reaped by running watchdog (FR #10487)\r\n" +
-                                "where: pid=`" + pid + "` exe=`" + name + "`\r\n" +
-                                "cmdline: " + (cmd.Length > 500 ? cmd.Substring(0, 500) : cmd) + "\r\n" +
+                                "where: machine=`" + (Environment.MachineName ?? "unknown").ToLowerInvariant() + "` pid=`" + pid + "` exe=`" + name + "`\r\n" +
+                                "cmdline: " + redCmd + "\r\n" +
                                 "log: " + (logPath ?? "-") + "\r\n--- log tail ---\r\n" + tail +
                                 "\r\n---\r\n_via-intake FR=#10487 silent-process-watchdog_\r\n";
                             TryPostIntake(pid, body);
@@ -252,7 +266,7 @@ namespace BobDialogs
                     if (proc == null)
                         return false;
                     proc.WaitForExit(30000);
-                    return true;
+                    return proc.ExitCode == 0;
                 }
             }
             catch
