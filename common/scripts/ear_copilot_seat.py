@@ -346,9 +346,17 @@ def dispatch_copilot_job(
             wire = nack_with_reason(task, repo, num, f"reason=dispatch-failed:{type(exc).__name__}")
             _emit(wire)
             write(log_line("dispatch-fail", nick, task=task, job=job, reason=type(exc).__name__))
+            ecw_cloud.report_agent_error(
+                nick=nick, job=job, reason="dispatch-failed",
+                detail=type(exc).__name__, install_root=install_root, log=write, exc=exc,
+            )
             return {"status": "send-failed", "error": type(exc).__name__}
         if cd.is_exhausted(resp):
             _emit(nack_with_reason(task, repo, num, "reason=copilot-exhausted"))
+            ecw_cloud.report_agent_error(
+                nick=nick, job=job, reason="copilot-exhausted",
+                detail="copilot tokens exhausted", install_root=install_root, log=write,
+            )
             return {"status": "exhausted"}
         status = int(resp.get("status") or resp.get("status_code") or 0)
         task_id = _task_id_of(resp)
@@ -357,6 +365,10 @@ def dispatch_copilot_job(
             wire = nack_with_reason(task, repo, num, reason)
             _emit(wire)
             write(log_line("dispatch-api", nick, task=task, job=job, status=status, reason=reason[:160]))
+            ecw_cloud.report_agent_error(
+                nick=nick, job=job, reason="dispatch-api",
+                detail=reason[:160], install_root=install_root, log=write,
+            )
             return {"status": "error", "response": resp}
 
         getter = get or (lambda path: default_get(path, install_root=install_root))
@@ -367,6 +379,10 @@ def dispatch_copilot_job(
             except Exception as exc:  # noqa: BLE001
                 _wait()
                 write(log_line("poll-error", nick, task=task, job=job, reason=type(exc).__name__))
+                ecw_cloud.report_agent_error(
+                    nick=nick, job=job, reason="poll-error",
+                    detail=type(exc).__name__, install_root=install_root, log=write, exc=exc,
+                )
                 continue
             state = str(info.get("state") or info.get("status") or "").lower()
             if state in COMPLETE_STATES:
@@ -381,6 +397,10 @@ def dispatch_copilot_job(
                     if ready not in ("ready", "already-ready"):
                         wire = f"GIVEUP {task} {repo}#{num} reason=left-draft"
                         _emit(wire)
+                        ecw_cloud.report_agent_error(
+                            nick=nick, job=job, reason="left-draft",
+                            detail=str(ready), install_root=install_root, log=write,
+                        )
                         return {"status": "left-draft", "pr": ready_num, "ready": ready}
                     done_url = f"https://github.com/{ready_repo}/pull/{int(ready_num)}"
                 else:
@@ -390,6 +410,10 @@ def dispatch_copilot_job(
                         wire = f"GIVEUP {task} {repo}#{num} reason=no-pull-url"
                         _emit(wire)
                         write(log_line("giveup", nick, task=task, job=job, text=wire))
+                        ecw_cloud.report_agent_error(
+                            nick=nick, job=job, reason="no-pull-url",
+                            detail=done_url, install_root=install_root, log=write,
+                        )
                         return {"status": "giveup", "reason": "no-pull-url", "url": done_url, "task_id": task_id}
                 finish = ecw_cloud.done_line(task, repo, num, done_url)
                 _emit(finish)
@@ -400,6 +424,10 @@ def dispatch_copilot_job(
                 why = quota or str(info.get("message") or info.get("error") or state or "failed")
                 _emit(nack_with_reason(task, repo, num, why))
                 write(log_line("fail", nick, task=task, job=job, state=state, reason=why[:160]))
+                ecw_cloud.report_agent_error(
+                    nick=nick, job=job, reason="copilot-failed",
+                    detail=why[:160], install_root=install_root, log=write,
+                )
                 return {"status": "failed", "state": state}
             _wait()
         return {"status": "stopped"}
@@ -639,6 +667,10 @@ def launch_copilot_seat_from_ear(ear: Any, **kwargs: Any) -> threading.Thread:
     def _run() -> None:
         if not shop or not host or port <= 0:
             log(log_line("refuse", nick, reason="irc-args"))
+            ecw_cloud.report_agent_error(
+                nick=nick, job="-", reason="irc-args",
+                detail="shop, host, or port missing", install_root=install_root or ".", log=log,
+            )
             return
         while not stop.is_set():
             import seat_drain as sd
@@ -664,6 +696,10 @@ def launch_copilot_seat_from_ear(ear: Any, **kwargs: Any) -> threading.Thread:
                 )
             except Exception as exc:  # noqa: BLE001 - recycle one nick
                 log(log_line("seat-error", nick, reason=type(exc).__name__))
+                ecw_cloud.report_agent_error(
+                    nick=nick, job="-", reason=type(exc).__name__,
+                    detail=type(exc).__name__, install_root=install_root or ".", log=log, exc=exc,
+                )
                 if stop.is_set():
                     return
                 time.sleep(2.0)
