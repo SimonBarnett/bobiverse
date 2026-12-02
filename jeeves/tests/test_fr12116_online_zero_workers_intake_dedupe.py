@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from repo_layout import REPO
@@ -46,10 +47,11 @@ def test_payload_fingerprints_and_dedupe_keys_unique(tmp_path, monkeypatch):
     digest = tmp_path / "digest"
     chair.mkdir()
     digest.mkdir()
-    (chair / "queue.json").write_text('{"v":1,"unaccepted":[],"accepted":[],"done":[]}', encoding="utf-8")
+    # No queue.json: exercise live_report path (same as test_fr9462_online_zero_workers_monitor).
 
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     doc = {
-        "ts": "2026-12-02T12:00:00Z",
+        "ts": ts,
         "queue": {"offerable_count": 5},
         "machines": {
             "Redqueen": {"online": True, "workers": []},
@@ -59,7 +61,9 @@ def test_payload_fingerprints_and_dedupe_keys_unique(tmp_path, monkeypatch):
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: doc)
     from types import SimpleNamespace
 
-    payload, code = oz.check(SimpleNamespace(chair_home=str(chair), digest_home=str(digest), dry_run=False))
+    payload, code = oz.check(
+        SimpleNamespace(chair_home=str(chair), digest_home=str(digest), dry_run=False)
+    )
     assert code == common.EXIT_FINDING
     assert payload["fingerprints"] == ["stall:online-zero-workers:redqueen"]
     assert len(payload["dedupe_keys"]) == 1
