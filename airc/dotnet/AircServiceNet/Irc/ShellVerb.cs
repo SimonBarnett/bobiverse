@@ -11,16 +11,17 @@ public static partial class ShellVerb
     [GeneratedRegex(@"(?i)^\s*Write-Output\s+ping\s*$", RegexOptions.Compiled)]
     private static partial Regex AllowlistedPing();
 
-    public static bool TryParse(string sanitized, out string jobId, out bool isAllowlisted)
+    public static bool TryParse(string sanitized, out string jobId, out string body, out bool isAllowlisted)
     {
         OperatorJobId.Split(sanitized, out jobId, out var rest);
-        isAllowlisted = !string.IsNullOrWhiteSpace(rest) && AllowlistedPing().IsMatch(rest);
+        body = (rest ?? "").Trim();
+        isAllowlisted = body.Length > 0 && AllowlistedPing().IsMatch(body);
         if (isAllowlisted && string.IsNullOrEmpty(jobId))
         {
             jobId = OperatorJobId.EnsureJobId("");
         }
 
-        return !string.IsNullOrWhiteSpace(rest);
+        return body.Length > 0;
     }
 
     public static string FormatAcceptReply(string jobId) =>

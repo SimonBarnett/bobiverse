@@ -614,7 +614,8 @@ public sealed class IrcSession
             return;
         }
 
-        if (!TryBuildOperatorReply(cleaned, nick, out var reply))
+        var runShell = string.Equals(target, consoleNick, StringComparison.OrdinalIgnoreCase);
+        if (!TryBuildOperatorReply(cleaned, nick, runShell, out var reply))
         {
             return;
         }
@@ -622,7 +623,7 @@ public sealed class IrcSession
         _ = ReplyToNickAsync(nick, reply);
     }
 
-    private bool TryBuildOperatorReply(string cleaned, string nick, out string reply)
+    private bool TryBuildOperatorReply(string cleaned, string nick, bool runShell, out string reply)
     {
         reply = "";
 
@@ -688,7 +689,7 @@ public sealed class IrcSession
             return true;
         }
 
-        if (!ShellVerb.TryParse(cleaned, out jobId, out var shellAllowlisted))
+        if (!ShellVerb.TryParse(cleaned, out jobId, out var shellBody, out var shellAllowlisted))
         {
             return false;
         }
@@ -705,6 +706,14 @@ public sealed class IrcSession
         {
             _log.Info($"auth-allow nick={nick} verb=shell");
             reply = ShellVerb.FormatAcceptReply(jobId);
+            return true;
+        }
+
+        // FR #11799: only a query to the console nick runs a shell. Shop text stays usage.
+        if (runShell)
+        {
+            _log.Info($"auth-allow nick={nick} verb=shell run");
+            reply = ShellRunner.Execute(jobId, shellBody);
             return true;
         }
 

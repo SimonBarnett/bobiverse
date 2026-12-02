@@ -110,6 +110,33 @@ public sealed class IrcSessionShellJobsUpdateTests
     }
 
     [Fact]
+    public async Task Shell_query_runs_powershell()
+    {
+        var (options, creds, log, fake) = MakeSession();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var target = new IrcTransportTarget(IrcTransportKind.Tls, options.Host, options.PreferredPort);
+        var session = new IrcSession(options, creds, log, fake, target, cts.Token);
+        await BootstrapJoinedAsync(session, fake, cts.Token);
+
+        fake.EnqueueServerLine(":opnick!u@h PRIVMSG testbox_console :id=c0ffee01 Write-Output remote-ok");
+        var deadline = DateTime.UtcNow.AddSeconds(25);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (fake.Sent.Any(l => l.Contains("DONE id=c0ffee01", StringComparison.Ordinal)))
+            {
+                break;
+            }
+
+            await Task.Delay(200, cts.Token);
+        }
+
+        var sent = fake.Sent.Where(l => l.StartsWith("PRIVMSG opnick", StringComparison.Ordinal)).ToList();
+        Assert.Contains(sent, l => l.Contains("remote-ok", StringComparison.Ordinal));
+        Assert.Contains(sent, l => l.Contains("DONE id=c0ffee01 exit=0", StringComparison.Ordinal));
+        await cts.CancelAsync();
+    }
+
+    [Fact]
     public async Task Version_refused_for_job_unknown()
     {
         var (options, creds, log, fake) = MakeSession();
