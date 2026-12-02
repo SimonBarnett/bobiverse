@@ -5581,6 +5581,57 @@ def clear_fr_done_stamp(home: Path, repo: str, ident) -> bool:
     return cleared["v"]
 
 
+def stamp_issue_closed_local(home: Path, repo: str, ident) -> None:
+    """FR #11201: durable offline CLOSED gate when queue row state is still open.
+
+    Webhook ``issues closed`` stamps the ledger and a short-lived issue_open
+    cache entry so budget-0 ``!bored`` / ``!assign`` can purge or refuse a
+    stale unaccepted FR without live GitHub.
+    """
+    repo_s = str(repo or "").strip()
+    num = str(ident or "").strip().lstrip("#")
+    if repo_s and num:
+        ISSUE_OPEN_SHARED_CACHE[f"issue_open:{repo_s}#{num}"] = False
+
+    def _fn(doc: dict) -> None:
+        doc.setdefault("issue_closed", {})[_lkey(repo, ident)] = _utc_now()
+
+    with contextlib.suppress(OSError):
+        _ledger_update(home, _fn)
+
+
+def clear_issue_closed_stamp(home: Path, repo: str, ident) -> bool:
+    """Drop ``issue_closed`` when GitHub reopens the issue (FR #11201)."""
+    key = _lkey(repo, ident)
+    cleared = {"v": False}
+
+    def _fn(doc: dict) -> None:
+        ic = doc.setdefault("issue_closed", {})
+        if key in ic:
+            ic.pop(key, None)
+            cleared["v"] = True
+
+    try:
+        _ledger_update(home, _fn)
+    except OSError:
+        return False
+    if cleared["v"]:
+        num = str(ident or "").strip().lstrip("#")
+        print(f"INFO reopen cleared issue_closed {repo}#{num}", flush=True)
+    return cleared["v"]
+
+
+def issue_closed_in_ledger(home: Path | None, row: dict) -> bool:
+    if home is None or not isinstance(row, dict):
+        return False
+    repo = str(row.get("repo") or "").strip()
+    ident = row.get("id")
+    if not repo or not ident:
+        return False
+    led = ledger_load(home)
+    return _lkey(repo, ident) in (led.get("issue_closed") or {})
+
+
 def requeue_reopened_issue(
     doc: dict,
     claim: GitClaim,
@@ -5635,6 +5686,7 @@ def requeue_reopened_issue(
             changed = "updated"
     if home is not None and changed in ("added", "updated", "duplicate"):
         clear_fr_done_stamp(home, claim.repo, claim.id)
+        clear_issue_closed_stamp(home, claim.repo, claim.id)
     return changed
 
 def fr_superseded_by_open_closes_pr(
@@ -7137,6 +7189,23 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                     # FR #10110: a closed PR with no queue row still idles stale digest seats.
                     with contextlib.suppress(Exception):
                         _sweep_closed_pr_digest_doing(home, claim.repo, claim.id)
+                elif claim.event == "issues" and claim.action == "closed":
+                    # FR #11201 / #4624: ledger stamps even when the queue had no row.
+                    with contextlib.suppress(Exception):
+                        stamp_issue_closed_local(home, claim.repo, claim.id)
+
+                    def _fd_noop(led: dict) -> None:
+                        led.setdefault("fr_done", {})[
+                            _lkey(claim.repo, claim.id)
+                        ] = _utc_now()
+
+                    with contextlib.suppress(OSError):
+                        _ledger_update(home, _fd_noop)
+                    with contextlib.suppress(Exception):
+                        for _t in ("FR", "PR", "UAT"):
+                            _clear_job_seat_holds_unlocked(
+                                home, claim.repo, _t, claim.id
+                            )
                 return changed
             try:
                 _write_queue(queue_path(home), doc)
@@ -7194,6 +7263,9 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                 with contextlib.suppress(Exception):
                     for _t in ("FR", "PR", "UAT"):
                         _clear_job_seat_holds_unlocked(home, claim.repo, _t, claim.id)
+                # FR #11201: offline closed gate for stale state=open rows (cache + ledger).
+                with contextlib.suppress(Exception):
+                    stamp_issue_closed_local(home, claim.repo, claim.id)
                 # FR #4624: ledger fr_done so a leaked unaccepted row cannot survive
                 # resync while the issue stays closed (mirrors stamp_mrb_done on PR close).
                 with contextlib.suppress(Exception):
@@ -9970,7 +10042,13 @@ _PR_SHAPED_FR_TITLE_RE = re.compile(
 
 
 def fr_row_offerable(
-    row: dict, *, pr_exists=None, is_pull=None, issue_open=None, merged_twin=None
+    row: dict,
+    *,
+    pr_exists=None,
+    is_pull=None,
+    issue_open=None,
+    merged_twin=None,
+    home: Path | None = None,
 ) -> bool:
     """True when an FR row may be offered (FR #846 / #1313 / #2340 / #4257).
 
@@ -10013,6 +10091,10 @@ def fr_row_offerable(
     if not clearly_issue and _PR_SHAPED_FR_TITLE_RE.match(title):
         return False
     if str(row.get("state") or "").strip().lower() == "closed":
+        return False
+    if fr_issue_open_cached_false(row):
+        return False
+    if issue_closed_in_ledger(home, row):
         return False
     checker = is_pull if is_pull is not None else pr_exists
     repo = str(row.get("repo") or "").strip()
@@ -10912,11 +10994,15 @@ def _purge_fr_that_are_pulls(doc: dict, *, is_pull=None, issue_open=None) -> int
     return before - len(kept)
 
 
-def _fr_issue_is_closed(row: dict, *, issue_open=None) -> bool:
+def _fr_issue_is_closed(row: dict, *, issue_open=None, home: Path | None = None) -> bool:
     """True when an FR row's GitHub issue is CLOSED (stamped and/or live check)."""
     if _canon_task(row) != "FR":
         return False
     if str(row.get("state") or "").strip().lower() == "closed":
+        return True
+    if fr_issue_open_cached_false(row):
+        return True
+    if issue_closed_in_ledger(home, row):
         return True
     if issue_open is None:
         return False
@@ -10961,11 +11047,18 @@ def _purge_closed_fr_unaccepted(
     for row in doc.get("unaccepted") or []:
         if not isinstance(row, dict):
             continue
-        if _fr_issue_is_closed(row, issue_open=issue_open):
+        if _fr_issue_is_closed(row, issue_open=issue_open, home=home):
             repo = str(row.get("repo") or "").strip()
             ident = str(row.get("id") or "").strip()
             stamped = str(row.get("state") or "").strip().lower() == "closed"
-            why = "stamped-state=closed" if stamped else "issue_open=False"
+            if stamped:
+                why = "stamped-state=closed"
+            elif fr_issue_open_cached_false(row):
+                why = "issue_open_cached=False"
+            elif issue_closed_in_ledger(home, row):
+                why = "issue_closed-ledger"
+            else:
+                why = "issue_open=False"
             _log_queue_purge(
                 f"INFO git-claim purge closed-fr {repo}{ident} reason={why}",
                 log=log,
@@ -10998,7 +11091,7 @@ def _purge_closed_fr_accepted(doc: dict, *, issue_open=None, home: Path | None =
     for row in doc.get("accepted") or []:
         if not isinstance(row, dict):
             continue
-        if _fr_issue_is_closed(row, issue_open=issue_open):
+        if _fr_issue_is_closed(row, issue_open=issue_open, home=home):
             seat = _seat_holder_nick(row)
             if seat:
                 row["state"] = "closed"
@@ -16542,7 +16635,7 @@ def offer_focus_top(
                 # FR #9411 / #2340: unbudgeted live open-check; definitive closed -> purge.
                 # (Budgeted issue_open is a no-op when BORED_GITHUB_CALL_BUDGET=0.)
                 if _canon_task(cand) == "FR" and _fr_issue_is_closed(
-                    cand, issue_open=fr_closed_issue_open
+                    cand, issue_open=fr_closed_issue_open, home=home
                 ):
                     repo = str(cand.get("repo") or "").strip()
                     num = str(cand.get("id") or "").strip().lstrip("#")
@@ -16566,6 +16659,7 @@ def offer_focus_top(
                     pr_exists=pr_exists,
                     issue_open=fr_closed_issue_open,
                     merged_twin=fr_merged_twin,
+                    home=home,
                 ):
                     return None
                 if str(cand.get("task") or "").upper() == "UAT" and not is_repo_uat(cand):
@@ -17042,7 +17136,7 @@ def offer_top(
                     continue  # FR #254
                 # FR #9411: unbudgeted CLOSED check (see offer_focus_top).
                 if _canon_task(row) == "FR" and _fr_issue_is_closed(
-                    row, issue_open=fr_closed_issue_open
+                    row, issue_open=fr_closed_issue_open, home=home
                 ):
                     repo = str(row.get("repo") or "").strip()
                     num = str(row.get("id") or "").strip().lstrip("#")
@@ -17066,6 +17160,7 @@ def offer_top(
                     pr_exists=pr_exists,
                     issue_open=fr_closed_issue_open,
                     merged_twin=fr_merged_twin,
+                    home=home,
                 ):
                     i += 1
                     continue  # FR #846 / #838 / #2340 / #10235
@@ -17190,8 +17285,9 @@ def ledger_load(home: Path) -> dict:
     doc.setdefault("giveup", {})
     doc.setdefault("uat_cycle", {})
     doc.setdefault("fr_done", {})
+    doc.setdefault("issue_closed", {})
     doc.setdefault("no_clone_repos", {})
-    for bucket in ("touch", "giveup", "uat_cycle", "fr_done", "mrb_done"):
+    for bucket in ("touch", "giveup", "uat_cycle", "fr_done", "mrb_done", "issue_closed"):
         raw = doc.get(bucket)
         if not isinstance(raw, dict):
             continue
@@ -21226,7 +21322,11 @@ def assign_row(
             # FR #10009: omitted checkers stay offline. Stamped state is the gate.
             _fr_open = issue_open
             if task_u == "FR" and not fr_row_offerable(
-                cand, is_pull=is_pull, pr_exists=pr_exists, issue_open=_fr_open
+                cand,
+                is_pull=is_pull,
+                pr_exists=pr_exists,
+                issue_open=_fr_open,
+                home=home,
             ):
                 return "refused", "row is a pull or CLOSED issue (not an offerable FR; #846/#838/#2340)"
             # FR #818 / t853u: refuse manual assign of legacy per-PR / non-#0 UAT.
