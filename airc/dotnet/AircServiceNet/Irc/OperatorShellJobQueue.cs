@@ -10,14 +10,11 @@ public sealed class OperatorShellJobQueue
     private readonly AircServiceLog? _log;
     private readonly string? _workingDirectory;
 
-    public OperatorShellJobQueue(
-        Func<string, string, Task> onReply,
-        AircServiceLog? log = null,
-        string? workingDirectory = null)
+    public OperatorShellJobQueue(Func<string, string, Task> onReply, AircServiceLog? log = null, string? consoleHome = null)
     {
         _onReply = onReply;
         _log = log;
-        _workingDirectory = workingDirectory;
+        _workingDirectory = consoleHome;
     }
 
     public bool TryStart(string nick, string sanitized)

@@ -64,7 +64,7 @@ public sealed class IrcSession
         _shellQueue = new OperatorShellJobQueue(
             (n, text) => ReplyToNickAsync(n, text),
             _log,
-            options.Home);
+            _options.Home);
     }
 
     public async Task RunUntilEndAsync(CancellationToken ct)
