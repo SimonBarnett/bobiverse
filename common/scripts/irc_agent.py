@@ -5787,8 +5787,24 @@ class Client:
         session_started = getattr(self, "_irc_session_started", None)
         if session_started is None:
             session_started = getattr(self, "_process_started", None)
-        # The chair planner chooses the job. Offer webhooks record that choice
-        # after delivery. They do not assign the first unaccepted row.
+        try:
+            import offer_webhooks
+
+            _q = gitclaim.load_queue(self.home) if hasattr(gitclaim, "load_queue") else {}
+            _rows = [r for r in ((_q or {}).get("unaccepted") or []) if isinstance(r, dict)] if isinstance(_q, dict) else []
+            offer_webhooks.on_ready({}, [], src)
+            if offer_webhooks.chair_already_offered(self.home, src).get("offered"):
+                info(f"INFO git-claim bored give-once nick={src}")
+                return
+            _decided = offer_webhooks.chair_answer_bored(self.home, _rows, src)
+            _job = _decided.get("assign") if isinstance(_decided, dict) else None
+            if isinstance(_job, dict):
+                _line = gitclaim.format_assign_line(src, _job)
+                self._git_say(target, _line)
+                info(f"INFO git-claim bored webhook {_line} nick={src}")
+                return
+        except Exception as exc:  # noqa: BLE001
+            info(f"WARN offer-webhook bored {type(exc).__name__}")
         gate = gitclaim.bored_gate(
             self.home, src, target, now, session_started=session_started
         )

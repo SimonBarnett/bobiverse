@@ -242,6 +242,21 @@ def save_store(home, store) -> None:
     path.write_text(json.dumps(rows), encoding="utf-8")
 
 
+def chair_already_offered(home, seat) -> dict:
+    return already_offered(load_store(home), seat)
+
+
+def chair_mark_offered(home, row, seat) -> dict:
+    store = load_store(home)
+    picked = next_job(store, [row or {}])
+    if not (picked or {}).get("job"):
+        return {"ok": False, "error": "already_given"}
+    job = picked["job"]
+    body = mark_offered(store, job.get("repo"), job.get("task"), job.get("id"), seat)
+    save_store(home, store)
+    return body
+
+
 def chair_answer_bored(home, rows, seat) -> dict:
     store = load_store(home)
     body = answer_bored(store, rows or [], seat)
