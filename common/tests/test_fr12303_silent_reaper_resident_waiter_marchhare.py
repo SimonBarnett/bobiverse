@@ -62,3 +62,11 @@ def test_fr12303_reap_silent_close_comment_cites_fix():
 
     assert "FR #12250" in rsr.CLOSE_COMMENT
     assert "FR #12303" in rsr.CLOSE_COMMENT
+
+
+def test_fr12303_build_bob_dialogs_precedes_forcenew_in_sync_source():
+    t = SYNC.read_text(encoding="utf-8")
+    needle = "FR #12303: ResidentWaiter lives"
+    start = t.index(needle)
+    chunk = t[start : start + 2500]
+    assert chunk.index("Build-BobDialogs") < chunk.index("-ForceNew")
