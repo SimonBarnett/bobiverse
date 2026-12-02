@@ -69,6 +69,7 @@ def test_collect_silent_without_offerable():
 
 def test_live_report_exit_1_names_machines(tmp_path, monkeypatch):
     chair, digest = _homes(tmp_path)
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(_fresh_report()))
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: _fresh_report())
     payload, code = oz.check(_args(chair, digest))
     assert code == common.EXIT_FINDING
