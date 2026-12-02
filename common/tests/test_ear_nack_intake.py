@@ -52,6 +52,27 @@ def test_nack_posts_intake_with_log_tail(tmp_path, monkeypatch):
     assert "gh " not in seen["body"]["body"]
 
 
+def test_giveup_posts_intake(tmp_path):
+    seen = {}
+
+    def opener(request, timeout=15):
+        seen["body"] = json.loads(request.data.decode("utf-8"))
+        return _Resp()
+
+    ok = ear_nack_intake.maybe_file_nack(
+        tmp_path,
+        "marchhare-7",
+        "#marchhare",
+        "GIVEUP FR SimonBarnett/bobiverse#9 reason=require_machine=walrus",
+        opener=opener,
+    )
+    assert ok is True
+    assert seen["body"]["title"].startswith("seat GIVEUP ")
+    assert seen["body"]["idempotency_key"].startswith("giveup-")
+    assert "require_machine=walrus" in seen["body"]["body"]
+    assert seen["body"]["repo"] == "SimonBarnett/bobiverse"
+
+
 def test_ack_and_chair_shop_miss_are_skipped():
     assert ear_nack_intake.maybe_file_nack(
         ".", "marchhare-1", "#marchhare", "ACK FR SimonBarnett/bobiverse#1", opener=lambda *a, **k: None

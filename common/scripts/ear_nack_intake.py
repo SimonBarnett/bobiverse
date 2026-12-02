@@ -1,4 +1,4 @@
-"""File a bobiverse intake issue when a seat NACK is seen on its shop.
+"""File a bobiverse intake issue when a seat NACK or GIVEUP is seen on its shop.
 
 The bob ear posts this. It does not call gh. The body carries the NACK line
 and a redacted tail of the seat log (cloud agent.log or worker session.log).
@@ -172,13 +172,14 @@ def maybe_file_nack(
     log=None,
     opener=None,
 ) -> bool:
-    """POST one intake issue for a seat NACK. Return True when the POST is attempted."""
+    """POST one intake issue for a seat NACK or GIVEUP. Return True when the POST is attempted."""
     if not _seat_on_shop(nick, channel):
         return False
     parsed = shop_listen.parse_shop_job_line(body or "")
-    if parsed is None or parsed.verb != "NACK":
+    if parsed is None or parsed.verb not in ("NACK", "GIVEUP"):
         return False
-    reason = (parsed.rest or "").strip() or "nack"
+    verb = parsed.verb
+    reason = (parsed.rest or "").strip() or verb.lower()
     logs = seat_log_candidates(home, nick)
     excerpt = ""
     log_name = "not found"
@@ -188,7 +189,7 @@ def maybe_file_nack(
         excerpt = log_tail(newest)
     evidence = redact(body or "")[:500]
     text = (
-        "what: seat NACK\n"
+        f"what: seat {verb}\n"
         f"where: nick {nick} channel {channel}\n"
         f"job: {parsed.task} {parsed.repo}{parsed.id}\n"
         f"reason: {redact(reason)[:300]}\n"
@@ -198,12 +199,15 @@ def maybe_file_nack(
         f"{excerpt or '(empty)'}\n"
     )[:_BODY_CAP]
     key_src = f"{nick}|{parsed.task}|{parsed.repo}|{parsed.id}|{reason}"
+    if verb == "GIVEUP":
+        key_src = "GIVEUP|" + key_src
+    prefix = "giveup" if verb == "GIVEUP" else "nack"
     payload = {
         "kind": "issue",
         "repo": "SimonBarnett/bobiverse",
-        "title": f"seat NACK {nick} {parsed.task} {parsed.repo}{parsed.id}"[:100],
+        "title": f"seat {verb} {nick} {parsed.task} {parsed.repo}{parsed.id}"[:100],
         "body": text,
-        "idempotency_key": "nack-" + hashlib.sha256(key_src.encode("utf-8")).hexdigest()[:32],
+        "idempotency_key": prefix + "-" + hashlib.sha256(key_src.encode("utf-8")).hexdigest()[:32],
         "source": {"machine": _machine_pid(nick)[0] or nick, "agent": "bob-ear", "skill_book": "bobiverse-bob"},
     }
     data = json.dumps(payload).encode("utf-8")
@@ -214,15 +218,15 @@ def maybe_file_nack(
     try:
         with open_url(request, timeout=15) as resp:
             if log:
-                log(f"INFO nack-intake nick={nick} status={getattr(resp, 'status', '')}")
+                log(f"INFO {prefix}-intake nick={nick} status={getattr(resp, 'status', '')}")
     except Exception as exc:
         queued = Path(home) / "report-outbox"
         try:
             queued.mkdir(parents=True, exist_ok=True)
-            name = "nack-" + payload["idempotency_key"] + ".json"
+            name = prefix + "-" + payload["idempotency_key"] + ".json"
             (queued / name).write_text(json.dumps(payload) + "\n", encoding="utf-8")
         except OSError:
             pass
         if log:
-            log(f"WARN nack-intake nick={nick} queued {type(exc).__name__}")
+            log(f"WARN {prefix}-intake nick={nick} queued {type(exc).__name__}")
     return True
