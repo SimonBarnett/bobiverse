@@ -117,6 +117,7 @@ def service_launcher_exempt(cmdline: str) -> bool:
         "start-bob.ps1",
         "start-jeeves.ps1",
         "start-aircconsole.ps1",
+        "start-aircconsole-fleet.ps1",
         "start-bobcallbacksupervised.ps1",
     )
     return any(m in low for m in markers)

@@ -8,6 +8,7 @@ def test_fr11992_reaper_service_launcher_exempt():
     t = REAPER.read_text(encoding="utf-8")
     assert "ServiceLauncherExempt" in t
     assert "Start-Bob.ps1" in t
+    assert "start-aircconsole-fleet.ps1" in t
     assert "FR #11992" in t
 
 
