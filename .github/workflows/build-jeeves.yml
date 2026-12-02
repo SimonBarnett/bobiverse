@@ -117,7 +117,10 @@ jobs:
             if (($i % 2) -eq $shard) { $mine += $files[$i].FullName }
           }
           if ($mine.Count -eq 0) { throw "shard $shard collected no chair tests" }
-          python -m pytest @mine -q --tb=short -rfE -p no:cacheprovider --timeout=180 --timeout-method=thread
+          # Full paths splatted onto python.exe exceed the Windows command-line limit.
+          $list = Join-Path $root "pytest-shard-$shard.txt"
+          Set-Content -LiteralPath $list -Value $mine -Encoding ascii
+          python -c "import pathlib,sys,pytest; files=[ln for ln in pathlib.Path(r'$list').read_text(encoding='ascii').splitlines() if ln]; raise SystemExit(pytest.main(files+['-q','--tb=short','-rfE','-p','no:cacheprovider','--timeout=180','--timeout-method=thread']))"
           if ($LASTEXITCODE -ne 0) { throw "jeeves pytest exit $LASTEXITCODE" }
 
       - name: Pytest common models catalog (FR #9746)
