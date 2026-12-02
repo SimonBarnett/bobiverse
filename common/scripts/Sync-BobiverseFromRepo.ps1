@@ -816,6 +816,55 @@ if ($Product -eq 'bob') {
             }
         }
     } catch { Write-Host ("WARN sync FR #12057 tray reload: {0}" -f $_.Exception.Message) }
+    # FR #12061: Start-Bob heartbeat / python watchdog pins can land without bob-tray.exe recompile.
+    # A long-lived tray then keeps a pre-exempt SilentProcessReaper and still reaps NSSM Start-Bob (#12057 class).
+    try {
+        if ($Product -eq 'bob' -and $pulled -and $git -and $clone) {
+            $trayBin61 = Join-Path $InstallRoot 'tools\bob-tray.exe'
+            $fleetStart61 = Join-Path $InstallRoot 'tools\Start-BobFleetTray.ps1'
+            $life61 = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
+            if ((Test-Path -LiteralPath $trayBin61) -and (Test-Path -LiteralPath $fleetStart61) -and (Test-Path -LiteralPath $life61)) {
+                . $life61
+                $skipReload61 = $false
+                if (Get-Command Test-BobTrayIntentionalExeParkPresent -ErrorAction SilentlyContinue) {
+                    if (Test-BobTrayIntentionalExeParkPresent -Root $InstallRoot) { $skipReload61 = $true }
+                }
+                if (-not $skipReload61) {
+                    $prevHead61 = ''
+                    $head61 = ''
+                    try { $prevHead61 = [string](& $git -C $clone rev-parse ORIG_HEAD 2>$null | Select-Object -First 1).Trim() } catch { }
+                    try { $head61 = [string](& $git -C $clone rev-parse HEAD 2>$null | Select-Object -First 1).Trim() } catch { }
+                    if ($prevHead61 -match '^[0-9a-fA-F]{7,40}$' -and $head61 -match '^[0-9a-fA-F]{7,40}$' -and $prevHead61 -ne $head61) {
+                        $prevEap61 = $ErrorActionPreference
+                        $ErrorActionPreference = 'Continue'
+                        try {
+                            $diffOut61 = & $git -C $clone diff --name-only "$prevHead61" "$head61" 2>&1
+                            $names61 = @($diffOut61 | Where-Object { $_ -is [string] -and "$_".Trim() })
+                            $rx61 = '(?i)(^bob[\\/]scripts[\\/]start-bob\.ps1$|^common[\\/]scripts[\\/]silent_process_watchdog\.py$|^bob[\\/]tray[\\/]dialogs[\\/]silentprocessreaper\.cs$)'
+                            $touched61 = @($names61 | Where-Object { "$_" -match $rx61 })
+                            if ($touched61.Count -gt 0) {
+                                & $fleetStart61 -RepoRoot $InstallRoot -ForceNew -SkipTidy -SkipServiceRestart
+                                Write-Host ("INFO sync FR #12061 tray ForceNew (silent-watchdog paths in pull: {0})" -f (($touched61 | Select-Object -First 3) -join ','))
+                            }
+                        } finally {
+                            $ErrorActionPreference = $prevEap61
+                        }
+                    }
+                }
+            }
+        }
+    } catch { Write-Host ("WARN sync FR #12061 tray reload: {0}" -f $_.Exception.Message) }
+    # FR #12069: live tray can predate on-disk silent-watchdog pins when bob-tray.exe did not change
+    # and ORIG_HEAD diff did not fire (receipt #12069 pid 36496 flamingo; class of #12057 / #12061).
+    try {
+        $life69 = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
+        if (Test-Path -LiteralPath $life69) {
+            . $life69
+            if (Get-Command Invoke-BobTraySilentWatchdogForceNewIfStale -ErrorAction SilentlyContinue) {
+                [void](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'sync FR #12069')
+            }
+        }
+    } catch { Write-Host ("WARN sync FR #12069 tray reload: {0}" -f $_.Exception.Message) }
 }
 
 # FR #6924: always refresh deployed identity on bob Sync (script hotpatch without tray rebuild).

@@ -66,6 +66,23 @@ if (Test-Path -LiteralPath $nsFile) {
 #      ff'd tree counts), so the MSI path stays the safety net for boxes where git is unavailable.
 #   Opt out of BOTH with BOBIVERSE_NO_UPDATE=1 (FR #6259: trim Process+Machine via Get-BobiverseNoUpdateReason;
 #   suppress Sync AND Update invocation before either begins). Release-only opt out: BOB_AUTOUPDATE=0.
+function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    # FR #12072 / #12091 / #12106: stale bob-tray can reap this NSSM wrapper during sync; reload before sync even when
+    # no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720 flamingo; class #12072).
+    try {
+        $life = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
+        if (Test-Path -LiteralPath $life) {
+            . $life
+            if (Get-Command Invoke-BobTraySilentWatchdogForceNewIfStale -ErrorAction SilentlyContinue) {
+                [void](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12091 pre-sync')
+            }
+        }
+    } catch {
+        Write-Host ("WARN FR #12091 tray reload: {0}" -f $_.Exception.Message)
+    }
+}
+Invoke-BobStartPreSyncSilentWatchdogTrayReload -InstallRoot $InstallRoot
 $noUpdateReason = Get-BobiverseNoUpdateReason -InstallRoot $InstallRoot
 if ($noUpdateReason) {
     Write-Host ("INFO no-update-guard seen=1 effective=1 reason={0} sync=suppressed updater=suppressed" -f $noUpdateReason)
