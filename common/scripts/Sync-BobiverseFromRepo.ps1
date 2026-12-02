@@ -857,53 +857,11 @@ if ($Product -eq 'bob') {
     # FR #12069: live tray can predate on-disk silent-watchdog pins when bob-tray.exe did not change
     # and ORIG_HEAD diff did not fire (receipt #12069 pid 36496 flamingo; class of #12057 / #12061).
     try {
-        $trayBin69 = Join-Path $InstallRoot 'tools\bob-tray.exe'
-        $fleetStart69 = Join-Path $InstallRoot 'tools\Start-BobFleetTray.ps1'
         $life69 = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
-        if ((Test-Path -LiteralPath $trayBin69) -and (Test-Path -LiteralPath $fleetStart69) -and (Test-Path -LiteralPath $life69)) {
+        if (Test-Path -LiteralPath $life69) {
             . $life69
-            $skipReload69 = $false
-            if (Get-Command Test-BobTrayIntentionalExeParkPresent -ErrorAction SilentlyContinue) {
-                if (Test-BobTrayIntentionalExeParkPresent -Root $InstallRoot) { $skipReload69 = $true }
-            }
-            if (-not $skipReload69 -and (Get-Command Get-BobTrayPriorProcessHits -ErrorAction SilentlyContinue)) {
-                $pinNewest69 = $null
-                $seenPin69 = @{}
-                foreach ($rel69 in @(
-                        'bob/scripts/Start-Bob.ps1',
-                        'common/scripts/silent_process_watchdog.py',
-                        'bob/tray/dialogs/SilentProcessReaper.cs',
-                        'scripts/Start-Bob.ps1',
-                        'scripts/silent_process_watchdog.py',
-                        'dialogs/SilentProcessReaper.cs')) {
-                    $pp69 = Get-BobiverseRepoPath -Root $InstallRoot -Rel $rel69
-                    if (-not (Test-Path -LiteralPath $pp69)) { continue }
-                    $ppKey69 = [string](Resolve-Path -LiteralPath $pp69).Path
-                    if ($seenPin69.ContainsKey($ppKey69)) { continue }
-                    $seenPin69[$ppKey69] = $true
-                    $m69 = (Get-Item -LiteralPath $pp69).LastWriteTimeUtc
-                    if (-not $pinNewest69 -or $m69 -gt $pinNewest69) { $pinNewest69 = $m69 }
-                }
-                if ($pinNewest69) {
-                    $hits69 = @(Get-BobTrayPriorProcessHits -InstallRoot $InstallRoot)
-                    $staleTray69 = $false
-                    foreach ($hit69 in $hits69) {
-                        $tpid69 = 0
-                        try { $tpid69 = [int]$hit69.ProcessId } catch { continue }
-                        if ($tpid69 -le 4) { continue }
-                        try {
-                            $born69 = (Get-Process -Id $tpid69 -ErrorAction Stop).StartTime.ToUniversalTime()
-                            if ($born69 -lt $pinNewest69) {
-                                $staleTray69 = $true
-                                break
-                            }
-                        } catch { }
-                    }
-                    if ($staleTray69) {
-                        & $fleetStart69 -RepoRoot $InstallRoot -ForceNew -SkipTidy -SkipServiceRestart
-                        Write-Host 'INFO sync FR #12069 tray ForceNew (live tray older than silent-watchdog pins on disk)'
-                    }
-                }
+            if (Get-Command Invoke-BobTraySilentWatchdogForceNewIfStale -ErrorAction SilentlyContinue) {
+                [void](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'sync FR #12069')
             }
         }
     } catch { Write-Host ("WARN sync FR #12069 tray reload: {0}" -f $_.Exception.Message) }

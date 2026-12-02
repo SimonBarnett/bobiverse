@@ -135,6 +135,19 @@ if ($noUpdateReason) {
             if ($p) { try { $p.Dispose() } catch { } }
         }
     }
+    # FR #12072: stale bob-tray can reap this NSSM wrapper during sync before sync-end ForceNew
+    # (receipt #12072 pid 24876 flamingo; class #12069). Reload tray from on-disk pins first.
+    try {
+        $life72 = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
+        if (Test-Path -LiteralPath $life72) {
+            . $life72
+            if (Get-Command Invoke-BobTraySilentWatchdogForceNewIfStale -ErrorAction SilentlyContinue) {
+                [void](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12072 pre-sync')
+            }
+        }
+    } catch {
+        Write-Host ("WARN FR #12072 tray reload: {0}" -f $_.Exception.Message)
+    }
     $sync = Join-Path $scriptDir 'Sync-BobiverseFromRepo.ps1'
     Invoke-BobStartTimedScript -Label 'sync-from-repo' -FilePath $sync `
         -ArgumentList @('-Product', 'bob', '-InstallRoot', $InstallRoot)
