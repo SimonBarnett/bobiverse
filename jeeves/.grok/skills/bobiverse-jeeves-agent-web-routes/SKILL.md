@@ -54,8 +54,10 @@ Never print response bodies that may contain secrets; status + content-type + le
 ## Missing rule
 
 Report the **exact** rule name (e.g. `BobModelsWebhook`, `BobBuildsWebhook`). Fix path: re-run
-`Install-BobWebhooks.ps1` on walrus after backup, Si's go only. Never hand-edit live `web.config`
-without the script + ROLLBACK.
+`Install-BobWebhooks.ps1` on walrus after backup, Si's go only. Off-chair DryRun audit:
+`jeeves/scripts/Install-BobWebhooksWalrusWinRm.ps1` (live `-SiYes` only). Monitor:
+`Invoke-JeevesMonitorCheck.ps1 -Check gitlocal_mcp_forward` (FR #11814). Never hand-edit
+live `web.config` without the script + ROLLBACK.
 
 ## Stop rules
 
