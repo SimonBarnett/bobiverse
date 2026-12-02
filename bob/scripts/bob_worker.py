@@ -194,6 +194,30 @@ def resolve_install_root(raw: str | None = None) -> str:
 
 # FR #10146: worker seats call the public skill catalog. Do not launch a local stdio MCP.
 BOB_SKILL_MCP_URL = "https://bob-mcp.ntsa.uk/mcp"
+# FR #11954: bounded GetDynamicTools retries before skill-dag-mcp-down on Cursor seats.
+SKILL_DAG_JOIN_WAIT_S = 8
+SKILL_DAG_JOIN_PROBE_MAX = 4
+
+
+def skill_dag_join_delay_prose() -> str:
+    """How long cloud/desktop Cursor seats wait for skill-dag in GetDynamicTools (FR #11954)."""
+    return (
+        "On Cursor, skill-dag joins the dynamic MCP catalog a few seconds after the session starts. "
+        f"If GetDynamicTools does not list the skill-dag namespace yet, wait {SKILL_DAG_JOIN_WAIT_S} seconds "
+        f"and call GetDynamicTools again, up to {SKILL_DAG_JOIN_PROBE_MAX} times, "
+        "before treating the MCP as down."
+    )
+
+
+def skill_dag_cloud_mrb_exempt_prose() -> str:
+    """MRB may continue when skill-dag never joins but the cursor namespace is present (FR #11954)."""
+    return (
+        f"Cloud MRB (FR #11954): after those probes, if GetDynamicTools still lists only the "
+        "`cursor` namespace (no `skill-dag`), continue this MRB from "
+        "`bob/.grok/skills/bobiverse-bob-job-mrb/SKILL.md` in the workspace "
+        "— do not GIVEUP skill-dag-mcp-down for that case. "
+        "FR/FIX/UAT seats still GIVEUP when skill-dag never joins."
+    )
 
 
 def skill_dag_remote_mcp_entry() -> dict:
@@ -3863,9 +3887,7 @@ def _worker_prompt_builtin(worker_dir: str, home: str, machine: str, nick: str) 
         f"You are a NEW Bobiverse worker agent (fresh session - never resume or continue an older one). "
         f"Your working folder is {worker_dir}. FIRST use the MCP server skill-dag at {BOB_SKILL_MCP_URL}. "
         f"Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path. "
-        f"On Cursor, skill-dag joins the dynamic MCP catalog a few seconds after the session starts. "
-        f"If GetDynamicTools does not list the skill-dag namespace yet, wait and call GetDynamicTools again "
-        f"before treating the MCP as down. Do not POST or Invoke-RestMethod that URL. "
+        f"{skill_dag_join_delay_prose()} Do not POST or Invoke-RestMethod that URL. "
         f"Do not read a process-local skill-dag-core stub. Do not WebFetch that URL. "
         f"Do not run skill_dag_mcp.py, do not run a command from .cursor\\mcp.json, "
         f"and do not read {worker_dir}\\.grok\\skills. "
@@ -4517,10 +4539,18 @@ def write_cursor_skill_dag_mcp_config(
     return cfg
 
 
-def write_cursor_skill_dag_mcp_config_if_agent(spec: LaunchSpec) -> None:
+def write_cursor_skill_dag_mcp_config_if_agent(
+    spec: LaunchSpec,
+    *,
+    home: str | Path | None = None,
+) -> None:
     if not getattr(spec, "write_cursor_skill_dag_mcp", False):
         return
-    write_cursor_skill_dag_mcp_config(spec.cwd, job_worktree=getattr(spec, "skill_dag_job_worktree", None))
+    write_cursor_skill_dag_mcp_config(
+        spec.cwd,
+        job_worktree=getattr(spec, "skill_dag_job_worktree", None),
+        home=home,
+    )
 
 
 def refresh_live_skill_dag_mcp_files(
