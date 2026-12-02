@@ -89,6 +89,55 @@ def test_fr11963_idle_seats_non_chair_shop_wire_pin():
     assert "prefer_shop = False" in text
 
 
+def test_fr11963_non_chair_overlay_intervene_ear_only(tmp_path, monkeypatch):
+    """FR #11963 testable: overlay + no BOB_CHAIR_OUTBOX => ear-relay, not shop-wire."""
+    idle = _load("idle_seats")
+    ia = _load("intervene_assign")
+    captured: dict = {}
+
+    starve_payload = {
+        "ok": False,
+        "idle_seats": [{"machine": "flamingo", "nick": "flamingo-cloud1"}],
+        "offerable_for_live_seats": 1,
+        "unaccepted": [{"id": "1", "repo": "SimonBarnett/bobiverse", "task": "FR"}],
+        "non_chair_overlay": True,
+        "fingerprint": idle.IDLE_WITH_OPEN_WORK_FP,
+    }
+
+    def fake_check(_args):
+        return starve_payload, idle.EXIT_FINDING
+
+    def fake_intervene(*_args, **kwargs):
+        captured.update(kwargs)
+        return {"mode": "ear_assign", "written_count": 0, "planned": []}
+
+    chair = tmp_path / ".jeeves"
+    digest = tmp_path / ".bobiverse"
+    chair.mkdir()
+    digest.mkdir()
+    ear_out = tmp_path / "ear-outbox.txt"
+
+    monkeypatch.setattr(idle, "check", fake_check)
+    monkeypatch.setattr(ia, "intervene_from_report", fake_intervene)
+    monkeypatch.delenv("BOB_CHAIR_OUTBOX", raising=False)
+
+    code = idle.main(
+        [
+            "--chair-home",
+            str(chair),
+            "--digest-home",
+            str(digest),
+            "--ear-outbox",
+            str(ear_out),
+            "--intervene-dry-run",
+            "--no-chair-heal",
+        ]
+    )
+    assert code == idle.EXIT_FINDING
+    assert captured.get("prefer_shop_wire_on_mute") is False
+    assert captured.get("force_shop_wire") is False
+
+
 def test_fr11966_restart_helper_exported():
     health = _load("health")
     assert callable(health.heal_restart_ircjeeves_mute)
