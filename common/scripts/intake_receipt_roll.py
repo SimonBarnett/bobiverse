@@ -1,0 +1,91 @@
+"""FR #12491: roll noisy intake audit receipts onto one open keeper issue.
+
+When intake files ``reap: silent``, ``seat GIVEUP`` / ``seat NACK`` wire receipts,
+or ``cloud seat …`` agent-error titles, comment the body on the oldest open issue in
+that class and close the new issue as a duplicate. Product FIX/FR titles that merely
+contain ``GIVEUP`` stay ordinary filings.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import gitclaim
+from reap_silent_receipt import REAP_SILENT_TITLE_RE
+
+CLOUD_SEAT_GIVEUP_TITLE_RE = re.compile(
+    r"(?i)^(?:cloud seat\b|GIVEUP FR #\d+\s+\S+-cloud)"
+)
+
+_CLASS_PREDICATES: tuple[tuple[str, Any], ...] = (
+    ("reap_silent", REAP_SILENT_TITLE_RE.match),
+    ("seat_wire", gitclaim.SEAT_WIRE_RECEIPT_TITLE_RE.match),
+    ("cloud_seat_giveup", CLOUD_SEAT_GIVEUP_TITLE_RE.match),
+)
+
+
+def receipt_class_for_title(title: str) -> str | None:
+    """Return the receipt-roll class id for an intake title, or None."""
+    t = (title or "").strip()
+    if not t:
+        return None
+    if re.match(r"(?i)^FIX:\s", t):
+        return None
+    if re.match(r"(?i)^(?:FR|FIX|MRB|UAT)\s*#?\d+", t) and not CLOUD_SEAT_GIVEUP_TITLE_RE.match(t):
+        return None
+    for class_id, pred in _CLASS_PREDICATES:
+        if pred(t):
+            return class_id
+    return None
+
+
+def title_in_receipt_class(title: str, class_id: str) -> bool:
+    return receipt_class_for_title(title) == str(class_id or "").strip()
+
+
+def keeper_duplicate_close_comment(keeper_number: int) -> str:
+    n = int(keeper_number)
+    return (
+        f"Duplicate receipt (FR #12491); evidence rolled to keeper #{n}. "
+        f"https://github.com/SimonBarnett/bobiverse/issues/{n}"
+    )
+
+
+def find_oldest_open_keeper(
+    issues: list[dict[str, Any]],
+    repo: str,
+    class_id: str,
+) -> dict[str, Any] | None:
+    """Pick lowest open issue number in ``repo`` for ``class_id``."""
+    cid = str(class_id or "").strip()
+    if not cid:
+        return None
+    best_num: int | None = None
+    best: dict[str, Any] | None = None
+    for row in issues or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("repo") or "") != str(repo or ""):
+            continue
+        st = str(row.get("state") or "open").strip().lower()
+        if st not in ("open", "opened"):
+            continue
+        title = str(row.get("title") or "").strip()
+        if not title_in_receipt_class(title, cid):
+            continue
+        try:
+            num = int(row.get("number") or 0)
+        except (TypeError, ValueError):
+            continue
+        if num < 1:
+            continue
+        if best_num is None or num < best_num:
+            best_num = num
+            best = {
+                "number": num,
+                "url": str(
+                    row.get("url") or f"https://github.com/{repo}/issues/{num}"
+                ),
+                "state": "open",
+            }
+    return best

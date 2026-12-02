@@ -11,6 +11,7 @@ import re
 import threading
 
 import harvest_lesson_tip
+import intake_receipt_roll
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -3048,6 +3049,16 @@ class FakeGitHubFiler:
                 }
         return best
 
+    def search_oldest_open_receipt_keeper(
+        self, repo: str, class_id: str
+    ) -> dict[str, Any] | None:
+        """FR #12491: lowest-number open intake receipt in ``class_id``."""
+        if self.down:
+            raise GitHubDown("github unreachable")
+        return intake_receipt_roll.find_oldest_open_keeper(
+            self.issues, repo, class_id
+        )
+
     def get_file_content(self, repo: str, path: str) -> str:
         _ = repo
         key = str(path or "").replace("\\", "/").lstrip("/")
@@ -3813,6 +3824,45 @@ def _lookup_open_receipt_class(
     }
 
 
+def _apply_receipt_roll(
+    home: Path,
+    norm: dict,
+    filer: GitHubFiler,
+    rec: dict[str, Any],
+    keeper: dict,
+    *,
+    quarantine: bool,
+) -> dict[str, Any]:
+    """FR #12491: comment keeper, file+close duplicate receipt issue."""
+    repo = str(norm["repo"])
+    keeper_num = int(keeper["number"])
+    iid = str(rec["intake_id"])
+    labels = _labels_for(norm, quarantine=quarantine)
+    body = _redact(str(norm.get("body") or ""))
+    body = body + _provenance_footer(norm, iid, quarantine=quarantine)
+    title = str(norm["title"])
+    if not _issue_already_commented(filer, repo, keeper_num, iid):
+        filer.comment_issue(repo, keeper_num, _comment_payload(norm, iid, quarantine=quarantine))
+    out = filer.create_issue(repo, title, body, labels)
+    dup_num = int(out["number"])
+    dup_url = str(out.get("url") or f"https://github.com/{repo}/issues/{dup_num}")
+    close = getattr(filer, "close_issue", None)
+    if callable(close):
+        close(
+            repo,
+            dup_num,
+            intake_receipt_roll.keeper_duplicate_close_comment(keeper_num),
+        )
+    rec["url"] = dup_url
+    rec["number"] = dup_num
+    rec["keeper"] = keeper_num
+    rec["state"] = "filed"
+    rec["action"] = "duplicate_closed"
+    rec["queued"] = False
+    _save_record(home, rec)
+    return rec
+
+
 def _apply_dedupe_match(
     home: Path,
     norm: dict,
@@ -3865,6 +3915,8 @@ def _intake_public_fields(rec: dict) -> dict[str, Any]:
     }
     if rec.get("action"):
         out["action"] = rec.get("action")
+    if rec.get("keeper") is not None:
+        out["keeper"] = rec.get("keeper")
     if rec.get("number") is not None:
         out["number"] = rec.get("number")
     if rec.get("state"):
@@ -3986,7 +4038,25 @@ def file_submission(
                     return _apply_dedupe_match(
                         home, norm, filer, rec, hit_sig, quarantine=quarantine
                     )
-                # Same receipt class (another pid, another job) notes the open issue.
+                roll_class = intake_receipt_roll.receipt_class_for_title(title)
+                if roll_class:
+                    search_keeper = getattr(
+                        filer, "search_oldest_open_receipt_keeper", None
+                    )
+                    keeper = (
+                        search_keeper(repo, roll_class)
+                        if callable(search_keeper)
+                        else None
+                    )
+                    if keeper and keeper.get("number"):
+                        return _apply_receipt_roll(
+                            home,
+                            norm,
+                            filer,
+                            rec,
+                            keeper,
+                            quarantine=quarantine,
+                        )
                 hit_class = _lookup_open_receipt_class(home, filer, repo, title)
                 if hit_class:
                     return _apply_dedupe_match(
