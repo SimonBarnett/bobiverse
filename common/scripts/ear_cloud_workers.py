@@ -2006,16 +2006,22 @@ def _set_cloud_active_job(nick: str, job: str) -> None:
         _CLOUD_ACTIVE_JOB.pop(key, None)
 
 
+_SHOP_VERB_TOKENS = frozenset({"ACK", "DONE", "GIVEUP", "NACK"})
+
+
 def cloud_intake_why(reason: str, detail: str, *, exc: BaseException | None = None) -> str:
     """Shop GIVEUP reason= wins; else the exception class (e.g. ConnectionError)."""
     m = re.search(r"(?i)\breason=([^\s]+)", detail or "")
     if m:
         token = safe_irc_reason(m.group(1))
-        if token:
+        if token and token.upper() not in _SHOP_VERB_TOKENS:
             return token
     if exc is not None:
         return type(exc).__name__
-    return safe_irc_reason(reason) or "agent_error"
+    bare = safe_irc_reason(reason) or ""
+    if bare and bare.upper() not in _SHOP_VERB_TOKENS:
+        return bare
+    return "agent_error"
 
 
 def _publish_cloud_seat_work(install_root: Path | str, nick: str, body: str, log: Callable[[str], None]) -> None:
@@ -2041,9 +2047,10 @@ def report_agent_error(
     install_root: Path | str,
     log: Callable[[str], None],
     opener: Callable[..., Any] | None = None,
+    exc: BaseException | None = None,
 ) -> None:
     """CAST IRON: every cloud-agent error is an intake issue on bobiverse."""
-    why = cloud_intake_why(reason, detail)
+    why = cloud_intake_why(reason, detail, exc=exc)
     evidence = safe_irc_reason(detail)
     payload = {
         "kind": "issue",
@@ -2666,6 +2673,7 @@ def run_one_seat(
                         detail=finish,
                         install_root=install_root,
                         log=log,
+                        exc=exc,
                     )
                     has_work = False
                     next_bored_at = time.monotonic() + BORED_AFTER_END_S
