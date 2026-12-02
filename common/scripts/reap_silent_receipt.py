@@ -15,8 +15,24 @@ REAP_SILENT_TITLE_RE = re.compile(r"(?i)^reap:\s*silent\b")
 CLOSE_COMMENT = (
     "Receipt only: FR #10487 silent-process watchdog already reaped this pid on the "
     "filing host. No further shop work. Start-Bob / Start-Jeeves NSSM wrappers: "
-    "https://github.com/SimonBarnett/bobiverse/pull/11989. Watchdog base: "
-    "https://github.com/SimonBarnett/bobiverse/pull/11676"
+    "https://github.com/SimonBarnett/bobiverse/pull/11989 and "
+    "https://github.com/SimonBarnett/bobiverse/pull/11994. Stale in-process reaper "
+    "after sync recompile: tray ForceNew on sync (FR #12017 / #12045). On-disk bob-tray.exe "
+    "newer than the live tray: ForceNew on sync (FR #12057). "
+    "Long sync wait: Start-Bob heartbeat during out-of-process sync (FR #12057). "
+    "Shop seat reload of silent_process_watchdog + sync Start-Bob stamp ForceNew (FR #12062). "
+    "Script-only watchdog pull without dialog recompile: tray ForceNew on sync (FR #12061). "
+    "Live tray older than on-disk watchdog pins without bob-tray.exe change: ForceNew on sync (FR #12069). "
+    "Pre-sync ForceNew from Start-Bob before out-of-process sync (FR #12072). "
+    "Pre-sync ForceNew even when no-update suppresses sync (FR #12091, FR #12106). "
+    "In-memory reaper when SilentProcessReaper.cs is newer than bob-tray.exe: ForceNew (FR #12091, FR #12106). "
+    "Pre-sync dots newest BobTrayLifecycle (repo work tree when tools lag): FR #12109. "
+    "Pre-sync lifecycle via Get-BobTrayLifecycleDotSourcePath (FR #12104). "
+    "Pre-sync ForceNew settle wait + heartbeat while old tray exits (FR #12122). "
+    "Settle until stale bob-tray gone, not only new tray born (FR #12130). "
+    "Pre-sync settle on any live tray (not only ForceNew) + NSSM safe-pulse when stale trays with seats remain "
+    "(FR #12146). "
+    "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
 CloseIssue = Callable[[str, int, str], None]

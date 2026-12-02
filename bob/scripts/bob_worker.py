@@ -15372,6 +15372,27 @@ def load_opencode_delivery():
     return _OPENCODE_DELIVERY
 
 
+_SILENT_PROCESS_WATCHDOG = None
+_SILENT_PROCESS_WATCHDOG_MTIME = -1.0
+
+
+def load_silent_process_watchdog():
+    """FR #12062: reload silent_process_watchdog when its mtime changes (FR #8283 pattern)."""
+    global _SILENT_PROCESS_WATCHDOG, _SILENT_PROCESS_WATCHDOG_MTIME
+    import importlib
+
+    import silent_process_watchdog as spw
+
+    try:
+        mtime = float(Path(spw.__file__).stat().st_mtime)
+    except OSError:
+        mtime = _SILENT_PROCESS_WATCHDOG_MTIME
+    if _SILENT_PROCESS_WATCHDOG is None or mtime != _SILENT_PROCESS_WATCHDOG_MTIME:
+        _SILENT_PROCESS_WATCHDOG = importlib.reload(spw)
+        _SILENT_PROCESS_WATCHDOG_MTIME = mtime
+    return _SILENT_PROCESS_WATCHDOG
+
+
 def job_task_kind(job_key: str) -> str:
     """FR #8248: FR, MRB, UAT, or FIX from the job key. Empty when unknown."""
     return load_opencode_delivery().job_task_kind(job_key)
@@ -22092,7 +22113,7 @@ class Supervisor:
     def _maybe_silent_process_watchdog(self) -> None:
         """FR #10487: running watchdog reaps host-wedged tool processes (no new shell)."""
         try:
-            import silent_process_watchdog as spw
+            spw = load_silent_process_watchdog()
         except Exception:
             return
         spare = [os.getpid()]
