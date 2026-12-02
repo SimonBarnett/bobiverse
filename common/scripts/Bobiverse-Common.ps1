@@ -1367,7 +1367,7 @@ function Send-BobiverseUpdateFailureIntake {
     )
     $safeDetail = Redact-BobiverseCrashText -Text $Detail
     $key = Get-BobiverseUpdateFailureIdempotencyKey -Product $Product -Tag $Tag -Result $Result
-    $safeTitle = Redact-BobiverseCrashText -Text ("airc UPDATE fail {0} product={1}" -f $Result, $Product)
+    $safeTitle = Redact-BobiverseCrashText -Text ("{0} UPDATE fail {1}" -f $Product, $Result)
     $safeBody = Redact-BobiverseCrashText -Text @(
         'FR #5279 UPDATE / Apply failure (deterministic intake).',
         ('product={0}' -f $Product),
