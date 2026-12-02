@@ -34,6 +34,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+if ($Install -and $DryRun) {
+    Write-Output (@{ ok = $false; error = 'refuse_both_Install_and_DryRun'; fr = 12193 } | ConvertTo-Json -Compress)
+    exit 2
+}
+
 function Resolve-FleetTipMachineId {
     param([string]$Requested)
     if ($Requested -and $Requested.Trim()) {

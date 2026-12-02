@@ -89,3 +89,59 @@ def test_fr12193_marchhare_dry_run_via_fleet_wrapper(tmp_path):
     assert plan.get("ok") is True
     assert plan.get("dry_run") is True
     assert plan.get("fr") == 10550
+
+
+def test_fr12193_fleet_wrapper_forwards_only_install_when_both_switches(tmp_path):
+    """Fleet wrapper must not pass both -Install and -DryRun to the inner script (CAST IRON)."""
+    install = tmp_path / "install"
+    (install / "scripts").mkdir(parents=True)
+    (install / "worker").mkdir()
+    (install / "tools").mkdir()
+    (install / "scripts" / "Start-BobTray.ps1").write_text("# stub", encoding="ascii")
+
+    ear_art = tmp_path / "ear"
+    ear_art.mkdir()
+    (ear_art / "bob-ear.exe").write_bytes(b"MZ-ear")
+    (ear_art / "provenance.txt").write_text(
+        "source_commit=abcd1234abcd1234abcd1234abcd1234abcd1234\n", encoding="ascii"
+    )
+    worker_art = tmp_path / "worker-art"
+    worker_art.mkdir()
+    (worker_art / "bob-worker.exe").write_bytes(b"MZ-worker")
+    tray_art = tmp_path / "tray"
+    (tray_art / "tools").mkdir(parents=True)
+    (tray_art / "tools" / "Watch-BobTray.ps1").write_text("# stub", encoding="ascii")
+    (tray_art / "tools" / "bob-tray.exe").write_bytes(b"MZ-tray")
+
+    proc = subprocess.run(
+        [
+            "powershell.exe",
+            "-NoProfile",
+            "-File",
+            str(FLEET),
+            "-MachineId",
+            "marchhare",
+            "-InstallRoot",
+            str(install),
+            "-EarArtifactDir",
+            str(ear_art),
+            "-WorkerArtifactDir",
+            str(worker_art),
+            "-TrayArtifactDir",
+            str(tray_art),
+            "-Install",
+            "-DryRun",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=180,
+    )
+    assert proc.returncode == 2, (proc.stderr or proc.stdout)[-1200:]
+    tail = proc.stdout.strip().splitlines()[-1]
+    plan = json.loads(tail)
+    assert plan.get("ok") is False
+    assert plan.get("error") == "refuse_both_Install_and_DryRun"
+    assert plan.get("fr") == 12193
