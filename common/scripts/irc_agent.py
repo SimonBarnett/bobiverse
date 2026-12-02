@@ -1686,6 +1686,9 @@ class Client:
             if remaining <= 0:
                 raise socket.timeout("irc recv idle")
             slice_s = min(0.2, remaining)
+            # Fresh while this thread is in recv. A stuck shop handler
+            # stops updating this, and the session loop reconnects.
+            self._reader_beat = time.monotonic()
             if not self.lock.acquire(timeout=slice_s):
                 continue
             try:
@@ -7296,12 +7299,32 @@ class Client:
             info("INFO once: session complete")
             debug_log(self.debug, "once: session complete")
             return
+        self._reader_stale_n = 0
         while not self.stop.is_set() and not self.dead.wait(timeout=1):
             if self._consume_control_quit():
                 break
             # FR #7896: bob-* ears do not run seat_liveness_loop. Reclaim and
             # restart a dead publish loop from the session idle tick.
             self.watch_publish_loop()
+            if getattr(self.args, "chair", False) and self.ready.is_set():
+                beat = float(getattr(self, "_reader_beat", 0) or 0)
+                age = time.monotonic() - beat if beat else 0.0
+                if beat and age > 8:
+                    self._reader_stale_n += 1
+                    info(
+                        f"INFO reader-stale age_s={age:.1f} n={self._reader_stale_n}"
+                    )
+                    try:
+                        sock = self.sock
+                        if sock is not None:
+                            sock.close()
+                    except Exception:
+                        pass
+                    if self._reader_stale_n >= 2:
+                        info("INFO reader-stale exit")
+                        os._exit(75)
+                else:
+                    self._reader_stale_n = 0
 
     def _nickserv_password(self) -> str:
         """Load nickserv password for GHOST/RELEASE (never log the value)."""
