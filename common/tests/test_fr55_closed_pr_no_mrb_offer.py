@@ -79,6 +79,26 @@ def test_fr55_offer_skips_mrb_absent_from_resync_snap(tmp_path, monkeypatch):
     assert job is None
 
 
+def test_fr55_awaiting_merge_still_offerable_when_absent_from_resync_snap():
+    """PASS + merge-on-green must stay offerable until merge even when snap drops the pull."""
+    row = _mrb_row()
+    doc = {
+        "v": 1,
+        "resync_open_pulls": {REPO: []},
+        "resync_fetched_repos": [REPO],
+        "done": [
+            {
+                "task": "MRB",
+                "repo": REPO,
+                "id": f"#{NUM}",
+                "result": "PASS",
+                "line": f"DONE MRB {REPO}#{NUM} PASS",
+            }
+        ],
+    }
+    assert gitclaim.mrb_row_offerable(row, pr_exists=lambda _r, _n: True, doc=doc) is True
+
+
 def test_fr55_assign_refuses_mrb_absent_from_resync_snap(tmp_path, monkeypatch):
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     registered_machines.save_registered(tmp_path, {"marchhare"})
