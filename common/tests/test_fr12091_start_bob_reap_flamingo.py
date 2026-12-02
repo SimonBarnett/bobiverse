@@ -38,19 +38,22 @@ def test_fr12091_issue_cmdline_is_service_launcher_exempt():
 
 def test_fr12091_start_bob_presync_tray_reload_before_no_update_branch():
     t = START.read_text(encoding="utf-8")
-    assert "FR #12091" in t
-    idx91 = t.index("FR #12091")
+    idxInvoke = t.index("Invoke-BobStartPreSyncSilentWatchdogTrayReload -InstallRoot $InstallRoot")
     idxNoUpdate = t.index("$noUpdateReason = Get-BobiverseNoUpdateReason")
-    assert idx91 > idxNoUpdate
-    block = t[idx91 : idx91 + 800]
+    assert idxInvoke < idxNoUpdate
+    fnStart = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
+    block = t[fnStart : fnStart + 1200]
     assert "Invoke-BobTraySilentWatchdogForceNewIfStale" in block
+    assert "FR #12091 pre-sync" in block
     assert "no-update" in block.lower()
 
 
 def test_fr12091_lifecycle_binary_behind_source_forces_tray_reload():
     t = LIFE.read_text(encoding="utf-8")
-    assert "FR #12091" in t
-    idx = t.index("FR #12091")
-    block = t[idx : idx + 900]
+    fn = "function Invoke-BobTraySilentWatchdogForceNewIfStale"
+    start = t.index(fn)
+    end = t.index("function Test-BobTrayProcessPresent", start)
+    block = t[start:end]
+    assert "reaperBehindBinary" in block
     assert "SilentProcessReaper.cs" in block
     assert "bob-tray.exe" in block
