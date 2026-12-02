@@ -2094,6 +2094,7 @@ def run_one_seat(
         helo_sent = False
         has_work = False
         closed: dict[str, str] | None = None
+        not_run_sent: set[str] = set()
         last_bored = 0.0
         next_bored_at = 0.0
         released_at = 0.0
@@ -2178,13 +2179,20 @@ def run_one_seat(
                     continue
                 if offer and same_closed_job(closed, offer):
                     # This nick already finished the job and did not start again.
-                    # Replaying DONE looks like a new PASS. NACK with a reason.
-                    wire = nack_line(offer["task"], offer["repo"], offer["num"])
+                    # One NACK carries the reason. Later assigns of that number
+                    # are ignored so !bored does not NAK every minute.
+                    job_key = f"{offer['task']}|{offer['repo']}|{offer['num']}".lower()
+                    job = f"{offer['repo']}#{offer['num']}"
+                    if job_key in not_run_sent:
+                        log(log_line(
+                            "nack-skip", nick, task=offer["task"], job=job, reason="not-run",
+                        ))
+                        continue
+                    not_run_sent.add(job_key)
+                    wire = nack_line(offer["task"], offer["repo"], offer["num"]) + " reason=not-run"
                     _irc_send(sock, f"PRIVMSG {shop} :{wire}")
-                    _irc_send(sock, f"PRIVMSG {shop} :reason=not-run")
                     log(log_line(
-                        "nack", nick, task=offer["task"],
-                        job=f"{offer['repo']}#{offer['num']}", reason="not-run",
+                        "nack", nick, task=offer["task"], job=job, reason="not-run",
                     ))
                     continue
                 if restart and not has_work:

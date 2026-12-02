@@ -306,6 +306,9 @@ def test_fr10682_redispatch_after_done_is_same_job_not_new_ack():
     assert "offer = parsed or restart" in src
     assert "same_closed_job(closed, offer)" in src
     assert "reason=not-run" in src
+    assert 'nack_line(offer["task"], offer["repo"], offer["num"]) + " reason=not-run"' in src
+    assert '"nack-skip"' in src
+    assert 'f"PRIVMSG {shop} :reason=not-run"' not in src
 
 
 def test_busy_accepted_nak_is_a_restart():
