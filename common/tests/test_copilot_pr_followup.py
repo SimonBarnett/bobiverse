@@ -126,3 +126,47 @@ def test_followup_keeps_task_when_status_is_state_string(tmp_path, monkeypatch):
 
 def path_was_polled(seen: dict) -> bool:
     return seen["n"] >= 2
+
+
+def test_harvest_lesson_prompt_is_vision_triage(tmp_path):
+    body = ecs.build_dispatch_body(
+        {"task": "MRB", "repo": "SimonBarnett/bobiverse", "num": "13135"},
+        nick="flamingo-copilot1",
+        model="gpt",
+        title="lesson(harvest): send username with the same login",
+        home=tmp_path,
+    )
+    prompt = body["prompt"]
+    assert "HARVEST LESSON TRIAGE" in prompt
+    assert "VISION.md" in prompt
+    assert "not-worth-it:" in prompt
+    assert "Hostile" not in prompt
+    assert "Closes SimonBarnett/bobiverse#13135" in prompt
+
+
+def test_harvest_lesson_not_worth_it_does_not_invent_a_pull(tmp_path, monkeypatch):
+    monkeypatch.setattr(ecs, "pull_ref_from_github", lambda *a, **k: None)
+    posts: list[dict] = []
+
+    def post(path, body):
+        posts.append(body)
+        return {"id": "t1", "status": 201}
+
+    def get(path):
+        return {"state": "completed", "summary": "not-worth-it: already covered by the vision"}
+
+    out = ecs.dispatch_copilot_job(
+        {"task": "MRB", "repo": "SimonBarnett/bobiverse", "num": "13135"},
+        nick="flamingo-copilot1",
+        model="gpt",
+        shop="#flamingo",
+        install_root=tmp_path,
+        assign_tail="MRB SimonBarnett/bobiverse#13135 https://github.com/SimonBarnett/bobiverse/issues/13135 lesson(harvest): send username",
+        post=post,
+        get=get,
+        sleep=lambda _s: None,
+    )
+    assert out["status"] == "giveup"
+    assert out["reason"] == "not-worth-it"
+    assert len(posts) == 1
+    assert "HARVEST LESSON TRIAGE" in posts[0]["prompt"]

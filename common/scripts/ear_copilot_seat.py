@@ -76,6 +76,50 @@ def _pr_followup_body(
     return body
 
 
+def is_harvest_lesson_title(title: str) -> bool:
+    """Intake ``lesson(...):`` tips are triaged, not hostile MRBs."""
+    return bool(re.match(r"(?i)^lesson\s*\(", (title or "").strip()))
+
+
+def _harvest_lesson_prompt(base: str, *, repo: str, num: str) -> str:
+    """Light vision triage. A PR only when the lesson is worth a product change."""
+    kept = [
+        line
+        for line in str(base or "").splitlines()
+        if "Hostile" not in line and "MRB PASS" not in line and "self-MRB" not in line
+    ]
+    kept.extend(
+        [
+            "HARVEST LESSON TRIAGE. This is not a hostile MRB and there may be no pull request yet.",
+            "Read VISION.md. Light triage only, at most ten lines: does this lesson belong in the product, and does it match the vision?",
+            "If it is not worth a change, do not open a pull request. The last line must be exactly: not-worth-it: <one sentence>.",
+            "If it is worth a change, open one PR that implements it. "
+            f"The PR body must contain Closes {repo}#{num}. Do not finish by linking only the issue URL.",
+        ]
+    )
+    return "\n".join(kept)
+
+
+def _task_text(info: dict | None) -> str:
+    """Flat text of a finished task, for a not-worth-it triage line."""
+    if not isinstance(info, dict):
+        return ""
+    parts: list[str] = []
+    for key in ("summary", "conclusion", "output", "description", "title", "name"):
+        val = info.get(key)
+        if val:
+            parts.append(str(val))
+    for art in info.get("artifacts") or []:
+        if not isinstance(art, dict):
+            continue
+        data = art.get("data")
+        if isinstance(data, dict):
+            parts.append(str(data.get("summary") or data.get("text") or ""))
+        elif data:
+            parts.append(str(data)[:2000])
+    return "\n".join(parts)
+
+
 def build_dispatch_body(
     parsed: dict[str, str],
     *,
@@ -98,6 +142,12 @@ def build_dispatch_body(
         model=catalog_model or None,
         seat_nick=nick,
     )
+    if is_harvest_lesson_title(title):
+        body["prompt"] = _harvest_lesson_prompt(
+            str(body.get("prompt") or ""),
+            repo=str(parsed.get("repo") or ""),
+            num=str(parsed.get("num") or ""),
+        )
     prompt = str(body.get("prompt") or "")
     if ecw.COPILOT_SEAT_SKILL_MCP_URL not in prompt:
         raise ValueError("skill-dag MCP missing from prompt")
@@ -588,10 +638,18 @@ def dispatch_copilot_job(
                         return {"status": "left-draft", "pr": ready_num, "ready": ready}
                     done_url = f"https://github.com/{ready_repo}/pull/{int(ready_num)}"
                 else:
-                    done_url = done_url_from_task(info, repo, task, num)
+                    if is_harvest_lesson_title(title) and "not-worth-it:" in _task_text(info).lower():
+                        wire = f"GIVEUP {task} {repo}#{num} reason=not-worth-it"
+                        _emit(wire)
+                        write(log_line("giveup", nick, task=task, job=job, text=wire))
+                        return {"status": "giveup", "reason": "not-worth-it", "task_id": task_id}
+                    if is_harvest_lesson_title(title):
+                        done_url = f"https://github.com/{repo}/issues/{int(num)}"
+                    else:
+                        done_url = done_url_from_task(info, repo, task, num)
                     # DONE with the issue URL leaves the issue open and the chair offers it again.
                     if "/issues/" in done_url and "/pull/" not in done_url:
-                        if task in ("FR", "FIX") and not pr_nudge["done"]:
+                        if (task in ("FR", "FIX") or is_harvest_lesson_title(title)) and not pr_nudge["done"]:
                             pr_nudge["done"] = True
                             nudged = _pr_followup_body(
                                 parsed, nick=nick, model=model, url=url, title=title,
