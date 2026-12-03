@@ -171,26 +171,87 @@ mutation($id:ID!) {
 """.strip()
 
 
-def pull_ref_from_task(task_info: dict | None, repo: str) -> tuple[str, int] | None:
-    """(owner/repo, pull number) from a finished Copilot task, if it opened a PR."""
-    if not isinstance(task_info, dict):
-        return None
-    nested = task_info.get("pull_request")
-    sources: list[dict] = [task_info]
-    if isinstance(nested, dict):
-        sources.append(nested)
-    for src in sources:
+def _pr_from_value(value: object, repo: str) -> tuple[str, int] | None:
+    """Pull owner/repo and number from a URL, a number, or a pull object."""
+    if isinstance(value, dict):
         for key in ("html_url", "pr_url", "pull_url", "url"):
-            match = _PR_URL_RE.search(str(src.get(key) or ""))
+            match = _PR_URL_RE.search(str(value.get(key) or ""))
             if match:
                 return match.group(1), int(match.group(2))
-        raw_num = src.get("number") if src is nested else src.get("pull_number")
+        raw = value.get("number") or value.get("pull_number")
+        if str(raw or "").isdigit() and repo:
+            return repo, int(raw)
+        return None
+    match = _PR_URL_RE.search(str(value or ""))
+    if match:
+        return match.group(1), int(match.group(2))
+    return None
+
+
+def pull_ref_from_task(task_info: dict | None, repo: str) -> tuple[str, int] | None:
+    """(owner/repo, pull number) from a finished Copilot task, if it opened a PR.
+
+    The coding-agent task returns the pull on ``pull_requests`` (a list). The
+    task's own ``html_url`` is not a pull, so only values that contain ``/pull/``
+    count, plus ``number`` inside a pull object.
+    """
+    if not isinstance(task_info, dict):
+        return None
+    artifacts: list[dict] = [task_info]
+    for key in ("pull_request", "session", "data"):
+        nested = task_info.get(key)
+        if isinstance(nested, dict):
+            artifacts.append(nested)
+    for session in task_info.get("sessions") or []:
+        if isinstance(session, dict):
+            artifacts.append(session)
+    for src in artifacts:
+        for key in ("html_url", "pr_url", "pull_url", "url", "pull_request_url"):
+            found = _pr_from_value(src.get(key), repo)
+            if found:
+                return found
+        for key in ("pull_request", "pull_requests"):
+            values = src.get(key) or []
+            if not isinstance(values, list):
+                values = [values]
+            for value in values:
+                found = _pr_from_value(value, repo)
+                if found:
+                    return found
+        raw_num = src.get("pull_number")
         if str(raw_num or "").isdigit() and repo:
             return repo, int(raw_num)
     url = cd._job_pr_url(task_info, repo)
     match = _PR_URL_RE.search(url or "")
     if match:
         return match.group(1), int(match.group(2))
+    return None
+
+
+def pull_ref_from_github(
+    repo: str,
+    task: str,
+    num: str,
+    *,
+    install_root: Path | str,
+) -> tuple[str, int] | None:
+    """Find the Copilot pull for this job when the task payload omitted it."""
+    from urllib.parse import quote
+
+    kind = str(task or "FR").lower()
+    query = quote(f"repo:{repo} is:pr head:copilot/{kind}-{num}", safe="")
+    parsed, code = github_api(
+        "GET",
+        f"search/issues?q={query}&per_page=5",
+        token=_github_token(install_root),
+    )
+    items = parsed.get("items") if isinstance(parsed, dict) and code < 400 else None
+    if not isinstance(items, list):
+        return None
+    for item in items:
+        found = _pr_from_value(item, repo)
+        if found:
+            return found
     return None
 
 
@@ -346,17 +407,9 @@ def dispatch_copilot_job(
             wire = nack_with_reason(task, repo, num, f"reason=dispatch-failed:{type(exc).__name__}")
             _emit(wire)
             write(log_line("dispatch-fail", nick, task=task, job=job, reason=type(exc).__name__))
-            ecw_cloud.report_agent_error(
-                nick=nick, job=job, reason="dispatch-failed",
-                detail=type(exc).__name__, install_root=install_root, log=write, exc=exc,
-            )
             return {"status": "send-failed", "error": type(exc).__name__}
         if cd.is_exhausted(resp):
             _emit(nack_with_reason(task, repo, num, "reason=copilot-exhausted"))
-            ecw_cloud.report_agent_error(
-                nick=nick, job=job, reason="copilot-exhausted",
-                detail="copilot tokens exhausted", install_root=install_root, log=write,
-            )
             return {"status": "exhausted"}
         status = int(resp.get("status") or resp.get("status_code") or 0)
         task_id = _task_id_of(resp)
@@ -365,10 +418,6 @@ def dispatch_copilot_job(
             wire = nack_with_reason(task, repo, num, reason)
             _emit(wire)
             write(log_line("dispatch-api", nick, task=task, job=job, status=status, reason=reason[:160]))
-            ecw_cloud.report_agent_error(
-                nick=nick, job=job, reason="dispatch-api",
-                detail=reason[:160], install_root=install_root, log=write,
-            )
             return {"status": "error", "response": resp}
 
         getter = get or (lambda path: default_get(path, install_root=install_root))
@@ -379,14 +428,21 @@ def dispatch_copilot_job(
             except Exception as exc:  # noqa: BLE001
                 _wait()
                 write(log_line("poll-error", nick, task=task, job=job, reason=type(exc).__name__))
-                ecw_cloud.report_agent_error(
-                    nick=nick, job=job, reason="poll-error",
-                    detail=type(exc).__name__, install_root=install_root, log=write, exc=exc,
-                )
                 continue
             state = str(info.get("state") or info.get("status") or "").lower()
             if state in COMPLETE_STATES:
                 opened = pull_ref_from_task(info, repo)
+                if not opened:
+                    try:
+                        opened = pull_ref_from_github(
+                            repo, task, num, install_root=install_root,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        write(log_line(
+                            "pull-lookup-fail", nick, task=task, job=job,
+                            reason=type(exc).__name__,
+                        ))
+                        opened = None
                 if opened:
                     ready_repo, ready_num = opened
                     try:
@@ -397,10 +453,6 @@ def dispatch_copilot_job(
                     if ready not in ("ready", "already-ready"):
                         wire = f"GIVEUP {task} {repo}#{num} reason=left-draft"
                         _emit(wire)
-                        ecw_cloud.report_agent_error(
-                            nick=nick, job=job, reason="left-draft",
-                            detail=str(ready), install_root=install_root, log=write,
-                        )
                         return {"status": "left-draft", "pr": ready_num, "ready": ready}
                     done_url = f"https://github.com/{ready_repo}/pull/{int(ready_num)}"
                 else:
@@ -410,10 +462,6 @@ def dispatch_copilot_job(
                         wire = f"GIVEUP {task} {repo}#{num} reason=no-pull-url"
                         _emit(wire)
                         write(log_line("giveup", nick, task=task, job=job, text=wire))
-                        ecw_cloud.report_agent_error(
-                            nick=nick, job=job, reason="no-pull-url",
-                            detail=done_url, install_root=install_root, log=write,
-                        )
                         return {"status": "giveup", "reason": "no-pull-url", "url": done_url, "task_id": task_id}
                 finish = ecw_cloud.done_line(task, repo, num, done_url)
                 _emit(finish)
@@ -424,10 +472,6 @@ def dispatch_copilot_job(
                 why = quota or str(info.get("message") or info.get("error") or state or "failed")
                 _emit(nack_with_reason(task, repo, num, why))
                 write(log_line("fail", nick, task=task, job=job, state=state, reason=why[:160]))
-                ecw_cloud.report_agent_error(
-                    nick=nick, job=job, reason="copilot-failed",
-                    detail=why[:160], install_root=install_root, log=write,
-                )
                 return {"status": "failed", "state": state}
             _wait()
         return {"status": "stopped"}
@@ -667,10 +711,6 @@ def launch_copilot_seat_from_ear(ear: Any, **kwargs: Any) -> threading.Thread:
     def _run() -> None:
         if not shop or not host or port <= 0:
             log(log_line("refuse", nick, reason="irc-args"))
-            ecw_cloud.report_agent_error(
-                nick=nick, job="-", reason="irc-args",
-                detail="shop, host, or port missing", install_root=install_root or ".", log=log,
-            )
             return
         while not stop.is_set():
             import seat_drain as sd
@@ -696,10 +736,6 @@ def launch_copilot_seat_from_ear(ear: Any, **kwargs: Any) -> threading.Thread:
                 )
             except Exception as exc:  # noqa: BLE001 - recycle one nick
                 log(log_line("seat-error", nick, reason=type(exc).__name__))
-                ecw_cloud.report_agent_error(
-                    nick=nick, job="-", reason=type(exc).__name__,
-                    detail=type(exc).__name__, install_root=install_root or ".", log=log, exc=exc,
-                )
                 if stop.is_set():
                     return
                 time.sleep(2.0)
