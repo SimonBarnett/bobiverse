@@ -47,7 +47,8 @@ _PR_URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pu
 # FR #10678: map missing-batch / terminate-batch agent.cmd failures to launch_failed
 # instead of NameError / bare agent_exit.
 _BATCH_FAILURE_RE = re.compile(
-    r"(?i)(?:batch file cannot be found|terminate batch job|operable program or batch file)"
+    r"(?i)(?:batch file cannot be found|terminate batch job|operable program or batch file"
+    r"|is not recognized as the name of a cmdlet)"
 )
 _VERDICT_RE = re.compile(
     r"(?im)^\s*(?:[-*]\s+)?(?:#{1,3}\s*)?(?:\*{0,2})?(?:Drift\s+)?Verdict\*{0,2}\s*:\s*\*{0,2}\s*(PASS|FAIL)\b"
@@ -903,7 +904,8 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
     if _model_uses_cursor_agent(model):
         (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
         return via
-    if _resolve_grok_agent_exe() is None:
+    resolved = _resolve_grok_agent_exe()
+    if resolved is None or not resolved.is_file():
         (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
         return via
     if not launcher.is_file():
@@ -912,7 +914,7 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
     model = str(row.get("model") or "").strip()
     effort = str(row.get("effort") or "").strip()
     context = str(row.get("context") or "").strip()
-    agent = _grok_agent_exe().replace("'", "''")
+    agent = str(resolved.resolve()).replace("'", "''")
     ws = str(cwd).replace("'", "''")
     flags = f"& '{agent}' --cwd '{ws}' --trust"
     if model:
@@ -938,6 +940,9 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
             encoding="utf-8",
         )
         out.insert(1, f"$env:GROK_CONFIG = '{str(cfg).replace(chr(39), chr(39)*2)}'")
+    if not replaced:
+        (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+        return via
     launcher.write_text("\n".join(out) + "\n", encoding="utf-8")
     via = "agent.exe"
     (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
