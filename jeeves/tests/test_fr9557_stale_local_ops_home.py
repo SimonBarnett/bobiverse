@@ -219,18 +219,18 @@ def test_idle_seats_soft_skip_when_live_unusable(tmp_path, monkeypatch):
         json.dumps({"unaccepted": [], "accepted": []}), encoding="utf-8"
     )
     (digest / "digest.json").write_text(json.dumps({"machines": {}}), encoding="utf-8")
-    # Fresh enough to trip stale detection once, but incomplete for seat paint.
-    # Use a report that is fresh with queue work, then make overlay unusable via
-    # incomplete machines after staleness is computed — soft-skip path needs
-    # live_report_is_fresh True for stale_why, then _live_report_unusable True.
-    # Simplest: fetch returns None after we still need stale — patch staleness.
-    monkeypatch.setattr(
-        common,
-        "local_ops_stale_vs_live_report",
-        lambda *_a, **_k: "empty_local_queue",
-    )
-    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", "none")
-    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: None)
+    # Fresh queue so staleness is real, but no machines so the live overlay
+    # is unusable and idle_seats soft-skips. The env fixture is read inside
+    # probe_live_report, so a missed monkeypatch cannot use the public report.
+    bad = {
+        "ts": _fresh_ts(),
+        "chairNick": "Jeeves",
+        "queue": {
+            "unaccepted": [{"id": 1, "task": "FR", "repo": "SimonBarnett/bobiverse"}],
+            "accepted": [],
+        },
+    }
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(bad))
     payload, code = idle_seats.check(_args(chair, digest))
     assert code == common.EXIT_OK
     assert payload["skipped"] == "stale_local_home"
