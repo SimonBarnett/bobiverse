@@ -90,6 +90,8 @@ CLOSE_COMMENT = (
     "Marchhare ps-script host reaped before resident_waiter parity was live on the "
     "host (receipt #12843 pid 26160; same class as FR #12324). "
     "FR #12843. "
+    "Same class on flamingo before that build loaded (FR #13044 pid 23428). "
+    "FR #13044. "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
