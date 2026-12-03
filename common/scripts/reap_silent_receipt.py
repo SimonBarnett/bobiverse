@@ -116,6 +116,10 @@ CLOSE_COMMENT = (
     "Flamingo ``D:\\Temp`` Cursor agent ``ps-script`` tool shell without workspace in "
     "cmdline (receipt #12683 pid 41356 flamingo-cloud2): same class as FR #12663. "
     "FR #12683. "
+    "Flamingo ``D:\\\\Temp`` Cursor cloud shop seat ``ps-script`` tool shell "
+    "(receipt #12672 pid 32068 flamingo-cloud1): resident_waiter spares on main; "
+    "reaped when stale in-memory tray reaper lacked loaded parity (same class as FR #12663). "
+    "FR #12672. "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
