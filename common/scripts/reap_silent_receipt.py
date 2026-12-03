@@ -101,6 +101,9 @@ CLOSE_COMMENT = (
     "FR #12836. "
     "Same class on flamingo before that build loaded (FR #12749 pid 38376). "
     "FR #12749. "
+    "Flamingo ``D:\\Temp`` Cursor agent ``ps-script`` tool shell (receipt #12798 pid 43564): "
+    "resident_waiter spares on main; reaped when stale in-memory tray reaper lacked loaded parity "
+    "(same class as FR #12713). FR #12798. "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
