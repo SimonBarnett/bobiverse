@@ -3917,6 +3917,7 @@ function Get-BobTrayLifecycleDotSourcePath {
       also lead the composed copy while no-update suppresses sync (receipts #12104 pid 33104, #12109 pid 30268,
       #12122 pid 41892, #12126 pid 47472, #12130 pid 33112, #12136 pid 24520, #12144 pid 22104, #12146 pid 13616 flamingo).
       #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12506 pid 27692, #12647 pid 19020 flamingo).
+      #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12506 pid 27692, #12647 pid 19020, #12655 pid 44820 flamingo).
     #>
     param(
         [Parameter(Mandatory)][string]$InstallRoot,
