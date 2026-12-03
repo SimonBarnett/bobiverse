@@ -68,3 +68,5 @@ def test_fr12238_reap_silent_close_comment_cites_fix():
     import reap_silent_receipt as rsr
 
     assert "FR #12238" in rsr.CLOSE_COMMENT
+    assert "30176" in rsr.CLOSE_COMMENT
+    assert "flamingo" in rsr.CLOSE_COMMENT
