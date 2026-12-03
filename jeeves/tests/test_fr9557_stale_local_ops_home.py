@@ -291,15 +291,11 @@ def test_idle_seats_authoritative_local_keeps_local_path(tmp_path, monkeypatch):
         ),
         encoding="utf-8",
     )
-    called = {"n": 0}
-
-    def _fetch(**_k):
-        called["n"] += 1
-        return report
-
-    monkeypatch.setattr(common, "fetch_live_report", _fetch)
+    # The public report must not replace this fixture when the monkeypatch
+    # misses the _common object idle_seats imports inside check().
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(report))
+    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: report)
     payload, code = idle_seats.check(_args(chair, digest))
-    assert called["n"] >= 1  # staleness probe
     assert payload.get("source") != "live_report_stale_local"
     assert payload.get("skipped") != "stale_local_home"
     # Local path: idle + offerable unaccepted → finding
