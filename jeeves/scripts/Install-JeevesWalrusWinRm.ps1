@@ -140,8 +140,9 @@ function Get-JeevesWalrusPSCredential {
     $ptr = [IntPtr]::Zero
     $ok = [BobJeevesWalrusCredMan]::CredRead($Target, [BobJeevesWalrusCredMan]::CRED_TYPE_GENERIC, 0, [ref]$ptr)
     if (-not $ok -or $ptr -eq [IntPtr]::Zero) {
-        $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-        throw "CredMan missing target=$Target winerror=$err; run Install-JeevesWalrusWinRm.ps1 -StoreCredential"
+        # No stored fleet credential. The caller uses the current logon, which
+        # is enough when WinRM to walrus is already open (FR #13028).
+        return $null
     }
     try {
         $cred = [Runtime.InteropServices.Marshal]::PtrToStructure($ptr, [type][BobJeevesWalrusCredMan+CREDENTIAL])
@@ -387,12 +388,18 @@ if (-not $live) {
     exit 0
 }
 
-# Live path
+# Live path. CredMan is optional: a missing target uses the current logon.
 $cred = Get-JeevesWalrusPSCredential -Target $CredTarget -DefaultUser $User
+$plan.cred_auth = $(if ($cred) { 'credman' } else { 'current_user' })
 $sessOpt = New-PSSessionOption -OpenTimeout ($WinRmTimeoutSec * 1000) -OperationTimeout ($WinRmTimeoutSec * 1000)
 $session = $null
 try {
-    $session = New-PSSession -ComputerName $ComputerName -Credential $cred -SessionOption $sessOpt -ErrorAction Stop
+    if ($cred) {
+        $session = New-PSSession -ComputerName $ComputerName -Credential $cred -SessionOption $sessOpt -ErrorAction Stop
+    }
+    else {
+        $session = New-PSSession -ComputerName $ComputerName -SessionOption $sessOpt -ErrorAction Stop
+    }
 
     # Build locks / busy soft-check on remote chair home (best-effort)
     $pre = Invoke-Command -Session $session -ScriptBlock {
@@ -411,8 +418,20 @@ try {
         if (Test-Path -LiteralPath $locks) {
             try {
                 $doc = Get-Content -LiteralPath $locks -Raw -Encoding UTF8 | ConvertFrom-Json
-                $builds = $doc.builds
-                $result.build_locks_empty = (-not $builds -or (@($builds.PSObject.Properties).Count -eq 0))
+                $builds = @()
+                if ($doc.builds) { $builds = @($doc.builds.PSObject.Properties) }
+                $now = [int64]([DateTime]::UtcNow - [DateTime]'1970-01-01Z').TotalSeconds
+                $live = @($builds | Where-Object {
+                    $seen = 0.0
+                    try { $seen = [double]$_.Value.last_seen } catch { $seen = 0.0 }
+                    if ($seen -le 0) {
+                        try { $seen = [double]$_.Value.started } catch { $seen = 0.0 }
+                    }
+                    # A lock that has not been touched for 2 hours is not a running build.
+                    return ($seen -le 0) -or (($now - $seen) -lt 7200)
+                })
+                $result.build_locks_empty = ($live.Count -eq 0)
+                $result.build_locks_stale = ($builds.Count - $live.Count)
             }
             catch { $result.build_locks_empty = $false }
         }
