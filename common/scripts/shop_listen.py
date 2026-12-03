@@ -793,7 +793,7 @@ def return_job_to_unaccepted(
             if expected_nick and str(doc["accepted"][ai].get("nick") or "").lower() != expected_nick.lower():
                 return "missing", None
             job = dict(doc["accepted"].pop(ai))
-            gave_up_by = str(job.get("nick") or "").strip()
+            gave_up_by = str(expected_nick or job.get("nick") or "").strip()
             # FR #11541: missing product repo - drop permanently; do not re-offer from SQL.
             if gitclaim.is_product_repo_missing_reason(reason):
                 gitclaim.note_repo_github_missing(str(job.get("repo") or repo))
@@ -1216,6 +1216,7 @@ def handle_shop_worker_line(
             task=parsed.task,
             ident=parsed.id,
             reason=reason,
+            expected_nick=nick,
         )
         out["status"] = st
         out["job"] = job
@@ -1227,6 +1228,15 @@ def handle_shop_worker_line(
         # FR #7598: missing lookup must not write a ledger giveup block, wake Bob,
         # or idle the seat (accept was never stored / row already gone).
         if st == "missing":
+            # A transient NACK of an offer that was never ACKed is not in accepted[].
+            # Drop that seat's offered_to pin or the next !bored sees seat-open.
+            if parsed.verb == "NACK":
+                with contextlib.suppress(Exception):
+                    gitclaim.clear_seat_offer(
+                        home,
+                        nick,
+                        {"repo": parsed.repo, "task": parsed.task, "id": parsed.id},
+                    )
             with contextlib.suppress(Exception):
                 gitclaim.clear_seat_hold(
                     home,
@@ -1254,6 +1264,20 @@ def handle_shop_worker_line(
                 if stamped is not None:
                     out["job"] = stamped
                     out["deterministic_nack"] = True
+                # FR jeeves-mcp #65: ear not-run on a finished job — exclude seat on row.
+                if stamped is None and gitclaim.is_not_run_nack_reason(reason):
+                    with contextlib.suppress(Exception):
+                        stamped = gitclaim.stamp_giveup_seat_on_unaccepted(
+                            home,
+                            nick=nick,
+                            repo=parsed.repo,
+                            task=parsed.task,
+                            ident=parsed.id,
+                            reason=reason,
+                        )
+                    if stamped is not None:
+                        out["job"] = stamped
+                        out["not_run_nack"] = True
                 if gitclaim.is_no_clone_nack_reason(reason):
                     with contextlib.suppress(Exception):
                         if gitclaim.stamp_seat_no_clone_repo(
@@ -1273,6 +1297,20 @@ def handle_shop_worker_line(
                     )
                     if filed is not None:
                         out["disk_starvation_issue"] = filed
+            elif parsed.verb == "GIVEUP":
+                stamped = None
+                with contextlib.suppress(Exception):
+                    stamped = gitclaim.stamp_giveup_seat_on_unaccepted(
+                        home,
+                        nick=nick,
+                        repo=parsed.repo,
+                        task=parsed.task,
+                        ident=parsed.id,
+                        reason=reason,
+                    )
+                if stamped is not None:
+                    out["job"] = stamped
+                    out["giveup_unaccepted"] = True
             return out
         try:  # t852u: remember who gave this up, forever (resync drops row stamps)
             gitclaim.ledger_note_event(home, nick, parsed.verb, parsed.task, parsed.repo, parsed.id, job if isinstance(job, dict) else None)

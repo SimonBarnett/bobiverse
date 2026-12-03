@@ -365,7 +365,7 @@ def prepare_bound_agent_cwd(
 ) -> Path:
     """Build ``<run_dir>/bound-cwd`` outside the install tree with only skill-dag-core.
 
-    MCP config is the public catalog ``https://bob.ntsa.uk/mcp`` (FR #10146).
+    MCP config is the public catalog ``https://bob-mcp.ntsa.uk/mcp`` (FR #10146).
     Harness project discovery stays on this cwd only.
     """
     run = Path(run_dir)
@@ -401,7 +401,7 @@ def prepare_bound_agent_cwd(
             pass
     (grok_dir / "config.toml").write_text(
         "[mcp_servers.skill-dag]\n"
-        'url = "https://bob.ntsa.uk/mcp"\n',
+        'url = "https://bob-mcp.ntsa.uk/mcp"\n',
         encoding="utf-8",
     )
     # Minimal git metadata helps some harness trust paths; trust file is authoritative.

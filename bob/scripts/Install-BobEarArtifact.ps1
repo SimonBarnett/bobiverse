@@ -34,6 +34,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$common = Join-Path $PSScriptRoot '..\..\common\scripts\Bobiverse-Common.ps1'
+if (-not (Test-Path -LiteralPath $common)) {
+    $common = Join-Path $PSScriptRoot 'Bobiverse-Common.ps1'
+}
+if (Test-Path -LiteralPath $common) { . $common }
 
 function Write-EarArtifactJson {
     param([hashtable]$Obj)
@@ -227,7 +232,19 @@ $depart = Join-Path $InstallRoot 'home\depart-request.txt'
 New-Item -ItemType Directory -Force -Path (Split-Path $depart) | Out-Null
 Set-Content -LiteralPath $depart -Value ("depart {0}" -f (Get-Date).ToUniversalTime().ToString('o')) -Encoding ASCII
 Stop-Service -Name ircBob -Force -ErrorAction SilentlyContinue
-& $installScript -InstallRoot $InstallRoot -SourceExe (Join-Path $art.path 'bob-ear.exe') -ProvenancePath $prov
+$earArgs = @(
+    '-InstallRoot', $InstallRoot,
+    '-SourceExe', (Join-Path $art.path 'bob-ear.exe'),
+    '-ProvenancePath', $prov
+)
+if (Get-Command Invoke-BobiverseBypassFileScript -ErrorAction SilentlyContinue) {
+    $earEc = Invoke-BobiverseBypassFileScript -FilePath $installScript -ArgumentList $earArgs
+    if ($earEc -ne 0) { throw "Install-BobEarExe exit $earEc (FR #12364 bypass)" }
+}
+else {
+    & $installScript -InstallRoot $InstallRoot -SourceExe (Join-Path $art.path 'bob-ear.exe') -ProvenancePath $prov
+    if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { throw "Install-BobEarExe exit $LASTEXITCODE" }
+}
 Start-Service -Name ircBob -ErrorAction Stop
 $plan.status = 'applied'
 Write-EarArtifactJson -Obj $plan

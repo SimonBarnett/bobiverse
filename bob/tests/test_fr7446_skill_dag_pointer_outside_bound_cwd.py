@@ -88,5 +88,5 @@ def test_fr7446_bound_prepare_pointer_outside_workspace(tmp_path: Path):
     ptr = run / "skill-dag-job-worktree"
     assert ptr.is_file()
     toml = (b / ".grok" / "config.toml").read_text(encoding="utf-8")
-    assert "https://bob.ntsa.uk/mcp" in toml
+    assert "https://bob-mcp.ntsa.uk/mcp" in toml
     assert "skill_dag_mcp.py" not in toml

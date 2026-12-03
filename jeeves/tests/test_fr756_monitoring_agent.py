@@ -202,6 +202,7 @@ def test_pack_stages_monitoring_agent_layer_for_jeeves(tmp_path):
             "-SkipMsi",
             "-KeepStage",
             "-SkipWorkerExe",
+            "-SkipJeevesExe",
             "-OutDir",
             str(out),
         ],

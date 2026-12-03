@@ -10,7 +10,7 @@ import gitclaim
 
 def test_fr8846_worker_prompt_forbids_disk_fallback_and_names_giveup():
     prompt = bw.worker_prompt(r"C:\ai\bob\worker", r"C:\ai\bob\home", "marchhare", "marchhare-1")
-    assert "https://bob.ntsa.uk/mcp" in prompt
+    assert "https://bob-mcp.ntsa.uk/mcp" in prompt
     assert "skill-dag-mcp-down" in prompt
     assert "GIVEUP" in prompt
     low = prompt.lower()

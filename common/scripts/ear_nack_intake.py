@@ -171,6 +171,7 @@ def maybe_file_nack(
     *,
     log=None,
     opener=None,
+    install_root: Path | str = "",
 ) -> bool:
     """POST one intake issue for a seat NACK or GIVEUP. Return True when the POST is attempted."""
     if not _seat_on_shop(nick, channel):
@@ -220,11 +221,20 @@ def maybe_file_nack(
             if log:
                 log(f"INFO {prefix}-intake nick={nick} status={getattr(resp, 'status', '')}")
     except Exception as exc:
-        queued = Path(home) / "report-outbox"
         try:
-            queued.mkdir(parents=True, exist_ok=True)
-            name = prefix + "-" + payload["idempotency_key"] + ".json"
-            (queued / name).write_text(json.dumps(payload) + "\n", encoding="utf-8")
+            import bob_home
+            import intake
+
+            dirs = bob_home.report_outbox_dirs(
+                ear_home=home,
+                install_root=install_root,
+            )
+            intake.queue_report_outbox_payload(
+                dirs,
+                payload,
+                prefix=prefix,
+                filename=prefix + "-" + payload["idempotency_key"] + ".json",
+            )
         except OSError:
             pass
         if log:

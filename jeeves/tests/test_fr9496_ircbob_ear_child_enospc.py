@@ -13,6 +13,7 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -30,6 +31,16 @@ def _import_ircbob_ear():
     import ircbob_ear as mod  # noqa: WPS433
 
     return mod
+
+
+def _patch_enospc_disk_low(monkeypatch, mod) -> None:
+    """FR #12247: ENOSPC findings need free_gb < min (else historical demote)."""
+    monkeypatch.setattr(
+        mod.shutil,
+        "disk_usage",
+        lambda _p: SimpleNamespace(free=int(0.5 * 1024**3)),
+    )
+    monkeypatch.setattr(mod, "min_free_gb", lambda: 2.0)
 
 
 def _fresh_digest(tmp_path: Path) -> None:
@@ -101,6 +112,7 @@ def test_fr9496_running_without_child_heals_via_restart(tmp_path: Path, monkeypa
 def test_fr9496_enospc_in_stderr_is_finding(tmp_path: Path, monkeypatch):
     _fresh_digest(tmp_path)
     mod = _import_ircbob_ear()
+    _patch_enospc_disk_low(monkeypatch, mod)
     monkeypatch.setattr(mod, "_service_state", lambda _n: "Running")
     monkeypatch.setattr(mod, "_ear_child_alive", lambda: True)
     monkeypatch.setattr(mod, "_scan_enospc_logs", lambda: ["stderr.log: ENOSPC errno 28"])

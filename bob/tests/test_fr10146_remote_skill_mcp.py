@@ -1,4 +1,4 @@
-"""FR #10146: worker seats use https://bob.ntsa.uk/mcp, not a local skill-dag process."""
+"""FR #10146: worker seats use https://bob-mcp.ntsa.uk/mcp, not a local skill-dag process."""
 from __future__ import annotations
 
 from pathlib import Path

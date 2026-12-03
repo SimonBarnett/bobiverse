@@ -11,6 +11,7 @@ import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 MONITOR = ROOT / "tools" / "monitor" / "ircbob_ear.py"
@@ -21,6 +22,16 @@ def _import_ircbob_ear():
     import ircbob_ear as mod  # noqa: WPS433
 
     return mod
+
+
+def _patch_enospc_disk_low(monkeypatch, mod) -> None:
+    """FR #12247: remediate path needs active ENOSPC (free_gb < min)."""
+    monkeypatch.setattr(
+        mod.shutil,
+        "disk_usage",
+        lambda _p: SimpleNamespace(free=int(0.5 * 1024**3)),
+    )
+    monkeypatch.setattr(mod, "min_free_gb", lambda: 2.0)
 
 
 def _fresh_digest(tmp_path: Path) -> None:
@@ -51,6 +62,7 @@ class _Args:
 def test_fr11707_enospc_triggers_remediate_before_heal(tmp_path: Path, monkeypatch):
     _fresh_digest(tmp_path)
     mod = _import_ircbob_ear()
+    _patch_enospc_disk_low(monkeypatch, mod)
     remediate_calls: list[str] = []
     heal_order: list[str] = []
 
@@ -84,6 +96,7 @@ def test_fr11707_enospc_triggers_remediate_before_heal(tmp_path: Path, monkeypat
 def test_fr11707_enospc_remediate_disabled_skips(tmp_path: Path, monkeypatch):
     _fresh_digest(tmp_path)
     mod = _import_ircbob_ear()
+    _patch_enospc_disk_low(monkeypatch, mod)
     monkeypatch.setenv("BOB_IRCBOB_EAR_ENOSPC_REMEDIATE", "0")
     monkeypatch.setattr(mod, "_local_machine_id", lambda: "redqueen")
     monkeypatch.setattr(mod, "_service_state", lambda _n: "Running")

@@ -62,6 +62,7 @@ Start with `bobiverse-fleet-ops` (health checks, hotpatch rules, known-failure t
 | Watch `-RepoRoot` is the install root; intake helper missing | Live `Watch-BobTray -RepoRoot` is `<ai root>\bob`, not `bob\tray`. Dot `tray\src\Private\Invoke-BobMustReportFailure.ps1` and `common\scripts\Report-BobRuntimeFailure.ps1` (flat `src\` / `scripts\` fallbacks) before claiming an intake report (MRB #5060 / harvest #5063). Do not park this under harvest/SKILL.md. |
 | Ear DigestLockBusy after dead-thread digest reclaim (site=outbox-loop) | **FR #10455:** purge_dead_holder on _DigestThreadGate after orphan reclaim; outbox_loop logs transient DigestLockBusy at INFO (not FR #5050 intake). Refs product PR #10462. Do not park under harvest/SKILL.md (intake #10463). |
 | Intake `fail: bob-ear SSLError outbox-loop` BAD_LENGTH on walrus/wss | **FR #11624:** live TLS send fault during chan_privs/outbox — `recv_idle_reconnect()` at INFO; not FR #5050 intake. Distinct from FR #8120 (serialize SSL I/O at registration). |
+| Intake `fail: bob-ear OSError outbox-loop` `socket closed` on wss (site=outbox-loop, chan_privs NAMES) | **FR #11855:** `irc_ws_transport` send after close — same transient path as #11624; reconnect at INFO. Not FR #5050 intake. |
 | Digest webhook / timer fails with no GitHub issue | **FR #5050:** `trayDigestTimer` Write-BobIrcStatus catch must log and call `Report-BobRuntimeFailure` (intake, deduped). Ear/Jeeves crash-hook install failures also report. Remaining empty `catch { }` cleanup is a follow-up, not silent on this timer. |
 | `trayDigestTimer.Write-BobIrcStatus` / `Get-ThisMachineId` not recognized | **FR #9198:** Action runspace has no parent BobBridge. Import-Module `src\BobBridge.psd1` when `Get-ThisMachineId` or `Write-BobIrcStatus` is missing (same as trayHoverTimer). Dotting Get-BobIrc alone is not enough. Soft-fail Get-ThisMachineId inside Write-BobIrcStatus. |
 | Pytest opens `fail: bob-ear UnicodeEncodeError outbox-loop` | **FR #7863:** `runtime_failure.report` skips intake while `PYTEST_CURRENT_TEST` is set, unless the caller passes `filer_post` or sets `BOB_RUNTIME_FAILURE_UNDER_PYTEST`. Do not park this under harvest/SKILL.md (moved from tip #7867). |
@@ -88,4 +89,7 @@ Finish every session with the harvest step.
 - status-vs-alive is report-only; orphan engine kill must match ParentProcessId to bob-tray.exe not machine-wide Watch-BobTray sweep
 <!-- harvest-tip:intake-in_4d8b069a7d7a4c59 -->
 - FR #10487: reap wedged tool procs from live tray/worker health (Win32 taskkill), never nest PowerShell; worker IO counters backstop toolhelp cmdline gaps.
+- FR #11992: never reap ``Start-Bob.ps1`` / ``Start-Jeeves.ps1`` / ``Start-AircConsole.ps1`` — sync can be quiet 3+ minutes with no log redirect.
+<!-- harvest-tip:intake-in_7f9db6a93c224cf2 -->
+- Pre-sync hostile tests anchor `Invoke-BobTraySilentWatchdogForceNewIfStale` before `sync-from-repo`, not the first `FR #12091` substring (BobTrayLifecycle has multiple).
 <!-- harvest-lessons-eof -->

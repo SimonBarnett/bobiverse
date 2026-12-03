@@ -87,24 +87,53 @@ def test_s1_version_file_present():
     assert re.match(r"^\d+\.\d+\.\d+", text), text
 
 
+def _gh_json(url: str, *, timeout: float = 20) -> dict | list:
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "bobiverse-fr1-acceptance", "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _product_msi_names(release: dict, product: str) -> list[str]:
+    # FR #8193: component MSIs are versioned independently of the release tag.
+    msi_re = re.compile(rf"^{re.escape(product)}-\d+\.\d+\.\d+\.msi$", re.I)
+    names = {a.get("name", "") for a in release.get("assets") or []}
+    return sorted(n for n in names if msi_re.match(n))
+
+
 @pytest.mark.skipif(os.environ.get("BOBIVERSE_SKIP_LIVE") == "1", reason="live release check opted out")
 def test_s1_latest_release_lists_three_msi_assets():
-    """Live S1: gh release assets (network). Soft-skip when offline."""
-    url = f"https://api.github.com/repos/{REPO}/releases/latest"
+    """Live S1: each product MSI exists on a published release (network). Soft-skip when offline."""
+    api = f"https://api.github.com/repos/{REPO}/releases"
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "bobiverse-fr1-acceptance", "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        latest = _gh_json(f"{api}/latest")
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
         pytest.skip(f"release API unreachable: {e}")
-    names = {a.get("name", "") for a in data.get("assets") or []}
-    tag = data.get("tag_name") or ""
-    # FR #8193: component MSIs are versioned independently of the release tag
-    # (e.g. jeeves-2.0.166.msi under tag v2.0.1). Accept any {product}-*.msi.
-    msi_re = {p: re.compile(rf"^{re.escape(p)}-\d+\.\d+\.\d+\.msi$", re.I) for p in PRODUCTS}
-    for p in PRODUCTS:
-        matched = sorted(n for n in names if msi_re[p].match(n))
-        assert matched, f"missing {p}-*.msi in {tag}; have {sorted(names)}"
+
+    missing = [p for p in PRODUCTS if not _product_msi_names(latest, p)]
+    if not missing:
+        return
+
+    # FR #5353: /releases/latest may be a single-product drop (e.g. airc-only) while fleet
+    # MSIs for jeeves/bob live on other recent tags. S1 still requires all three products
+    # to be published somewhere in the catalog.
+    try:
+        catalog = _gh_json(f"{api}?per_page=30")
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+        pytest.skip(f"release list API unreachable: {e}")
+    if not isinstance(catalog, list):
+        pytest.skip("release list API returned unexpected payload")
+
+    latest_tag = latest.get("tag_name") or ""
+    for product in missing:
+        found = any(
+            _product_msi_names(rel, product)
+            for rel in catalog
+            if isinstance(rel, dict) and not rel.get("draft")
+        )
+        assert found, f"missing {product}-*.msi in last 30 releases (latest tag {latest_tag})"
 
 
 # --- tools IF MISSING + skills ----------------------------------------------

@@ -23,7 +23,7 @@ Your working folder is `<ai root>\bob\worker`. This file is also shipped as `CLA
 
 ## Read first (in this order)
 
-Load each playbook with `POST https://bob.ntsa.uk/mcp` (`tools/call` `get_skill`, argument `name`). Do not `git clone`, sparse-checkout, or download the skill book from GitHub to learn it. Git publishes the catalog. The seat reads it over HTTPS. `Copy-BobProjectSkills` writes those bodies into `~/.grok/skills` before the agent starts.
+Load each playbook with `POST https://bob-mcp.ntsa.uk/mcp` (`tools/call` `get_skill`, argument `name`). Do not `git clone`, sparse-checkout, or download the skill book from GitHub to learn it. Git publishes the catalog. The seat reads it over HTTPS. `Copy-BobProjectSkills` writes those bodies into `~/.grok/skills` before the agent starts.
 
 - `bobiverse-worker-seat` - how you receive and answer IRC messages, what you may and must not touch
 - `bobiverse-bob-worker` - how the worker program starts you, selects the agent, restarts you if hung

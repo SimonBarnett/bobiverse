@@ -135,12 +135,17 @@ function Set-JeevesWalrusCredential {
 }
 
 function Get-JeevesWalrusPSCredential {
-    param([string]$Target, [string]$DefaultUser)
+    param(
+        [string]$Target,
+        [string]$DefaultUser,
+        [switch]$Optional
+    )
     Ensure-JeevesWalrusCredManType
     $ptr = [IntPtr]::Zero
     $ok = [BobJeevesWalrusCredMan]::CredRead($Target, [BobJeevesWalrusCredMan]::CRED_TYPE_GENERIC, 0, [ref]$ptr)
     if (-not $ok -or $ptr -eq [IntPtr]::Zero) {
         $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        if ($Optional) { return $null }
         throw "CredMan missing target=$Target winerror=$err; run Install-JeevesWalrusWinRm.ps1 -StoreCredential"
     }
     try {
@@ -160,6 +165,37 @@ function Get-JeevesWalrusPSCredential {
     }
     finally {
         [void][BobJeevesWalrusCredMan]::CredFree($ptr)
+    }
+}
+
+# FR #13028: when CredMan has no target, reuse an open PSSession or the operator's current WinRM identity.
+function Connect-JeevesWalrusWinRmSession {
+    param(
+        [Parameter(Mandatory)][string]$ComputerName,
+        [string]$CredTarget,
+        [string]$DefaultUser,
+        [int]$WinRmTimeoutSec
+    )
+    $cred = Get-JeevesWalrusPSCredential -Target $CredTarget -DefaultUser $DefaultUser -Optional
+    if ($cred) {
+        $sessOpt = New-PSSessionOption -OpenTimeout ($WinRmTimeoutSec * 1000) -OperationTimeout ($WinRmTimeoutSec * 1000)
+        $session = New-PSSession -ComputerName $ComputerName -Credential $cred -SessionOption $sessOpt -ErrorAction Stop
+        return @{ session = $session; cred_source = 'credman'; owns_session = $true }
+    }
+    $existing = @(Get-PSSession -ComputerName $ComputerName -ErrorAction SilentlyContinue |
+        Where-Object { $_.State -eq 'Opened' } |
+        Select-Object -First 1)
+    if ($existing.Count -gt 0) {
+        return @{ session = $existing[0]; cred_source = 'existing_session'; owns_session = $false }
+    }
+    try {
+        $sessOpt = New-PSSessionOption -OpenTimeout ($WinRmTimeoutSec * 1000) -OperationTimeout ($WinRmTimeoutSec * 1000)
+        $session = New-PSSession -ComputerName $ComputerName -SessionOption $sessOpt -ErrorAction Stop
+        return @{ session = $session; cred_source = 'current_user'; owns_session = $true }
+    }
+    catch {
+        throw ("CredMan missing target=$CredTarget and WinRM failed without stored credential: " + $_.Exception.Message +
+            "; run Install-JeevesWalrusWinRm.ps1 -StoreCredential or open a working PSSession to $ComputerName")
     }
 }
 
@@ -387,12 +423,15 @@ if (-not $live) {
     exit 0
 }
 
-# Live path
-$cred = Get-JeevesWalrusPSCredential -Target $CredTarget -DefaultUser $User
-$sessOpt = New-PSSessionOption -OpenTimeout ($WinRmTimeoutSec * 1000) -OperationTimeout ($WinRmTimeoutSec * 1000)
+# Live path. CredMan is optional: missing target reuses PSSession or current logon (FR #13028).
+$winRm = $null
 $session = $null
+$ownsSession = $true
 try {
-    $session = New-PSSession -ComputerName $ComputerName -Credential $cred -SessionOption $sessOpt -ErrorAction Stop
+    $winRm = Connect-JeevesWalrusWinRmSession -ComputerName $ComputerName -CredTarget $CredTarget -DefaultUser $User -WinRmTimeoutSec $WinRmTimeoutSec
+    $session = $winRm.session
+    $ownsSession = [bool]$winRm.owns_session
+    $plan.cred_auth = $(if ($winRm.cred_source -eq 'credman') { 'credman' } else { 'current_user' })
 
     # Build locks / busy soft-check on remote chair home (best-effort)
     $pre = Invoke-Command -Session $session -ScriptBlock {
@@ -411,8 +450,20 @@ try {
         if (Test-Path -LiteralPath $locks) {
             try {
                 $doc = Get-Content -LiteralPath $locks -Raw -Encoding UTF8 | ConvertFrom-Json
-                $builds = $doc.builds
-                $result.build_locks_empty = (-not $builds -or (@($builds.PSObject.Properties).Count -eq 0))
+                $builds = @()
+                if ($doc.builds) { $builds = @($doc.builds.PSObject.Properties) }
+                $now = [int64]([DateTime]::UtcNow - [DateTime]'1970-01-01Z').TotalSeconds
+                $live = @($builds | Where-Object {
+                    $seen = 0.0
+                    try { $seen = [double]$_.Value.last_seen } catch { $seen = 0.0 }
+                    if ($seen -le 0) {
+                        try { $seen = [double]$_.Value.started } catch { $seen = 0.0 }
+                    }
+                    # A lock that has not been touched for 2 hours is not a running build.
+                    return ($seen -le 0) -or (($now - $seen) -lt 7200)
+                })
+                $result.build_locks_empty = ($live.Count -eq 0)
+                $result.build_locks_stale = ($builds.Count - $live.Count)
             }
             catch { $result.build_locks_empty = $false }
         }
@@ -503,6 +554,7 @@ try {
     } -ArgumentList $exeDir, $backupRemote, $meta.exe_sha256, $HealthWaitSec
 
     $plan.action = 'live_winrm_hotpatch_done'
+    $plan.cred_source = $winRm.cred_source
     $plan.pre = $pre
     $plan.swap = $swap
     $plan.ok = ($swap.installed_hash -eq $meta.exe_sha256 -and $swap.service_after -eq 'Running')
@@ -522,5 +574,5 @@ catch {
     exit 2
 }
 finally {
-    if ($session) { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
+    if ($session -and $ownsSession) { Remove-PSSession -Session $session -ErrorAction SilentlyContinue }
 }

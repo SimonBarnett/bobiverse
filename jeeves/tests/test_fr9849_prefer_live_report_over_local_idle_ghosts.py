@@ -126,6 +126,9 @@ def test_idle_seats_soft_ok_when_live_shows_local_idles_busy(tmp_path, monkeypat
         ),
         encoding="utf-8",
     )
+    monkeypatch.setenv(
+        "JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(_live_busy_report())
+    )
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: _live_busy_report())
     payload, code = idle_seats.check(_args(chair, digest))
     assert code == common.EXIT_OK, payload

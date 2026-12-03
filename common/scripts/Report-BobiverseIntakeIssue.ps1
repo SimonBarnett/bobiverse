@@ -25,6 +25,8 @@ param(
     [string]$Book = '',
     [string]$IntakeUrl = 'https://bob.ntsa.uk/bob/v1/intake',
     [string]$IdempotencyKey = '',
+    # FR #12116: intake dedupe_key (stall fingerprint hash); omit when unset.
+    [string]$DedupeKey = '',
     [string]$Machine = '',
     [string]$Agent = 'Report-BobiverseIntakeIssue',
     [string]$OutboxDir = '',
@@ -183,7 +185,7 @@ function New-BobiverseIntakePayload {
             $bookName = 'harvest'
         }
     }
-    return [ordered]@{
+    $payload = [ordered]@{
         kind             = $Kind
         repo             = $Repo
         title            = $titleTrim
@@ -196,6 +198,14 @@ function New-BobiverseIntakePayload {
             version    = ''
         }
     }
+    $dk = $DedupeKey.Trim()
+    if ($dk) {
+        if ($dk.Length -gt 128) {
+            throw ("DedupeKey length {0} exceeds intake max 128 (bad_dedupe_key)." -f $dk.Length)
+        }
+        $payload['dedupe_key'] = $dk
+    }
+    return $payload
 }
 
 function Write-BobiverseIntakeOutbox {
@@ -227,6 +237,7 @@ if ($OutboxDir) { [void]$outDirs.Add($OutboxDir) }
 if ($InstallRoot) {
     [void]$outDirs.Add((Join-Path $InstallRoot 'install-outbox'))
     [void]$outDirs.Add((Join-Path $InstallRoot 'report-outbox'))
+    [void]$outDirs.Add((Join-Path $InstallRoot 'home\report-outbox'))
 }
 else {
     # Repo / CWD fallback when InstallRoot unset

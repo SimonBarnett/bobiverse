@@ -34,7 +34,7 @@ def test_build_task_body_uses_prompt_not_problem_statement():
         assert task in body["prompt"]
         assert REPO in body["prompt"]
         assert body["prompt"].startswith(
-            "FIRST use the MCP server skill-dag at https://bob.ntsa.uk/mcp."
+            "FIRST use the MCP server skill-dag at https://bob-mcp.ntsa.uk/mcp."
         )
 
 

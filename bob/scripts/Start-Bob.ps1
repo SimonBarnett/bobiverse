@@ -27,6 +27,7 @@ $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyI
 $MachineId = ($MachineId -replace '[^A-Za-z0-9_-]+', '-').Trim('-_').ToLowerInvariant()
 $nick = "Bob-$MachineId"
 if (-not $InstallRoot) { $InstallRoot = Split-Path -Parent $scriptDir }
+try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { }
 if (-not $BobHome) {
     # Prefer profile home when running as a real user; service-local home under LocalSystem (issue #3).
     if (Test-BobiverseIsLocalSystem) {
@@ -40,10 +41,37 @@ New-Item -ItemType Directory -Force -Path $BobHome | Out-Null
 $env:BOB_MACHINE_ID = $MachineId
 # Self-update on start: see the v0.1.17 block below (Update-BobiverseService.ps1).
 
+# FR #12247: never fail Start-Bob because console Write-Host hit ENOSPC / IOException.
+function Write-BobStartHost {
+    param([Parameter(Mandatory = $true)][string]$Message)
+    try {
+        Write-Host $Message
+    } catch {
+        try {
+            Add-Content -LiteralPath (Join-Path $BobHome 'start-bob.log') -Value $Message -ErrorAction SilentlyContinue
+        } catch { }
+    }
+}
+
+# Flamingo CAST IRON / FR #12247: NSSM BOB_SEAT_TARGET / BOB_CLOUD_SEAT_TARGET > 0
+# keeps cloud seats on. Clear stale BOB_CLOUD_DISABLED. Do not delete
+# run\cloud-seats.disabled here (ops marker).
+$pinnedSeatTarget = 0
+foreach ($k in @('BOB_SEAT_TARGET', 'BOB_CLOUD_SEAT_TARGET')) {
+    $rawPin = [string](Get-Item -Path "Env:$k" -ErrorAction SilentlyContinue).Value
+    if ($rawPin -match '^\d+$' -and [int]$rawPin -gt $pinnedSeatTarget) {
+        $pinnedSeatTarget = [int]$rawPin
+    }
+}
+if ($pinnedSeatTarget -gt 0) {
+    Remove-Item Env:BOB_CLOUD_DISABLED -ErrorAction SilentlyContinue
+    Write-BobStartHost ("INFO cloud-only pin BOB_*SEAT_TARGET={0}; ignore cloud-seats.disabled / BOB_CLOUD_DISABLED" -f $pinnedSeatTarget)
+}
+
 # Ergo server PASS from config\ergo.password / home / env (public MSI no longer embeds - issue #4).
 [void](Import-BobiverseErgoPassword -InstallRoot $InstallRoot -HomeDir $BobHome)
 if (-not $env:BOB_IRC_PASSWORD) {
-    Write-Host 'WARN BOB_IRC_PASSWORD unset - TLS to irc.ntsa.uk will fail without config\ergo.password'
+    Write-BobStartHost 'WARN BOB_IRC_PASSWORD unset - TLS to irc.ntsa.uk will fail without config\ergo.password'
 }
 
 # Issue #8: SASL as bob-{machine} so reserved Bob-* nicks get 001 (NickServ account owns the nick).
@@ -66,6 +94,64 @@ if (Test-Path -LiteralPath $nsFile) {
 #      ff'd tree counts), so the MSI path stays the safety net for boxes where git is unavailable.
 #   Opt out of BOTH with BOBIVERSE_NO_UPDATE=1 (FR #6259: trim Process+Machine via Get-BobiverseNoUpdateReason;
 #   suppress Sync AND Update invocation before either begins). Release-only opt out: BOB_AUTOUPDATE=0.
+function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    # FR #12060 / #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12126 / #12130 / #12136 / #12144 / #12146: stale bob-tray can reap this NSSM wrapper during sync;
+    # reload before sync even when no-update suppresses ff/sync (receipts #12060 pid 47640, #12091 pid 47548, #12106 pid 18720, #12107 pid 25952,
+    # #12109 pid 30268, #12122 pid 41892, #12115 pid 44520, #12126 pid 47472, #12130 pid 33112, #12136 pid 24520, #12144 pid 22104, #12146 pid 13616 flamingo; class #12072).
+    Write-Host 'INFO FR #12144 pre-sync silent-watchdog tray reload begin'
+    $preSyncStartedUtc = [DateTime]::UtcNow
+    try {
+        $life = ''
+        if (Get-Command Get-BobTrayLifecycleDotSourcePath -ErrorAction SilentlyContinue) {
+            $life = [string](Get-BobTrayLifecycleDotSourcePath -InstallRoot $InstallRoot -ScriptDir $scriptDir)
+        }
+        if (-not $life) { $life = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1' }
+        if (Test-Path -LiteralPath $life) {
+            . $life
+            if (Get-Command Invoke-BobTraySilentWatchdogForceNewIfStale -ErrorAction SilentlyContinue) {
+                $forceStartedUtc = $preSyncStartedUtc.AddSeconds(-5)
+                $forced = [bool](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12144 pre-sync')
+                $settleCutoff = $forceStartedUtc
+                $staleByPin = $false
+                if (-not $forced -and (Get-Command Get-BobTraySilentWatchdogPinNewestUtc -ErrorAction SilentlyContinue)) {
+                    $pinUtc = Get-BobTraySilentWatchdogPinNewestUtc -InstallRoot $InstallRoot
+                    if ($pinUtc -and (Get-Command Get-BobTrayStaleSilentReaperProcessIds -ErrorAction SilentlyContinue)) {
+                        $staleIds = @(Get-BobTrayStaleSilentReaperProcessIds -NotBeforeUtc $pinUtc)
+                        if ($staleIds.Count -gt 0) {
+                            $staleByPin = $true
+                            $settleCutoff = $pinUtc
+                            Write-Host ("INFO FR #12136 pre-sync settle stale_tray={0} pin_utc={1}" -f ($staleIds -join ','), $pinUtc.ToString('o'))
+                        }
+                    }
+                }
+                $trayPresent = (@(Get-Process -Name 'bob-tray' -ErrorAction SilentlyContinue).Count -gt 0)
+                $needSettle = $forced -or $trayPresent -or $staleByPin
+                $settleOk = $true
+                if ($needSettle -and (Get-Command Wait-BobTraySilentWatchdogForceNewSettle -ErrorAction SilentlyContinue)) {
+                    $settleTag = if ($staleByPin -and -not $forced) { 'FR #12136 pre-sync pin-stale' } else { 'FR #12144 pre-sync' }
+                    $settleOk = [bool](Wait-BobTraySilentWatchdogForceNewSettle -NotBeforeUtc $settleCutoff -LogTag $settleTag)
+                }
+                if (-not $settleOk) {
+                    Write-Host 'WARN FR #12144 pre-sync tray settle timed out; stale silent reaper may persist'
+                }
+                $staleRemain = @()
+                if (Get-Command Get-BobTrayStaleSilentReaperProcessIds -ErrorAction SilentlyContinue) {
+                    $staleRemain = @(Get-BobTrayStaleSilentReaperProcessIds -NotBeforeUtc $forceStartedUtc)
+                }
+                if ((-not $settleOk) -or ($staleRemain.Count -gt 0)) {
+                    if (Get-Command Wait-BobStartNssmSilentWatchdogSafePulse -ErrorAction SilentlyContinue) {
+                        Write-Host ("INFO FR #12146 pre-sync safe-pulse stale_tray={0} settle_ok={1}" -f ($staleRemain -join ','), $settleOk)
+                        [void](Wait-BobStartNssmSilentWatchdogSafePulse -LogTag 'FR #12146 pre-sync')
+                    }
+                }
+            }
+        }
+    } catch {
+        Write-Host ("WARN FR #12144 tray reload: {0}" -f $_.Exception.Message)
+    }
+}
+Invoke-BobStartPreSyncSilentWatchdogTrayReload -InstallRoot $InstallRoot
 $noUpdateReason = Get-BobiverseNoUpdateReason -InstallRoot $InstallRoot
 if ($noUpdateReason) {
     Write-Host ("INFO no-update-guard seen=1 effective=1 reason={0} sync=suppressed updater=suppressed" -f $noUpdateReason)
@@ -99,7 +185,23 @@ if ($noUpdateReason) {
             $p = Start-Process -FilePath $psExe -ArgumentList $argList `
                 -PassThru -NoNewWindow -RedirectStandardOutput $outLog -RedirectStandardError $errLog
             $ms = [Math]::Max(5000, $syncTimeoutSec * 1000)
-            if (-not $p.WaitForExit($ms)) {
+            # FR #12057: out-of-process sync can run past the silent watchdog threshold while this
+            # NSSM wrapper waits with no child stdout visible. Pulse INFO so stale reapers see progress.
+            $beatMs = 30000
+            $deadline = [DateTime]::UtcNow.AddMilliseconds($ms)
+            $timedOut = $false
+            while (-not $p.HasExited) {
+                if ([DateTime]::UtcNow -ge $deadline) {
+                    $timedOut = $true
+                    break
+                }
+                $remainMs = [Math]::Max(1, [int]($deadline - [DateTime]::UtcNow).TotalMilliseconds)
+                $slice = [Math]::Min($beatMs, $remainMs)
+                if (-not $p.WaitForExit($slice)) {
+                    Write-Host ("INFO FR #12057 {0} child pid={1} still running (silent-watchdog heartbeat)" -f $Label, $p.Id)
+                }
+            }
+            if ($timedOut -and -not $p.HasExited) {
                 try {
                     if (-not $p.HasExited) {
                         Start-Process -FilePath "$env:SystemRoot\System32\taskkill.exe" `

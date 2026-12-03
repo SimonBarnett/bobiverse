@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 
 import harvest_lesson_tip
 import time
@@ -3542,6 +3543,22 @@ def intake_dedupe_marker(repo: str, dedupe_key: str) -> str:
     return f"<!-- intake-dedupe:{intake_dedupe_sha(repo, dedupe_key)} -->"
 
 
+_DEDUPE_LOCK_GUARD = threading.Lock()
+_DEDUPE_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _dedupe_process_lock(repo: str, dedupe_key: str) -> threading.Lock:
+    """FR #12116: serialize issue/fr intake for the same repo + dedupe_key in-process."""
+    dk = str(dedupe_key or "").strip()
+    rid = f"{str(repo or '').strip().lower()}|{dk}"
+    with _DEDUPE_LOCK_GUARD:
+        lock = _DEDUPE_LOCKS.get(rid)
+        if lock is None:
+            lock = threading.Lock()
+            _DEDUPE_LOCKS[rid] = lock
+        return lock
+
+
 def _dedupe_path(home: Path, repo: str, dedupe_key: str) -> Path:
     return intake_root(home) / "records" / f"dedupe-{intake_dedupe_sha(repo, dedupe_key)[:32]}.json"
 
@@ -3849,39 +3866,46 @@ def file_submission(
         if kind in ("issue", "fr"):
             dkey = str(norm.get("dedupe_key") or "").strip()
             raw_for_sig = str(norm.get("body") or "")
-            if dkey:
-                marker = intake_dedupe_marker(repo, dkey)
-                if marker not in body:
-                    body = body.rstrip() + "\n\n" + marker + "\n"
-                hit = _lookup_dedupe_hit(home, filer, repo, dkey)
-                if hit:
-                    return _apply_dedupe_match(
-                        home, norm, filer, rec, hit, quarantine=quarantine
-                    )
-            # FR #8019: explicit key missed (or absent). Same title+signature
-            # against an existing issue comments instead of filing a twin.
-            hit_sig = _lookup_message_signature_hit(
-                home, filer, repo, title, raw_for_sig
-            )
-            if hit_sig:
-                return _apply_dedupe_match(
-                    home, norm, filer, rec, hit_sig, quarantine=quarantine
+            dedupe_lock = _dedupe_process_lock(repo, dkey) if dkey else None
+            try:
+                if dedupe_lock is not None:
+                    dedupe_lock.acquire()
+                if dkey:
+                    marker = intake_dedupe_marker(repo, dkey)
+                    if marker not in body:
+                        body = body.rstrip() + "\n\n" + marker + "\n"
+                    hit = _lookup_dedupe_hit(home, filer, repo, dkey)
+                    if hit:
+                        return _apply_dedupe_match(
+                            home, norm, filer, rec, hit, quarantine=quarantine
+                        )
+                # FR #8019: explicit key missed (or absent). Same title+signature
+                # against an existing issue comments instead of filing a twin.
+                hit_sig = _lookup_message_signature_hit(
+                    home, filer, repo, title, raw_for_sig
                 )
-            out = filer.create_issue(repo, title, body, labels)
-            rec["url"] = out["url"]
-            rec["number"] = out["number"]
-            rec["state"] = "filed"
-            rec["action"] = "filed"
-            _save_issue_dedupe_keys(
-                home,
-                repo,
-                number=int(out["number"]),
-                url=str(out["url"]),
-                intake_id=iid,
-                caller_key=dkey,
-                title=title,
-                body=raw_for_sig,
-            )
+                if hit_sig:
+                    return _apply_dedupe_match(
+                        home, norm, filer, rec, hit_sig, quarantine=quarantine
+                    )
+                out = filer.create_issue(repo, title, body, labels)
+                rec["url"] = out["url"]
+                rec["number"] = out["number"]
+                rec["state"] = "filed"
+                rec["action"] = "filed"
+                _save_issue_dedupe_keys(
+                    home,
+                    repo,
+                    number=int(out["number"]),
+                    url=str(out["url"]),
+                    intake_id=iid,
+                    caller_key=dkey,
+                    title=title,
+                    body=raw_for_sig,
+                )
+            finally:
+                if dedupe_lock is not None and dedupe_lock.locked():
+                    dedupe_lock.release()
         else:
             branch = f"intake/{iid}"
             files = list(norm.get("files") or [])
@@ -5030,6 +5054,26 @@ def build_report_payload(
         payload["contact"] = c[:200]
         payload["contact_public"] = bool(contact_public)
     return payload
+
+
+def queue_report_outbox_payload(
+    outbox_dirs: list[Path] | tuple[Path, ...],
+    payload: dict[str, Any],
+    *,
+    prefix: str = "",
+    filename: str | None = None,
+) -> list[Path]:
+    """Write the same queued intake JSON to every flush directory (FR #11874)."""
+    idem = str(payload.get("idempotency_key") or "").strip()
+    if not filename and prefix and idem:
+        filename = f"{prefix}-{idem}.json"
+    written: list[Path] = []
+    for base in outbox_dirs:
+        root = Path(base)
+        if root.name.lower() != "report-outbox":
+            root = root / "report-outbox"
+        written.append(write_local_report_outbox(root, payload, filename=filename))
+    return written
 
 
 def write_local_report_outbox(

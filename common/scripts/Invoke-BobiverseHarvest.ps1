@@ -185,13 +185,21 @@ if ($Flush) {
         if (-not $OutboxDir) { throw '-NoDefaultOutboxes requires -OutboxDir' }
         $dirs = @($OutboxDir)
     } else {
+        $installRoot = [string]$env:BOB_INSTALL_ROOT
         $dirs = @(
             $OutboxDir,
             (Join-Path (Get-Location).Path 'harvest-outbox'),
             (Join-Path (Get-Location).Path 'report-outbox'),
             (Join-Path $home1 '.grok\bob\report-outbox'),
             (Join-Path $home1 '.grok\bob\harvest-outbox')
-        ) | Select-Object -Unique
+        )
+        if ($installRoot) {
+            $dirs += @(
+                (Join-Path $installRoot 'home\report-outbox'),
+                (Join-Path $installRoot 'report-outbox')
+            )
+        }
+        $dirs = @($dirs | Select-Object -Unique)
     }
     $sent = 0; $kept = 0; $dropped = 0
     foreach ($d in $dirs) {

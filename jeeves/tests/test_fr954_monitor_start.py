@@ -127,6 +127,7 @@ def test_pack_stages_monitor_start_skill(tmp_path):
             "-SkipMsi",
             "-KeepStage",
             "-SkipWorkerExe",
+            "-SkipJeevesExe",
             "-OutDir",
             str(out),
         ],

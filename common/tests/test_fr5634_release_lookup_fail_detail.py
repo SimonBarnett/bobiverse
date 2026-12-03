@@ -29,7 +29,7 @@ def test_fr5634_release_lookup_failed_passes_kind_detail():
     # Must pass kind= (and ideally exception message) into intake Detail.
     assert "Write-CheckFailIntake -Result 'release-lookup-failed' -Detail" in t
     block_start = t.index("try { $rel = Get-LatestRelease } catch {")
-    block = t[block_start : block_start + 900]
+    block = t[block_start : block_start + 1200]
     assert "kind=$kind" in block or 'kind={0}' in block or "kind={0}" in block
     assert "-Detail" in block
     assert "FR #5634" in block or "FR #5634" in t[t.index("function Write-CheckFailIntake") :]

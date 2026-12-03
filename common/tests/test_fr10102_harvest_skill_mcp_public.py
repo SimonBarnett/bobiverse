@@ -14,7 +14,7 @@ def test_fr10102_worker_seat_public_mcp():
     assert "FR #10102" in text
     assert "plan.ntsa.uk" in text
     assert "list_catalog" in text and "get_skill" in text
-    assert "https://bob.ntsa.uk/mcp" in text
+    assert "https://bob-mcp.ntsa.uk/mcp" in text
     assert "Do not" in text and "`git clone`" in text
 
 
@@ -23,7 +23,7 @@ def test_fr10102_worker_lessons_and_agents():
     assert "FR #10102" in lessons
     assert "#10092" in lessons
     agents = AGENTS.read_text(encoding="utf-8")
-    assert "https://bob.ntsa.uk/mcp" in agents
+    assert "https://bob-mcp.ntsa.uk/mcp" in agents
     assert "Do not `git clone`" in agents
 
 

@@ -1,4 +1,4 @@
-"""FR #10268: public https://bob.ntsa.uk/mcp has list_catalog + get_skill only."""
+"""FR #10268: public https://bob-mcp.ntsa.uk/mcp has list_catalog + get_skill only."""
 from __future__ import annotations
 
 from pathlib import Path

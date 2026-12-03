@@ -233,9 +233,8 @@ def observe_quota(
 ) -> dict:
     """FR #6148: read-only Copilot quota observation (does not enable dispatch).
 
-    FR #6204: the chair calls this only when ``should_observe_quota`` is true
-    (dispatch enabled, or explicit observation opt-in). Direct callers may still
-    use it in tests.
+    The bob ear calls this (``bobreport.fetch_live_copilot_pool``). The Jeeves
+    chair does not. Direct callers may still use it in tests.
 
     Never creates ``copilot-allowance.json`` and never calls mark_tokens_exhausted
     or queue helpers. fetched_at advances only on a successful parse.
@@ -1251,7 +1250,7 @@ def build_task_body(
     url = str(row.get("url") or "")
     title = str(row.get("title") or "")
     prompt_lines = [
-        "FIRST use the MCP server skill-dag at https://bob.ntsa.uk/mcp.",
+        "FIRST use the MCP server skill-dag at https://bob-mcp.ntsa.uk/mcp.",
         "Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path.",
         "Load the skills that match this job before any edit.",
         "Do not POST or Invoke-RestMethod that URL. Do not WebFetch that URL.",
