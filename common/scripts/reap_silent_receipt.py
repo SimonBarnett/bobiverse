@@ -112,6 +112,7 @@ CLOSE_COMMENT = (
     "Same class on flamingo before that build loaded (FR #12662 pid 37220). "
     "Same class on flamingo before that build loaded (FR #12697 pid 47860). "
     "Same class on flamingo before that build loaded (FR #12691 pid 13644). "
+    "Same class on flamingo before that build loaded (FR #12688 pid 35312). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
