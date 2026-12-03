@@ -56,6 +56,21 @@ namespace BobDialogs
                 || low.IndexOf("launch-cursor.ps1", StringComparison.Ordinal) >= 0;
         }
 
+        /// <summary>FR #12654: ircBob cloud shop seats under cloud-worktrees can run quiet for minutes.</summary>
+        static bool CloudWorktreeShopSeatExempt(string cmdline)
+        {
+            if (string.IsNullOrEmpty(cmdline))
+                return false;
+            string low = cmdline.ToLowerInvariant().Replace('/', '\\');
+            if (low.IndexOf("cloud-worktrees", StringComparison.Ordinal) < 0)
+                return false;
+            if (low.IndexOf("--workspace", StringComparison.Ordinal) >= 0
+                || low.IndexOf("cursor-agent", StringComparison.Ordinal) >= 0
+                || low.IndexOf("launch-cursor.ps1", StringComparison.Ordinal) >= 0)
+                return true;
+            return false;
+        }
+
         static readonly string[] ServiceWrapperScripts =
         {
             "start-bob.ps1",
@@ -103,6 +118,7 @@ namespace BobDialogs
         static bool SilentReapExempt(string cmdline)
         {
             return CloudSeatLaunchExempt(cmdline)
+                || CloudWorktreeShopSeatExempt(cmdline)
                 || BobiverseServiceLaunchExempt(cmdline)
                 || BobiverseMonitorSleeperExempt(cmdline);
         }
