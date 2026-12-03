@@ -321,6 +321,35 @@ function Get-BobiverseScriptDir {
     throw 'cannot resolve bobiverse scripts directory'
 }
 
+function Invoke-BobiverseBypassFileScript {
+    <#
+      FR #12364: run a .ps1 in a child PowerShell with -ExecutionPolicy Bypass -File.
+      Restricted/RemoteSigned fleet hosts (staged copy under %TEMP%, WinRM) must not
+      depend on machine execution policy or Set-ExecutionPolicy from an install.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [object[]]$ArgumentList = @()
+    )
+    if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) {
+        throw "missing script: $FilePath"
+    }
+    $psExe = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path -LiteralPath $psExe)) {
+        $psExe = (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source
+    }
+    if (-not $psExe) { throw 'powershell.exe not found' }
+    $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $FilePath) + @($ArgumentList)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $psExe @all 2>&1 | ForEach-Object { $_ }
+        return [int]$LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 function Invoke-BobiverseNssm {
     param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string[]]$NssmArgs)
     $prev = $ErrorActionPreference
@@ -1367,7 +1396,7 @@ function Send-BobiverseUpdateFailureIntake {
     )
     $safeDetail = Redact-BobiverseCrashText -Text $Detail
     $key = Get-BobiverseUpdateFailureIdempotencyKey -Product $Product -Tag $Tag -Result $Result
-    $safeTitle = Redact-BobiverseCrashText -Text ("airc UPDATE fail {0} product={1}" -f $Result, $Product)
+    $safeTitle = Redact-BobiverseCrashText -Text ("{0} UPDATE fail {1}" -f $Product, $Result)
     $safeBody = Redact-BobiverseCrashText -Text @(
         'FR #5279 UPDATE / Apply failure (deterministic intake).',
         ('product={0}' -f $Product),
@@ -3881,6 +3910,61 @@ function Get-BobiverseRepoPath {
     return (Join-Path $Root $r)
 }
 
+function Get-BobTrayLifecycleDotSourcePath {
+    <#
+      FR #12104 / #12109 / #12122 / #12130 / #12144 / #12146: pre-sync tray ForceNew must dot-source the newest BobTrayLifecycle on disk.
+      The git worktree under InstallRoot can lead flat tools\ until sync recomposes; scripts\Start-Bob.ps1 can
+      also lead the composed copy while no-update suppresses sync (receipts #12104 pid 33104, #12109 pid 30268,
+      #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616 flamingo).
+    #>
+    param(
+        [Parameter(Mandatory)][string]$InstallRoot,
+        [string]$ScriptDir = ''
+    )
+    $seen = @{}
+    $best = $null
+    $bestUtc = [datetime]::MinValue
+    $addCandidate = {
+        param([string]$Path)
+        if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return }
+        try { $Path = [string](Resolve-Path -LiteralPath $Path).Path } catch { }
+        if ($seen.ContainsKey($Path)) { return }
+        $seen[$Path] = $true
+        try {
+            $utc = (Get-Item -LiteralPath $Path).LastWriteTimeUtc
+            if (-not $best -or $utc -gt $bestUtc) {
+                $best = $Path
+                $bestUtc = $utc
+            }
+        } catch { }
+    }
+    try { $root = [IO.Path]::GetFullPath($InstallRoot) } catch { $root = $InstallRoot }
+    foreach ($rel in @(
+            'bob\tray\tools\BobTrayLifecycle.ps1',
+            'tray\tools\BobTrayLifecycle.ps1',
+            'tools\BobTrayLifecycle.ps1')) {
+        $p = $null
+        try {
+            if (Get-Command Get-BobiverseRepoPath -ErrorAction SilentlyContinue) {
+                $p = Get-BobiverseRepoPath -Root $root -Rel $rel
+            } else {
+                $p = Join-Path $root $rel
+            }
+        } catch { continue }
+        & $addCandidate $p
+    }
+    if ($ScriptDir) {
+        try {
+            $fromScript = [IO.Path]::GetFullPath((Join-Path $ScriptDir '..\tray\tools\BobTrayLifecycle.ps1'))
+            & $addCandidate $fromScript
+        } catch { }
+    }
+    if ($best) { return $best }
+    $flat = Join-Path $root 'tools\BobTrayLifecycle.ps1'
+    if (Test-Path -LiteralPath $flat) { return $flat }
+    return ''
+}
+
 function Get-BobiverseRepoMergedDir {
     # A flat tree: <Root>\<Sub>.  A split repo: a temp dir holding the union of every <service>\<Sub>.
     param([Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Sub)
@@ -5210,9 +5294,10 @@ function Get-BobiverseShortcutSpec {
         $priExe = Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
         Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (same PriorityAgent.exe as the systray)' $ico
         $jeevesExe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
+        $jeevesRoot = 'J:\'
         $jeevesIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot
         if (-not $jeevesIcoLoc) { $jeevesIcoLoc = $butlerIco }
-        Add-Spec 'Jeeves' $jeevesExe '' (Split-Path -Parent $jeevesExe) 'Agents > Jeeves (same JeevesAgent.exe as the systray)' $jeevesIcoLoc
+        Add-Spec 'Jeeves' $jeevesExe "--root `"$jeevesRoot`"" $jeevesRoot 'Agents > Jeeves (same JeevesAgent.exe as the systray)' $jeevesIcoLoc
     }
     if ($Product -eq 'jeeves') {
         $mon = Join-Path $scr 'Start-JeevesMonitor.ps1'

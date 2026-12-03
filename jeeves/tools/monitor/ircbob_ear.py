@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -607,6 +608,21 @@ def check(args):
     enospc_remediate: dict | None = None
     dry_run = bool(getattr(args, "dry_run", False))
     local_mid = _local_machine_id()
+    # FR #12247 / #9496: historical stderr ENOSPC after disk recovered must not
+    # keep EXIT 1. When the install volume has enough free space, demote to note.
+    if enospc_hits:
+        try:
+            root = _install_root()
+            free_gb = shutil.disk_usage(str(root)).free / (1024**3)
+            need = float(min_free_gb())
+            if free_gb >= need:
+                notes.append(
+                    f"enospc log hits ignored: free_gb={free_gb:.1f} >= min={need:g} "
+                    f"(historical stderr; FR #12247)"
+                )
+                enospc_hits = []
+        except Exception as exc:  # noqa: BLE001
+            notes.append(f"enospc free-space probe skipped: {type(exc).__name__}")
     pre_heal_child: bool | None = None
     if (
         sys.platform == "win32"

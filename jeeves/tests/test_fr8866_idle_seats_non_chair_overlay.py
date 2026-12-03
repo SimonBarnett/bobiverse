@@ -1,6 +1,7 @@
 """FR #8866: idle_seats non-chair live /report overlay."""
 from __future__ import annotations
 
+import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,6 +70,7 @@ def test_no_idle_workers_exits_0_without_local_files(tmp_path, monkeypatch):
     chair, digest = _homes(tmp_path)
     doc = _fresh_report()
     doc["machines"] = {"marchhare": {"workers": {}}}
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(doc))
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: doc)
     payload, code = idle_seats.check(_args(chair, digest))
     assert code == common.EXIT_OK
@@ -97,6 +99,7 @@ def test_pin_to_idle_machine_exits_1(tmp_path, monkeypatch):
     chair, digest = _homes(tmp_path)
     doc = _fresh_report()
     doc["queue"]["unaccepted"] = [{"id": 9, "require_machine": "MarchHare"}]
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(doc))
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: doc)
     payload, code = idle_seats.check(_args(chair, digest))
     assert code == common.EXIT_FINDING
@@ -127,6 +130,7 @@ def test_workers_stale_ignored(tmp_path, monkeypatch):
     chair, digest = _homes(tmp_path)
     doc = _fresh_report()
     doc["machines"]["marchhare"]["workers_stale"] = True
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(doc))
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: doc)
     payload, code = idle_seats.check(_args(chair, digest))
     assert code == common.EXIT_OK

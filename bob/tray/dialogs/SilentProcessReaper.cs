@@ -30,6 +30,22 @@ namespace BobDialogs
 
         static readonly Regex RedirectRx = new Regex(@"(?:^|\s)(?:\d+)?>{1,2}\s*([^\s&]+)", RegexOptions.Compiled);
 
+        /// <summary>
+        /// FR #12250 / PR #12240 parity: fleet starters and agent-host shells that sit idle on purpose.
+        /// Matches common/scripts/silent_process_watchdog.py resident_waiter().
+        /// </summary>
+        static readonly Regex ResidentWaiterRx = new Regex(
+            @"(?i)(?:Start-Bob\.ps1"
+            + @"|ps-script-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.ps1"
+            + @"|_Watch-GrokTalk\.ps1|Watch-Halloy\.ps1|arm-next-tick\.ps1|watch_bored_push_notify\.ps1"
+            + @"|launch-cursor\.ps1|cursor-agent\.ps1|Invoke-JeevesMonitorCheck\.ps1|Update-BobTrayDigestPools)",
+            RegexOptions.Compiled);
+
+        static bool ResidentWaiter(string cmdline)
+        {
+            return !string.IsNullOrEmpty(cmdline) && ResidentWaiterRx.IsMatch(cmdline);
+        }
+
         /// <summary>FR #11874: cloud shop seat launchers have no log redirect while agent.cmd starts.</summary>
         static bool CloudSeatLaunchExempt(string cmdline)
         {
@@ -38,6 +54,21 @@ namespace BobDialogs
                 return false;
             return low.IndexOf("run.ps1", StringComparison.Ordinal) >= 0
                 || low.IndexOf("launch-cursor.ps1", StringComparison.Ordinal) >= 0;
+        }
+
+        /// <summary>FR #12654: ircBob cloud shop seats under cloud-worktrees can run quiet for minutes.</summary>
+        static bool CloudWorktreeShopSeatExempt(string cmdline)
+        {
+            if (string.IsNullOrEmpty(cmdline))
+                return false;
+            string low = cmdline.ToLowerInvariant().Replace('/', '\\');
+            if (low.IndexOf("cloud-worktrees", StringComparison.Ordinal) < 0)
+                return false;
+            if (low.IndexOf("--workspace", StringComparison.Ordinal) >= 0
+                || low.IndexOf("cursor-agent", StringComparison.Ordinal) >= 0
+                || low.IndexOf("launch-cursor.ps1", StringComparison.Ordinal) >= 0)
+                return true;
+            return false;
         }
 
         static readonly string[] ServiceWrapperScripts =
@@ -64,9 +95,32 @@ namespace BobDialogs
             return false;
         }
 
+        /// <summary>FR #12044 / #12053: monitor arm-next-tick sleeps minutes before logging.</summary>
+        static bool BobiverseMonitorSleeperExempt(string cmdline)
+        {
+            if (string.IsNullOrEmpty(cmdline))
+                return false;
+            string low = cmdline.ToLowerInvariant().Replace('/', '\\');
+            return low.IndexOf("arm-next-tick.ps1", StringComparison.Ordinal) >= 0;
+        }
+
+        /// <summary>FR #12597: Roslyn VBCSCompiler server sits idle between compiles.</summary>
+        static bool RoslynVbcsCompilerServerExempt(string cmdline, string exeName)
+        {
+            if (string.Equals(exeName, "vbcscompiler.exe", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (string.IsNullOrEmpty(cmdline))
+                return false;
+            string low = cmdline.ToLowerInvariant().Replace('/', '\\');
+            return low.IndexOf("vbcscompiler.dll", StringComparison.Ordinal) >= 0;
+        }
+
         static bool SilentReapExempt(string cmdline)
         {
-            return CloudSeatLaunchExempt(cmdline) || BobiverseServiceLaunchExempt(cmdline);
+            return CloudSeatLaunchExempt(cmdline)
+                || CloudWorktreeShopSeatExempt(cmdline)
+                || BobiverseServiceLaunchExempt(cmdline)
+                || BobiverseMonitorSleeperExempt(cmdline);
         }
         /// <summary>FR #11717: WMI sometimes returns null CommandLine — do not reap on image name only.</summary>
         static bool CmdlineDegraded(string cmdline, string exeName)
@@ -122,7 +176,17 @@ namespace BobDialogs
                             continue;
                         seen.Add(pid);
                         string cmd = (mo["CommandLine"] ?? name).ToString();
+                        if (ResidentWaiter(cmd))
+                        {
+                            State.Remove(pid);
+                            continue;
+                        }
                         if (SilentReapExempt(cmd))
+                        {
+                            State.Remove(pid);
+                            continue;
+                        }
+                        if (RoslynVbcsCompilerServerExempt(cmd, name))
                         {
                             State.Remove(pid);
                             continue;

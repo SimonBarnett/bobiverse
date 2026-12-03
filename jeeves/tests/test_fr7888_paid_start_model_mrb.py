@@ -130,6 +130,8 @@ def test_opencode_dollar_and_empty_are_paid(tmp_path, monkeypatch):
     st, job = gitclaim.offer_focus_top(home, nick, "#redqueen")
     assert st == "ok"
     assert str(job.get("task")).upper() == "MRB"
+    # The first offer pins the row. Eligibility of an empty start_model is a second seat.
+    _queue(home, [_row("SimonBarnett/bobiverse", "MRB", 7870, 1)])
     nick2 = _seed(home, "redqueen", "3", start_model="", configured_model="opencode-go/deepseek-v4-pro")
     st2, job2 = gitclaim.offer_focus_top(home, nick2, "#redqueen")
     assert st2 == "ok"

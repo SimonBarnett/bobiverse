@@ -72,7 +72,7 @@ def test_workflow_run_success_enqueues_ci_complete(tmp_path: Path):
     assert out.ok, out.err
     assert out.announced is True
     text = (bobreport.fleet_digest_home(tmp_path) / "chair-outbox.txt").read_text(encoding="utf-8")
-    assert "CI complete SimonBarnett/bobiverse build-jeeves success" in text
+    assert "Build build-jeeves PASS" in text
 
 
 def test_check_run_failure_still_drives_merge_on_green_not_spam(tmp_path: Path):

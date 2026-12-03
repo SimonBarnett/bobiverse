@@ -44,7 +44,7 @@ def test_fr12106_start_bob_presync_tray_reload_before_no_update_branch():
     fn_start = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
     block = t[fn_start : fn_start + 1200]
     assert "Invoke-BobTraySilentWatchdogForceNewIfStale" in block
-    assert "FR #12091 pre-sync" in block
+    assert "pre-sync" in block and "ForceNewIfStale" in block
     assert "12106" in block
 
 

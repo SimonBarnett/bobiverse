@@ -22,6 +22,8 @@ import pytest
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    # CI runners can see gitjobs SQL. Offer must use this temp queue, not the fleet.
+    monkeypatch.setattr(gitclaim, "queue_offer_sot_from_sql", lambda: False)
     if hasattr(bobreport, "_SEAT_ROSTER_CACHE"):
         bobreport._SEAT_ROSTER_CACHE["key"] = None
         bobreport._SEAT_ROSTER_CACHE["ids"] = ()

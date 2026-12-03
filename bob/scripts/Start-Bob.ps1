@@ -27,6 +27,7 @@ $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyI
 $MachineId = ($MachineId -replace '[^A-Za-z0-9_-]+', '-').Trim('-_').ToLowerInvariant()
 $nick = "Bob-$MachineId"
 if (-not $InstallRoot) { $InstallRoot = Split-Path -Parent $scriptDir }
+try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { }
 if (-not $BobHome) {
     # Prefer profile home when running as a real user; service-local home under LocalSystem (issue #3).
     if (Test-BobiverseIsLocalSystem) {
@@ -40,10 +41,37 @@ New-Item -ItemType Directory -Force -Path $BobHome | Out-Null
 $env:BOB_MACHINE_ID = $MachineId
 # Self-update on start: see the v0.1.17 block below (Update-BobiverseService.ps1).
 
+# FR #12247: never fail Start-Bob because console Write-Host hit ENOSPC / IOException.
+function Write-BobStartHost {
+    param([Parameter(Mandatory = $true)][string]$Message)
+    try {
+        Write-Host $Message
+    } catch {
+        try {
+            Add-Content -LiteralPath (Join-Path $BobHome 'start-bob.log') -Value $Message -ErrorAction SilentlyContinue
+        } catch { }
+    }
+}
+
+# Flamingo CAST IRON / FR #12247: NSSM BOB_SEAT_TARGET / BOB_CLOUD_SEAT_TARGET > 0
+# keeps cloud seats on. Clear stale BOB_CLOUD_DISABLED. Do not delete
+# run\cloud-seats.disabled here (ops marker).
+$pinnedSeatTarget = 0
+foreach ($k in @('BOB_SEAT_TARGET', 'BOB_CLOUD_SEAT_TARGET')) {
+    $rawPin = [string](Get-Item -Path "Env:$k" -ErrorAction SilentlyContinue).Value
+    if ($rawPin -match '^\d+$' -and [int]$rawPin -gt $pinnedSeatTarget) {
+        $pinnedSeatTarget = [int]$rawPin
+    }
+}
+if ($pinnedSeatTarget -gt 0) {
+    Remove-Item Env:BOB_CLOUD_DISABLED -ErrorAction SilentlyContinue
+    Write-BobStartHost ("INFO cloud-only pin BOB_*SEAT_TARGET={0}; ignore cloud-seats.disabled / BOB_CLOUD_DISABLED" -f $pinnedSeatTarget)
+}
+
 # Ergo server PASS from config\ergo.password / home / env (public MSI no longer embeds - issue #4).
 [void](Import-BobiverseErgoPassword -InstallRoot $InstallRoot -HomeDir $BobHome)
 if (-not $env:BOB_IRC_PASSWORD) {
-    Write-Host 'WARN BOB_IRC_PASSWORD unset - TLS to irc.ntsa.uk will fail without config\ergo.password'
+    Write-BobStartHost 'WARN BOB_IRC_PASSWORD unset - TLS to irc.ntsa.uk will fail without config\ergo.password'
 }
 
 # Issue #8: SASL as bob-{machine} so reserved Bob-* nicks get 001 (NickServ account owns the nick).
@@ -66,63 +94,47 @@ if (Test-Path -LiteralPath $nsFile) {
 #      ff'd tree counts), so the MSI path stays the safety net for boxes where git is unavailable.
 #   Opt out of BOTH with BOBIVERSE_NO_UPDATE=1 (FR #6259: trim Process+Machine via Get-BobiverseNoUpdateReason;
 #   suppress Sync AND Update invocation before either begins). Release-only opt out: BOB_AUTOUPDATE=0.
-function Get-BobStartPreSyncTrayLifecyclePath {
-    <#
-      FR #12109: scripts\Start-Bob.ps1 can ff ahead of composed tools\BobTrayLifecycle.ps1 while sync is suppressed.
-      Dot-source the newest lifecycle helper (flat tools, sparse repo bob\tray\tools, or scripts-relative tray tree)
-      so pre-sync ForceNew sees reaperBehindBinary pins (receipts #12103 pid 20296, #12107 pid 25952,
-      #12109 pid 30268 flamingo).
-    #>
-    param([Parameter(Mandatory)][string]$InstallRoot)
-    $candidates = New-Object 'System.Collections.Generic.List[string]'
-    $flat = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1'
-    if (Test-Path -LiteralPath $flat) { [void]$candidates.Add([string](Resolve-Path -LiteralPath $flat).Path) }
-    if (Get-Command Get-BobiverseRepoPath -ErrorAction SilentlyContinue) {
-        foreach ($rel in @('bob\tray\tools\BobTrayLifecycle.ps1', 'tray\tools\BobTrayLifecycle.ps1')) {
-            try {
-                $rp = Get-BobiverseRepoPath -Root $InstallRoot -Rel $rel
-                if (-not (Test-Path -LiteralPath $rp)) { continue }
-                $full = [string](Resolve-Path -LiteralPath $rp).Path
-                if (-not $candidates.Contains($full)) { [void]$candidates.Add($full) }
-            } catch { }
-        }
-    }
-    try {
-        $fromScript = [IO.Path]::GetFullPath((Join-Path $scriptDir '..\tray\tools\BobTrayLifecycle.ps1'))
-        if ((Test-Path -LiteralPath $fromScript) -and -not $candidates.Contains($fromScript)) {
-            [void]$candidates.Add($fromScript)
-        }
-    } catch { }
-    if ($candidates.Count -eq 0) { return $flat }
-    $best = $candidates[0]
-    $bestUtc = [DateTime]::MinValue
-    foreach ($c in $candidates) {
-        try {
-            $m = (Get-Item -LiteralPath $c).LastWriteTimeUtc
-            if ($m -gt $bestUtc) {
-                $bestUtc = $m
-                $best = $c
-            }
-        } catch { }
-    }
-    return $best
-}
-
 function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     param([Parameter(Mandatory)][string]$InstallRoot)
-    # FR #12072 / #12091 / #12106 / #12109: stale bob-tray can reap this NSSM wrapper during sync; reload before sync even when
-    # no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720, #12107 pid 25952,
-    # #12109 pid 30268 flamingo; class #12072).
+    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130 / #12144 / #12146: stale bob-tray can reap this NSSM wrapper during sync;
+    # reload before sync even when no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720, #12107 pid 25952,
+    # #12109 pid 30268, #12122 pid 41892, #12115 pid 44520, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616 flamingo; class #12072).
+    Write-Host 'INFO FR #12144 pre-sync silent-watchdog tray reload begin'
+    $preSyncStartedUtc = [DateTime]::UtcNow
     try {
-        $life = Get-BobStartPreSyncTrayLifecyclePath -InstallRoot $InstallRoot
+        $life = ''
+        if (Get-Command Get-BobTrayLifecycleDotSourcePath -ErrorAction SilentlyContinue) {
+            $life = [string](Get-BobTrayLifecycleDotSourcePath -InstallRoot $InstallRoot -ScriptDir $scriptDir)
+        }
+        if (-not $life) { $life = Join-Path $InstallRoot 'tools\BobTrayLifecycle.ps1' }
         if (Test-Path -LiteralPath $life) {
             . $life
             if (Get-Command Invoke-BobTraySilentWatchdogForceNewIfStale -ErrorAction SilentlyContinue) {
-                [void](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12091 pre-sync')
+                $forceStartedUtc = $preSyncStartedUtc.AddSeconds(-5)
+                $forced = [bool](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12144 pre-sync')
+                $trayPresent = (@(Get-Process -Name 'bob-tray' -ErrorAction SilentlyContinue).Count -gt 0)
+                $needSettle = $forced -or $trayPresent
+                $settleOk = $true
+                if ($needSettle -and (Get-Command Wait-BobTraySilentWatchdogForceNewSettle -ErrorAction SilentlyContinue)) {
+                    $settleOk = [bool](Wait-BobTraySilentWatchdogForceNewSettle -NotBeforeUtc $forceStartedUtc -LogTag 'FR #12144 pre-sync')
+                }
+                if (-not $settleOk) {
+                    Write-Host 'WARN FR #12144 pre-sync tray settle timed out; stale silent reaper may persist'
+                }
+                $staleRemain = @()
+                if (Get-Command Get-BobTrayStaleSilentReaperProcessIds -ErrorAction SilentlyContinue) {
+                    $staleRemain = @(Get-BobTrayStaleSilentReaperProcessIds -NotBeforeUtc $forceStartedUtc)
+                }
+                if ((-not $settleOk) -or ($staleRemain.Count -gt 0)) {
+                    if (Get-Command Wait-BobStartNssmSilentWatchdogSafePulse -ErrorAction SilentlyContinue) {
+                        Write-Host ("INFO FR #12146 pre-sync safe-pulse stale_tray={0} settle_ok={1}" -f ($staleRemain -join ','), $settleOk)
+                        [void](Wait-BobStartNssmSilentWatchdogSafePulse -LogTag 'FR #12146 pre-sync')
+                    }
+                }
             }
         }
     } catch {
-        Write-Host ("WARN FR #12091 tray reload: {0}" -f $_.Exception.Message)
+        Write-Host ("WARN FR #12144 tray reload: {0}" -f $_.Exception.Message)
     }
 }
 Invoke-BobStartPreSyncSilentWatchdogTrayReload -InstallRoot $InstallRoot

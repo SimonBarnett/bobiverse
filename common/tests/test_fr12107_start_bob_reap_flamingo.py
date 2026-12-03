@@ -42,19 +42,20 @@ def test_fr12107_start_bob_presync_tray_reload_before_no_update_branch():
     idx_no_update = t.index("$noUpdateReason = Get-BobiverseNoUpdateReason")
     assert idx_invoke < idx_no_update
     fn_start = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
-    block = t[fn_start : fn_start + 1200]
+    block = t[fn_start : fn_start + 2200]
     assert "Invoke-BobTraySilentWatchdogForceNewIfStale" in block
-    assert "FR #12091 pre-sync" in block
+    assert "FR #12144 pre-sync" in block
     assert "12107" in block
 
 
 def test_fr12107_start_bob_presync_resolves_newest_lifecycle_path():
     t = START.read_text(encoding="utf-8")
-    assert "function Get-BobStartPreSyncTrayLifecyclePath" in t
     fn = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
     block = t[fn : fn + 900]
-    assert "Get-BobStartPreSyncTrayLifecyclePath" in block
+    assert "Get-BobTrayLifecycleDotSourcePath" in block
     assert "12107" in t
+    common = (REPO / "common" / "scripts" / "Bobiverse-Common.ps1").read_text(encoding="utf-8")
+    assert "bob\\tray\\tools\\BobTrayLifecycle.ps1" in common
 
 
 def test_fr12107_lifecycle_binary_behind_source_forces_tray_reload():

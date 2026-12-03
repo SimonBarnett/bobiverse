@@ -346,13 +346,12 @@ def test_chair_tick_skips_observe_when_dispatch_disabled(tmp_path, monkeypatch):
     assert cd.dispatch_enabled(tmp_path) is False
     assert cd.should_observe_quota(tmp_path) is False
     j._copilot_tick()
-    # FR #7255: fleet Copilot fetch runs even with dispatch off.
-    assert cd.observation_path(tmp_path).is_file()
-    assert calls["n"] >= 1
+    assert not cd.observation_path(tmp_path).is_file()
+    assert calls["n"] == 0
 
 
 def test_chair_tick_observes_when_opt_in_and_dispatch_disabled(tmp_path, monkeypatch):
-    """FR #6204: explicit opt-in observes while dispatch stays off (no allowance write)."""
+    """Chair does not observe even when BOB_COPILOT_OBSERVE is set. The ear owns that."""
     monkeypatch.setenv("BOB_COPILOT_OBSERVE", "1")
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     bobreport.save_digest(tmp_path, bobreport.empty_digest())
@@ -389,9 +388,8 @@ def test_chair_tick_observes_when_opt_in_and_dispatch_disabled(tmp_path, monkeyp
     assert cd.dispatch_enabled(tmp_path) is False
     assert cd.observation_opt_in(tmp_path) is True
     j._copilot_tick()
-    assert cd.observation_path(tmp_path).is_file()
-    assert cd.load_observation(tmp_path)["fetched_at"] == _iso(NOW)
-    assert calls["n"] >= 1
+    assert not cd.observation_path(tmp_path).is_file()
+    assert calls["n"] == 0
     assert not cd._allow_path(tmp_path).is_file()
     assert cd.dispatch_enabled(tmp_path) is False
 
@@ -418,9 +416,7 @@ def test_chair_tick_no_token_records_attempt_when_opt_in(tmp_path, monkeypatch):
         owners={"SimonBarnett"},
     )
     j._copilot_tick()
-    doc = cd.load_observation(tmp_path)
-    assert doc.get("last_error") == "no_token"
-    assert doc.get("fetched_at") in ("", None)
+    assert not cd.observation_path(tmp_path).is_file()
 
 
 def test_chair_tick_no_token_skips_observe_by_default(tmp_path, monkeypatch):
@@ -445,6 +441,4 @@ def test_chair_tick_no_token_skips_observe_by_default(tmp_path, monkeypatch):
         owners={"SimonBarnett"},
     )
     j._copilot_tick()
-    # FR #7255: still stamp a no_token observation so the fleet pool has a reason.
-    assert cd.observation_path(tmp_path).is_file()
-    assert cd.load_observation(tmp_path).get("last_error") == "no_token"
+    assert not cd.observation_path(tmp_path).is_file()
