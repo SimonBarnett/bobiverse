@@ -22560,7 +22560,32 @@ def resync_from_github(
 
     ``token`` (optional) is sent as ``Authorization: Bearer``; it is never logged or returned.
     ``fetch_json(url) -> dict|list`` is the test seam; default is urllib with the token.
+
+    The chair process does not call GitHub. It reads GET /gitlocal/work.
     """
+    import jeeves_chair_limits as _chair_limits
+
+    if fetch_json is None and _chair_limits.running_as_jeeves_chair():
+        try:
+            rows = fetch_gitlocal_work()
+            work_n = len(rows) if isinstance(rows, list) else 0
+            err = ""
+        except Exception as exc:  # noqa: BLE001
+            work_n = 0
+            err = type(exc).__name__
+        out = {
+            "ok": not err,
+            "source": "gitlocal",
+            "added": 0,
+            "dropped": 0,
+            "repos": [],
+            "unchanged": [],
+            "failed": [],
+            "work": work_n,
+        }
+        if err:
+            out["error"] = err
+        return out
     import urllib.request
     import github_api_budget as gab
 

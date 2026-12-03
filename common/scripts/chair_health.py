@@ -1198,6 +1198,8 @@ class ChairJobs:
                 f"INFO copilot-queue dropped={swept.get('dropped', 0)} "
                 f"released={swept.get('released', 0)}"
             )
+        self.log("INFO copilot-tick skipped: chair does not read token pools")
+        return
         token, _src = self.token_loader()
         # FR #10013: same-token GitHub calls stop when the shared floor says no.
         if not gab.GithubApiBudget(self.digest_home).allow("copilot"):

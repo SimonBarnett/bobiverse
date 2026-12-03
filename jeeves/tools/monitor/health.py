@@ -459,8 +459,8 @@ def check(args):
     public_dig_url = public_digest_url()
     local_ok, local_status, local_detail = probe_local_report(local_url)
     public_ok, public_status, public_detail = probe_public_report(public_url)
-    local_dig_ok, local_dig_status, local_dig_detail = probe_local_digest(local_dig_url)
-    public_dig_ok, public_dig_status, public_dig_detail = probe_public_digest(public_dig_url)
+    local_dig_ok, local_dig_status, local_dig_detail = False, 0, "not_used"
+    public_dig_ok, public_dig_status, public_dig_detail = False, 0, "not_used"
     irc_state = str(services.get("ircJeeves") or "")
     bobircd_state = str(services.get("BobIrcd") or "")
     intended = chair_intended_up(irc_start)
@@ -521,8 +521,8 @@ def check(args):
         services["BobCallback"] = bc_label
         local_ok, local_status, local_detail = probe_local_report(local_url)
         public_ok, public_status, public_detail = probe_public_report(public_url)
-        local_dig_ok, local_dig_status, local_dig_detail = probe_local_digest(local_dig_url)
-        public_dig_ok, public_dig_status, public_dig_detail = probe_public_digest(public_dig_url)
+        local_dig_ok, local_dig_status, local_dig_detail = False, 0, "not_used"
+        public_dig_ok, public_dig_status, public_dig_detail = False, 0, "not_used"
         chair_up = irc_state.lower() == "running"
         webhooks_up = bool(local_ok and public_ok)
         if chair_up and webhooks_up and bc_ok:

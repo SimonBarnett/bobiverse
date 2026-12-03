@@ -2456,12 +2456,12 @@ def load_digest(home: Path) -> dict:
 def save_digest(home: Path, doc: dict) -> None:
     """Atomically write digest.json with unique-temp and Windows retry handling.
 
-    The fresh-temp retry also covers AV/racing cleanup removing the temporary file
-    between write and replace (FR #36), while write/replace helpers cover WinError
-    5/32 sharing violations (FR #35/#37). FR #951: after replace retries exhaust,
-    fall back to ``shutil.copyfile`` so open readers without FILE_SHARE_DELETE
-    do not fail the webhook report route.
+    The chair process returns without writing. Ears still publish their rows.
     """
+    import jeeves_chair_limits as _chair_limits
+
+    if _chair_limits.running_as_jeeves_chair():
+        return
     path = digest_path(home)
     path.parent.mkdir(parents=True, exist_ok=True)
     _cleanup_stale_digest_tmp(path)
@@ -6339,6 +6339,10 @@ def _digest_copilot_pool(
     home: Path, doc: dict | None = None, now: datetime | None = None
 ) -> dict:
     """FR #6148 / #7178 / #9748: public Copilot pool + nested ``tasks`` list."""
+    import jeeves_chair_limits as _chair_limits
+
+    if _chair_limits.running_as_jeeves_chair():
+        return {"state": "skipped", "tasks": []}
     try:
         import copilot_dispatch as cd
 
