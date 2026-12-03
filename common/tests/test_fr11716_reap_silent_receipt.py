@@ -40,10 +40,26 @@ def test_reap_silent_close_comment_cites_start_bob_fix():
     assert "FR #12091" in rsr.CLOSE_COMMENT
     assert "FR #12106" in rsr.CLOSE_COMMENT
     assert "FR #12109" in rsr.CLOSE_COMMENT
+    assert "FR #12107" in rsr.CLOSE_COMMENT
     assert "FR #12104" in rsr.CLOSE_COMMENT
     assert "FR #12122" in rsr.CLOSE_COMMENT
+    assert "FR #12126" in rsr.CLOSE_COMMENT
     assert "FR #12130" in rsr.CLOSE_COMMENT
+    assert "FR #12136" in rsr.CLOSE_COMMENT
+    assert "12115" in rsr.CLOSE_COMMENT
+    assert "FR #12144" in rsr.CLOSE_COMMENT
+    assert "FR #12146" in rsr.CLOSE_COMMENT
+    assert "FR #12250" in rsr.CLOSE_COMMENT
+    assert "FR #12236" in rsr.CLOSE_COMMENT
+    assert "FR #12303" in rsr.CLOSE_COMMENT
+    assert "FR #12324" in rsr.CLOSE_COMMENT
+    assert "FR #12322" in rsr.CLOSE_COMMENT
+    assert "FR #12507" in rsr.CLOSE_COMMENT
+    assert "FR #12597" in rsr.CLOSE_COMMENT
     assert "pull/11676" in rsr.CLOSE_COMMENT
+    assert "FR #12789" in rsr.CLOSE_COMMENT
+    assert "FR #12791" in rsr.CLOSE_COMMENT
+    assert "FR #12799" in rsr.CLOSE_COMMENT
 
 
 def test_reconcile_closes_open_reap_receipts():

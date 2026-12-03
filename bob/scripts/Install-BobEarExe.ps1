@@ -16,6 +16,9 @@
   provenance keys when present, and roll them back with the exe on failure.
   FR #10556: --help smoke uses Test-BobiverseBobEarHelpSmoke (PowerShell may report exit -1/2
   when usage still printed). Use -SkipSmoke when the host exit code is a known false negative.
+  FR #12364: RemoteSigned/Restricted hosts fail direct .ps1 invoke (PSSecurityException).
+  Prefer Install-BobEarExe.cmd or powershell -NoProfile -ExecutionPolicy Bypass -File
+  Install-BobEarExe.ps1 ... from a staged copy (e.g. %TEMP%); never Set-ExecutionPolicy here.
 #>
 [CmdletBinding()]
 param(

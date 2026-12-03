@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import re
 import sys
 import time
@@ -826,6 +827,23 @@ def main(argv=None) -> int:
             offerable_fn = ia.resolve_intervene_offerable_fn(chair, digest, report)
             chair_out_raw = getattr(args, "chair_outbox", "") or ""
             mute_s = float(getattr(args, "cmd_trace_mute_s", 0.0) or 0.0)
+            # FR #11963: non-chair hosts must ear-relay; local ~/.jeeves/outbox is dead
+            # unless BOB_CHAIR_OUTBOX / --chair-outbox points at the live walrus outbox.
+            prefer_shop = bool(getattr(args, "prefer_shop_wire_on_mute", True))
+            force_shop = bool(getattr(args, "shop_wire", False))
+            overlay = bool(payload.get("non_chair_overlay"))
+            live_chair_out = bool(
+                (os.environ.get("BOB_CHAIR_OUTBOX") or "").strip() or chair_out_raw
+            )
+            if overlay and not live_chair_out:
+                prefer_shop = False
+                force_shop = False
+                notes_pre = list(payload.get("notes") or [])
+                notes_pre.append(
+                    "FR #11963 non-chair: skip shop-wire to local ~/.jeeves/outbox; "
+                    "ear-relay only (set BOB_CHAIR_OUTBOX for live walrus outbox)"
+                )
+                payload["notes"] = notes_pre
             inter = ia.intervene_from_report(
                 report,
                 outbox=outbox,
@@ -836,10 +854,8 @@ def main(argv=None) -> int:
                 offerable_fn=offerable_fn,
                 chair_home=chair,
                 chair_outbox=Path(chair_out_raw) if chair_out_raw else None,
-                prefer_shop_wire_on_mute=bool(
-                    getattr(args, "prefer_shop_wire_on_mute", True)
-                ),
-                force_shop_wire=bool(getattr(args, "shop_wire", False)),
+                prefer_shop_wire_on_mute=prefer_shop,
+                force_shop_wire=force_shop,
                 cmd_trace_mute_s=mute_s if mute_s > 0 else None,
             )
             payload["intervene"] = inter

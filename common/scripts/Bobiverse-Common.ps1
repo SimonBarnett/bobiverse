@@ -321,6 +321,35 @@ function Get-BobiverseScriptDir {
     throw 'cannot resolve bobiverse scripts directory'
 }
 
+function Invoke-BobiverseBypassFileScript {
+    <#
+      FR #12364: run a .ps1 in a child PowerShell with -ExecutionPolicy Bypass -File.
+      Restricted/RemoteSigned fleet hosts (staged copy under %TEMP%, WinRM) must not
+      depend on machine execution policy or Set-ExecutionPolicy from an install.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [object[]]$ArgumentList = @()
+    )
+    if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) {
+        throw "missing script: $FilePath"
+    }
+    $psExe = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path -LiteralPath $psExe)) {
+        $psExe = (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source
+    }
+    if (-not $psExe) { throw 'powershell.exe not found' }
+    $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $FilePath) + @($ArgumentList)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $psExe @all 2>&1 | ForEach-Object { $_ }
+        return [int]$LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 function Invoke-BobiverseNssm {
     param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string[]]$NssmArgs)
     $prev = $ErrorActionPreference
@@ -3883,10 +3912,10 @@ function Get-BobiverseRepoPath {
 
 function Get-BobTrayLifecycleDotSourcePath {
     <#
-      FR #12104 / #12109 / #12122 / #12130 / #12146: pre-sync tray ForceNew must dot-source the newest BobTrayLifecycle on disk.
+      FR #12104 / #12109 / #12122 / #12126 / #12130 / #12136 / #12144 / #12146: pre-sync tray ForceNew must dot-source the newest BobTrayLifecycle on disk.
       The git worktree under InstallRoot can lead flat tools\ until sync recomposes; scripts\Start-Bob.ps1 can
       also lead the composed copy while no-update suppresses sync (receipts #12104 pid 33104, #12109 pid 30268,
-      #12122 pid 41892, #12130 pid 33112, #12146 pid 13616 flamingo).
+      #12122 pid 41892, #12126 pid 47472, #12130 pid 33112, #12136 pid 24520, #12144 pid 22104, #12146 pid 13616 flamingo).
     #>
     param(
         [Parameter(Mandatory)][string]$InstallRoot,
@@ -5265,9 +5294,10 @@ function Get-BobiverseShortcutSpec {
         $priExe = Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
         Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (same PriorityAgent.exe as the systray)' $ico
         $jeevesExe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
+        $jeevesRoot = 'J:\'
         $jeevesIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot
         if (-not $jeevesIcoLoc) { $jeevesIcoLoc = $butlerIco }
-        Add-Spec 'Jeeves' $jeevesExe '' (Split-Path -Parent $jeevesExe) 'Agents > Jeeves (same JeevesAgent.exe as the systray)' $jeevesIcoLoc
+        Add-Spec 'Jeeves' $jeevesExe "--root `"$jeevesRoot`"" $jeevesRoot 'Agents > Jeeves (same JeevesAgent.exe as the systray)' $jeevesIcoLoc
     }
     if ($Product -eq 'jeeves') {
         $mon = Join-Path $scr 'Start-JeevesMonitor.ps1'

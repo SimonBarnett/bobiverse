@@ -16,6 +16,7 @@ import silent_process_watchdog as spw  # noqa: E402
 
 START = REPO / "bob" / "scripts" / "Start-Bob.ps1"
 
+# Intake cmdline from SimonBarnett/bobiverse#12060 (pid 47640).
 FLAMINGO_START_BOB_12060 = (
     '"powershell.exe" -NoProfile -ExecutionPolicy Bypass -File '
     r"C:\ai\bob\.\scripts\Start-Bob.ps1 -MachineId flamingo "
@@ -40,3 +41,14 @@ def test_fr12060_presync_invoked_before_no_update_guard():
     idx_no_update = t.index("$noUpdateReason = Get-BobiverseNoUpdateReason")
     assert idx_invoke < idx_no_update
     assert "FR #12060" in t
+
+
+def test_fr12060_start_bob_pre_sync_tray_reload_before_out_of_process_sync():
+    t = START.read_text(encoding="utf-8")
+    assert "Invoke-BobStartPreSyncSilentWatchdogTrayReload" in t
+    pre_idx = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
+    call_idx = t.index("Invoke-BobStartPreSyncSilentWatchdogTrayReload -InstallRoot")
+    sync_idx = t.index("sync-from-repo")
+    assert call_idx < sync_idx
+    assert "#12072" in t[pre_idx : pre_idx + 4000]
+    assert "Invoke-BobTraySilentWatchdogForceNewIfStale" in t[pre_idx : pre_idx + 4000]

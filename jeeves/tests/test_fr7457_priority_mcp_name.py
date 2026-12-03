@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from urllib.parse import urlparse
 
 import jeeves_settings_http as http
 
@@ -48,7 +49,10 @@ def test_fr7457_catalogue_links_say_priority_mcp_only():
             assert old.lower() not in low, f"{name} still says {old!r}"
         for attrs, inner in LINK_RE.findall(html):
             href_m = HREF_RE.search(attrs)
-            if not href_m or CATALOGUE_HOST not in href_m.group(1).lower():
+            if not href_m:
+                continue
+            host = urlparse(href_m.group(1)).netloc.lower()
+            if host != CATALOGUE_HOST:
                 continue
             seen += 1
             assert _visible(inner) == "Priority MCP", (
