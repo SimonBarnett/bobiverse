@@ -374,6 +374,22 @@ def probe_live_report(
     import urllib.error
     import urllib.request
 
+    # Unit tests set this so a runner with a public report cannot replace the fixture.
+    blob = os.environ.get("JEEVES_MONITOR_LIVE_REPORT_FIXTURE")
+    if blob is not None and str(blob).strip() != "":
+        if str(blob).strip().lower() == "none":
+            return {"url": "fixture", "status": 0, "doc": None, "error": "fixture_none"}
+        try:
+            parsed = json.loads(blob)
+        except json.JSONDecodeError:
+            parsed = None
+        return {
+            "url": "fixture",
+            "status": 200 if isinstance(parsed, dict) else 0,
+            "doc": parsed if isinstance(parsed, dict) else None,
+            "error": "" if isinstance(parsed, dict) else "fixture_bad_json",
+        }
+
     target = (url or live_report_url(env)).strip()
     out: dict[str, Any] = {
         "url": target,

@@ -5010,29 +5010,9 @@ def format_github_webhook_announce(event: str, payload: dict) -> str:
 
 
 def format_ci_fleet_line(payload: dict) -> str:
-    """#bobiverse line for a finished workflow_run. Empty while CI is still running.
-
-    Success is ``complete``. failure, cancelled, timed_out and startup_failure
-    are ``failure``. Push, issue, pull and check_run text is not this line.
-    """
-    wr = payload.get("workflow_run") if isinstance(payload.get("workflow_run"), dict) else {}
-    action = str(payload.get("action") or "").strip().lower()
-    status = str(wr.get("status") or "").strip().lower()
-    conclusion = str(wr.get("conclusion") or "").strip().lower()
-    if action != "completed" and status != "completed":
-        return ""
-    if conclusion == "success":
-        label = "complete"
-    elif conclusion in ("failure", "cancelled", "canceled", "timed_out", "startup_failure"):
-        label = "failure"
-    else:
-        return ""
-    repo = _github_repo_name(payload)
-    name = str(wr.get("name") or "").strip()
-    sha = str(wr.get("head_sha") or "").strip()[:12]
-    url = str(wr.get("html_url") or "").strip()
-    bits = ["CI", label, repo, name, conclusion, sha, url]
-    line = " ".join(b for b in bits if b)
+    """#bobiverse build line: Build {workflow} START, PASS, or FAIL (FR #12400)."""
+    import offer_webhooks
+    line = offer_webhooks.format_build_line(payload if isinstance(payload, dict) else {})
     if len(line) > MAX_GIT_ANNOUNCE:
         line = line[: MAX_GIT_ANNOUNCE - 1] + "…"
     return line
@@ -5190,7 +5170,12 @@ def apply_git_webhook(home: Path, event: str, payload: dict) -> GitWebhookOutcom
     # FR #3212: stamp delivery time for gap-triggered reconcile.
     # The git payload is stored by the webhook DB writer. Do not repeat
     # push / issue / pull / comment lines on #bobiverse.
+    # A real ping (health-probe zen already returned) still announces.
     gab.stamp_git_webhook(home)
+    if ev == "ping":
+        if enqueue_chair_fleet_privmsg(home, line):
+            return GitWebhookOutcome(ok=True, announced=True)
+        return GitWebhookOutcome(ok=False, err="outbox")
     return GitWebhookOutcome(ok=True, announced=False)
 
 

@@ -21,6 +21,7 @@ def test_fr10550_install_script_pins():
     assert "build-bob-worker.yml" in text
     assert "build-bob-tray.yml" in text
     assert "Install-BobEarExe.ps1" in text
+    assert "Invoke-BobiverseBypassFileScript" in text
     assert "Install-BobWorkerHotpatch.ps1" in text
     assert "Install-BobTrayHotpatch.ps1" in text
     assert "Ensure-FlamingoSeatsOff.ps1" in text

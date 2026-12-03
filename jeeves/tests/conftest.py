@@ -31,6 +31,10 @@ for _p in (
 # ---------------------------------------------------------------------------
 import os
 
+# Unit and CI runs have no webhooks listener on :7700. Keep claim-queue
+# offers. A gitlocal test deletes BOB_GITLOCAL_OFF and still sees the default.
+os.environ.setdefault("BOB_GITLOCAL_OFF", "1")
+
 import pytest
 
 # Short synthetic owner/name pairs used across jeeves UAT offer/enqueue tests.

@@ -52,7 +52,7 @@ def test_fr12122_start_bob_normalizes_install_root_and_presync_lifecycle():
     idx_no_update = t.index("$noUpdateReason = Get-BobiverseNoUpdateReason")
     assert idx_invoke < idx_no_update
     fn = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
-    block = t[fn : fn + 1400]
+    block = t[fn : fn + 2800]
     assert "Wait-BobTraySilentWatchdogForceNewSettle" in block
     assert "#12122" in block
     assert "Get-BobStartPreSyncTrayLifecyclePath" not in t
