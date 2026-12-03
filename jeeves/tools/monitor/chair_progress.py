@@ -16,20 +16,31 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from _common import EXIT_FINDING, EXIT_OK, non_chair_overlay, resolve_homes, run_check
+from _common import (
+    EXIT_ERROR,
+    EXIT_FINDING,
+    EXIT_OK,
+    ensure_script_dir_on_path,
+    non_chair_overlay,
+    resolve_homes,
+    run_check,
+)
 
 BOBCALLBACK_PORT = 7700
 DEFAULT_HEALTH = "http://127.0.0.1:7700/health"
 
 
-def _scripts_dir() -> Path:
-    return Path(__file__).resolve().parents[3] / "common" / "scripts"
-
-
 def _load_chair_log_freshness():
-    root = str(_scripts_dir())
-    if root not in sys.path:
-        sys.path.insert(0, root)
+    """FR #11965: walk for common/scripts (repo + flat install); no parents[N]."""
+    found = ensure_script_dir_on_path(
+        "chair_log_freshness.py",
+        start=Path(__file__).resolve().parent,
+    )
+    if found is None:
+        raise ModuleNotFoundError(
+            "No module named 'chair_log_freshness' "
+            "(searched upward for common/scripts/chair_log_freshness.py)"
+        )
     import chair_log_freshness as clf  # noqa: WPS433
 
     return clf

@@ -2310,12 +2310,24 @@ function Start-BobTrayJeevesExe {
     Write-TrayLog ('Jeeves: start exe ' + $exe)
     if (-not (Test-Path -LiteralPath $exe)) {
         Write-TrayLog ('Jeeves exe missing: ' + $exe)
+        [void][System.Windows.Forms.MessageBox]::Show(
+            ('JeevesAgent.exe not found at:{0}{1}{0}{0}Install or repair the bob MSI (FR #9689 / jeeves-mcp).' -f [Environment]::NewLine, $exe),
+            'Bob - Jeeves',
+            [System.Windows.Forms.MessageBoxButtons]::OK,
+            [System.Windows.Forms.MessageBoxIcon]::Warning)
         return
     }
-    $pargs = @('--install-root', $RepoRoot, '--model', $model)
-    if ($context) { $pargs += @('--context', $context) }
-    if ($effort) { $pargs += @('--effort', $effort) }
-    Start-Process -FilePath $exe -ArgumentList $pargs -WorkingDirectory $jeevesCwd | Out-Null
+    # FR #12024: JeevesAgent accepts --root only (not --install-root / --model); skill seat is J:\.
+    $jeevesRoot = 'J:\'
+    $prevJeevesRoot = $env:JEEVES_AGENT_ROOT
+    $env:JEEVES_AGENT_ROOT = $jeevesRoot
+    try {
+        $pargs = @('--root', $jeevesRoot)
+        Start-Process -FilePath $exe -ArgumentList $pargs -WorkingDirectory $jeevesCwd | Out-Null
+    } finally {
+        if ($null -eq $prevJeevesRoot) { Remove-Item Env:JEEVES_AGENT_ROOT -ErrorAction SilentlyContinue }
+        else { $env:JEEVES_AGENT_ROOT = $prevJeevesRoot }
+    }
 }
 
 function Start-BobTrayPlanExe {

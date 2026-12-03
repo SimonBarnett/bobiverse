@@ -1147,13 +1147,13 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_ens_f18352568fdb -->
 - Cloud seat FR only: if skill-dag MCP is missing or namespaceStatus=error, GIVEUP skill-dag-mcp-down before coding; MRB after a prior skill-dag-down GIVEUP still follows tip in_ens_0ece15965a77 (FR #11954), not this FR gate.
 <!-- harvest-tip:intake-in_ba6e111dd6a9458a -->
-- reap: silent Start-Bob receipts are audit-only; ticket_closure CLOSE_COMMENT should cite PR11989 after NSSM exempt ships.
+- reap: silent Start-Bob receipts are audit-only; ticket_closure CLOSE_COMMENT should cite PR11989 after NSSM exempt ships; #12670 flamingo pid 30740 adds FR #12670 + FR #12146 pre-sync settle/safe-pulse class (same as #12569 pid 5008).
 <!-- harvest-tip:intake-in_743cc1210c6b4968 -->
 - not-run is not FR8017 deterministic cooldown --- use permanent giveup_seats on unaccepted, not deterministic_nack_until.
 <!-- harvest-tip:intake-in_bdd1ce324b224d82 -->
 - cloud-agent report_agent_error must set dedupe_key to the same cloud-agent:{nick}:{job}:{why} key or stall retries open twin via-intake issues
 <!-- harvest-tip:intake-in_2d152042afeb4e3b -->
-- reap: silent Start-Bob receipts: close with reap_silent_receipt CLOSE_COMMENT; DONE cites #11989/#11676; open PR #11994 carries tray/test hardening for #11992.
+- reap: silent Start-Bob receipts: close with reap_silent_receipt CLOSE_COMMENT; DONE cites #11989/#11676; open PR #11994 carries tray/test hardening for #11992; CLOSE_COMMENT tail cites FR #12670 pid 30740 when flamingo Start-Bob reaped before #12146 settle/safe-pulse loaded.
 <!-- harvest-tip:intake-in_241cfbe09aba4ea6 -->
 - After cancel_notified on closed ACC FR, drop_closed_cancel_notified_accepted + 60s enqueue rate-limit stops seat-open block and CANCEL spam
 <!-- harvest-tip:intake-in_ens_48ece12de619 -->
@@ -1174,6 +1174,30 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - opencode_seats can flap clear then under-count again within ~10m; de-dup comment deltas on Digest #12040 only
 <!-- harvest-tip:intake-in_ens_bdcd72352037 -->
 - Chair-offered reap: silent: close with PR #11726 DONE URL; skip implement
+<!-- harvest-tip:intake-in_2171a6adef354733 -->
+- On a drive-root Jeeves tree, monitor checks must walk ancestors with find_upward_file; Path.parents[3] raises IndexError: 3 before chair_log_freshness imports.
+<!-- harvest-tip:intake-in_745f741c3d574972 -->
+- Seek redqueen grok crash in Administrator .grok/logs/unified.jsonl for surface channel failed / h2 protocol; digest xai remaining_pct and FreePhysMB; WER empty means not OS fault
+<!-- harvest-tip:intake-in_83c62ac4724a466e -->
+- When github_rate_limit remaining hits 0, file the exhaustion and expect later GitHub-backed checks to go unknown until the bucket resets.
+<!-- harvest-tip:intake-in_e9c95e9bb4164685 -->
+- flamingo ENOSPC fix = prune C:\ai\cloud-worktrees via git worktree remove; Clear misses flamingo-cloudN-n until #12192
+<!-- harvest-tip:intake-in_ens_76c893de41c5 -->
+- Do not Install-JeevesWalrusWinRm -SiYes when gitjobs.Ci has zero build-jeeves rows with conclusion success. File the red runs and leave the installed exe in place.
+<!-- harvest-tip:intake-in_ee8979f3ad7e4093 -->
+- Run each Invoke-JeevesMonitorCheck in its own process. exit in that script ends the Windows PowerShell session, so a foreach cycle stops at the first EXIT 1.
+<!-- harvest-tip:intake-in_ens_327f2d2818bd -->
+- After Bob restart heal, ircbob_ear ENOSPC can stay EXIT1 on historical stderr while FreeGB is healthy --- age-gate before filing new disk FRs.
+<!-- harvest-tip:intake-in_38ced39bf652473d -->
+- silent_reap receipts: CLOSE_COMMENT must cite FR #n not receipt #n; pin pid in hostile test (e.g. test_fr12670_* pid 30740 + behavioural pre-sync settle/safe-pulse harness)
+<!-- harvest-tip:intake-in_b0f2e5009d9a47bd -->
+- Stale open FR tip behind main: verify origin/main before merge; supersede-close when later PRs landed acceptance.
+<!-- harvest-tip:intake-in_2555cbca8ab64a65 -->
+- Offer webhook mark-offered: direct queue stamp via bobcallback /bob/v1/offer; EOF newline is a hygiene gate
+<!-- harvest-tip:intake-in_c8ef5b63a633432f -->
+- digest_ci_gate: all-403 auth=none with only state_unknown reasons => EXIT 2 digest_ci_auth_missing, not BLOCK_DIGEST_CI; delenv GH tokens in pytest for CI
+<!-- harvest-tip:intake-in_dad614ff60c04856 -->
+- jeeves-mcp FR93: ship .cursor/mcp.json plus test-agent-skills paths for .cursor/** and run FR93 pytest modules in CI, not only test_fr5.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

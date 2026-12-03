@@ -209,12 +209,32 @@ def skill_dag_join_delay_prose() -> str:
     )
 
 
-def skill_dag_cloud_mrb_exempt_prose() -> str:
+def skill_dag_cloud_mrb_fallback_skill_ref(
+    repo: str,
+    *,
+    install_root: str | None = None,
+) -> str:
+    """Where cloud MRB reads the hostile playbook when skill-dag never joins (FR #11954 / jeeves-mcp #103)."""
+    raw = (repo or "").strip().casefold()
+    if raw in ("simonbarnett/bobiverse", "bobiverse"):
+        return "`bob/.grok/skills/bobiverse-bob-job-mrb/SKILL.md` in this workspace"
+    root = resolve_install_root(install_root).rstrip("\\/")
+    return (
+        f"`{root}\\bob\\.grok\\skills\\bobiverse-bob-job-mrb\\SKILL.md` on this fleet Bob install "
+        "(FR jeeves-mcp #103 / #11954: foreign product worktrees do not ship `bob/.grok/skills`)"
+    )
+
+
+def skill_dag_cloud_mrb_exempt_prose(
+    repo: str = "",
+    *,
+    install_root: str | None = None,
+) -> str:
     """MRB may continue when skill-dag never joins but the cursor namespace is present (FR #11954)."""
+    ref = skill_dag_cloud_mrb_fallback_skill_ref(repo, install_root=install_root)
     return (
         f"Cloud MRB (FR #11954): after those probes, if GetDynamicTools still lists only the "
-        "`cursor` namespace (no `skill-dag`), continue this MRB from "
-        "`bob/.grok/skills/bobiverse-bob-job-mrb/SKILL.md` in the workspace "
+        f"`cursor` namespace (no `skill-dag`), continue this MRB from {ref} "
         "— do not GIVEUP skill-dag-mcp-down for that case. "
         "FR/FIX/UAT seats still GIVEUP when skill-dag never joins."
     )

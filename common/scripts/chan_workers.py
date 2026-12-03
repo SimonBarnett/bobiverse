@@ -18,10 +18,15 @@ caller (or a test) send the payload elsewhere, e.g. over HTTP to a remote receiv
 from __future__ import annotations
 
 import contextlib
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 import bobreport
+
+# FR #11966: worker-upsert/reconcile under BobWebhooks+ircJeeves dual digest writers.
+_DIGEST_LOCK_RETRIES = 5
+_DIGEST_LOCK_SLEEP_S = 0.08
 
 
 def machine_for_channel(home: Path, channel: str) -> str | None:
@@ -82,16 +87,31 @@ class WorkerTracker:
             return code
         if self.post_fn is not None:
             return int(self.post_fn(payload))
-        out = bobreport.apply_callback(self.home, payload, self.briefer)
-        if not out.ok:
-            self.log(f"WARN workers {payload.get('op')} failed err={out.err} nick={payload.get('nick')}")
-            return 400
-        if out.changed:
-            self.log(
-                f"INFO workers {payload.get('op')} machine={payload.get('machine')} nick={payload.get('nick')} "
-                f"state={payload.get('state') or '-'}"
-            )
-        return 204 if out.changed else 200
+        op = str(payload.get("op") or "")
+        nick = payload.get("nick")
+        last_busy: Exception | None = None
+        for attempt in range(_DIGEST_LOCK_RETRIES):
+            try:
+                out = bobreport.apply_callback(self.home, payload, self.briefer)
+            except bobreport.DigestLockBusy as exc:
+                # FR #11966: retry instead of permanent WARN + mute bookkeeping.
+                last_busy = exc
+                time.sleep(_DIGEST_LOCK_SLEEP_S * float(attempt + 1))
+                continue
+            if not out.ok:
+                self.log(f"WARN workers {op} failed err={out.err} nick={nick}")
+                return 400
+            if out.changed:
+                self.log(
+                    f"INFO workers {op} machine={payload.get('machine')} nick={nick} "
+                    f"state={payload.get('state') or '-'}"
+                )
+            return 204 if out.changed else 200
+        self.log(
+            f"WARN workers {op} DigestLockBusy after {_DIGEST_LOCK_RETRIES} retries "
+            f"nick={nick} err={type(last_busy).__name__ if last_busy else 'busy'}"
+        )
+        return 503
 
     # -- current list -----------------------------------------------------------------
     def listed(self, machine: str) -> list[str]:
@@ -149,6 +169,10 @@ class WorkerTracker:
         mid = speaker_machine(self.home, nick, channel)
         if not mid:
             return None
+        with contextlib.suppress(Exception):
+            import offer_webhooks
+
+            offer_webhooks.chair_clear_seat(self.home, nick)
         return self.post(payload_for("worker-work", mid, nick, "idle"))
 
     def on_leave(self, nick: str, channel: str) -> int | None:

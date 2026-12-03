@@ -276,6 +276,41 @@ def cursor_tokens_message(exe: str, install_root: Path | str) -> str:
     return ""
 
 
+def cloud_seat_block_reason(
+    install_root: Path | str,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Non-empty when this cloud seat must not join IRC or the digest."""
+    exe, _profile = resolve_agent_cmd(env)
+    return cursor_tokens_message(exe or "agent.cmd", install_root)
+
+
+def leave_shop(
+    sock: Any,
+    nick: str,
+    *,
+    reason: str,
+    detail: str,
+    install_root: Path | str,
+    log: Callable[[str], None],
+) -> None:
+    """Stop advertising a seat that cannot say !bored. Digest remove, then QUIT."""
+    publish_seat_closed(nick)
+    report_agent_error(
+        nick=nick,
+        job="-",
+        reason=reason,
+        detail=detail,
+        install_root=install_root,
+        log=log,
+    )
+    try:
+        _irc_send(sock, "QUIT :cannot-bored")
+    except Exception:
+        pass
+    log(log_line("leave", nick, reason=reason))
+
+
 def _repo_is_bobiverse(repo: str) -> bool:
     raw = (repo or "").strip().lower()
     if not raw:
@@ -809,11 +844,48 @@ def agent_exit_detail(
     return f"exit_{code}"
 
 
+def _model_uses_cursor_agent(model: str) -> bool:
+    """Weights may stamp Grok CLI while the model id is still a Cursor seat (FR #12503)."""
+    mid = str(model or "").strip().lower()
+    if not mid:
+        return False
+    if mid.startswith("composer") or mid.startswith("cursor/"):
+        return True
+    if "grok" in mid or mid.startswith("xai/"):
+        return False
+    return False
+
+
+def _resolve_grok_agent_exe() -> Path | None:
+    """LocalSystem often lacks ``.grok\\bin\\agent.exe``; use the interactive owner (FR #12503)."""
+    homes: list[Path] = []
+    profile = (os.environ.get("USERPROFILE") or "").strip()
+    if profile:
+        homes.append(Path(profile))
+    try:
+        import bobreport
+
+        ihome = bobreport._interactive_grok_user_home()
+        if ihome is not None:
+            homes.append(Path(ihome))
+    except Exception:
+        pass
+    seen: set[str] = set()
+    for home in homes:
+        key = str(home).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        candidate = home / ".grok" / "bin" / "agent.exe"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def _grok_agent_exe() -> str:
-    home = os.environ.get("USERPROFILE") or str(Path.home())
-    candidate = Path(home) / ".grok" / "bin" / "agent.exe"
-    if candidate.is_file():
-        return str(candidate)
+    resolved = _resolve_grok_agent_exe()
+    if resolved is not None:
+        return str(resolved)
     return "agent.exe"
 
 
@@ -825,6 +897,13 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
     launcher = rd / "launch-cursor.ps1"
     via = "agent.cmd"
     if not row or not _cli_is_grok(row.get("cli") or ""):
+        (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+        return via
+    model = str(row.get("model") or "").strip()
+    if _model_uses_cursor_agent(model):
+        (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+        return via
+    if _resolve_grok_agent_exe() is None:
         (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
         return via
     if not launcher.is_file():
@@ -1153,7 +1232,16 @@ def read_new_outbox(path: Path | str, offset: int, flush: bool = False) -> tuple
     return lines, offset + len(complete)
 
 
-def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outbox: str = "", nick: str = "") -> str:
+def job_prompt(
+    assign: str,
+    task: str,
+    repo: str,
+    num: str,
+    shop: str = "",
+    outbox: str = "",
+    nick: str = "",
+    install_root: Path | str | None = None,
+) -> str:
     """Program already ACK'd. This nick finishes only its own job."""
     import bob_worker
     import dotnet_sdk
@@ -1165,7 +1253,10 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outb
     agentirc = dotnet_sdk.mrb_dotnet_extra_lines(kind, repo)
     mrb_exempt = ""
     if kind == "MRB":
-        mrb_exempt = " " + bob_worker.skill_dag_cloud_mrb_exempt_prose()
+        mrb_exempt = " " + bob_worker.skill_dag_cloud_mrb_exempt_prose(
+            repo,
+            install_root=str(install_root) if install_root is not None else None,
+        )
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
@@ -1439,11 +1530,61 @@ def dag_mcp_server() -> dict[str, str]:
     return {"name": DAG_MCP_NAME, "url": DAG_MCP_URL}
 
 
+def _job_repo_origin_url(repo: str) -> str:
+    from repo_clone_store import owner_repo
+
+    slug = owner_repo(repo)
+    if not slug:
+        return ""
+    return f"https://github.com/{slug}.git"
+
+
+def ensure_worktree_origin(worktree: Path, repo: str) -> None:
+    """FR SimonBarnett/jeeves-mcp#91: ``origin`` must match the assigned job repo.
+
+    Cloud worktrees are often linked from the bobiverse install; inherited ``origin``
+    would otherwise point at ``SimonBarnett/bobiverse`` and ``git push`` hits the wrong
+    repo (and workflow scope).
+    """
+    if _repo_is_bobiverse(repo):
+        return
+    want = _job_repo_origin_url(repo)
+    if not want or not worktree.is_dir():
+        return
+    get = subprocess.run(
+        ["git", "-C", str(worktree), "remote", "get-url", "origin"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    if get.returncode != 0:
+        subprocess.run(
+            ["git", "-C", str(worktree), "remote", "add", "origin", want],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return
+    have = (get.stdout or "").strip()
+    if have.casefold() == want.casefold():
+        return
+    subprocess.run(
+        ["git", "-C", str(worktree), "remote", "set-url", "origin", want],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
 def prepare_seat_workspace(
     source: str,
     nick: str,
     num: str,
     *,
+    repo: str = "",
     mcp_home: str | None = None,
 ) -> str:
     """Git worktree the agent starts in. Not a skill-repo clone.
@@ -1468,6 +1609,7 @@ def prepare_seat_workspace(
             check=False, capture_output=True, text=True, timeout=60,
         )
     if git_marker.exists():
+        ensure_worktree_origin(dest, repo)
         path = str(dest)
         write_skill_dag_mcp(path, mcp_home or "")
         return path
@@ -2114,9 +2256,67 @@ def _publish_cloud_seat_work(install_root: Path | str, nick: str, body: str, log
         posted = bobreport.publish_seat_work(root / "home", nick, body)
     except Exception as exc:  # noqa: BLE001
         log(log_line("seat-work", nick, reason=type(exc).__name__))
+        report_agent_error(
+            nick=nick, job="-", reason="seat-work",
+            detail=type(exc).__name__, install_root=root, log=log, exc=exc,
+        )
         return
     if posted:
         log(log_line("seat-work", nick, state=posted.get("state"), work=str(posted.get("work") or "")[:80]))
+
+
+def intake_announce_ref(resp: Any) -> str:
+    """Issue number, URL, or intake id from a webhook body. Empty when the body has none."""
+    reader = getattr(resp, "read", None)
+    if not callable(reader):
+        return ""
+    try:
+        raw = reader() or b""
+        doc = json.loads(raw.decode("utf-8", errors="replace") or "{}")
+    except Exception:
+        return ""
+    if not isinstance(doc, dict):
+        return ""
+    number = doc.get("number") or doc.get("issue_number")
+    if str(number or "").strip().isdigit():
+        return f"https://github.com/SimonBarnett/bobiverse/issues/{int(number)}"
+    url = str(doc.get("html_url") or doc.get("url") or "").strip()
+    if url.startswith("http"):
+        return url
+    iid = str(doc.get("intake_id") or "").strip()
+    return iid
+
+
+def announce_seat_error(install_root: Path | str, nick: str, why: str, ref: str) -> None:
+    """Bob says the intake issue in the shop. The seat nick is not the speaker."""
+    machine = (nick or "").split("-")[0].strip().lower()
+    if not machine:
+        return
+    ref_bit = (ref or "queued").replace("\r", " ").replace("\n", " ")
+    text = f"seat error {nick} {why} {ref_bit}"[:400]
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    try:
+        from irc_agent import write_outbox_line
+
+        write_outbox_line(root / "home" / "outbox.txt", text, channel=f"#{machine}")
+    except Exception:
+        return
+
+
+def model_stdout_tail(lines: list[str] | None, limit: int = 4000) -> str:
+    """Last slice of model stdout. Secrets are redacted before it is logged or filed."""
+    blob = "\n".join(lines or []).strip()
+    if not blob:
+        return ""
+    try:
+        import crash_report
+
+        blob = crash_report.redact(blob)
+    except Exception:
+        pass
+    if len(blob) > limit:
+        blob = blob[-limit:]
+    return blob
 
 
 def report_agent_error(
@@ -2129,10 +2329,14 @@ def report_agent_error(
     log: Callable[[str], None],
     opener: Callable[..., Any] | None = None,
     exc: BaseException | None = None,
+    stdout: str = "",
 ) -> None:
     """CAST IRON: every cloud-agent error is an intake issue on bobiverse."""
     why = cloud_intake_why(reason, detail, exc=exc)
     evidence = safe_irc_reason(detail)
+    model_out = (stdout or "").strip()
+    if model_out:
+        log(log_line("model-stdout", nick, job=job, text=model_out[:500]))
     intake_key = f"cloud-agent:{nick}:{job}:{why}"[:128]
     payload = {
         "kind": "issue",
@@ -2143,6 +2347,8 @@ def report_agent_error(
             f"where: {nick} job {job}\n"
             f"evidence: {evidence}\n"
             f"agent log: home/cloud-seats/{nick}/agent.log\n"
+            f"--- model stdout ---\n{model_out}\n"
+            f"---\n"
             f"fix: the ear raises {why} with POST /bob/v1/intake"
         ),
         "idempotency_key": intake_key,
@@ -2153,9 +2359,11 @@ def report_agent_error(
     data = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
     open_url = opener or urllib.request.urlopen
+    ref = ""
     try:
         with open_url(request, timeout=15) as resp:
             log(log_line("intake", nick, job=job, status=getattr(resp, "status", "")))
+            ref = intake_announce_ref(resp)
     except Exception as exc:  # noqa: BLE001 - queue locally, never drop the error
         name = "report-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", f"{nick}-{job}-{why}")[:80] + ".json"
         try:
@@ -2175,6 +2383,8 @@ def report_agent_error(
         except OSError:
             pass
         log(log_line("intake", nick, job=job, reason=type(exc).__name__, queued=name))
+        ref = ref or "queued"
+    announce_seat_error(install_root, nick, why, ref or "filed")
 
 
 def run_one_seat(
@@ -2213,7 +2423,21 @@ def run_one_seat(
     reason, source = _seat_suppressed()
     if reason:
         log(log_line("suppressed", nick, reason=reason, source=source))
-        return
+        publish_seat_closed(nick)
+        return "suppressed"
+    block = cloud_seat_block_reason(install_root, key_env)
+    if block:
+        publish_seat_closed(nick)
+        report_agent_error(
+            nick=nick,
+            job="-",
+            reason="no_tokens_remaining",
+            detail=block,
+            install_root=install_root,
+            log=log,
+        )
+        log(log_line("leave", nick, reason="no_tokens_remaining"))
+        return "no_tokens_remaining"
     log(log_line("connect", nick, model=model, build=build))
     ws_url = str(os.environ.get("BOB_IRC_WS_URL") or "").strip()
     if ws_url:
@@ -2254,7 +2478,23 @@ def run_one_seat(
                 return
             if has_work and not force:
                 return
-            _irc_send(sock, f"PRIVMSG {shop} :!bored")
+            moment = "after_work" if after_end else "start"
+            try:
+                import offer_webhooks
+
+                if moment not in offer_webhooks.ear_bored_moments():
+                    return
+            except Exception:
+                pass
+            try:
+                _irc_send(sock, f"PRIVMSG {shop} :!bored")
+            except OSError as exc:
+                leave_shop(
+                    sock, nick, reason="bored-send-failed", detail=type(exc).__name__,
+                    install_root=install_root, log=log,
+                )
+                stop.set()
+                raise ConnectionError("bored-send-failed") from exc
             log(log_line("!BORED", nick))
             publish_shop_seat(nick)
             last_bored = now
@@ -2296,7 +2536,6 @@ def run_one_seat(
                     log(log_line("HELO", nick, model=model, build=build))
                     helo_sent = True
                     note_cloud_connected(nick, True)
-                    publish_shop_seat(nick)
                     _say_bored()
                 if "PRIVMSG" not in line or not helo_sent:
                     continue
@@ -2464,6 +2703,7 @@ def run_one_seat(
                     workspace_for_repo(parsed["repo"], install_root),
                     nick,
                     parsed["num"],
+                    repo=parsed["repo"],
                     mcp_home=child_env.get("USERPROFILE") or None,
                 )
                 if not (workspace or "").strip():
@@ -2480,7 +2720,14 @@ def run_one_seat(
                     )
                     continue
                 prompt = job_prompt(
-                    trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox), nick
+                    trailing.strip(),
+                    parsed["task"],
+                    parsed["repo"],
+                    parsed["num"],
+                    shop,
+                    str(outbox),
+                    nick,
+                    install_root=install_root,
                 )
                 if gh_source == "none":
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
@@ -2499,11 +2746,11 @@ def run_one_seat(
                     _receipt(wire, "outbox")
                     _receipt(f"reason={token_msg}", "outbox")
                     log(log_line("NACK", nick, task=parsed["task"], job=job, reason="no_tokens_remaining"))
-                    report_agent_error(
-                        nick=nick, job=job, reason="no_tokens_remaining",
-                        detail=token_msg, install_root=install_root, log=log,
+                    leave_shop(
+                        sock, nick, reason="no_tokens_remaining", detail=token_msg,
+                        install_root=install_root, log=log,
                     )
-                    continue
+                    return "no_tokens_remaining"
                 run_dir = outbox.parent / "run"
                 launcher = run_dir / "launch-cursor.ps1"
                 argv = cursor_worker_argv(
@@ -2645,6 +2892,7 @@ def run_one_seat(
                                     report_agent_error(
                                         nick=nick, job=job, reason=payload.split()[0],
                                         detail=payload, install_root=install_root, log=log,
+                                        stdout=model_stdout_tail(collected),
                                     )
                         if (
                             not finished
@@ -2665,6 +2913,7 @@ def run_one_seat(
                                 detail=detail,
                                 install_root=install_root,
                                 log=log,
+                                stdout=model_stdout_tail(collected),
                             )
                             finish = agent_stall_giveup_line(
                                 parsed["task"], parsed["repo"], parsed["num"]
@@ -2714,6 +2963,7 @@ def run_one_seat(
                                     report_agent_error(
                                         nick=nick, job=job, reason=payload.split()[0],
                                         detail=payload, install_root=install_root, log=log,
+                                        stdout=model_stdout_tail(collected),
                                     )
                         if not finished:
                             finish_blob = list(collected)
@@ -2754,6 +3004,7 @@ def run_one_seat(
                                 report_agent_error(
                                     nick=nick, job=job, reason="GIVEUP", detail=finish,
                                     install_root=install_root, log=log,
+                                    stdout=model_stdout_tail(finish_blob),
                                 )
                         if proc.poll() is None:
                             proc.terminate()
@@ -2787,6 +3038,7 @@ def run_one_seat(
                         install_root=install_root,
                         log=log,
                         exc=exc,
+                        stdout=model_stdout_tail(locals().get("collected")),
                     )
                     has_work = False
                     next_bored_at = time.monotonic() + BORED_AFTER_END_S
@@ -2863,7 +3115,7 @@ def run_pair(
             if stop.is_set():
                 return
             try:
-                run_one_seat(
+                outcome = run_one_seat(
                     host=host,
                     port=port,
                     nick=nick,
@@ -2878,26 +3130,37 @@ def run_pair(
                     stop=stop,
                     suppress_check=suppress_check,
                 )
+                if outcome == "no_tokens_remaining":
+                    stop.wait(60.0)
+                    continue
             except ConnectionError as exc:
                 err_fields = exception_log_fields(exc)
                 msg = str(err_fields.get("reason") or type(exc).__name__)
                 delay = note_connect_failure(msg)
                 write(log_line("cloud-agent-failure", nick, retry_s=int(delay), **err_fields))
-                if safe_irc_reason(str(exc)) != "suppressed":
-                    job = _CLOUD_ACTIVE_JOB.get(nick, "")
-                    if job:
-                        report_agent_error(
-                            nick=nick,
-                            job=job,
-                            reason="ConnectionError",
-                            detail=safe_irc_reason(str(exc)) or msg,
-                            install_root=install_root,
-                            log=write,
-                        )
+                if safe_irc_reason(str(exc)) not in ("suppressed", "bored-send-failed"):
+                    job = _CLOUD_ACTIVE_JOB.get(nick, "") or "-"
+                    report_agent_error(
+                        nick=nick,
+                        job=job,
+                        reason="ConnectionError",
+                        detail=safe_irc_reason(str(exc)) or msg,
+                        install_root=install_root,
+                        log=write,
+                    )
             except Exception as exc:  # noqa: BLE001 - recycle this nick only
                 err_fields = exception_log_fields(exc)
                 delay = note_connect_failure(str(err_fields.get("reason") or "error"))
                 write(log_line("cloud-agent-failure", nick, retry_s=int(delay), **err_fields))
+                report_agent_error(
+                    nick=nick,
+                    job=_CLOUD_ACTIVE_JOB.get(nick, "") or "-",
+                    reason=str(err_fields.get("reason") or type(exc).__name__),
+                    detail=safe_irc_reason(str(exc)) or type(exc).__name__,
+                    install_root=install_root,
+                    log=write,
+                    exc=exc,
+                )
             if stop.is_set():
                 return
             target_now = _bob_seats.cloud_target(install_root)

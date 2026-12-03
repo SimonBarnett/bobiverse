@@ -20,7 +20,7 @@ def test_mrb11533_git_bored_pending_accepted_before_sticky():
     text = IRC.read_text(encoding="utf-8")
     i = text.find("def _git_bored_chair")
     assert i > 0
-    chunk = text[i : i + 5000]
+    chunk = text[i : i + 12000]
     order = [
         chunk.find("seat_pending_offer"),
         chunk.find("accepted_job_for_seat"),

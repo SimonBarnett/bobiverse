@@ -17,19 +17,30 @@ import time
 from pathlib import Path
 from typing import Any
 
-from _common import EXIT_FINDING, EXIT_OK, non_chair_overlay, resolve_homes, run_check
+from _common import (
+    EXIT_ERROR,
+    EXIT_FINDING,
+    EXIT_OK,
+    ensure_script_dir_on_path,
+    non_chair_overlay,
+    resolve_homes,
+    run_check,
+)
 
 BOBCALLBACK_PORT = 7700
 
 
-def _scripts_dir() -> Path:
-    return Path(__file__).resolve().parents[3] / "common" / "scripts"
-
-
 def _load_clf():
-    root = str(_scripts_dir())
-    if root not in sys.path:
-        sys.path.insert(0, root)
+    """FR #11965: walk for common/scripts (repo + flat install); no parents[N]."""
+    found = ensure_script_dir_on_path(
+        "chair_log_freshness.py",
+        start=Path(__file__).resolve().parent,
+    )
+    if found is None:
+        raise ModuleNotFoundError(
+            "No module named 'chair_log_freshness' "
+            "(searched upward for common/scripts/chair_log_freshness.py)"
+        )
     import chair_log_freshness as clf  # noqa: WPS433
 
     return clf
@@ -121,6 +132,8 @@ def check(args):
         return payload, EXIT_OK
 
     heal = None
+    restart = None
+    overlay = non_chair_overlay(chair, digest, require_missing_queue=False)
     do_heal = not bool(getattr(args, "no_heal", False))
     if snap.get("stalled"):
         findings.append(
@@ -136,6 +149,30 @@ def check(args):
             except Exception as e:
                 heal = {"attempted": True, "error": f"{type(e).__name__}:{e}"}
                 notes.append(f"heal error: {heal['error']}")
+            # FR #11966: ordered restart only on chair-local host (walrus). Non-chair
+            # overlay must not Stop/Start local BobWebhooks+ircJeeves (flamingo :7700 up).
+            try:
+                import health as health_mod
+
+                if overlay:
+                    restart = {
+                        "attempted": False,
+                        "skipped": "non_chair_overlay",
+                        "require_machine": "walrus",
+                        "fr": 11966,
+                    }
+                    notes.append(
+                        "FR #11966 skip local ordered restart on non_chair_overlay; "
+                        "live heal require_machine=walrus"
+                    )
+                else:
+                    restart = health_mod.heal_restart_ircjeeves_mute()
+                    notes.append(
+                        f"FR #11966 restart ircJeeves actions={restart.get('actions')} ok={restart.get('ok')}"
+                    )
+            except Exception as e:
+                restart = {"attempted": True, "error": f"{type(e).__name__}:{e}"}
+                notes.append(f"FR #11966 restart error: {restart['error']}")
 
     ok = not findings
     return (
@@ -145,10 +182,12 @@ def check(args):
             "stalled": bool(snap.get("stalled")),
             "stall": snap,
             "heal": heal,
+            "restart": restart,
             "findings": findings,
             "notes": notes,
             "marker": "fr9871_cmd_trace_stall",
             "require_machine_live": "walrus",
+            "fr_11966": True,
         },
         EXIT_OK if ok else EXIT_FINDING,
     )

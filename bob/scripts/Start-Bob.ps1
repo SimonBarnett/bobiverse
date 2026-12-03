@@ -41,10 +41,37 @@ New-Item -ItemType Directory -Force -Path $BobHome | Out-Null
 $env:BOB_MACHINE_ID = $MachineId
 # Self-update on start: see the v0.1.17 block below (Update-BobiverseService.ps1).
 
+# FR #12247: never fail Start-Bob because console Write-Host hit ENOSPC / IOException.
+function Write-BobStartHost {
+    param([Parameter(Mandatory = $true)][string]$Message)
+    try {
+        Write-Host $Message
+    } catch {
+        try {
+            Add-Content -LiteralPath (Join-Path $BobHome 'start-bob.log') -Value $Message -ErrorAction SilentlyContinue
+        } catch { }
+    }
+}
+
+# Flamingo CAST IRON / FR #12247: NSSM BOB_SEAT_TARGET / BOB_CLOUD_SEAT_TARGET > 0
+# keeps cloud seats on. Clear stale BOB_CLOUD_DISABLED. Do not delete
+# run\cloud-seats.disabled here (ops marker).
+$pinnedSeatTarget = 0
+foreach ($k in @('BOB_SEAT_TARGET', 'BOB_CLOUD_SEAT_TARGET')) {
+    $rawPin = [string](Get-Item -Path "Env:$k" -ErrorAction SilentlyContinue).Value
+    if ($rawPin -match '^\d+$' -and [int]$rawPin -gt $pinnedSeatTarget) {
+        $pinnedSeatTarget = [int]$rawPin
+    }
+}
+if ($pinnedSeatTarget -gt 0) {
+    Remove-Item Env:BOB_CLOUD_DISABLED -ErrorAction SilentlyContinue
+    Write-BobStartHost ("INFO cloud-only pin BOB_*SEAT_TARGET={0}; ignore cloud-seats.disabled / BOB_CLOUD_DISABLED" -f $pinnedSeatTarget)
+}
+
 # Ergo server PASS from config\ergo.password / home / env (public MSI no longer embeds - issue #4).
 [void](Import-BobiverseErgoPassword -InstallRoot $InstallRoot -HomeDir $BobHome)
 if (-not $env:BOB_IRC_PASSWORD) {
-    Write-Host 'WARN BOB_IRC_PASSWORD unset - TLS to irc.ntsa.uk will fail without config\ergo.password'
+    Write-BobStartHost 'WARN BOB_IRC_PASSWORD unset - TLS to irc.ntsa.uk will fail without config\ergo.password'
 }
 
 # Issue #8: SASL as bob-{machine} so reserved Bob-* nicks get 001 (NickServ account owns the nick).
@@ -69,9 +96,9 @@ if (Test-Path -LiteralPath $nsFile) {
 #   suppress Sync AND Update invocation before either begins). Release-only opt out: BOB_AUTOUPDATE=0.
 function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     param([Parameter(Mandatory)][string]$InstallRoot)
-    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130 / #12144 / #12146: stale bob-tray can reap this NSSM wrapper during sync;
-    # reload before sync even when no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720,
-    # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616 flamingo; class #12072).
+    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12126 / #12130 / #12136 / #12144 / #12146: stale bob-tray can reap this NSSM wrapper during sync;
+    # reload before sync even when no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720, #12107 pid 25952,
+    # #12109 pid 30268, #12122 pid 41892, #12115 pid 44520, #12126 pid 47472, #12130 pid 33112, #12136 pid 24520, #12144 pid 22104, #12146 pid 13616 flamingo; class #12072).
     Write-Host 'INFO FR #12144 pre-sync silent-watchdog tray reload begin'
     $preSyncStartedUtc = [DateTime]::UtcNow
     try {
@@ -85,11 +112,25 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
             if (Get-Command Invoke-BobTraySilentWatchdogForceNewIfStale -ErrorAction SilentlyContinue) {
                 $forceStartedUtc = $preSyncStartedUtc.AddSeconds(-5)
                 $forced = [bool](Invoke-BobTraySilentWatchdogForceNewIfStale -InstallRoot $InstallRoot -LogTag 'FR #12144 pre-sync')
+                $settleCutoff = $forceStartedUtc
+                $staleByPin = $false
+                if (-not $forced -and (Get-Command Get-BobTraySilentWatchdogPinNewestUtc -ErrorAction SilentlyContinue)) {
+                    $pinUtc = Get-BobTraySilentWatchdogPinNewestUtc -InstallRoot $InstallRoot
+                    if ($pinUtc -and (Get-Command Get-BobTrayStaleSilentReaperProcessIds -ErrorAction SilentlyContinue)) {
+                        $staleIds = @(Get-BobTrayStaleSilentReaperProcessIds -NotBeforeUtc $pinUtc)
+                        if ($staleIds.Count -gt 0) {
+                            $staleByPin = $true
+                            $settleCutoff = $pinUtc
+                            Write-Host ("INFO FR #12136 pre-sync settle stale_tray={0} pin_utc={1}" -f ($staleIds -join ','), $pinUtc.ToString('o'))
+                        }
+                    }
+                }
                 $trayPresent = (@(Get-Process -Name 'bob-tray' -ErrorAction SilentlyContinue).Count -gt 0)
-                $needSettle = $forced -or $trayPresent
+                $needSettle = $forced -or $trayPresent -or $staleByPin
                 $settleOk = $true
                 if ($needSettle -and (Get-Command Wait-BobTraySilentWatchdogForceNewSettle -ErrorAction SilentlyContinue)) {
-                    $settleOk = [bool](Wait-BobTraySilentWatchdogForceNewSettle -NotBeforeUtc $forceStartedUtc -LogTag 'FR #12144 pre-sync')
+                    $settleTag = if ($staleByPin -and -not $forced) { 'FR #12136 pre-sync pin-stale' } else { 'FR #12144 pre-sync' }
+                    $settleOk = [bool](Wait-BobTraySilentWatchdogForceNewSettle -NotBeforeUtc $settleCutoff -LogTag $settleTag)
                 }
                 if (-not $settleOk) {
                     Write-Host 'WARN FR #12144 pre-sync tray settle timed out; stale silent reaper may persist'

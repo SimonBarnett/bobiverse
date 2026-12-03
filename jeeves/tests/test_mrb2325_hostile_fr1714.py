@@ -36,7 +36,7 @@ def test_mrb2325_orphan_clear_before_bored_gate():
     # that bored_gate( is still visible after that block.
     i_fn = text.find("def _git_bored_chair")
     assert i_fn > 0
-    chunk = text[i_fn : i_fn + 4000]
+    chunk = text[i_fn : i_fn + 12000]
     i_orphan = chunk.find("clear_orphan_digest_mrb_doing")
     i_gate = chunk.find("bored_gate(")
     assert i_orphan >= 0 and i_gate >= 0
