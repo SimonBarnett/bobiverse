@@ -101,6 +101,7 @@ jobs:
           PSModuleAutoLoadingPreference: All
           PYTHONFAULTHANDLER: "1"
           PYTHONUNBUFFERED: "1"
+          JEEVES_MONITOR_LIVE_REPORT_FIXTURE: none
         run: |
           $root = (Get-Location).Path
           $head = (git rev-parse HEAD).Trim()

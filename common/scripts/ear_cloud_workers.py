@@ -891,7 +891,11 @@ def _grok_agent_exe() -> str:
 
 
 def ensure_cloud_grok_skill_dag_mcp(workspace: str) -> Path | None:
-    """FR #12418 / #13104: Grok agent.exe reads project ``.grok/config.toml``, not Cursor mcp.json."""
+    """FR #12418 / #13104: Grok agent.exe loads project ``.grok/config.toml``, not Cursor ``mcp.json``.
+
+    When the Weights Bob row routes a cloud seat to ``agent.exe``, seed the HTTP
+    skill-dag catalog so GetDynamicTools exposes the ``skill-dag`` namespace.
+    """
     root = (workspace or "").strip()
     if not root:
         return None
@@ -1718,7 +1722,6 @@ def write_skill_dag_mcp(workspace: str, home: str) -> Path | None:
     if not root:
         return None
     import bob_worker
-
     bob_worker.write_skill_dag_mcp_config(root)
     return bob_worker.write_cursor_skill_dag_mcp_config(root, home=home or None)
 
