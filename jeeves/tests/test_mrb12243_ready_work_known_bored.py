@@ -29,8 +29,9 @@ def test_mrb12243_bored_fallthrough_when_ready_not_known():
 
 def test_mrb12243_chair_gitlocal_only_when_ready_known():
     text = IRC.read_text(encoding="utf-8")
-    i = text.find("def _git_bored_chair")
-    assert i > 0
-    chunk = text[i : i + 8000]
     needle = "gitlocal_offer_enabled() and gitclaim.ready_work_known()"
-    assert needle in chunk
+    assert needle in text
+    i = text.find("def _git_bored_chair")
+    only_i = text.find("only_key = None", i)
+    needle_i = text.find(needle, i)
+    assert i > 0 and only_i > 0 and needle_i > only_i
