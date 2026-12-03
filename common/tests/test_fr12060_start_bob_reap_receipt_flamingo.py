@@ -43,6 +43,13 @@ def test_fr12060_presync_invoked_before_no_update_guard():
     assert "FR #12060" in t
 
 
+def test_fr12060_presync_playbook_cites_flamingo_receipt_pid():
+    t = START.read_text(encoding="utf-8")
+    pre_idx = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
+    block = t[pre_idx : pre_idx + 2500]
+    assert "#12060 pid 47640" in block
+
+
 def test_fr12060_start_bob_pre_sync_tray_reload_before_out_of_process_sync():
     t = START.read_text(encoding="utf-8")
     assert "Invoke-BobStartPreSyncSilentWatchdogTrayReload" in t
