@@ -21,6 +21,7 @@ JEEVES_MCP_MRB_PYTEST_FALLBACK: tuple[str, ...] = (
     "tests/test_fr8_legacy_redirect_docs.py",
     "tests/test_mrb13_list_skills.py",
     "tests/test_mrb19_hostile_monitor_start_legacy_contiguous.py",
+    "tests/test_mrb62_hostile_launcher_bob_mcp_alignment.py",
 )
 
 JEEVES_MCP_DOTNET_TEST_PROJECTS: tuple[str, ...] = (
