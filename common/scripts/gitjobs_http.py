@@ -12,6 +12,7 @@ update: title, url, and state only.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -21,6 +22,10 @@ GIT_PATH = "/gitlocal"
 WORK_PATH = "/gitlocal/work"
 NOTES_PATH = "/gitlocal/notes"
 _TASK_RANK = {"MRB": 0, "UAT": 1, "FR": 2, "FIX": 3}
+# Same shapes as gitclaim.REAP_SILENT_TITLE_RE and SEAT_WIRE_RECEIPT_TITLE_RE.
+_RECEIPT_TITLE_RE = re.compile(
+    r"(?i)^reap:\s*silent\b|^seat\s+(?:GIVEUP|NACK)\s+|^seat\s+NAK\s+\S+\s+!bored\b"
+)
 _BUCKETS = frozenset({"unaccepted", "accepted", "done"})
 _MUTABLE = ("seq", "url", "title", "row_state", "payload", "depends_on", "focus_priority")
 _OFFER_PINS = ("offered_to", "offered_ts", "offered_channel", "offered_via")
@@ -275,6 +280,8 @@ def _work_list(conn, backend: str, filt: dict) -> list[dict]:
     for row in rows:
         blocked = _blocked(row, open_keys)
         if blocked and not show_blocked:
+            continue
+        if _RECEIPT_TITLE_RE.match(str(row.get("title") or "").strip()):
             continue
         row = dict(row)
         row["blocked"] = blocked
