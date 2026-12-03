@@ -216,3 +216,12 @@ def test_fr12670_reap_silent_close_comment_cites_receipt():
     assert "FR #12670" in rsr.CLOSE_COMMENT
     assert "30740" in rsr.CLOSE_COMMENT
     assert "FR #12146" in rsr.CLOSE_COMMENT
+
+
+def test_mrb12671_close_comment_chronology_before_later_flamingo_receipts():
+    """FIX #12671: rebase must not shuffle later flamingo receipt lines after #12670."""
+    import reap_silent_receipt as rsr
+
+    c = rsr.CLOSE_COMMENT
+    assert c.index("FR #12670") < c.index("FR #12684")
+    assert c.index("30740") < c.index("17872")
