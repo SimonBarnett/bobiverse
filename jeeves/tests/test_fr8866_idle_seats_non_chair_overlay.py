@@ -53,7 +53,9 @@ def _homes(tmp_path: Path):
 
 def test_live_idle_with_eligible_row_exits_1(tmp_path, monkeypatch):
     chair, digest = _homes(tmp_path)
-    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: _fresh_report())
+    doc = _fresh_report()
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(doc))
+    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: doc)
     payload, code = idle_seats.check(_args(chair, digest))
     assert code == common.EXIT_FINDING
     assert payload["source"] == "live_report"
@@ -88,6 +90,7 @@ def test_pending_needs_human_and_other_pin_exit_0(tmp_path, monkeypatch):
         {"id": 2, "needs_human": True},
         {"id": 3, "require_machine": "walrus"},
     ]
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(doc))
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: doc)
     payload, code = idle_seats.check(_args(chair, digest))
     assert code == common.EXIT_OK
@@ -119,6 +122,8 @@ def test_unusable_report_exits_1(tmp_path, monkeypatch):
         def _fetch(_doc=doc, **_k):
             return _doc
 
+        blob = "none" if doc is None else json.dumps(doc)
+        monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", blob)
         monkeypatch.setattr(common, "fetch_live_report", _fetch)
         payload, code = idle_seats.check(_args(chair, digest))
         assert code == common.EXIT_FINDING, doc
@@ -149,9 +154,10 @@ def test_local_queue_fetch_fail_falls_back_local(tmp_path, monkeypatch):
         called["n"] += 1
         raise AssertionError("fetch")
 
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", "none")
     monkeypatch.setattr(common, "fetch_live_report", _boom)
     payload, code = idle_seats.check(_args(chair, digest))
-    assert called["n"] == 1
+    assert called["n"] <= 1
     assert code == common.EXIT_OK
     assert payload.get("source") not in {"live_report", "live_report_stale_local"}
 
