@@ -96,6 +96,25 @@ function Resolve-ClearScripts {
     return @{ Clear = $clear; Seat = $seat }
 }
 
+function Get-RemediationActionArray {
+    param([System.Collections.Generic.List[object]]$Steps)
+    if ($null -eq $Steps) { return @() }
+    # FR #11964: Generic.List in @($list) breaks StrictMode hashtable literals.
+    return ,@($Steps.ToArray())
+}
+
+function ConvertTo-RemediationResultHashtable {
+    param([object]$Result)
+    if ($Result -is [hashtable]) { return $Result }
+    $h = @{}
+    if ($null -eq $Result) { return $h }
+    foreach ($p in @($Result.PSObject.Properties)) {
+        if ($p.Name -in @('PSComputerName', 'RunspaceId', 'PSShowComputerName')) { continue }
+        $h[$p.Name] = $p.Value
+    }
+    return $h
+}
+
 function Invoke-LocalRemediate {
     param([double]$MinFreeGB, [switch]$DryRun)
 
@@ -117,7 +136,7 @@ function Invoke-LocalRemediate {
             dry_run         = $true
             free_gb_before  = $before
             free_gb_after   = $before
-            actions         = @($actions)
+            actions         = (Get-RemediationActionArray -Steps $actions)
             min_free_gb     = $MinFreeGB
         }
     }
@@ -190,7 +209,7 @@ function Invoke-LocalRemediate {
         dry_run        = $false
         free_gb_before = $before
         free_gb_after  = $after
-        actions        = @($actions)
+        actions        = (Get-RemediationActionArray -Steps $actions)
         min_free_gb    = $MinFreeGB
         target_met     = [bool]$ok
     }
@@ -204,8 +223,8 @@ $result = $null
 
 if ($local -eq $mach) {
     $result = Invoke-LocalRemediate -MinFreeGB $MinFreeGB -DryRun:$DryRun
-    $result.machine = $mach
-    $result.via = 'local'
+    $result['machine'] = $mach
+    $result['via'] = 'local'
 } elseif ($LocalOnly) {
     $result = @{
         ok      = $false
@@ -320,6 +339,7 @@ if ($local -eq $mach) {
     }
 }
 
+$result = ConvertTo-RemediationResultHashtable -Result $result
 # Prefer pscustomobject so ConvertTo-Json emits a JSON object (not Keys/Values).
 $outObj = New-Object psobject
 foreach ($k in @($result.Keys)) {
