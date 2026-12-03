@@ -34,6 +34,40 @@ def test_fr6196_normalize_strips_pid_timestamp_intake_id_keeps_error():
     assert "stall:bored-latency:redqueen" in a
 
 
+def test_seat_giveup_groups_seat_and_job_keeps_reason():
+    a = intake.normalize_message_for_dedupe(
+        "seat GIVEUP redqueen-cloud1 MRB SimonBarnett/bobiverse#11942",
+        "what: seat GIVEUP\nwhere: nick redqueen-cloud1 channel #redqueen\n"
+        "job: MRB SimonBarnett/bobiverse#11942\nreason: reason=exit_1\n"
+        "evidence: GIVEUP MRB SimonBarnett/bobiverse#11942 reason=exit_1\n"
+        "seat log: C:\\ai\\bob\\home\\cloud-seats\\redqueen-cloud1\\agent.log\n"
+        "---- log tail ----\nlaunch MRB #11942 agent.exe missing\n---\n",
+    )
+    b = intake.normalize_message_for_dedupe(
+        "seat GIVEUP redqueen-cloud2 FR SimonBarnett/bobiverse#12438",
+        "what: seat GIVEUP\nwhere: nick redqueen-cloud2 channel #redqueen\n"
+        "job: FR SimonBarnett/bobiverse#12438\nreason: reason=exit_1\n"
+        "evidence: GIVEUP FR SimonBarnett/bobiverse#12438 reason=exit_1\n"
+        "seat log: C:\\ai\\bob\\home\\cloud-seats\\redqueen-cloud2\\agent.log\n"
+        "---- log tail ----\ncompletely different tail\n---\n",
+    )
+    assert a == b
+    assert intake.derive_message_dedupe_key(
+        "seat GIVEUP redqueen-cloud1 MRB SimonBarnett/bobiverse#11942",
+        "reason: reason=exit_1\n---- log tail ----\none\n---\n",
+    ) == intake.derive_message_dedupe_key(
+        "seat GIVEUP redqueen-cloud2 FR SimonBarnett/bobiverse#12438",
+        "reason: reason=exit_1\n---- log tail ----\ntwo\n---\n",
+    )
+    other = intake.normalize_message_for_dedupe(
+        "seat GIVEUP redqueen-cloud1 MRB SimonBarnett/bobiverse#1",
+        "reason: reason=skill-dag-mcp-down\n---- log tail ----\nsame\n---\n",
+    )
+    assert other != a
+    assert "exit_1" in a
+    assert "11942" not in a and "cloud1" not in a
+
+
 def test_fr6196_normalize_keeps_distinct_errors_separate():
     a = intake.normalize_message_for_dedupe(
         "import failure", "Error E_MERGE at tools/dbimport.py:40"

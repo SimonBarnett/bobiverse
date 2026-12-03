@@ -3464,6 +3464,13 @@ def normalize_message_for_dedupe(title: str, body: str) -> str:
     other numbers. Exact match only - no fuzzy merge.
     """
     text = f"{title or ''}\n{body or ''}"
+    # Seat GIVEUP/NACK log tails differ per job. The class is the header.
+    text = re.sub(
+        r"----\s*log tail\s*----.*?(?=\n---|\n_via-intake|\Z)",
+        " ",
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
     # HTML / intake markers (ids inside are volatile)
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.DOTALL)
     # ISO-8601 / common Z timestamps
@@ -3512,6 +3519,13 @@ def normalize_message_for_dedupe(title: str, body: str) -> str:
     text = re.sub(
         r"\b(nick|seat)\b(\s*[:=]\s*)([`'\"]?)([a-z][a-z0-9_.]*)-(\d+)\3",
         r"\1\2\3\4\3",
+        text,
+        flags=re.IGNORECASE,
+    )
+    # Shop seats: redqueen-cloud1 and redqueen-cloud2 are the same machine class.
+    text = re.sub(
+        r"\b([a-z][a-z0-9_.]*)-(?:cloud|cursor|copilot|grok)(\d+)\b",
+        r"\1-seat",
         text,
         flags=re.IGNORECASE,
     )
