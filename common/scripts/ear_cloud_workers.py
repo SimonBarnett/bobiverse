@@ -891,7 +891,7 @@ def _grok_agent_exe() -> str:
 
 
 def launcher_invokes_bare_agent_exe(launcher: Path) -> bool:
-    """True when the script would call ``agent.exe`` by name only (FR #12895 / #12932).
+    """True when the script would call ``agent.exe`` by name only (FR #12895 / #12932 / receipt #12855).
 
     LocalSystem and cloud schtasks have no Grok on PATH; a bare name always fails.
     """
