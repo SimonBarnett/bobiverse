@@ -43,6 +43,23 @@ def test_grok_row_uses_interactive_profile_agent_exe(tmp_path, monkeypatch):
     assert "agent.cmd" not in text.split("\n")[0]
 
 
+def test_grok_row_without_agent_exe_keeps_cursor_launcher(tmp_path, monkeypatch):
+    rd = tmp_path / "run"
+    rd.mkdir()
+    launcher = rd / "launch-cursor.ps1"
+    launcher.write_text("& 'agent.cmd' --trust\n", encoding="utf-8")
+    system = tmp_path / "system32"
+    system.mkdir()
+    monkeypatch.setitem(ecw.os.environ, "USERPROFILE", str(system))
+    import bobreport
+
+    monkeypatch.setattr(bobreport, "_interactive_grok_user_home", lambda: None)
+    row = {"cli": "Grok Build", "model": "grok-4", "context": "", "effort": "high"}
+    via = ecw._apply_bob_row_to_cursor_launcher(rd, str(tmp_path / "wt"), row)
+    assert via == "agent.cmd"
+    assert launcher.read_text(encoding="utf-8") == "& 'agent.cmd' --trust\n"
+
+
 def test_resolve_grok_agent_prefers_interactive_when_system_profile_missing(tmp_path, monkeypatch):
     system = tmp_path / "system32"
     system.mkdir()
