@@ -38,6 +38,8 @@ def test_fr7547_build_jeeves_runs_pytest_before_build():
     assert "--ignore-glob=*opencode*" in text
     assert "JEEVES_PYTEST_SHARD" in text
     assert "matrix:" in text and "shard:" in text
+    # FIX #13069: build-jeeves must not hit the live public /bob/v1/report during pytest.
+    assert "JEEVES_MONITOR_LIVE_REPORT_FIXTURE" in text
 
 
 def test_fr7547_fr7527_login_test_is_under_jeeves_tests():
