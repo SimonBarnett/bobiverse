@@ -423,7 +423,7 @@ if (-not $live) {
     exit 0
 }
 
-# Live path
+# Live path. CredMan is optional: missing target reuses PSSession or current logon (FR #13028).
 $winRm = $null
 $session = $null
 $ownsSession = $true
@@ -431,6 +431,7 @@ try {
     $winRm = Connect-JeevesWalrusWinRmSession -ComputerName $ComputerName -CredTarget $CredTarget -DefaultUser $User -WinRmTimeoutSec $WinRmTimeoutSec
     $session = $winRm.session
     $ownsSession = [bool]$winRm.owns_session
+    $plan.cred_auth = $(if ($winRm.cred_source -eq 'credman') { 'credman' } else { 'current_user' })
 
     # Build locks / busy soft-check on remote chair home (best-effort)
     $pre = Invoke-Command -Session $session -ScriptBlock {
@@ -449,8 +450,20 @@ try {
         if (Test-Path -LiteralPath $locks) {
             try {
                 $doc = Get-Content -LiteralPath $locks -Raw -Encoding UTF8 | ConvertFrom-Json
-                $builds = $doc.builds
-                $result.build_locks_empty = (-not $builds -or (@($builds.PSObject.Properties).Count -eq 0))
+                $builds = @()
+                if ($doc.builds) { $builds = @($doc.builds.PSObject.Properties) }
+                $now = [int64]([DateTime]::UtcNow - [DateTime]'1970-01-01Z').TotalSeconds
+                $live = @($builds | Where-Object {
+                    $seen = 0.0
+                    try { $seen = [double]$_.Value.last_seen } catch { $seen = 0.0 }
+                    if ($seen -le 0) {
+                        try { $seen = [double]$_.Value.started } catch { $seen = 0.0 }
+                    }
+                    # A lock that has not been touched for 2 hours is not a running build.
+                    return ($seen -le 0) -or (($now - $seen) -lt 7200)
+                })
+                $result.build_locks_empty = ($live.Count -eq 0)
+                $result.build_locks_stale = ($builds.Count - $live.Count)
             }
             catch { $result.build_locks_empty = $false }
         }
