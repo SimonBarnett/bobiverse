@@ -49,6 +49,10 @@ CLOSE_COMMENT = (
     "Roslyn VBCSCompiler ``dotnet exec`` server: spare idle compiler host (FR #12597). "
     "Flamingo cloud shop seat ``cloud-worktrees`` workspace (receipt #12654 pid 45992): "
     "FR #12654. "
+    "Flamingo ``D:\\Temp`` Cursor agent ``ps-script`` tool shell without workspace in "
+    "cmdline (receipt #12663 pid 44400 flamingo-cloud2): resident_waiter spares on main; "
+    "reaped when stale in-memory tray reaper lacked loaded parity (same class as FR #12507). "
+    "FR #12663. "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
