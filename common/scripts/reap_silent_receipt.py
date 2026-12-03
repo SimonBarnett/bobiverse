@@ -61,6 +61,8 @@ CLOSE_COMMENT = (
     "flamingo-cloud2): resident_waiter spares on main; reaped when stale in-memory tray reaper "
     "lacked loaded parity (same class as FR #12663). "
     "FR #12713. "
+    "Same class on flamingo-cloud1 before that build loaded (FR #12735 pid 29264). "
+    "FR #12735. "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
