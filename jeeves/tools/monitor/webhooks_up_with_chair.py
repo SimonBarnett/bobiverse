@@ -309,8 +309,8 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
     listening = _port_listening(BOBCALLBACK_PORT)
     ok_probe, status, detail = probe_local_report(url)
     pub_ok, pub_status, pub_detail = probe_public_report(pub_url)
-    dig_ok, dig_status, dig_detail = probe_local_digest(dig_url)
-    pub_dig_ok, pub_dig_status, pub_dig_detail = probe_public_digest(pub_dig_url)
+    dig_ok, dig_status, dig_detail = False, 0, "not_used"
+    pub_dig_ok, pub_dig_status, pub_dig_detail = False, 0, "not_used"
     heal: dict[str, Any] = {}
     findings: list[str] = []
     notes: list[str] = []
@@ -384,8 +384,8 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
         chair_up = irc.lower() == "running"
         ok_probe, status, detail = probe_local_report(url)
         pub_ok, pub_status, pub_detail = probe_public_report(pub_url)
-        dig_ok, dig_status, dig_detail = probe_local_digest(dig_url)
-        pub_dig_ok, pub_dig_status, pub_dig_detail = probe_public_digest(pub_dig_url)
+        dig_ok, dig_status, dig_detail = False, 0, "not_used"
+        pub_dig_ok, pub_dig_status, pub_dig_detail = False, 0, "not_used"
         listening = _port_listening(BOBCALLBACK_PORT)
         if chair_up and ok_probe and pub_ok:
             findings = []
