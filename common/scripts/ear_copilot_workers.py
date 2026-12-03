@@ -379,8 +379,7 @@ class CopilotSupervisor:
         return bc.active_seat_target(self.install_root)
 
     def desired_nicks(self) -> list[str]:
-        if not self.allowance_ok():
-            return []
+        # Start from the stored target. Pool and GitHub token are not a start gate.
         return bc.copilot_nicks_up_to(self.machine, self.target())
 
     def live_nicks(self) -> list[str]:
@@ -392,7 +391,7 @@ class CopilotSupervisor:
         target = self.target()
         bc.release_drains_at_or_below(self.install_root, self.machine, target)
         started: list[str] = []
-        if target <= 0 or not self.allowance_ok():
+        if target <= 0:
             live = self.live_nicks()
             extra = pick_copilot_drain_victims(live, 0, self.machine)
             if extra:
