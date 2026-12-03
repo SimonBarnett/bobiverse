@@ -113,6 +113,9 @@ CLOSE_COMMENT = (
     "Same class on flamingo before that build loaded (FR #12697 pid 47860). "
     "Same class on flamingo before that build loaded (FR #12691 pid 13644). "
     "Same class on flamingo before that build loaded (FR #12688 pid 35312). "
+    "Flamingo ``D:\\Temp`` Cursor agent ``ps-script`` tool shell without workspace in "
+    "cmdline (receipt #12683 pid 41356 flamingo-cloud2): same class as FR #12663. "
+    "FR #12683. "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
