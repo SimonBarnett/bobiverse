@@ -25,7 +25,7 @@ def test_cloud_intake_why_no_git_token_not_redacted():
 
 def test_cloud_intake_reason_class_redacts_assignment_shaped_secrets():
     assert ecw.cloud_intake_reason_class("token=sekrit") == "redacted"
-    assert ecw.cloud_intake_reason_class("password=sekrit") == "redacted"
+    assert ecw.cloud_intake_reason_class("passwd=sekrit") == "redacted"
 
 
 def test_mrb_no_tokens_remaining_posts_class_title(tmp_path):

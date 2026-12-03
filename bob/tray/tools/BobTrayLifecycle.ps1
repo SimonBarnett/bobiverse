@@ -408,8 +408,8 @@ function Get-BobTrayPriorProcessHits {
 
 function Get-BobTrayStaleSilentReaperProcessIds {
     <#
-      FR #12130: bob-tray processes born before a pre-sync ForceNew still run the in-memory SilentProcessReaper
-      without Start-Bob.ps1 exempt until they exit (receipts #12130 pid 33112, #12144 pid 22104 flamingo; class #12122 / #12126).
+      FR #12126 / #12130: bob-tray processes born before a pre-sync ForceNew still run the in-memory SilentProcessReaper
+      without Start-Bob.ps1 exempt until they exit (receipts #12126 pid 47472, #12130 pid 33112, #12144 pid 22104 flamingo; class #12122).
     #>
     param([Parameter(Mandatory)][datetime]$NotBeforeUtc)
     $stale = New-Object System.Collections.Generic.List[int]
@@ -425,9 +425,9 @@ function Get-BobTrayStaleSilentReaperProcessIds {
 
 function Wait-BobTraySilentWatchdogForceNewSettle {
     <#
-      FR #12122 / #12130: after pre-sync ForceNew the old bob-tray can coexist with the new tray and still reap
+      FR #12122 / #12126 / #12130: after pre-sync ForceNew the old bob-tray can coexist with the new tray and still reap
       Start-Bob.ps1 for up to ~180s (SilentProcessReaper.SilentSec). Pulse stdout and wait until no stale bob-tray
-      remains (receipts #12122 pid 41892, #12130 pid 33112, #12146 pid 13616 flamingo).
+      remains (receipts #12122 pid 41892, #12126 pid 47472, #12130 pid 33112, #12146 pid 13616 flamingo).
     #>
     param(
         [Parameter(Mandatory)][datetime]$NotBeforeUtc,
@@ -508,7 +508,7 @@ function Invoke-BobTraySilentWatchdogForceNewIfStale {
       newest on-disk silent-watchdog pin (Start-Bob.ps1, silent_process_watchdog.py, SilentProcessReaper.cs, BobTrayLifecycle.ps1,
       Bobiverse-Common.ps1, bob-tray.exe), or when SilentProcessReaper.cs is newer than tools\bob-tray.exe while a live tray is present.
       Sync-BobiverseFromRepo calls this after pull; Start-Bob.ps1 dots the newest lifecycle helper then calls this
-      before out-of-process sync so a stale reaper cannot kill the NSSM wrapper (receipts #12106 / #12109 / #12122 / #12130 / #12144 flamingo).
+      before out-of-process sync so a stale reaper cannot kill the NSSM wrapper (receipts #12106 / #12109 / #12122 / #12126 / #12130 / #12144 flamingo).
     #>
     param(
         [Parameter(Mandatory)][string]$InstallRoot,
