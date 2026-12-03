@@ -53,6 +53,33 @@ def test_fr11717_degraded_cmdline_never_reaped_without_log():
     assert kills == []
 
 
+def test_fr11717_start_bob_and_idle_powershell_not_reaped():
+    """No redirected log is not a wedge. Start-Bob.ps1 waits on IRC with no CPU."""
+    spw = _must_import()
+    clock = [0.0]
+    cmd = (
+        '"powershell.exe" -NoProfile -ExecutionPolicy Bypass -File '
+        r"C:\ai\bob\.\scripts\Start-Bob.ps1 -MachineId flamingo"
+    )
+    proc = spw.ProcessRow(pid=34488, name="powershell.exe", cmdline=cmd)
+    kills: list[int] = []
+    intakes: list[str] = []
+    wd = spw.SilentProcessWatchdog(
+        spare_pids=set(),
+        list_procs=lambda: [proc],
+        read_activity=lambda _: spw.ActivityFingerprint(cpu_ticks=0, io_total=0),
+        log_size=lambda *_: None,
+        kill_tree=lambda pid: kills.append(pid) or True,
+        file_intake=lambda _pid, body: intakes.append(body),
+        clock=lambda: clock[0],
+    )
+    wd.tick(force=True)
+    clock[0] += 600.0
+    wd.tick(force=True)
+    assert kills == []
+    assert intakes == []
+
+
 def test_fr11717_kill_tree_requires_taskkill_success(monkeypatch):
     spw = _must_import()
     calls: list[list[str]] = []

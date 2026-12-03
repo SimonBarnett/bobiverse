@@ -477,6 +477,65 @@ class GhCliFiler:
             }
         return None
 
+    def search_open_receipt_class(self, repo: str, title: str) -> dict[str, Any] | None:
+        """Oldest open reap: silent or seat GIVEUP/NACK issue. A note, not a new issue."""
+        from intake import receipt_class
+
+        kind = receipt_class(title)
+        if not kind:
+            return None
+        ensure_gh_token_env()
+        if not shutil.which(self.gh_bin) and self.gh_bin == "gh":
+            raise GitHubDown("gh not found")
+        queries = (
+            ["reap: silent in:title"]
+            if kind == "reap-silent"
+            else ["GIVEUP in:title", "NACK in:title"]
+        )
+        rows: list = []
+        for query in queries:
+            try:
+                proc = self._run_issue(
+                    "list",
+                    "-R",
+                    str(repo),
+                    "--search",
+                    query,
+                    "--state",
+                    "open",
+                    "--json",
+                    "number,url,state,title",
+                    "--limit",
+                    "50",
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise GitHubDown(str(exc)) from exc
+            if proc.returncode != 0:
+                err = (proc.stderr or proc.stdout or "gh issue list failed").strip()
+                raise GitHubDown(err[:500])
+            try:
+                found = json.loads(proc.stdout or "[]")
+            except json.JSONDecodeError as exc:
+                raise GitHubDown(f"gh issue list non-json: {(proc.stdout or '')[:200]}") from exc
+            if isinstance(found, list):
+                rows.extend(found)
+        best: dict[str, Any] | None = None
+        best_n = 0
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            if receipt_class(str(row.get("title") or "")) != kind:
+                continue
+            number = int(row.get("number") or 0)
+            if number < 1:
+                continue
+            if best is not None and number >= best_n:
+                continue
+            url = str(row.get("url") or f"https://github.com/{repo}/issues/{number}")
+            best_n = number
+            best = {"number": number, "url": url, "state": "open"}
+        return best
+
     def _api(
         self,
         method: str,

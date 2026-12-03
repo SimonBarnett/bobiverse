@@ -891,7 +891,7 @@ def _grok_agent_exe() -> str:
 
 
 def ensure_cloud_grok_skill_dag_mcp(workspace: str) -> Path | None:
-    """FR #12418: Grok agent.exe loads project ``.grok/config.toml``, not Cursor ``mcp.json``.
+    """FR #12418 / #13104: Grok agent.exe loads project ``.grok/config.toml``, not Cursor ``mcp.json``.
 
     When the Weights Bob row routes a cloud seat to ``agent.exe``, seed the HTTP
     skill-dag catalog so GetDynamicTools exposes the ``skill-dag`` namespace.
@@ -902,6 +902,45 @@ def ensure_cloud_grok_skill_dag_mcp(workspace: str) -> Path | None:
     import bob_worker as bw
 
     return bw.write_skill_dag_mcp_config(root)
+
+
+def _launcher_agent_line_needs_skill_dag(line: str) -> bool:
+    low = line.lower()
+    if not line.strip().startswith("&"):
+        return False
+    if "--approve-mcps" in low:
+        return False
+    if "$agent" in line:
+        return True
+    return "agent.cmd" in low or "agent.exe" in low
+
+
+def ensure_cloud_launcher_skill_dag(launcher: Path) -> bool:
+    """FR #13104: cloud launchers must pass ``--approve-mcps`` or HTTP skill-dag never joins."""
+    if not launcher.is_file():
+        return False
+    try:
+        lines = launcher.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    changed = False
+    out: list[str] = []
+    for line in lines:
+        if _launcher_agent_line_needs_skill_dag(line):
+            if "--trust" in line:
+                line = line.replace("--trust", "--trust --force --approve-mcps", 1)
+            elif "--workspace" in line:
+                line = line.replace("--workspace", "--force --approve-mcps --workspace", 1)
+            elif "--cwd" in line:
+                line = line.replace("--cwd", "--force --approve-mcps --cwd", 1)
+            else:
+                line = line.replace("& ", "& --force --approve-mcps ", 1)
+            changed = True
+        out.append(line)
+    if not changed:
+        return False
+    launcher.write_text("\n".join(out) + "\n", encoding="utf-8")
+    return True
 
 
 def launcher_invokes_bare_agent_exe(launcher: Path) -> bool:
@@ -967,7 +1006,7 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
     context = str(row.get("context") or "").strip()
     agent = str(grok_exe).replace("'", "''")
     ws = str(cwd).replace("'", "''")
-    # --approve-mcps: Composer/Grok Build sessions drop unapproved HTTP MCP (FR #13097 / bob_worker).
+    # --approve-mcps: Grok Build drops unapproved HTTP MCP (FR #13097 / #13104).
     flags = f"& '{agent}' --cwd '{ws}' --trust --force --approve-mcps"
     if model:
         flags += f" --model '{model.replace(chr(39), chr(39)*2)}'"
@@ -1071,11 +1110,13 @@ def cursor_worker_argv(
     for path, text in spec.files.items():
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(text, encoding="utf-8")
+    ensure_cloud_grok_skill_dag_mcp(cwd)
     bob_worker.write_cursor_skill_dag_mcp_config_if_agent(spec, home=mcp_home)
     _apply_bob_row_to_cursor_launcher(rd, cwd, row)
     launcher_path = rd / "launch-cursor.ps1"
     if launcher_invokes_bare_agent_exe(launcher_path):
         _restore_cursor_launcher_template(launcher_path, cursor_launcher_template, rd)
+    ensure_cloud_launcher_skill_dag(launcher_path)
     return list(spec.argv)
 
 

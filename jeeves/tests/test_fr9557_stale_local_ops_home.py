@@ -202,7 +202,9 @@ def test_idle_seats_empty_local_prefers_live_report(tmp_path, monkeypatch):
         json.dumps({"unaccepted": [], "accepted": []}), encoding="utf-8"
     )
     (digest / "digest.json").write_text(json.dumps({"machines": {}}), encoding="utf-8")
-    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: _fresh_report())
+    doc = _fresh_report()
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(doc))
+    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: doc)
     payload, code = idle_seats.check(_args(chair, digest))
     assert code == common.EXIT_FINDING
     assert payload["source"] == "live_report_stale_local"
@@ -264,6 +266,7 @@ def test_idle_seats_authoritative_local_keeps_local_path(tmp_path, monkeypatch):
             }
         },
     }
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(report))
     (chair / "queue.json").write_text(
         json.dumps(
             {

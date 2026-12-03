@@ -171,9 +171,9 @@ def test_idle_seats_keeps_real_idle_when_only_some_are_ghosts(tmp_path, monkeypa
         ),
         encoding="utf-8",
     )
-    monkeypatch.setattr(
-        common, "fetch_live_report", lambda **_k: _live_busy_report(idle_also=True)
-    )
+    live = _live_busy_report(idle_also=True)
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(live))
+    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: live)
     payload, code = idle_seats.check(_args(chair, digest))
     assert code == common.EXIT_FINDING, payload
     nicks = [x["nick"] for x in payload["idle_seats"]]

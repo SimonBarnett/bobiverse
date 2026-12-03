@@ -24480,6 +24480,15 @@ def _ready_job(row: dict) -> dict | None:
     issue = str(row.get("issue_id") or row.get("id") or "").strip().lstrip("#")
     if not repo or not issue:
         return None
+    title = str(row.get("title") or "").strip()
+    # Watchdog and seat-wire receipts are audit rows. Handing them out makes
+    # a copilot seat ACK and then GIVEUP because there is no pull request.
+    if (
+        REAP_SILENT_TITLE_RE.match(title)
+        or SEAT_WIRE_RECEIPT_TITLE_RE.match(title)
+        or STALE_DIGEST_TITLE_RE.match(title)
+    ):
+        return None
     return {
         "repo": repo,
         "task": task,

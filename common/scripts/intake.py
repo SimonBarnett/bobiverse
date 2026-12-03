@@ -3022,6 +3022,32 @@ class FakeGitHubFiler:
                 }
         return None
 
+    def search_open_receipt_class(self, repo: str, title: str) -> dict[str, Any] | None:
+        """Oldest open issue of the same reap / seat-wire receipt class."""
+        kind = receipt_class(title)
+        if not kind:
+            return None
+        best: dict[str, Any] | None = None
+        best_n = 0
+        for row in self.issues:
+            if str(row.get("repo") or "") != repo:
+                continue
+            if str(row.get("state") or "open").lower() != "open":
+                continue
+            if receipt_class(str(row.get("title") or "")) != kind:
+                continue
+            number = int(row.get("number") or 0)
+            if number < 1:
+                continue
+            if best is None or number < best_n:
+                best_n = number
+                best = {
+                    "number": number,
+                    "url": row.get("url"),
+                    "state": "open",
+                }
+        return best
+
     def get_file_content(self, repo: str, path: str) -> str:
         _ = repo
         key = str(path or "").replace("\\", "/").lstrip("/")
@@ -3526,6 +3552,21 @@ def normalize_message_for_dedupe(title: str, body: str) -> str:
     return text
 
 
+def receipt_class(title: str) -> str | None:
+    """Repeat watchdog and seat-wire receipts share one open issue.
+
+    A new pid or a new job number is a note on that issue, not a new issue.
+    """
+    t = (title or "").strip()
+    if re.match(r"(?i)^reap:\s*silent\b", t):
+        return "reap-silent"
+    if re.match(r"(?i)^seat\s+(?:GIVEUP|NACK)\b", t):
+        return "seat-wire"
+    if re.match(r"(?i)^cloud\s+seat\b", t) and re.search(r"(?i)\bGIVEUP\b", t):
+        return "seat-wire"
+    return None
+
+
 def derive_message_dedupe_key(title: str, body: str) -> str:
     """Stable ``msgfp:<sha>`` dedupe_key derived from normalized title+body (FR #6196)."""
     norm = normalize_message_for_dedupe(title, body)
@@ -3684,6 +3725,11 @@ def _save_issue_dedupe_keys(
     msgfp = derive_message_dedupe_key(title, body)
     if msgfp and msgfp not in keys:
         keys.append(msgfp)
+    kind = receipt_class(title)
+    if kind:
+        class_key = f"receipt-class:{kind}"
+        if class_key not in keys:
+            keys.append(class_key)
     for key in keys:
         _save_dedupe(
             home,
@@ -3713,6 +3759,44 @@ def _comment_payload(norm: dict, intake_id: str, *, quarantine: bool) -> str:
     title = _redact(str(norm.get("title") or ""))
     body = _redact(str(norm.get("body") or ""))
     return f"{title}\n\n{body}{_provenance_footer(norm, intake_id, quarantine=quarantine)}"
+
+
+def _lookup_open_receipt_class(
+    home: Path,
+    filer: GitHubFiler,
+    repo: str,
+    title: str,
+) -> dict | None:
+    """Open issue of the same receipt class. A closed keeper is not reopened."""
+    kind = receipt_class(title)
+    if not kind:
+        return None
+    class_key = f"receipt-class:{kind}"
+    hit = _lookup_dedupe_hit(home, filer, repo, class_key)
+    getter = getattr(filer, "get_issue_state", None)
+    if hit and hit.get("number"):
+        state = str(hit.get("state") or "")
+        if callable(getter):
+            state = str(getter(repo, int(hit["number"])) or state or "")
+        if (state or "").lower() == "open":
+            hit["state"] = "open"
+            return hit
+    search = getattr(filer, "search_open_receipt_class", None)
+    if not callable(search):
+        return None
+    found = search(repo, title)
+    if not found or not found.get("number"):
+        return None
+    if str(found.get("state") or "open").lower() != "open":
+        return None
+    url = str(found.get("url") or f"https://github.com/{repo}/issues/{found['number']}")
+    return {
+        "repo": repo,
+        "number": int(found["number"]),
+        "url": url,
+        "state": "open",
+        "intake_id": "",
+    }
 
 
 def _apply_dedupe_match(
@@ -3887,6 +3971,12 @@ def file_submission(
                 if hit_sig:
                     return _apply_dedupe_match(
                         home, norm, filer, rec, hit_sig, quarantine=quarantine
+                    )
+                # Same receipt class (another pid, another job) notes the open issue.
+                hit_class = _lookup_open_receipt_class(home, filer, repo, title)
+                if hit_class:
+                    return _apply_dedupe_match(
+                        home, norm, filer, rec, hit_class, quarantine=quarantine
                     )
                 out = filer.create_issue(repo, title, body, labels)
                 rec["url"] = out["url"]
