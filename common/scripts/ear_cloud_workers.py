@@ -967,7 +967,8 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
     context = str(row.get("context") or "").strip()
     agent = str(grok_exe).replace("'", "''")
     ws = str(cwd).replace("'", "''")
-    flags = f"& '{agent}' --cwd '{ws}' --trust"
+    # --approve-mcps: Composer/Grok Build sessions drop unapproved HTTP MCP (FR #13097 / bob_worker).
+    flags = f"& '{agent}' --cwd '{ws}' --trust --force --approve-mcps"
     if model:
         flags += f" --model '{model.replace(chr(39), chr(39)*2)}'"
     if effort:

@@ -40,6 +40,8 @@ def test_fr12418_grok_row_writes_project_config_toml(tmp_path: Path, monkeypatch
     script = launch.read_text(encoding="utf-8")
     assert "agent.cmd" not in script
     assert "agent.exe" in script or "agent" in script
+    assert "--approve-mcps" in script
+    assert "--force" in script
 
 
 def test_fr12418_cursor_row_keeps_agent_cmd_mcp_json_only(tmp_path: Path, monkeypatch):
