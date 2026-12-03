@@ -61,6 +61,14 @@ def test_ready_job_drops_reap_and_seat_giveup_receipts():
             "title": "seat GIVEUP marchhare-cloud2 FR SimonBarnett/bobiverse#13055",
         }
     ) is None
+    assert gitclaim._ready_job(
+        {
+            "repo": "SimonBarnett/priority-mcp",
+            "task": "FR",
+            "issue_id": "862",
+            "title": "Digest: ask D1 — Deterministic SC context builder",
+        }
+    ) is None
     job = gitclaim._ready_job(
         {
             "repo": "SimonBarnett/bobiverse",
@@ -93,6 +101,13 @@ def test_work_list_skips_receipt_titles(monkeypatch):
             "task": "FR",
             "issue_id": "#2",
             "title": "a real feature",
+            "depends_on": [],
+        },
+        {
+            "repo": "SimonBarnett/priority-mcp",
+            "task": "FR",
+            "issue_id": "#862",
+            "title": "Digest: ask D1 — Deterministic SC context builder",
             "depends_on": [],
         },
     ]

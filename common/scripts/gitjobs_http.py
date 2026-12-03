@@ -26,6 +26,8 @@ _TASK_RANK = {"MRB": 0, "UAT": 1, "FR": 2, "FIX": 3}
 _RECEIPT_TITLE_RE = re.compile(
     r"(?i)^reap:\s*silent\b|^seat\s+(?:GIVEUP|NACK)\s+|^seat\s+NAK\s+\S+\s+!bored\b"
 )
+# Parent digests are not implementable FRs (ACK then GIVEUP no-pull-url).
+_DIGEST_TITLE_RE = re.compile(r"(?i)^Digest:\s+\S")
 _BUCKETS = frozenset({"unaccepted", "accepted", "done"})
 _MUTABLE = ("seq", "url", "title", "row_state", "payload", "depends_on", "focus_priority")
 _OFFER_PINS = ("offered_to", "offered_ts", "offered_channel", "offered_via")
@@ -281,7 +283,8 @@ def _work_list(conn, backend: str, filt: dict) -> list[dict]:
         blocked = _blocked(row, open_keys)
         if blocked and not show_blocked:
             continue
-        if _RECEIPT_TITLE_RE.match(str(row.get("title") or "").strip()):
+        title = str(row.get("title") or "").strip()
+        if _RECEIPT_TITLE_RE.match(title) or _DIGEST_TITLE_RE.match(title):
             continue
         row = dict(row)
         row["blocked"] = blocked
