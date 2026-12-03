@@ -56,6 +56,21 @@ namespace BobDialogs
                 || low.IndexOf("launch-cursor.ps1", StringComparison.Ordinal) >= 0;
         }
 
+        /// <summary>FR #12654: ircBob cloud shop seats under cloud-worktrees can run quiet for minutes.</summary>
+        static bool CloudWorktreeShopSeatExempt(string cmdline)
+        {
+            if (string.IsNullOrEmpty(cmdline))
+                return false;
+            string low = cmdline.ToLowerInvariant().Replace('/', '\\');
+            if (low.IndexOf("cloud-worktrees", StringComparison.Ordinal) < 0)
+                return false;
+            if (low.IndexOf("--workspace", StringComparison.Ordinal) >= 0
+                || low.IndexOf("cursor-agent", StringComparison.Ordinal) >= 0
+                || low.IndexOf("launch-cursor.ps1", StringComparison.Ordinal) >= 0)
+                return true;
+            return false;
+        }
+
         static readonly string[] ServiceWrapperScripts =
         {
             "start-bob.ps1",
@@ -89,9 +104,21 @@ namespace BobDialogs
             return low.IndexOf("arm-next-tick.ps1", StringComparison.Ordinal) >= 0;
         }
 
+        /// <summary>FR #12597: Roslyn VBCSCompiler server sits idle between compiles.</summary>
+        static bool RoslynVbcsCompilerServerExempt(string cmdline, string exeName)
+        {
+            if (string.Equals(exeName, "vbcscompiler.exe", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (string.IsNullOrEmpty(cmdline))
+                return false;
+            string low = cmdline.ToLowerInvariant().Replace('/', '\\');
+            return low.IndexOf("vbcscompiler.dll", StringComparison.Ordinal) >= 0;
+        }
+
         static bool SilentReapExempt(string cmdline)
         {
             return CloudSeatLaunchExempt(cmdline)
+                || CloudWorktreeShopSeatExempt(cmdline)
                 || BobiverseServiceLaunchExempt(cmdline)
                 || BobiverseMonitorSleeperExempt(cmdline);
         }
@@ -155,6 +182,11 @@ namespace BobDialogs
                             continue;
                         }
                         if (SilentReapExempt(cmd))
+                        {
+                            State.Remove(pid);
+                            continue;
+                        }
+                        if (RoslynVbcsCompilerServerExempt(cmd, name))
                         {
                             State.Remove(pid);
                             continue;

@@ -321,6 +321,35 @@ function Get-BobiverseScriptDir {
     throw 'cannot resolve bobiverse scripts directory'
 }
 
+function Invoke-BobiverseBypassFileScript {
+    <#
+      FR #12364: run a .ps1 in a child PowerShell with -ExecutionPolicy Bypass -File.
+      Restricted/RemoteSigned fleet hosts (staged copy under %TEMP%, WinRM) must not
+      depend on machine execution policy or Set-ExecutionPolicy from an install.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [object[]]$ArgumentList = @()
+    )
+    if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) {
+        throw "missing script: $FilePath"
+    }
+    $psExe = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path -LiteralPath $psExe)) {
+        $psExe = (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source
+    }
+    if (-not $psExe) { throw 'powershell.exe not found' }
+    $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $FilePath) + @($ArgumentList)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $psExe @all 2>&1 | ForEach-Object { $_ }
+        return [int]$LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 function Invoke-BobiverseNssm {
     param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string[]]$NssmArgs)
     $prev = $ErrorActionPreference
@@ -5265,9 +5294,10 @@ function Get-BobiverseShortcutSpec {
         $priExe = Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
         Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (same PriorityAgent.exe as the systray)' $ico
         $jeevesExe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
+        $jeevesRoot = 'J:\'
         $jeevesIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot
         if (-not $jeevesIcoLoc) { $jeevesIcoLoc = $butlerIco }
-        Add-Spec 'Jeeves' $jeevesExe '' (Split-Path -Parent $jeevesExe) 'Agents > Jeeves (same JeevesAgent.exe as the systray)' $jeevesIcoLoc
+        Add-Spec 'Jeeves' $jeevesExe "--root `"$jeevesRoot`"" $jeevesRoot 'Agents > Jeeves (same JeevesAgent.exe as the systray)' $jeevesIcoLoc
     }
     if ($Product -eq 'jeeves') {
         $mon = Join-Path $scr 'Start-JeevesMonitor.ps1'

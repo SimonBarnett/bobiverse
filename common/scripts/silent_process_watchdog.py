@@ -126,6 +126,21 @@ def cloud_seat_launch_exempt(cmdline: str) -> bool:
     return "run.ps1" in low or "launch-cursor.ps1" in low
 
 
+def cloud_worktree_shop_seat_exempt(cmdline: str) -> bool:
+    """Do not reap ircBob cloud shop seats in ``cloud-worktrees`` job dirs (FR #12654).
+
+    Cursor cloud seats pass ``--workspace C:\\ai\\cloud-worktrees\\<nick>-<n>`` and can
+    sit with no stdout or CPU for several minutes while the model runs. The live
+    watchdog otherwise files a ``reap: silent`` intake (flamingo pid 45992).
+    """
+    low = (cmdline or "").lower().replace("/", "\\")
+    if "cloud-worktrees" not in low:
+        return False
+    if "--workspace" in low or "cursor-agent" in low or "launch-cursor.ps1" in low:
+        return True
+    return False
+
+
 _SERVICE_WRAPPER_SCRIPTS = (
     "start-bob.ps1",
     "start-jeeves.ps1",
@@ -154,6 +169,19 @@ def bobiverse_monitor_sleeper_exempt(cmdline: str) -> bool:
     """
     low = (cmdline or "").lower().replace("/", "\\")
     return "arm-next-tick.ps1" in low
+
+
+def roslyn_vbcs_compiler_server_exempt(cmdline: str, exe_name: str = "") -> bool:
+    """Do not reap Roslyn VBCSCompiler build servers (FR #12597).
+
+    ``dotnet exec …\\VBCSCompiler.dll`` and standalone ``vbcscompiler.exe`` sit
+    idle with no stdout redirect while MSBuild is between compiles; the watchdog
+    otherwise treats them as wedged ``dotnet.exe`` hosts.
+    """
+    if (exe_name or "").strip().lower() == "vbcscompiler.exe":
+        return True
+    low = (cmdline or "").lower().replace("/", "\\")
+    return "vbcscompiler.dll" in low
 
 
 def guess_log_path(cmdline: str) -> Optional[Path]:
@@ -351,10 +379,16 @@ class SilentProcessWatchdog:
             if cloud_seat_launch_exempt(row.cmdline):
                 self._track.pop(pid, None)
                 continue
+            if cloud_worktree_shop_seat_exempt(row.cmdline):
+                self._track.pop(pid, None)
+                continue
             if bobiverse_service_launch_exempt(row.cmdline):
                 self._track.pop(pid, None)
                 continue
             if bobiverse_monitor_sleeper_exempt(row.cmdline):
+                self._track.pop(pid, None)
+                continue
+            if roslyn_vbcs_compiler_server_exempt(row.cmdline, row.name):
                 self._track.pop(pid, None)
                 continue
             act = self._read_activity(pid)
