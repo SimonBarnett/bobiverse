@@ -1174,8 +1174,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - opencode_seats can flap clear then under-count again within ~10m; de-dup comment deltas on Digest #12040 only
 <!-- harvest-tip:intake-in_ens_bdcd72352037 -->
 - Chair-offered reap: silent: close with PR #11726 DONE URL; skip implement
-<!-- harvest-tip:intake-in_ens_b5974e5051e8 -->
-- Non-chair monitor: ear-relay !assign only; if flamingo !bored has no Jeeves reply check walrus stdout for DigestLockBusy/socket closed and Restart-Service ircJeeves (never Ergo).
 <!-- harvest-tip:intake-in_2171a6adef354733 -->
 - On a drive-root Jeeves tree, monitor checks must walk ancestors with find_upward_file; Path.parents[3] raises IndexError: 3 before chair_log_freshness imports.
 <!-- harvest-lessons-eof -->
