@@ -1147,13 +1147,13 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_ens_f18352568fdb -->
 - Cloud seat FR only: if skill-dag MCP is missing or namespaceStatus=error, GIVEUP skill-dag-mcp-down before coding; MRB after a prior skill-dag-down GIVEUP still follows tip in_ens_0ece15965a77 (FR #11954), not this FR gate.
 <!-- harvest-tip:intake-in_ba6e111dd6a9458a -->
-- reap: silent Start-Bob receipts are audit-only; ticket_closure CLOSE_COMMENT should cite PR11989 after NSSM exempt ships.
+- reap: silent Start-Bob receipts are audit-only; ticket_closure CLOSE_COMMENT should cite PR11989 after NSSM exempt ships; #12670 flamingo pid 30740 adds FR #12670 + FR #12146 pre-sync settle/safe-pulse class (same as #12569 pid 5008).
 <!-- harvest-tip:intake-in_743cc1210c6b4968 -->
 - not-run is not FR8017 deterministic cooldown --- use permanent giveup_seats on unaccepted, not deterministic_nack_until.
 <!-- harvest-tip:intake-in_bdd1ce324b224d82 -->
 - cloud-agent report_agent_error must set dedupe_key to the same cloud-agent:{nick}:{job}:{why} key or stall retries open twin via-intake issues
 <!-- harvest-tip:intake-in_2d152042afeb4e3b -->
-- reap: silent Start-Bob receipts: close with reap_silent_receipt CLOSE_COMMENT; DONE cites #11989/#11676; open PR #11994 carries tray/test hardening for #11992.
+- reap: silent Start-Bob receipts: close with reap_silent_receipt CLOSE_COMMENT; DONE cites #11989/#11676; open PR #11994 carries tray/test hardening for #11992; CLOSE_COMMENT tail cites FR #12670 pid 30740 when flamingo Start-Bob reaped before #12146 settle/safe-pulse loaded.
 <!-- harvest-tip:intake-in_241cfbe09aba4ea6 -->
 - After cancel_notified on closed ACC FR, drop_closed_cancel_notified_accepted + 60s enqueue rate-limit stops seat-open block and CANCEL spam
 <!-- harvest-tip:intake-in_ens_48ece12de619 -->
@@ -1191,7 +1191,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_ens_327f2d2818bd -->
 - After Bob restart heal, ircbob_ear ENOSPC can stay EXIT1 on historical stderr while FreeGB is healthy --- age-gate before filing new disk FRs.
 <!-- harvest-tip:intake-in_38ced39bf652473d -->
-- silent_reap receipts: CLOSE_COMMENT must cite FR #n not receipt #n; pin pid in hostile test
+- silent_reap receipts: CLOSE_COMMENT must cite FR #n not receipt #n; pin pid in hostile test (e.g. test_fr12670_* pid 30740 + behavioural pre-sync settle/safe-pulse harness)
 <!-- harvest-tip:intake-in_b0f2e5009d9a47bd -->
 - Stale open FR tip behind main: verify origin/main before merge; supersede-close when later PRs landed acceptance.
 <!-- harvest-tip:intake-in_2555cbca8ab64a65 -->
