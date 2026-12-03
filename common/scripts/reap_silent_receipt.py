@@ -35,6 +35,7 @@ CLOSE_COMMENT = (
     "Pre-sync settle on any live tray (not only ForceNew) + NSSM safe-pulse when stale trays with seats remain "
     "(FR #12146). "
     "Tray SilentProcessReaper resident_waiter parity with Python watchdog (agent ps-script hosts): FR #12250. "
+    "Flamingo idle Start-Bob reap before tray resident_waiter loaded (FR #12238 pid 30176). "
     "Marchhare ps-script host reaped before that tray fix loaded (FR #12236 pid 17992). "
     "Sync must recompile bob-tray.exe before FR #12061 ForceNew when SilentProcessReaper.cs "
     "changes without a newer bob-tray.exe (FR #12303 pid 20648 marchhare). "
