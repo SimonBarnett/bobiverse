@@ -53,6 +53,8 @@ CLOSE_COMMENT = (
     "cmdline (receipt #12663 pid 44400 flamingo-cloud2): resident_waiter spares on main; "
     "reaped when stale in-memory tray reaper lacked loaded parity (same class as FR #12507). "
     "FR #12663. "
+    "Flamingo NSSM Start-Bob reaped before pre-sync settle/safe-pulse build was live "
+    "(FR #12684 pid 17872; class FR #12146). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
