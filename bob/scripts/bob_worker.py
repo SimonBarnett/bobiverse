@@ -236,7 +236,42 @@ def skill_dag_cloud_mrb_exempt_prose(
         f"Cloud MRB (FR #11954): after those probes, if GetDynamicTools still lists only the "
         f"`cursor` namespace (no `skill-dag`), continue this MRB from {ref} "
         "— do not GIVEUP skill-dag-mcp-down for that case. "
-        "FR/FIX/UAT seats still GIVEUP when skill-dag never joins."
+        "UAT seats still GIVEUP when skill-dag never joins."
+    )
+
+
+def skill_dag_cloud_fr_fallback_skill_ref(
+    repo: str,
+    *,
+    install_root: str | None = None,
+) -> str:
+    """Where cloud FR/FIX reads job playbooks when skill-dag never joins (FR #13130)."""
+    raw = (repo or "").strip().casefold()
+    if raw in ("simonbarnett/bobiverse", "bobiverse"):
+        return (
+            "`bob/.grok/skills/bobiverse-bob-job-fr/SKILL.md` in this workspace "
+            "(plus `bobiverse-bob-job-irc` and other books under `bob/.grok/skills/` or "
+            "`common/.grok/skills/` in this checkout as needed)"
+        )
+    root = resolve_install_root(install_root).rstrip("\\/")
+    return (
+        f"`{root}\\bob\\.grok\\skills\\bobiverse-bob-job-fr\\SKILL.md` on this fleet Bob install "
+        "(foreign product worktrees: read job skills from the fleet install, not ~/.grok/skills)"
+    )
+
+
+def skill_dag_cloud_fr_exempt_prose(
+    repo: str = "",
+    *,
+    install_root: str | None = None,
+) -> str:
+    """FR/FIX may continue from workspace job skills when skill-dag never joins (FR #13130)."""
+    ref = skill_dag_cloud_fr_fallback_skill_ref(repo, install_root=install_root)
+    return (
+        f"Cloud FR/FIX (FR #13130): after those probes, if GetDynamicTools still lists only the "
+        f"`cursor` namespace (no `skill-dag`), continue this job from {ref} "
+        "— do not GIVEUP skill-dag-mcp-down for that case. "
+        "Never read `~/.grok/skills` or invent skill bodies."
     )
 
 
