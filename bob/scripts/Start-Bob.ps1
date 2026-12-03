@@ -96,8 +96,8 @@ if (Test-Path -LiteralPath $nsFile) {
 #   suppress Sync AND Update invocation before either begins). Release-only opt out: BOB_AUTOUPDATE=0.
 function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     param([Parameter(Mandatory)][string]$InstallRoot)
-    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12126 / #12130 / #12136 / #12144 / #12146: stale bob-tray can reap this NSSM wrapper during sync;
-    # reload before sync even when no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720, #12107 pid 25952,
+    # FR #12060 / #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12126 / #12130 / #12136 / #12144 / #12146: stale bob-tray can reap this NSSM wrapper during sync;
+    # reload before sync even when no-update suppresses ff/sync (receipts #12060 pid 47640, #12091 pid 47548, #12106 pid 18720, #12107 pid 25952,
     # #12109 pid 30268, #12122 pid 41892, #12115 pid 44520, #12126 pid 47472, #12130 pid 33112, #12136 pid 24520, #12144 pid 22104, #12146 pid 13616 flamingo; class #12072).
     Write-Host 'INFO FR #12144 pre-sync silent-watchdog tray reload begin'
     $preSyncStartedUtc = [DateTime]::UtcNow
