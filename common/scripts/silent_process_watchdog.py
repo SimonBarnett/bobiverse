@@ -156,6 +156,19 @@ def bobiverse_monitor_sleeper_exempt(cmdline: str) -> bool:
     return "arm-next-tick.ps1" in low
 
 
+def roslyn_vbcs_compiler_server_exempt(cmdline: str, exe_name: str = "") -> bool:
+    """Do not reap Roslyn VBCSCompiler build servers (FR #12597).
+
+    ``dotnet exec …\\VBCSCompiler.dll`` and standalone ``vbcscompiler.exe`` sit
+    idle with no stdout redirect while MSBuild is between compiles; the watchdog
+    otherwise treats them as wedged ``dotnet.exe`` hosts.
+    """
+    if (exe_name or "").strip().lower() == "vbcscompiler.exe":
+        return True
+    low = (cmdline or "").lower().replace("/", "\\")
+    return "vbcscompiler.dll" in low
+
+
 def guess_log_path(cmdline: str) -> Optional[Path]:
     text = cmdline or ""
     m = _REDIRECT_RX.search(text)
@@ -355,6 +368,9 @@ class SilentProcessWatchdog:
                 self._track.pop(pid, None)
                 continue
             if bobiverse_monitor_sleeper_exempt(row.cmdline):
+                self._track.pop(pid, None)
+                continue
+            if roslyn_vbcs_compiler_server_exempt(row.cmdline, row.name):
                 self._track.pop(pid, None)
                 continue
             act = self._read_activity(pid)

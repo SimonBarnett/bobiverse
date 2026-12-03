@@ -42,7 +42,7 @@ def test_fr11965_ensure_loads_chair_log_freshness():
 def test_fr12039_auth_missing_not_block(tmp_path, monkeypatch):
     dig = _load("digest_ci_gate")
 
-    def fake_fetch(repo, digests, digest_children):
+    def fake_fetch(repo, digests, digest_children, token=""):
         states = {}
         errs = []
         for d in digests:

@@ -142,6 +142,8 @@ def test_fixture_open_child_finding(tmp_path, monkeypatch):
     fixture = tmp_path / "gate.json"
     fixture.write_text(json.dumps({"issues": issues}), encoding="utf-8")
     monkeypatch.setenv("JEEVES_MONITOR_DIGEST_CI_GATE_FIXTURE", str(fixture))
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     payload, code = dcg.check(None)
     assert code == 1
     assert payload["verdict"] == "BLOCK_DIGEST_CI"

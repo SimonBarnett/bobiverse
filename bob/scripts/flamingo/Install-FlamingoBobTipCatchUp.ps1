@@ -49,6 +49,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$commonRel = Join-Path $PSScriptRoot '..\..\..\common\scripts\Bobiverse-Common.ps1'
+if (Test-Path -LiteralPath $commonRel) { . $commonRel }
 
 function Write-FlamingoTipJson {
     param([hashtable]$Obj)
@@ -247,18 +249,40 @@ try {
         if (-not (Test-Path -LiteralPath $req)) { throw "missing $req" }
     }
 
-    & $workerScript -InstallRoot $root -ArtifactDir $worker.dir
-    if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { throw "worker hotpatch exit $LASTEXITCODE" }
+    $useBypass = [bool](Get-Command Invoke-BobiverseBypassFileScript -ErrorAction SilentlyContinue)
+    if ($useBypass) {
+        $wEc = Invoke-BobiverseBypassFileScript -FilePath $workerScript -ArgumentList @(
+            '-InstallRoot', $root, '-ArtifactDir', $worker.dir
+        )
+        if ($wEc -ne 0) { throw "worker hotpatch exit $wEc" }
+        $tEc = Invoke-BobiverseBypassFileScript -FilePath $trayScript -ArgumentList @(
+            '-InstallRoot', $root, '-ArtifactDir', $tray.dir
+        )
+        if ($tEc -ne 0) { throw "tray hotpatch exit $tEc" }
+    }
+    else {
+        & $workerScript -InstallRoot $root -ArtifactDir $worker.dir
+        if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { throw "worker hotpatch exit $LASTEXITCODE" }
 
-    & $trayScript -InstallRoot $root -ArtifactDir $tray.dir
-    if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { throw "tray hotpatch exit $LASTEXITCODE" }
+        & $trayScript -InstallRoot $root -ArtifactDir $tray.dir
+        if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { throw "tray hotpatch exit $LASTEXITCODE" }
+    }
 
     $provPath = Join-Path $ear.dir 'provenance.txt'
-    $earArgs = @{ InstallRoot = $root; SourceExe = $ear.exe }
-    if (Test-Path -LiteralPath $provPath) { $earArgs['ProvenancePath'] = $provPath }
-    if ($SkipSmokeEar) { $earArgs['SkipSmoke'] = $true }
-    & $earScript @earArgs
-    if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { throw "ear install exit $LASTEXITCODE" }
+    $earArgList = @('-InstallRoot', $root, '-SourceExe', $ear.exe)
+    if (Test-Path -LiteralPath $provPath) { $earArgList += @('-ProvenancePath', $provPath) }
+    if ($SkipSmokeEar) { $earArgList += '-SkipSmoke' }
+    if ($useBypass) {
+        $eEc = Invoke-BobiverseBypassFileScript -FilePath $earScript -ArgumentList $earArgList
+        if ($eEc -ne 0) { throw "ear install exit $eEc" }
+    }
+    else {
+        $earArgs = @{ InstallRoot = $root; SourceExe = $ear.exe }
+        if (Test-Path -LiteralPath $provPath) { $earArgs['ProvenancePath'] = $provPath }
+        if ($SkipSmokeEar) { $earArgs['SkipSmoke'] = $true }
+        & $earScript @earArgs
+        if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { throw "ear install exit $LASTEXITCODE" }
+    }
 
     if (-not $SkipEarServiceRestart) {
         $svc = Get-Service ircBob -ErrorAction SilentlyContinue

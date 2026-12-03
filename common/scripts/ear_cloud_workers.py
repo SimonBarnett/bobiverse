@@ -844,11 +844,48 @@ def agent_exit_detail(
     return f"exit_{code}"
 
 
+def _model_uses_cursor_agent(model: str) -> bool:
+    """Weights may stamp Grok CLI while the model id is still a Cursor seat (FR #12503)."""
+    mid = str(model or "").strip().lower()
+    if not mid:
+        return False
+    if mid.startswith("composer") or mid.startswith("cursor/"):
+        return True
+    if "grok" in mid or mid.startswith("xai/"):
+        return False
+    return False
+
+
+def _resolve_grok_agent_exe() -> Path | None:
+    """LocalSystem often lacks ``.grok\\bin\\agent.exe``; use the interactive owner (FR #12503)."""
+    homes: list[Path] = []
+    profile = (os.environ.get("USERPROFILE") or "").strip()
+    if profile:
+        homes.append(Path(profile))
+    try:
+        import bobreport
+
+        ihome = bobreport._interactive_grok_user_home()
+        if ihome is not None:
+            homes.append(Path(ihome))
+    except Exception:
+        pass
+    seen: set[str] = set()
+    for home in homes:
+        key = str(home).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        candidate = home / ".grok" / "bin" / "agent.exe"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def _grok_agent_exe() -> str:
-    home = os.environ.get("USERPROFILE") or str(Path.home())
-    candidate = Path(home) / ".grok" / "bin" / "agent.exe"
-    if candidate.is_file():
-        return str(candidate)
+    resolved = _resolve_grok_agent_exe()
+    if resolved is not None:
+        return str(resolved)
     return "agent.exe"
 
 
@@ -860,6 +897,13 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
     launcher = rd / "launch-cursor.ps1"
     via = "agent.cmd"
     if not row or not _cli_is_grok(row.get("cli") or ""):
+        (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+        return via
+    model = str(row.get("model") or "").strip()
+    if _model_uses_cursor_agent(model):
+        (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
+        return via
+    if _resolve_grok_agent_exe() is None:
         (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
         return via
     if not launcher.is_file():
@@ -1188,7 +1232,16 @@ def read_new_outbox(path: Path | str, offset: int, flush: bool = False) -> tuple
     return lines, offset + len(complete)
 
 
-def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outbox: str = "", nick: str = "") -> str:
+def job_prompt(
+    assign: str,
+    task: str,
+    repo: str,
+    num: str,
+    shop: str = "",
+    outbox: str = "",
+    nick: str = "",
+    install_root: Path | str | None = None,
+) -> str:
     """Program already ACK'd. This nick finishes only its own job."""
     import bob_worker
     import dotnet_sdk
@@ -1200,7 +1253,10 @@ def job_prompt(assign: str, task: str, repo: str, num: str, shop: str = "", outb
     agentirc = dotnet_sdk.mrb_dotnet_extra_lines(kind, repo)
     mrb_exempt = ""
     if kind == "MRB":
-        mrb_exempt = " " + bob_worker.skill_dag_cloud_mrb_exempt_prose()
+        mrb_exempt = " " + bob_worker.skill_dag_cloud_mrb_exempt_prose(
+            repo,
+            install_root=str(install_root) if install_root is not None else None,
+        )
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
@@ -1474,11 +1530,61 @@ def dag_mcp_server() -> dict[str, str]:
     return {"name": DAG_MCP_NAME, "url": DAG_MCP_URL}
 
 
+def _job_repo_origin_url(repo: str) -> str:
+    from repo_clone_store import owner_repo
+
+    slug = owner_repo(repo)
+    if not slug:
+        return ""
+    return f"https://github.com/{slug}.git"
+
+
+def ensure_worktree_origin(worktree: Path, repo: str) -> None:
+    """FR SimonBarnett/jeeves-mcp#91: ``origin`` must match the assigned job repo.
+
+    Cloud worktrees are often linked from the bobiverse install; inherited ``origin``
+    would otherwise point at ``SimonBarnett/bobiverse`` and ``git push`` hits the wrong
+    repo (and workflow scope).
+    """
+    if _repo_is_bobiverse(repo):
+        return
+    want = _job_repo_origin_url(repo)
+    if not want or not worktree.is_dir():
+        return
+    get = subprocess.run(
+        ["git", "-C", str(worktree), "remote", "get-url", "origin"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    if get.returncode != 0:
+        subprocess.run(
+            ["git", "-C", str(worktree), "remote", "add", "origin", want],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return
+    have = (get.stdout or "").strip()
+    if have.casefold() == want.casefold():
+        return
+    subprocess.run(
+        ["git", "-C", str(worktree), "remote", "set-url", "origin", want],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
 def prepare_seat_workspace(
     source: str,
     nick: str,
     num: str,
     *,
+    repo: str = "",
     mcp_home: str | None = None,
 ) -> str:
     """Git worktree the agent starts in. Not a skill-repo clone.
@@ -1503,6 +1609,7 @@ def prepare_seat_workspace(
             check=False, capture_output=True, text=True, timeout=60,
         )
     if git_marker.exists():
+        ensure_worktree_origin(dest, repo)
         path = str(dest)
         write_skill_dag_mcp(path, mcp_home or "")
         return path
@@ -2371,6 +2478,14 @@ def run_one_seat(
                 return
             if has_work and not force:
                 return
+            moment = "after_work" if after_end else "start"
+            try:
+                import offer_webhooks
+
+                if moment not in offer_webhooks.ear_bored_moments():
+                    return
+            except Exception:
+                pass
             try:
                 _irc_send(sock, f"PRIVMSG {shop} :!bored")
             except OSError as exc:
@@ -2588,6 +2703,7 @@ def run_one_seat(
                     workspace_for_repo(parsed["repo"], install_root),
                     nick,
                     parsed["num"],
+                    repo=parsed["repo"],
                     mcp_home=child_env.get("USERPROFILE") or None,
                 )
                 if not (workspace or "").strip():
@@ -2604,7 +2720,14 @@ def run_one_seat(
                     )
                     continue
                 prompt = job_prompt(
-                    trailing.strip(), parsed["task"], parsed["repo"], parsed["num"], shop, str(outbox), nick
+                    trailing.strip(),
+                    parsed["task"],
+                    parsed["repo"],
+                    parsed["num"],
+                    shop,
+                    str(outbox),
+                    nick,
+                    install_root=install_root,
                 )
                 if gh_source == "none":
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])

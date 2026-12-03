@@ -1190,6 +1190,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Run each Invoke-JeevesMonitorCheck in its own process. exit in that script ends the Windows PowerShell session, so a foreach cycle stops at the first EXIT 1.
 <!-- harvest-tip:intake-in_ens_327f2d2818bd -->
 - After Bob restart heal, ircbob_ear ENOSPC can stay EXIT1 on historical stderr while FreeGB is healthy --- age-gate before filing new disk FRs.
+<!-- harvest-tip:intake-in_38ced39bf652473d -->
+- silent_reap receipts: CLOSE_COMMENT must cite FR #n not receipt #n; pin pid in hostile test
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
