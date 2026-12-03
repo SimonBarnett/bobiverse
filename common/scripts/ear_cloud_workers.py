@@ -47,7 +47,8 @@ _PR_URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pu
 # FR #10678: map missing-batch / terminate-batch agent.cmd failures to launch_failed
 # instead of NameError / bare agent_exit.
 _BATCH_FAILURE_RE = re.compile(
-    r"(?i)(?:batch file cannot be found|terminate batch job|operable program or batch file)"
+    r"(?i)(?:batch file cannot be found|terminate batch job|operable program or batch file"
+    r"|the term 'agent\.exe' is not recognized)"
 )
 _VERDICT_RE = re.compile(
     r"(?im)^\s*(?:[-*]\s+)?(?:#{1,3}\s*)?(?:\*{0,2})?(?:Drift\s+)?Verdict\*{0,2}\s*:\s*\*{0,2}\s*(PASS|FAIL)\b"
@@ -889,6 +890,42 @@ def _grok_agent_exe() -> str:
     return "agent.exe"
 
 
+def launcher_invokes_bare_agent_exe(launcher: Path) -> bool:
+    """True when the script would call ``agent.exe`` by name only (FR #12895).
+
+    LocalSystem and cloud schtasks have no Grok on PATH; a bare name always fails.
+    """
+    if not launcher.is_file():
+        return False
+    try:
+        lines = launcher.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        stripped = line.strip()
+        if not stripped.startswith("&"):
+            continue
+        m = re.match(r"&\s+'([^']+)'", stripped)
+        if not m:
+            continue
+        target = (m.group(1) or "").strip()
+        if Path(target).name.lower() != "agent.exe":
+            return False
+        return "/" not in target and "\\" not in target
+    return False
+
+
+def _restore_cursor_launcher_template(launcher: Path, template: str, rd: Path) -> None:
+    if not (template or "").strip():
+        return
+    launcher.write_text(template, encoding="utf-8")
+    grok_cfg = rd / "grok-config.json"
+    if grok_cfg.is_file():
+        with contextlib.suppress(OSError):
+            grok_cfg.unlink()
+    (rd / "launch-via.txt").write_text("agent.cmd\n", encoding="utf-8")
+
+
 def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -> str:
     """Rewrite launch-cursor.ps1 when the Bob row CLI is Grok Build.
 
@@ -903,7 +940,8 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
     if _model_uses_cursor_agent(model):
         (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
         return via
-    if _resolve_grok_agent_exe() is None:
+    grok_exe = _resolve_grok_agent_exe()
+    if grok_exe is None or not grok_exe.is_file() or not grok_exe.is_absolute():
         (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
         return via
     if not launcher.is_file():
@@ -912,7 +950,7 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
     model = str(row.get("model") or "").strip()
     effort = str(row.get("effort") or "").strip()
     context = str(row.get("context") or "").strip()
-    agent = _grok_agent_exe().replace("'", "''")
+    agent = str(grok_exe).replace("'", "''")
     ws = str(cwd).replace("'", "''")
     flags = f"& '{agent}' --cwd '{ws}' --trust"
     if model:
@@ -1012,11 +1050,16 @@ def cursor_worker_argv(
             os.environ.pop("BOB_WORKER_START_EFFORT", None)
         else:
             os.environ["BOB_WORKER_START_EFFORT"] = saved_start_effort
+    launcher_key = str(rd / "launch-cursor.ps1")
+    cursor_launcher_template = spec.files.get(launcher_key, "")
     for path, text in spec.files.items():
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(text, encoding="utf-8")
     bob_worker.write_cursor_skill_dag_mcp_config_if_agent(spec, home=mcp_home)
     _apply_bob_row_to_cursor_launcher(rd, cwd, row)
+    launcher_path = rd / "launch-cursor.ps1"
+    if launcher_invokes_bare_agent_exe(launcher_path):
+        _restore_cursor_launcher_template(launcher_path, cursor_launcher_template, rd)
     return list(spec.argv)
 
 
