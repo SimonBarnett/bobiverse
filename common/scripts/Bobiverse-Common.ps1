@@ -5294,9 +5294,10 @@ function Get-BobiverseShortcutSpec {
         $priExe = Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
         Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (same PriorityAgent.exe as the systray)' $ico
         $jeevesExe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
+        $jeevesRoot = 'J:\'
         $jeevesIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot
         if (-not $jeevesIcoLoc) { $jeevesIcoLoc = $butlerIco }
-        Add-Spec 'Jeeves' $jeevesExe '' (Split-Path -Parent $jeevesExe) 'Agents > Jeeves (same JeevesAgent.exe as the systray)' $jeevesIcoLoc
+        Add-Spec 'Jeeves' $jeevesExe "--root `"$jeevesRoot`"" $jeevesRoot 'Agents > Jeeves (same JeevesAgent.exe as the systray)' $jeevesIcoLoc
     }
     if ($Product -eq 'jeeves') {
         $mon = Join-Path $scr 'Start-JeevesMonitor.ps1'
