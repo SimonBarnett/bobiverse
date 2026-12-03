@@ -24,11 +24,13 @@ def _run_monitor(
     check: str,
     *,
     env: dict[str, str] | None = None,
+    extra_argv: list[str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     merged = {**os.environ, **(env or {})}
     merged.pop("PYTHONPATH", None)
+    argv = [sys.executable, str(monitor / f"{check}.py"), *(extra_argv or [])]
     return subprocess.run(
-        [sys.executable, str(monitor / f"{check}.py")],
+        argv,
         capture_output=True,
         text=True,
         timeout=30,
@@ -56,7 +58,7 @@ def test_shallow_dry_run_exit0(tmp_path: Path, check: str):
     monitor.mkdir(parents=True)
     shutil.copy2(MON / "_common.py", monitor / "_common.py")
     shutil.copy2(MON / f"{check}.py", monitor / f"{check}.py")
-    r = _run_monitor(monitor, check, env={})
+    r = _run_monitor(monitor, check, env={}, extra_argv=["--dry-run"])
     assert r.returncode == 0, (r.stderr, r.stdout)
     payload = _last_json(r.stdout)
     assert payload["ok"] is True
