@@ -57,6 +57,7 @@ CLOSE_COMMENT = (
     "(FR #12684 pid 17872; class FR #12146). "
     "Same class on flamingo before that build loaded (FR #12694 pid 12720). "
     "Same class on flamingo before that build loaded (FR #12710 pid 4508). "
+    "Same class on flamingo before that build loaded (FR #12734 pid 37580). "
     "Flamingo ``D:\\Temp`` Cursor cloud seat ``ps-script`` tool shell (receipt #12713 pid 31368 "
     "flamingo-cloud2): resident_waiter spares on main; reaped when stale in-memory tray reaper "
     "lacked loaded parity (same class as FR #12663). "
