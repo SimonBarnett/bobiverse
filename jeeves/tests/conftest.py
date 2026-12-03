@@ -55,3 +55,11 @@ def _fr9382_allow_synthetic_uat_repos(monkeypatch):
             parts.append(piece)
     monkeypatch.setenv(uat_release.UAT_RELEASE_REPOS_ENV, ",".join(parts))
 
+
+@pytest.fixture(autouse=True)
+def _block_live_monitor_report_unless_fixture(monkeypatch):
+    """FR #13069: CI can GET public /report; idle_seats tests must not pick up live fleet nicks."""
+    key = "JEEVES_MONITOR_LIVE_REPORT_FIXTURE"
+    if (os.environ.get(key) or "").strip() == "":
+        monkeypatch.setenv(key, "none")
+
