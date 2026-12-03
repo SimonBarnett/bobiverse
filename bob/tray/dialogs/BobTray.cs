@@ -2852,15 +2852,17 @@ namespace BobDialogs
             }
             try
             {
-                string jeevesRoot = Path.Combine(root, "vendor", "jeeves", "jeeves-agent");
+                // FR #12024: vendored JeevesAgent expects --root J:\ only (jeeves-mcp skill seat).
+                string jeevesRoot = jeevesCwd;
                 ProcessStartInfo psi = new ProcessStartInfo();
                 psi.FileName = exe;
                 psi.WorkingDirectory = jeevesCwd;
                 psi.UseShellExecute = false;
-                psi.Arguments = "--root \"" + jeevesRoot.Replace("\"", "") + "\"";
+                psi.Arguments = "--root " + jeevesRoot;
                 ApplyGrokLaunchConfig(psi, model, context, effort);
                 TrayLifecycle.Write("jeeves", "action", "start exe", "path", exe, "mcp", "jeeves+plan+bob");
                 try { psi.EnvironmentVariables[JeevesJMcp.EnvName] = JeevesJMcp.SkillsRoot; } catch { }
+                try { psi.EnvironmentVariables["JEEVES_AGENT_ROOT"] = jeevesRoot; } catch { }
                 try
                 {
                     Hashtable wenv = new Hashtable();

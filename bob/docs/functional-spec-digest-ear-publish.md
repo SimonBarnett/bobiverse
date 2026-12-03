@@ -33,6 +33,6 @@ Pulled from LOCKED vision (plan-20261107-132147).
 
 ## Copilot observation (FR #6148)
 
-- Chair ear `observe_quota` writes `copilot-observation.json` (dispatch-independent).
+- Bob ear `fetch_live_copilot_pool` calls `observe_quota` and writes `copilot-observation.json`; Jeeves chair `_copilot_tick` does not observe (dispatch-only).
 - `fetched_at` is last successful observation; `attempted_at` is last attempt.
 - Public `report.copilot` prefers the fresher of observation vs allowance.

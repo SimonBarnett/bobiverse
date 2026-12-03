@@ -1495,7 +1495,12 @@ function Invoke-Check {
         Write-UpdLog "check result=release-lookup-failed kind=$kind local=$($local.ToString()) - starting installed version"
         $detail = ('kind={0}' -f $kind)
         if ($exMsg) { $detail = ('{0}; {1}' -f $detail, $exMsg) }
-        Write-CheckFailIntake -Result 'release-lookup-failed' -Detail $detail
+        # FR #12145: transient rate-limit / offline must not file FR #5279 intake (skill: treat as transient).
+        if ($kind -eq 'rate-limited' -or $kind -eq 'offline-or-error') {
+            Write-UpdLog "check result=release-lookup-failed kind=$kind intake=skipped-transient"
+        } else {
+            Write-CheckFailIntake -Result 'release-lookup-failed' -Detail $detail
+        }
         return
     }
     if (-not $rel -or -not $rel.assets) { Write-UpdLog 'check result=no-release-data - starting installed version'; return }

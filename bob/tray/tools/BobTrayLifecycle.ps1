@@ -408,8 +408,8 @@ function Get-BobTrayPriorProcessHits {
 
 function Get-BobTrayStaleSilentReaperProcessIds {
     <#
-      FR #12130: bob-tray processes born before a pre-sync ForceNew still run the in-memory SilentProcessReaper
-      without Start-Bob.ps1 exempt until they exit (receipts #12130 pid 33112, #12136 pid 24520 flamingo; class #12122 / #12126).
+      FR #12126 / #12130: bob-tray processes born before a pre-sync ForceNew still run the in-memory SilentProcessReaper
+      without Start-Bob.ps1 exempt until they exit (receipts #12115 pid 44520, #12126 pid 47472, #12130 pid 33112, #12136 pid 24520, #12144 pid 22104 flamingo; class #12122).
     #>
     param([Parameter(Mandatory)][datetime]$NotBeforeUtc)
     $stale = New-Object System.Collections.Generic.List[int]
@@ -425,9 +425,9 @@ function Get-BobTrayStaleSilentReaperProcessIds {
 
 function Wait-BobTraySilentWatchdogForceNewSettle {
     <#
-      FR #12122 / #12130: after pre-sync ForceNew the old bob-tray can coexist with the new tray and still reap
+      FR #12122 / #12126 / #12130: after pre-sync ForceNew the old bob-tray can coexist with the new tray and still reap
       Start-Bob.ps1 for up to ~180s (SilentProcessReaper.SilentSec). Pulse stdout and wait until no stale bob-tray
-      remains (receipts #12122 pid 41892, #12130 pid 33112 flamingo).
+      remains (receipts #12115 pid 44520, #12122 pid 41892, #12126 pid 47472, #12130 pid 33112, #12146 pid 13616 flamingo).
     #>
     param(
         [Parameter(Mandatory)][datetime]$NotBeforeUtc,
@@ -491,9 +491,13 @@ function Get-BobTraySilentWatchdogPinNewestUtc {
     foreach ($rel in @(
             'bob/scripts/Start-Bob.ps1',
             'common/scripts/silent_process_watchdog.py',
+            'common/scripts/Bobiverse-Common.ps1',
+            'bob/tray/tools/BobTrayLifecycle.ps1',
             'bob/tray/dialogs/SilentProcessReaper.cs',
             'scripts/Start-Bob.ps1',
             'scripts/silent_process_watchdog.py',
+            'scripts/Bobiverse-Common.ps1',
+            'tools/BobTrayLifecycle.ps1',
             'dialogs/SilentProcessReaper.cs')) {
         $pp = Get-BobiverseRepoPath -Root $InstallRoot -Rel $rel
         if (-not (Test-Path -LiteralPath $pp)) { continue }
@@ -512,13 +516,36 @@ function Get-BobTraySilentWatchdogPinNewestUtc {
     return $pinNewest
 }
 
+function Wait-BobStartNssmSilentWatchdogSafePulse {
+    <#
+      FR #12146: when a stale bob-tray with TipForm seats cannot be stopped, pre-sync settle times out
+      but the in-memory SilentProcessReaper can still reap this NSSM Start-Bob wrapper (receipt #12146 pid 13616 flamingo).
+      Pulse stdout until the 180s quiet window clears while old trays with seats remain.
+    #>
+    param(
+        [int]$PulseSec = 25,
+        [int]$TotalSec = 185,
+        [string]$LogTag = 'FR #12146 pre-sync'
+    )
+    if ($PulseSec -lt 5) { $PulseSec = 5 }
+    if ($TotalSec -lt 30) { $TotalSec = 30 }
+    if ($TotalSec -gt 240) { $TotalSec = 240 }
+    $deadline = [DateTime]::UtcNow.AddSeconds($TotalSec)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $remain = [Math]::Max(0, [int]($deadline - [DateTime]::UtcNow).TotalSeconds)
+        Write-Host ("INFO {0} nssm Start-Bob silent-watchdog safe-pulse remain={1}s" -f $LogTag, $remain)
+        $sleep = [Math]::Min($PulseSec, [Math]::Max(1, $remain))
+        Start-Sleep -Seconds $sleep
+    }
+}
+
 function Invoke-BobTraySilentWatchdogForceNewIfStale {
     <#
-      FR #12069 / #12072 / #12091 / #12106 / #12109 / #12122: ForceNew bob-tray when the live tray process started before the
-      newest on-disk silent-watchdog pin (Start-Bob.ps1, silent_process_watchdog.py, SilentProcessReaper.cs, bob-tray.exe),
-      or when SilentProcessReaper.cs is newer than tools\bob-tray.exe while a live tray is present.
+      FR #12069 / #12072 / #12091 / #12106 / #12109 / #12122 / #12144: ForceNew bob-tray when the live tray process started before the
+      newest on-disk silent-watchdog pin (Start-Bob.ps1, silent_process_watchdog.py, SilentProcessReaper.cs, BobTrayLifecycle.ps1,
+      Bobiverse-Common.ps1, bob-tray.exe), or when SilentProcessReaper.cs is newer than tools\bob-tray.exe while a live tray is present.
       Sync-BobiverseFromRepo calls this after pull; Start-Bob.ps1 dots the newest lifecycle helper then calls this
-      before out-of-process sync so a stale reaper cannot kill the NSSM wrapper (receipts #12106 / #12109 / #12122 / #12130 / #12136 flamingo).
+      before out-of-process sync so a stale reaper cannot kill the NSSM wrapper (receipts #12106 / #12107 / #12109 / #12122 / #12126 / #12130 / #12136 / #12144 flamingo).
     #>
     param(
         [Parameter(Mandatory)][string]$InstallRoot,

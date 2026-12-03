@@ -133,7 +133,7 @@ Moved out of SKILL.md so skill-dag resolve and get_skill stay under the 64KiB ca
 - After heal_bored_latency queues !recycleseat, drop those bored-latency findings before stall_filer. Detector may still fire for the scan log; filing them as FRs just re-queues the receipt.
 - When a CLI drops a promised JSON mode, parse the documented plain-text table with regex, strip ANSI, return None on parse failure, and keep stdin-based interop so both live CLI output and legacy fixtures keep working.
 - MRB #6169: Import-BobIrcPeerTranscript must stamp account cache with Get-ThisMachineId not mootId; Hover must not Save-BobCursorAccountCache for foreign peer labels
-- chair_health._copilot_tick must not call observe_quota while Copilot dispatch is disabled unless observation_opt_in (BOB_COPILOT_OBSERVE or allowance observe); settle_stuck_accepted still runs first
+- chair_health._copilot_tick must not call observe_quota; Copilot quota observation is the bob ear via bobreport.fetch_live_copilot_pool; settle_stuck_accepted still runs first on the chair tick
 - Digest HTTP from Python must send Bobiverse-bobreport User-Agent; bare urllib UA gets edge 403 and starves ear fuel merge --- verify with Write-BobIrcStatus -PostDigestWebhook and digest machines.<id>.weekly
 - BOBIVERSE_NO_UPDATE must Trim Process+Machine (NSSM AppEnvironmentExtra padding); Start-Bob/Jeeves/Airc suppress Sync and Update invocation before either begins and log no-update-guard seen/effective (FR #6259).
 - Win32 ctypes on x64: set GetCurrentProcess.restype=HANDLE (and CreateFileW/token API argtypes) or OpenProcessToken returns ERROR_INVALID_HANDLE (6) before SeBackupPrivilege CreateFile runs

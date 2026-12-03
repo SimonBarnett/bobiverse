@@ -3,3 +3,5 @@
 PyYAML>=6.0
 # webhooks.exe and jeeves.exe: gitjobs uses pyodbc; lazy import is invisible to PyInstaller freeze.
 pyodbc>=5.0
+# filexfer -> seal imports cryptography at collection time for webhook pin tests.
+cryptography

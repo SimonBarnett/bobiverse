@@ -63,9 +63,9 @@ def test_fr12130_start_bob_presync_uses_stale_exit_settle():
     assert "12130" in t
     assert "33112" in t
     fn = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
-    block = t[fn : fn + 1400]
+    block = t[fn : fn + 2800]
     assert "Wait-BobTraySilentWatchdogForceNewSettle" in block
-    assert "FR #12130 pre-sync" in block
+    assert "12146" in block
     idx_invoke = t.index("Invoke-BobStartPreSyncSilentWatchdogTrayReload -InstallRoot $InstallRoot")
     idx_no_update = t.index("$noUpdateReason = Get-BobiverseNoUpdateReason")
     assert idx_invoke < idx_no_update
