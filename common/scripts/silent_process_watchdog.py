@@ -416,9 +416,12 @@ class SilentProcessWatchdog:
                 )
                 continue
             if now - tr.quiet_since >= self._silent_s:
-                if cmdline_degraded(row.cmdline, row.name) and guess_log_path(row.cmdline) is None:
-                    continue
+                # A wedge is a frozen redirected log (FR #10487). Idle host
+                # shells (Start-Bob.ps1, agent ps1) have no redirect and no CPU;
+                # reaping them filed one ``reap: silent <pid>`` per kill.
                 log_path = guess_log_path(row.cmdline)
+                if log_path is None or cmdline_degraded(row.cmdline, row.name):
+                    continue
                 body = format_intake_body(
                     pid=pid,
                     name=row.name,
