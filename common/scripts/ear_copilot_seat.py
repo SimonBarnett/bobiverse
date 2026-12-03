@@ -46,6 +46,29 @@ def assign_row(parsed: dict[str, str], *, url: str = "", title: str = "") -> dic
     }
 
 
+def _pr_followup_body(
+    parsed: dict[str, str],
+    *,
+    nick: str,
+    model: str,
+    url: str = "",
+    title: str = "",
+    home: Path | None = None,
+) -> dict:
+    """Second task: the first run stopped on the issue. Open the PR for this FR."""
+    body = build_dispatch_body(parsed, nick=nick, model=model, url=url, title=title, home=home)
+    repo = str(parsed.get("repo") or "")
+    num = str(parsed.get("num") or "")
+    body["prompt"] = (
+        str(body.get("prompt") or "")
+        + "\nThe previous run finished without a pull request. "
+        + "Create a pull request that implements this FR. "
+        + f"The PR body must contain Closes {repo}#{num}. "
+        + "Do not finish by linking the issue URL."
+    )
+    return body
+
+
 def build_dispatch_body(
     parsed: dict[str, str],
     *,
@@ -489,6 +512,7 @@ def dispatch_copilot_job(
 
         getter = get or (lambda path: default_get(path, install_root=install_root))
         poll_path = f"{api_path}/{task_id}"
+        pr_nudge = {"done": False}
         while not stop.is_set():
             try:
                 info = getter(poll_path) or {}
@@ -539,6 +563,23 @@ def dispatch_copilot_job(
                     done_url = done_url_from_task(info, repo, task, num)
                     # DONE with the issue URL leaves the issue open and the chair offers it again.
                     if "/issues/" in done_url and "/pull/" not in done_url:
+                        if task in ("FR", "FIX") and not pr_nudge["done"]:
+                            pr_nudge["done"] = True
+                            nudged = _pr_followup_body(
+                                parsed, nick=nick, model=model, url=url, title=title,
+                                home=Path(home) if home else None,
+                            )
+                            write(log_line("pr-followup", nick, task=task, job=job))
+                            try:
+                                follow = poster(api_path, nudged) or {}
+                            except Exception as exc:  # noqa: BLE001
+                                follow = {"status": 0, "message": type(exc).__name__}
+                            follow_id = _task_id_of(follow) if isinstance(follow, dict) else ""
+                            follow_status = int(follow.get("status") or 0) if isinstance(follow, dict) else 0
+                            if follow_id and follow_status < 400:
+                                task_id = follow_id
+                                poll_path = f"{api_path}/{task_id}"
+                                continue
                         wire = f"GIVEUP {task} {repo}#{num} reason=no-pull-url"
                         _emit(wire)
                         write(log_line("giveup", nick, task=task, job=job, text=wire))
