@@ -8909,15 +8909,19 @@ def _read_queue_file(path: Path) -> dict:
     return out
 
 
-def _gitjobs_after_queue_write(path: Path, doc: dict) -> None:
-    """FR #10994: webhook + resync SQL mirror; never blocks queue.json on SQL failure."""
+def _gitjobs_after_queue_write(path: Path, doc: dict, *, prune_missing: bool = False) -> None:
+    """FR #10994: webhook + resync SQL mirror; never blocks queue.json on SQL failure.
+
+    ``prune_missing`` is only for a full resync. Other writers upsert. A stale
+    shorter queue.json must not delete the hand-out rows a resync just stored.
+    """
     with contextlib.suppress(Exception):
         import gitjobs_store
 
-        gitjobs_store.after_queue_write(path, doc)
+        gitjobs_store.after_queue_write(path, doc, prune_missing=prune_missing)
 
 
-def _write_queue(path: Path, doc: dict) -> None:
+def _write_queue(path: Path, doc: dict, *, prune_missing: bool = True) -> None:
     """Atomic replace with PermissionError retries (Windows AV/reader contention, FR #1811)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     # prune done under lock so rewrites stay smaller
@@ -8930,7 +8934,7 @@ def _write_queue(path: Path, doc: dict) -> None:
     for attempt in range(WRITE_REPLACE_RETRIES):
         try:
             os.replace(str(tmp), str(path))
-            _gitjobs_after_queue_write(path, doc)
+            _gitjobs_after_queue_write(path, doc, prune_missing=prune_missing)
             return
         except PermissionError as exc:
             last_exc = exc
@@ -24130,7 +24134,7 @@ def resync_from_github(
                 )
             except Exception:  # noqa: BLE001 - queue write must still happen
                 pass
-            _write_queue(queue_path(home), doc)
+            _write_queue(queue_path(home), doc, prune_missing=True)
             # FR #5510: persist open catalog so stuck-sweep can find untracked/held items offline.
             with contextlib.suppress(Exception):
                 import stuck_job_sweep as _sjs5510
@@ -24497,6 +24501,16 @@ def _ready_key(row: dict) -> tuple[str, str, str]:
 def ready_work_known() -> bool:
     """True after a successful /gitlocal/work read, including a real empty list."""
     return _ready_known
+
+
+def bored_source_after_ready(job: dict | None) -> str:
+    """``gitlocal`` when the hand-out list has a job, else the claim queue.
+
+    A known-empty /gitlocal/work must not be the shop's nothing-queued answer.
+    """
+    if isinstance(job, dict):
+        return "gitlocal"
+    return "queue"
 
 
 def refresh_ready_work() -> int:

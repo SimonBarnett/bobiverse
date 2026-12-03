@@ -5690,7 +5690,7 @@ class Client:
         # queue lock, heal, or HTTP. The stamp runs after the shop line.
         if gitclaim.gitlocal_offer_enabled():
             job = gitclaim.take_ready_job(src)
-            if isinstance(job, dict):
+            if gitclaim.bored_source_after_ready(job) == "gitlocal":
                 line = gitclaim.format_assign_line(src, job)
                 self._git_say(target, line)
                 info(f"INFO git-claim bored ready {line} nick={src}")
@@ -5701,11 +5701,13 @@ class Client:
                     daemon=True,
                 ).start()
                 return
+            # An empty /gitlocal/work list is not an empty shop. queue.json
+            # still has the resync rows; saying nothing queued here stranded
+            # open bobiverse issues behind a wiped hand-out list.
             if gitclaim.ready_work_known():
-                self._git_say(target, gitclaim.format_nothing_queued(src))
-                info(f"INFO git-claim bored ready-empty nick={src}")
-                return
-            info(f"INFO git-claim bored ready-unloaded nick={src}")
+                info(f"INFO git-claim bored ready-empty nick={src} fallback=queue")
+            else:
+                info(f"INFO git-claim bored ready-unloaded nick={src}")
         # FR #11620: one shop reply without waiting on git-claim.lock or GitHub.
         with gitclaim.bored_reader_try_lock():
             self._git_bored_chair(src, target, now)
