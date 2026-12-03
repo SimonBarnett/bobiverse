@@ -34,9 +34,9 @@ def test_fr10994_webhook_upserts_sqlite_not_queue_only(tmp_path, monkeypatch):
     sync_calls: list[dict] = []
     real_sync = gitjobs_store.sync_queue_document
 
-    def _track(doc):
+    def _track(doc, prune_missing=None):
         sync_calls.append(doc)
-        return real_sync(doc)
+        return real_sync(doc, prune_missing=prune_missing)
 
     monkeypatch.setattr(gitjobs_store, "sync_queue_document", _track)
 
@@ -100,9 +100,9 @@ def test_fr10994_resync_hourly_writer_syncs_sql(tmp_path, monkeypatch):
     sync_hits: list[int] = []
     real_after = gitjobs_store.after_queue_write
 
-    def _after(path, doc):
+    def _after(path, doc, prune_missing=False):
         sync_hits.append(1)
-        return real_after(path, doc)
+        return real_after(path, doc, prune_missing=prune_missing)
 
     monkeypatch.setattr(gitjobs_store, "after_queue_write", _after)
 

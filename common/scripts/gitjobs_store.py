@@ -608,10 +608,19 @@ def _delete_mssql_orphans(conn, keep: set[tuple[str, str, str, str]]) -> int:
     return dropped
 
 
-def sync_queue_document(doc: dict) -> dict[str, Any]:
-    """Upsert all queue buckets to gitjobs SQL and drop rows removed from the doc."""
+def sync_queue_document(doc: dict, *, prune_missing: bool | None = None) -> dict[str, Any]:
+    """Upsert all queue buckets to gitjobs SQL.
+
+    Drop rows removed from the doc only when ``prune_missing`` is true.
+    Queue-file writers pass false so a short stale save cannot empty
+    /gitlocal/work. A full GitHub resync passes true.
+    """
     if not writers_configured():
         return {"ok": False, "skipped": "not_configured", "upserted": 0, "deleted": 0}
+    if prune_missing is None:
+        prune_missing = True
+        if isinstance(doc, dict) and "_prune_missing" in doc:
+            prune_missing = bool(doc.get("_prune_missing"))
     keep: set[tuple[str, str, str, str]] = set()
     tuples: list[tuple] = []
     for bucket in _BUCKETS:
@@ -636,12 +645,32 @@ def sync_queue_document(doc: dict) -> dict[str, Any]:
             else:
                 _upsert_sqlite(raw, row)
             upserted += 1
+        if prune_missing:
+            incoming_open = sum(1 for key in keep if key[0] == "unaccepted")
+            try:
+                if backend == "mssql":
+                    cur = raw.execute(
+                        "SELECT COUNT(*) FROM gitjobs.Job WHERE Bucket='unaccepted'"
+                    )
+                else:
+                    cur = raw.execute(
+                        "SELECT COUNT(*) FROM Job WHERE Bucket='unaccepted'"
+                    )
+                existing_open = int(cur.fetchone()[0] or 0)
+            except Exception:
+                existing_open = 0
+            # A short stale queue.json must not wipe a full hand-out list.
+            # One closed webhook (existing small) and a normal resync still prune.
+            if existing_open >= 30 and incoming_open * 2 < existing_open:
+                prune_missing = False
+        if prune_missing:
+            if backend == "mssql":
+                deleted = _delete_mssql_orphans(raw, keep)
+            else:
+                deleted = _delete_sqlite_orphans(raw, keep)
         if backend == "mssql":
-            deleted = _delete_mssql_orphans(raw, keep)
             _link_job_repos_mssql(raw)
             _sync_focus_repos_mssql(raw)
-        else:
-            deleted = _delete_sqlite_orphans(raw, keep)
     return {"ok": True, "upserted": upserted, "deleted": deleted, "backend": backend}
 
 
@@ -793,15 +822,17 @@ def _sync_focus_repos_mssql(conn) -> None:
     )
 
 
-def after_queue_write(_path: Path, doc: dict) -> None:
+def after_queue_write(_path: Path, doc: dict, *, prune_missing: bool = False) -> None:
     """Called after queue.json is persisted (webhook + resync writers)."""
     if not writers_configured():
         return
+    payload = dict(doc) if isinstance(doc, dict) else {}
+    payload["_prune_missing"] = bool(prune_missing)
     # Never block queue persistence on SQL drift; writers are drift insurance.
     last_exc: Exception | None = None
     for attempt in range(3):
         try:
-            sync_queue_document(doc if isinstance(doc, dict) else {})
+            sync_queue_document(payload)
             return
         except Exception as exc:  # noqa: BLE001
             last_exc = exc
