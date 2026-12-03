@@ -120,4 +120,4 @@ def test_chair_tick_dispatch_enabled_does_not_observe(tmp_path, monkeypatch):
     assert cd.dispatch_enabled(tmp_path) is True
     j._copilot_tick()
     assert not cd.observation_path(tmp_path).is_file()
-    assert calls["n"] >= 1
+    assert calls["n"] == 0

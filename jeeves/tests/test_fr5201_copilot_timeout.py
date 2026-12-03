@@ -70,6 +70,41 @@ def chair(tmp_path, monkeypatch):
     return state
 
 
+def drive(chair):
+    """Run dispatch directly. The chair tick no longer calls GitHub."""
+    jobs = chair["chair"]
+
+    def fetch_user():
+        data, code = jobs._github_json("GET", "https://api.github.com/copilot_internal/user")
+        if not 200 <= int(code) < 300 or not isinstance(data, dict):
+            raise RuntimeError(f"http_{code}")
+        return data
+
+    def post(path, body):
+        url = path if str(path).startswith("http") else (
+            "https://api.github.com/" + str(path).lstrip("/")
+        )
+        data, code = jobs._github_json("POST", url, body if isinstance(body, dict) else {})
+        out = dict(data) if isinstance(data, dict) else {}
+        out.setdefault("status", int(code))
+        return out
+
+    def get(path):
+        data, code = jobs._github_json("GET", "https://api.github.com/" + path.lstrip("/"))
+        if not 200 <= int(code) < 300:
+            raise RuntimeError(f"Copilot tracking GET failed ({code})")
+        return data
+
+    return cd.tick(
+        chair["home"],
+        fetch_user=fetch_user,
+        post=post,
+        get=get,
+        announce=jobs.announce,
+        flag_home=jobs.home,
+    )
+
+
 def start(chair, task="FR", **extra):
     row = {
         "repo": REPO, "task": task, "id": "#5201",
@@ -81,14 +116,14 @@ def start(chair, task="FR", **extra):
         gitclaim.queue_path(chair["home"]),
         {"v": 1, "unaccepted": [row], "accepted": [], "done": []},
     )
-    chair["chair"]._copilot_tick()
+    drive(chair)
     assert len(chair["posts"]) == 1
     assert gitclaim.load_accepted(chair["home"])[0]["nick"] == "copilot"
 
 
 def timeout(chair):
     chair["now"] += cd.TASK_TIMEOUT_S + 1
-    chair["chair"]._copilot_tick()
+    drive(chair)
 
 
 @pytest.mark.parametrize("task", ["FR", "FIX", "MRB"])
@@ -157,7 +192,7 @@ def test_terminal_task_checks_work_before_giveup(chair, state, work):
     if work:
         chair["branches"] = [{"ref": "refs/heads/copilot/fr-5201-fix-timeout"}]
     chair["now"] += 1
-    chair["chair"]._copilot_tick()
+    drive(chair)
     assert bool(gitclaim.load_accepted(chair["home"])) is work
     assert bool(gitclaim.load_unaccepted(chair["home"])) is not work
     assert len(chair["posts"]) == 1
@@ -187,7 +222,7 @@ def test_repeated_timeout_files_existing_all_gave_up_stall(chair, monkeypatch):
     # FR #9602: all-gave-up tip title keys the repo class, not #N.
     assert created[0][0] == f"stall:all-gave-up:{REPO}"
     assert gitclaim.load_unaccepted(home)[0]["giveup_count"] == 2
-    chair["chair"]._copilot_tick()
+    drive(chair)
     assert len(created) == 1
 
 
@@ -201,7 +236,7 @@ def test_durable_giveup_survives_queue_rebuild_and_does_not_starve_next_row(chai
             {"repo": REPO, "task": "FR", "id": "#5202"},
         ],
     })
-    chair["chair"]._copilot_tick()
+    drive(chair)
     assert len(chair["posts"]) == 2
     assert gitclaim.load_accepted(home)[0]["id"] == "#5202"
     assert gitclaim.load_unaccepted(home)[0]["id"] == "#5201"
@@ -265,7 +300,7 @@ def test_historical_failed_session_does_not_end_running_task(chair):
     start(chair)
     chair["task"]["sessions"] = [{"state": "failed"}, {"state": "running"}]
     chair["now"] += 1
-    chair["chair"]._copilot_tick()
+    drive(chair)
     assert gitclaim.load_accepted(chair["home"])[0]["nick"] == "copilot"
     assert not gitclaim.load_unaccepted(chair["home"])
 

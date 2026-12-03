@@ -85,6 +85,7 @@ def test_live_report_exit_0_when_offerable_zero(tmp_path, monkeypatch):
     chair, digest = _homes(tmp_path)
     doc = _fresh_report()
     doc["queue"]["offerable_count"] = 0
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(doc))
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: doc)
     payload, code = oz.check(_args(chair, digest))
     assert code == common.EXIT_OK
