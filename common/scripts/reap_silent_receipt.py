@@ -120,6 +120,8 @@ CLOSE_COMMENT = (
     "(receipt #12672 pid 32068 flamingo-cloud1): resident_waiter spares on main; "
     "reaped when stale in-memory tray reaper lacked loaded parity (same class as FR #12663). "
     "FR #12672. "
+    "Flamingo D:\\Temp agent-host ps-script host reaped before resident_waiter "
+    "parity was live on the host (FR #12660 pid 35264 flamingo). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
