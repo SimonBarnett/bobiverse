@@ -56,6 +56,7 @@ CLOSE_COMMENT = (
     "Flamingo NSSM Start-Bob reaped before pre-sync settle/safe-pulse build was live "
     "(FR #12684 pid 17872; class FR #12146). "
     "Same class on flamingo before that build loaded (FR #12694 pid 12720). "
+    "Same class on flamingo before that build loaded (FR #12710 pid 4508). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
