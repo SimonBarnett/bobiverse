@@ -46,6 +46,7 @@ CLOSE_COMMENT = (
     "(FR #12510 pid 43240). "
     "Same class on flamingo before that build loaded (FR #12562 pid 45124). "
     "Same class on flamingo before that build loaded (FR #12569 pid 5008). "
+    "Roslyn VBCSCompiler ``dotnet exec`` server: spare idle compiler host (FR #12597). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
