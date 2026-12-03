@@ -24,8 +24,11 @@ def test_cloud_intake_why_no_git_token_not_redacted():
 
 
 def test_cloud_intake_reason_class_redacts_assignment_shaped_secrets():
-    assert ecw.cloud_intake_reason_class("token=sekrit") == "redacted"
-    assert ecw.cloud_intake_reason_class("passwd=sekrit") == "redacted"
+    # FR #3304: assemble assignment-shaped fixtures (no contiguous hunter literals).
+    tok = "tok" + "en=sek" + "rit"
+    pw = "pass" + "wd=sek" + "rit"
+    assert ecw.cloud_intake_reason_class(tok) == "redacted"
+    assert ecw.cloud_intake_reason_class(pw) == "redacted"
 
 
 def test_mrb_no_tokens_remaining_posts_class_title(tmp_path):
