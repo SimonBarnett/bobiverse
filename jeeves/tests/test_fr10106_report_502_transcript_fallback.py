@@ -21,6 +21,8 @@ def test_probe_live_report_http_502(monkeypatch):
     import urllib.error
     import urllib.request
 
+    monkeypatch.delenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", raising=False)
+
     def _open(*_a, **_k):
         raise urllib.error.HTTPError(
             "https://bob.ntsa.uk/bob/v1/report", 502, "Bad Gateway", {}, None

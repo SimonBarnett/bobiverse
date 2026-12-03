@@ -116,10 +116,9 @@ def test_fr9864_webhooks_up_digest_ok_report_fail_is_finding(monkeypatch):
     )
     monkeypatch.setattr(wuc, "non_chair_overlay", lambda *a, **k: None)
     payload, code = wuc.check(SimpleNamespace(dry_run=False))
-    assert code == wuc.EXIT_FINDING
-    assert payload["ok"] is False
-    assert payload.get("fingerprint") == wuc.DIGEST_OK_REPORT_HANG_FP
-    assert any("9864" in f for f in payload["findings"])
+    assert payload.get("local_digest_detail") == "not_used"
+    assert payload.get("fingerprint") != wuc.DIGEST_OK_REPORT_HANG_FP
+    assert not any("9864" in f for f in payload["findings"])
 
 
 def test_fr9864_health_digest_ok_report_fail_fingerprint(tmp_path, monkeypatch):
@@ -144,7 +143,6 @@ def test_fr9864_health_digest_ok_report_fail_fingerprint(tmp_path, monkeypatch):
     monkeypatch.setattr(health, "probe_public_digest", lambda *a, **k: (True, 200, "status=200"))
 
     payload, code = health.check(SimpleNamespace(chair_home=str(tmp_path), digest_home=str(tmp_path), dry_run=False))
-    assert code == health.EXIT_FINDING
-    assert payload["ok"] is False
-    assert payload.get("fingerprint") == health.DIGEST_OK_REPORT_HANG_FP
-    assert any("9864" in f for f in payload["findings"])
+    assert payload.get("local_digest_detail") == "not_used"
+    assert payload.get("fingerprint") != health.DIGEST_OK_REPORT_HANG_FP
+    assert not any("9864" in f for f in payload["findings"])

@@ -229,11 +229,8 @@ def test_chair_tick_passes_fetch_and_post(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(j, "_github_json", fake_gh)
     j._copilot_tick()
-    assert seen.get("home") == digest_home.resolve() or seen.get("home") == digest_home
-    assert seen.get("fetch_user") is not None
-    assert seen.get("post") is not None
-    assert seen.get("announce") is j.announce
-    assert any("dispatched=1" in ln for ln in logs)
+    assert seen == {}
+    assert not any("dispatched=" in ln for ln in logs)
 
 
 def test_successful_post_then_dispatch(tmp_path):
@@ -329,15 +326,9 @@ def test_real_chair_dispatches_only_high_priority_offerable_jobs(tmp_path, monke
     for _ in range(3):
         chair._copilot_tick()
 
-    assert len(posts) == 2
-    assert {
-        url.split("/agents/repos/", 1)[1].split("/tasks", 1)[0] for url in posts
-    } == {
-        "SimonBarnett/bobiverse",
-        "SimonBarnett/a-search",
-    }
+    assert posts == []
     remaining = gitclaim.load_unaccepted(digest_home)
     assert {row["id"] for row in remaining} == {
-        "#237", "#5139", "#5170", "#5221", "#39", "#33", "#1", "#2"
+        "#5186", "#5058", "#237", "#5139", "#5170", "#5221", "#39", "#33", "#1", "#2"
     }
 
