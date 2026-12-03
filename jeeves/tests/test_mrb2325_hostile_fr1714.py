@@ -34,7 +34,7 @@ def test_mrb2325_orphan_clear_before_bored_gate():
     # crude order: orphan clear appears before bored_gate inside _git_bored
     # FR #9633: sticky-offer clear also lives in _git_bored; keep window large enough
     # that bored_gate( is still visible after that block.
-    i_fn = text.find("def _git_bored")
+    i_fn = text.find("def _git_bored_chair")
     assert i_fn > 0
     chunk = text[i_fn : i_fn + 12000]
     i_orphan = chunk.find("clear_orphan_digest_mrb_doing")

@@ -5700,10 +5700,12 @@ class Client:
                     name="ready-offer-stamp",
                     daemon=True,
                 ).start()
-            else:
+                return
+            if gitclaim.ready_work_known():
                 self._git_say(target, gitclaim.format_nothing_queued(src))
                 info(f"INFO git-claim bored ready-empty nick={src}")
-            return
+                return
+            info(f"INFO git-claim bored ready-unloaded nick={src}")
         # FR #11620: one shop reply without waiting on git-claim.lock or GitHub.
         with gitclaim.bored_reader_try_lock():
             self._git_bored_chair(src, target, now)
@@ -5871,7 +5873,7 @@ class Client:
             info(f"INFO git-claim bored {gate} no held row; offering nick={src}")
         # FR #11620: ledger refresh runs on chair background resync, not the IRC reader.
         only_key = None
-        if gitclaim.gitlocal_offer_enabled():
+        if gitclaim.gitlocal_offer_enabled() and gitclaim.ready_work_known():
             only_key = gitclaim.prepare_gitlocal_offer_key(self.home)
             if only_key is None:
                 gitclaim.note_worker_activity(self.home, src, now)
