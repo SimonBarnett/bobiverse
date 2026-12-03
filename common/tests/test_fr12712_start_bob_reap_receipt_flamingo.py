@@ -69,7 +69,7 @@ def test_fr12712_presync_settle_and_safe_pulse_still_pinned():
     block = t[fn : fn + 2800]
     assert "$needSettle" in block
     assert "Wait-BobTraySilentWatchdogForceNewSettle" in block
-    assert "Wait-BobStartNssmSilentWatchdogSafePulse" in block
+    assert "[void](Wait-BobStartNssmSilentWatchdogSafePulse" in block
     assert "12146" in block
     life = LIFE.read_text(encoding="utf-8")
     assert "function Wait-BobStartNssmSilentWatchdogSafePulse" in life
