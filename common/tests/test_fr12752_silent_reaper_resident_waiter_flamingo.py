@@ -16,7 +16,7 @@ import silent_process_watchdog as spw  # noqa: E402
 
 REAPER = REPO / "bob" / "tray" / "dialogs" / "SilentProcessReaper.cs"
 
-# Intake cmdline from SimonBarnett/bobiverse#12752 (pid 29196, flamingo-cloud2 seat).
+# Intake cmdline from SimonBarnett/bobiverse#12752 (pid 29196, flamingo seat).
 FLAMINGO_PS_SCRIPT_12752 = (
     r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe "
     r"-ExecutionPolicy Bypass -NonInteractive -File "
@@ -72,3 +72,9 @@ def test_fr12752_reap_silent_close_comment_cites_receipt():
     assert "FR #12752" in rsr.CLOSE_COMMENT
     assert "29196" in rsr.CLOSE_COMMENT
     assert "flamingo" in rsr.CLOSE_COMMENT.lower()
+
+
+def test_fr12752_reap_silent_close_comment_preserves_fr12126_settle_pin():
+    import reap_silent_receipt as rsr
+
+    assert "FR #12126 pid 47472" in rsr.CLOSE_COMMENT
