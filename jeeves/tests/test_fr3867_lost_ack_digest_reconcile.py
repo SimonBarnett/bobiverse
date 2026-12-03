@@ -14,6 +14,9 @@ REPO = "SimonBarnett/a-search"
 
 def _setup(home: Path, monkeypatch, *, work: str = WORK, list_idle: bool = True) -> None:
     monkeypatch.setenv("BOB_DIGEST_HOME", str(home))
+    # CI sets a gitjobs sqlite and the default offer source is SQL. This
+    # fixture queue is the file. An empty SQL projection offers nothing.
+    monkeypatch.setenv("BOB_GITJOBS_QUEUE_SOT", "file")
     (home / "registered-machines.json").write_text(
         '{"v":1,"machines":["marchhare","win-mpre8vi4u6u"]}', encoding="utf-8"
     )
