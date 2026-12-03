@@ -411,6 +411,13 @@ def _model_rejected(resp: dict) -> bool:
     return "model not found" in msg or "not enabled" in msg
 
 
+def zero_copilot_target_for_tokens(install_root: Path | str, home: Path | str | None = None) -> None:
+    """A job failed because Copilot tokens are gone. ``!copilot 0`` so the ear stops spawning."""
+    import bob_copilot as bc
+
+    bc.store_copilot_count(install_root, 0, home=home)
+
+
 def nack_with_reason(task: str, repo: str, num: str, reason: str) -> str:
     """One shop line. The chair reads reason only from this line, not the next."""
     text = " ".join(str(reason or "error").replace("\r", " ").replace("\n", " ").split())
@@ -500,6 +507,7 @@ def dispatch_copilot_job(
             return {"status": "send-failed", "error": type(exc).__name__}
         if cd.is_exhausted(resp):
             _emit(nack_with_reason(task, repo, num, "reason=copilot-exhausted"))
+            zero_copilot_target_for_tokens(install_root, home)
             return {"status": "exhausted"}
         status = int(resp.get("status") or resp.get("status_code") or 0)
         task_id = _task_id_of(resp)
@@ -591,6 +599,8 @@ def dispatch_copilot_job(
             if state in FAIL_STATES:
                 quota = cd.session_quota_error(info)
                 why = quota or str(info.get("message") or info.get("error") or state or "failed")
+                if quota:
+                    zero_copilot_target_for_tokens(install_root, home)
                 _emit(nack_with_reason(task, repo, num, why))
                 write(log_line("fail", nick, task=task, job=job, state=state, reason=why[:160]))
                 return {"status": "failed", "state": state}
