@@ -126,6 +126,21 @@ def cloud_seat_launch_exempt(cmdline: str) -> bool:
     return "run.ps1" in low or "launch-cursor.ps1" in low
 
 
+def cloud_worktree_shop_seat_exempt(cmdline: str) -> bool:
+    """Do not reap ircBob cloud shop seats in ``cloud-worktrees`` job dirs (FR #12654).
+
+    Cursor cloud seats pass ``--workspace C:\\ai\\cloud-worktrees\\<nick>-<n>`` and can
+    sit with no stdout or CPU for several minutes while the model runs. The live
+    watchdog otherwise files a ``reap: silent`` intake (flamingo pid 45992).
+    """
+    low = (cmdline or "").lower().replace("/", "\\")
+    if "cloud-worktrees" not in low:
+        return False
+    if "--workspace" in low or "cursor-agent" in low or "launch-cursor.ps1" in low:
+        return True
+    return False
+
+
 _SERVICE_WRAPPER_SCRIPTS = (
     "start-bob.ps1",
     "start-jeeves.ps1",
@@ -362,6 +377,9 @@ class SilentProcessWatchdog:
                 self._track.pop(pid, None)
                 continue
             if cloud_seat_launch_exempt(row.cmdline):
+                self._track.pop(pid, None)
+                continue
+            if cloud_worktree_shop_seat_exempt(row.cmdline):
                 self._track.pop(pid, None)
                 continue
             if bobiverse_service_launch_exempt(row.cmdline):
