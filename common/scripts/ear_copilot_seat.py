@@ -228,21 +228,31 @@ def pull_ref_from_task(task_info: dict | None, repo: str) -> tuple[str, int] | N
     return None
 
 
-def pull_ref_from_github(
-    repo: str,
-    task: str,
-    num: str,
-    *,
-    install_root: Path | str,
-) -> tuple[str, int] | None:
-    """Find the Copilot pull for this job when the task payload omitted it."""
+def head_ref_from_task(task_info: dict | None) -> str:
+    """Branch the coding agent pushed. The task has no pull until that branch has a PR.
+
+    Completed tasks carry ``artifacts[].data.head_ref`` and ``sessions[].head_ref``,
+    for example ``copilot/fr-13038-implement-issue``.
+    """
+    if not isinstance(task_info, dict):
+        return ""
+    found: list[str] = []
+    for art in task_info.get("artifacts") or []:
+        data = art.get("data") if isinstance(art, dict) else None
+        if isinstance(data, dict) and str(data.get("head_ref") or "").strip():
+            found.append(str(data["head_ref"]).strip())
+    for session in task_info.get("sessions") or []:
+        if isinstance(session, dict) and str(session.get("head_ref") or "").strip():
+            found.append(str(session["head_ref"]).strip())
+    return found[-1] if found else ""
+
+
+def _search_pull(repo: str, query: str, *, install_root: Path | str) -> tuple[str, int] | None:
     from urllib.parse import quote
 
-    kind = str(task or "FR").lower()
-    query = quote(f"repo:{repo} is:pr head:copilot/{kind}-{num}", safe="")
     parsed, code = github_api(
         "GET",
-        f"search/issues?q={query}&per_page=5",
+        "search/issues?q=" + quote(query, safe="") + "&per_page=5",
         token=_github_token(install_root),
     )
     items = parsed.get("items") if isinstance(parsed, dict) and code < 400 else None
@@ -253,6 +263,63 @@ def pull_ref_from_github(
         if found:
             return found
     return None
+
+
+def pull_ref_from_github(
+    repo: str,
+    task: str,
+    num: str,
+    *,
+    install_root: Path | str,
+    head: str = "",
+) -> tuple[str, int] | None:
+    """Find the Copilot pull for this job when the task payload omitted it.
+
+    ``head`` is the full branch from the task artifact. A short
+    ``head:copilot/fr-<num>`` search misses ``copilot/fr-<num>-implement-issue``.
+    """
+    if head:
+        found = _search_pull(repo, f"repo:{repo} is:pr head:{head}", install_root=install_root)
+        if found:
+            return found
+    kind = str(task or "FR").lower()
+    return _search_pull(
+        repo,
+        f"repo:{repo} is:pr head:copilot/{kind}-{num}",
+        install_root=install_root,
+    )
+
+
+def open_pull_for_head(
+    repo: str,
+    num: str,
+    head: str,
+    *,
+    install_root: Path | str,
+    task: str,
+    title: str = "",
+) -> tuple[str, int] | None:
+    """Open the pull for a finished Copilot branch that never became a PR."""
+    owner, _, name = str(repo or "").partition("/")
+    if not owner or not name or not head:
+        return None
+    label = " ".join(str(title or f"{task} #{num}").split()) or f"{task} #{num}"
+    parsed, code = github_api(
+        "POST",
+        f"repos/{owner}/{name}/pulls",
+        body={
+            "title": label[:240],
+            "head": head,
+            "base": "main",
+            "body": f"Closes #{num}\n",
+        },
+        token=_github_token(install_root),
+    )
+    if isinstance(parsed, dict) and code < 400:
+        found = _pr_from_value(parsed, repo)
+        if found:
+            return found
+    return pull_ref_from_github(repo, task, num, install_root=install_root, head=head)
 
 
 def mark_pr_ready_for_review(
@@ -432,14 +499,27 @@ def dispatch_copilot_job(
             state = str(info.get("state") or info.get("status") or "").lower()
             if state in COMPLETE_STATES:
                 opened = pull_ref_from_task(info, repo)
+                head = head_ref_from_task(info)
                 if not opened:
                     try:
                         opened = pull_ref_from_github(
-                            repo, task, num, install_root=install_root,
+                            repo, task, num, install_root=install_root, head=head,
                         )
                     except Exception as exc:  # noqa: BLE001
                         write(log_line(
                             "pull-lookup-fail", nick, task=task, job=job,
+                            reason=type(exc).__name__,
+                        ))
+                        opened = None
+                if not opened and head:
+                    try:
+                        opened = open_pull_for_head(
+                            repo, num, head,
+                            install_root=install_root, task=task, title=title,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        write(log_line(
+                            "pull-open-fail", nick, task=task, job=job,
                             reason=type(exc).__name__,
                         ))
                         opened = None
