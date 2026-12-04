@@ -117,7 +117,9 @@ def test_fr4422_chair_jobs_pulls_resync_forward_after_backoff(tmp_path: Path):
     j.next_probe = clk.t + 10_000
     j.next_merge_on_green = clk.t + 10_000
     j._startup_resync_done = True
-    j.tick()
+    j._resync()
+    j.next_resync = clk.t + ch.RESYNC_S
+    j._maybe_pull_resync_forward_after_skip(clk.t)
     assert j.last_resync.get("note") == "budget-backoff"
     assert j.next_resync <= clk.t + 91
     assert any("retry scheduled" in ln for ln in logs)

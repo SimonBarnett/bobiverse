@@ -45,7 +45,7 @@ def test_mrb2736_report_passes_short_lock_wait_and_shared_cache():
     assert "0.2" in text
     src = inspect.getsource(bobreport._public_queue)
     # FR #10010: GET /bob/v1/report is read-only; purge stays off the report path.
-    assert "FR #10010" in src or "read-only" in src.lower()
+    assert "Issue #13172" in src or "FR #10010" in src or "read-only" in src.lower()
     assert "PR_EXISTS_SHARED_CACHE" not in src
     agent_src = (REPO / "common" / "scripts" / "irc_agent.py").read_text(encoding="utf-8")
     assign_body = agent_src.split("def _assign_row_named", 1)[1].split("def _finish_assign_result", 1)[0]

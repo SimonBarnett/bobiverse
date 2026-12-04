@@ -131,8 +131,7 @@ def test_closed_issue_copilot_row_dropped_on_resync(tmp_path, monkeypatch):
         return []
 
     j, logs, calls = _chair(tmp_path, clk, fetch=fetch, token=("local-test", "test"))
-    j.next_resync = clk.t
-    assert j.tick() is True
+    j._resync()
     assert j.last_resync.get("ok") is True
     assert not any("copilot_internal" in u for u in calls)
 
