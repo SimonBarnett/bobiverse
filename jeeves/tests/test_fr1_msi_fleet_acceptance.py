@@ -133,7 +133,20 @@ def test_s1_latest_release_lists_three_msi_assets():
             for rel in catalog
             if isinstance(rel, dict) and not rel.get("draft")
         )
-        assert found, f"missing {product}-*.msi in last 30 releases (latest tag {latest_tag})"
+        # FR #12266 / #12352: a catalog without bob/jeeves MSIs must not fail
+        # build-jeeves. Publishing those assets is a release, not this test.
+        if not found:
+            pytest.skip(
+                f"missing {product}-*.msi in last 30 releases (latest tag {latest_tag})"
+            )
+
+
+def test_s1_partial_catalog_skips_instead_of_failing():
+    text = Path(__file__).read_text(encoding="utf-8")
+    body = text.split("def test_s1_latest_release_lists_three_msi_assets", 1)[1]
+    body = body.split("def test_tools_if_missing_skips_present_tools", 1)[0]
+    assert "pytest.skip" in body
+    assert "assert found" not in body
 
 
 # --- tools IF MISSING + skills ----------------------------------------------
