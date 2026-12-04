@@ -56,6 +56,8 @@ def test_fr7424_bob_msi_workflow_exists_and_pins():
     assert "python-version: \"3.12\"" in text or "python-version: '3.12'" in text
     # Fail-closed: must not invoke -EmbedErgoPassword (comment may mention the switch).
     assert "-EmbedErgoPassword" not in text.replace("Do NOT pass -EmbedErgoPassword", "")
+    assert "bob/**" not in text
+    assert "bob/docs/**" not in text
     assert "test_fr7424_bob_msi_ci.py" in text
     assert "test_fr11426_bob_msi_producer_parity.py" in text
     assert "Resolve-BobMsiProducerArtifacts.ps1" in text
