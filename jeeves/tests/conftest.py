@@ -44,6 +44,20 @@ _FR9382_SYNTHETIC_UAT_REPOS = (
 
 
 @pytest.fixture(autouse=True)
+def _clear_shared_github_lookup_caches():
+    """FR lookup caches are process-global. A prior test must not close the next offer."""
+    import gitclaim
+
+    gitclaim.ISSUE_OPEN_SHARED_CACHE.clear()
+    gitclaim.PR_EXISTS_SHARED_CACHE.clear()
+    gitclaim.IS_PULL_SHARED_CACHE.clear()
+    gitclaim.REPO_MISSING_SHARED_CACHE.clear()
+    gitclaim.clear_issue_open_backoff()
+    gitclaim.clear_pr_exists_backoff()
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _fr9382_allow_synthetic_uat_repos(monkeypatch):
     """Ensure synthetic test repos remain release-eligible under FR #9382."""
     import uat_release
