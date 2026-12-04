@@ -78,7 +78,7 @@ def test_mrb2466_public_queue_source_wires_purge():
     src = Path(bobreport.__file__).read_text(encoding="utf-8")
     start = src.index("def _public_queue")
     window = src[start : start + 900]
-    assert "FR #10010" in window
+    assert "Issue #13172" in window or "FR #10010" in window
     assert "purge_dead_mrb_rows" not in window
     assert "github_pr_exists_checker" not in window
 

@@ -238,16 +238,14 @@ def test_jobs_schedule_probe_30m_resync_hourly(tmp_path, monkeypatch):
     probes = lambda: len([c for c in h.calls if c[1].endswith("/bob/v1/report") and "127" in c[1]])
     clk.t += ch.FIRST_PROBE_DELAY_S + 1
     assert j.tick() is True and probes() == 1
-    clk.t += ch.FIRST_RESYNC_DELAY_S
-    assert j.tick() is True and j.last_resync["ok"]
-    n_resync = len([u for u in seen if "/issues" in u])
-    clk.t += 600
-    j.tick(); assert len([u for u in seen if "/issues" in u]) == n_resync          # <1h: nothing
+    # Hourly GitHub resync belongs to BobWebhooks. Chair ticks must not pull issues.
     clk.t += ch.RESYNC_S
-    j.tick(); assert len([u for u in seen if "/issues" in u]) == 2 * n_resync        # hourly later
-    # Hourly step may also land on a probe boundary; require at least the 30-min probe.
+    assert j.tick() is True
+    assert [u for u in seen if "/issues" in u] == []
+    assert j.last_resync == {}
     assert probes() >= 2
-    assert [u for u in logs if "webhook-health" in u] and [u for u in logs if "github-resync ok" in u]
+    assert [u for u in logs if "webhook-health" in u]
+    assert not [u for u in logs if "github-resync ok" in u]
     assert ch.RESYNC_S >= 3600.0
 
 
@@ -257,8 +255,7 @@ def test_token_source_logged_once_to_file_and_value_never(tmp_path, monkeypatch)
     clk = Clock()
     j, logs, ann, seen = make_jobs(tmp_path, clk, FakeHttp())
     for _ in range(3):
-        clk.t += ch.RESYNC_S + 1
-        j.request_resync(); j.tick()
+        j._resync()
     f = (tmp_path / ch.TOKEN_SOURCE_LOG).read_text()
     assert f.count("resync token source: file:") == 1
     assert "TOK-VALUE" not in f and "TOK-VALUE" not in "\n".join(logs)
@@ -271,7 +268,7 @@ def test_no_token_skips_resync_without_wiping(tmp_path, monkeypatch):
     seed(tmp_path)
     clk = Clock()
     j, logs, ann, seen = make_jobs(tmp_path, clk, FakeHttp(), token=("", "none"))
-    clk.t += ch.RESYNC_S; j.tick()
+    j._resync()
     assert seen == [] and j.last_resync["error"] == "no token"
     assert len(gitclaim.load_unaccepted(tmp_path)) == 5
     assert "resync token source: none" in (tmp_path / ch.TOKEN_SOURCE_LOG).read_text()

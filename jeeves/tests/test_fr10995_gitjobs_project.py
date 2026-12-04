@@ -133,6 +133,7 @@ def test_fr10995_offer_focus_top_uses_sql_not_stale_file(home: Path):
 
 
 def test_fr10995_public_report_uses_sql_projection(home: Path):
+    """Issue #13172: GET /report reads queue.json and does not project gitjobs."""
     db = Path(home) / "gitjobs.db"
     gitjobs_project.seed_sqlite_job(db, "unaccepted", _row(55))
     gitclaim.queue_path(home).write_text(
@@ -144,7 +145,7 @@ def test_fr10995_public_report_uses_sql_projection(home: Path):
         encoding="utf-8",
     )
     q = bobreport._public_queue(home)
-    assert q["unaccepted"][0]["id"] == "#55"
+    assert q["unaccepted"][0]["id"] == "#1"
 
 
 def test_fr10995_gitjobs_project_has_no_sql_on_offer_preplan_path():
