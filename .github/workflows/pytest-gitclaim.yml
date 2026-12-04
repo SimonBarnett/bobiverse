@@ -1,6 +1,7 @@
 # FR #1454: keep resync pagination (and related gitclaim) regressions out of main.
 # FR #2540: BOB_DIGEST_HOME must not leak across GET /report -> later queue_path (fair-isol canary).
-# Runs when gitclaim or its resync-pagination tests change.
+# Runs when gitclaim or its named gate files change.
+# jeeves/tests is owned by build-jeeves. Do not run this suite for every chair test edit.
 name: pytest-gitclaim
 
 on:
@@ -12,8 +13,6 @@ on:
       - "jeeves/tests/test_fr1093_require_machine_stale_rows.py"
       - "jeeves/tests/test_mrb1174_focus_needs_mrb1_offer.py"
       - "jeeves/tests/test_fr2540_digest_home_no_leak.py"
-      - "common/tests/**"
-      - "jeeves/tests/**"
       - "pytest.ini"
       - "conftest.py"
       - ".github/workflows/pytest-gitclaim.yml"
