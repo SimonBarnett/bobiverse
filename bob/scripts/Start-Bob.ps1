@@ -106,6 +106,7 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     # #12506 pid 27692, #12647 pid 19020 flamingo; class #12072).
     # #12506 pid 27692, #12647 pid 19020, #12655 pid 44820 flamingo; class #12072).
     # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12506 pid 27692 flamingo; class #12072).
+    # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12368 pid 5152 flamingo; class #12072).
     Write-Host 'INFO FR #12144 pre-sync silent-watchdog tray reload begin'
     $preSyncStartedUtc = [DateTime]::UtcNow
     try {
