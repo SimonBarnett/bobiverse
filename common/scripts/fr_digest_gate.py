@@ -87,7 +87,7 @@ def ensure_digest_hold_labels(
     title: str = "",
     body: str = "",
 ) -> list[str]:
-    """FR #9821: Digest parents get ``fr-digest`` + ``digest`` + ``hold`` by default.
+    """FR #9821 / #13117: Digest parents get ``fr-digest`` + ``hold``. Never the label ``digest``.
 
     Preserves caller order; appends missing digest/hold labels. Non-digest
     filings are returned unchanged.
@@ -100,9 +100,7 @@ def ensure_digest_hold_labels(
     if "fr-digest" not in lower:
         out.append("fr-digest")
         lower.add("fr-digest")
-    if "digest" not in lower:
-        out.append("digest")
-        lower.add("digest")
+    # FR #13117 / #12414: never stamp the label ``digest``. ``fr-digest`` is the only digest label.
     if "hold" not in lower and "on-hold" not in lower:
         out.append("hold")
     return out

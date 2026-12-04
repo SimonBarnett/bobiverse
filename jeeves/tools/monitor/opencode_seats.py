@@ -222,6 +222,22 @@ def under_count_suppressed(ent: dict[str, Any] | None) -> str:
         return "fuel_hold"
     if ent.get("online") is False:
         return "offline"
+    # FR #12038: a grok/cursor shop is not an OpenCode under-count.
+    if ent.get("workers_stale") is True:
+        return "workers_stale"
+    kind = str(ent.get("kind") or "").strip().lower()
+    if kind and "opencode" not in kind:
+        return "machine_kind"
+    rows = ent.get("worker_list") if isinstance(ent.get("worker_list"), list) else ent.get("workers")
+    kinds: set[str] = set()
+    if isinstance(rows, list):
+        for row in rows:
+            if isinstance(row, dict):
+                one = str(row.get("kind") or "").strip().lower()
+                if one:
+                    kinds.add(one)
+    if kinds and "opencode" not in kinds:
+        return "kind_not_opencode"
     return ""
 
 

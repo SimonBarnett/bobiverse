@@ -1419,6 +1419,19 @@ def is_transient_live_tls_io_error(exc: BaseException) -> bool:
     return False
 
 
+def file_reader_drop(exc: BaseException, *, site: str) -> None:
+    """FR #13147: one deduped intake for a reader crash or a socket-closed drop.
+
+    Reconnect and the handler log stay. This never raises.
+    """
+    try:
+        import runtime_failure
+
+        runtime_failure.report("jeeves", exc, site=site)
+    except Exception:
+        return
+
+
 def recv_timeout_s() -> float:
     """Socket read timeout so the ear wakes to send client PINGs (FR #4980)."""
     raw = (os.environ.get("BOB_IRC_RECV_TIMEOUT_S") or "30").strip()
@@ -1670,6 +1683,8 @@ class Client:
             except OSError as e:
                 # FR #11624: wss/TLS send races (e.g. SSL BAD_LENGTH) -> reconnect in-process.
                 info(f"INFO send-err {type(e).__name__}: {str(e)[:160]}")
+                if "socket closed" in str(e).lower():
+                    file_reader_drop(e, site="irc-send")
                 self.recv_idle_reconnect()
                 raise
 
@@ -1682,7 +1697,9 @@ class Client:
         while ``session`` still has to send NICK/USER. Holding the lock
         there stalls registration until Ergo's 1 minute timeout.
         """
-        assert self.sock is not None
+        # FR #13146: a cleared socket must not assert and kill the reader.
+        if self.sock is None:
+            raise socket.timeout("irc recv socket cleared")
         deadline = time.monotonic() + float(recv_timeout_s())
         while not self.stop.is_set() and not self.dead.is_set():
             remaining = deadline - time.monotonic()
@@ -2152,7 +2169,7 @@ class Client:
             if r is not None and (r[1] or r[0].lower() not in self._chan_op):
                 self._chan_op[r[0].lower()] = r[1]
         elif cmd == "MODE":
-            for chan, mode, added in chair_oper.mode_changes_for(parts, self.live_nick):
+            for chan, mode, added in chair_oper.mode_changes_for(parts, self.live_nick, trailing):
                 if mode in "oaq":
                     self._chan_op[chan.lower()] = added
                     if added:
@@ -5768,6 +5785,12 @@ class Client:
             self._git_say(target, line)
             info(f"INFO git-claim bored same-after-assign {line} nick={src}")
             return
+        with contextlib.suppress(Exception):
+            _idle_rel = gitclaim.release_idle_digest_accepted(self.home, src, now) or ""
+            if _idle_rel:
+                info(
+                    f"INFO git-claim idle-accepted released nick={src} job={_idle_rel}"
+                )
         _held = None
         with contextlib.suppress(Exception):
             _held = gitclaim.accepted_job_for_seat(self.home, src)
@@ -6685,6 +6708,13 @@ class Client:
                 src=str(meta.get("src") or ""),
                 target=str(meta.get("target") or ""),
             )
+            text = str(exc).lower()
+            if (
+                type(exc).__name__ == "AssertionError"
+                or "socket closed" in text
+                or "socket cleared" in text
+            ):
+                file_reader_drop(exc, site=f"irc-handler:{name}")
             return None
 
     def _recv_ready(self) -> bytes:
@@ -7071,6 +7101,7 @@ class Client:
             return
         except Exception as exc:  # noqa: BLE001 - FR #6282 reopen: never kill silently
             self._log_dispatch_error("reader", exc, cmd="line")
+            file_reader_drop(exc, site="irc-reader")
             return
         finally:
             self.dead.set()

@@ -247,6 +247,7 @@ def probe_public_digest(
     *,
     timeout_s: float = 8.0,
 ) -> tuple[bool, int, str]:
+    """FR #13119: a hung public digest returns status 0 and a timeout detail, not a stall."""
     return _probe_http_report(
         url or public_digest_url(),
         timeout_s=timeout_s,

@@ -137,6 +137,10 @@ function Test-IsJobWorktreePath([string]$Path, [string]$RootFull, [string]$KeepF
             }
         }
     } catch { }
+    # FR #12192: ear prepare_seat_workspace trees live beside the product install.
+    $parent = Split-Path -Leaf (Split-Path -Parent $full)
+    if ($parent -eq 'cloud-worktrees') { return $true }
+    if ($leaf -match '(?i)^[a-z0-9][a-z0-9_.-]*-cloud\d+-\d+$') { return $true }
     return $false
 }
 
@@ -1038,10 +1042,54 @@ function Invoke-ClearOneRepoRoot {
                     if (-not $dup) { [void]$orphanBases.Add($bridgeWt) }
                 } catch { }
             }
+            # FR #12192: <ai root>\cloud-worktrees sits beside the product install.
+            try {
+                $cloudBase = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $RootFull.TrimEnd('\')) 'cloud-worktrees')).TrimEnd('\')
+                $dupCloud = $false
+                foreach ($b in $orphanBases) {
+                    if ($b -ieq $cloudBase) { $dupCloud = $true; break }
+                }
+                if (-not $dupCloud -and $cloudBase) { [void]$orphanBases.Add($cloudBase) }
+            } catch { }
             foreach ($wtBase in $orphanBases) {
                 if (-not $wtBase -or -not (Test-Path -LiteralPath $wtBase)) { continue }
+                $cloudFlat = ((Split-Path -Leaf $wtBase) -eq 'cloud-worktrees')
                 Get-ChildItem -LiteralPath $wtBase -Directory -ErrorAction SilentlyContinue | ForEach-Object {
                     $repoDir = $_.FullName
+                    if ($cloudFlat) {
+                        $full = $repoDir
+                        if ($KeepFull -and ($full.TrimEnd('\') -ieq $KeepFull.TrimEnd('\'))) { return }
+                        if (-not (Test-IsJobWorktreePath $full $RootFull $KeepFull)) { return }
+                        if (Test-WorktreeProtected -Path $full -FullReclaim:$lowDisk) { return }
+                        $stillListed = $false
+                        foreach ($pp in $paths) {
+                            try {
+                                if ([IO.Path]::GetFullPath($pp).TrimEnd('\') -ieq $full.TrimEnd('\')) { $stillListed = $true; break }
+                            } catch { }
+                        }
+                        if ($stillListed) { return }
+                        if (Test-Path -LiteralPath (Join-Path $full '.git')) {
+                            if (Test-WorktreeHasLocalWork -Path $full) {
+                                Write-Host ("FR #12192 keep cloud-worktree with local work {0}" -f $full)
+                                $counts['kept-unverifiable']++
+                                return
+                            }
+                        } elseif (-not (Test-OrphanDirRemovable $full)) {
+                            $counts['kept-unverifiable']++
+                            return
+                        }
+                        if ($WhatIfPreference) {
+                            Write-Host "WhatIf: Remove-Item FR #12192 cloud-worktree $full"
+                            $counts.removed++
+                            return
+                        }
+                        if ($PSCmdlet.ShouldProcess($full, 'Remove FR #12192 cloud-worktree')) {
+                            Write-Host "Removing FR #12192 cloud-worktree $full"
+                            Remove-BobiversePathForce -Path $full
+                            if (-not (Test-Path -LiteralPath $full)) { $counts.removed++ }
+                        }
+                        return
+                    }
                     Get-ChildItem -LiteralPath $repoDir -Directory -ErrorAction SilentlyContinue | ForEach-Object {
                         $full = $_.FullName
                         if ($KeepFull -and ($full.TrimEnd('\') -ieq $KeepFull.TrimEnd('\'))) { return }

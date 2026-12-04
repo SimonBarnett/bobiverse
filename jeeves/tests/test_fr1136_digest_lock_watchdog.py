@@ -123,7 +123,7 @@ def test_report_survives_empty_old_lock_via_server(home, monkeypatch):
         httpd.server_close()
 
 
-def test_digest_lock_busy_maps_to_503(home, monkeypatch):
+def test_digest_lock_busy_maps_to_429(home, monkeypatch):
     def boom(*a, **k):
         raise bobreport.DigestLockBusy("busy")
 
@@ -137,4 +137,4 @@ def test_digest_lock_busy_maps_to_503(home, monkeypatch):
         home,
         ALLOW,
     )
-    assert code == 503
+    assert code == 429

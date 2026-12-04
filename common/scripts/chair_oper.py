@@ -154,11 +154,20 @@ def names_has_op(parts: list[str], trailing: str, nick: str) -> tuple[str, bool]
     return chan, False
 
 
-def mode_changes_for(parts: list[str], nick: str) -> list[tuple[str, str, bool]]:
-    """``MODE #chan +o me`` -> [(channel, mode, added)] for the entries that target ``nick``."""
-    if len(parts) < 4 or not _c(parts[1]).startswith("#"):
+def mode_changes_for(parts: list[str], nick: str, trailing: str = "") -> list[tuple[str, str, bool]]:
+    """``MODE #chan +o me`` -> [(channel, mode, added)] for the entries that target ``nick``.
+
+    FR #13145: the nick may sit only in the trailing slot. A successful +o echo
+    must be visible so the chair does not send SAMODE again.
+    """
+    if len(parts) < 3 or not _c(parts[1]).startswith("#"):
         return []
-    chan, modestr, args = _c(parts[1]), _c(parts[2]).lstrip(":"), [_c(a).lstrip(":") for a in parts[3:]]
+    chan, modestr = _c(parts[1]), _c(parts[2]).lstrip(":")
+    args = [_c(a).lstrip(":") for a in parts[3:]]
+    for tok in _c(trailing).split():
+        tok = _c(tok).lstrip(":")
+        if tok and tok not in args:
+            args.append(tok)
     out: list[tuple[str, str, bool]] = []
     add = True
     ai = 0

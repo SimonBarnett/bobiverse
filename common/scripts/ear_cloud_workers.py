@@ -48,7 +48,7 @@ _PR_URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pu
 # instead of NameError / bare agent_exit.
 _BATCH_FAILURE_RE = re.compile(
     r"(?i)(?:batch file cannot be found|terminate batch job|operable program or batch file"
-    r"|the term 'agent\.exe' is not recognized)"
+    r"|the term 'agent\.exe' is not recognized|CommandNotFoundException)"
 )
 _VERDICT_RE = re.compile(
     r"(?im)^\s*(?:[-*]\s+)?(?:#{1,3}\s*)?(?:\*{0,2})?(?:Drift\s+)?Verdict\*{0,2}\s*:\s*\*{0,2}\s*(PASS|FAIL)\b"
@@ -943,6 +943,50 @@ def ensure_cloud_launcher_skill_dag(launcher: Path) -> bool:
     return True
 
 
+def cursor_launcher_rejects_grok_exe(text: str) -> bool:
+    """FR #13131: a composer/cursor launch must not call Grok ``agent.exe``."""
+    found = False
+    model = ""
+    for line in (text or "").splitlines():
+        match = re.match(r"&\s+'([^']+)'", line.strip())
+        if match and Path(match.group(1)).name.lower() == "agent.exe":
+            found = True
+        model_match = re.search(r"(?i)--model\s+'([^']*)'", line)
+        if model_match:
+            model = model_match.group(1)
+    if not found:
+        return False
+    return (not model) or _model_uses_cursor_agent(model)
+
+
+def repair_cursor_launcher_exe(launcher: Path) -> str:
+    """Rewrite a cursor launcher that calls ``agent.exe``. Empty agent.cmd becomes a hard fail."""
+    try:
+        text = launcher.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    if not cursor_launcher_rejects_grok_exe(text):
+        return ""
+    cmd, _profile = resolve_agent_cmd()
+    if not cmd:
+        launcher.write_text(
+            "$ErrorActionPreference = 'Stop'\n"
+            "Write-Error 'cursor agent.cmd missing; refusing grok exe'\n"
+            "exit 1\n",
+            encoding="utf-8",
+        )
+        return "missing"
+    safe = cmd.replace("'", "''")
+    new = re.sub(
+        r"(?i)&\s+'[^']*agent\.exe'",
+        lambda _match: "& '" + safe + "'",
+        text,
+        count=1,
+    )
+    launcher.write_text(new, encoding="utf-8")
+    return "rewritten"
+
+
 def launcher_invokes_bare_agent_exe(launcher: Path) -> bool:
     """True when the script would call ``agent.exe`` by name only (FR #12895 / #12932).
 
@@ -1116,6 +1160,7 @@ def cursor_worker_argv(
     launcher_path = rd / "launch-cursor.ps1"
     if launcher_invokes_bare_agent_exe(launcher_path):
         _restore_cursor_launcher_template(launcher_path, cursor_launcher_template, rd)
+    repair_cursor_launcher_exe(launcher_path)
     ensure_cloud_launcher_skill_dag(launcher_path)
     return list(spec.argv)
 
@@ -1714,6 +1759,34 @@ def prepare_seat_workspace(
         write_skill_dag_mcp(path, mcp_home or "")
         return path
     return source
+
+
+def release_seat_workspace(path: str) -> bool:
+    """FR #12192: drop the cloud-worktrees seat tree after DONE, GIVEUP, or NACK."""
+    dest = Path(path or "")
+    if "cloud-worktrees" not in {part.lower() for part in dest.parts}:
+        return False
+    if not dest.exists():
+        return False
+    try:
+        common = subprocess.run(
+            ["git", "-C", str(dest), "rev-parse", "--git-common-dir"],
+            check=False, capture_output=True, text=True, timeout=20,
+        )
+        raw = (common.stdout or "").strip()
+        if not raw:
+            return False
+        common_dir = Path(raw)
+        if not common_dir.is_absolute():
+            common_dir = (dest / common_dir).resolve()
+        main = common_dir.parent if common_dir.name == ".git" else common_dir
+        removed = subprocess.run(
+            ["git", "-C", str(main), "worktree", "remove", "--force", str(dest)],
+            check=False, capture_output=True, text=True, timeout=60,
+        )
+        return removed.returncode == 0 and not dest.exists()
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def write_skill_dag_mcp(workspace: str, home: str) -> Path | None:
@@ -2488,6 +2561,14 @@ def report_agent_error(
     announce_seat_error(install_root, nick, why, ref or "filed")
 
 
+def cloud_join_ack(line: str, *, nick: str, shop: str) -> bool:
+    """FR #12464: this seat's JOIN echo for the shop. The 001 welcome is not enough."""
+    text = f" {(line or '').lower()} "
+    if " join " not in text:
+        return False
+    return nick.lower() in text and shop.lower() in text
+
+
 def run_one_seat(
     *,
     host: str,
@@ -2558,6 +2639,7 @@ def run_one_seat(
         has_work = False
         closed: dict[str, str] | None = None
         not_run_sent: set[str] = set()
+        joined = False
         last_bored = 0.0
         next_bored_at = 0.0
         released_at = 0.0
@@ -2605,7 +2687,7 @@ def run_one_seat(
             try:
                 chunk = sock.recv(4096)
             except socket.timeout:
-                if helo_sent:
+                if helo_sent and joined:
                     if not has_work and _sd.is_drain_requested(install_root, nick):
                         log(log_line("drain-exit", nick, reason="seats-shrink"))
                         _sd.clear_drain(install_root, nick)
@@ -2637,6 +2719,8 @@ def run_one_seat(
                     log(log_line("HELO", nick, model=model, build=build))
                     helo_sent = True
                     note_cloud_connected(nick, True)
+                if helo_sent and not joined and cloud_join_ack(line, nick=nick, shop=shop):
+                    joined = True
                     _say_bored()
                 if "PRIVMSG" not in line or not helo_sent:
                     continue
@@ -3109,6 +3193,7 @@ def run_one_seat(
                                 )
                         if proc.poll() is None:
                             proc.terminate()
+                        release_seat_workspace(workspace)
                         has_work = False
                         # Say !bored 1s after the agent process exits.
                         next_bored_at = time.monotonic() + BORED_AFTER_END_S
