@@ -164,7 +164,11 @@ def test_local_queue_fetch_fail_falls_back_local(tmp_path, monkeypatch):
 
 def test_auto_feed_alerts_on_live_idle(tmp_path, monkeypatch):
     chair, digest = _homes(tmp_path)
-    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: _fresh_report())
+    doc = _fresh_report()
+    # CI sets JEEVES_MONITOR_LIVE_REPORT_FIXTURE=none, which fetch honors
+    # before any monkeypatch of the function can matter on a reimport.
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(doc))
+    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: doc)
     doc, code = auto_feed.check(_args(chair, digest))
     assert code == common.EXIT_FINDING
     text = " ".join(doc["findings"])
