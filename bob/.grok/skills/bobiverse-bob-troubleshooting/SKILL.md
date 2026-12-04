@@ -92,4 +92,6 @@ Finish every session with the harvest step.
 - FR #11992: never reap ``Start-Bob.ps1`` / ``Start-Jeeves.ps1`` / ``Start-AircConsole.ps1`` — sync can be quiet 3+ minutes with no log redirect.
 <!-- harvest-tip:intake-in_7f9db6a93c224cf2 -->
 - Pre-sync hostile tests anchor `Invoke-BobTraySilentWatchdogForceNewIfStale` before `sync-from-repo`, not the first `FR #12091` substring (BobTrayLifecycle has multiple).
+<!-- harvest-tip:intake-in_6cf65415f28c4af6 -->
+- Idle Roslyn VBCSCompiler dotnet exec hosts need roslyn_vbcs_compiler_server_exempt in Python watchdog and tray SilentProcessReaper (FR #12597).
 <!-- harvest-lessons-eof -->
