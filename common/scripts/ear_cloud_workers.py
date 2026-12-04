@@ -1198,6 +1198,13 @@ def outbox_payload(line: str) -> str:
     return (match.group(1) if match else (line or "")).strip()
 
 
+def demarkdown_shop_text(text: str) -> str:
+    """Strip bold/backtick wrappers so chat DONE lines match shop wire patterns."""
+    t = text or ""
+    t = re.sub(r"\*\*", "", t)
+    return t.replace("`", "").strip()
+
+
 def is_terminal_payload(text: str) -> bool:
     return bool(re.match(r"(?i)^(DONE|NACK|GIVEUP)\b", (text or "").strip()))
 
@@ -1258,8 +1265,8 @@ def recover_shop_finish(blob: str, task: str, repo: str, num: str) -> str:
     if fence:
         return fence.group(1).strip().rstrip("*`").strip()
     for raw in blob.splitlines():
-        cleaned = outbox_payload(raw).strip().strip("*`").strip()
-        found = wanted.search(cleaned) or wanted.search(raw)
+        cleaned = demarkdown_shop_text(outbox_payload(raw)).strip().strip("*`").strip()
+        found = wanted.search(cleaned) or wanted.search(demarkdown_shop_text(raw))
         if found:
             return found.group(0).strip().rstrip("*`").strip()
     url = pr_url_from_text(blob) or f"https://github.com/{repo}/pull/{int(num)}"
@@ -1301,14 +1308,23 @@ def recover_shop_finish(blob: str, task: str, repo: str, num: str) -> str:
             blob,
         )
         opened = re.search(
-            r"(?i)(?:opened|created|filed|pushed).{0,80}(?:PR|pull request)|###\s*PR\b",
+            r"(?i)(?:opened|created|filed|pushed).{0,80}(?:PR|pull request)"
+            r"|###\s*PR\b|\*\*PR:\*\*|\bPR:\s*",
             blob,
         )
         implemented = re.search(
             rf"(?i)implemented.{{0,120}}(?:FR\s*)?#?{int(num)}\b",
             blob,
         )
-        if pr and (closes or opened or implemented):
+        closing_refs = re.search(
+            rf"(?i)closingIssuesReferences[^\n]*#?{int(num)}\b",
+            blob,
+        )
+        md_done = re.search(
+            rf"(?i)\bDONE\b[^\n]{{0,120}}\b{re.escape(repo)}#{int(num)}\b",
+            demarkdown_shop_text(blob),
+        )
+        if pr and (closes or opened or implemented or closing_refs or md_done):
             return f"DONE FR {repo}#{int(num)} {pr}"
         if _FR_INCOMPLETE_RE.search(blob):
             return f"GIVEUP FR {repo}#{int(num)} reason=no_pr"
@@ -1330,8 +1346,8 @@ def seat_finish_line(collected: list[str], task: str, repo: str, num: str) -> st
     for text in reversed(collected or []):
         for raw in (text or "").splitlines():
             payload = outbox_payload(raw)
-            cleaned = payload.strip().strip("*`").strip()
-            found = wanted.search(cleaned) or wanted.search(payload)
+            cleaned = demarkdown_shop_text(payload).strip().strip("*`").strip()
+            found = wanted.search(cleaned) or wanted.search(demarkdown_shop_text(payload))
             if found:
                 return found.group(0).strip().rstrip("*`").strip()
         if text:

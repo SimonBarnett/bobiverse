@@ -653,6 +653,21 @@ def test_recover_fr_closes_and_incomplete_no_pr():
         f"DONE FR {repo}#9130 https://github.com/{repo}/pull/10900"
     )
 
+
+def test_fr13016_recover_markdown_done_fr_chat_line():
+    """Flamingo cloud seat printed **DONE** `FR repo#N` without outbox (intake #13016)."""
+    repo = "SimonBarnett/bobiverse"
+    board = (
+        "**PR:** https://github.com/SimonBarnett/bobiverse/pull/12841\n"
+        "`closingIssuesReferences` includes **#12840**.\n"
+        "**DONE** `FR SimonBarnett/bobiverse#12840` "
+        "https://github.com/SimonBarnett/bobiverse/pull/12841\n"
+    )
+    assert ecw.seat_finish_line([board], "FR", repo, "12840") == (
+        "DONE FR SimonBarnett/bobiverse#12840 "
+        "https://github.com/SimonBarnett/bobiverse/pull/12841"
+    )
+
     incomplete = (
         f"Work for {repo}#953 is ready locally.\n"
         "I can open a PR if you want.\n"
