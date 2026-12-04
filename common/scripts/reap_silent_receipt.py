@@ -126,6 +126,7 @@ CLOSE_COMMENT = (
     "parity was live on the host (FR #12660 pid 35264 flamingo). "
     "Same D:\\\\Temp agent-host ps-script class on flamingo before resident_waiter "
     "parity was live on the host (FR #12651 pid 35260). "
+    "Same class on flamingo before that build loaded (FR #12478 pid 15008). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
