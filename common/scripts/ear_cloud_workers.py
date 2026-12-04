@@ -2488,6 +2488,14 @@ def report_agent_error(
     announce_seat_error(install_root, nick, why, ref or "filed")
 
 
+def cloud_join_ack(line: str, *, nick: str, shop: str) -> bool:
+    """FR #12464: this seat's JOIN echo for the shop. The 001 welcome is not enough."""
+    text = f" {(line or '').lower()} "
+    if " join " not in text:
+        return False
+    return nick.lower() in text and shop.lower() in text
+
+
 def run_one_seat(
     *,
     host: str,
@@ -2558,6 +2566,7 @@ def run_one_seat(
         has_work = False
         closed: dict[str, str] | None = None
         not_run_sent: set[str] = set()
+        joined = False
         last_bored = 0.0
         next_bored_at = 0.0
         released_at = 0.0
@@ -2605,7 +2614,7 @@ def run_one_seat(
             try:
                 chunk = sock.recv(4096)
             except socket.timeout:
-                if helo_sent:
+                if helo_sent and joined:
                     if not has_work and _sd.is_drain_requested(install_root, nick):
                         log(log_line("drain-exit", nick, reason="seats-shrink"))
                         _sd.clear_drain(install_root, nick)
@@ -2637,6 +2646,8 @@ def run_one_seat(
                     log(log_line("HELO", nick, model=model, build=build))
                     helo_sent = True
                     note_cloud_connected(nick, True)
+                if helo_sent and not joined and cloud_join_ack(line, nick=nick, shop=shop):
+                    joined = True
                     _say_bored()
                 if "PRIVMSG" not in line or not helo_sent:
                     continue

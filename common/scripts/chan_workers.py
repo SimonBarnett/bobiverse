@@ -47,7 +47,11 @@ def speaker_machine(home: Path, nick: str, channel: str) -> str | None:
     mid = machine_for_channel(home, channel)
     if not mid or not bobreport.is_worker_nick(nick):
         return None
-    seat = bobreport.parse_seat_nick(nick) or bobreport.parse_cloud_seat_nick(nick)
+    seat = (
+        bobreport.parse_seat_nick(nick)
+        or bobreport.parse_cloud_seat_nick(nick)
+        or bobreport.parse_copilot_seat_nick(nick)
+    )
     if seat and bobreport.fold_machine_id(seat[0]) != mid:
         return None
     return mid
@@ -244,18 +248,36 @@ class WorkerTracker:
                 added.append(nick)
         if added:
             self.log(f"INFO workers reconcile {channel}: added {','.join(added)} (in channel)")
-        self._stamp_shop_members(mid)
+        irc_nicks = []
+        for raw in present:
+            nick = str(raw or "").lstrip("@+%&~").strip()
+            if not nick or not bobreport.is_worker_nick(nick):
+                continue
+            if speaker_machine(self.home, nick, channel) != mid:
+                continue
+            irc_nicks.append(nick)
+        self._stamp_shop_members(mid, irc_nicks)
         # FR #5204: persist live *_console nicks for the public digest roster.
         bobreport.set_machine_console_nicks(self.home, mid, consoles)
         return gone
 
-    def _stamp_shop_members(self, machine: str) -> None:
+    def _stamp_shop_members(self, machine: str, irc_nicks: list[str] | None = None) -> None:
         try:
             doc = bobreport.load_digest(self.home)
             ent = (doc.get("machines") or {}).get(machine)
             if not isinstance(ent, dict):
                 return
             ent["shop_members_ts"] = bobreport._utc_now_iso()
+            # FR #13144: the NAMES set, not the last worker_list POST.
+            if irc_nicks is not None:
+                seen: list[str] = []
+                low: set[str] = set()
+                for raw in irc_nicks:
+                    nick = str(raw or "").strip()
+                    if nick and nick.lower() not in low:
+                        low.add(nick.lower())
+                        seen.append(nick)
+                ent["shop_irc_nicks"] = seen
             bobreport.save_digest(self.home, doc)
         except Exception:
             pass

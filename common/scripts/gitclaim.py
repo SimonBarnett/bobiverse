@@ -20610,9 +20610,11 @@ def _release_accepted_for_nick_unlocked(doc: dict, nick: str) -> list[dict]:
 def seat_shop_member_snapshot(
     home: Path, nick: str
 ) -> tuple[set[str] | None, str]:
-    """Known shop member nicks for ``nick``'s machine (digest ``worker_list``).
+    """Known shop member nicks for ``nick``'s machine.
 
-    Returns ``(None, members_at)`` when the list is empty (membership unknown).
+    FR #13144: ``shop_irc_nicks`` (NAMES/JOIN minus PART/QUIT) wins over
+    ``worker_list``. An empty IRC list is a known empty shop, not "unknown".
+    Returns ``(None, members_at)`` only when membership was never recorded.
     FR #7186 / #10822: same snapshot ``assign_row`` uses after NAMES reconcile.
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
@@ -20626,6 +20628,11 @@ def seat_shop_member_snapshot(
     try:
         dig = bobreport.load_digest(_root(home))
         ent = (dig.get("machines") or {}).get(seat_mid[0]) or {}
+        members_at = str(ent.get("shop_members_ts") or "")
+        irc = ent.get("shop_irc_nicks")
+        if isinstance(irc, list):
+            nicks = {str(x).strip().lower() for x in irc if str(x).strip()}
+            return nicks, members_at or "irc"
         shop_rows = bobreport._coerce_worker_list(ent.get("worker_list"))
         members_at = str(ent.get("shop_members_ts") or "")
         if not members_at:
@@ -20647,7 +20654,7 @@ def seat_shop_member_snapshot(
 
 
 def seat_in_shop_snapshot(home: Path, nick: str) -> bool:
-    """False when the machine has a non-empty worker_list and nick is absent."""
+    """False when live shop IRC nicks (or a non-empty worker_list) omit nick."""
     nicks, _ = seat_shop_member_snapshot(home, nick)
     if nicks is None:
         return True

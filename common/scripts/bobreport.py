@@ -2348,6 +2348,18 @@ def _coerce_machine(mid: str, raw: object) -> dict:
             "console_nicks": coerce_console_nicks(raw.get("console_nicks")),
         }
     )
+    # FR #13144: NAMES membership survives load. An empty list is a known empty shop.
+    if isinstance(raw.get("shop_irc_nicks"), list):
+        seen: list[str] = []
+        low: set[str] = set()
+        for item in raw["shop_irc_nicks"]:
+            nick = str(item or "").strip()
+            if nick and nick.lower() not in low and is_worker_nick(nick):
+                low.add(nick.lower())
+                seen.append(nick)
+        base["shop_irc_nicks"] = seen
+    if raw.get("shop_members_ts"):
+        base["shop_members_ts"] = str(raw["shop_members_ts"])
     # FR #8513: last-good worker snapshot survives load_digest.
     last_good = raw.get("workers_last_good")
     if isinstance(last_good, list) and last_good:
