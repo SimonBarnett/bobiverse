@@ -48,7 +48,7 @@ _PR_URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pu
 # instead of NameError / bare agent_exit.
 _BATCH_FAILURE_RE = re.compile(
     r"(?i)(?:batch file cannot be found|terminate batch job|operable program or batch file"
-    r"|the term 'agent\.exe' is not recognized)"
+    r"|the term 'agent\.exe' is not recognized|CommandNotFoundException)"
 )
 _VERDICT_RE = re.compile(
     r"(?im)^\s*(?:[-*]\s+)?(?:#{1,3}\s*)?(?:\*{0,2})?(?:Drift\s+)?Verdict\*{0,2}\s*:\s*\*{0,2}\s*(PASS|FAIL)\b"
@@ -943,6 +943,50 @@ def ensure_cloud_launcher_skill_dag(launcher: Path) -> bool:
     return True
 
 
+def cursor_launcher_rejects_grok_exe(text: str) -> bool:
+    """FR #13131: a composer/cursor launch must not call Grok ``agent.exe``."""
+    found = False
+    model = ""
+    for line in (text or "").splitlines():
+        match = re.match(r"&\s+'([^']+)'", line.strip())
+        if match and Path(match.group(1)).name.lower() == "agent.exe":
+            found = True
+        model_match = re.search(r"(?i)--model\s+'([^']*)'", line)
+        if model_match:
+            model = model_match.group(1)
+    if not found:
+        return False
+    return (not model) or _model_uses_cursor_agent(model)
+
+
+def repair_cursor_launcher_exe(launcher: Path) -> str:
+    """Rewrite a cursor launcher that calls ``agent.exe``. Empty agent.cmd becomes a hard fail."""
+    try:
+        text = launcher.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    if not cursor_launcher_rejects_grok_exe(text):
+        return ""
+    cmd, _profile = resolve_agent_cmd()
+    if not cmd:
+        launcher.write_text(
+            "$ErrorActionPreference = 'Stop'\n"
+            "Write-Error 'cursor agent.cmd missing; refusing grok exe'\n"
+            "exit 1\n",
+            encoding="utf-8",
+        )
+        return "missing"
+    safe = cmd.replace("'", "''")
+    new = re.sub(
+        r"(?i)&\s+'[^']*agent\.exe'",
+        lambda _match: "& '" + safe + "'",
+        text,
+        count=1,
+    )
+    launcher.write_text(new, encoding="utf-8")
+    return "rewritten"
+
+
 def launcher_invokes_bare_agent_exe(launcher: Path) -> bool:
     """True when the script would call ``agent.exe`` by name only (FR #12895 / #12932).
 
@@ -1116,6 +1160,7 @@ def cursor_worker_argv(
     launcher_path = rd / "launch-cursor.ps1"
     if launcher_invokes_bare_agent_exe(launcher_path):
         _restore_cursor_launcher_template(launcher_path, cursor_launcher_template, rd)
+    repair_cursor_launcher_exe(launcher_path)
     ensure_cloud_launcher_skill_dag(launcher_path)
     return list(spec.argv)
 
