@@ -1102,7 +1102,23 @@ def decide_build(
     tests_only = sub == "tests-only" or "--tests-only" in (rest or "").split()
     arg = " ".join(t for t in (rest or "").split() if t.lower() != "--tests-only")
     n, after = _leading_catalog_index(arg)
+    selected_code = ""
     if n is None:
+        tokens = (arg or "").split()
+        tok = tokens[0] if tokens else ""
+        if tok and bc.CODE_RE.fullmatch(tok) and "." in tok:
+            selected_code = tok
+            after = " ".join(tokens[1:]).strip()
+            entry = bc.entry_by_code(entries, selected_code)
+            if entry is None:
+                return BuildDecision(
+                    False,
+                    "bad_index",
+                    [f"build: no catalog code {selected_code} (use bare !build)"],
+                    dry_run=dry,
+                )
+            n = 0
+    if n is None and not selected_code:
         first = (arg.split() or [""])[0]
         if first and REPO_RE.match(first):
             return BuildDecision(
@@ -1117,7 +1133,8 @@ def decide_build(
             )
         return BuildDecision(False, "usage", usage_lines, dry_run=dry)
 
-    entry = bc.entry_at(entries, n)
+    if not selected_code:
+        entry = bc.entry_at(entries, n)
     if entry is None:
         return BuildDecision(
             False,
@@ -1126,6 +1143,7 @@ def decide_build(
             dry_run=dry,
         )
 
+    shown = selected_code or str(n)
     tokens = after.split()
     version = tokens[0] if tokens else (entry.version or "")
     ref = tokens[1] if len(tokens) > 1 else (entry.ref or "HEAD")
@@ -1257,7 +1275,7 @@ def decide_build(
                 dep_bit = ",".join(entry.dep) if entry.dep else "-"
                 if dry:
                     lines.append(
-                        f"build dry-run: {n}) {entry.name} {repo} version={version} "
+                        f"build dry-run: {shown}) {entry.name} {repo} version={version} "
                         f"ref={ref} machine={recipe.machine} "
                         f"suites={len(recipe.suites)} "
                         f"pack={'yes' if recipe.pack else 'no'} "
@@ -1272,7 +1290,7 @@ def decide_build(
                 else:
                     extra = " tests-only" if tests_only else ""
                     lines.append(
-                        f"build: queued {n}) {entry.name} {repo} version={version} "
+                        f"build: queued {shown}) {entry.name} {repo} version={version} "
                         f"ref={ref} machine={recipe.machine} id={bid} "
                         f"install={install or '-'}{extra}"
                     )
