@@ -34,6 +34,8 @@ CLOSE_COMMENT = (
     "Pin BobTrayLifecycle/Bobiverse-Common mtimes in tray ForceNew (FR #12144). "
     "Pre-sync settle on any live tray (not only ForceNew) + NSSM safe-pulse when stale trays with seats remain "
     "(FR #12146). "
+    "Live tray with successful pre-sync settle still risks reap until sync heartbeat: short NSSM safe-pulse "
+    "(FR #12506 pid 27692, FR #12647 pid 19020, FR #12655 pid 44820 flamingo). "
     "Tray SilentProcessReaper resident_waiter parity with Python watchdog (agent ps-script hosts): FR #12250. "
     "Flamingo idle Start-Bob reap before tray resident_waiter loaded (FR #12238 pid 30176). "
     "Marchhare ps-script host reaped before that tray fix loaded (FR #12236 pid 17992). "
