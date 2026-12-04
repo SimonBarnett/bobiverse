@@ -858,6 +858,18 @@ def validate_report_payload(home: Path, payload: dict) -> tuple[int, str, str]:
     return 0, mid, ""
 
 
+def digest_fuel_lock_fingerprint(get_status: int, post_status: int) -> str:
+    """FR #12246: GET report is healthy while the fuel POST is lock-busy."""
+    try:
+        get_code = int(get_status)
+        post_code = int(post_status)
+    except (TypeError, ValueError):
+        return ""
+    if get_code == 200 and post_code in (429, 503):
+        return "digest_fuel_503_while_get_ok"
+    return ""
+
+
 def handle_report_post(
     headers: dict[str, str],
     body: bytes | str,
@@ -900,10 +912,13 @@ def handle_report_post(
     try:
         out = bobreport.apply_callback(home, payload, briefer_nick)
     except bobreport.DigestLockBusy as exc:
-        print(f"INFO report reject 503 digest.lock busy err={exc}", flush=True)
+        # FR #12246: lock-busy fuel/report is retryable. 503 made the ear treat
+        # a healthy GET as a hard publish failure.
+        print(f"INFO report reject 429 digest.lock busy err={exc}", flush=True)
         if eid:
             webhook_queue.mark_done(home, eid, result={"ok": False, "err": "digest_lock_busy"})
-        return 503, b'{"ok":false,"err":"digest_lock_busy"}'
+        body = b'{"ok":false,"err":"digest_lock_busy","retryable":true}'
+        return 429, body
     except RuntimeError as exc:
         # FR #9238: thread exhaustion under digest.lock / apply — soft 503, no intake storm.
         msg = str(exc).lower()

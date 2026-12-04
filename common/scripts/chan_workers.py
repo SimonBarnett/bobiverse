@@ -107,9 +107,10 @@ class WorkerTracker:
                     f"state={payload.get('state') or '-'}"
                 )
             return 204 if out.changed else 200
+        # FR #12237: lock busy is a retry, not a mute of !bored. The offer already went out.
         self.log(
-            f"WARN workers {op} DigestLockBusy after {_DIGEST_LOCK_RETRIES} retries "
-            f"nick={nick} err={type(last_busy).__name__ if last_busy else 'busy'}"
+            f"INFO workers {op} DigestLockBusy after {_DIGEST_LOCK_RETRIES} retries "
+            f"nick={nick}; bored continues"
         )
         return 503
 

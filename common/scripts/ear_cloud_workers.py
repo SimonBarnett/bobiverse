@@ -1716,6 +1716,34 @@ def prepare_seat_workspace(
     return source
 
 
+def release_seat_workspace(path: str) -> bool:
+    """FR #12192: drop the cloud-worktrees seat tree after DONE, GIVEUP, or NACK."""
+    dest = Path(path or "")
+    if "cloud-worktrees" not in {part.lower() for part in dest.parts}:
+        return False
+    if not dest.exists():
+        return False
+    try:
+        common = subprocess.run(
+            ["git", "-C", str(dest), "rev-parse", "--git-common-dir"],
+            check=False, capture_output=True, text=True, timeout=20,
+        )
+        raw = (common.stdout or "").strip()
+        if not raw:
+            return False
+        common_dir = Path(raw)
+        if not common_dir.is_absolute():
+            common_dir = (dest / common_dir).resolve()
+        main = common_dir.parent if common_dir.name == ".git" else common_dir
+        removed = subprocess.run(
+            ["git", "-C", str(main), "worktree", "remove", "--force", str(dest)],
+            check=False, capture_output=True, text=True, timeout=60,
+        )
+        return removed.returncode == 0 and not dest.exists()
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def write_skill_dag_mcp(workspace: str, home: str) -> Path | None:
     """Same start step as bob-worker default_spawn: write and approve skill-dag, then the process starts."""
     root = (workspace or "").strip()
@@ -3109,6 +3137,7 @@ def run_one_seat(
                                 )
                         if proc.poll() is None:
                             proc.terminate()
+                        release_seat_workspace(workspace)
                         has_work = False
                         # Say !bored 1s after the agent process exits.
                         next_bored_at = time.monotonic() + BORED_AFTER_END_S

@@ -5768,6 +5768,12 @@ class Client:
             self._git_say(target, line)
             info(f"INFO git-claim bored same-after-assign {line} nick={src}")
             return
+        with contextlib.suppress(Exception):
+            _idle_rel = gitclaim.release_idle_digest_accepted(self.home, src, now) or ""
+            if _idle_rel:
+                info(
+                    f"INFO git-claim idle-accepted released nick={src} job={_idle_rel}"
+                )
         _held = None
         with contextlib.suppress(Exception):
             _held = gitclaim.accepted_job_for_seat(self.home, src)

@@ -16421,6 +16421,74 @@ def _lost_done_github_result(row: dict) -> str | None:
         return None
 
 
+IDLE_ACCEPTED_RELEASE_S = 180.0
+
+
+def digest_worker_idle_age_s(home: Path, nick: str, now: float) -> float | None:
+    """Seconds this nick has been digest-idle, or None when it is not idle."""
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    if not me:
+        return None
+    try:
+        dig = bobreport.load_digest(_root(home))
+    except Exception:
+        return None
+    for ent in (dig.get("machines") or {}).values():
+        if not isinstance(ent, dict):
+            continue
+        for row in bobreport._coerce_worker_list(ent.get("worker_list")):
+            if str(row.get("nick") or "").strip().lower() != me:
+                continue
+            if bobreport.normalize_worker_state(row.get("state")) != "idle":
+                return None
+            try:
+                stamp = datetime.fromisoformat(str(row.get("updated") or "").replace("Z", "+00:00"))
+            except ValueError:
+                return None
+            return float(now) - stamp.timestamp()
+    return None
+
+
+def release_idle_digest_accepted(home: Path, nick: str, now: float | None = None) -> str:
+    """FR #12237: an accepted row whose digest seat has been idle past the threshold goes back to the offer set."""
+    import time as _time
+
+    now_f = _time.time() if now is None else float(now)
+    age = digest_worker_idle_age_s(home, nick, now_f)
+    if age is None or age < IDLE_ACCEPTED_RELEASE_S:
+        return ""
+    key = _seat_key(nick)
+    if not key:
+        return ""
+    released = ""
+    with _lock(home):
+        doc = _load_queue_unlocked(home)
+        kept: list = []
+        moved: list = []
+        for row in doc.get("accepted") or []:
+            if not isinstance(row, dict):
+                kept.append(row)
+                continue
+            raw = str(row.get("nick") or row.get("accepted_by") or row.get("offered_to") or "").strip()
+            if raw and _seat_key(raw) == key:
+                freed = dict(row)
+                for field in ("nick", "accepted_by", "accepted_ts", "accepted_at"):
+                    freed.pop(field, None)
+                moved.append(freed)
+                released = (
+                    f"{freed.get('task')} {freed.get('repo')}"
+                    f"{_norm_row_id(freed.get('id'))}"
+                )
+            else:
+                kept.append(row)
+        if not moved:
+            return ""
+        doc["accepted"] = kept
+        doc["unaccepted"] = list(doc.get("unaccepted") or []) + moved
+        _write_queue(queue_path(home), doc)
+    return released
+
+
 def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | None = None) -> str:
     """Unlocked core of ``seat_open_job`` (caller holds ``_lock`` and loaded ``doc``)."""
     key = _seat_key(nick)
@@ -24556,6 +24624,10 @@ def refresh_ready_work() -> int:
         return -1
     _ready_known = True
     cleaned = [job for job in (_ready_job(row) for row in fetched) if job]
+    # FR #12837: a rate-limit window must not replace a full hand-out list
+    # with a short snapshot, and must not answer ready-empty from that snapshot.
+    if issue_open_backoff_active() and _ready_rows and len(cleaned) < len(_ready_rows):
+        return len(_ready_rows)
     with _ready_lock:
         held = {
             _ready_key(row): str(row.get("offered_to") or "").strip()
