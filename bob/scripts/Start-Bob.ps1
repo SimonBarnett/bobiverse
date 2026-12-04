@@ -152,7 +152,13 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     }
 }
 Invoke-BobStartPreSyncSilentWatchdogTrayReload -InstallRoot $InstallRoot
+# config\autoupdate.disabled and config\ear-pin.marker pin the installed ear.
+# Get-BobiverseNoUpdateReason does not see those, so start-up sync still replaced
+# scripts and the frozen exe then exited on a runtime hash mismatch.
 $noUpdateReason = Get-BobiverseNoUpdateReason -InstallRoot $InstallRoot
+if (-not $noUpdateReason -and (Get-Command Get-BobiverseBobEarInstallRefused -ErrorAction SilentlyContinue)) {
+    $noUpdateReason = Get-BobiverseBobEarInstallRefused -InstallRoot $InstallRoot
+}
 if ($noUpdateReason) {
     Write-Host ("INFO no-update-guard seen=1 effective=1 reason={0} sync=suppressed updater=suppressed" -f $noUpdateReason)
 } else {
@@ -301,6 +307,19 @@ if ($st -and $st.backoff_until_utc) {
 }
 
 $earArgs = @('--nick', $nick, '--home', $BobHome, '--channel', $channel, '--host', $IrcHost)
+# Frozen bob-ear.exe still exits when scripts\bobreport.py drifts from provenance.txt
+# (FR #7548). Refresh the runtime_* hashes before launch so a hotpatched script matches.
+$provSync = Join-Path $scriptDir 'ear_runtime_provenance.py'
+if ((Test-Path -LiteralPath $provSync -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $scriptDir 'provenance.txt') -PathType Leaf)) {
+    $provPy = $null
+    try { $provPy = Resolve-BobiversePython } catch { $provPy = $null }
+    if ($provPy) {
+        & $provPy $provSync --scripts $scriptDir
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host ("WARN ear runtime provenance sync exit={0}" -f $LASTEXITCODE)
+        }
+    }
+}
 if ($useEarExe) {
     # FR #7390: log Select-BobEarLaunch.ps1 hash next to exe sha256 / source=.
     $launcherSha = ''
@@ -317,6 +336,23 @@ if ($useEarExe) {
     $exitCode = $LASTEXITCODE
     $runtimeS = ([DateTime]::UtcNow - $launchStart).TotalSeconds
     Write-Host ("INFO FR #10558 ear child exit={0} runtime_s={1:N1}" -f $exitCode, $runtimeS)
+    # FR #9861: exit 3 means another bob-ear already holds the home mutex.
+    # Returning 3 makes NSSM launch another copy, which exits 3 again.
+    # Stay in this wrapper and wait for the holder, then take over.
+    if ($exitCode -eq 3) {
+        $holder = @(Get-Process -Name 'bob-ear' -ErrorAction SilentlyContinue)
+        if ($holder.Count -gt 0) {
+            Write-Host ("INFO FR #9861 mutex busy; waiting for live bob-ear pid={0}" -f (($holder | Select-Object -ExpandProperty Id) -join ','))
+            foreach ($h in $holder) {
+                try { Wait-Process -Id $h.Id -ErrorAction SilentlyContinue } catch { }
+            }
+            $launchStart = [DateTime]::UtcNow
+            & $earPick.Path @earArgs
+            $exitCode = $LASTEXITCODE
+            $runtimeS = ([DateTime]::UtcNow - $launchStart).TotalSeconds
+            Write-Host ("INFO FR #10558 ear child exit={0} runtime_s={1:N1}" -f $exitCode, $runtimeS)
+        }
+    }
     $prevShort = 0
     if ($st -and $st.consecutive_short_exits -match '^\d+$') { $prevShort = [int]$st.consecutive_short_exits }
     if ($runtimeS -ge $shortExitSec) { $prevShort = 0 }
