@@ -2660,7 +2660,10 @@ class Client:
         info(
             f"INFO channel-sync registered={len(desired)} joined={','.join(desired)}"
         )
-        self._flush_pending_fault()
+        # Fakes that reuse this method do not carry the fault helper.
+        _flush = getattr(self, "_flush_pending_fault", None)
+        if callable(_flush):
+            _flush()
         # FR #3868: refresh status so missing-fleet shows right after a sync.
         log_status = getattr(self, "_chair_log_status", None)
         if callable(log_status):
@@ -6008,7 +6011,9 @@ class Client:
                 _detail = ""
             if status == "lock_busy":
                 info(f"INFO git-claim bored lock-contention nick={src}")
-                self._note_chair_fault("lock-contention", f"nick={src}")
+                _note = getattr(self, "_note_chair_fault", None)
+                if callable(_note):
+                    _note("lock-contention", f"nick={src}")
             else:
                 info(f"INFO git-claim bored empty nick={src} {_detail}".rstrip())
             try:  # t816u: a bored seat with nothing to do is idle
