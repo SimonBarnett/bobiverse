@@ -7,8 +7,8 @@ from bob_seats import status_line, weekly_xai_left_pct
 
 
 def test_seats_status_includes_weekly_xai_left():
-    assert status_line(2, 2, 40) == "seats 2/2 usage: !seats ON|OFF|<n> xai weekly 40% left"
-    assert status_line(1, None) == "seats 1 usage: !seats ON|OFF|<n>"
+    assert status_line(2, 2, 40) == "cursor pool 40% left seats 2/2"
+    assert status_line(1, None, None) == "cursor pool unknown seats 1"
 
 
 def test_weekly_xai_left_reads_digest(tmp_path: Path):

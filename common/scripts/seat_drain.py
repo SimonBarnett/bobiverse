@@ -7,7 +7,7 @@ import re
 import time
 from pathlib import Path
 
-_CLOUD_TAIL_RE = re.compile(r"-cloud(\d+)$", re.I)
+_CLOUD_TAIL_RE = re.compile(r"-(cloud|cursor)(\d+)$", re.I)
 _NICK_SAFE_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 
 
@@ -72,15 +72,13 @@ def cloud_drain_sort_key(nick: str, machine: str) -> tuple[int, int, str]:
     """Highest ``-cloudXX`` suffix first; other agent nicks after cloud seats."""
     n = (nick or "").strip().lower()
     mid = (machine or "").strip().lower()
-    if mid and n.startswith(mid + "-cloud"):
-        tail = n[len(mid) :]
-        m = _CLOUD_TAIL_RE.search(tail)
-        if m:
-            return (0, -int(m.group(1)), n)
     m = _CLOUD_TAIL_RE.search(n)
-    if m:
-        return (0, -int(m.group(1)), n)
-    return (1, 0, n)
+    if m and (not mid or n.startswith(mid + "-")):
+        kind = m.group(1)
+        # Leftover -cloudN leaves before -cursorN at the same index.
+        rank = 0 if kind == "cloud" else 1
+        return (0, -int(m.group(2)), rank, n)
+    return (1, 0, 0, n)
 
 
 def pick_drain_victims(live_nicks: list[str], target: int, machine: str) -> list[str]:

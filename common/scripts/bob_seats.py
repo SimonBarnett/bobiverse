@@ -28,16 +28,34 @@ except ImportError:  # pragma: no cover
 CMD = "!seats"
 ON_TARGET = 2
 OFF_TARGET = 0
-USAGE_NACK = "NACK seats usage: !seats ON|OFF|<n>"
+USAGE = "usage: !seats [cursor|copilot] [ON|OFF|<n>]"
+USAGE_NACK = "NACK seats " + USAGE
+_KINDS = ("cursor", "copilot")
 _JUNK = {c: None for c in range(0, 32)}
 _INT_RE = re.compile(r"^[0-9]+$")
 
 
-_CLOUD_INDEX_RE = re.compile(r"-cloud(\d+)$", re.I)
+_CURSOR_INDEX_RE = re.compile(r"-(?:cursor|cloud)(\d+)$", re.I)
+
+
+def _set_target(kind: str, arg: str) -> tuple | str:
+    low = arg.lower()
+    if low == "on":
+        return ("set", kind, "on")
+    if low == "off":
+        return ("set", kind, 0)
+    if _INT_RE.match(arg):
+        return ("set", kind, int(arg))
+    return "usage"
 
 
 def parse(body: str):
-    """``!seats`` -> ``'status'``; ``ON|OFF|<n>`` -> ``int``; bad arg -> ``'usage'``."""
+    """``!seats`` status, or ``!seats cursor|copilot`` status, or set ``ON|OFF|<n>``.
+
+    Returns ``None`` when the line is not this command, ``'usage'`` when the
+    arguments are wrong, ``('status', 'both'|'cursor'|'copilot')``, or
+    ``('set', kind, 'on'|int)``.
+    """
     text = str(body or "").translate(_JUNK).strip().lstrip(":").strip()
     if not text:
         return None
@@ -45,33 +63,41 @@ def parse(body: str):
     if not parts or parts[0].lower() != CMD:
         return None
     if len(parts) == 1:
-        return "status"
-    if len(parts) != 2:
+        return ("status", "both")
+    kind = parts[1].strip().lower()
+    if kind not in _KINDS:
         return "usage"
-    arg = parts[1].strip()
-    low = arg.lower()
-    if low == "on":
-        return ON_TARGET
-    if low == "off":
-        return OFF_TARGET
-    if _INT_RE.match(arg):
-        return int(arg)
-    return "usage"
+    if len(parts) == 2:
+        return ("status", kind)
+    if len(parts) != 3:
+        return "usage"
+    return _set_target(kind, parts[2].strip())
 
 
 def usage() -> str:
-    return "usage: !seats ON|OFF|<n>"
+    return USAGE
+
+
+def seat_count_text(running: int, stored: int | None) -> str:
+    if stored is None:
+        return f"seats {int(running)}"
+    return f"seats {int(running)}/{int(stored)}"
+
+
+def cursor_status_line(running: int, stored: int | None, xai_left: int | None) -> str:
+    """Cursor and xAI are one pool. The number is the weekly remaining percent."""
+    pool = "unknown" if xai_left is None else f"{int(xai_left)}% left"
+    return f"cursor pool {pool} {seat_count_text(running, stored)}"
+
+
+def copilot_status_line(running: int, stored: int | None, word: str) -> str:
+    label = word if word in ("Available", "Not Available") else "unknown"
+    return f"copilot pool {label} {seat_count_text(running, stored)}"
 
 
 def status_line(running: int, stored: int | None, xai_left: int | None = None) -> str:
-    """Bare ``!seats``: count, syntax, and this machine's weekly xAI percent left."""
-    if stored is None:
-        line = f"seats {int(running)} {usage()}"
-    else:
-        line = f"seats {int(running)}/{int(stored)} {usage()}"
-    if xai_left is None:
-        return line
-    return f"{line} xai weekly {int(xai_left)}% left"
+    """Cursor half of ``!seats``. xAI weekly percent is the cursor pool."""
+    return cursor_status_line(running, stored, xai_left)
 
 
 def weekly_xai_left_pct(home: Path | None, machine: str) -> int | None:
@@ -105,11 +131,11 @@ def weekly_xai_left_pct(home: Path | None, machine: str) -> int | None:
 
 def cloud_seat_nick(machine: str, index: int) -> str:
     mid = re.sub(r"[^a-z0-9-]", "", (machine or "").strip().lower())
-    return f"{mid}-cloud{int(index)}"
+    return f"{mid}-cursor{int(index)}"
 
 
 def cloud_index(nick: str) -> int | None:
-    m = _CLOUD_INDEX_RE.search((nick or "").strip().lower())
+    m = _CURSOR_INDEX_RE.search((nick or "").strip().lower())
     return int(m.group(1)) if m else None
 
 
@@ -137,15 +163,18 @@ def should_restart_cloud_seat(
     if idx is None:
         return True
     mid = re.sub(r"[^a-z0-9-]", "", (machine or "").strip().lower())
-    if mid and not (nick or "").strip().lower().startswith(mid + "-cloud"):
+    low_nick = (nick or "").strip().lower()
+    if mid and not (low_nick.startswith(mid + "-cursor") or low_nick.startswith(mid + "-cloud")):
         return True
     return idx <= max(0, int(target))
 
 
 def release_drains_at_or_below(install_root: Path | str, machine: str, target: int) -> None:
     """Raising the max clears drain markers for seats we are allowed to run."""
-    for nick in cloud_nicks_up_to(machine, target):
-        sd.clear_drain(install_root, nick)
+    mid = re.sub(r"[^a-z0-9-]", "", (machine or "").strip().lower())
+    for i in range(1, max(0, int(target)) + 1):
+        sd.clear_drain(install_root, f"{mid}-cursor{i}")
+        sd.clear_drain(install_root, f"{mid}-cloud{i}")
 
 
 def cloud_target(install_root: Path | str) -> int:
@@ -434,6 +463,84 @@ def _fill_agent_seats(
     return None, have
 
 
+def _running_of_kind(local: str, kind: str, procs) -> int:
+    nicks = [n.lower() for n in live_agent_nick_list(local, procs=procs)]
+    if kind == "copilot":
+        return sum(1 for n in nicks if "-copilot" in n)
+    return sum(1 for n in nicks if "-cursor" in n or "-cloud" in n)
+
+
+def _status_decision(*, seat_kind: str, local: str, install_root, home, procs) -> Decision:
+    import bob_copilot as bc
+
+    cursor_running = _running_of_kind(local, "cursor", procs)
+    cursor_stored = read_stored_max(install_root)
+    cursor_line = cursor_status_line(cursor_running, cursor_stored, weekly_xai_left_pct(home, local))
+    copilot_running = _running_of_kind(local, "copilot", procs)
+    copilot_stored = bc.read_stored_count(install_root)
+    word = bc.token_availability(bc.load_copilot_doc(home)) or "unknown"
+    copilot_line = copilot_status_line(copilot_running, copilot_stored, word)
+    if seat_kind == "cursor":
+        line, running, stored = cursor_line, cursor_running, cursor_stored
+    elif seat_kind == "copilot":
+        line, running, stored = copilot_line, copilot_running, copilot_stored
+    else:
+        line, running, stored = cursor_line + " | " + copilot_line, cursor_running, cursor_stored
+    return Decision(
+        True,
+        "status",
+        line,
+        target=0 if stored is None else int(stored),
+        running=running,
+    )
+
+
+def _set_copilot(
+    target_raw,
+    *,
+    nick,
+    account,
+    local,
+    install_root,
+    machine_of_nick,
+    chair_nicks,
+    owners,
+    home,
+    write,
+) -> Decision:
+    import bob_copilot as bc
+
+    ok, _kind, why = sw.authorize(
+        nick,
+        account,
+        machine_of_nick=machine_of_nick,
+        chair_nicks=chair_nicks,
+        owners=owners,
+    )
+    if not ok:
+        text = (
+            "not verified (log in to your services account)"
+            if why == "unverified"
+            else "denied (verified simon, Jeeves or a bob-* ear only)"
+        )
+        return Decision(False, why or "denied", f"NACK seats: {text}")
+    if not local:
+        return Decision(False, "no_machine", "NACK seats: this ear has no machine id")
+    if target_raw == "on":
+        target = bc.target_for_on(install_root)
+    else:
+        target = int(target_raw)
+    last = target if target > 0 else bc.read_last_target(install_root)
+    if write:
+        bc.store_copilot_count(install_root, target, home=home, last_target=last)
+    return Decision(True, "ok", f"ACK seats copilot max {int(target)}", target=target)
+
+
+def zero_cursor_target_for_tokens(install_root: Path | str) -> None:
+    """An out-of-fuel error for Cursor stores 0. Copilot is left alone."""
+    store_agent_seat_max(install_root, 0)
+
+
 def ack_line(target: int, running: int, draining: list[str], spawning: list[str] | None = None) -> str:
     base = f"ACK seats max {int(target)}"
     if draining:
@@ -484,7 +591,10 @@ def decide(
         return Decision(False, "wrong_channel", "", silent=True)
     if parsed == "usage":
         return Decision(False, "usage", USAGE_NACK)
-    if parsed == "status":
+    if not isinstance(parsed, tuple):
+        return Decision(False, "usage", USAGE_NACK)
+    action, seat_kind = parsed[0], parsed[1]
+    if action == "status":
         ok, _kind, why = sw.authorize(
             nick,
             account,
@@ -499,16 +609,32 @@ def decide(
                 else "denied (verified simon, Jeeves or a bob-* ear only)"
             )
             return Decision(False, why or "denied", f"NACK seats: {text}")
-        running = count_running_agents(local, procs=procs)
-        stored = read_stored_max(install_root)
-        return Decision(
-            True,
-            "status",
-            status_line(running, stored, weekly_xai_left_pct(home, local)),
-            target=0 if stored is None else int(stored),
-            running=running,
+        return _status_decision(
+            seat_kind=seat_kind,
+            local=local,
+            install_root=install_root,
+            home=home,
+            procs=procs,
         )
-    target = int(parsed)
+    target_raw = parsed[2]
+    if seat_kind == "copilot":
+        return _set_copilot(
+            target_raw,
+            nick=nick,
+            account=account,
+            local=local,
+            install_root=install_root,
+            machine_of_nick=machine_of_nick,
+            chair_nicks=chair_nicks,
+            owners=owners,
+            home=home,
+            write=write,
+        )
+    if target_raw == "on":
+        stored_on = read_stored_max(install_root)
+        target = int(stored_on) if stored_on is not None and int(stored_on) > 0 else ON_TARGET
+    else:
+        target = int(target_raw)
     ok, kind, why = sw.authorize(
         nick,
         account,

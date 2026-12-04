@@ -55,11 +55,11 @@ def _decide(
 
 
 def test_parse_on_off_n():
-    assert bs.parse("!seats ON") == 2
-    assert bs.parse("!seats off") == 0
-    assert bs.parse("!seats 4") == 4
-    assert bs.parse("!seats 0") == 0
-    assert bs.parse("!seats") == "status"
+    assert bs.parse("!seats cursor ON") == ("set", "cursor", "on")
+    assert bs.parse("!seats cursor off") == ("set", "cursor", 0)
+    assert bs.parse("!seats cursor 4") == ("set", "cursor", 4)
+    assert bs.parse("!seats cursor 0") == ("set", "cursor", 0)
+    assert bs.parse("!seats") == ("status", "both")
     assert bs.parse("!seats MAYBE") == "usage"
     assert bs.parse("!startworker agent") is None
 
@@ -67,7 +67,7 @@ def test_parse_on_off_n():
 def test_s5_bare_reports_count_and_syntax(tmp_path: Path):
     d, install, bridge = _decide(tmp_path, body="!seats")
     assert d is not None and d.ok and d.reason == "status"
-    assert d.line == "seats 0 usage: !seats ON|OFF|<n>"
+    assert "cursor pool" in d.line and "copilot pool" in d.line
     assert read_stored(install, bridge) is None
 
 
@@ -89,7 +89,7 @@ def read_stored(install: Path, bridge: Path) -> int | None:
 
 
 def test_s6_bobiverse_silent_no_store(tmp_path: Path):
-    d, install, bridge = _decide(tmp_path, body="!seats ON", channel="#bobiverse", write=True)
+    d, install, bridge = _decide(tmp_path, body="!seats cursor ON", channel="#bobiverse", write=True)
     assert d is not None and d.silent
     assert d.line == ""
     assert read_stored(install, bridge) is None
@@ -100,22 +100,22 @@ def test_s6_bobiverse_silent_no_store(tmp_path: Path):
 
 def test_s6_wonderland_silent_no_store(tmp_path: Path):
     """Digest #11067 S6: any non-shop channel stays silent with no store."""
-    d, install, bridge = _decide(tmp_path, body="!seats ON", channel="#wonderland", write=True)
+    d, install, bridge = _decide(tmp_path, body="!seats cursor ON", channel="#wonderland", write=True)
     assert d is not None and d.silent
     assert read_stored(install, bridge) is None
 
 
 def test_store_on_off_n(tmp_path: Path):
-    d, install, bridge = _decide(tmp_path, body="!seats ON", tray=True)
+    d, install, bridge = _decide(tmp_path, body="!seats cursor ON", tray=True)
     assert d is not None and d.ok and d.target == 2
     assert read_stored(install, bridge) == 2
 
-    d, install, bridge = _decide(tmp_path, body="!seats OFF", tray=True)
+    d, install, bridge = _decide(tmp_path, body="!seats cursor OFF", tray=True)
     assert d.ok and d.target == 0
     assert read_stored(install, bridge) == 0
     assert (install / "run" / "seat_target.0").is_file()
 
-    d, install, bridge = _decide(tmp_path, body="!seats 4", tray=True)
+    d, install, bridge = _decide(tmp_path, body="!seats cursor 4", tray=True)
     assert d.ok and d.target == 4
     assert read_stored(install, bridge) == 4
     assert not (install / "run" / "seat_target.0").is_file()
@@ -123,25 +123,25 @@ def test_store_on_off_n(tmp_path: Path):
 
 def test_not_clamped_above_hard_cap(tmp_path: Path):
     assert sw.HARD_MAX_WORKERS == 2
-    d, install, bridge = _decide(tmp_path, body="!seats 5", tray=True)
+    d, install, bridge = _decide(tmp_path, body="!seats cursor 5", tray=True)
     assert d is not None and d.ok and d.target == 5
     assert read_stored(install, bridge) == 5
 
 
 def test_no_startworker_req_file_without_tray(tmp_path: Path):
-    d, install, _bridge = _decide(tmp_path, body="!seats 2")
+    d, install, _bridge = _decide(tmp_path, body="!seats cursor 2")
     assert d is not None and d.ok
-    assert d.spawning == ["flamingo-cloud1", "flamingo-cloud2"]
+    assert d.spawning == ["flamingo-cursor1", "flamingo-cursor2"]
     qdir = install / "run" / "startworker"
     assert not list(qdir.glob("req-*.json"))
     assert bs.read_stored_max(install) == 2
 
 
 def test_auth_matches_startworker_denied(tmp_path: Path):
-    d, _install, _bridge = _decide(tmp_path, body="!seats ON", write=False)
+    d, _install, _bridge = _decide(tmp_path, body="!seats cursor ON", write=False)
     assert d is not None and d.ok
     d2 = bs.decide(
-        body="!seats ON",
+        body="!seats cursor ON",
         nick="random",
         account="",
         channel="#flamingo",

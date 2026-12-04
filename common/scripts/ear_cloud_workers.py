@@ -83,7 +83,7 @@ def cloud_nicks(machine: str) -> tuple[str, str]:
     mid = re.sub(r"[^a-z0-9-]", "", (machine or "").strip().lower())
     if not mid:
         raise ValueError("machine id empty")
-    return f"{mid}-cloud1", f"{mid}-cloud2"
+    return f"{mid}-cursor1", f"{mid}-cursor2"
 
 
 _CONNECTED_CLOUD: set[str] = set()
@@ -109,8 +109,8 @@ def connected_cloud_nicks(machine: str = "") -> list[str]:
         nicks = sorted(_CONNECTED_CLOUD)
     if not mid:
         return nicks
-    prefix = mid + "-cloud"
-    return [n for n in nicks if n.startswith(prefix)]
+    prefixes = (mid + "-cursor", mid + "-cloud")
+    return [n for n in nicks if n.startswith(prefixes)]
 
 
 def helo_line(model: str, nick: str, build: str) -> str:
