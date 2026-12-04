@@ -1648,7 +1648,7 @@ def run_stuck_sweep(
                 log(f"stuck-sweep orphan-seat-holds cleared={n_orphan} (FR #9558)")
         # FR #9783 / FR #9855: clear stale via=offer holds past offer timeout,
         # and post-merge / CLOSED ghost holds while digest paints idle
-        # (SEAT_HOLD_MAX_S otherwise leaves busy held for 1h).
+        # (SEAT_HOLD_MAX_S otherwise leaves busy held for 20 min).
         with contextlib_suppress():
             n_sticky = int(
                 gitclaim.release_stale_via_offer_holds(
