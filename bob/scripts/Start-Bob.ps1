@@ -153,6 +153,8 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
                 } elseif ($trayPresent -and (Get-Command Wait-BobStartNssmSilentWatchdogSafePulse -ErrorAction SilentlyContinue)) {
                     # FR #12506 / #12647 / #12655: settle can succeed while a live tray still runs a pre-exempt in-memory reaper until sync heartbeat begins.
                     Write-Host 'INFO FR #12506 pre-sync safe-pulse tray_present settle_ok=1 (receipt pids 27692 / 19020 / 44820 flamingo)'
+                    # FR #12506 / #12647: settle can succeed while a live tray still runs a pre-exempt in-memory reaper until sync heartbeat begins.
+                    Write-Host 'INFO FR #12506 pre-sync safe-pulse tray_present settle_ok=1 (receipt pids 27692 / 19020 flamingo)'
                     [void](Wait-BobStartNssmSilentWatchdogSafePulse -LogTag 'FR #12506 pre-sync' -TotalSec 65 -PulseSec 15)
                 }
             }
