@@ -3547,10 +3547,10 @@ SEAT_WIRE_RECEIPT_TITLE_RE = re.compile(
     r"|^seat\s+NAK\s+\S+\s+!bored\b"
 )
 
-# FR #10239: receipt-shaped titles of a give-up / refusal record, not new work.
+# FR #13113: a bare "FR #N GIVEUP ..." title is a receipt. A colon after
+# GIVEUP/NACK is a shop FR (FR #10239) and stays offerable.
 _GIVEUP_RECEIPT_TITLE_RE = re.compile(
-    r"(?i)^(?:FR|FIX|MRB|UAT)\s*#?\d+\s*(?:\([^)]*\)\s*)?(?:GIVEUP|NACK)\b"
-    r"|\b(?:GIVEUP|NACK)\s+(?:receipt|triage)\b"
+    r"(?i)^(?:FR|FIX|MRB|UAT)\s*#?\d+\s+GIVEUP\b(?!\s*:)"
 )
 
 
