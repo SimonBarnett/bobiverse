@@ -10396,6 +10396,24 @@ def _auth_entry_refresh_token(entry: dict) -> str | None:
     return None
 
 
+def grok_session_newer_than_fetch(
+    auth_path: Path, *, fetched_at: datetime | None = None
+) -> bool:
+    """FR #13118: session.json beside auth.json is newer than the last good fetch."""
+    session = Path(auth_path).parent / "session.json"
+    if not session.is_file():
+        return False
+    try:
+        mtime = datetime.fromtimestamp(session.stat().st_mtime, timezone.utc)
+    except OSError:
+        return False
+    if fetched_at is None:
+        return True
+    if fetched_at.tzinfo is None:
+        fetched_at = fetched_at.replace(tzinfo=timezone.utc)
+    return mtime > fetched_at.astimezone(timezone.utc)
+
+
 def _auth_entry_needs_refresh(entry: dict, *, now: datetime | None = None) -> bool:
     """True when access is expired or under the FR #7464 lead window."""
     if not _auth_entry_refresh_token(entry):
@@ -10772,6 +10790,9 @@ def fetch_live_xai_weekly(*, now: datetime | None = None) -> dict | None:
         else:
             # force refresh declined (no refresh_token) — keep expired class
             raw = None
+    # FR #13118: a live session with a usable refresh token is not a logged-out Grok.
+    if bill_err == XAI_GROK_LOGIN_EXPIRED and grok_session_newer_than_fetch(path):
+        bill_err = "billing-unauthorized"
 
     if bill_err or raw is None:
         _last_xai_acquisition = {
