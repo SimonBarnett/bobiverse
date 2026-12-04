@@ -712,8 +712,10 @@ def handle_git_webhook(
             meta={"event": event, "envelope_id": envelope_id or ""},
         )
         eid = str(env.get("id") or "")
-        out = bobreport.apply_git_webhook(home, event, payload)
+        # Issues and pull requests land in gitjobs before the chair runs.
+        # A chair failure must not drop the row until the next hourly resync.
         _write_git_db(event, payload)
+        out = bobreport.apply_git_webhook(home, event, payload)
         if not out.ok:
             number = ""
             issue = payload.get("issue") if isinstance(payload.get("issue"), dict) else None
@@ -1406,8 +1408,8 @@ def _replay_handlers(
         event = str(meta.get("event") or headers.get("X-GitHub-Event") or headers.get("x-github-event") or "").strip()
         if not event:
             raise RuntimeError("git_replay_no_event")
-        out = bobreport.apply_git_webhook(home, event, payload)
         _write_git_db(event, payload)
+        out = bobreport.apply_git_webhook(home, event, payload)
         if not out.ok:
             raise RuntimeError(out.err or "git_replay_failed")
         return {"announced": True}
