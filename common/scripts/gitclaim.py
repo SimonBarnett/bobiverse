@@ -3582,6 +3582,8 @@ def issue_skip_fr_reason(
     # FR #11880: bob-ear already filed the shop NACK/GIVEUP line; intake is audit only.
     if SEAT_WIRE_RECEIPT_TITLE_RE.match(title_s):
         return "seat_wire_intake_receipt"
+    if _GIVEUP_RECEIPT_TITLE_RE.search(title_s):
+        return "giveup_receipt"
     # Open stall:, GIVEUP/NACK receipts, CLI-exit receipts, and grok-context
     # ops issues are shop jobs. Resync must enqueue them.
     # FR #3658 / #3317: owner-missing hold titles (even with empty labels).
@@ -16421,6 +16423,74 @@ def _lost_done_github_result(row: dict) -> str | None:
         return None
 
 
+IDLE_ACCEPTED_RELEASE_S = 180.0
+
+
+def digest_worker_idle_age_s(home: Path, nick: str, now: float) -> float | None:
+    """Seconds this nick has been digest-idle, or None when it is not idle."""
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    if not me:
+        return None
+    try:
+        dig = bobreport.load_digest(_root(home))
+    except Exception:
+        return None
+    for ent in (dig.get("machines") or {}).values():
+        if not isinstance(ent, dict):
+            continue
+        for row in bobreport._coerce_worker_list(ent.get("worker_list")):
+            if str(row.get("nick") or "").strip().lower() != me:
+                continue
+            if bobreport.normalize_worker_state(row.get("state")) != "idle":
+                return None
+            try:
+                stamp = datetime.fromisoformat(str(row.get("updated") or "").replace("Z", "+00:00"))
+            except ValueError:
+                return None
+            return float(now) - stamp.timestamp()
+    return None
+
+
+def release_idle_digest_accepted(home: Path, nick: str, now: float | None = None) -> str:
+    """FR #12237: an accepted row whose digest seat has been idle past the threshold goes back to the offer set."""
+    import time as _time
+
+    now_f = _time.time() if now is None else float(now)
+    age = digest_worker_idle_age_s(home, nick, now_f)
+    if age is None or age < IDLE_ACCEPTED_RELEASE_S:
+        return ""
+    key = _seat_key(nick)
+    if not key:
+        return ""
+    released = ""
+    with _lock(home):
+        doc = _load_queue_unlocked(home)
+        kept: list = []
+        moved: list = []
+        for row in doc.get("accepted") or []:
+            if not isinstance(row, dict):
+                kept.append(row)
+                continue
+            raw = str(row.get("nick") or row.get("accepted_by") or row.get("offered_to") or "").strip()
+            if raw and _seat_key(raw) == key:
+                freed = dict(row)
+                for field in ("nick", "accepted_by", "accepted_ts", "accepted_at"):
+                    freed.pop(field, None)
+                moved.append(freed)
+                released = (
+                    f"{freed.get('task')} {freed.get('repo')}"
+                    f"{_norm_row_id(freed.get('id'))}"
+                )
+            else:
+                kept.append(row)
+        if not moved:
+            return ""
+        doc["accepted"] = kept
+        doc["unaccepted"] = list(doc.get("unaccepted") or []) + moved
+        _write_queue(queue_path(home), doc)
+    return released
+
+
 def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | None = None) -> str:
     """Unlocked core of ``seat_open_job`` (caller holds ``_lock`` and loaded ``doc``)."""
     key = _seat_key(nick)
@@ -20610,9 +20680,11 @@ def _release_accepted_for_nick_unlocked(doc: dict, nick: str) -> list[dict]:
 def seat_shop_member_snapshot(
     home: Path, nick: str
 ) -> tuple[set[str] | None, str]:
-    """Known shop member nicks for ``nick``'s machine (digest ``worker_list``).
+    """Known shop member nicks for ``nick``'s machine.
 
-    Returns ``(None, members_at)`` when the list is empty (membership unknown).
+    FR #13144: ``shop_irc_nicks`` (NAMES/JOIN minus PART/QUIT) wins over
+    ``worker_list``. An empty IRC list is a known empty shop, not "unknown".
+    Returns ``(None, members_at)`` only when membership was never recorded.
     FR #7186 / #10822: same snapshot ``assign_row`` uses after NAMES reconcile.
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
@@ -20626,6 +20698,11 @@ def seat_shop_member_snapshot(
     try:
         dig = bobreport.load_digest(_root(home))
         ent = (dig.get("machines") or {}).get(seat_mid[0]) or {}
+        members_at = str(ent.get("shop_members_ts") or "")
+        irc = ent.get("shop_irc_nicks")
+        if isinstance(irc, list):
+            nicks = {str(x).strip().lower() for x in irc if str(x).strip()}
+            return nicks, members_at or "irc"
         shop_rows = bobreport._coerce_worker_list(ent.get("worker_list"))
         members_at = str(ent.get("shop_members_ts") or "")
         if not members_at:
@@ -20647,7 +20724,7 @@ def seat_shop_member_snapshot(
 
 
 def seat_in_shop_snapshot(home: Path, nick: str) -> bool:
-    """False when the machine has a non-empty worker_list and nick is absent."""
+    """False when live shop IRC nicks (or a non-empty worker_list) omit nick."""
     nicks, _ = seat_shop_member_snapshot(home, nick)
     if nicks is None:
         return True
@@ -24556,6 +24633,10 @@ def refresh_ready_work() -> int:
         return -1
     _ready_known = True
     cleaned = [job for job in (_ready_job(row) for row in fetched) if job]
+    # FR #12837: a rate-limit window must not replace a full hand-out list
+    # with a short snapshot, and must not answer ready-empty from that snapshot.
+    if issue_open_backoff_active() and _ready_rows and len(cleaned) < len(_ready_rows):
+        return len(_ready_rows)
     with _ready_lock:
         held = {
             _ready_key(row): str(row.get("offered_to") or "").strip()

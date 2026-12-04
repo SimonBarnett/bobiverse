@@ -30,6 +30,11 @@ from _common import (
 BOBCALLBACK_PORT = 7700
 
 
+def ordered_restart_allowed(*, overlay: bool) -> bool:
+    """FR #12281: a non-chair overlay must not Stop/Start the local chair."""
+    return not overlay
+
+
 def _load_clf():
     """FR #11965: walk for common/scripts (repo + flat install); no parents[N]."""
     found = ensure_script_dir_on_path(
@@ -154,7 +159,7 @@ def check(args):
             try:
                 import health as health_mod
 
-                if overlay:
+                if not ordered_restart_allowed(overlay=overlay):
                     restart = {
                         "attempted": False,
                         "skipped": "non_chair_overlay",

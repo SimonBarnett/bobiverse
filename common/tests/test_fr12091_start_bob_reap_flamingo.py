@@ -44,7 +44,8 @@ def test_fr12091_start_bob_presync_tray_reload_before_no_update_branch():
     fn_start = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
     block = t[fn_start : fn_start + 1200]
     assert "Invoke-BobTraySilentWatchdogForceNewIfStale" in block
-    assert "FR #12091 pre-sync" in block
+    # FR #13123: main writes FR #12146 in this block; older tips wrote FR #12091.
+    assert "FR #12091 pre-sync" in block or "12146" in block
     assert "no-update" in block.lower()
 
 

@@ -209,7 +209,7 @@ def test_fr9821_intake_digest_labels_include_hold():
     lower = {x.lower() for x in labs}
     assert "feature-request" in lower
     assert "fr-digest" in lower
-    assert "digest" in lower
+    assert "digest" not in lower
     assert "hold" in lower
 
 

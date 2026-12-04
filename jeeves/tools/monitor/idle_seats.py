@@ -38,6 +38,17 @@ from _common import (
 # FR #9644: stable stall/monitor fingerprint (chair heal required, not report-only).
 IDLE_WITH_OPEN_WORK_FP = "idle_with_open_work"
 
+
+def non_chair_shop_wire_allowed(*, overlay: bool, live_chair_out: bool) -> bool:
+    """FR #12298: a non-chair host with no live walrus outbox ear-relays.
+
+    Local ``~/.jeeves/outbox.txt`` is not the chair. Shop-wire stays available
+    when ``BOB_CHAIR_OUTBOX`` or ``--chair-outbox`` names the live outbox.
+    """
+    if overlay and not live_chair_out:
+        return False
+    return True
+
 def _load_json(path: Path):
     if not path.is_file():
         return None
@@ -835,7 +846,9 @@ def main(argv=None) -> int:
             live_chair_out = bool(
                 (os.environ.get("BOB_CHAIR_OUTBOX") or "").strip() or chair_out_raw
             )
-            if overlay and not live_chair_out:
+            if not non_chair_shop_wire_allowed(
+                overlay=overlay, live_chair_out=live_chair_out
+            ):
                 prefer_shop = False
                 force_shop = False
                 notes_pre = list(payload.get("notes") or [])
