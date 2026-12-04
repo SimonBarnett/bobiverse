@@ -1665,6 +1665,39 @@ class Client:
         # FR #8120: after NICKNAME_RESERVED, GHOST/RELEASE on the next 001.
         self._nick_recover_pending = False
 
+    def _note_chair_fault(self, kind: str, detail: str) -> None:
+        """FR #13138: one #bobiverse line per fault class, not a stdout-only note.
+
+        A closed socket cannot deliver the line. Hold it until channel-sync.
+        """
+        now = time.time()
+        seen = getattr(self, "_chair_fault_at", None)
+        if not isinstance(seen, dict):
+            seen = {}
+            self._chair_fault_at = seen
+        if now - float(seen.get(kind) or 0) < 600:
+            return
+        seen[kind] = now
+        text = f"Jeeves {kind} {detail}".strip()[:200]
+        if kind == "socket-closed":
+            self._pending_fault_line = text
+            info(f"INFO announce-pending {text}")
+            return
+        try:
+            self._git_say("#bobiverse", text)
+        except Exception as exc:  # noqa: BLE001
+            info(f"INFO announce-fault failed {type(exc).__name__}")
+
+    def _flush_pending_fault(self) -> None:
+        text = getattr(self, "_pending_fault_line", "") or ""
+        if not text:
+            return
+        self._pending_fault_line = ""
+        try:
+            self._git_say("#bobiverse", text)
+        except Exception as exc:  # noqa: BLE001
+            info(f"INFO announce-fault failed {type(exc).__name__}")
+
     def send(self, line: str) -> None:
         """Write one IRC line. FR #8120: one lock for all SSL I/O; drop non-reg
         traffic before 001 so outbox/keepalive cannot corrupt the handshake.
@@ -2627,6 +2660,7 @@ class Client:
         info(
             f"INFO channel-sync registered={len(desired)} joined={','.join(desired)}"
         )
+        self._flush_pending_fault()
         # FR #3868: refresh status so missing-fleet shows right after a sync.
         log_status = getattr(self, "_chair_log_status", None)
         if callable(log_status):
@@ -5974,6 +6008,7 @@ class Client:
                 _detail = ""
             if status == "lock_busy":
                 info(f"INFO git-claim bored lock-contention nick={src}")
+                self._note_chair_fault("lock-contention", f"nick={src}")
             else:
                 info(f"INFO git-claim bored empty nick={src} {_detail}".rstrip())
             try:  # t816u: a bored seat with nothing to do is idle
