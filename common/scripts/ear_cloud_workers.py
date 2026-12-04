@@ -967,6 +967,30 @@ def agent_exit_detail(
     return f"exit_{code}"
 
 
+def cloud_launcher_has_unresolved_grok_exe(launcher: Path) -> bool:
+    """True when launch-cursor.ps1 invokes bare ``agent.exe`` (FR #12854)."""
+    if not launcher.is_file():
+        return False
+    try:
+        text = launcher.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("& '") and not stripped.startswith('& "'):
+            continue
+        m = re.match(r"""&\s+['"]([^'"]+)['"]""", stripped)
+        if not m:
+            continue
+        exe = Path(m.group(1))
+        if exe.name.lower() != "agent.exe":
+            continue
+        if exe.is_file():
+            continue
+        return True
+    return False
+
+
 def _model_uses_cursor_agent(model: str) -> bool:
     """Weights may stamp Grok CLI while the model id is still a Cursor seat (FR #12503)."""
     mid = str(model or "").strip().lower()
@@ -1005,11 +1029,9 @@ def _resolve_grok_agent_exe() -> Path | None:
     return None
 
 
-def _grok_agent_exe() -> str:
+def _grok_agent_exe_for_launcher() -> str | None:
     resolved = _resolve_grok_agent_exe()
-    if resolved is not None:
-        return str(resolved)
-    return "agent.exe"
+    return str(resolved) if resolved is not None else None
 
 
 def ensure_cloud_grok_skill_dag_mcp(workspace: str) -> Path | None:
