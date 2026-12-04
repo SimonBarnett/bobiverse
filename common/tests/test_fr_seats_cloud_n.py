@@ -95,10 +95,8 @@ def test_status_shows_stored_max(tmp_path: Path):
 
 
 def test_spawn_cloud3_and_up():
-    live = ["marchhare-cloud1", "marchhare-cloud2"]
+    live = ["marchhare-cursor1", "marchhare-cursor2"]
     assert bs.nicks_to_spawn("marchhare", 5, live) == [
-        "marchhare-cursor1",
-        "marchhare-cursor2",
         "marchhare-cursor3",
         "marchhare-cursor4",
         "marchhare-cursor5",
@@ -107,15 +105,15 @@ def test_spawn_cloud3_and_up():
 
 def test_shrink_does_not_restart_until_max_allows(tmp_path: Path):
     install = tmp_path / "install"
-    sd.queue_drain(install, ["marchhare-cloud4"], by="simon")
+    sd.queue_drain(install, ["marchhare-cursor4"], by="simon")
     assert bs.should_restart_cloud_seat(
-        "marchhare-cloud4", "marchhare", 2, drain_requested=True
+        "marchhare-cursor4", "marchhare", 2, drain_requested=True
     ) is False
     assert bs.should_restart_cloud_seat(
-        "marchhare-cloud4", "marchhare", 2, drain_requested=False
+        "marchhare-cursor4", "marchhare", 2, drain_requested=False
     ) is False
     assert bs.should_restart_cloud_seat(
-        "marchhare-cloud2", "marchhare", 2, drain_requested=False
+        "marchhare-cursor2", "marchhare", 2, drain_requested=False
     ) is True
     bs.release_drains_at_or_below(install, "marchhare", 4)
-    assert sd.is_drain_requested(install, "marchhare-cloud4") is False
+    assert sd.is_drain_requested(install, "marchhare-cursor4") is False

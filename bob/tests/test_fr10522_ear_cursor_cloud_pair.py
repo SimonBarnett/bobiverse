@@ -20,7 +20,7 @@ from ear_cursor_cloud_pair import (
 
 
 def test_fr10522_cloud_nicks_from_machine():
-    assert cloud_shop_nicks("redqueen") == ("redqueen-cloud1", "redqueen-cloud2")
+    assert cloud_shop_nicks("redqueen") == ("redqueen-cursor1", "redqueen-cursor2")
     assert machine_id_from_bob_nick("Bob-redqueen") == "redqueen"
     assert is_cloud_shop_nick("redqueen-cloud2", "redqueen")
 

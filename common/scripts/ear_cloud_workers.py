@@ -113,7 +113,6 @@ def connected_cloud_nicks(machine: str = "") -> list[str]:
         return nicks
     prefixes = (mid + "-cursor", mid + "-cloud")
     return [n for n in nicks if n.startswith(prefixes)]
-    return [n for n in nicks if n.startswith(mid + "-cursor") or n.startswith(mid + "-cloud")]
 
 
 def helo_line(model: str, nick: str, build: str) -> str:
@@ -269,6 +268,23 @@ def apply_seat_gh(
     env["GIT_CONFIG_KEY_0"] = "credential.helper"
     env["GIT_CONFIG_VALUE_0"] = "!gh auth git-credential"
     return source or "env"
+
+
+def agent_exe_gate_reason(
+    install_root: Path | str,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Empty when this agent.exe seat may JOIN and HELO.
+
+    Missing ``agent.cmd`` is ``not_signed_in``. A zero-headroom pool is
+    ``no_tokens_remaining``. The seat must not connect in either case.
+    """
+    exe, _profile = resolve_agent_cmd(env)
+    if not (exe or "").strip():
+        return "not_signed_in"
+    if cursor_tokens_message(exe, install_root):
+        return "no_tokens_remaining"
+    return ""
 
 
 def cursor_tokens_message(exe: str, install_root: Path | str) -> str:
