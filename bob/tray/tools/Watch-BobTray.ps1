@@ -2318,7 +2318,39 @@ function Start-BobTrayJeevesExe {
         return
     }
     # FR #12024: JeevesAgent accepts --root only (not --install-root / --model); skill seat is J:\.
+    # FR #12029: do not start a root that has no AGENTS.md. If J:\ is missing it,
+    # junction vendor\jeeves\jeeves-agent at the first tree that has AGENTS.md.
     $jeevesRoot = 'J:\'
+    if (-not (Test-Path -LiteralPath 'J:\AGENTS.md')) {
+        $agentRoot = Join-Path $RepoRoot 'vendor\jeeves\jeeves-agent'
+        $linked = Join-Path $agentRoot 'AGENTS.md'
+        if (-not (Test-Path -LiteralPath $linked)) {
+            $candidates = @(
+                (Join-Path $RepoRoot '..\jeeves'),
+                (Join-Path $RepoRoot 'vendor\jeeves\jeeves-mcp')
+            )
+            foreach ($cand in $candidates) {
+                if (-not (Test-Path -LiteralPath (Join-Path $cand 'AGENTS.md'))) { continue }
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $agentRoot) | Out-Null
+                if (-not (Test-Path -LiteralPath $agentRoot)) {
+                    & cmd.exe /c "mklink /J `"$agentRoot`" `"$cand`"" | Out-Null
+                }
+                break
+            }
+        }
+        if (Test-Path -LiteralPath $linked) {
+            $jeevesRoot = $agentRoot
+            Write-TrayLog ('jeeves-agent root=' + $jeevesRoot)
+        } else {
+            Write-TrayLog 'jeeves refuse reason=agents-md-missing'
+            [void][System.Windows.Forms.MessageBox]::Show(
+                'Jeeves agent root has no AGENTS.md. Repair the jeeves tree, then try again.',
+                'Bob - Jeeves',
+                [System.Windows.Forms.MessageBoxButtons]::OK,
+                [System.Windows.Forms.MessageBoxIcon]::Warning)
+            return
+        }
+    }
     $prevJeevesRoot = $env:JEEVES_AGENT_ROOT
     $env:JEEVES_AGENT_ROOT = $jeevesRoot
     try {
