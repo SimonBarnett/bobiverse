@@ -99,6 +99,10 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     # FR #12060 / #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12126 / #12130 / #12136 / #12144 / #12146: stale bob-tray can reap this NSSM wrapper during sync;
     # reload before sync even when no-update suppresses ff/sync (receipts #12060 pid 47640, #12091 pid 47548, #12106 pid 18720, #12107 pid 25952,
     # #12109 pid 30268, #12122 pid 41892, #12115 pid 44520, #12126 pid 47472, #12130 pid 33112, #12136 pid 24520, #12144 pid 22104, #12146 pid 13616 flamingo; class #12072).
+    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130 / #12144 / #12146: stale bob-tray can reap this NSSM wrapper during sync;
+    # reload before sync even when no-update suppresses ff/sync (receipts #12091 pid 47548, #12106 pid 18720,
+    # #12109 pid 30268, #12122 pid 41892, #12115 pid 44520, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616,
+    # #12673 pid 29604 flamingo; class #12072).
     Write-Host 'INFO FR #12144 pre-sync silent-watchdog tray reload begin'
     $preSyncStartedUtc = [DateTime]::UtcNow
     try {
@@ -273,6 +277,42 @@ if ($env:BOB_EAR_BACKOFF_CAP_S -match '^\d+$') { $backoffCapSec = [int]$env:BOB_
 $logDir = Join-Path $InstallRoot 'logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $launchStatePath = Join-Path $logDir 'ear-launch-state.json'
+function Wait-BobStartSilentWatchdogPulse {
+    <#
+      FR #12673: NSSM Start-Bob can sit with no redirect past SilentProcessReaper.SilentSec (ear #10558
+      backoff up to 300s, or waiting on bob-ear child). Pulse stdout so a stale in-process reaper sees progress.
+      Receipt #12673 pid 29604 flamingo (class #12057 / #12146).
+    #>
+    param(
+        [Parameter(Mandatory)][int]$TotalSec,
+        [string]$LogTag = 'FR #12673',
+        [string]$Label = 'wait'
+    )
+    if ($TotalSec -le 0) { return }
+    $beatSec = 30
+    $deadline = [DateTime]::UtcNow.AddSeconds($TotalSec)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $remain = [Math]::Max(0, [int]($deadline - [DateTime]::UtcNow).TotalSeconds)
+        Write-Host ("INFO {0} {1} silent-watchdog heartbeat remain={2}s" -f $LogTag, $Label, $remain)
+        $slice = [Math]::Min($beatSec, [Math]::Max(1, $remain))
+        Start-Sleep -Seconds $slice
+    }
+}
+
+function Wait-BobStartChildProcessSilentWatchdog {
+    param(
+        [Parameter(Mandatory)][System.Diagnostics.Process]$Process,
+        [string]$LogTag = 'FR #12673',
+        [string]$Label = 'ear'
+    )
+    $beatMs = 30000
+    while (-not $Process.HasExited) {
+        if (-not $Process.WaitForExit($beatMs)) {
+            Write-Host ("INFO {0} {1} child pid={2} still running (silent-watchdog heartbeat)" -f $LogTag, $Label, $Process.Id)
+        }
+    }
+}
+
 function Read-EarLaunchState {
     if (-not (Test-Path -LiteralPath $launchStatePath)) { return $null }
     try {
@@ -298,7 +338,7 @@ if ($st -and $st.backoff_until_utc) {
             if ($delay -gt 0) {
                 Write-Host ("INFO FR #10558 ear backoff sleep={0}s until={1} n={2} last_exit={3}" -f `
                     $delay, $st.backoff_until_utc, $(if ($st.consecutive_short_exits) { $st.consecutive_short_exits } else { 0 }), $(if ($st.last_exit_code) { $st.last_exit_code } else { '?' }))
-                Start-Sleep -Seconds $delay
+                Wait-BobStartSilentWatchdogPulse -TotalSec $delay -Label 'ear-backoff'
             }
         }
     } catch {
@@ -332,8 +372,14 @@ if ($useEarExe) {
     Write-Host ("INFO ear host={0} nick={1} channels={2} via=bob-ear.exe sha256={3} launcher_sha256={4} source={5} version={6} (FR #1481/#7233/#7390)" -f `
         $IrcHost, $nick, $channel, $earPick.Sha256, $(if ([string]::IsNullOrWhiteSpace($launcherSha)) { 'unknown' } else { $launcherSha }), $(if ([string]::IsNullOrWhiteSpace([string]$earPick.SourceCommit)) { 'unknown' } else { $earPick.SourceCommit }), $earPick.ProductVersion)
     $launchStart = [DateTime]::UtcNow
-    & $earPick.Path @earArgs
-    $exitCode = $LASTEXITCODE
+    $earProc = $null
+    try {
+        $earProc = Start-Process -FilePath $earExe -ArgumentList $earArgs -PassThru -NoNewWindow
+        Wait-BobStartChildProcessSilentWatchdog -Process $earProc -Label 'bob-ear'
+        $exitCode = $earProc.ExitCode
+    } finally {
+        if ($earProc) { try { $earProc.Dispose() } catch { } }
+    }
     $runtimeS = ([DateTime]::UtcNow - $launchStart).TotalSeconds
     Write-Host ("INFO FR #10558 ear child exit={0} runtime_s={1:N1}" -f $exitCode, $runtimeS)
     # FR #9861: exit 3 means another bob-ear already holds the home mutex.
@@ -380,8 +426,14 @@ if (-not $Python) {
 if (-not (Test-Path -LiteralPath $agent)) { throw "missing $agent (and bob-ear.exe not present)" }
 Write-Host "INFO ear host=$IrcHost nick=$nick channels=$channel via=python irc_agent.py"
 $launchStartPy = [DateTime]::UtcNow
-& $Python -u $agent @earArgs
-$exitCodePy = $LASTEXITCODE
+$earProcPy = $null
+try {
+    $earProcPy = Start-Process -FilePath $Python -ArgumentList (@('-u', $agent) + $earArgs) -PassThru -NoNewWindow
+    Wait-BobStartChildProcessSilentWatchdog -Process $earProcPy -Label 'python-ear'
+    $exitCodePy = $earProcPy.ExitCode
+} finally {
+    if ($earProcPy) { try { $earProcPy.Dispose() } catch { } }
+}
 $runtimePy = ([DateTime]::UtcNow - $launchStartPy).TotalSeconds
 Write-Host ("INFO FR #10558 ear child exit={0} runtime_s={1:N1}" -f $exitCodePy, $runtimePy)
 exit $exitCodePy

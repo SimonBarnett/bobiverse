@@ -127,6 +127,8 @@ CLOSE_COMMENT = (
     "Same D:\\\\Temp agent-host ps-script class on flamingo before resident_waiter "
     "parity was live on the host (FR #12651 pid 35260). "
     "Same class on flamingo before that build loaded (FR #12478 pid 15008). "
+    "Flamingo Start-Bob reaped while waiting on bob-ear or FR #10558 backoff with no stdout redirect "
+    "(receipt #12673 pid 29604): pulse during backoff and ear child wait (FR #12673). "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
