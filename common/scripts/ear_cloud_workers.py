@@ -1402,6 +1402,12 @@ def job_prompt(
             repo,
             install_root=str(install_root) if install_root is not None else None,
         )
+    fr_exempt = ""
+    if kind in ("FR", "FIX"):
+        fr_exempt = " " + bob_worker.skill_dag_cloud_fr_exempt_prose(
+            repo,
+            install_root=str(install_root) if install_root is not None else None,
+        )
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
@@ -1413,9 +1419,9 @@ def job_prompt(
         f"{bob_worker.skill_dag_join_delay_prose()} Do not POST or Invoke-RestMethod that URL. "
         f"Do not read a process-local skill-dag-core stub. Do not WebFetch that URL. "
         f"Do not run skill_dag_mcp.py, do not run a command from .cursor\\mcp.json, "
-        f"and do not read ~/.grok\\skills.{mrb_exempt} "
+        f"and do not read ~/.grok\\skills.{mrb_exempt}{fr_exempt} "
         "If skill-dag is still missing or dead after those probes, GIVEUP with reason skill-dag-mcp-down "
-        "(Cloud MRB: not when only the cursor namespace remains — see FR #11954 above). "
+        "(Cloud MRB/FR: not when only the cursor namespace remains — see FR #11954 / #13130 above). "
         f"Do not invent skill bodies. Do not git clone a skill book. "
         f"Finish only by appending to {box}. Never write the ear home outbox. "
         f"Each line is PRIVMSG {channel} :<text>. "
