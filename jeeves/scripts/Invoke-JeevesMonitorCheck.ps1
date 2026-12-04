@@ -26,6 +26,21 @@ param(
     [switch]$SkipSync
 )
 $ErrorActionPreference = 'Stop'
+
+# FR #12196: `exit` inside a script invoked with the call operator ends the
+# whole Windows PowerShell process, so a monitor cycle stops at the first
+# non-zero check. Leave a code for the caller and exit only when this file
+# was started with -File (its own process).
+function Complete-JeevesMonitorCheck {
+    param([int]$Code)
+    $global:JeevesMonitorCheckExitCode = $Code
+    $asFile = $false
+    foreach ($arg in @([Environment]::GetCommandLineArgs())) {
+        if ($arg -eq '-File') { $asFile = $true; break }
+    }
+    if ($asFile) { exit $Code }
+}
+
 $here = if ($InstallRoot) { $InstallRoot } else { Split-Path -Parent $PSScriptRoot }
 # FR #9007 / FR #9309: refresh tools\monitor before the check when Sync is resolvable.
 # Drive-root J:\ has empty Split-Path -Parent; resolve bob like Start-JeevesMonitor.
@@ -173,17 +188,20 @@ $py = Join-Path $here "tools\monitor\$Check.py"
 if (-not (Test-Path -LiteralPath $py)) {
     # Soft-skip: tip tree may lag AGENTS.md check list (non-chair / sparse sync). FR #9066.
     Write-Output (@{ check = $Check; ok = $true; skipped = $true; reason = "missing $py" } | ConvertTo-Json -Compress)
-    exit 0
+    Complete-JeevesMonitorCheck -Code 0
+    return
 }
 $python = $null
 foreach ($c in @('python.exe', 'py.exe')) {
     $cmd = Get-Command $c -ErrorAction SilentlyContinue
     if ($cmd) { $python = $cmd.Source; break }
 }
-if (-not $python) { Write-Error 'python.exe not found'; exit 2 }
+if (-not $python) { Write-Error 'python.exe not found'; Complete-JeevesMonitorCheck -Code 2; return }
 $argv = @($py)
 if ($DryRun) { $argv += '--dry-run' }
 if ($ChairHome) { $argv += @('--chair-home', $ChairHome) }
 if ($DigestHome) { $argv += @('--digest-home', $DigestHome) }
 & $python @argv
-exit $LASTEXITCODE
+$code = 0
+if ($null -ne $LASTEXITCODE) { $code = [int]$LASTEXITCODE }
+Complete-JeevesMonitorCheck -Code $code
