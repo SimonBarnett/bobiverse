@@ -5040,6 +5040,34 @@ def format_github_webhook_announce(event: str, payload: dict) -> str:
     return line
 
 
+def claim_ci_fleet_announce(home: Path, payload: dict) -> bool:
+    """True when this workflow run conclusion has not been queued yet.
+
+    FR #13137: a repeated CI-complete for the same run was filling #bobiverse
+    until the chair socket closed and !bored went unanswered.
+    """
+    wr = payload.get("workflow_run") if isinstance(payload, dict) else None
+    if not isinstance(wr, dict):
+        return True
+    rid = str(wr.get("id") or "").strip()
+    if not rid:
+        return True
+    key = f"{rid}:{str(wr.get('conclusion') or '').strip()}"
+    path = fleet_digest_home(Path(home)) / "ci-announced.txt"
+    try:
+        seen: list[str] = []
+        if path.is_file():
+            seen = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        if key in seen:
+            return False
+        seen.append(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(seen[-200:]) + "\n", encoding="utf-8")
+        return True
+    except OSError:
+        return True
+
+
 def format_ci_fleet_line(payload: dict) -> str:
     """#bobiverse build line: Build {workflow} START, PASS, or FAIL (FR #12400)."""
     import offer_webhooks
@@ -5090,6 +5118,9 @@ def apply_git_webhook(home: Path, event: str, payload: dict) -> GitWebhookOutcom
         gab.stamp_git_webhook(home)
         line = format_ci_fleet_line(payload)
         if not line:
+            return GitWebhookOutcome(ok=True, announced=False)
+        # FR #13137: GitHub repeats workflow_run completed. One line per run.
+        if not claim_ci_fleet_announce(home, payload):
             return GitWebhookOutcome(ok=True, announced=False)
         hit = secret_marker_hit(line)
         if hit:
