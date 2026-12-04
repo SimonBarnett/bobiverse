@@ -6708,13 +6708,8 @@ class Client:
                 src=str(meta.get("src") or ""),
                 target=str(meta.get("target") or ""),
             )
-            text = str(exc).lower()
-            if (
-                type(exc).__name__ == "AssertionError"
-                or "socket closed" in text
-                or "socket cleared" in text
-            ):
-                file_reader_drop(exc, site=f"irc-handler:{name}")
+            # FR #13148: every handler failure is one deduped intake, not only a log line.
+            file_reader_drop(exc, site=f"irc-handler:{name}")
             return None
 
     def _recv_ready(self) -> bytes:
@@ -7192,6 +7187,12 @@ class Client:
                         info(
                             f"ERROR outbox: send failed {type(exc).__name__}: {preview}"[:220]
                         )
+                        try:
+                            import runtime_failure
+
+                            runtime_failure.report("jeeves", exc, site="outbox-send")
+                        except Exception:  # noqa: BLE001
+                            pass
                         # FR #9743: leave this line and the rest for a live ear; do not advance.
                         stop_drain = True
                         break
