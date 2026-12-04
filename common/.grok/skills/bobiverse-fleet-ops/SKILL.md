@@ -226,7 +226,10 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 <!-- harvest-tip:intake-in_ens_83f04f9679b5 -->
 - A !seats ear hotpatch is bob-ear.exe on the machine that runs ircBob. Walrus chairs ircJeeves only; do not look for ircBob there.
 <!-- harvest-tip:intake-in_3f7f835dc36a42e0 -->
-- Intake fleet-ops lessons and harvest-tip markers must sit before <!-- harvest-lessons-eof -->
+- Intake fleet-ops lessons and harvest-tip markers must sit before
+<!-- harvest-tip:intake-in_ens_c57afce53f7a -->
+- Grok seat with config.toml but no skill-dag namespace must GIVEUP per cloud seat contract; MRB on skill-dag FRs needs agent restart or hotpatched ensure_cloud_grok_skill_dag_mcp on live launcher path
+<!-- harvest-lessons-eof -->
 <!-- harvest-tip:intake-in_ens_d73cb4a29a3f -->
 - When build-jeeves cancels before upload, install the local dist\jeeves.exe (jeeves-build\dist\jeeves.exe), not jeeves-build-out\jeeves.exe. Chair health is :7701; :7700 is webhooks.exe. Stop only ircJeeves.
 <!-- harvest-tip:intake-fr-12364 -->
