@@ -472,6 +472,13 @@ def handle_git_http(verb: str, path: str, body: bytes | str) -> tuple[int, bytes
     """Serve /gitlocal. Returns HTTP status and a JSON body."""
     method = (verb or "").upper()
     route = _path(path)
+    # FR #13152: workflow progress is a file store. It must not open SQL or POST the chair.
+    if route == "/gitlocal/build":
+        import build_gitlocal
+
+        hit = build_gitlocal.handle(method, path, body)
+        if hit is not None:
+            return hit
     if route not in (GIT_PATH, WORK_PATH, NOTES_PATH):
         return _json(404, {"error": "not_found"})
     if method not in ("GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"):
