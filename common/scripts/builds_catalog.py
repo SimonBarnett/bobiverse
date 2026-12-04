@@ -24,6 +24,8 @@ _YML_RE = re.compile(
     r"^(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?::(?P<path>.+))?$"
 )
 _NUMERIC_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:\.\d+)?$")
+# FR #13150: catalog code 1, 1.1, 1.1.2. A WiX version is only the token after the code.
+CODE_RE = re.compile(r"^\d+(?:\.\d+)*$")
 _MACHINE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 DEFAULT_RECIPE_REL = ".bobiverse/build.yml"
 
@@ -45,6 +47,7 @@ class BuildCatalogEntry:
     dep: list[str] = field(default_factory=list)
     version: str = ""
     ref: str = ""
+    code: str = ""
 
     @property
     def repo(self) -> str:
@@ -134,6 +137,13 @@ def validate_entry(obj: Any) -> tuple[BuildCatalogEntry | None, str]:
     if version and not _NUMERIC_VERSION_RE.match(version):
         return None, f"bad version: {version!r}"
     ref = str(obj.get("ref") or "").strip()
+    code = str(obj.get("code") or "").strip()
+    if code and not CODE_RE.fullmatch(code):
+        return None, f"bad code: {code!r}"
+    if code:
+        for dep in deps:
+            if not CODE_RE.fullmatch(dep):
+                return None, f"dep must be a catalog code, not free text: {dep!r}"
     return (
         BuildCatalogEntry(
             name=name,
@@ -143,6 +153,7 @@ def validate_entry(obj: Any) -> tuple[BuildCatalogEntry | None, str]:
             dep=deps,
             version=version,
             ref=ref,
+            code=code,
         ),
         "",
     )
@@ -372,6 +383,33 @@ def load_catalog_entries_local_first(
         return list(http_fetcher() or [])
     except Exception:
         return []
+
+
+def entry_by_code(entries: Iterable[BuildCatalogEntry], code: str) -> BuildCatalogEntry | None:
+    """One catalog row. A leaf code does not return its parent or siblings."""
+    want = (code or "").strip()
+    if not want:
+        return None
+    found = [e for e in entries if (e.code or "") == want]
+    if len(found) != 1:
+        return None
+    return found[0]
+
+
+def child_codes(entries: Iterable[BuildCatalogEntry], code: str) -> list[str]:
+    """Direct children: ``1.1`` -> ``1.1.1`` and ``1.1.2``, not ``1.1.1.1``."""
+    prefix = (code or "").strip()
+    if not prefix:
+        return []
+    out: list[str] = []
+    for e in entries:
+        c = (e.code or "").strip()
+        if not c.startswith(prefix + "."):
+            continue
+        rest = c[len(prefix) + 1 :]
+        if rest and "." not in rest:
+            out.append(c)
+    return sorted(out, key=lambda s: [int(p) for p in s.split(".")])
 
 
 def entry_at(entries: Iterable[BuildCatalogEntry], n: int) -> BuildCatalogEntry | None:
