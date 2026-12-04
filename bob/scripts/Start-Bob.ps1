@@ -107,6 +107,9 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
     # #12506 pid 27692, #12647 pid 19020, #12655 pid 44820 flamingo; class #12072).
     # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12506 pid 27692 flamingo; class #12072).
     # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12368 pid 5152 flamingo; class #12072).
+    # FR #12072 / #12091 / #12104 / #12106 / #12109 / #12122 / #12130 / #12144 / #12146 / #12155 / #12323: stale bob-tray can reap this NSSM wrapper during sync;
+    # #12109 pid 30268, #12122 pid 41892, #12130 pid 33112, #12144 pid 22104, #12146 pid 13616, #12155 pid 44048,
+    # #12323 pid 27744 flamingo; class #12072).
     Write-Host 'INFO FR #12144 pre-sync silent-watchdog tray reload begin'
     $preSyncStartedUtc = [DateTime]::UtcNow
     try {
@@ -147,10 +150,20 @@ function Invoke-BobStartPreSyncSilentWatchdogTrayReload {
                 if (Get-Command Get-BobTrayStaleSilentReaperProcessIds -ErrorAction SilentlyContinue) {
                     $staleRemain = @(Get-BobTrayStaleSilentReaperProcessIds -NotBeforeUtc $forceStartedUtc)
                 }
-                if ((-not $settleOk) -or ($staleRemain.Count -gt 0)) {
+                # FR #12155: pulse when tray skipped ForceNew; FR #12323: also when ForceNew claimed success but a live tray
+                # may still host an in-memory reaper (flamingo receipt storm class #12155).
+                $needSafePulse = ((-not $settleOk) -or ($staleRemain.Count -gt 0) -or $trayPresent)
+                if ($needSafePulse) {
                     if (Get-Command Wait-BobStartNssmSilentWatchdogSafePulse -ErrorAction SilentlyContinue) {
-                        Write-Host ("INFO FR #12146 pre-sync safe-pulse stale_tray={0} settle_ok={1}" -f ($staleRemain -join ','), $settleOk)
-                        [void](Wait-BobStartNssmSilentWatchdogSafePulse -LogTag 'FR #12146 pre-sync')
+                        $pulseTag = if ($trayPresent -and -not $forced) {
+                            'FR #12155 pre-sync'
+                        } elseif ($trayPresent -and $forced) {
+                            'FR #12323 pre-sync'
+                        } else {
+                            'FR #12146 pre-sync'
+                        }
+                        Write-Host ("INFO {0} safe-pulse stale_tray={1} settle_ok={2} forced={3}" -f $pulseTag, ($staleRemain -join ','), $settleOk, $forced)
+                        [void](Wait-BobStartNssmSilentWatchdogSafePulse -LogTag $pulseTag)
                     }
                 } elseif ($trayPresent -and (Get-Command Wait-BobStartNssmSilentWatchdogSafePulse -ErrorAction SilentlyContinue)) {
                     # FR #12506 / #12647 / #12655: settle can succeed while a live tray still runs a pre-exempt in-memory reaper until sync heartbeat begins.
