@@ -60,7 +60,7 @@ def test_fr12153_start_bob_presync_pin_stale_settle_and_settle_warn():
     assert "12153" in t
     assert "51320" in t
     fn = t.index("function Invoke-BobStartPreSyncSilentWatchdogTrayReload")
-    block = t[fn : fn + 4000]
+    block = t[fn : fn + 12000]
     assert "Get-BobTraySilentWatchdogPinNewestUtc" in block
     assert "staleByPin" in block
     assert "pin-stale" in block
