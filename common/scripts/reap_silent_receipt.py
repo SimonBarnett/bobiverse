@@ -99,6 +99,8 @@ CLOSE_COMMENT = (
     "FR #12840. "
     "Same class on flamingo before that build loaded (FR #12836 pid 34488). "
     "FR #12836. "
+    "Same class on flamingo before that build loaded (FR #12749 pid 38376). "
+    "FR #12749. "
     "Watchdog base: https://github.com/SimonBarnett/bobiverse/pull/11676"
 )
 
