@@ -281,6 +281,17 @@ def refresh_peer_copilot_seats(
         pass
 
 
+def copilot_block_reason(home: Path | str, env: dict | None = None) -> str:
+    """Non-empty when a copilot seat must not connect or send HELO."""
+    e = env if env is not None else os.environ
+    flag = (e.get("BOB_COPILOT_SIGNED") or "1").strip().lower()
+    if flag in ("0", "false", "no"):
+        return "unsigned"
+    if not copilot_start_allowance(home):
+        return "no_allowance"
+    return ""
+
+
 def copilot_start_allowance(home: Path | str, digest_doc: dict | None = None) -> bool:
     """Start when Copilot tokens are Available.
 
