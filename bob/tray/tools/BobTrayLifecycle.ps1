@@ -433,6 +433,7 @@ function Wait-BobTraySilentWatchdogForceNewSettle {
       remains (receipts #12122 pid 41892, #12130 pid 33112, #12146 pid 13616, #12506 pid 27692 flamingo).
       remains (receipts #12122 pid 41892, #12130 pid 33112, #12146 pid 13616, #12155 pid 44048, #12323 pid 27744 flamingo).
       remains (receipts #12122 pid 41892, #12130 pid 33112, #12146 pid 13616, #12168 pid 33244, #12228 pid 36212 flamingo).
+      remains (receipts #12122 pid 41892, #12130 pid 33112, #12146 pid 13616, #12155 pid 44048, #12168 pid 33244 flamingo).
     #>
     param(
         [Parameter(Mandatory)][datetime]$NotBeforeUtc,
@@ -541,6 +542,10 @@ function Wait-BobStartNssmSilentWatchdogSafePulse {
       #12155 pid 44048, #12323 pid 27744 flamingo). Pulse stdout until the 180s quiet window clears while old trays
       with seats remain, when a live tray skipped ForceNew (FR #12155), or whenever any bob-tray is still up during
       pre-sync (FR #12323).
+      FR #12146 / #12155 / #12168: when a stale bob-tray with TipForm seats cannot be stopped, pre-sync settle times out
+      but the in-memory SilentProcessReaper can still reap this NSSM Start-Bob wrapper (receipts #12146 pid 13616, #12155 pid 44048,
+      #12168 pid 33244 flamingo). Pulse stdout until the 180s quiet window clears while old trays with seats remain,
+      or when a live tray skipped ForceNew but still hosts a stale in-memory reaper (FR #12155 / #12168).
     #>
     param(
         [int]$PulseSec = 25,
