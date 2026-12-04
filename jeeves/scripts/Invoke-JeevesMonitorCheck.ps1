@@ -98,38 +98,47 @@ if ($env:BOB_MONITOR_SKIP_SYNC -match '^(1|true|yes)$') { $SkipSync = $true }
 if ($SyncTimeoutSec -lt 5) { $SyncTimeoutSec = 5 }
 if ($SyncTimeoutSec -gt 120) { $SyncTimeoutSec = 120 }
 # FR #9435: tip-fresh = local tools\monitor probe is same age or newer than tip sibling copy.
-function Test-BobMonitorTipFresh([string]$InstallHere, [string]$BobRoot) {
-    $local = Join-Path $InstallHere 'tools\monitor\stale_digest.py'
-    if (-not (Test-Path -LiteralPath $local)) { return $false }
-    $cands = @()
-    if ($BobRoot) {
-        $ai = Split-Path -Parent $BobRoot
-        if ($ai) { $cands += (Join-Path $ai 'jeeves\tools\monitor\stale_digest.py') }
-        $cands += (Join-Path $BobRoot 'jeeves\tools\monitor\stale_digest.py')
-    }
-    $tip = ''
-    foreach ($c in $cands) {
-        if ($c -and (Test-Path -LiteralPath $c)) {
-            try {
-                $a = [string](Resolve-Path -LiteralPath $c).Path
-                $b = [string](Resolve-Path -LiteralPath $local).Path
-                if (-not [string]::Equals($a, $b, [StringComparison]::OrdinalIgnoreCase)) { $tip = $c; break }
-            } catch { $tip = $c; break }
+function Test-BobMonitorTipFresh([string]$InstallHere, [string]$BobRoot, [string]$CheckName) {
+    # stale_digest.py alone is not the tree. A newer worktree copy of the check
+    # being run must sync (flat idle_seats.py lagged the #11963 ear-relay fix).
+    $names = @('stale_digest.py')
+    if ($CheckName) { $names += ($CheckName + '.py') }
+    $any = $false
+    foreach ($name in $names) {
+        $local = Join-Path $InstallHere ('tools\monitor\' + $name)
+        if (-not (Test-Path -LiteralPath $local)) { continue }
+        $cands = @()
+        if ($BobRoot) {
+            $ai = Split-Path -Parent $BobRoot
+            if ($ai) { $cands += (Join-Path $ai ('jeeves\tools\monitor\' + $name)) }
+            $cands += (Join-Path $BobRoot ('jeeves\tools\monitor\' + $name))
         }
+        $tip = ''
+        foreach ($c in $cands) {
+            if ($c -and (Test-Path -LiteralPath $c)) {
+                try {
+                    $a = [string](Resolve-Path -LiteralPath $c).Path
+                    $b = [string](Resolve-Path -LiteralPath $local).Path
+                    if (-not [string]::Equals($a, $b, [StringComparison]::OrdinalIgnoreCase)) { $tip = $c; break }
+                } catch { $tip = $c; break }
+            }
+        }
+        if (-not $tip) { continue }
+        $any = $true
+        try {
+            $lt = (Get-Item -LiteralPath $local).LastWriteTimeUtc
+            $tt = (Get-Item -LiteralPath $tip).LastWriteTimeUtc
+            if ($lt -lt $tt) { return $false }
+        } catch { return $false }
     }
-    if (-not $tip) { return $false }
-    try {
-        $lt = (Get-Item -LiteralPath $local).LastWriteTimeUtc
-        $tt = (Get-Item -LiteralPath $tip).LastWriteTimeUtc
-        return ($lt -ge $tt)
-    } catch { return $false }
+    return $any
 }
 if ($syncMon) {
     $doSync = $true
     if ($SkipSync) {
         Write-Warning 'FR #9435 skip sync: -SkipSync / BOB_MONITOR_SKIP_SYNC'
         $doSync = $false
-    } elseif (Test-BobMonitorTipFresh -InstallHere $here -BobRoot $bobRoot) {
+    } elseif (Test-BobMonitorTipFresh -InstallHere $here -BobRoot $bobRoot -CheckName $Check) {
         Write-Warning 'FR #9435 skip sync: tools\monitor already tip-fresh'
         $doSync = $false
     }
