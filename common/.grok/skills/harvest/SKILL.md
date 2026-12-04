@@ -1192,6 +1192,9 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - silent_reap receipts: CLOSE_COMMENT must cite FR #n not receipt #n; pin pid in hostile test (e.g. test_fr12670_* pid 30740 + behavioural pre-sync settle/safe-pulse harness)
 <!-- harvest-tip:intake-in_b0f2e5009d9a47bd -->
 - Stale open FR tip behind main: verify origin/main before merge; supersede-close when later PRs landed acceptance.
+- silent_reap receipts: CLOSE_COMMENT must cite FR #n not receipt #n; pin pid in hostile test
+<!-- harvest-tip:intake-in_9e5d9fa6d26849bb -->
+- reap: silent intake rows are audit receipts; cloud seat closes with standard comment and DONE cites PR #11676.
 <!-- harvest-tip:intake-in_2555cbca8ab64a65 -->
 - Offer webhook mark-offered: direct queue stamp via bobcallback /bob/v1/offer; EOF newline is a hygiene gate
 <!-- harvest-tip:intake-in_c8ef5b63a633432f -->
