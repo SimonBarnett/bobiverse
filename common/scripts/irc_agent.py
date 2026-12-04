@@ -5232,7 +5232,7 @@ class Client:
             un = len(gitclaim.load_unaccepted(self.home))
             acc = len(gitclaim.load_accepted(self.home))
             self._cmd_reply(src, "resync", [
-                f"resync: roster refresh requested; GitHub FR/MRB re-sync queued (Jeeves token); "
+                f"resync: roster refresh requested; GitHub FR/MRB re-sync queued (webhooks); "
                 f"queue unaccepted={un} accepted={acc} purged_ignored={purged}"])
             info(f"INFO resync nick={src} kind={who.kind}")
             return True

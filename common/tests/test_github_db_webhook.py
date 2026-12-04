@@ -47,6 +47,29 @@ def test_issue_open_creates_repo_and_job(tmp_path, monkeypatch):
     assert job == ("unaccepted", "FR", "#7", "Wire hook", 1)
 
 
+def test_issue_reaches_db_when_chair_raises(tmp_path, monkeypatch):
+    db = tmp_path / "git.sqlite"
+    _env(monkeypatch, db)
+
+    def _boom(home, event, payload):
+        raise RuntimeError("chair down")
+
+    monkeypatch.setattr(bobcallback.bobreport, "apply_git_webhook", _boom)
+    code, body = _post(
+        tmp_path,
+        {
+            "action": "opened",
+            "repository": {"full_name": "SimonBarnett/example"},
+            "pull_request": {"number": 4, "title": "Now", "state": "open"},
+        },
+        event="pull_request",
+    )
+    assert code == 503
+    conn = sqlite3.connect(db)
+    job = conn.execute("SELECT Bucket, Task, IssueId, Title FROM Job").fetchone()
+    assert job == ("unaccepted", "MRB", "#4", "Now")
+
+
 def test_closed_issue_moves_to_done(tmp_path, monkeypatch):
     db = tmp_path / "git.sqlite"
     _env(monkeypatch, db)

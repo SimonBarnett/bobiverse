@@ -712,8 +712,10 @@ def handle_git_webhook(
             meta={"event": event, "envelope_id": envelope_id or ""},
         )
         eid = str(env.get("id") or "")
-        out = bobreport.apply_git_webhook(home, event, payload)
+        # Issues and pull requests land in gitjobs before the chair runs.
+        # A chair failure must not drop the row until the next hourly resync.
         _write_git_db(event, payload)
+        out = bobreport.apply_git_webhook(home, event, payload)
         if not out.ok:
             number = ""
             issue = payload.get("issue") if isinstance(payload.get("issue"), dict) else None
@@ -1308,6 +1310,27 @@ def handle_request(
             stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
             return code, payload
         return code, b""
+    # POST /bob/v1/resync: chair !sync asks webhooks to run the hourly GitHub resync.
+    if route == "/bob/v1/resync":
+        if verb != "POST":
+            return 405, b""
+        ip = (allow_peer_ip(peer_ip, headers) or "").split("%", 1)[0]
+        if ip not in {"127.0.0.1", "::1"}:
+            allow = allow_ips if allow_ips is not None else load_allow_ips()
+            if allow and ip not in allow:
+                return 403, b""
+        import threading
+
+        import webhook_resync
+
+        threading.Thread(
+            target=webhook_resync.run_once,
+            kwargs={"home": home, "force": True, "log": lambda s: print(s, flush=True)},
+            name="webhooks-resync-once",
+            daemon=True,
+        ).start()
+        stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
+        return 202, b'{"ok":true,"queued":true}'
     # /gitlocal: database API. /bob/v1/git stays the GitHub webhook.
     if route == "/gitlocal" or route.startswith("/gitlocal/"):
         if verb not in ("GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"):
@@ -1400,8 +1423,8 @@ def _replay_handlers(
         event = str(meta.get("event") or headers.get("X-GitHub-Event") or headers.get("x-github-event") or "").strip()
         if not event:
             raise RuntimeError("git_replay_no_event")
-        out = bobreport.apply_git_webhook(home, event, payload)
         _write_git_db(event, payload)
+        out = bobreport.apply_git_webhook(home, event, payload)
         if not out.ok:
             raise RuntimeError(out.err or "git_replay_failed")
         return {"announced": True}

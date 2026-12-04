@@ -299,6 +299,7 @@ def ungated_unaccepted_count(
     *,
     now: float | None = None,
     doc: dict | None = None,
+    allow_issue_fetch: bool = True,
 ) -> int:
     """Rows that are not held for a human, a machine pin, cooldown, or Depends-on.
 
@@ -322,7 +323,12 @@ def ungated_unaccepted_count(
         open_keys = set()
     # FR #9821 / #9553: pass issue_fetch so held fr-digest parents missing from
     # the local queue still suppress offerable_count (parity with offer/assign).
-    _offer_fetch = gitclaim.depends_issue_fetch_checker()
+    # GET /bob/v1/report passes allow_issue_fetch=False (issue #13172): a GitHub
+    # lookup on a rate-limited chair blows the report budget and used to publish
+    # an empty queue.
+    _offer_fetch = (
+        gitclaim.depends_issue_fetch_checker() if allow_issue_fetch else None
+    )
     n = 0
     for row in rows or []:
         if not isinstance(row, dict):
