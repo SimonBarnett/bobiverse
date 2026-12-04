@@ -34,6 +34,54 @@ def test_fr13144_shop_irc_nicks_beat_stale_worker_list(tmp_path, monkeypatch):
     assert gitclaim.seat_in_shop_snapshot(tmp_path, "marchhare-2") is True
 
 
+def test_fr13144_names_memory_beats_digest_when_chair_cannot_save(tmp_path, monkeypatch):
+    """jeeves.exe save_digest is a no-op, so NAMES must still block ghost offers."""
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    chan_workers.clear_remembered_shop_irc_nicks()
+    rm.save_registered(tmp_path, {"redqueen"})
+    doc = bobreport.empty_digest()
+    doc["machines"]["redqueen"] = {
+        "id": "redqueen",
+        "online": True,
+        "workers": {},
+        "worker_list": [
+            {"nick": "redqueen-cloud1", "state": "idle", "updated": "2026-12-01T00:00:00Z"},
+            {"nick": "redqueen-cursor1", "state": "idle", "updated": "2026-12-04T23:00:00Z"},
+        ],
+    }
+    bobreport.save_digest(tmp_path, doc)
+    monkeypatch.setattr(bobreport, "save_digest", lambda *_a, **_k: None)
+    wk = chan_workers.WorkerTracker(tmp_path, post_fn=lambda _p: 204, log=lambda _m: None)
+    wk.reconcile("#redqueen", {"redqueen-cursor1", "Jeeves"})
+    assert gitclaim.seat_in_shop_snapshot(tmp_path, "redqueen-cloud1") is False
+    assert gitclaim.seat_in_shop_snapshot(tmp_path, "redqueen-cursor1") is True
+    fresh = "2026-12-04T23:19:00Z"
+    gitclaim._write_queue(
+        gitclaim.queue_path(tmp_path),
+        {
+            "v": 1,
+            "unaccepted": [
+                {
+                    "task": "FR",
+                    "repo": "SimonBarnett/priority-mcp",
+                    "id": "#992",
+                    "title": "issued to an offline cloud seat",
+                    "state": "open",
+                    "offered_to": "redqueen-cloud1",
+                    "offered_ts": fresh,
+                    "offered_channel": "#redqueen",
+                }
+            ],
+            "accepted": [],
+            "done": [],
+        },
+    )
+    assert gitclaim.purge_offered_to_shop_absent(tmp_path) == 1
+    left = gitclaim.load_unaccepted(tmp_path)
+    assert not str(left[0].get("offered_to") or "").strip()
+    chan_workers.clear_remembered_shop_irc_nicks()
+
+
 def test_fr13144_empty_irc_list_is_known_empty(tmp_path, monkeypatch):
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     rm.save_registered(tmp_path, {"marchhare"})
