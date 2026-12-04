@@ -6071,18 +6071,31 @@ def build_cursor_pools(
 REPORT_PURGE_LOCK_WAIT_S = 0.2
 
 
-def _public_queue(home: Path) -> dict:
-    """Job list served on GET /bob/v1/report. Webhook mirror, not a side channel."""
+def _peek_queue_file(home: Path) -> dict:
+    """Read queue.json without the claim lock and without gitjobs SQL.
+
+    GET /bob/v1/report must not wait on a resync lock or a SQL project. A miss
+    publishes an empty list, which is a real empty file, not a timeout.
+    """
     import gitclaim
 
-    # FR #10995: when SQL projects JSON, report queue shape comes from gitjobs SQL.
-    # FR #10010: otherwise read-only against queue.json (no purge on GET).
-    if gitclaim.queue_offer_sot_from_sql():
-        import gitjobs_project as _gp
+    empty = {"v": 1, "unaccepted": [], "accepted": [], "done": []}
+    path = gitclaim.queue_path(home)
+    try:
+        if not path.is_file():
+            return empty
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeError, TypeError):
+        return empty
+    return raw if isinstance(raw, dict) else empty
 
-        doc = _gp.project_queue_document()
-    else:
-        doc = gitclaim.load_queue(home)
+
+def _public_queue(home: Path) -> dict:
+    """Job list served on GET /bob/v1/report. Webhook mirror, not a side channel."""
+    # Issue #13172: do not project gitjobs SQL and do not load_queue() here.
+    # Both can outlive the report budget; the budget fallback then published
+    # unaccepted_count 0 while queue.json still held the shop.
+    doc = _peek_queue_file(home)
     unaccepted = [r for r in (doc.get("unaccepted") or []) if isinstance(r, dict)]
     accepted = list(doc.get("accepted") or [])
     # FR #9347: phase-gated MRB PASS tips live on merge-on-green skip_hold.
@@ -6140,7 +6153,11 @@ def summarize_public_queue(
             "accepted": [r for r in (accepted or []) if isinstance(r, dict)],
             "done": [],
         }
-        offerable_n = int(stuck_job_sweep.ungated_unaccepted_count(rows, doc=qdoc))
+        offerable_n = int(
+            stuck_job_sweep.ungated_unaccepted_count(
+                rows, doc=qdoc, allow_issue_fetch=False
+            )
+        )
     except Exception:
         offerable_n = max(0, len(rows) - needs_human_n)
     out = {
@@ -6517,10 +6534,14 @@ def build_digest_object(
         fleet_pools = {}
     # Paint fleet from the (possibly degraded) pools map so soft-fail stays coherent.
     fleet_doc = {"fleet_pools": fleet_pools}
-    queue = _run_report_section(
-        "queue",
-        lambda: _public_queue(home),
-        {
+    # Issue #13172: the queue is the file. A budget timeout must not replace it
+    # with zeros (that read as an empty shop). Other sections still soft-degrade.
+    try:
+        queue = _public_queue(home)
+    except Exception:
+        if "queue" not in degraded_parts:
+            degraded_parts.append("queue")
+        queue = {
             "unaccepted_count": 0,
             "needs_human_count": 0,
             "offerable_count": 0,
@@ -6529,10 +6550,7 @@ def build_digest_object(
             "needs_human_hint": "",
             "unaccepted": [],
             "accepted": [],
-        },
-        deadline=deadline,
-        degraded_parts=degraded_parts,
-    )
+        }
     if not isinstance(queue, dict):
         queue = {}
     copilot = _run_report_section(
