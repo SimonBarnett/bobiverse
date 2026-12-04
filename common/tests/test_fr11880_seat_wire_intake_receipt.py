@@ -77,9 +77,6 @@ def test_reconcile_closes_open_ear_nack_receipts():
         list_open=lambda _repo: issues,
         close_issue=close_issue,
     )
-    assert closed == [
-        (enr.EAR_NACK_REPO, 11880, enr.CLOSE_COMMENT),
-        (enr.EAR_NACK_REPO, 11881, enr.CLOSE_COMMENT),
-    ]
-    closed_nums = {r["number"] for r in out if r.get("action") == "closed"}
-    assert closed_nums == {11880, 11881}
+    assert closed == []
+    skipped = {r["number"] for r in out if r.get("action") == "skipped_receipt_keeper"}
+    assert skipped == {11880, 11881}

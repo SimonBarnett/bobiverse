@@ -193,8 +193,9 @@ Optional **`dedupe_key`** (FR #4963, at most 128 chars; else `400 bad_dedupe_key
 1. **`idempotency_key`** — same POST retry is a no-op (`duplicate: true`, original `action`/`number`/`url`).
 2. **`dedupe_key`** — open match: comment (`action=commented`); closed match: reopen then comment (`action=reopened`).
 3. **title + signature** (FR #8019) — when the caller key misses (or was omitted), the same normalized title+body against an open issue comments instead of filing a twin. Covers per-job keys such as OpenCode hard-ceiling kills. A genuinely different title or error text still files a new issue. New filings index both the caller key and the `msgfp:` fingerprint (rebuilt from `gh issue list --search` / signature scan if the index is lost).
+4. **receipt roll** (FR #12491) — `reap: silent`, `seat GIVEUP`/`seat NACK` wire receipts, and bare `cloud seat GIVEUP` / `giveup_no_reason` titles comment onto the oldest open issue of that class and return `action=duplicate_closed` with the closed duplicate `number` and open `keeper`. Product `FIX:` / `FR #…` titles that merely mention GIVEUP stay ordinary filings. The ticket-closure reap/ear-nack auto-close passes skip these receipt classes so open keepers are not swept.
 
-Response fields stay backward compatible: `intake_id`, `url`, `queued`, `duplicate`, `state`, plus `action` (`filed`|`commented`|`reopened`) and `number`. Outbox rows carry `dedupe_key`; `drain_intake_outbox` (FR #2595) runs the same comment/reopen/file decision (no duplicate comments on a re-drain).
+Response fields stay backward compatible: `intake_id`, `url`, `queued`, `duplicate`, `state`, plus `action` (`filed`|`commented`|`reopened`|`duplicate_closed`), optional `keeper`, and `number`. Outbox rows carry `dedupe_key`; `drain_intake_outbox` (FR #2595) runs the same comment/reopen/file decision (no duplicate comments on a re-drain).
 
 ```bash
 curl -sS -X POST "https://bob.ntsa.uk/bob/v1/intake" \

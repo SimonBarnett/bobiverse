@@ -536,6 +536,56 @@ class GhCliFiler:
             best = {"number": number, "url": url, "state": "open"}
         return best
 
+    def search_oldest_open_receipt_keeper(
+        self, repo: str, class_id: str
+    ) -> dict[str, Any] | None:
+        """FR #12491: lowest-number open intake audit receipt in ``class_id``."""
+        import intake_receipt_roll
+
+        ensure_gh_token_env()
+        if not shutil.which(self.gh_bin) and self.gh_bin == "gh":
+            raise GitHubDown("gh not found")
+        q = {
+            "reap_silent": "reap: silent in:title",
+            "seat_wire": "seat GIVEUP in:title",
+            "cloud_seat_giveup": "cloud seat in:title",
+        }.get(str(class_id or "").strip(), "")
+        if not q:
+            return None
+        try:
+            proc = self._run_issue(
+                "list",
+                "-R",
+                str(repo),
+                "--search",
+                q,
+                "--state",
+                "open",
+                "--json",
+                "number,url,state,title",
+                "--limit",
+                "200",
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise GitHubDown(str(exc)) from exc
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "gh issue list failed").strip()
+            raise GitHubDown(err[:500])
+        try:
+            rows = json.loads(proc.stdout or "[]")
+        except json.JSONDecodeError as exc:
+            raise GitHubDown(f"gh issue list non-json: {(proc.stdout or '')[:200]}") from exc
+        if not isinstance(rows, list):
+            return None
+        tagged = [
+            {**row, "repo": repo}
+            for row in rows
+            if isinstance(row, dict)
+        ]
+        return intake_receipt_roll.find_oldest_open_keeper(
+            tagged, repo, str(class_id)
+        )
+
     def _api(
         self,
         method: str,

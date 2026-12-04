@@ -159,6 +159,14 @@ def maybe_close_reap_receipt(
     close_issue: CloseIssue,
 ) -> dict[str, Any]:
     """Close one open reap receipt; no-op when not open / not a reap receipt."""
+    import intake_receipt_roll
+
+    title = str(issue.get("title") or "").strip()
+    if intake_receipt_roll.receipt_class_for_title(title) == "reap_silent":
+        return {
+            "number": issue.get("number"),
+            "action": "skipped_receipt_keeper",
+        }
     if not _is_reap_receipt(issue):
         return {"number": issue.get("number"), "action": "skipped_not_reap"}
     st = str(issue.get("state") or "open").strip().lower()
