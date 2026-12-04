@@ -1682,7 +1682,9 @@ class Client:
         while ``session`` still has to send NICK/USER. Holding the lock
         there stalls registration until Ergo's 1 minute timeout.
         """
-        assert self.sock is not None
+        # FR #13146: a cleared socket must not assert and kill the reader.
+        if self.sock is None:
+            raise socket.timeout("irc recv socket cleared")
         deadline = time.monotonic() + float(recv_timeout_s())
         while not self.stop.is_set() and not self.dead.is_set():
             remaining = deadline - time.monotonic()
@@ -2152,7 +2154,7 @@ class Client:
             if r is not None and (r[1] or r[0].lower() not in self._chan_op):
                 self._chan_op[r[0].lower()] = r[1]
         elif cmd == "MODE":
-            for chan, mode, added in chair_oper.mode_changes_for(parts, self.live_nick):
+            for chan, mode, added in chair_oper.mode_changes_for(parts, self.live_nick, trailing):
                 if mode in "oaq":
                     self._chan_op[chan.lower()] = added
                     if added:
