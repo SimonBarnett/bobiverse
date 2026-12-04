@@ -402,6 +402,9 @@ function Stage-BobAgentFolders([string]$Stage) {
     if (-not (Test-Path -LiteralPath $jeevesAgentExe -PathType Leaf)) {
         throw 'FR #9689: bob MSI stage missing jeeves\JeevesAgent.exe'
     }
+    if (-not $SkipJeevesAgentExe -and $jeevesVendor -and $jeevesVendor.tag) {
+        Assert-BobiverseJeevesAgentReleaseTagFr12027 -Tag ([string]$jeevesVendor.tag)
+    }
     $jeevesMan = Join-Path $jeevesDir 'JeevesAgent.MANIFEST.json'
     $null = Write-BobiverseVendoredExeManifest -Path $jeevesMan -Info $jeevesVendor -Fr '9689' -Bob ''
     Write-Host ("INFO bob staged jeeves\JeevesAgent.exe for bob-ear MSI (FR #9689 tag={0})" -f $jeevesVendor.tag)

@@ -5563,6 +5563,23 @@ function Get-BobiverseBobTrayAgentsVendorTable {
     )
 }
 
+function Assert-BobiverseJeevesAgentReleaseTagFr12027 {
+    <#
+      FR #12027: MSI pack must vendor jeeves-mcp JeevesAgent >= v1.0.1 (bob-mcp.ntsa.uk URL,
+      soft-fail bob MCP doctor; v1.0.0 FATAL on bob.ntsa.uk/mcp 502).
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Tag
+    )
+    $tagNorm = ([string]$Tag).Trim()
+    if (-not $tagNorm) { throw 'FR #12027: empty jeeves-mcp release tag' }
+    if ($tagNorm -eq 'local' -or $tagNorm -eq 'skip-test' -or $tagNorm -eq 'local-skip') { return }
+    $min = 'v1.0.1'
+    if ((Compare-BobiverseVersion -Left $tagNorm -Right $min) -lt 0) {
+        throw ("FR #12027: jeeves-mcp release tag '{0}' is older than {1} (need bob-mcp.ntsa.uk + non-fatal bob doctor)" -f $tagNorm, $min)
+    }
+}
+
 function Get-BobiverseBobTrayAgentsMenuLabelsFromSources {
     param(
         [Parameter(Mandatory)][string]$BobTrayCsText,
