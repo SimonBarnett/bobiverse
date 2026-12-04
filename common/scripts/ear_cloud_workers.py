@@ -48,8 +48,10 @@ _PR_URL_RE = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pu
 # instead of NameError / bare agent_exit.
 _BATCH_FAILURE_RE = re.compile(
     r"(?i)(?:batch file cannot be found|terminate batch job|operable program or batch file"
-    r"|the term 'agent\.exe' is not recognized|CommandNotFoundException)"
+    r"|the term 'agent\.exe' is not recognized|CommandNotFoundException"
+    r"|is not recognized as the name of a cmdlet)"
 )
+_LAUNCH_INVOCATION_RE = re.compile(r"^&\s+'([^']+)'")
 _VERDICT_RE = re.compile(
     r"(?im)^\s*(?:[-*]\s+)?(?:#{1,3}\s*)?(?:\*{0,2})?(?:Drift\s+)?Verdict\*{0,2}\s*:\s*\*{0,2}\s*(PASS|FAIL)\b"
 )
@@ -916,6 +918,31 @@ def prepare_cloud_seat_run_dir(run_dir: Path) -> None:
             stub.unlink()
         except OSError:
             pass
+
+
+def cloud_launch_invocation_missing_detail(launcher: Path) -> str:
+    """FR #12896: cloud seats must not run a Grok launcher with bare ``agent.exe``."""
+    if not launcher.is_file():
+        return "launch-cursor.ps1 missing"
+    try:
+        text = launcher.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "launch-cursor.ps1 unreadable"
+    for line in text.splitlines():
+        match = _LAUNCH_INVOCATION_RE.match(line.strip())
+        if not match:
+            continue
+        exe = (match.group(1) or "").strip()
+        if not exe:
+            return "empty launcher executable"
+        target = Path(exe)
+        if target.name.lower() == "agent.exe" and len(target.parts) == 1:
+            return "grok agent.exe not resolved to a path"
+        if len(target.parts) > 1 or exe.startswith(("\\\\", "//")):
+            if not target.is_file():
+                return f"launcher executable missing: {target.name}"
+        return ""
+    return ""
 
 
 def agent_exit_detail(
@@ -3115,6 +3142,20 @@ def run_one_seat(
                     report_agent_error(
                         nick=nick, job=job, reason="launch_failed",
                         detail="launch-cursor.ps1 missing after build_launch",
+                        install_root=install_root, log=log,
+                    )
+                    continue
+                launch_detail = cloud_launch_invocation_missing_detail(launcher)
+                if launch_detail:
+                    wire = (
+                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
+                        "reason=launch_failed"
+                    )
+                    _receipt(wire, "outbox")
+                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason="launch_failed"))
+                    report_agent_error(
+                        nick=nick, job=job, reason="launch_failed",
+                        detail=launch_detail,
                         install_root=install_root, log=log,
                     )
                     continue
