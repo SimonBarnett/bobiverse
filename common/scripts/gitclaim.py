@@ -13579,12 +13579,12 @@ def _legacy_worker_live_nick(
     return nick
 
 
-def _irc_shop_allows(machine: str, nick: str) -> bool:
+def _irc_shop_allows(home: Path, machine: str, nick: str) -> bool:
     """False when this process has a NAMES set for the shop and nick is not in it."""
     try:
         import chan_workers
 
-        remembered = chan_workers.remembered_shop_irc_nicks(machine)
+        remembered = chan_workers.remembered_shop_irc_nicks(home, machine)
     except Exception:
         return True
     if remembered is None:
@@ -13635,7 +13635,7 @@ def live_seat_nicks(home: Path, *, now: float | None = None) -> set[str]:
                     continue
                 state = str(r.get("state") or "").strip().lower()
                 if state in ("idle", "ready", ""):
-                    if not _irc_shop_allows(str(mid), nick):
+                    if not _irc_shop_allows(home, str(mid), nick):
                         continue
                     out.add(canonical_worker_nick(nick) or nick)
             continue
@@ -13645,7 +13645,7 @@ def live_seat_nicks(home: Path, *, now: float | None = None) -> set[str]:
                 nick = str(r.get("nick") or "").strip()
                 if not nick:
                     continue
-                if not _irc_shop_allows(str(mid), nick):
+                if not _irc_shop_allows(home, str(mid), nick):
                     continue
                 out.add(canonical_worker_nick(nick) or nick)
             continue
@@ -20723,7 +20723,7 @@ def seat_shop_member_snapshot(
     try:
         import chan_workers
 
-        remembered = chan_workers.remembered_shop_irc_nicks(seat_mid[0])
+        remembered = chan_workers.remembered_shop_irc_nicks(home, seat_mid[0])
     except Exception:
         remembered = None
     if remembered is not None:
