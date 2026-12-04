@@ -9433,6 +9433,9 @@ def offer_pin_holds(row: dict, now: float) -> bool:
         age = float(now) - datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
     except ValueError:
         return True
+    # A seat hold ends at 20 minutes. After that the row is offerable to another seat.
+    if age >= SEAT_HOLD_MAX_S:
+        return False
     return age < offer_timeout_s(row)
 # FR #2811 / FR #3893: giveup/done-push offers stay sticky through harvest_hold_s so a held assign is not stolen.
 GIVEUP_OFFER_EXTRA_S = 90.0
@@ -14165,7 +14168,7 @@ def row_gave_up_by(row: dict, nick: str, live: set[str] | None = None) -> bool:
 # seat QUIT/PART, the seat leaving the live worker list, or SEAT_HOLD_MAX_S.
 # ---------------------------------------------------------------------------
 SEAT_HOLDS_NAME = "seat-holds.json"
-SEAT_HOLD_MAX_S = 3600.0  # same as BUSY_STALE_S (stale-job reaper)
+SEAT_HOLD_MAX_S = 20 * 60.0  # then the job is offerable to another seat
 
 # FR #4181: after GIVEUP reason=out-of-fuel, do not giveup-offer / !bored-offer that
 # nick until the seat signals fuel is back (fresh !bored clears the mark).
@@ -15988,7 +15991,7 @@ def release_stale_via_offer_holds(
     """FR #9783 / FR #9855: stuck-sweep clears stale or post-merge via=offer holds.
 
     FR #9783: after ``offered_to`` ages out (~90s), ``via=offer`` holds can linger
-    until ``SEAT_HOLD_MAX_S`` (1h) and leave digest-idle seats ``busy (held …)``
+    until ``SEAT_HOLD_MAX_S`` (20 min) and leave digest-idle seats ``busy (held …)``
     while stuck-sweep reports ``released=0``. Clear those holds (and matching
     aged pins).
 
@@ -25245,7 +25248,7 @@ def release_sticky_offer_on_bored(
     are not NAK ``busy (offered …)`` forever (issue #9633).
 
     FR #9771: when the pin is already gone but a ``via=offer`` seat-hold remains
-    (hold reaper is ``SEAT_HOLD_MAX_S`` = 1h while offer timeout is ~90s), clear
+    (hold reaper is ``SEAT_HOLD_MAX_S`` = 20 min while offer timeout is ~90s), clear
     that stale hold on !bored so seats are not NAK ``busy (held …)`` after #9633.
 
     Bare ack-missing ``held …`` seat-holds (FR #4115 / #4415) are never cleared
