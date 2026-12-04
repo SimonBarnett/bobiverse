@@ -362,7 +362,7 @@ def denied_line(cmd: str) -> str:
 _HELP_RE = re.compile(r"^!+\s*help(?:\s+(\S+))?\s*$", re.I)
 _STATUS_RE = re.compile(r"^!+\s*status\s*$", re.I)
 _STUCK_RE = re.compile(r"^!+\s*stuck\s*$", re.I)
-_RESYNC_RE = re.compile(r"^!+\s*resync\s*$", re.I)
+_RESYNC_RE = re.compile(r"^!+\s*(?:resync|sync)\s*$", re.I)
 _SWEEP_RE = re.compile(r"^!+\s*sweep(?:\s+(#?\S+))?\s*$", re.I)
 _FILTER_RE = re.compile(r"^!+\s*filter\b(.*)$", re.I)
 _RECYCLE_RE = re.compile(r"^!+\s*recycle(?:\s+(.*))?$", re.I)

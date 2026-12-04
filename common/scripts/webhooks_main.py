@@ -24,6 +24,9 @@ def main() -> None:
         applied = jeeves_settings.apply_file_settings(Path(args.chair_home).expanduser())
         print("INFO webhooks settings_applied=" + ",".join(applied), flush=True)
     bobcallback.assert_home_usable(digest)
+    import webhook_resync
+
+    webhook_resync.start_hourly(digest)
     try:
         httpd = bobcallback.serve(digest, host=args.bind, port=args.port)
     except OSError as exc:

@@ -799,14 +799,25 @@ class ChairJobs:
         self._intake_backoff_s = INTAKE_OUTBOX_S
 
     def request_resync(self) -> None:
-        # FR #4959: operator !resync must force-refresh (not ride stale issues ETags).
-        self._force_refresh_resync = True
+        # !sync / !resync asks BobWebhooks to resync. The chair does not call GitHub.
         self.next_resync = 0.0
-        # FR #6774: !resync clears bored-latency recycle-loop holds.
         with contextlib.suppress(Exception):
             import gitclaim as _gc
 
             _gc.clear_bored_latency_recycle_holds(self.home)
+        url = (
+            os.environ.get("BOB_WEBHOOKS_RESYNC_URL")
+            or "http://127.0.0.1:7700/bob/v1/resync"
+        ).strip()
+        try:
+            import urllib.request
+
+            req = urllib.request.Request(url, data=b"{}", method="POST")
+            req.add_header("Content-Type", "application/json")
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                self.log(f"INFO resync asked webhooks status={getattr(resp, 'status', '')}")
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"WARN resync webhooks call failed: {type(exc).__name__}")
 
     def _maybe_pull_resync_forward_after_skip(self, now: float) -> None:
         """FR #4422: after budget-backoff, schedule retry at rate-limit reset (not only +RESYNC_S)."""
@@ -837,14 +848,9 @@ class ChairJobs:
         # FR #7377: fleet pools first — fixed-rate, never gated by chair busy.
         self._maybe_tick_fleet_pools()
         now = self.clock()
-        # FR #3212: gap in webhook delivery pulls reconcile forward (still one-at-a-time via busy lock).
-        if now < self.next_resync and gab.webhook_gap_due(
-            self.home, now=now, gap_s=WEBHOOK_GAP_S
-        ):
-            self.next_resync = now
+        # Hourly GitHub resync belongs to BobWebhooks. The chair does not pull it forward.
         if now < min(
             self.next_probe,
-            self.next_resync,
             self.next_merge_on_green,
             self.next_stall,
             self.next_stuck_sweep,
@@ -887,20 +893,8 @@ class ChairJobs:
                 for line in out["announce"]:
                     self.announce(line)
                     self.log("INFO webhook-health announced: " + line)
-                # WEBHOOK DOWN on any target is a gap signal — pull reconcile forward.
-                for tname, tdoc in (out.get("state") or {}).get("targets", {}).items():
-                    if isinstance(tdoc, dict) and not tdoc.get("up"):
-                        self.next_resync = min(self.next_resync, now)
-                        break
             except Exception as exc:  # noqa: BLE001
                 self.log(f"WARN webhook-health probe failed: {type(exc).__name__}: {exc}")
-        now = self.clock()
-        if now >= self.next_resync:
-            self.next_resync = now + RESYNC_S
-            self._resync()
-            # FR #4422: when reconcile was skipped for rate-limit/budget, retry at
-            # X-RateLimit-Reset (or sooner than the full hourly cadence).
-            self._maybe_pull_resync_forward_after_skip(now)
         now = self.clock()
         if now >= self.next_merge_on_green:
             self.next_merge_on_green = now + MERGE_ON_GREEN_S

@@ -1293,6 +1293,27 @@ def handle_request(
             stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
             return code, payload
         return code, b""
+    # POST /bob/v1/resync: chair !sync asks webhooks to run the hourly GitHub resync.
+    if route == "/bob/v1/resync":
+        if verb != "POST":
+            return 405, b""
+        ip = (allow_peer_ip(peer_ip, headers) or "").split("%", 1)[0]
+        if ip not in {"127.0.0.1", "::1"}:
+            allow = allow_ips if allow_ips is not None else load_allow_ips()
+            if allow and ip not in allow:
+                return 403, b""
+        import threading
+
+        import webhook_resync
+
+        threading.Thread(
+            target=webhook_resync.run_once,
+            kwargs={"home": home, "force": True, "log": lambda s: print(s, flush=True)},
+            name="webhooks-resync-once",
+            daemon=True,
+        ).start()
+        stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
+        return 202, b'{"ok":true,"queued":true}'
     # /gitlocal: database API. /bob/v1/git stays the GitHub webhook.
     if route == "/gitlocal" or route.startswith("/gitlocal/"):
         if verb not in ("GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"):
