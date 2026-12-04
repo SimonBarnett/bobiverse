@@ -6268,6 +6268,9 @@ class Client:
                 if verb == "GIVEUP" and gitclaim.is_out_of_fuel_reason(reason):
                     with contextlib.suppress(Exception):
                         gitclaim.note_seat_out_of_fuel(self._digest_home(), src, reason=reason)
+                    if bobreport.parse_cloud_seat_nick(src):
+                        with contextlib.suppress(Exception):
+                            bob_seats.zero_cursor_target_for_tokens(self._install_root())
                     info(
                         f"INFO git-claim giveup-offer skipped nick={src} "
                         f"reason=out-of-fuel"
@@ -7904,6 +7907,20 @@ def main() -> None:
         import atexit
 
         atexit.register(release_ear_instance_lock, holder)
+    if not bool(getattr(args, "chair", False)):
+        import atexit
+
+        def _remove_machine_from_digest() -> None:
+            try:
+                mid = bobreport.machine_from_nick(getattr(args, "nick", "") or "") or ""
+                if mid:
+                    bobreport.post_report_json(
+                        {"op": "machine-remove", "machine": mid}, timeout=4
+                    )
+            except Exception:
+                return
+
+        atexit.register(_remove_machine_from_digest)
     c = Client(args)
 
     def _stop(*_a: object) -> None:

@@ -282,6 +282,20 @@ class Decision:
     silent: bool = False
 
 
+def to_seats_body(body: str) -> str | None:
+    """Old ``!copilot`` arguments are ``!seats copilot`` arguments."""
+    parsed = parse(body)
+    if parsed is None:
+        return None
+    if parsed == "status":
+        return "!seats copilot"
+    if parsed == "on":
+        return "!seats copilot ON"
+    if parsed == "usage":
+        return "!seats nope"
+    return f"!seats copilot {int(parsed)}"
+
+
 def decide(
     *,
     body: str,
@@ -296,63 +310,28 @@ def decide(
     home: Path | None = None,
     write: bool = True,
 ) -> Decision | None:
-    parsed = parse(body)
-    if parsed is None:
+    rewritten = to_seats_body(body)
+    if rewritten is None:
         return None
-    local = (local_machine or "").strip().lower()
-    if not is_shop_channel(channel, local):
-        return Decision(False, "wrong_channel", "", silent=True)
-    if parsed == "usage":
-        return Decision(False, "usage", USAGE_NACK)
-    if parsed == "status":
-        ok, _kind, why = sw.authorize(
-            nick,
-            account,
-            machine_of_nick=machine_of_nick,
-            chair_nicks=chair_nicks,
-            owners=owners,
-        )
-        if not ok:
-            text = (
-                "not verified (log in to your services account)"
-                if why == "unverified"
-                else "denied (verified simon, Jeeves or a bob-* ear only)"
-            )
-            return Decision(False, why or "denied", f"NACK copilot: {text}")
-        doc = load_copilot_doc(home)
-        word = token_availability(doc)
-        if word == "Not Available" and write:
-            last = read_last_target(install_root)
-            if last is None:
-                stored_now = read_stored_count(install_root)
-                if stored_now is not None and int(stored_now) > 0:
-                    last = int(stored_now)
-            store_copilot_count(install_root, 0, home=home, last_target=last)
-        stored = read_stored_count(install_root)
-        if word == "Not Available":
-            stored = 0
-        return Decision(True, "status", status_line(install_root, doc, running=0, stored=stored))
-    if parsed == "on":
-        target = target_for_on(install_root)
-    else:
-        target = int(parsed)
-    ok, _kind, why = sw.authorize(
-        nick,
-        account,
+    import bob_seats
+
+    dec = bob_seats.decide(
+        body=rewritten,
+        nick=nick,
+        account=account,
+        channel=channel,
+        local_machine=local_machine,
+        install_root=install_root,
         machine_of_nick=machine_of_nick,
         chair_nicks=chair_nicks,
         owners=owners,
+        home=home,
+        write=write,
     )
-    if not ok:
-        text = (
-            "not verified (log in to your services account)"
-            if why == "unverified"
-            else "denied (verified simon, Jeeves or a bob-* ear only)"
-        )
-        return Decision(False, why or "denied", f"NACK copilot: {text}")
-    if not local:
-        return Decision(False, "no_machine", "NACK copilot: this ear has no machine id")
-    last = target if target > 0 else read_last_target(install_root)
-    if write:
-        store_copilot_count(install_root, target, home=home, last_target=last)
-    return Decision(True, "ok", ack_line(target), target=target)
+    if dec is None:
+        return None
+    line = dec.line
+    if dec.reason == "usage":
+        line = "NACK copilot " + bob_seats.usage() + " (was !copilot)"
+    return Decision(dec.ok, dec.reason, line, target=dec.target, silent=dec.silent)
+

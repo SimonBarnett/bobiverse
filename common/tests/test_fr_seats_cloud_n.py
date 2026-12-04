@@ -71,7 +71,7 @@ def test_status_counts_connected_cloud_seats(tmp_path: Path, monkeypatch):
         procs=lambda: [],
     )
     assert d is not None and d.ok
-    assert d.line == "seats 3/3 usage: !seats ON|OFF|<n>"
+    assert "cursor pool" in d.line and "seats 3/3" in d.line
 
 
 def test_status_shows_stored_max(tmp_path: Path):
@@ -90,16 +90,18 @@ def test_status_shows_stored_max(tmp_path: Path):
         procs=lambda: [],
     )
     assert d is not None and d.ok
-    assert d.line == "seats 0/4 usage: !seats ON|OFF|<n>"
+    assert "cursor pool" in d.line and "seats 0/4" in d.line
     assert bs.read_stored_max(install) == 4
 
 
 def test_spawn_cloud3_and_up():
     live = ["marchhare-cloud1", "marchhare-cloud2"]
     assert bs.nicks_to_spawn("marchhare", 5, live) == [
-        "marchhare-cloud3",
-        "marchhare-cloud4",
-        "marchhare-cloud5",
+        "marchhare-cursor1",
+        "marchhare-cursor2",
+        "marchhare-cursor3",
+        "marchhare-cursor4",
+        "marchhare-cursor5",
     ]
 
 

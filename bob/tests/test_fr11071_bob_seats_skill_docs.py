@@ -13,7 +13,7 @@ def test_fr11071_bob_commands_skill_documents_seats():
     assert not raw.startswith(b"\xef\xbb\xbf")
     text = raw.decode("utf-8")
     assert "#11067" in text
-    assert "!seats ON|OFF|<n>" in text or "!seats ON" in text
+    assert "!seats [cursor" in text
     assert "#<machine>" in text
     assert "#bobiverse" in text
     low = text.lower()

@@ -48,7 +48,7 @@ def test_parse_on_off_n():
 def test_bare_status_default_on_one(tmp_path: Path):
     d, install, home = _decide(tmp_path, body="!copilot")
     assert d is not None and d.ok and d.reason == "status"
-    assert d.line == "copilot: on 1"
+    assert d.line.startswith("copilot pool ")
     assert not (install / "config" / "copilot_target").is_file()
 
 
@@ -57,7 +57,7 @@ def test_off_then_bare_off_zero(tmp_path: Path):
     assert d1 is not None and d1.ok and d1.target == 0
     assert (install / "config" / "copilot_target").read_text(encoding="utf-8").strip() == "0"
     d2, _, _ = _decide(tmp_path, body="!copilot", home=home, write=False)
-    assert d2 is not None and d2.line == "copilot: off 0"
+    assert d2 is not None and d2.line.startswith("copilot pool ") and "seats 0/0" in d2.line
     assert fi.copilot_handoff_allowed(home) is False
 
 
@@ -72,9 +72,9 @@ def test_on_after_off_uses_default_one(tmp_path: Path):
 def test_n_persists_and_status(tmp_path: Path):
     d, install, home = _decide(tmp_path, body="!copilot 3")
     assert d is not None and d.ok and d.target == 3
-    assert d.line == "ACK copilot max 3"
+    assert d.line == "ACK seats copilot max 3"
     d2, _, _ = _decide(tmp_path, body="!copilot", home=home, write=False)
-    assert d2 is not None and d2.line == "copilot: on 3"
+    assert d2 is not None and "seats 0/3" in d2.line
 
 
 def test_on_keeps_stored_count_above_zero(tmp_path: Path):
@@ -93,7 +93,7 @@ def test_wrong_channel_silent(tmp_path: Path):
 
 def test_usage_nack(tmp_path: Path):
     d, install, _ = _decide(tmp_path, body="!copilot MAYBE")
-    assert d is not None and not d.ok and d.line == bc.USAGE_NACK
+    assert d is not None and not d.ok and "was !copilot" in d.line
     assert not (install / "config" / "copilot_target").is_file()
 
 

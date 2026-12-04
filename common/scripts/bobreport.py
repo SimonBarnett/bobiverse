@@ -895,7 +895,7 @@ def seat_machine_ids() -> tuple[str, ...]:
     return _SEAT_ROSTER_CACHE["ids"]
 
 
-_CLOUD_SEAT_RE = re.compile(r"^(.+)-cloud(\d+)$")
+_CLOUD_SEAT_RE = re.compile(r"^(.+)-(cloud|cursor)(\d+)$")
 _COPILOT_SEAT_RE = re.compile(r"^(.+)-copilot(\d+)$")
 
 
@@ -927,10 +927,11 @@ def parse_cloud_seat_nick(nick: str) -> tuple[str, str] | None:
     mid = normalize_machine_id(match.group(1))
     if not mid:
         return None
-    num = int(match.group(2))
+    num = int(match.group(3))
     if num < 1:
         return None
-    return mid, f"cloud{num}"
+    kind = match.group(2)
+    return mid, f"{kind}{num}"
 
 
 _SHOP_STARVE_PID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*-\d+$", re.I)
@@ -1480,6 +1481,9 @@ def _seat_machine_id(nick: str) -> str:
     cloud = parse_cloud_seat_nick(n)
     if cloud:
         return cloud[0]
+    copilot = parse_copilot_seat_nick(n)
+    if copilot:
+        return copilot[0]
     seat = parse_seat_nick(n)
     if seat:
         return seat[0]
@@ -4789,6 +4793,23 @@ def apply_quit(home: Path, nick: str, briefer_nick: str = "", event_at: str | No
     return PresenceOutcome(ok=True)
 
 
+def drop_stale_ear_machines(doc: dict, now: datetime | None = None) -> list[str]:
+    """A dead ear has no fresh lastSeen. Drop that machine so a crash cannot leave it listed."""
+    machines = doc.get("machines")
+    if not isinstance(machines, dict):
+        return []
+    dropped: list[str] = []
+    for mid in list(machines):
+        ent = machines.get(mid)
+        if not isinstance(ent, dict):
+            continue
+        age = _clock_age_s(ent.get("lastSeen") or ent.get("presence_at"), now)
+        if age is not None and age > EAR_PUBLISH_STALE_S:
+            machines.pop(mid, None)
+            dropped.append(str(mid))
+    return dropped
+
+
 def apply_callback(home: Path, payload: dict, briefer_nick: str = "") -> CallbackOutcome:
     """Apply a BobCallback report/git-claim op.
 
@@ -4830,6 +4851,15 @@ def _apply_callback_digest(
     if mid:
         mid = fold_machine_id(mid)       # #79: reports from a legacy alias land on the canonical machine
     actions: list[str] = []
+    if op == "machine-remove":
+        if not mid:
+            return CallbackOutcome(ok=False, err="bad machine")
+        doc = load_digest(home)
+        machines = doc.get("machines") if isinstance(doc.get("machines"), dict) else {}
+        machines.pop(mid, None)
+        doc["machines"] = machines
+        save_digest(home, doc)
+        return CallbackOutcome(ok=True, changed=True)
     if op == "merge":
         if not mid:
             return CallbackOutcome(ok=False, err="bad machine")
@@ -4848,6 +4878,7 @@ def _apply_callback_digest(
             if looks_like_secret(text):
                 return CallbackOutcome(ok=False, err="secret")
         doc = load_digest(home)
+        drop_stale_ear_machines(doc)
         ent_before = copy.deepcopy(_machine_entry(doc, mid))
         fp_before = _machine_fingerprint(ent_before)
         pools_before = copy.deepcopy(doc.get("cursor_pools"))

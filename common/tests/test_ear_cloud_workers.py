@@ -12,7 +12,7 @@ import ear_cloud_workers as ecw
 
 
 def test_nicks_and_helo_fields():
-    assert ecw.cloud_nicks("MarchHare") == ("marchhare-cloud1", "marchhare-cloud2")
+    assert ecw.cloud_nicks("MarchHare") == ("marchhare-cursor1", "marchhare-cursor2")
     line = ecw.helo_line("composer-2", "marchhare-cloud1", "1.2.3")
     assert line == "HELO model=composer-2 nick=marchhare-cloud1 build=1.2.3"
 
@@ -597,8 +597,8 @@ def test_fr10573_start_from_ear_logs_suppressed_not_run_pair(tmp_path, monkeypat
     assert ear._cloud_workers_started is True
     assert any("suppressed" in line and "seat_target=0" in line for line in logged)
     assert any("source=" in line for line in logged)
-    assert any("flamingo-cloud1" in line for line in logged)
-    assert any("flamingo-cloud2" in line for line in logged)
+    assert any("flamingo-cursor1" in line for line in logged)
+    assert any("flamingo-cursor2" in line for line in logged)
 
 
 def test_api_key_from_env_or_file_never_logged(tmp_path):
