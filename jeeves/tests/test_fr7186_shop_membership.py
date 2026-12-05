@@ -9,6 +9,8 @@ import gitclaim
 import irc_agent
 import registered_machines as rm
 
+from digest_shop_seed import stamp_shop_irc_nicks
+
 MH = "marchhare"
 SEAT = "marchhare-14168"
 OTHER = "marchhare-102"
@@ -98,6 +100,17 @@ def listed(home, mid=MH):
     return [w["nick"] for w in rows]
 
 
+def _mirror_joined_to_shop_irc(home, mid=MH):
+    """JOIN updates worker_list; NAMES/shop_irc_nicks is separate (FR #13213)."""
+    doc = bobreport.load_digest(home)
+    ent = (doc.get("machines") or {}).get(mid)
+    if not isinstance(ent, dict):
+        return
+    stamp_shop_irc_nicks(ent, ts="2026-11-14T13:06:00Z")
+    bobreport.save_digest(home, doc)
+    chan_workers.remember_shop_irc_nicks(home, mid, ent.get("shop_irc_nicks") or [])
+
+
 def wire(chair, line):
     tags, rest = {}, line
     prefix = ""
@@ -148,7 +161,7 @@ def test_names_adds_missed_join_before_assign_refuse(tmp_path, monkeypatch):
     chair = _chair(tmp_path, monkeypatch)
     _queue_fr(chair.home)
     wire(chair, f":{OTHER}!u@h JOIN #marchhare")
-    doc = bobreport.load_digest(chair.home)
+    _mirror_joined_to_shop_irc(chair.home)
     # OTHER is present; SEAT is not until NAMES refresh.
     assert OTHER in listed(chair.home)
     assert SEAT not in listed(chair.home)
@@ -202,6 +215,7 @@ def test_assign_refuse_reason_includes_membership_snapshot(tmp_path, monkeypatch
     chair = _chair(tmp_path, monkeypatch)
     _queue_fr(chair.home)
     wire(chair, f":{OTHER}!u@h JOIN #marchhare")
+    _mirror_joined_to_shop_irc(chair.home)
     st, why = gitclaim.assign_row(
         chair.home, SEAT, "SimonBarnett/bobiverse", "FR", "#7179", issue_open=lambda *_: True
     )

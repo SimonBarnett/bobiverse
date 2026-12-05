@@ -135,7 +135,12 @@ def _c(s) -> str:
 
 
 def names_has_op(parts: list[str], trailing: str, nick: str) -> tuple[str, bool] | None:
-    """``353 <me> = #chan :@a +b me`` -> (channel, I am @-or-higher)."""
+    """``353 <me> = #chan :@a +b me`` -> (channel, I am @-or-higher).
+
+    FR #13311 / #13145: a 353 chunk that simply omits the chair nick is not
+    evidence of lost ops (multi-chunk NAMES). Return None so callers leave
+    ``_chan_op`` alone. Only an explicit listing without @/~/& is False.
+    """
     if len(parts) < 4:
         return None
     chan = next((_c(p) for p in parts[2:5] if _c(p).startswith("#")), "")
@@ -151,7 +156,7 @@ def names_has_op(parts: list[str], trailing: str, nick: str) -> tuple[str, bool]
         tok = _c(tok.split("!", 1)[0])
         if tok.lower() == me:
             return chan, any(c in pref for c in "~&@")
-    return chan, False
+    return None
 
 
 def mode_changes_for(parts: list[str], nick: str, trailing: str = "") -> list[tuple[str, str, bool]]:

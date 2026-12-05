@@ -9,6 +9,8 @@ import gitclaim
 import registered_machines as rm
 import pytest
 
+from digest_shop_seed import stamp_shop_irc_nicks
+
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
@@ -37,6 +39,7 @@ def _put_idle(home, nick="marchhare-1"):
         ],
         "working_on": "",
     }
+    stamp_shop_irc_nicks(machines["marchhare"])
     bobreport.save_digest(home, doc)
 
 

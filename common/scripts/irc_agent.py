@@ -1459,6 +1459,21 @@ def recv_timeout_s() -> float:
     return max(5.0, min(idle_ping_s(), n))
 
 
+def reader_stale_s() -> float:
+    """Chair reader-beat stale threshold (FR #13221).
+
+    Default 60s: post-JOIN MODE/NAMES/_call_handler work can exceed the old 8s
+    window and false-trigger reconnect with an empty shop. Override with
+    BOB_IRC_READER_STALE_S for tests.
+    """
+    raw = (os.environ.get("BOB_IRC_READER_STALE_S") or "60").strip()
+    try:
+        n = float(raw)
+    except ValueError:
+        n = 60.0
+    return max(8.0, n)
+
+
 def debug_log(path: Path | None, line: str) -> None:
     if path is None:
         return
@@ -2215,13 +2230,23 @@ class Client:
             return
         if cmd == "353":
             r = chair_oper.names_has_op(parts, trailing, self.live_nick)
-            if r is not None and (r[1] or r[0].lower() not in self._chan_op):
-                self._chan_op[r[0].lower()] = r[1]
+            # FR #13311: None = chunk omitted us (leave state). True/False = explicit.
+            if r is not None:
+                key = r[0].lower()
+                prev = bool(self._chan_op.get(key))
+                self._chan_op[key] = bool(r[1])
+                if r[1]:
+                    self._op_fail_count.pop(key, None)
+                elif prev:
+                    self._op_try_at.pop(key, None)
+                    self._op_fail_count.pop(key, None)
+                    info(f"WARN chair NAMES lists {self.live_nick} without ops in {r[0]}")
         elif cmd == "MODE":
             for chan, mode, added in chair_oper.mode_changes_for(parts, self.live_nick, trailing):
                 if mode in "oaq":
                     self._chan_op[chan.lower()] = added
                     if added:
+                        self._op_fail_count.pop(chan.lower(), None)
                         info(f"INFO chair +{mode} in {chan}")
                     else:
                         # mode drift: Jeeves lost ops - retry immediately (not after the 45 s back-off)
@@ -4629,12 +4654,29 @@ class Client:
     def recv_idle_reconnect(self) -> None:
         """Deaf socket: drop it and let run_forever reconnect in-process.
 
-        No PART/QUIT (the seat stays in its channels from the server's view
-        until the TCP dies) and no process exit, so the monitor does not
-        relaunch us and hammer Ergo's connect throttle.
+        Worker seats: no PART/QUIT (stay visible until TCP dies) and no process
+        exit, so the monitor does not relaunch and hammer Ergo's connect throttle.
+
+        FR #13244 chair: send QUIT first so Ergo drops the ghost nick; otherwise
+        the next session can sit Running without a successful re-JOIN. Mark
+        ``_chair_rejoin_required`` so a failed re-JOIN cannot look healthy.
         """
         self._last_server_rx = time.time()
         self._awaiting_client_pong = False
+        if getattr(self.args, "chair", False):
+            self._chair_rejoin_required = True
+            sock = self.sock
+            if sock is not None:
+                try:
+                    # Best-effort QUIT while the FD still accepts writes.
+                    data = b"QUIT :reader-stale\r\n"
+                    if hasattr(sock, "sendall"):
+                        sock.sendall(data)
+                    elif hasattr(sock, "send"):
+                        sock.send(data)
+                    info("INFO chair QUIT before reconnect (FR #13244)")
+                except Exception:
+                    pass
         self.dead.set()
         sock = self.sock
         self.sock = None
@@ -6751,6 +6793,9 @@ class Client:
 
     def _call_handler(self, name: str, fn, *args, **kwargs):
         """FR #6282: never let one message handler kill the IRC reader session."""
+        # FR #13221: keep reader beat fresh while dispatching so JOIN flood /
+        # MODE/+o work cannot look like a dead reader to the chair watchdog.
+        self._reader_beat = time.monotonic()
         meta = kwargs.pop("_dispatch_meta", None) or {}
         try:
             return fn(*args, **kwargs)
@@ -6822,6 +6867,8 @@ class Client:
                     return
                 buf += data
                 while b"\n" in buf:
+                    # FR #13221: beat while draining lines, not only in _ssl_recv.
+                    self._reader_beat = time.monotonic()
                     line, buf = buf.split(b"\n", 1)
                     t = line.decode("utf-8", "replace").rstrip("\r")
                     self._note_server_rx()
@@ -7511,6 +7558,8 @@ class Client:
                 self.say("AGPK v1 " + self.ident["pk"])
         info(f"INFO joined {','.join(self.channels)} as {self.live_nick}")
         debug_log(self.debug, f"joined {','.join(self.channels)} as {self.live_nick}")
+        # FR #13244: successful JOIN clears the post-stale rejoin debt.
+        self._chair_rejoin_required = False
         if not getattr(self.args, "once", False) and not getattr(
             self, "_cloud_workers_started", False
         ):
@@ -7536,7 +7585,9 @@ class Client:
             if getattr(self.args, "chair", False) and self.ready.is_set():
                 beat = float(getattr(self, "_reader_beat", 0) or 0)
                 age = time.monotonic() - beat if beat else 0.0
-                if beat and age > 8:
+                # FR #13221: default 60s (was 8s); first stale sample logs only —
+                # never sock.close() (that guaranteed n=2 and IRC flap).
+                if beat and age > reader_stale_s():
                     self._reader_stale_n += 1
                     info(
                         f"INFO reader-stale age_s={age:.1f} n={self._reader_stale_n}"
@@ -7548,12 +7599,6 @@ class Client:
                         self._reader_stale_n = 0
                         self.recv_idle_reconnect()
                         break
-                    try:
-                        sock = self.sock
-                        if sock is not None:
-                            sock.close()
-                    except Exception:
-                        pass
                 else:
                     self._reader_stale_n = 0
 
@@ -7682,6 +7727,15 @@ class Client:
                     # Fast retry after CAP/handshake timeout (FR #8120).
                     info(f"INFO connect-fail cause={gate}")
                     backoff = max(1.0, min(backoff, 8.0))
+                    # FR #13244: after reader-stale, a NO JOIN must not leave the
+                    # chair Running-but-absent — exit so NSSM restarts cleanly.
+                    if (
+                        getattr(self.args, "chair", False)
+                        and getattr(self, "_chair_rejoin_required", False)
+                        and "NO JOIN" in gate
+                    ):
+                        info("ERROR chair rejoin failed after reader-stale (FR #13244); exit 76")
+                        os._exit(76)
             except (ssl.SSLError, OSError) as e:
                 cause = type(e).__name__
                 detail = str(e).replace("\n", " ").strip()[:160]

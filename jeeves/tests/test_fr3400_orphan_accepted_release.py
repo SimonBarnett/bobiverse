@@ -7,6 +7,8 @@ import bobreport
 import gitclaim
 import registered_machines as rm
 
+from digest_shop_seed import stamp_shop_irc_nicks
+
 
 MID = "marchhare"
 GONE = "marchhare-14444"
@@ -127,6 +129,7 @@ def test_assign_releases_orphan_accepted_and_offers(tmp_path, monkeypatch):
     doc["machines"][MID]["worker_list"] = [
         {"nick": LIVE, "state": "idle", "work": "", "updated": "2026-10-08T12:00:00Z"}
     ]
+    stamp_shop_irc_nicks(doc["machines"][MID], ts="2026-10-08T12:00:00Z")
     bobreport.save_digest(h, doc)
     gitclaim._write_queue(
         gitclaim.queue_path(h),
@@ -149,6 +152,7 @@ def test_assign_refuses_absent_nick(tmp_path, monkeypatch):
     doc["machines"][MID]["worker_list"] = [
         {"nick": "marchhare-29948", "state": "idle", "work": "", "updated": "t"}
     ]
+    stamp_shop_irc_nicks(doc["machines"][MID])
     bobreport.save_digest(h, doc)
     gitclaim._write_queue(
         gitclaim.queue_path(h),
@@ -183,6 +187,7 @@ def test_assign_refuses_to_steal_from_live_accepted(tmp_path, monkeypatch):
         {"nick": LIVE, "state": "idle", "work": "", "updated": "t"},
         {"nick": other, "state": "doing", "work": "FR", "updated": "t"},
     ]
+    stamp_shop_irc_nicks(doc["machines"][MID])
     bobreport.save_digest(h, doc)
     gitclaim._write_queue(
         gitclaim.queue_path(h),
