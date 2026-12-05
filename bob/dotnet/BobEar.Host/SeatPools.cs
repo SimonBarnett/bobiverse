@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace BobEar.Host;
@@ -41,8 +42,32 @@ public static class SeatPools
 
     public static string CopilotWord(string home)
     {
-        var word = Availability(CopilotDoc(home));
-        return word is "Available" or "Not Available" ? word : "unknown";
+        if (CopilotDoc(home) is not JsonElement el)
+        {
+            return "unknown";
+        }
+        var remaining = Number(el, "remaining");
+        if (remaining is null)
+        {
+            return "unknown";
+        }
+        var counter = Count(remaining.Value) + " left";
+        var max = Number(el, "max_recorded_usage");
+        if (max is null || max.Value <= 0)
+        {
+            return counter;
+        }
+        var pct = 100.0 * remaining.Value / max.Value;
+        if (pct < 0)
+        {
+            pct = 0;
+        }
+        if (pct > 100)
+        {
+            pct = 100;
+        }
+        var rounded = (int)Math.Round(pct, MidpointRounding.AwayFromZero);
+        return counter + " " + rounded.ToString(CultureInfo.InvariantCulture) + "% of " + Count(max.Value);
     }
 
     static JsonElement? CopilotDoc(string home)
@@ -71,27 +96,14 @@ public static class SeatPools
         return null;
     }
 
-    static string? Availability(JsonElement? doc)
+    static string Count(double n)
     {
-        if (doc is not JsonElement el || el.ValueKind != JsonValueKind.Object)
+        var rounded = Math.Round(n, 2, MidpointRounding.AwayFromZero);
+        if (Math.Abs(rounded - Math.Round(rounded, MidpointRounding.AwayFromZero)) < 0.001)
         {
-            return null;
+            return ((long)Math.Round(rounded, MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture);
         }
-        var state = el.TryGetProperty("state", out var stateEl) && stateEl.ValueKind == JsonValueKind.String
-            ? (stateEl.GetString() ?? "").Trim().ToLowerInvariant()
-            : "";
-        var rem = Number(el, "remaining");
-        var pct = Number(el, "percent_remaining");
-        var unlimited = el.TryGetProperty("unlimited", out var unlimitedEl) && unlimitedEl.ValueKind == JsonValueKind.True;
-        if (unlimited || (pct is not null && pct.Value > 0) || (rem is not null && rem.Value > 0))
-        {
-            return "Available";
-        }
-        if (state == "exhausted" && !unlimited && rem is not null && rem.Value <= 0 && (pct is null || pct.Value <= 0))
-        {
-            return "Not Available";
-        }
-        return null;
+        return rounded.ToString("0.##", CultureInfo.InvariantCulture);
     }
 
     static double? Number(JsonElement obj, string name)

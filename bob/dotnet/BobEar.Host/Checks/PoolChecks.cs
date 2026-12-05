@@ -7,7 +7,7 @@ public static class PoolChecks
         var home = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "bob-ear-pools-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(home);
         File.WriteAllText(Path.Combine(home, "digest.json"), """
-            {"machines":{"marchhare":{"xai_weekly":{"remaining_pct":97}}},"copilot":{"state":"ok","unlimited":true,"remaining":0,"percent_remaining":100}}
+            {"machines":{"marchhare":{"xai_weekly":{"remaining_pct":97}}},"copilot":{"state":"ok","unlimited":true,"remaining":0,"percent_remaining":100,"used":1030,"max_recorded_usage":2343}}
             """);
         Console.WriteLine("cursor=" + SeatPools.CursorPercent(home, "marchhare"));
         Console.WriteLine("copilot=" + SeatPools.CopilotWord(home));
@@ -21,7 +21,7 @@ public static class PoolChecks
         Console.WriteLine("missing-cursor=" + (SeatPools.CursorPercent(empty, "marchhare") is null ? "none" : "set"));
         Console.WriteLine("missing-copilot=" + SeatPools.CopilotWord(empty));
         File.WriteAllText(Path.Combine(empty, "copilot-observation.json"), """
-            {"state":"ok","unlimited":false,"remaining":12,"percent_remaining":0}
+            {"state":"ok","unlimited":true,"remaining":12,"percent_remaining":100,"max_recorded_usage":40}
             """);
         Console.WriteLine("observed=" + SeatPools.CopilotWord(empty));
         return 0;

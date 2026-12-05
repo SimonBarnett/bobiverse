@@ -28,7 +28,9 @@ def test_bare_list_always_shows_both_pools():
     shown = run("must")
     lines = [line.strip() for line in shown.splitlines()]
     assert "cursor pool 97% left seats 0" in lines
-    assert "copilot pool Available seats 0" in lines
+    assert "copilot pool 0 left 0% of 2343 seats 0" in lines
+    assert "Available" not in shown
+    assert "unlimited" not in shown
 
 
 def test_bare_list_and_single_type_changes():

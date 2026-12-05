@@ -23,7 +23,7 @@ switch (mode)
     case "must":
         host.Types.Add("cursor");
         host.CursorPct = 97;
-        host.CopilotWord = "Available";
+        host.CopilotWord = "0 left 0% of 2343";
         Print(cmd.Execute(host, Req("!seats")));
         break;
     case "set":

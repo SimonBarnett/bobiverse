@@ -16,9 +16,11 @@ def test_digest_pools_and_observation_fallback():
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
     assert "cursor=97" in out
-    assert "copilot=Available" in out
+    assert "copilot=0 left 0% of 2343" in out
+    assert "unlimited" not in out.split("copilot=", 1)[-1].splitlines()[0]
+    assert "Available" not in out
     assert "bool-cursor=none" in out
-    assert "exhausted=Not Available" in out
+    assert "exhausted=0 left" in out
     assert "missing-cursor=none" in out
     assert "missing-copilot=unknown" in out
-    assert "observed=Available" in out
+    assert "observed=12 left 30% of 40" in out
