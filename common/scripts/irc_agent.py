@@ -1459,6 +1459,21 @@ def recv_timeout_s() -> float:
     return max(5.0, min(idle_ping_s(), n))
 
 
+def reader_stale_s() -> float:
+    """Chair reader-beat stale threshold (FR #13221).
+
+    Default 60s: post-JOIN MODE/NAMES/_call_handler work can exceed the old 8s
+    window and false-trigger reconnect with an empty shop. Override with
+    BOB_IRC_READER_STALE_S for tests.
+    """
+    raw = (os.environ.get("BOB_IRC_READER_STALE_S") or "60").strip()
+    try:
+        n = float(raw)
+    except ValueError:
+        n = 60.0
+    return max(8.0, n)
+
+
 def debug_log(path: Path | None, line: str) -> None:
     if path is None:
         return
@@ -6751,6 +6766,9 @@ class Client:
 
     def _call_handler(self, name: str, fn, *args, **kwargs):
         """FR #6282: never let one message handler kill the IRC reader session."""
+        # FR #13221: keep reader beat fresh while dispatching so JOIN flood /
+        # MODE/+o work cannot look like a dead reader to the chair watchdog.
+        self._reader_beat = time.monotonic()
         meta = kwargs.pop("_dispatch_meta", None) or {}
         try:
             return fn(*args, **kwargs)
@@ -6822,6 +6840,8 @@ class Client:
                     return
                 buf += data
                 while b"\n" in buf:
+                    # FR #13221: beat while draining lines, not only in _ssl_recv.
+                    self._reader_beat = time.monotonic()
                     line, buf = buf.split(b"\n", 1)
                     t = line.decode("utf-8", "replace").rstrip("\r")
                     self._note_server_rx()
@@ -7536,7 +7556,9 @@ class Client:
             if getattr(self.args, "chair", False) and self.ready.is_set():
                 beat = float(getattr(self, "_reader_beat", 0) or 0)
                 age = time.monotonic() - beat if beat else 0.0
-                if beat and age > 8:
+                # FR #13221: default 60s (was 8s); first stale sample logs only —
+                # never sock.close() (that guaranteed n=2 and IRC flap).
+                if beat and age > reader_stale_s():
                     self._reader_stale_n += 1
                     info(
                         f"INFO reader-stale age_s={age:.1f} n={self._reader_stale_n}"
@@ -7548,12 +7570,6 @@ class Client:
                         self._reader_stale_n = 0
                         self.recv_idle_reconnect()
                         break
-                    try:
-                        sock = self.sock
-                        if sock is not None:
-                            sock.close()
-                    except Exception:
-                        pass
                 else:
                     self._reader_stale_n = 0
 
