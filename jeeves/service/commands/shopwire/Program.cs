@@ -142,7 +142,7 @@ var shop = new CommandRequest("flamingo-1", "", "!bored", "#flamingo", false, "f
 Console.WriteLine("empty=" + string.Join("|", cmd.Execute(api, shop)));
 api.Queue.Upsert(new JobRow("SimonBarnett/bobiverse", "FR", 4, "t", "unaccepted", "", "any", false, false, false, "", false, false, "a", 0, false, 0, 0, Array.Empty<string>()));
 Console.WriteLine(string.Join("|", cmd.Execute(api, shop)));
-Console.WriteLine(string.Join("|", cmd.Execute(api, new CommandRequest("flamingo-1","","ACK FR SimonBarnett/bobiverse#4","#flamingo", false, "flamingo"))));
+Console.WriteLine("ack=" + cmd.Execute(api, new CommandRequest("flamingo-1","","ACK FR SimonBarnett/bobiverse#4","#flamingo", false, "flamingo")).Count);
 Console.WriteLine("pm=" + cmd.Execute(api, Req("!bored")).Count);
 
 return 0; } }

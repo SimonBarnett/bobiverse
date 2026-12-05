@@ -32,7 +32,12 @@ public sealed class ShopwireCommand : IJeevesCommand
         var hash = id.LastIndexOf('#');
         var repo = id[..hash];
         var number = int.Parse(id[(hash + 1)..]);
-        if (verb == "ACK") return new[] { api.Queue.Accept(seat, kind, repo, number) };
-        return new[] { api.Queue.Finish(seat, verb, kind, repo, number, bits.Length > 3 ? bits[^1] : "") };
+        if (verb == "ACK")
+        {
+            api.Queue.Accept(seat, kind, repo, number);
+            return Array.Empty<string>();
+        }
+        api.Queue.Finish(seat, verb, kind, repo, number, text);
+        return Array.Empty<string>();
     }
 }

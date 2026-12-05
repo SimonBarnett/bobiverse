@@ -8,5 +8,5 @@ def test_reply():
     assert proc.returncode == 0, out
     assert 'empty=flamingo-1: nothing queued' in out
     assert 'flamingo-1: FR SimonBarnett/bobiverse#4 https://github.com/SimonBarnett/bobiverse/issues/4' in out
-    assert 'ACK' in out
+    assert 'ack=0' in out
     assert 'pm=0' in out

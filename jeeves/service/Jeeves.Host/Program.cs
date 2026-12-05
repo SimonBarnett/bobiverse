@@ -210,6 +210,8 @@ public static class Program
                 }
                 var helpShop = IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :!help", "Jeeves", _ => false);
                 Console.WriteLine("help-shop=" + helpShop.Count);
+                var doneShop = IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :DONE MRB SimonBarnett/jeeves-mcp#122 https://github.com/SimonBarnett/jeeves-mcp/pull/122", "Jeeves", _ => false);
+                Console.WriteLine("done-shop=" + doneShop.Count);
                 var boredDir = Path.Combine(Path.GetTempPath(), "jeeves-bored-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(boredDir);
                 File.WriteAllText(Path.Combine(boredDir, "queue.json"), "{\"unaccepted\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#2\"},{\"repo\":\"SimonBarnett/other\",\"task\":\"MRB\",\"id\":\"#1\"},{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"MRB\",\"id\":\"#9\"}]}");
@@ -218,6 +220,16 @@ public static class Program
                 Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(boredDir, "focus.json"));
                 var picked = StatusFacts.NextUnaccepted();
                 Console.WriteLine("disk=" + (picked is null ? "" : picked.Kind + " " + picked.Repo + "#" + picked.Number));
+                Console.WriteLine(StatusFacts.NoteDone("MRB", "SimonBarnett/bobiverse", 9) ? "noted" : "miss");
+                var after = StatusFacts.NextUnaccepted();
+                Console.WriteLine("after=" + (after is null ? "" : after.Kind + " " + after.Repo + "#" + after.Number));
+                return 0;
+            case "note-done":
+                if (!int.TryParse(args.ElementAtOrDefault(3), out var doneNumber))
+                {
+                    return 2;
+                }
+                Console.WriteLine(StatusFacts.NoteDone(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2) ?? "", doneNumber) ? "noted" : "miss");
                 return 0;
             case "ping-reply":
                 var pingApi = new HostApi { Commands = new IJeevesCommand[] { new PlanPing() } };

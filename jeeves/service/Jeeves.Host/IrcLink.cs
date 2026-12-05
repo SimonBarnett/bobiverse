@@ -32,6 +32,11 @@ public sealed class PlanShop : IJeevesCommand
     public string Syntax => "!bored";
     public IReadOnlyList<string> Execute(IHostApi api, CommandRequest request)
     {
+        if (request.Text.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.WriteLine("shop-done");
+            return Array.Empty<string>();
+        }
         if (request.IsPm || !request.Text.Equals("!bored", StringComparison.OrdinalIgnoreCase))
         {
             return Array.Empty<string>();
@@ -303,8 +308,8 @@ public static class IrcLink
         }
         var pm = !target.StartsWith("#", StringComparison.Ordinal);
         var fleet = target.Equals("#bobiverse", StringComparison.OrdinalIgnoreCase);
-        var bored = text.Equals("!bored", StringComparison.OrdinalIgnoreCase);
-        var shop = !pm && !fleet && bored;
+        var shopWire = IsShopWire(text);
+        var shop = !pm && !fleet && shopWire;
         if (!pm && !fleet && !shop)
         {
             return Array.Empty<string>();
@@ -316,7 +321,7 @@ public static class IrcLink
             return new[] { "PRIVMSG " + back + " :denied (ops or halfops required)" };
         }
         var cmd = api.Commands.FirstOrDefault(c => c.Name.Equals(verb, StringComparison.OrdinalIgnoreCase));
-        if (cmd is null && bored)
+        if (cmd is null && shopWire)
         {
             cmd = api.Commands.FirstOrDefault(c => c.Name.Equals("shopwire", StringComparison.OrdinalIgnoreCase));
         }
@@ -404,7 +409,21 @@ public static class IrcLink
         }
         target = rest.Substring(0, colon).Trim();
         text = rest.Substring(colon + 2).Trim();
-        return text.StartsWith("!", StringComparison.Ordinal) || IsPing(text);
+        return text.StartsWith("!", StringComparison.Ordinal) || IsPing(text) || IsShopWire(text);
+    }
+
+    public static bool IsShopWire(string text)
+    {
+        var body = text.Trim();
+        if (body.Equals("!bored", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        var verb = body.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        return verb.Equals("ACK", StringComparison.OrdinalIgnoreCase)
+            || verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
+            || verb.Equals("NACK", StringComparison.OrdinalIgnoreCase)
+            || verb.Equals("GIVEUP", StringComparison.OrdinalIgnoreCase);
     }
 
     static bool IsPing(string text)
