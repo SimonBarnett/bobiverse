@@ -9,6 +9,8 @@ import bobreport
 import gitclaim
 import registered_machines
 
+from digest_shop_seed import stamp_shop_irc_nicks
+
 
 REPO = "SimonBarnett/bobiverse"
 AUTHOR = "marchhare-35592"
@@ -35,6 +37,7 @@ def _digest_live(home, nicks):
         "workers": {},
         "worker_list": wl,
     }
+    stamp_shop_irc_nicks(digest["machines"]["marchhare"])
     # Top-level mirror for shop/digest helpers that read the flat list.
     digest["worker_list"] = list(wl)
     bobreport.save_digest(home, digest)

@@ -23,6 +23,8 @@ sys.path.insert(0, str(REPO / "common" / "scripts"))
 
 import idle_seats  # noqa: E402
 
+from digest_shop_seed import stamp_shop_irc_nicks  # noqa: E402
+
 
 def _fleet_home(tmp_path: Path, monkeypatch) -> Path:
     home = tmp_path / "fleet"
@@ -56,6 +58,7 @@ def test_live_seat_nicks_keeps_cloud_under_workers_stale(tmp_path, monkeypatch):
             },
         ],
     }
+    stamp_shop_irc_nicks(doc["machines"]["flamingo"])
     bobreport.save_digest(home, doc)
     live = gitclaim.live_seat_nicks(home)
     assert "flamingo-cloud2" in live
@@ -70,6 +73,7 @@ def test_digest_idle_ready_cloud_under_workers_stale(tmp_path, monkeypatch):
     doc["machines"]["flamingo"]["worker_list"] = [
         {"nick": "flamingo-cloud2", "state": "idle", "work": "", "updated": "2026-12-02T00:00:00Z"},
     ]
+    stamp_shop_irc_nicks(doc["machines"]["flamingo"], ts="2026-12-02T00:00:00Z")
     bobreport.save_digest(home, doc)
     ready = gitclaim.digest_idle_ready_seats(home)
     nicks = {str(r.get("nick") or "") for r in ready}
@@ -84,6 +88,7 @@ def test_push_idle_offers_flamingo_cloud2(tmp_path, monkeypatch):
     doc["machines"]["flamingo"]["worker_list"] = [
         {"nick": "flamingo-cloud2", "state": "idle", "work": "", "updated": "2026-12-02T00:00:00Z"},
     ]
+    stamp_shop_irc_nicks(doc["machines"]["flamingo"], ts="2026-12-02T00:00:00Z")
     bobreport.save_digest(home, doc)
     gitclaim._write_queue(
         gitclaim.queue_path(home),

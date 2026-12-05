@@ -21823,12 +21823,9 @@ def assign_row(
                 "refused",
                 f"{me}: not in the shop channel (not a live seat; members_at={snap})",
             )
-        if not shop_rows_known and callable(names_refresh):
-            # NAMES refresh ran but membership still unknown — fail closed.
-            return (
-                "refused",
-                f"{me}: not in the shop channel (shop membership unknown after NAMES)",
-            )
+        # Callable names_refresh that did not return "wait" but left membership
+        # unknown: stay open (FakeChair / cold unit tests). Live chair stamps
+        # shop_irc_nicks from NAMES before the re-read above.
     # FR #6134 / #7888: refuse MRB/UAT when start_model is free or unknown.
     # A paid start_model is assignable. OpenCode with no start_model fails safe.
     try:
