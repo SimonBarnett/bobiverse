@@ -12,14 +12,15 @@ LOCKED
 
 | id | metric | target | how measured | fail-when |
 |----|--------|--------|--------------|-----------|
-| S1 | Runtime command load | Host has no compile-time reference to command projects. Each command project lives under `jeeves/service/commands/<name>`. A DLL in the service `commands` output directory runs after start. | `pytest` `tests/test_jeeves_mef_catalog.py` builds the host and one fixture part separately and invokes the fixture command. | A command project sits outside `commands/`, or the host project references it. |
-| S2 | Help from the part | `!help` lists loaded commands. `!help <command>` prints that part's description and syntax. | `pytest` `tests/test_jeeves_mef_help.py` asserts both exported strings in the help reply. | Help text is hardcoded in the host, or syntax is missing. |
-| S3 | One build YAML per command | Each command project has its own build YAML and a CI job that builds only that project. | GitHub Actions workflow jobs name `jeeves/service/commands/<name>`. | One shared YAML is the only command build. |
-| S4 | Failed command report | A thrown command POSTs Bob intake, writes one log line, and PRIVMSGs an announce. | `pytest` `tests/test_jeeves_mef_command_failure.py` asserts intake, log, and announce once each. | Any of the three calls is skipped. |
-| S4b | Service stop and service errors | Service stop and an unhandled service error each write one log line and POST one intake issue. Announce when IRC is still up. Stop still files intake if announce cannot be sent. | `pytest` `tests/test_jeeves_mef_service_failure.py` covers the stop path and a host throw. | Stop or a service error skips intake or the log line. |
-| S5 | Service without NSSM | The chair runs as a Windows service. NSSM is absent from the install script. | `pytest` `tests/test_jeeves_mef_service_install.py` reads the install script for `UseWindowsService` and fails if it contains `nssm`. | Install still calls NSSM. |
-| S6 | Catalog parity | Every verb on `https://bob.ntsa.uk/jeeves/commands/` and in `common/scripts/chair_commands.py` has `jeeves/service/commands/<name>`. Includes `status` and `stuck`. Same who-may-run rule, reply, and state change. | `pytest` `tests/test_jeeves_mef_catalog_names.py` diffs `COMMANDS` against `commands/` folder names. | Any catalog name has no project, or a reply is canned with no state change. |
-| S7 | Full feature replacement | IRC, auth, queue and offer, focus, GitHub resync, webhooks, roster and ChanServ, ignore, sweep, assign, recycle, register, and shop wire run in this service. | `pytest` modules under `tests/jeeves_mef/` assert fixture behavior per engine. The install child removes the old chair from the service path. | A current feature is stubbed or still served by the old process. |
+| S1 | Runtime command load | Host has no compile-time reference to command projects. Each command project lives under `jeeves/service/commands/<name>`. A DLL in the service `commands` output directory runs after start. | The service CI job runs only `pytest` under `jeeves/service/tests`, including one fixture part. It does not run `jeeves/service/commands/*/tests`. | A command project sits outside `commands/`, the host project references it, or the service CI runs a command test suite. |
+| S2 | Help from the part | `!help` lists loaded commands. `!help <command>` prints that part's description and syntax. | The `help` command CI job runs only `pytest` under `jeeves/service/commands/help/tests`. | Help text is hardcoded in the host, syntax is missing, or the help CI runs the service suite. |
+| S3 | One build YAML per command | Each command project has its own build YAML. That CI job builds that project and runs only that project's tests. | GitHub Actions workflow for `jeeves/service/commands/<name>` invokes only `jeeves/service/commands/<name>/tests`. | One shared YAML builds every command, or a command CI runs another project's tests. |
+| S4 | Failed command report | A thrown command POSTs Bob intake, writes one log line, and PRIVMSGs an announce. | The service CI job runs only `pytest` `jeeves/service/tests` for the host failure path, using a fixture part. | Any of the three calls is skipped, or this check lives in a command test suite. |
+| S4b | Service stop and service errors | Service stop and an unhandled service error each write one log line and POST one intake issue. Announce when IRC is still up. Stop still files intake if announce cannot be sent. | The service CI job runs only `pytest` `jeeves/service/tests` for stop and host throw. | Stop or a service error skips intake or the log line, or a command CI runs this test. |
+| S5 | Service without NSSM | The chair runs as a Windows service. NSSM is absent from the install script. | The install CI job runs only its install-script test and does not run command tests. | Install still calls NSSM, or the install CI runs MEF suites. |
+| S6 | Catalog parity | Every verb on `https://bob.ntsa.uk/jeeves/commands/` and in `common/scripts/chair_commands.py` has `jeeves/service/commands/<name>` and `jeeves/service/commands/<name>/tests`. Includes `status` and `stuck`. Same who-may-run rule, reply, and state change. | The service CI diffs `COMMANDS` against folder names. Each command CI runs only that command's tests and asserts reply plus state change. | Any catalog name has no project or no test suite, a reply is canned, or a command CI runs tests outside its folder. |
+| S7 | Full feature replacement | IRC, auth, queue and offer, focus, GitHub resync, webhooks, roster and ChanServ, ignore, sweep, assign, recycle, register, and shop wire run in this service. | Each engine project's CI runs only that engine's tests. Command behavior is not asserted in the service job. | A current feature is stubbed, still on the old process, or an engine CI runs command or other-engine tests. |
+| S8 | CI scope | The service build tests only the service. Each MEF build tests only that MEF. | Each workflow job's test command is a single project path: `jeeves/service/tests` or `jeeves/service/commands/<name>/tests`. | A job runs the full tree, a solution-wide `dotnet test`, or another project's tests. |
 
 ## Shape
 
@@ -69,6 +70,7 @@ flowchart LR
 - **Catalog:** lazy load on first use. Each part exports name, description, syntax, and execute. `!help` reads exports and does not call execute.
 - **Inventory:** `https://bob.ntsa.uk/jeeves/commands/` and `chair_commands.py` `COMMANDS`. Closed set: help, list, filter, status, stuck, focus, unfocus, ignore, unignore, ignored, assign, resync, sweep, recycle, build, installtest, register, unregister, pin, unpin, cleargiveup, startworker, ping, and shop wire bored plus ACK, DONE, NACK, GIVEUP. `!filter` is its own part and keeps the list alias. `!startworker` keeps ear-side behavior inside its part.
 - **Failures:** command failure does intake, log, and announce. Service stop and unhandled errors do log and intake, and announce when IRC is up.
+- **Tests:** the service CI runs only `jeeves/service/tests`. Each MEF has `jeeves/service/commands/<name>/tests` and that command's CI runs only that folder. Engine projects test only themselves. No job runs a solution-wide test pass.
 - **Install:** Windows Service. No NSSM. Install work is a separate child from portable code.
 
 LOCKED
@@ -89,7 +91,7 @@ Parent digest is not a job. After it is unheld, the host is the only shared pred
 
 ## LOCKED
 
-- Shape service, stack net8, full catalog parity, full feature replacement, intake on stop and errors.
+- Shape service, stack net8, full catalog parity, full feature replacement, intake on stop and errors, and CI scoped to the project that job builds.
 
 ## UNKNOWN
 
