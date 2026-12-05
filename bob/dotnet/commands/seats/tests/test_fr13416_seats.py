@@ -26,9 +26,10 @@ def test_plugin_does_not_reference_the_host():
 
 def test_bare_list_and_single_type_changes():
     listed = run("list")
-    assert "cursor pool 40% left seats 1/2" in listed
-    assert "copilot pool Available seats 0/1" in listed
-    assert " | " in listed
+    lines = [line.strip() for line in listed.splitlines()]
+    assert "cursor pool 40% left seats 1/2" in lines
+    assert "copilot pool Available seats 0/1" in lines
+    assert " | " not in listed
     changed = run("set")
     assert "ACK seats max 1 draining redqueen-cursor10,redqueen-cursor2" in changed
     assert "copilot=0" in changed

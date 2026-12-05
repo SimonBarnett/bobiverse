@@ -7,7 +7,7 @@ namespace BobEar.Command.Seats;
 [Export(typeof(IEarCommand))]
 [ExportMetadata("CommandName", "seats")]
 [ExportMetadata("Syntax", "!seats | !seats <type> ON | !seats <type> OFF | !seats <type> <n>")]
-[ExportMetadata("Help", "Private message or the ear's own shop channel. Bare lists each loaded seat type. ON restores the last positive target (cursor defaults to 2, others to 1). OFF and 0 set that type to 0 and drain the highest suffix first. n sets the max. Only a nick with ops in that shop may run it. A missing type or an old line gets usage and no store write.")]
+[ExportMetadata("Help", "Private message or the ear's own shop channel. Bare lists each loaded seat type on its own line. ON restores the last positive target (cursor defaults to 2, others to 1). OFF and 0 set that type to 0 and drain the highest suffix first. n sets the max. Only a nick with ops in that shop may run it. A missing type or an old line gets usage and no store write.")]
 public sealed class SeatsCommand : IEarCommand
 {
     public const string Usage = "usage: !seats | !seats <type> ON | !seats <type> OFF | !seats <type> <n>";
@@ -39,7 +39,7 @@ public sealed class SeatsCommand : IEarCommand
         var loaded = host.LoadedSeatTypeNames();
         if (parts.Length == 1)
         {
-            return new[] { string.Join(" | ", loaded.Select(type => Status(host, type))) };
+            return loaded.Select(type => Status(host, type)).ToArray();
         }
         var type = parts[1].ToLowerInvariant();
         if (!loaded.Contains(type, StringComparer.OrdinalIgnoreCase))
