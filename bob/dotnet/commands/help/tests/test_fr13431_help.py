@@ -1,4 +1,4 @@
-"""FR #13431: !help reads Syntax and Help exports and stays in the shop channel."""
+"""FR #13431: !help reads Syntax and Help exports in a private message or the ear's own channel."""
 import shutil
 import subprocess
 import tempfile
@@ -43,6 +43,9 @@ def test_shop_replies_come_from_exports():
     assert "!seats" in unknown
     silent = run("silent")
     assert "lines=0" in silent
+    pm = run("pm")
+    assert "!help !help | !help <command>" in pm
+    assert "!seats !seats | !seats <type> ON" in pm
 
 
 def test_real_command_dll_exports_are_listed():
