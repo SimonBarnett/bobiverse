@@ -1605,18 +1605,29 @@ def job_prompt(
     who = nick or "this seat"
     channel = shop or "the machine shop"
     agentirc = dotnet_sdk.mrb_dotnet_extra_lines(kind, repo)
+    # Disk overlay ear_cloud_workers (FR #10665) can be newer than the frozen
+    # bob_worker inside bob-ear.exe. Call shapes must degrade: install_root kw
+    # (tip), positional repo only, then zero-arg (ear build d5b2f53). Missing
+    # skill_dag_cloud_fr_exempt_prose on older embeds is AttributeError otherwise.
+    def _exempt_prose(attr: str) -> str:
+        fn = getattr(bob_worker, attr, None)
+        if not callable(fn):
+            return ""
+        root = str(install_root) if install_root is not None else None
+        try:
+            return " " + fn(repo, install_root=root)
+        except TypeError:
+            try:
+                return " " + fn(repo)
+            except TypeError:
+                return " " + fn()
+
     mrb_exempt = ""
     if kind == "MRB":
-        mrb_exempt = " " + bob_worker.skill_dag_cloud_mrb_exempt_prose(
-            repo,
-            install_root=str(install_root) if install_root is not None else None,
-        )
+        mrb_exempt = _exempt_prose("skill_dag_cloud_mrb_exempt_prose")
     fr_exempt = ""
     if kind in ("FR", "FIX"):
-        fr_exempt = " " + bob_worker.skill_dag_cloud_fr_exempt_prose(
-            repo,
-            install_root=str(install_root) if install_root is not None else None,
-        )
+        fr_exempt = _exempt_prose("skill_dag_cloud_fr_exempt_prose")
     if kind == "UAT":
         dag_down = (
             "If skill-dag is still missing or dead after those probes, "
