@@ -4,14 +4,17 @@ namespace BobEar.Host;
 
 public sealed class HeldSeat : IDisposable
 {
-    public HeldSeat(string nick, ComposedSeat part)
+    public HeldSeat(string nick, ComposedSeat part, int pid)
     {
         Nick = nick;
         Part = part;
+        Pid = pid;
     }
 
     public string Nick { get; }
     public ComposedSeat Part { get; }
+    public int Pid { get; }
+    public bool Alive => SeatStarter.Alive(Pid);
     public void Dispose() => Part.Dispose();
 }
 
@@ -52,11 +55,29 @@ public sealed class LiveEar : IEarHost
         }
     }
 
-    public int Running(string seatType) =>
-        _held.Count(row => row.Part.Type.Equals(seatType, StringComparison.OrdinalIgnoreCase));
+    public void EnsureStored()
+    {
+        foreach (var type in LoadedSeatTypeNames())
+        {
+            var target = StoredTarget(type) ?? 0;
+            if (target > 0)
+            {
+                SpawnUpTo(type, target);
+            }
+        }
+    }
 
-    public IReadOnlyList<string> LiveNicks(string seatType) =>
-        _held.Where(row => row.Part.Type.Equals(seatType, StringComparison.OrdinalIgnoreCase)).Select(row => row.Nick).ToList();
+    public int Running(string seatType)
+    {
+        Prune();
+        return _held.Count(row => row.Part.Type.Equals(seatType, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public IReadOnlyList<string> LiveNicks(string seatType)
+    {
+        Prune();
+        return _held.Where(row => row.Part.Type.Equals(seatType, StringComparison.OrdinalIgnoreCase)).Select(row => row.Nick).ToList();
+    }
 
     public void Drain(IReadOnlyList<string> nicksHighestFirst)
     {
@@ -94,11 +115,31 @@ public sealed class LiveEar : IEarHost
             {
                 break;
             }
-            _held.Add(new HeldSeat(nick, part));
+            var started = SeatStarter.TryStart(InstallRoot, Machine, nick, meta.Metadata.SeatType, _log);
+            if (!started.Ok)
+            {
+                part.Dispose();
+                break;
+            }
+            _held.Add(new HeldSeat(nick, part, started.Pid));
             created.Add(nick);
             _log("spawn=" + nick + " type=" + part.Type + " part=" + part.Value.GetType().Name + " id=" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(part.Value));
         }
         return created;
+    }
+
+    void Prune()
+    {
+        for (var i = _held.Count - 1; i >= 0; i--)
+        {
+            if (_held[i].Alive)
+            {
+                continue;
+            }
+            _log("spawn-dead nick=" + _held[i].Nick);
+            _held[i].Dispose();
+            _held.RemoveAt(i);
+        }
     }
 
     public int? CursorPoolPercent() => SeatPools.CursorPercent(Home, Machine);

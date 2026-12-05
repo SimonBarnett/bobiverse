@@ -1,4 +1,5 @@
 """FR #13417: the ear sends !bored as the seat nick and starts seats itself."""
+import os
 import subprocess
 from pathlib import Path
 
@@ -45,11 +46,14 @@ def test_spawn_composes_only_loaded_mef_seat_types():
         assert built.is_file(), built
         target = out_dir / built.name
         target.write_bytes(built.read_bytes())
+    env = dict(**os.environ)
+    env["BOB_EAR_SPAWN_DRY"] = "1"
     proc = subprocess.run(
         ["dotnet", "run", "--project", str(HOST), "-c", "Release", "--no-build", "--", "--self-check", "HostChecks", "spawn"],
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
@@ -61,6 +65,11 @@ def test_spawn_composes_only_loaded_mef_seat_types():
     assert "script=no" in out
     assert "running-cursor=2" in out
     assert "running-copilot=1" in out
+    assert "start-dry=marchhare-cursor1 type=cursor" in out
+    assert "start-dry=marchhare-copilot1 type=copilot" in out
+    assert "launcher=run_one_seat" in out
+    assert "launcher-cloud=no" in out
+    assert "marchhare-cloud" not in out
     host_src = (HOST.parent / "LiveEar.cs").read_text(encoding="utf-8")
     assert "CloudSeats" not in host_src
     assert "ear_cloud_workers" not in host_src

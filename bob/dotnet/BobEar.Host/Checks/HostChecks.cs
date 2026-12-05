@@ -103,6 +103,10 @@ public static class HostChecks
         Console.WriteLine(lines.Any(line => line.Contains("ear_cloud_workers", StringComparison.OrdinalIgnoreCase)) ? "script=yes" : "script=no");
         Console.WriteLine("running-cursor=" + ear.Running("cursor"));
         Console.WriteLine("running-copilot=" + ear.Running("copilot"));
+        foreach (var line in lines)
+        {
+            Console.WriteLine(line);
+        }
         return 0;
     }
 
