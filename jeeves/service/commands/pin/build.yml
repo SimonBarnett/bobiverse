@@ -1,0 +1,3 @@
+name: pin
+project: jeeves/service/commands/pin
+tests: jeeves/service/commands/pin/tests
