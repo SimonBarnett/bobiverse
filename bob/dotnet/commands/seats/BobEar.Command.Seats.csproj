@@ -2,6 +2,7 @@
   <PropertyGroup>
     <AssemblyName>BobEar.Command.Seats</AssemblyName>
     <RootNamespace>BobEar.Command.Seats</RootNamespace>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\BobEar.Contracts\BobEar.Contracts.csproj" />
