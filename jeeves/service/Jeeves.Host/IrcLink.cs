@@ -294,8 +294,7 @@ public static class IrcLink
         }
         var back = pm ? from : target;
         var verb = text.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0].TrimStart('!');
-        var ping = verb.Equals("ping", StringComparison.OrdinalIgnoreCase);
-        if (!ping && !isOp(from))
+        if (!isOp(from))
         {
             return new[] { "PRIVMSG " + back + " :denied (ops or halfops required)" };
         }

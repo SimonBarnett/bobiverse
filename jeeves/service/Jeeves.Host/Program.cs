@@ -202,11 +202,15 @@ public static class Program
                 return 0;
             case "ping-reply":
                 var pingApi = new HostApi { Commands = new IJeevesCommand[] { new PlanPing() } };
-                foreach (var line in IrcLink.Whisper(pingApi, ":simon!a@b PRIVMSG #bobiverse :ping", "Jeeves", _ => false))
+                foreach (var line in IrcLink.Whisper(pingApi, ":op!a@b PRIVMSG #bobiverse :ping", "Jeeves", _ => true))
                 {
                     Console.WriteLine(line);
                 }
-                foreach (var line in IrcLink.Whisper(pingApi, ":simon!a@b PRIVMSG Jeeves :!ping", "Jeeves", _ => false))
+                foreach (var line in IrcLink.Whisper(pingApi, ":op!a@b PRIVMSG Jeeves :!ping", "Jeeves", _ => true))
+                {
+                    Console.WriteLine(line);
+                }
+                foreach (var line in IrcLink.Whisper(pingApi, ":voice!a@b PRIVMSG #bobiverse :ping", "Jeeves", _ => false))
                 {
                     Console.WriteLine(line);
                 }

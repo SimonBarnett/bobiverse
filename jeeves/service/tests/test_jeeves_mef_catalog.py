@@ -120,7 +120,8 @@ def test_ping_replies_in_channel_and_private():
     subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
     out = run_host("ping-reply")
     assert "PRIVMSG #bobiverse :pong" in out
-    assert "PRIVMSG simon :pong" in out
+    assert "PRIVMSG op :pong" in out
+    assert "PRIVMSG #bobiverse :denied (ops or halfops required)" in out
     assert "shop=0" in out
 
 
