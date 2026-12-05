@@ -132,6 +132,17 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
     assert "list_catalog and get_skill" in prompt
     assert "do not GIVEUP skill-dag-mcp-down" in prompt
     assert "GIVEUP with reason skill-dag-mcp-down" not in prompt
+
+    import bob_worker
+
+    def old_exempt(repo):
+        return f"old-fallback {repo}"
+
+    monkeypatch.setattr(bob_worker, "skill_dag_cloud_mrb_exempt_prose", old_exempt)
+    old_prompt = ecw.job_prompt(
+        "assign", "MRB", "SimonBarnett/bobiverse", "9", "#marchhare", r"C:\out", install_root=r"C:\ai\bob"
+    )
+    assert "old-fallback SimonBarnett/bobiverse" in old_prompt
     assert "DONE MRB SimonBarnett/bobiverse#9 PASS|FAIL" in prompt
     box = tmp_path / "outbox.txt"
     assert ecw.append_seat_outbox(box, "#marchhare", "ACK MRB SimonBarnett/bobiverse#9") == "ACK MRB SimonBarnett/bobiverse#9"

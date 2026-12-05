@@ -1586,6 +1586,14 @@ def read_new_outbox(path: Path | str, offset: int, flush: bool = False) -> tuple
     return lines, offset + len(complete)
 
 
+def _skill_dag_exempt(fn, repo: str, install_root: str | None) -> str:
+    """Call the bob_worker fallback. Older frozen bob_worker has no install_root kwarg."""
+    try:
+        return fn(repo, install_root=install_root)
+    except TypeError:
+        return fn(repo)
+
+
 def job_prompt(
     assign: str,
     task: str,
@@ -1605,17 +1613,16 @@ def job_prompt(
     who = nick or "this seat"
     channel = shop or "the machine shop"
     agentirc = dotnet_sdk.mrb_dotnet_extra_lines(kind, repo)
+    root = str(install_root) if install_root is not None else None
     mrb_exempt = ""
     if kind == "MRB":
-        mrb_exempt = " " + bob_worker.skill_dag_cloud_mrb_exempt_prose(
-            repo,
-            install_root=str(install_root) if install_root is not None else None,
+        mrb_exempt = " " + _skill_dag_exempt(
+            bob_worker.skill_dag_cloud_mrb_exempt_prose, repo, root
         )
     fr_exempt = ""
     if kind in ("FR", "FIX"):
-        fr_exempt = " " + bob_worker.skill_dag_cloud_fr_exempt_prose(
-            repo,
-            install_root=str(install_root) if install_root is not None else None,
+        fr_exempt = " " + _skill_dag_exempt(
+            bob_worker.skill_dag_cloud_fr_exempt_prose, repo, root
         )
     if kind == "UAT":
         dag_down = (
