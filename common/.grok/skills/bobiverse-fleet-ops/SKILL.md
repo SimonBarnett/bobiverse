@@ -229,6 +229,8 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - Intake fleet-ops lessons and harvest-tip markers must sit before
 <!-- harvest-tip:intake-in_ens_c57afce53f7a -->
 - Grok seat with config.toml but no skill-dag namespace must GIVEUP per cloud seat contract; MRB on skill-dag FRs needs agent restart or hotpatched ensure_cloud_grok_skill_dag_mcp on live launcher path
+<!-- harvest-tip:intake-in_ens_bf974b0a405c -->
+- Walrus install for shop_listen/bobreport script fixes: hotpatch flat scripts + ROLLBACK then Install-JeevesWalrusWinRm -SiYes for matching tip exe; verify removeprefix(cursor) after swap
 <!-- harvest-lessons-eof -->
 <!-- harvest-tip:intake-in_ens_d73cb4a29a3f -->
 - When build-jeeves cancels before upload, install the local dist\jeeves.exe (jeeves-build\dist\jeeves.exe), not jeeves-build-out\jeeves.exe. Chair health is :7701; :7700 is webhooks.exe. Stop only ircJeeves.
