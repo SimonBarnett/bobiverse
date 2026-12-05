@@ -6,7 +6,7 @@ namespace BobEar.Command.Help;
 [Export(typeof(IEarCommand))]
 [ExportMetadata("CommandName", "help")]
 [ExportMetadata("Syntax", "!help | !help <command>")]
-[ExportMetadata("Help", "Only the ear's own shop channel. Silent in a private message and in every other channel. Lists each loaded command and seat type from its Syntax export. A name shows that part's Syntax and Help.")]
+[ExportMetadata("Help", "Only the ear's own shop channel. Silent in a private message and in every other channel. Lists each loaded command, then one line of the loaded seat type names. A name shows that part's Syntax and Help.")]
 public sealed class HelpCommand : IEarCommand
 {
     public const string Usage = "usage: !help | !help <command>";
@@ -27,7 +27,11 @@ public sealed class HelpCommand : IEarCommand
         if (parts.Length == 1)
         {
             var lines = commands.Select(row => "!" + row.Name + " " + row.Syntax).ToList();
-            lines.AddRange(seats.Select(row => row.Name + " " + row.Syntax));
+            var types = SeatTypes(host.LoadedSeatTypeNames());
+            if (types.Length > 0)
+            {
+                lines.Add(types);
+            }
             return lines;
         }
         if (parts.Length != 2)
@@ -42,6 +46,23 @@ public sealed class HelpCommand : IEarCommand
             return new[] { Usage + " " + Names(commands, seats) };
         }
         return new[] { hit.Syntax, hit.Help };
+    }
+
+    static string SeatTypes(IEnumerable<string> loaded)
+    {
+        var names = new List<string>();
+        foreach (var name in loaded)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                continue;
+            }
+            if (!names.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                names.Add(name);
+            }
+        }
+        return names.Count == 0 ? "" : "Seat Types: " + string.Join(" | ", names);
     }
 
     static string Names(IEnumerable<ExportText> commands, IEnumerable<ExportText> seats)
