@@ -1,0 +1,36 @@
+name: build-bob-ear-seat-host
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-bob-ear-seat-host.yml
+      - bob/dotnet/BobEar.Host/SeatSupervisor.cs
+      - bob/dotnet/BobEar.Host/Checks/BoredChecks.cs
+      - bob/dotnet/seat-host/tests/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-bob-ear-seat-host.yml
+      - bob/dotnet/BobEar.Host/SeatSupervisor.cs
+      - bob/dotnet/BobEar.Host/Checks/BoredChecks.cs
+      - bob/dotnet/seat-host/tests/**
+
+permissions:
+  contents: read
+
+jobs:
+  seat-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install pytest
+        run: python -m pip install pytest
+      - name: pytest bob/dotnet/seat-host/tests
+        run: python -m pytest bob/dotnet/seat-host/tests -q
