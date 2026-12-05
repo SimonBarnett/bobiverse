@@ -9,13 +9,13 @@ Parent digest: https://github.com/SimonBarnett/bobiverse/issues/13332 (`fr-diges
 | #13333 | Jeeves host: net8 service, IRC, lazy MEF catalog |
 | #13334 | Jeeves engine: queue and offer |
 | #13335 | Jeeves engine: authorization |
-| #13336 | Jeeves engine: GitHub resync |
+| #13336 | Jeeves engine: local resync from webhooks only |
 | #13337 | Jeeves engine: webhooks |
 | #13338 | Jeeves engine: roster and ChanServ |
 | #13339 | Jeeves failure path: intake, log, announce, and service stop |
 | #13340 | Jeeves per-command build YAML under commands/ |
-| #13341 | Jeeves command: help |
-| #13344 | Jeeves command: status (includes stuck) |
+| #13341 | Jeeves command: help (retired verbs reply) |
+| #13344 | Jeeves command: status (stuck, next, webhook age) |
 | #13346 | Jeeves command: focus (+add, -remove, bare list) |
 | #13348 | Jeeves command: ignore (+repo, -repo, bare list) |
 | #13351 | Jeeves command: assign (next bored) |
