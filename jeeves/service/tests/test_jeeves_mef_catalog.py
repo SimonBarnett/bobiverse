@@ -97,10 +97,13 @@ def test_irc_plan_names_the_fleet_socket_without_opening_one():
     assert "CryptUnprotectData" in oper
 
 
-def test_help_reply_is_a_privmsg_to_the_asker():
+def test_help_reply_follows_where_it_was_asked():
     subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
     out = run_host("help-reply")
-    assert "PRIVMSG simon :help - List commands or one command syntax." in out
+    assert "PRIVMSG #bobiverse :help - List commands or one command syntax." in out
+    assert "PRIVMSG half :help - List commands or one command syntax." in out
+    assert "PRIVMSG #bobiverse :denied (ops or halfops required)" in out
+    assert "shop=0" in out
     assert "own=0" in out
 
 
