@@ -43,6 +43,8 @@ public static class HostChecks
                 return Auth(args.ElementAtOrDefault(1) ?? Path.Combine(Path.GetTempPath(), "auth-" + Guid.NewGuid().ToString("N") + ".json"));
             case "store":
                 return Store(args.ElementAtOrDefault(1) ?? Path.Combine(Path.GetTempPath(), "store-" + Guid.NewGuid().ToString("N")));
+            case "dial":
+                return DialChecks.Run();
             default:
                 Console.Error.WriteLine("unknown host check");
                 return 1;
