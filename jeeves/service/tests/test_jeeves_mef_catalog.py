@@ -97,6 +97,13 @@ def test_irc_plan_names_the_fleet_socket_without_opening_one():
     assert "CryptUnprotectData" in oper
 
 
+def test_help_reply_is_a_privmsg_to_the_asker():
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("help-reply")
+    assert "PRIVMSG simon :help - List commands or one command syntax." in out
+    assert "own=0" in out
+
+
 def test_transport_is_websocket_443():
     out = run_host("transport")
     assert "refuse irc://irc.example:6667/" in out
