@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Jeeves.Contracts;
 
 namespace Jeeves.Host;
@@ -173,6 +174,18 @@ public static class StatusFacts
         {
             return null;
         }
+        var finished = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (doc.RootElement.TryGetProperty("done", out var doneRows) && doneRows.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var row in doneRows.EnumerateArray())
+            {
+                var key = JobKey(BoredText(row, "repo"), BoredText(row, "task").Length == 0 ? BoredText(row, "kind") : BoredText(row, "task"), BoredText(row, "id"));
+                if (key.Length > 0)
+                {
+                    finished.Add(key);
+                }
+            }
+        }
         string? bestRepo = null;
         string? bestTask = null;
         var bestNumber = 0;
@@ -186,6 +199,10 @@ public static class StatusFacts
                 task = BoredText(row, "kind");
             }
             if (repo.Length == 0 || task.Length == 0 || !int.TryParse(BoredText(row, "id").Trim().TrimStart('#'), out var number))
+            {
+                continue;
+            }
+            if (finished.Contains(JobKey(repo, task, number.ToString())))
             {
                 continue;
             }
@@ -232,6 +249,83 @@ public static class StatusFacts
         "FR" => 3,
         _ => 4,
     };
+
+    public static bool NoteDone(string kind, string repo, int number)
+    {
+        foreach (var path in BoredQueuePaths())
+        {
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+                if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject node || node["unaccepted"] is not JsonArray open)
+                {
+                    return false;
+                }
+                JsonObject? hit = null;
+                for (var i = open.Count - 1; i >= 0; i--)
+                {
+                    if (open[i] is not JsonObject row || !SameJob(row, kind, repo, number))
+                    {
+                        continue;
+                    }
+                    hit = row;
+                    open.RemoveAt(i);
+                    break;
+                }
+                if (hit is null)
+                {
+                    return false;
+                }
+                hit["state"] = "done";
+                if (node["done"] is not JsonArray done)
+                {
+                    done = new JsonArray();
+                    node["done"] = done;
+                }
+                done.Add(hit);
+                var tmp = path + ".tmp";
+                File.WriteAllText(tmp, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tmp, path, true);
+                return true;
+            }
+            catch (IOException)
+            {
+            }
+            catch (JsonException)
+            {
+            }
+        }
+        return false;
+    }
+
+    static bool SameJob(JsonObject row, string kind, string repo, int number)
+    {
+        var rowRepo = NodeText(row["repo"]);
+        var rowTask = NodeText(row["task"]);
+        if (rowTask.Length == 0)
+        {
+            rowTask = NodeText(row["kind"]);
+        }
+        return rowRepo.Equals(repo, StringComparison.OrdinalIgnoreCase)
+            && rowTask.Equals(kind, StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(NodeText(row["id"]).Trim().TrimStart('#'), out var id)
+            && id == number;
+    }
+
+    static string NodeText(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
+
+    static string JobKey(string repo, string task, string id)
+    {
+        if (repo.Length == 0 || task.Length == 0 || !int.TryParse(id.Trim().TrimStart('#'), out var number))
+        {
+            return "";
+        }
+        return repo + "|" + task.ToUpperInvariant() + "|" + number;
+    }
 
     static string BoredText(JsonElement row, string name) =>
         row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
@@ -314,7 +408,15 @@ public static class StatusFacts
             return row is null ? inner : new OfferDecision(true, "disk", row);
         }
         public string Accept(SeatView seat, string kind, string repo, int number) => _inner.Accept(seat, kind, repo, number);
-        public string Finish(SeatView seat, string verb, string kind, string repo, int number, string detail) => _inner.Finish(seat, verb, kind, repo, number, detail);
+        public string Finish(SeatView seat, string verb, string kind, string repo, int number, string detail)
+        {
+            if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
+                || detail.Contains("already finished", StringComparison.OrdinalIgnoreCase))
+            {
+                NoteDone(kind, repo, number);
+            }
+            return _inner.Finish(seat, verb, kind, repo, number, detail);
+        }
         public void SetShopMember(string nick, bool present) => _inner.SetShopMember(nick, present);
         public void NoteWorkerList(string nick) => _inner.NoteWorkerList(nick);
         public bool Joined { get => _inner.Joined; set => _inner.Joined = value; }
