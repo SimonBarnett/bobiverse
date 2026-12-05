@@ -91,7 +91,7 @@ public sealed class EarWorker : BackgroundService
             Environment.SetEnvironmentVariable("BOB_EAR_LOG", Path.Combine(home, "logs", "ear-net.log"));
         }
         var catalog = CommandCatalog.Load(AppContext.BaseDirectory);
-        var live = new LiveEar(machine, root, home, catalog);
+        var live = new LiveEar(machine, root, home, catalog, Log);
         var req = new EarDialRequest
         {
             Url = url,

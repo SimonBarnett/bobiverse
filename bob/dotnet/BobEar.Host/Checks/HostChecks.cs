@@ -45,6 +45,8 @@ public static class HostChecks
                 return Auth(args.ElementAtOrDefault(1) ?? Path.Combine(Path.GetTempPath(), "auth-" + Guid.NewGuid().ToString("N") + ".json"));
             case "store":
                 return Store(args.ElementAtOrDefault(1) ?? Path.Combine(Path.GetTempPath(), "store-" + Guid.NewGuid().ToString("N")));
+            case "spawn":
+                return Spawn();
             case "dial":
                 return DialChecks.Run();
             default:
@@ -81,6 +83,26 @@ public static class HostChecks
         var src = File.ReadAllText(FindSource("AuthJsonGuard.cs"));
         Console.WriteLine(src.Contains("SetAccessControl", StringComparison.Ordinal) ? "setacl=yes" : "setacl=no");
         Console.WriteLine(src.Contains("icacls", StringComparison.OrdinalIgnoreCase) ? "icacls=yes" : "icacls=no");
+        return 0;
+    }
+
+    static int Spawn()
+    {
+        var catalog = CommandCatalog.Load(AppContext.BaseDirectory);
+        var lines = new List<string>();
+        var ear = new LiveEar("MarchHare", Path.GetTempPath(), Path.GetTempPath(), catalog, lines.Add);
+        var cursor = ear.SpawnUpTo("cursor", 2);
+        var copilot = ear.SpawnUpTo("copilot", 1);
+        var cloud = ear.SpawnUpTo("cloud", 1);
+        Console.WriteLine("cursor=" + string.Join(",", cursor));
+        Console.WriteLine("copilot=" + string.Join(",", copilot));
+        Console.WriteLine(cloud.Count == 0 ? "cloud=none" : "cloud=" + string.Join(",", cloud));
+        Console.WriteLine("loaded=" + string.Join(",", ear.LoadedSeatTypeNames()));
+        var ids = lines.Where(line => line.Contains("part=CursorSeat", StringComparison.Ordinal)).Select(line => line.Split(" id=").Last()).ToList();
+        Console.WriteLine(ids.Count == 2 && ids[0] != ids[1] ? "distinct=yes" : "distinct=no");
+        Console.WriteLine(lines.Any(line => line.Contains("ear_cloud_workers", StringComparison.OrdinalIgnoreCase)) ? "script=yes" : "script=no");
+        Console.WriteLine("running-cursor=" + ear.Running("cursor"));
+        Console.WriteLine("running-copilot=" + ear.Running("copilot"));
         return 0;
     }
 
