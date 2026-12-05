@@ -14,6 +14,14 @@ def test_live_cutover_stays_refused_until_operator_run():
     assert "sc.exe create" in text
     assert "reg.exe export" in text
     assert "ROLLBACK.ps1" in text
+    live = text.split("function Invoke-LiveCutover", 1)[1].split("switch ($Action)", 1)[0]
+    assert live.index("--probe") < live.index("sc.exe stop")
+    assert "probe did not register" in live
+    assert "Restore-ExportedService" in live
+    restore = text.split("function Restore-ExportedService", 1)[1].split("function Invoke-LiveCutover", 1)[0]
+    assert "sc.exe create" in restore
+    assert "reg.exe import" in restore
+    assert "RUNNING" in restore
     proc = subprocess.run(
         [
             "powershell",

@@ -36,4 +36,5 @@ def test_worker_dials_wss_and_redacts_secrets():
     assert "pass-sent=yes" in out
     assert "sasl-sent=yes" in out
     assert "connect=wss://wsirc.ntsa.uk/" in out
+    assert "crlf=yes" in out
     assert "super-secret-value" not in out

@@ -29,9 +29,41 @@ function Invoke-Plan([string]$text) {
     if ($DryRun) { Write-Output $text; return }
     throw "live SCM change refused without an explicit operator run (omit -DryRun only on the chair host)"
 }
+function Restore-ExportedService([string]$RegPath, [string]$BinPath) {
+    if (-not (Test-Elevated)) { throw "elevation required" }
+    & sc.exe stop $ServiceName | Out-Null
+    for ($i = 0; $i -lt 20; $i++) {
+        $query = & sc.exe query $ServiceName 2>&1 | Out-String
+        if ($query -match 'STOPPED' -or $query -match '1060') { break }
+        Start-Sleep -Seconds 1
+    }
+    & sc.exe delete $ServiceName | Out-Null
+    & reg.exe delete ("HKLM\SYSTEM\CurrentControlSet\Services\" + $ServiceName) /f | Out-Null
+    $created = $false
+    $quotedBin = '"' + $BinPath + '"'
+    for ($i = 0; $i -lt 20; $i++) {
+        & sc.exe create $ServiceName binPath= $quotedBin start= auto | Out-Null
+        if ($LASTEXITCODE -eq 0) { $created = $true; break }
+        Start-Sleep -Seconds 2
+    }
+    if (-not $created) { throw "rollback could not create the service" }
+    & reg.exe import $RegPath | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "rollback import failed" }
+    & sc.exe start $ServiceName | Out-Null
+    Start-Sleep -Seconds 3
+    $running = & sc.exe query $ServiceName 2>&1 | Out-String
+    if ($running -notmatch 'RUNNING') { throw "rollback did not start the service" }
+}
 function Invoke-LiveCutover {
     if (-not (Test-Elevated)) { throw "elevation required" }
     if (-not (Test-Path -LiteralPath $exe)) { throw "missing exe" }
+    $probeFile = Join-Path $env:TEMP 'bob-ear-probe.txt'
+    $probeErr = Join-Path $env:TEMP 'bob-ear-probe.err'
+    if (Test-Path -LiteralPath $probeFile) { Remove-Item -LiteralPath $probeFile -Force }
+    $probe = Start-Process -FilePath $exe -ArgumentList '--probe' -WorkingDirectory (Split-Path -Parent $exe) -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $probeFile -RedirectStandardError $probeErr
+    $probeText = ''
+    if (Test-Path -LiteralPath $probeFile) { $probeText = Get-Content -LiteralPath $probeFile -Raw }
+    if ($probe.ExitCode -ne 0 -or $probeText -notmatch 'probe=001') { throw "probe did not register" }
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $bak = Join-Path $InstallRoot ("_hotpatch_" + $stamp + "-ear-net")
     New-Item -ItemType Directory -Force -Path $bak | Out-Null
@@ -69,7 +101,7 @@ function Invoke-LiveCutover {
         Start-Sleep -Seconds 1
     }
     if (-not $joined) {
-        & powershell.exe -NoProfile -File $rb
+        Restore-ExportedService $reg $CurrentBinPath
         throw "wss join was not logged"
     }
     Write-Output ("backup " + $bak)
