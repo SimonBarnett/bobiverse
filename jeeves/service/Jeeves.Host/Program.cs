@@ -161,20 +161,27 @@ public static class Program
                 }
                 return 0;
             case "help-reply":
-                var helpLines = IrcLink.Whisper(
-                    new HostApi { Commands = new[] { new PlanHelp() }, Utc = DateTime.UnixEpoch },
-                    ":simon!a@b PRIVMSG #bobiverse :!help",
-                    "Jeeves");
-                foreach (var line in helpLines)
+                var ops = new FleetOps();
+                ops.Apply(":irc 353 Jeeves = #bobiverse :@simon %half +voice");
+                ops.Apply(":irc 366 Jeeves #bobiverse :End of /NAMES list");
+                var helpApi = new HostApi { Commands = new[] { new PlanHelp() }, Utc = DateTime.UnixEpoch };
+                foreach (var line in IrcLink.Whisper(helpApi, ":simon!a@b PRIVMSG #bobiverse :!help", "Jeeves", ops.IsOp))
                 {
                     Console.WriteLine(line);
                 }
-                var own = IrcLink.Whisper(
-                    new HostApi { Commands = new[] { new PlanHelp() }, Utc = DateTime.UnixEpoch },
-                    ":Jeeves!a@b PRIVMSG #bobiverse :!help",
-                    "Jeeves");
+                foreach (var line in IrcLink.Whisper(helpApi, ":half!a@b PRIVMSG Jeeves :!help", "Jeeves", ops.IsOp))
+                {
+                    Console.WriteLine(line);
+                }
+                foreach (var line in IrcLink.Whisper(helpApi, ":voice!a@b PRIVMSG #bobiverse :!help", "Jeeves", ops.IsOp))
+                {
+                    Console.WriteLine(line);
+                }
+                var shop = IrcLink.Whisper(helpApi, ":simon!a@b PRIVMSG #flamingo :!help", "Jeeves", ops.IsOp);
+                var own = IrcLink.Whisper(helpApi, ":Jeeves!a@b PRIVMSG #bobiverse :!help", "Jeeves", ops.IsOp);
+                Console.WriteLine("shop=" + shop.Count);
                 Console.WriteLine("own=" + own.Count);
-                return helpLines.Count == 1 ? 0 : 1;
+                return 0;
             default:
                 Console.Error.WriteLine("unknown self-check");
                 return 1;

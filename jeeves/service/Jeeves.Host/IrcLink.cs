@@ -13,6 +13,104 @@ public sealed class PlanHelp : IJeevesCommand
     public IReadOnlyList<string> Execute(IHostApi api, CommandRequest request) => new[] { Name + " - " + Description };
 }
 
+public sealed class FleetOps
+{
+    const string Fleet = "#bobiverse";
+    readonly HashSet<string> _ops = new(StringComparer.OrdinalIgnoreCase);
+    HashSet<string>? _building;
+
+    public int Count => _ops.Count;
+
+    public bool IsOp(string nick) => _ops.Contains(nick);
+
+    public void Apply(string line)
+    {
+        var cmd = IrcLink.Classify(line);
+        if (cmd == "353" && IsFleet(line))
+        {
+            _building ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var colon = line.IndexOf(" :", StringComparison.Ordinal);
+            if (colon >= 0)
+            {
+                foreach (var token in line.Substring(colon + 2).Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var nick = token.TrimStart('@', '%', '+', '~', '&');
+                    if (nick.Length == 0)
+                    {
+                        continue;
+                    }
+                    var prefix = token.Substring(0, token.Length - nick.Length);
+                    if (prefix.IndexOfAny(new[] { '@', '%', '~', '&' }) >= 0)
+                    {
+                        _building.Add(nick);
+                    }
+                }
+            }
+            return;
+        }
+        if (cmd == "366" && IsFleet(line) && _building is not null)
+        {
+            _ops.Clear();
+            foreach (var nick in _building)
+            {
+                _ops.Add(nick);
+            }
+            _building = null;
+            return;
+        }
+        if (!line.Contains(" MODE ", StringComparison.OrdinalIgnoreCase) || !IsFleet(line))
+        {
+            return;
+        }
+        var parts = line.Split(' ');
+        var channelAt = -1;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].Equals(Fleet, StringComparison.OrdinalIgnoreCase))
+            {
+                channelAt = i;
+                break;
+            }
+        }
+        if (channelAt < 0 || channelAt + 1 >= parts.Length)
+        {
+            return;
+        }
+        var sign = '+';
+        var arg = channelAt + 2;
+        foreach (var ch in parts[channelAt + 1])
+        {
+            if (ch == '+' || ch == '-')
+            {
+                sign = ch;
+                continue;
+            }
+            if ("ohvbqae".IndexOf(ch) < 0)
+            {
+                continue;
+            }
+            if (arg >= parts.Length)
+            {
+                break;
+            }
+            var who = parts[arg++];
+            if (ch is 'o' or 'h')
+            {
+                if (sign == '+')
+                {
+                    _ops.Add(who);
+                }
+                else
+                {
+                    _ops.Remove(who);
+                }
+            }
+        }
+    }
+
+    static bool IsFleet(string line) => line.Contains(Fleet, StringComparison.OrdinalIgnoreCase);
+}
+
 public static class IrcLink
 {
     public const string DefaultUrl = "wss://wsirc.ntsa.uk:443/";
@@ -27,11 +125,22 @@ public static class IrcLink
         };
     }
 
-    public static IReadOnlyList<string> Whisper(HostApi api, string ircLine, string myNick)
+    public static IReadOnlyList<string> Whisper(HostApi api, string ircLine, string myNick, Func<string, bool> isOp)
     {
         if (!TryCommand(ircLine, myNick, out var from, out var target, out var text))
         {
             return Array.Empty<string>();
+        }
+        var pm = !target.StartsWith("#", StringComparison.Ordinal);
+        var fleet = target.Equals("#bobiverse", StringComparison.OrdinalIgnoreCase);
+        if (!pm && !fleet)
+        {
+            return Array.Empty<string>();
+        }
+        var back = pm ? from : target;
+        if (!isOp(from))
+        {
+            return new[] { "PRIVMSG " + back + " :denied (ops or halfops required)" };
         }
         var verb = text.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0].TrimStart('!');
         var cmd = api.Commands.FirstOrDefault(c => c.Name.Equals(verb, StringComparison.OrdinalIgnoreCase));
@@ -57,8 +166,8 @@ public static class IrcLink
                 from,
                 "",
                 text,
-                target.StartsWith("#", StringComparison.Ordinal) ? target : "",
-                !target.StartsWith("#", StringComparison.Ordinal),
+                fleet ? target : "",
+                pm,
                 ""));
         }
         catch (Exception ex)
@@ -70,7 +179,7 @@ public static class IrcLink
         foreach (var line in lines)
         {
             var clean = line.Replace("\r", " ").Replace("\n", " ");
-            wires.Add("PRIVMSG " + from + " :" + clean);
+            wires.Add("PRIVMSG " + back + " :" + clean);
         }
         return wires;
     }
@@ -261,6 +370,7 @@ public static class IrcLink
             }
         }
         var welcomed = false;
+        var fleetOps = new FleetOps();
         var buffer = new byte[8192];
         while (ws.State == WebSocketState.Open && !stoppingToken.IsCancellationRequested)
         {
@@ -271,7 +381,12 @@ public static class IrcLink
                 return;
             }
             Log("rx " + PublicLine(text));
-            foreach (var wire in Whisper(api, text, nick))
+            fleetOps.Apply(text);
+            if (IrcLink.Classify(text) == "366" && text.Contains("#bobiverse", StringComparison.OrdinalIgnoreCase))
+            {
+                Log("fleet-ops=" + fleetOps.Count);
+            }
+            foreach (var wire in Whisper(api, text, nick, fleetOps.IsOp))
             {
                 await SendAsync(ws, wire, stoppingToken);
                 Log("cmd-reply lines=1");
@@ -364,6 +479,7 @@ public static class IrcLink
                     await SendAsync(ws, "JOIN " + channel, stoppingToken);
                 }
                 Log("channel-sync registered=" + channels.Count + " joined=" + string.Join(",", channels));
+                await SendAsync(ws, "NAMES #bobiverse", stoppingToken);
                 if (operState == "pending" && oper is OperCred.Cred cred)
                 {
                     Log("oper-sending name=" + cred.Name);
