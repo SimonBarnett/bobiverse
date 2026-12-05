@@ -1,0 +1,3 @@
+name: build
+project: jeeves/service/commands/build
+tests: jeeves/service/commands/build/tests
