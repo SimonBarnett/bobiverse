@@ -26,7 +26,21 @@ def run_host(*args: str) -> str:
 def test_host_csproj_has_no_command_reference():
     text = (ROOT / "Jeeves.Host" / "Jeeves.Host.csproj").read_text(encoding="utf-8")
     assert "service/commands" not in text.replace("\\", "/")
+    assert "Jeeves.Engine" not in text
     assert "FixturePart" not in text
+
+
+def test_runtime_loads_queue_engine_without_a_project_reference():
+    engine = ROOT / "engines" / "queue" / "Jeeves.Engine.Queue.csproj"
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    subprocess.check_call(["dotnet", "build", str(engine), "-c", "Release", "-v", "q"])
+    built = next((ROOT / "engines" / "queue" / "bin").rglob("Jeeves.Engine.Queue.dll"))
+    with tempfile.TemporaryDirectory() as tmp:
+        shutil.copy(built, Path(tmp) / built.name)
+        out = run_host("runtime", tmp)
+    assert "queue=live" in out
+    assert "auth=stub" in out
+    assert "resync=stub" in out
 
 
 def test_catalog_fixture_calls_roster():
