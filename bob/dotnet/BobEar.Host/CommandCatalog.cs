@@ -7,6 +7,7 @@ namespace BobEar.Host;
 public sealed class CommandCatalog
 {
     CompositionContainer? _container;
+    SeatMakers? _makers;
     public List<Lazy<IEarCommand, ICommandMetadata>> Commands { get; } = new();
     public List<Lazy<ISeatType, ISeatMetadata>> Seats { get; } = new();
     public List<string> Rejected { get; } = new();
@@ -41,6 +42,8 @@ public sealed class CommandCatalog
         }
         found._container = new CompositionContainer(catalog);
         var container = found._container;
+        found._makers = new SeatMakers();
+        container.ComposeParts(found._makers);
         foreach (var part in container.GetExports<IEarCommand, ICommandMetadata>())
         {
             if (!Keep(part.Metadata.CommandName, part.Metadata.Syntax, part.Metadata.Help, found))
@@ -86,4 +89,36 @@ public sealed class CommandCatalog
         }
         return part.Value.Execute(host, request);
     }
+
+    public ComposedSeat? Compose(string seatType)
+    {
+        var maker = _makers?.Makers.FirstOrDefault(item => item.Metadata.SeatType.Equals(seatType, StringComparison.OrdinalIgnoreCase));
+        if (maker == null)
+        {
+            return null;
+        }
+        return new ComposedSeat(maker.Metadata.SeatType, maker.CreateExport());
+    }
+}
+
+public sealed class ComposedSeat : IDisposable
+{
+    readonly ExportLifetimeContext<ISeatType> _life;
+
+    internal ComposedSeat(string type, ExportLifetimeContext<ISeatType> life)
+    {
+        Type = type;
+        _life = life;
+    }
+
+    public string Type { get; }
+    public ISeatType Value => _life.Value;
+
+    public void Dispose() => _life.Dispose();
+}
+
+sealed class SeatMakers
+{
+    [ImportMany]
+    public IEnumerable<ExportFactory<ISeatType, ISeatMetadata>> Makers { get; set; } = Array.Empty<ExportFactory<ISeatType, ISeatMetadata>>();
 }

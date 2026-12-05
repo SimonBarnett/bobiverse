@@ -5,6 +5,7 @@ namespace BobEar.Seat.Copilot;
 
 public sealed record CopilotStart(string Executable, string Workspace, bool FuelKnown, bool ModelReady);
 
+[PartCreationPolicy(CreationPolicy.NonShared)]
 [Export(typeof(ISeatType))]
 [ExportMetadata("SeatType", "copilot")]
 [ExportMetadata("Syntax", "{machine}-copilotNN")]
