@@ -30,8 +30,7 @@ Parent digest: https://github.com/SimonBarnett/bobiverse/issues/13332 (`fr-diges
 | #13356 | Jeeves command: installtest |
 | #13357 | Jeeves command: register |
 | #13358 | Jeeves command: unregister |
-| #13359 | Jeeves command: pin |
-| #13360 | Jeeves command: unpin |
+| #13359 | Jeeves command: pin (+row, -row) |
 | #13361 | Jeeves command: cleargiveup |
 | #13362 | Jeeves command: startworker |
 | #13363 | Jeeves command: ping |
