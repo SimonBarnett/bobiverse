@@ -20,7 +20,7 @@ public sealed class StatusCommand : IJeevesCommand
             $"queue: unaccepted={counts.Unaccepted} accepted={counts.Accepted}",
             $"workers: busy={counts.Busy}",
             $"roster: machines={api.Roster.MachineCount} ({api.Roster.MachineIds})",
-            "last_resync: roster " + (age is int seconds ? seconds + "s ago" : "n/a"),
+            "last_resync: roster " + (age is int seconds ? FormatAge(seconds) + " ago" : "n/a"),
             NextLine(api),
         };
         foreach (var hook in api.Webhooks.Ages(api.Utc))
@@ -29,6 +29,18 @@ public sealed class StatusCommand : IJeevesCommand
         lines.Add(stuck.Count == 0 ? "stuck: (none)" : "stuck: " + stuck.Count);
         lines.AddRange(stuck);
         return lines;
+    }
+
+    internal static string FormatAge(int seconds)
+    {
+        if (seconds < 0)
+        {
+            seconds = 0;
+        }
+        var hours = seconds / 3600;
+        var minutes = (seconds % 3600) / 60;
+        var remain = seconds % 60;
+        return hours + "h " + minutes + "m " + remain + "s";
     }
 
     static string NextLine(IHostApi api)

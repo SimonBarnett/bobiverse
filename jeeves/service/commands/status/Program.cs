@@ -146,5 +146,6 @@ File.WriteAllText(focus, "{\"strict\":true,\"repos\":{\"SimonBarnett/bobiverse\"
 Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", queue);
 Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", focus);
 foreach (var line in new StatusCommand().Execute(api, Req("!status"))) Console.WriteLine(line);
+Console.WriteLine("age=" + StatusCommand.FormatAge(7388));
 
 return 0; } }
