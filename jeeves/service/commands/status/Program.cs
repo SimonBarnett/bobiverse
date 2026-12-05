@@ -29,7 +29,7 @@ sealed class FakeAuth : IAuthEngine
     public bool Allow { get; set; } = true;
     public string Classify(string nick, string account) => Allow ? "owner" : "none";
     public bool May(string command, string nick, string account) => Allow || command is "help" or "status" or "ping";
-    public string DeniedLine(string command) => command + ": denied (simon or bob-* ops only)";
+    public string DeniedLine(string command) => command + ": denied (ops or halfops required)";
     public bool RegisterAllowed(bool opOrHalfop) => opOrHalfop;
 }
 sealed class FakeResync : IResyncEngine

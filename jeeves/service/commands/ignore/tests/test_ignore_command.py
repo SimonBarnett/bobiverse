@@ -11,4 +11,4 @@ def test_reply():
     assert 'ignore: already ignoring SimonBarnett/bobiverse (purged 1 queued)' in out
     assert 'unignore: resumed SimonBarnett/bobiverse (new events only)' in out
     assert 'use !ignore, !ignore +owner/name, or !ignore -owner/name' in out
-    assert 'ignore: denied (simon or bob-* ops only)' in out
+    assert 'ignore: denied (ops or halfops required)' in out

@@ -11,13 +11,11 @@ def test_auth_matrix():
         capture_output=True, text=True, check=False)
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
-    assert "owner" in out
     assert "ear" in out
     assert "none" in out
     assert "monitor" in out
-    assert "ear-yes" in out
-    assert "stranger-no" in out
-    assert "focus-yes" in out
-    assert "assign: denied (simon or bob-* ops only)" in out
+    assert "stranger-yes" in out
+    assert "build: denied (ops or halfops required)" in out
+    assert "simon" not in out
     assert "reg-no" in out
     assert "reg-op" in out

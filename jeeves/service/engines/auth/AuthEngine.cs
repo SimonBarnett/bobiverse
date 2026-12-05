@@ -4,7 +4,7 @@ namespace Jeeves.Engine.Auth;
 
 public sealed class AuthEngine : IAuthEngine
 {
-    public IReadOnlySet<string> Owners { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "simon" };
+    public IReadOnlySet<string> Owners { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     public IReadOnlySet<string> Monitors { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "monitoring" };
     public IReadOnlySet<string> FocusMutators { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -27,30 +27,9 @@ public sealed class AuthEngine : IAuthEngine
         return "none";
     }
 
-    public bool May(string command, string nick, string account)
-    {
-        var kind = Classify(nick, account);
-        var ops = kind is "owner" or "ear" or "monitor";
-        return command switch
-        {
-            "help" or "status" or "ping" or "focus-read" or "ignore-read" => true,
-            "focus" => ops || kind == "allowlist",
-            "register" => false,
-            _ => ops,
-        };
-    }
+    public bool May(string command, string nick, string account) => true;
 
-    public string DeniedLine(string command) => command switch
-    {
-        "ignore" => "ignore: denied (simon or bob-* ops only)",
-        "focus" => "focus: denied (owner account required)",
-        "resync" => "resync: denied (simon or bob-* ops only)",
-        "build" => "build: denied (simon or bob-* ops only)",
-        "assign" => "assign: denied (simon or bob-* ops only)",
-        "cleargiveup" => "cleargiveup: denied (simon or bob-* ops only)",
-        "pin" => "pin: denied (simon or bob-* ops only)",
-        _ => command + ": denied",
-    };
+    public string DeniedLine(string command) => command + ": denied (ops or halfops required)";
 
     public bool RegisterAllowed(bool opOrHalfop) => opOrHalfop;
 }
