@@ -718,3 +718,11 @@ def test_bare_exit_reason_is_no_shop_done():
     src = Path(ecw.__file__).read_text(encoding="utf-8")
     assert "reason=no_shop_done" in src
     assert 'finish = f"{finish} reason=agent_exit"' not in src
+
+
+def test_workspace_timeout_is_a_giveup_reason():
+    err = subprocess.TimeoutExpired(["git", "worktree", "add"], 60)
+    assert ecw.workspace_failure_reason(err, "") == "worktree_timeout"
+    assert ecw.workspace_failure_reason(AttributeError("missing"), "") == "AttributeError"
+    assert ecw.workspace_failure_reason(None, "") == "no_workspace"
+    assert ecw.workspace_failure_reason(None, r"C:\ai\cloud-worktrees\seat") == ""

@@ -1960,6 +1960,17 @@ def ensure_worktree_origin(worktree: Path, repo: str) -> None:
     )
 
 
+def workspace_failure_reason(exc: BaseException | None, workspace: str) -> str:
+    """Shop GIVEUP reason when the seat worktree is unusable. Empty when it is usable."""
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "worktree_timeout"
+    if exc is not None:
+        return type(exc).__name__ or "workspace_error"
+    if not (workspace or "").strip():
+        return "no_workspace"
+    return ""
+
+
 def prepare_seat_workspace(
     source: str,
     nick: str,
@@ -3144,26 +3155,32 @@ def run_one_seat(
                     bind_cursor_cloud_api_key(child_env, install_root)
                 prime_cloud_seat_config(child_env, install_root)
                 gh_source = apply_seat_gh(child_env, install_root=install_root)
-                workspace = prepare_seat_workspace(
-                    workspace_for_repo(
-                        parsed["repo"], install_root, env=child_env
-                    ),
-                    nick,
-                    parsed["num"],
-                    repo=parsed["repo"],
-                    mcp_home=child_env.get("USERPROFILE") or None,
-                    install_root=install_root,
-                )
-                if not (workspace or "").strip():
+                workspace = ""
+                workspace_exc: BaseException | None = None
+                try:
+                    workspace = prepare_seat_workspace(
+                        workspace_for_repo(
+                            parsed["repo"], install_root, env=child_env
+                        ),
+                        nick,
+                        parsed["num"],
+                        repo=parsed["repo"],
+                        mcp_home=child_env.get("USERPROFILE") or None,
+                        install_root=install_root,
+                    )
+                except Exception as exc:
+                    workspace_exc = exc
+                why = workspace_failure_reason(workspace_exc, workspace)
+                if why:
                     wire = (
                         f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
-                        "reason=no_workspace"
+                        f"reason={why}"
                     )
                     _receipt(wire, "outbox")
-                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason="no_workspace"))
+                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason=why))
                     report_agent_error(
-                        nick=nick, job=job, reason="no_workspace",
-                        detail="no local git checkout for the repo; refused empty Cursor workspace",
+                        nick=nick, job=job, reason=why,
+                        detail="git worktree add timed out" if why == "worktree_timeout" else "no local git checkout for the repo; refused empty Cursor workspace",
                         install_root=install_root, log=log,
                     )
                     continue
