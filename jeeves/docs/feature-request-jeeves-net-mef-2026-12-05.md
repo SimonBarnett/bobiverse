@@ -44,7 +44,7 @@ LOCKED
 
 ## Architecture
 
-The host process owns IRC and the engines. Command parts call the host API. They do not open sockets.
+The host process owns IRC and the engines. Command parts call the host API, including roster and ChanServ. They do not open sockets and they do not talk to ChanServ themselves.
 
 Host loads a command part and the part calls the host API.
 
