@@ -4,7 +4,7 @@ using BobEar.Contracts;
 var host = new FakeHost();
 var cmd = new SeatsCommand();
 var mode = args.Length == 0 ? "list" : args[0];
-EarRequest Req(string text, string channel = "#redqueen", string nick = "simon", string account = "simon", bool op = false) =>
+EarRequest Req(string text, string channel = "#redqueen", string nick = "simon", string account = "simon", bool op = true) =>
     new(nick, account, text, channel, false, "redqueen", op);
 
 switch (mode)
@@ -45,8 +45,10 @@ switch (mode)
         break;
     case "auth":
         host.Types.Add("cursor");
-        Print(cmd.Execute(host, Req("!seats cursor 1", nick: "stranger", account: "")));
-        Print(cmd.Execute(host, Req("!seats cursor 1", nick: "op", account: "op", op: true)));
+        Print(cmd.Execute(host, Req("!seats cursor 1", nick: "stranger", account: "simon", op: false)));
+        Print(cmd.Execute(host, Req("!seats cursor 1", nick: "op", account: "", op: true)));
+        Print(cmd.Execute(host, new EarRequest("op", "", "!seats", "op", true, "redqueen", true)));
+        Print(cmd.Execute(host, new EarRequest("stranger", "simon", "!seats", "stranger", true, "redqueen", false)));
         Console.WriteLine("writes=" + host.Writes);
         break;
     case "unknown":

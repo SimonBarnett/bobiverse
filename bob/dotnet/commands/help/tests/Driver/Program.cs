@@ -45,6 +45,9 @@ switch (mode)
     case "silent":
         Console.WriteLine("lines=" + cmd.Execute(host, Req("!help", "#bobiverse")).Count);
         break;
+    case "pm":
+        foreach (var line in cmd.Execute(host, new EarRequest("simon", "simon", "!help", "simon", true, "redqueen", false))) Console.WriteLine(line);
+        break;
     case "from-dll":
         foreach (var line in cmd.Execute(host, Req("!help"))) Console.WriteLine(line);
         break;

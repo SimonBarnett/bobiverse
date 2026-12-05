@@ -47,7 +47,8 @@ def test_old_lines_unknown_and_off_shop_do_not_write():
     assert "loaded: cursor" in unknown
     assert "writes=0" in unknown
     auth = run("auth")
-    assert "NACK seats: not verified" in auth
+    assert auth.count("NACK seats: not op") == 2
+    assert "simon" not in auth
     assert "ACK seats max 1" in auth
 
 

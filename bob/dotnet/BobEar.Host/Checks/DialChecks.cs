@@ -109,6 +109,39 @@ public static class DialChecks
         }
         var cmdBodies = cmdSocket.Sent.Select(s => s.EndsWith("\r\n", StringComparison.Ordinal) ? s.Substring(0, s.Length - 2) : s).ToList();
         Console.WriteLine(heard.Contains("simon !help") && cmdBodies.Contains("PRIVMSG #redqueen :help-ok") ? "cmd-reply=yes" : "cmd-reply=no");
+
+        var place = new ScriptSocket(new[]
+        {
+            ":irc 001 Bob-redqueen :Welcome",
+            ":Bob-redqueen JOIN #redqueen",
+            ":irc 353 Bob-redqueen = #redqueen :@OpNick Bob-redqueen",
+            ":OpNick!u@h PRIVMSG #redqueen :!seats",
+            ":Stranger!u@h PRIVMSG #redqueen :!seats",
+            ":OpNick!u@h PRIVMSG Bob-redqueen :!seats",
+        });
+        try
+        {
+            EarDial.RunAsync(new EarDialRequest
+            {
+                Url = "wss://wsirc.ntsa.uk/",
+                Nick = "Bob-redqueen",
+                User = "bob",
+                Machine = "redqueen",
+                Channels = new[] { "#redqueen" },
+                StopAfterJoin = false,
+                RegistrationTimeout = TimeSpan.FromSeconds(2),
+                OnCommand = request => new[] { request.OpOrHalfOp ? "seats-ok" : "NACK seats: not op" },
+            }, place, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "socket-closed")
+        {
+        }
+        var placeBodies = place.Sent.Select(s => s.EndsWith("\r\n", StringComparison.Ordinal) ? s.Substring(0, s.Length - 2) : s).ToList();
+        var channelOk = placeBodies.Contains("PRIVMSG #redqueen :seats-ok");
+        var channelNack = placeBodies.Contains("PRIVMSG #redqueen :NACK seats: not op");
+        var pmOk = placeBodies.Contains("PRIVMSG OpNick :seats-ok");
+        var pmInChannel = placeBodies.Contains("PRIVMSG #redqueen :seats-ok") && placeBodies.Contains("PRIVMSG OpNick :NACK seats: not op");
+        Console.WriteLine(channelOk && channelNack && pmOk && !pmInChannel ? "reply-place=yes" : "reply-place=no");
         return 0;
     }
 

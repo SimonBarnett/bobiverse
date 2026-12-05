@@ -200,6 +200,7 @@ public static class EarDial
         var registered = false;
         var joinsSent = false;
         var announced = false;
+        var ops = new EarOps();
         var need = new HashSet<string>(req.Channels.Where(c => !string.IsNullOrWhiteSpace(c)), StringComparer.OrdinalIgnoreCase);
         var deadline = DateTime.UtcNow + req.RegistrationTimeout;
         while (!cancellationToken.IsCancellationRequested)
@@ -254,6 +255,7 @@ public static class EarDial
                 {
                     continue;
                 }
+                ops.Note(line);
                 if (line.StartsWith("PING", StringComparison.OrdinalIgnoreCase))
                 {
                     var token = line.Length > 5 ? line[5..] : "";
@@ -262,7 +264,9 @@ public static class EarDial
                 }
                 if (announced && req.OnCommand != null && EarInbound.TryHeard(line, req.Nick, out var heard))
                 {
-                    var request = new EarRequest(heard.Nick, heard.Account, heard.Text, heard.IsPm ? heard.Nick : heard.Channel, heard.IsPm, req.Machine, false);
+                    var shop = "#" + req.Machine.Trim().TrimStart('#');
+                    var op = !string.IsNullOrWhiteSpace(req.Machine) && ops.IsOp(shop, heard.Nick);
+                    var request = new EarRequest(heard.Nick, heard.Account, heard.Text, heard.IsPm ? heard.Nick : heard.Channel, heard.IsPm, req.Machine, op);
                     IReadOnlyList<string> replies;
                     try
                     {
@@ -355,6 +359,10 @@ public static class EarDial
                     {
                         log("joined=yes");
                         announced = true;
+                        if (!string.IsNullOrWhiteSpace(req.Machine))
+                        {
+                            await Send("NAMES #" + req.Machine.Trim().TrimStart('#')).ConfigureAwait(false);
+                        }
                     }
                     Drain(req, socket, log, cancellationToken);
                     if (req.StopAfterJoin)
