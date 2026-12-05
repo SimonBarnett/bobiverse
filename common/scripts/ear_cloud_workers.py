@@ -3167,16 +3167,37 @@ def run_one_seat(
                         install_root=install_root, log=log,
                     )
                     continue
-                prompt = job_prompt(
-                    trailing.strip(),
-                    parsed["task"],
-                    parsed["repo"],
-                    parsed["num"],
-                    shop,
-                    str(outbox),
-                    nick,
-                    install_root=install_root,
-                )
+                try:
+                    prompt = job_prompt(
+                        trailing.strip(),
+                        parsed["task"],
+                        parsed["repo"],
+                        parsed["num"],
+                        shop,
+                        str(outbox),
+                        nick,
+                        install_root=install_root,
+                    )
+                except Exception as exc:
+                    # ACK is already on the wire. Leaving the exception to the
+                    # seat retry loop offers the same job again with no GIVEUP.
+                    why = type(exc).__name__ or "error"
+                    wire = (
+                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
+                        f"reason={why}"
+                    )
+                    _receipt(wire, "outbox")
+                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason=why))
+                    report_agent_error(
+                        nick=nick,
+                        job=job,
+                        reason=why,
+                        detail=safe_irc_reason(str(exc)) or why,
+                        install_root=install_root,
+                        log=log,
+                        exc=exc,
+                    )
+                    continue
                 if gh_source == "none":
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _receipt(wire, "outbox")
