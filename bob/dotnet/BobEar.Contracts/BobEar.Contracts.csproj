@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>BobEar.Contracts</AssemblyName>
+    <RootNamespace>BobEar.Contracts</RootNamespace>
+    <Description>IRC, command, and seat-type contracts for the net8 Bob ear. Plugins reference this assembly, never the host.</Description>
+  </PropertyGroup>
+</Project>
