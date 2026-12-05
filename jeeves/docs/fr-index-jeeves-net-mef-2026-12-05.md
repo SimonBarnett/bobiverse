@@ -26,7 +26,6 @@ Parent digest: https://github.com/SimonBarnett/bobiverse/issues/13332 (`fr-diges
 | #13357 | Jeeves command: register (+channel, -channel) |
 | #13359 | Jeeves command: pin (+row, -row) |
 | #13361 | Jeeves command: cleargiveup |
-| #13362 | Jeeves command: startworker queues only, never launches |
 | #13363 | Jeeves command: ping |
 | #13364 | Jeeves command: shopwire |
 | #13365 | Install Jeeves net8 service and remove NSSM |
