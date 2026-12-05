@@ -15,7 +15,6 @@ Parent digest: https://github.com/SimonBarnett/bobiverse/issues/13332 (`fr-diges
 | #13339 | Jeeves failure path: intake, log, announce, and service stop |
 | #13340 | Jeeves per-command build YAML under commands/ |
 | #13341 | Jeeves command: help |
-| #13343 | Jeeves command: filter |
 | #13344 | Jeeves command: status |
 | #13345 | Jeeves command: stuck |
 | #13346 | Jeeves command: focus (+add, -remove, bare list) |
