@@ -135,6 +135,10 @@ public static class Program
                 q.Joined = true;
                 Console.WriteLine(q.Joined ? "ready" : "held");
                 return 0;
+            case "runtime":
+                var loaded = EngineCatalog.Load(args.ElementAtOrDefault(1) ?? "");
+                Console.WriteLine(ChairRuntime.Summary(0, loaded));
+                return loaded.Queue is null ? 1 : 0;
             default:
                 Console.Error.WriteLine("unknown self-check");
                 return 1;
@@ -144,5 +148,12 @@ public static class Program
 
 public sealed class ChairWorker : BackgroundService
 {
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.Delay(Timeout.Infinite, stoppingToken);
+    HostApi? _api;
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        _api = ChairRuntime.Compose();
+        Console.WriteLine("loaded " + _api.CatalogPath);
+        return Task.Delay(Timeout.Infinite, stoppingToken);
+    }
 }

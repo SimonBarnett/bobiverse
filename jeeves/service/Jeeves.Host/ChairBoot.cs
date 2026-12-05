@@ -62,9 +62,16 @@ public static class ChairBoot
 
     public static HttpListener? BindCallback(int port = 7700)
     {
-        var listener = new HttpListener();
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
-        return listener;
+        try
+        {
+            var listener = new HttpListener();
+            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            listener.Start();
+            return listener;
+        }
+        catch (HttpListenerException)
+        {
+            return null;
+        }
     }
 }
