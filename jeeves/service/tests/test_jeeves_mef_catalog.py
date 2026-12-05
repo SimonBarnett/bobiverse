@@ -1,0 +1,95 @@
+"""Host catalog: one fixture part, no compile-time command reference."""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HOST = ROOT / "Jeeves.Host" / "Jeeves.Host.csproj"
+FIXTURE = ROOT / "tests" / "FixturePart" / "FixturePart.csproj"
+
+
+def run_host(*args: str) -> str:
+    proc = subprocess.run(
+        ["dotnet", "run", "--project", str(HOST), "-c", "Release", "--no-build", "--", "--self-check", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 0, out
+    return out
+
+
+def test_host_csproj_has_no_command_reference():
+    text = (ROOT / "Jeeves.Host" / "Jeeves.Host.csproj").read_text(encoding="utf-8")
+    assert "service/commands" not in text.replace("\\", "/")
+    assert "FixturePart" not in text
+
+
+def test_catalog_fixture_calls_roster():
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    subprocess.check_call(["dotnet", "build", str(FIXTURE), "-c", "Release", "-v", "q"])
+    built = next((ROOT / "tests" / "FixturePart" / "bin").rglob("Jeeves.FixturePart.dll"))
+    with tempfile.TemporaryDirectory() as tmp:
+        shutil.copy(built, Path(tmp) / "Jeeves.FixturePart.dll")
+        out = run_host("catalog", tmp)
+    assert "parts=1" in out
+    assert "fixture-called" in out
+    assert "roster:ok" in out
+
+
+def test_reader_sample_1_stays_running():
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("reader-1")
+    assert "Running" in out
+    assert "socket-open" in out
+    assert "reconnects=0" in out
+    src = (ROOT / "Jeeves.Host" / "IrcSession.cs").read_text(encoding="utf-8")
+    assert "Environment.Exit" not in src
+    assert "FailFast" not in src
+
+
+def test_reader_sample_2_rejoins():
+    out = run_host("reader-2")
+    assert "Running" in out
+    assert "joined" in out
+    assert "reconnects=1" in out
+
+
+def test_transport_is_websocket_443():
+    out = run_host("transport")
+    assert "refuse irc://irc.example:6667/" in out
+    assert "refuse ircs://irc.example:6697/" in out
+    assert "refuse wss://irc.example:6697/" in out
+    assert "ok wss://irc.example:443/" in out
+
+
+def test_bare_argv_exit_2_and_host_pin_and_nick():
+    assert "exit 2" in run_host("bare-argv")
+    assert "exit 4" in run_host("host-pin", "redqueen", "walrus")
+    assert "allowed" in run_host("host-pin", "walrus", "walrus")
+    nick = run_host("nick-taken")
+    assert "nick-taken" in nick
+    assert "no-suffix" in nick
+
+
+def test_appliance_env_wins():
+    out = run_host("appliance")
+    assert "from-env" in out
+    assert "from-file" in out
+
+
+def test_join_hold_flag():
+    out = run_host("join-hold")
+    assert "held" in out
+    assert "ready" in out
+
+
+def test_service_tests_do_not_call_command_suites():
+    workflow = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "build-jeeves-service.yml"
+    text = workflow.read_text(encoding="utf-8")
+    assert "jeeves/service/tests" in text
+    assert "commands/" not in text.split("pytest")[-1]

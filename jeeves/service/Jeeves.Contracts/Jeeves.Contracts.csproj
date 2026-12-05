@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Jeeves.Contracts</AssemblyName>
+    <RootNamespace>Jeeves.Contracts</RootNamespace>
+    <Description>Host API contracts for the net8 chair. Command projects reference this, never the host.</Description>
+  </PropertyGroup>
+</Project>

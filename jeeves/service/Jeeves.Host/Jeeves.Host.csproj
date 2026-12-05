@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>jeeves-service</AssemblyName>
+    <RootNamespace>Jeeves.Host</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <Description>net8 Windows service chair. No compile-time reference to command projects.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Jeeves.Contracts\Jeeves.Contracts.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />
+    <PackageReference Include="System.Composition" Version="8.0.0" />
+    <PackageReference Include="System.Composition.Hosting" Version="8.0.0" />
+  </ItemGroup>
+</Project>
