@@ -93,6 +93,7 @@ def test_agent_error_posts_intake(tmp_path, monkeypatch):
     def _open(request, timeout=0):
         sent["url"] = request.full_url
         sent["body"] = request.data.decode()
+        sent["ua"] = request.get_header("User-agent")
         return _Resp()
 
     lines = []
@@ -106,6 +107,7 @@ def test_agent_error_posts_intake(tmp_path, monkeypatch):
         opener=_open,
     )
     assert sent["url"].endswith("/bob/v1/intake")
+    assert sent["ua"] == "bob-ear-intake"
     doc = json.loads(sent["body"])
     assert doc["repo"] == "SimonBarnett/bobiverse"
     assert doc["dedupe_key"] == doc["idempotency_key"]
