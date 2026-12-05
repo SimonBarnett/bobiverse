@@ -1,0 +1,3 @@
+name: shopwire
+project: jeeves/service/commands/shopwire
+tests: jeeves/service/commands/shopwire/tests
