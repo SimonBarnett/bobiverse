@@ -60,5 +60,67 @@ public static class EarBoot
 
 public sealed class EarWorker : BackgroundService
 {
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.Delay(Timeout.Infinite, stoppingToken);
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var machine = Environment.GetEnvironmentVariable("BOB_MACHINE");
+        if (string.IsNullOrWhiteSpace(machine))
+        {
+            machine = Environment.MachineName;
+        }
+        var root = Environment.GetEnvironmentVariable("BOB_INSTALL_ROOT");
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            root = @"C:\ai\bob";
+        }
+        var home = Environment.GetEnvironmentVariable("BOB_HOME");
+        if (string.IsNullOrWhiteSpace(home))
+        {
+            home = Path.Combine(root, "home");
+        }
+        var url = Environment.GetEnvironmentVariable("BOB_EAR_WSS");
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = "wss://wsirc.ntsa.uk/";
+        }
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("BOB_EAR_LOG")))
+        {
+            Environment.SetEnvironmentVariable("BOB_EAR_LOG", Path.Combine(home, "logs", "ear-net.log"));
+        }
+        var req = new EarDialRequest
+        {
+            Url = url,
+            Nick = EarBoot.EarNick(machine),
+            User = "bob",
+            Channels = EarBoot.Channels(machine),
+            ServerPassword = EarSecret.Read(Path.Combine(root, "config", "ergo.password")),
+            SaslUser = "bob-" + machine.Trim().ToLowerInvariant(),
+            SaslPassword = EarSecret.Read(Path.Combine(home, "nickserv.password")),
+            OutboxPath = Path.Combine(home, "outbox.txt"),
+            PosPath = Path.Combine(home, "outbox.txt.pos"),
+        };
+        await using var socket = new ClientEarSocket();
+        await EarDial.RunAsync(req, socket, Log, stoppingToken).ConfigureAwait(false);
+    }
+
+    static void Log(string line)
+    {
+        Console.WriteLine(line);
+        var path = Environment.GetEnvironmentVariable("BOB_EAR_LOG");
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+        try
+        {
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+            File.AppendAllText(path, line + Environment.NewLine);
+        }
+        catch (Exception)
+        {
+        }
+    }
 }
