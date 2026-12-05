@@ -42,6 +42,42 @@ public static class DialChecks
         var crlf = socket.Sent.Count > 0 && socket.Sent.All(s => s.EndsWith("\r\n", StringComparison.Ordinal) && !s.Substring(0, s.Length - 2).Contains('\r') && !s.Substring(0, s.Length - 2).Contains('\n'));
         Console.WriteLine(crlf ? "crlf=yes" : "crlf=no");
         Console.WriteLine("connect=" + socket.Connected);
+
+        var hold = new ScriptSocket(new[]
+        {
+            ":irc CAP * ACK :sasl",
+            "AUTHENTICATE +",
+            ":irc 903 Bob-redqueen :SASL authentication successful",
+            ":irc 001 Bob-redqueen :Welcome",
+            ":Bob-redqueen JOIN #bobiverse",
+            ":Bob-redqueen JOIN #wonderland",
+            ":Bob-redqueen JOIN #redqueen",
+        })
+        { Hold = true };
+        var post = new List<string>();
+        var started = DateTime.UtcNow;
+        using var stay = new CancellationTokenSource(TimeSpan.FromMilliseconds(700));
+        try
+        {
+            EarDial.RunAsync(new EarDialRequest
+            {
+                Url = "wss://wsirc.ntsa.uk/",
+                Nick = "Bob-redqueen",
+                User = "bob",
+                Channels = new[] { "#bobiverse", "#wonderland", "#redqueen" },
+                ServerPassword = secret,
+                SaslUser = "bob-redqueen",
+                SaslPassword = secret,
+                StopAfterJoin = false,
+                RegistrationTimeout = TimeSpan.FromMilliseconds(150),
+            }, hold, post.Add, stay.Token).GetAwaiter().GetResult();
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "socket-closed")
+        {
+        }
+        var stayed = DateTime.UtcNow - started;
+        var postLog = string.Join("\n", post);
+        Console.WriteLine(postLog.Contains("registration-timeout", StringComparison.Ordinal) || stayed < TimeSpan.FromMilliseconds(400) ? "post-join-timeout=yes" : "post-join-timeout=no");
         return 0;
     }
 
@@ -50,6 +86,7 @@ public static class DialChecks
         readonly Queue<string> _frames;
         public List<string> Sent { get; } = new();
         public string Connected { get; private set; } = "";
+        public bool Hold { get; init; }
 
         public ScriptSocket(IEnumerable<string> frames) => _frames = new Queue<string>(frames);
 
@@ -69,7 +106,13 @@ public static class DialChecks
         {
             if (_frames.Count == 0)
             {
-                return Task.FromResult<string?>(null);
+                if (!Hold)
+                {
+                    return Task.FromResult<string?>(null);
+                }
+                var done = new TaskCompletionSource<string?>();
+                cancellationToken.Register(() => done.TrySetResult(null));
+                return done.Task;
             }
             return Task.FromResult<string?>(_frames.Dequeue());
         }
