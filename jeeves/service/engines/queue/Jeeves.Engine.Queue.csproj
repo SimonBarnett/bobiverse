@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Jeeves.Engine.Queue</AssemblyName>
+    <RootNamespace>Jeeves.Engine.Queue</RootNamespace>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Jeeves.Contracts\Jeeves.Contracts.csproj" />
+  </ItemGroup>
+</Project>
