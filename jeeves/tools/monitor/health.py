@@ -6,6 +6,10 @@ while Ergo is up, EXIT 1 and optionally heal (start chair + BobCallback/W3SVC), 
 re-probe local :7700 and public report before returning OK. Never touch Ergo/BobIrcd.
 
 FR #9864: digest-ok XOR report-fail => EXIT 1 + fingerprint ``webhook:digest_ok_report_hang``.
+
+FR #13206: ircJeeves Status=Paused / PausePending needs Resume-Service (Start-Service alone
+does not clear Pause). Heal prefers Resume then falls through to Start; fingerprint
+``chair:ircjeeves_paused`` until Running.
 """
 from __future__ import annotations
 
@@ -256,7 +260,11 @@ def probe_public_digest(
 
 
 def heal_start_ircjeeves() -> dict[str, Any]:
-    """Start ircJeeves when Stopped. Never touches Ergo or BobIrcd (FR #9836)."""
+    """Start/resume ircJeeves when Stopped or Paused. Never Ergo/BobIrcd (FR #9836/#13206).
+
+    FR #13206: Status=Paused / PausePending is not cleared by Start-Service alone.
+    Prefer Resume-Service; on resume failure fall through to Start-Service.
+    """
     if sys.platform != "win32":
         return {"ok": False, "skipped": "non_win32"}
     actions: list[str] = []
@@ -271,6 +279,16 @@ def heal_start_ircjeeves() -> dict[str, Any]:
                     "$s=Get-Service -Name 'ircJeeves' -ErrorAction SilentlyContinue; "
                     "if (-not $s) { 'missing' } "
                     "elseif ($s.Status -eq 'Running') { 'already_running' } "
+                    "elseif ($s.Status -eq 'Paused' -or $s.Status -eq 'PausePending') { "
+                    "  Resume-Service ircJeeves -ErrorAction SilentlyContinue; "
+                    "  Start-Sleep -Seconds 2; "
+                    "  $after=(Get-Service ircJeeves -ErrorAction SilentlyContinue).Status; "
+                    "  if ($after -eq 'Running') { 'service_resume' } "
+                    "  else { "
+                    "    Start-Service ircJeeves -ErrorAction SilentlyContinue; "
+                    "    Start-Sleep -Seconds 2; "
+                    "    if ((Get-Service ircJeeves -ErrorAction SilentlyContinue).Status -eq 'Running') { "
+                    "      'service_start_after_resume_fail' } else { 'service_resume_failed' } } } "
                     "else { Start-Service ircJeeves -ErrorAction SilentlyContinue; "
                     "  Start-Sleep -Seconds 2; "
                     "  if ((Get-Service ircJeeves -ErrorAction SilentlyContinue).Status -eq 'Running') { "
@@ -284,7 +302,12 @@ def heal_start_ircjeeves() -> dict[str, Any]:
         out = (r.stdout or "").strip()
         if out:
             actions.append(out.splitlines()[-1].strip())
-        ok = bool(actions) and actions[-1] in ("service_start", "already_running")
+        ok = bool(actions) and actions[-1] in (
+            "service_start",
+            "already_running",
+            "service_resume",
+            "service_start_after_resume_fail",
+        )
         return {"ok": ok, "actions": actions, "rc": r.returncode}
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}:{exc}", "actions": actions}
@@ -489,6 +512,13 @@ def check(args):
                     f"CAST IRON FR #9836: ircJeeves={irc_state} (intended-up StartType={irc_start}) "
                     f"while Ergo up; public={public_detail}"
                 )
+            if irc_state.lower() in ("paused", "pausepending"):
+                fingerprint = "chair:ircjeeves_paused"
+                if not any("13206" in f for f in findings):
+                    findings.append(
+                        f"CAST IRON FR #13206: ircJeeves={irc_state} needs Resume-Service "
+                        f"(Start-Service alone does not clear Pause; fingerprint={fingerprint})"
+                    )
 
     # FR #9864: digest-ok XOR report-fail.
     xor_local = bool(local_dig_ok and not local_ok)
@@ -536,13 +566,14 @@ def check(args):
                     or "9836" in f
                     or "9826" in f
                     or "9864" in f
+                    or "13206" in f
                     or "public report" in f
                     or "local report" in f
                 )
             ]
             fingerprint = ""
             notes.append(
-                "FR #9836 heal restored ircJeeves + local/public /bob/v1/report HTTP 200"
+                "FR #9836/#13206 heal restored ircJeeves + local/public /bob/v1/report HTTP 200"
             )
         else:
             xor_local = bool(local_dig_ok and not local_ok)
@@ -597,13 +628,14 @@ def check(args):
         "ergo_up": ergo_up,
         "heal": heal,
         "remediation": (
-            "Start-Service ircJeeves; Start-Jeeves / BobCallback / schtasks BobCallback; "
+            "Resume-Service ircJeeves when Paused else Start-Service; "
+            "Start-Jeeves / BobCallback / schtasks BobCallback; "
             "optional Start-Service W3SVC; probe local :7700 and public report; "
-            "never Ergo/BobIrcd (FR #9836 / #9826 / #9864)"
+            "never Ergo/BobIrcd (FR #9836 / #9826 / #9864 / #13206)"
             if findings
             else ""
         ),
-        "fr_hint": "CAST IRON chair heal + public report (FR #9836 / #9864)",
+        "fr_hint": "CAST IRON chair heal + public report (FR #9836 / #9864 / #13206)",
     }
     if fingerprint:
         payload["fingerprint"] = fingerprint
