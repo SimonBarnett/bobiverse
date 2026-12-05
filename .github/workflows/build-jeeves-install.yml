@@ -1,0 +1,27 @@
+name: build-jeeves-install
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - jeeves/service/install/**
+      - .github/workflows/build-jeeves-install.yml
+  push:
+    branches: [main]
+    paths:
+      - jeeves/service/install/**
+      - .github/workflows/build-jeeves-install.yml
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pytest install script
+        run: python -m pytest jeeves/service/install/tests -q
