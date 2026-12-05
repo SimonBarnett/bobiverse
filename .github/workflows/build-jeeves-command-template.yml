@@ -1,0 +1,29 @@
+name: build-jeeves-command-template
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - jeeves/service/commands/_template/**
+      - .github/workflows/build-jeeves-command-template.yml
+  push:
+    branches: [main]
+    paths:
+      - jeeves/service/commands/_template/**
+      - .github/workflows/build-jeeves-command-template.yml
+
+permissions:
+  contents: read
+
+jobs:
+  template:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install pytest
+        run: python -m pip install pytest
+      - name: pytest command build template
+        run: python -m pytest jeeves/service/commands/_template/tests -q
