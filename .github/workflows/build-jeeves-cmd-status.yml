@@ -1,0 +1,32 @@
+name: build-jeeves-cmd-status
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - jeeves/service/commands/status/**
+      - jeeves/service/Jeeves.Contracts/**
+      - .github/workflows/build-jeeves-cmd-status.yml
+  push:
+    branches: [main]
+    paths:
+      - jeeves/service/commands/status/**
+      - jeeves/service/Jeeves.Contracts/**
+      - .github/workflows/build-jeeves-cmd-status.yml
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pytest status
+        run: python -m pytest jeeves/service/commands/status/tests -q
