@@ -1,0 +1,36 @@
+name: build-bob-ear-failure
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-bob-ear-failure.yml
+      - bob/dotnet/BobEar.Host/FailureCapture.cs
+      - bob/dotnet/BobEar.Host/Checks/FailureChecks.cs
+      - bob/dotnet/failure/tests/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-bob-ear-failure.yml
+      - bob/dotnet/BobEar.Host/FailureCapture.cs
+      - bob/dotnet/BobEar.Host/Checks/FailureChecks.cs
+      - bob/dotnet/failure/tests/**
+
+permissions:
+  contents: read
+
+jobs:
+  failure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install pytest
+        run: python -m pip install pytest
+      - name: pytest bob/dotnet/failure/tests
+        run: python -m pytest bob/dotnet/failure/tests -q
