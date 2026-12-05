@@ -40,4 +40,5 @@ def test_worker_dials_wss_and_redacts_secrets():
     assert "connect=wss://wsirc.ntsa.uk/" in out
     assert "crlf=yes" in out
     assert "post-join-timeout=no" in out
+    assert "cmd-reply=yes" in out
     assert "super-secret-value" not in out

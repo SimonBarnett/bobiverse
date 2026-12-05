@@ -18,15 +18,27 @@ public sealed class CommandCatalog
         {
             return found;
         }
-        var dlls = Directory.GetFiles(directory, "*.dll")
+        var dlls = Directory.GetFiles(directory, "BobEar.*.dll")
             .Where(path => !Path.GetFileName(path).StartsWith("BobEar.Contracts", StringComparison.OrdinalIgnoreCase))
+            .Where(path => !Path.GetFileName(path).StartsWith("BobEar.Host", StringComparison.OrdinalIgnoreCase))
             .Where(path => !path.EndsWith(".resources.dll", StringComparison.OrdinalIgnoreCase))
             .ToArray();
         if (dlls.Length == 0)
         {
             return found;
         }
-        var catalog = new AggregateCatalog(dlls.Select(path => new AssemblyCatalog(path)));
+        var catalog = new AggregateCatalog();
+        foreach (var path in dlls)
+        {
+            try
+            {
+                catalog.Catalogs.Add(new AssemblyCatalog(path));
+            }
+            catch (Exception)
+            {
+                found.Rejected.Add(Path.GetFileNameWithoutExtension(path));
+            }
+        }
         found._container = new CompositionContainer(catalog);
         var container = found._container;
         foreach (var part in container.GetExports<IEarCommand, ICommandMetadata>())
