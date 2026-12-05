@@ -1,0 +1,3 @@
+name: status
+project: jeeves/service/commands/status
+tests: jeeves/service/commands/status/tests
