@@ -121,6 +121,21 @@ public static class IrcLink
             nick = "Jeeves";
         }
         var channels = LoadChannels();
+        OperCred.Cred? oper = null;
+        var operState = "nocred";
+        try
+        {
+            oper = OperCred.Load();
+            if (oper is not null)
+            {
+                operState = "pending";
+            }
+        }
+        catch (Exception ex)
+        {
+            operState = "unreadable";
+            Log("oper=unreadable cause=" + ex.GetType().Name);
+        }
         using var ws = new ClientWebSocket();
         ws.Options.AddSubProtocol("text.ircv3.net");
         ws.Options.AddSubProtocol("binary.ircv3.net");
@@ -212,10 +227,29 @@ public static class IrcLink
                 }
             }
             var kind = Classify(text);
-            if (kind == "464")
+            if (kind == "464" && !welcomed)
             {
                 Log("pass-rejected");
                 return;
+            }
+            if (operState == "pending" && kind is "491" or "481")
+            {
+                operState = "failed";
+                Log("oper=failed");
+            }
+            if (operState == "pending" && kind == "381")
+            {
+                operState = "ok";
+                Log("oper=ok");
+                foreach (var line in OperCred.OpLines(true, channels, nick))
+                {
+                    await SendAsync(ws, line, stoppingToken);
+                }
+                Log("samode channels=" + channels.Count);
+            }
+            if (text.Contains(" +o ", StringComparison.Ordinal) && text.Contains(nick, StringComparison.OrdinalIgnoreCase))
+            {
+                Log("op-in " + ModeChannel(text));
             }
             if (kind == "nick-taken")
             {
@@ -230,6 +264,19 @@ public static class IrcLink
                     await SendAsync(ws, "JOIN " + channel, stoppingToken);
                 }
                 Log("channel-sync registered=" + channels.Count + " joined=" + string.Join(",", channels));
+                if (operState == "pending" && oper is OperCred.Cred cred)
+                {
+                    Log("oper-sending name=" + cred.Name);
+                    await SendAsync(ws, "OPER " + cred.Name + " " + cred.Password, stoppingToken);
+                }
+                else if (operState != "ok")
+                {
+                    foreach (var line in OperCred.OpLines(false, channels, nick))
+                    {
+                        await SendAsync(ws, line, stoppingToken);
+                    }
+                    Log("oper=" + operState + " chanserv-op=" + channels.Count);
+                }
             }
         }
     }
@@ -306,6 +353,18 @@ public static class IrcLink
             return;
         }
         found.Add(channel);
+    }
+
+    static string ModeChannel(string line)
+    {
+        foreach (var part in line.Split(' '))
+        {
+            if (part.StartsWith("#", StringComparison.Ordinal))
+            {
+                return part;
+            }
+        }
+        return "#";
     }
 
     static string Command(string line)

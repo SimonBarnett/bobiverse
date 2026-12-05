@@ -90,6 +90,11 @@ def test_irc_plan_names_the_fleet_socket_without_opening_one():
     assert "nick-taken" in out
     assert "welcome" in out
     assert "#bobiverse,#walrus" in out
+    assert "SAMODE #bobiverse +o Jeeves" in out
+    assert "SAMODE #walrus +o Jeeves" in out
+    oper = (ROOT / "Jeeves.Host" / "OperCred.cs").read_text(encoding="utf-8")
+    assert "AIRC2" in oper
+    assert "CryptUnprotectData" in oper
 
 
 def test_transport_is_websocket_443():
