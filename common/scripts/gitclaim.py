@@ -12725,34 +12725,20 @@ def is_agent_exit_giveup_reason(reason: str) -> bool:
 def seat_shop_nick_absent(home: Path, nick: str) -> bool:
     """True when this machine's shop membership omits ``nick``.
 
-    A NAMES snapshot (in-process or digest ``shop_irc_nicks``) wins over
-    ``worker_list``. Empty worker_list and no NAMES yet means presence is
-    unknown (cold digest / tests) and is not an absence. Used so idle-push
-    does not keep offering a ghost that is not on IRC (issue #10822).
+    FR #13213 / #13144: only NAMES (in-process remembered or digest
+    ``shop_irc_nicks``) authorizes dispatch. ``worker_list`` alone must not
+    — stale ``*-cloudN`` / ``*-copilotN`` rows kept offering to nicks that
+    were not on IRC. Missing membership = unknown → treat as absent for
+    idle-push (suppress). Empty ``shop_irc_nicks`` list is a known empty shop.
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
     if not me:
         return False
     nicks, _when = seat_shop_member_snapshot(home, me)
-    if nicks is not None:
-        return me.lower() not in nicks
-    cloud = bobreport.parse_cloud_seat_nick(me)
-    seat = None if cloud else bobreport.parse_seat_nick(me)
-    if cloud:
-        mid = cloud[0]
-    elif seat:
-        mid = seat[0]
-    else:
-        return False
-    try:
-        dig = bobreport.load_digest(_root(home))
-        ent = (dig.get("machines") or {}).get(mid) or {}
-        rows = bobreport._coerce_worker_list(ent.get("worker_list"))
-    except Exception:
-        return False
-    if not rows:
-        return False
-    nicks = {str((r or {}).get("nick") or "").strip().lower() for r in rows}
+    if nicks is None:
+        # Unknown shop membership: do not idle-push (FR #13144 unknown
+        # suppresses dispatch). !assign still refreshes NAMES first.
+        return True
     return me.lower() not in nicks
 
 
@@ -12972,6 +12958,9 @@ def digest_idle_ready_seats(
             if state not in ("idle", "ready", ""):
                 continue
             if worker_working_on(home, nick_c):
+                continue
+            # FR #13213: digest idle is not IRC membership.
+            if seat_shop_nick_absent(home, nick_c):
                 continue
             chan = worker_shop_channel(nick_c) or ""
             if not chan:
@@ -20707,9 +20696,10 @@ def seat_shop_member_snapshot(
 ) -> tuple[set[str] | None, str]:
     """Known shop member nicks for ``nick``'s machine.
 
-    FR #13144: ``shop_irc_nicks`` (NAMES/JOIN minus PART/QUIT) wins over
-    ``worker_list``. An empty IRC list is a known empty shop, not "unknown".
-    Returns ``(None, members_at)`` only when membership was never recorded.
+    FR #13144 / #13213: ``shop_irc_nicks`` (NAMES/JOIN minus PART/QUIT) is the
+    only digest source of truth. An empty IRC list is a known empty shop, not
+    "unknown". Returns ``(None, members_at)`` only when membership was never
+    recorded — never fall back to ``worker_list`` (stale cloud/copilot ghosts).
     FR #7186 / #10822: same snapshot ``assign_row`` uses after NAMES reconcile.
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
@@ -20736,22 +20726,9 @@ def seat_shop_member_snapshot(
         if isinstance(irc, list):
             nicks = {str(x).strip().lower() for x in irc if str(x).strip()}
             return nicks, members_at or "irc"
-        shop_rows = bobreport._coerce_worker_list(ent.get("worker_list"))
-        members_at = str(ent.get("shop_members_ts") or "")
-        if not members_at:
-            for r in shop_rows:
-                ts = str((r or {}).get("updated") or "")
-                if ts:
-                    members_at = ts
-                    break
-        if not shop_rows:
-            return None, members_at
-        nicks = {
-            str(r.get("nick") or "").strip().lower()
-            for r in shop_rows
-            if str(r.get("nick") or "").strip()
-        }
-        return nicks, members_at
+        # Missing shop_irc_nicks: unknown membership. Do not invent presence
+        # from worker_list (regression class of FR #13144 / live #13213).
+        return None, members_at
     except Exception:
         return None, ""
 
@@ -21818,15 +21795,20 @@ def assign_row(
     num = str(ident or "").strip().lstrip("#")
     live = live_seat_nicks(home)
     live_l = {n.lower() for n in live}
-    # FR #3400 / #7186: refuse assign to a nick absent from shop membership
-    # (worker_list filled by JOIN/NAMES, not !bored). Empty list = unknown
-    # presence (tests / cold digest) - do not block. Refresh NAMES once first.
-    seat_mid = bobreport.parse_seat_nick(me)
+    # FR #3400 / #7186 / #13213: refuse assign to a nick absent from shop IRC
+    # membership (NAMES/JOIN, not worker_list / !bored). Covers pid, cloud/cursor,
+    # and copilot seats. Empty shop_irc_nicks = known empty. Missing membership
+    # after NAMES refresh = refuse. Cold tests with no names_refresh stay open.
+    seat_mid = (
+        bobreport.parse_seat_nick(me)
+        or bobreport.parse_cloud_seat_nick(me)
+        or bobreport.parse_copilot_seat_nick(me)
+    )
     if seat_mid:
         nicks, members_at = seat_shop_member_snapshot(home, me)
         shop_rows_known = nicks is not None
         nicks = nicks or set()
-        if shop_rows_known and me.lower() not in nicks and callable(names_refresh):
+        if (not shop_rows_known or me.lower() not in nicks) and callable(names_refresh):
             hint = None
             with contextlib.suppress(Exception):
                 hint = names_refresh(shop)
@@ -21840,6 +21822,12 @@ def assign_row(
             return (
                 "refused",
                 f"{me}: not in the shop channel (not a live seat; members_at={snap})",
+            )
+        if not shop_rows_known and callable(names_refresh):
+            # NAMES refresh ran but membership still unknown — fail closed.
+            return (
+                "refused",
+                f"{me}: not in the shop channel (shop membership unknown after NAMES)",
             )
     # FR #6134 / #7888: refuse MRB/UAT when start_model is free or unknown.
     # A paid start_model is assignable. OpenCode with no start_model fails safe.
