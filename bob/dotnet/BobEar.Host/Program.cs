@@ -19,6 +19,10 @@ public static class Program
         {
             return SelfCheck(args.Skip(1).ToArray());
         }
+        if (args.Length > 0 && args[0] == "--probe")
+        {
+            return EarProbe.Run();
+        }
 
         var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(args);
         builder.Services.AddWindowsService(options => options.ServiceName = EarBoot.ServiceName);

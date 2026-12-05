@@ -33,6 +33,8 @@ public static class DialChecks
         Console.WriteLine(log.Contains(secret, StringComparison.Ordinal) ? "secret-in-log=yes" : "secret-in-log=no");
         Console.WriteLine(socket.Sent.Any(s => s.StartsWith("PASS ", StringComparison.Ordinal) && s.Contains(secret, StringComparison.Ordinal)) ? "pass-sent=yes" : "pass-sent=no");
         Console.WriteLine(socket.Sent.Any(s => s.StartsWith("AUTHENTICATE ", StringComparison.Ordinal) && s != "AUTHENTICATE PLAIN" && !s.Contains(secret, StringComparison.Ordinal)) ? "sasl-sent=yes" : "sasl-sent=no");
+        var crlf = socket.Sent.Count > 0 && socket.Sent.All(s => s.EndsWith("\r\n", StringComparison.Ordinal) && !s.Substring(0, s.Length - 2).Contains('\r') && !s.Substring(0, s.Length - 2).Contains('\n'));
+        Console.WriteLine(crlf ? "crlf=yes" : "crlf=no");
         Console.WriteLine("connect=" + socket.Connected);
         return 0;
     }

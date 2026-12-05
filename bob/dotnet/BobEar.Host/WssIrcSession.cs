@@ -129,7 +129,17 @@ public sealed class EarDialRequest
     public string? OutboxPath { get; init; }
     public string? PosPath { get; init; }
     public bool StopAfterJoin { get; init; }
+    public bool StopAfterRegister { get; init; }
     public TimeSpan RegistrationTimeout { get; init; } = TimeSpan.FromSeconds(20);
+}
+
+public static class EarWire
+{
+    public static string Frame(string line)
+    {
+        var text = line.TrimEnd('\r', '\n');
+        return text + "\r\n";
+    }
 }
 
 public static class EarDial
@@ -143,10 +153,11 @@ public static class EarDial
         }
         var uri = new Uri(req.Url);
         await socket.ConnectAsync(uri, cancellationToken).ConfigureAwait(false);
+        Task Send(string line) => socket.SendTextAsync(EarWire.Frame(line), cancellationToken);
         log("dial=" + uri.Scheme + "://" + uri.Host + uri.AbsolutePath);
         if (!string.IsNullOrEmpty(req.ServerPassword))
         {
-            await socket.SendTextAsync("PASS " + req.ServerPassword, cancellationToken).ConfigureAwait(false);
+            await Send("PASS " + req.ServerPassword).ConfigureAwait(false);
             log("PASS <redacted>");
         }
         else
@@ -156,16 +167,16 @@ public static class EarDial
         var sasl = !string.IsNullOrEmpty(req.SaslUser) && !string.IsNullOrEmpty(req.SaslPassword);
         if (sasl)
         {
-            await socket.SendTextAsync("CAP REQ :sasl", cancellationToken).ConfigureAwait(false);
+            await Send("CAP REQ :sasl").ConfigureAwait(false);
             log("sasl=present");
         }
         else
         {
             log("sasl=missing");
         }
-        await socket.SendTextAsync("NICK " + req.Nick, cancellationToken).ConfigureAwait(false);
+        await Send("NICK " + req.Nick).ConfigureAwait(false);
         log("NICK " + req.Nick);
-        await socket.SendTextAsync("USER " + req.User + " 0 * :bob-ear", cancellationToken).ConfigureAwait(false);
+        await Send("USER " + req.User + " 0 * :bob-ear").ConfigureAwait(false);
 
         var sentPayload = false;
         var sentCapEnd = false;
@@ -178,6 +189,7 @@ public static class EarDial
         {
             if (!registered && DateTime.UtcNow > deadline)
             {
+                log("registration-timeout");
                 throw new InvalidOperationException("registration-timeout");
             }
             var chunk = await socket.ReceiveTextAsync(cancellationToken).ConfigureAwait(false);
@@ -187,6 +199,7 @@ public static class EarDial
                 {
                     return;
                 }
+                log("socket-closed");
                 throw new InvalidOperationException("socket-closed");
             }
             foreach (var line in chunk.Replace("\r", "").Split('\n'))
@@ -198,21 +211,21 @@ public static class EarDial
                 if (line.StartsWith("PING", StringComparison.OrdinalIgnoreCase))
                 {
                     var token = line.Length > 5 ? line[5..] : "";
-                    await socket.SendTextAsync("PONG " + token, cancellationToken).ConfigureAwait(false);
+                    await Send("PONG " + token).ConfigureAwait(false);
                     continue;
                 }
                 if (sasl && !sentPayload && line.Contains("AUTHENTICATE +", StringComparison.Ordinal))
                 {
                     var raw = "\0" + req.SaslUser + "\0" + req.SaslPassword;
                     var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(raw));
-                    await socket.SendTextAsync("AUTHENTICATE " + b64, cancellationToken).ConfigureAwait(false);
+                    await Send("AUTHENTICATE " + b64).ConfigureAwait(false);
                     log("AUTHENTICATE <redacted>");
                     sentPayload = true;
                     continue;
                 }
                 if (sasl && !sentCapEnd && (line.Contains(" 903 ", StringComparison.Ordinal) || line.Contains(" 904 ", StringComparison.Ordinal) || line.Contains(" 906 ", StringComparison.Ordinal)))
                 {
-                    await socket.SendTextAsync("CAP END", cancellationToken).ConfigureAwait(false);
+                    await Send("CAP END").ConfigureAwait(false);
                     log("cap-end=yes");
                     sentCapEnd = true;
                     continue;
@@ -220,9 +233,15 @@ public static class EarDial
                 if (!registered && line.Contains(" 001 ", StringComparison.Ordinal))
                 {
                     registered = true;
+                    if (req.StopAfterRegister)
+                    {
+                        log("probe=001");
+                        await Send("QUIT :probe").ConfigureAwait(false);
+                        return;
+                    }
                     foreach (var ch in need.ToArray())
                     {
-                        await socket.SendTextAsync("JOIN " + ch, cancellationToken).ConfigureAwait(false);
+                        await Send("JOIN " + ch).ConfigureAwait(false);
                     }
                     joinsSent = true;
                     log("join=" + need.Count);
@@ -263,11 +282,52 @@ public static class EarDial
         var result = OutboxPump.Drain(req.OutboxPath, req.PosPath, (target, body) =>
         {
             var line = target.Length == 0 ? body : "PRIVMSG " + target + " :" + body;
-            socket.SendTextAsync(line, cancellationToken).GetAwaiter().GetResult();
+            socket.SendTextAsync(EarWire.Frame(line), cancellationToken).GetAwaiter().GetResult();
         });
         if (result.Sent > 0 || result.Dropped > 0)
         {
             log("outbox sent=" + result.Sent + " dropped=" + result.Dropped);
+        }
+    }
+}
+
+public static class EarProbe
+{
+    public static int Run() => RunAsync().GetAwaiter().GetResult();
+
+    static async Task<int> RunAsync()
+    {
+        var root = Environment.GetEnvironmentVariable("BOB_INSTALL_ROOT");
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            root = @"C:\ai\bob";
+        }
+        var url = Environment.GetEnvironmentVariable("BOB_EAR_WSS");
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = "wss://wsirc.ntsa.uk/";
+        }
+        var nick = "ep" + (Environment.ProcessId % 100000).ToString("D5");
+        var req = new EarDialRequest
+        {
+            Url = url,
+            Nick = nick,
+            User = "probe",
+            Channels = Array.Empty<string>(),
+            ServerPassword = EarSecret.Read(Path.Combine(root, "config", "ergo.password")),
+            StopAfterRegister = true,
+            RegistrationTimeout = TimeSpan.FromSeconds(15),
+        };
+        await using var socket = new ClientEarSocket();
+        try
+        {
+            await EarDial.RunAsync(req, socket, Console.WriteLine, CancellationToken.None).ConfigureAwait(false);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
         }
     }
 }
