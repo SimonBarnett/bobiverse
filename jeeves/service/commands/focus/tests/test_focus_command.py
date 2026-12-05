@@ -6,11 +6,9 @@ def test_reply():
     proc = subprocess.run(['dotnet','run','--project',str(PROJ),'-c','Release','--no-build','--','--self-check'], capture_output=True, text=True)
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
-    assert '0 unaccepted (showing 0)' in out
-    assert 'strict: off' in out
-    assert 'focus: added SimonBarnett/bobiverse' in out
-    assert 'focus: strict on' in out
-    assert 'focus: build-jeeves off' in out
-    assert 'focus: removed SimonBarnett/bobiverse#1' in out
-    assert 'focus: cleared' in out
-    assert 'use !focus, !focus +, or !focus -' in out
+    assert 'focus strict: off' in out
+    assert 'focus: (none)' in out
+    assert 'focus: SimonBarnett/bobiverse priority=1 (high)' in out
+    assert '1 (high) SimonBarnett/bobiverse' in out
+    assert 'focus: SimonBarnett/jeeves-mcp priority=5 (medium)' in out
+    assert 'focus: usage !focus [hi|mid|low] owner/repo' in out

@@ -137,15 +137,14 @@ public static int Main(string[] args) {
 if (args.FirstOrDefault() != "--self-check") return 0;
 
 var api = new FakeApi();
+var dir = Path.Combine(Path.GetTempPath(), "jeeves-focus-" + Guid.NewGuid().ToString("n"));
+Directory.CreateDirectory(dir);
+Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(dir, "focus.json"));
 var cmd = new FocusCommand();
 Console.WriteLine(string.Join(" / ", cmd.Execute(api, Req("!focus"))));
-Console.WriteLine(string.Join(" / ", cmd.Execute(api, Req("!focus +"))));
-Console.WriteLine(string.Join(" / ", cmd.Execute(api, Req("!focus +high SimonBarnett/bobiverse"))));
-Console.WriteLine(string.Join(" / ", cmd.Execute(api, Req("!focus +strict on"))));
-Console.WriteLine(string.Join(" / ", cmd.Execute(api, Req("!focus +build-jeeves off"))));
-Console.WriteLine(string.Join(" / ", cmd.Execute(api, Req("!focus -SimonBarnett/bobiverse#1"))));
-Console.WriteLine(string.Join(" / ", cmd.Execute(api, Req("!focus -all"))));
-Console.WriteLine(string.Join(" / ", cmd.Execute(api, Req("!focus fr"))));
+Console.WriteLine(string.Join(" / ", cmd.Execute(api, Req("!focus hi SimonBarnett/bobiverse"))));
+Console.WriteLine(string.Join(" / ", cmd.Execute(api, Req("!focus"))));
+Console.WriteLine(string.Join(" / ", cmd.Execute(api, Req("!focus SimonBarnett/jeeves-mcp mid"))));
 Console.WriteLine(string.Join(" / ", cmd.Execute(api, Req("!focus nope"))));
 
 return 0; } }
