@@ -1,0 +1,138 @@
+using Jeeves.Contracts;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace Jeeves.Host;
+
+public static class Program
+{
+    public static int Main(string[] args)
+    {
+        if (args.Length > 0 && args[0] == "--self-check")
+        {
+            return SelfCheck(args.Skip(1).ToArray());
+        }
+        var mode = ChairBoot.ModeGate(args);
+        if (mode is int code)
+        {
+            ChairBoot.Exit(code);
+            return code;
+        }
+        var hostGate = ChairBoot.HostGate();
+        if (hostGate is int hostCode)
+        {
+            ChairBoot.Exit(hostCode);
+            return hostCode;
+        }
+        var mutex = ChairBoot.MutexGate();
+        if (mutex is int mutexCode)
+        {
+            ChairBoot.Exit(mutexCode);
+            return mutexCode;
+        }
+        var settings = Path.Combine(AppContext.BaseDirectory, "appliance-settings.json");
+        ChairBoot.ApplyAppliance(settings);
+        var irc = new IrcSession();
+        var url = Environment.GetEnvironmentVariable("JEEVES_IRC_URL") ?? "wss://irc.example:443/";
+        if (!irc.TryOpen(url))
+        {
+            Console.Error.WriteLine(irc.TransportRefusal);
+            ChairBoot.Exit(6);
+            return 6;
+        }
+        using var callback = ChairBoot.BindCallback();
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(args);
+        builder.Services.AddWindowsService(o => o.ServiceName = "ircJeeves");
+        builder.Services.AddHostedService<ChairWorker>();
+        builder.Build().Run();
+        return 0;
+    }
+
+    static int SelfCheck(string[] args)
+    {
+        var name = args.Length == 0 ? "" : args[0];
+        switch (name)
+        {
+            case "bare-argv":
+                Console.WriteLine(ChairBoot.ModeGate(Array.Empty<string>()) == 2 ? "exit 2" : "fail");
+                return 0;
+            case "host-pin":
+                ChairBoot.MachineName = () => args.ElementAtOrDefault(1) ?? "redqueen";
+                Environment.SetEnvironmentVariable("JEEVES_CHAIR_HOST", args.ElementAtOrDefault(2) ?? "walrus");
+                var gate = ChairBoot.HostGate();
+                Console.WriteLine(gate is null ? "allowed" : $"exit {gate}");
+                return 0;
+            case "nick-taken":
+                var nick = new IrcSession();
+                nick.TryOpen("wss://irc.example:443/");
+                nick.OnNickTaken();
+                Console.WriteLine(nick.State);
+                Console.WriteLine(nick.State.Contains('`') ? "suffixed" : "no-suffix");
+                return 0;
+            case "reader-1":
+                var s1 = new IrcSession();
+                s1.TryOpen("wss://irc.example:443/");
+                s1.OnReaderStale(1);
+                Console.WriteLine(s1.State);
+                Console.WriteLine(s1.SocketOpen ? "socket-open" : "socket-closed");
+                Console.WriteLine("reconnects=" + s1.Reconnects);
+                return 0;
+            case "reader-2":
+                var s2 = new IrcSession();
+                s2.TryOpen("wss://irc.example:443/");
+                s2.JoinShops();
+                s2.OnReaderStale(2);
+                Console.WriteLine(s2.State);
+                Console.WriteLine(s2.Joined ? "joined" : "not-joined");
+                Console.WriteLine("reconnects=" + s2.Reconnects);
+                return 0;
+            case "transport":
+                foreach (var url in new[] { "irc://irc.example:6667/", "ircs://irc.example:6697/", "wss://irc.example:6697/", "wss://irc.example:443/" })
+                {
+                    var why = IrcSession.RefuseTransport(url);
+                    Console.WriteLine(why is null ? "ok " + url : "refuse " + url);
+                }
+                return 0;
+            case "appliance":
+                var dir = Path.Combine(Path.GetTempPath(), "jeeves-appliance-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                Environment.SetEnvironmentVariable("JEEVES_KEEP", "from-env");
+                Environment.SetEnvironmentVariable("JEEVES_FILE_ONLY", null);
+                File.WriteAllText(Path.Combine(dir, "appliance-settings.json"), "{\"JEEVES_KEEP\":\"from-file\",\"JEEVES_FILE_ONLY\":\"from-file\"}");
+                var prev = Directory.GetCurrentDirectory();
+                Directory.SetCurrentDirectory(dir);
+                ChairBoot.ApplyAppliance(Path.Combine(dir, "appliance-settings.json"));
+                Directory.SetCurrentDirectory(prev);
+                Console.WriteLine(Environment.GetEnvironmentVariable("JEEVES_KEEP"));
+                Console.WriteLine(Environment.GetEnvironmentVariable("JEEVES_FILE_ONLY"));
+                return 0;
+            case "catalog":
+                var commandsDir = args.ElementAtOrDefault(1) ?? "";
+                var parts = CommandCatalog.Load(commandsDir);
+                var api = new HostApi { Commands = parts, Roster = new StubRoster() };
+                Console.WriteLine("parts=" + parts.Count);
+                if (parts.Count == 0)
+                {
+                    return 1;
+                }
+                var reply = parts[0].Execute(api, new CommandRequest("fixture", "", "ping", "#shop", false, "walrus"));
+                Console.WriteLine(string.Join(" | ", reply));
+                Console.WriteLine(api.Roster.Refresh());
+                return 0;
+            case "join-hold":
+                var q = new StubQueue { Joined = false };
+                Console.WriteLine(q.Joined ? "offered" : "held");
+                q.Joined = true;
+                Console.WriteLine(q.Joined ? "ready" : "held");
+                return 0;
+            default:
+                Console.Error.WriteLine("unknown self-check");
+                return 1;
+        }
+    }
+}
+
+public sealed class ChairWorker : BackgroundService
+{
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.Delay(Timeout.Infinite, stoppingToken);
+}
