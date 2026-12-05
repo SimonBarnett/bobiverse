@@ -7525,15 +7525,19 @@ class Client:
                     info(
                         f"INFO reader-stale age_s={age:.1f} n={self._reader_stale_n}"
                     )
+                    # FR #13212: reconnect in-process (same as idle-dead / FR #4980).
+                    # os._exit(75) made NSSM AppThrottle Pause thrash overnight.
+                    if self._reader_stale_n >= 2:
+                        info("INFO reader-stale reconnect")
+                        self._reader_stale_n = 0
+                        self.recv_idle_reconnect()
+                        break
                     try:
                         sock = self.sock
                         if sock is not None:
                             sock.close()
                     except Exception:
                         pass
-                    if self._reader_stale_n >= 2:
-                        info("INFO reader-stale exit")
-                        os._exit(75)
                 else:
                     self._reader_stale_n = 0
 
