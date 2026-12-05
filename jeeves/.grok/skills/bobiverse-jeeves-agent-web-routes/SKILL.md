@@ -56,7 +56,10 @@ Never print response bodies that may contain secrets; status + content-type + le
 Report the **exact** rule name (e.g. `BobModelsWebhook`, `BobBuildsWebhook`). Fix path: re-run
 `Install-BobWebhooks.ps1` on walrus after backup, Si's go only. Off-chair DryRun audit:
 `jeeves/scripts/Install-BobWebhooksWalrusWinRm.ps1` (live `-SiYes` only). Monitor:
-`Invoke-JeevesMonitorCheck.ps1 -Check gitlocal_mcp_forward` (FR #11814). Never hand-edit
+`Invoke-JeevesMonitorCheck.ps1 -Check gitlocal_mcp_forward` (FR #11814 / #13199).
+When public `GET /mcp` is 502 because BobDagMcp is stopped (listener `127.0.0.1:7711`),
+auto-heal with `Start-ScheduledTask BobDagMcp` or `Start-BobDagMcpWalrusWinRm.ps1`
+(fingerprint `bob_dag_mcp_down`) before re-running IIS install. Never hand-edit
 live `web.config` without the script + ROLLBACK.
 
 ## Stop rules

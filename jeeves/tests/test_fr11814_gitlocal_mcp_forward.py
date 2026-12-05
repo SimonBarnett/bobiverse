@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""FR #11814: gitlocal_mcp_forward monitor + walrus Install-BobWebhooks WinRM helper."""
+"""FR #11814 / #13199: gitlocal_mcp_forward + BobDagMcp heal + WinRM helpers."""
 from __future__ import annotations
 
 import json
@@ -13,6 +13,8 @@ MON = REPO / "jeeves" / "tools" / "monitor"
 SCRIPTS = REPO / "jeeves" / "scripts"
 INVOKE = SCRIPTS / "Invoke-JeevesMonitorCheck.ps1"
 WINRM = SCRIPTS / "Install-BobWebhooksWalrusWinRm.ps1"
+DAG_MCP = SCRIPTS / "Start-BobDagMcp.ps1"
+DAG_WINRM = SCRIPTS / "Start-BobDagMcpWalrusWinRm.ps1"
 WEB_ROUTES = (
     REPO
     / "jeeves"
@@ -20,6 +22,9 @@ WEB_ROUTES = (
     / "skills"
     / "bobiverse-jeeves-agent-web-routes"
     / "SKILL.md"
+)
+MONITOR_START = (
+    REPO / "jeeves" / ".grok" / "skills" / "monitor-start" / "SKILL.md"
 )
 
 
@@ -108,7 +113,11 @@ def test_fr11814_check_fixture_finding(tmp_path, monkeypatch, gmf):
     assert code == gmf.EXIT_FINDING
     assert payload["ok"] is False
     assert "Install-BobWebhooks" in payload["remediation"]
+    assert "13199" in payload["remediation"] or "BobDagMcp" in payload["remediation"]
+    assert "bob_dag_mcp_down" in payload.get("fingerprints", [])
     assert len(payload["findings"]) >= 2
+    # Fixture path must not attempt live heal.
+    assert payload.get("heal") in ({}, None) or not payload.get("heal")
 
 
 def test_fr11814_invoke_check_lists_gitlocal_mcp_forward():
@@ -130,3 +139,59 @@ def test_fr11814_web_routes_skill_remediation():
     assert "Install-BobWebhooks.ps1" in t
     assert "BobGitlocalWebhook" in t
     assert "BobMcpWebhook" in t
+
+
+def test_fr13199_auto_heal_env_default_on(gmf):
+    assert gmf.auto_heal_bob_dag_mcp_enabled({"BOB_DAG_MCP_AUTO": ""}) is True
+    assert gmf.auto_heal_bob_dag_mcp_enabled({"BOB_DAG_MCP_AUTO": "1"}) is True
+    assert gmf.auto_heal_bob_dag_mcp_enabled({"BOB_DAG_MCP_AUTO": "0"}) is False
+
+
+def test_fr13199_heal_local_no_task(monkeypatch, gmf):
+    class _R:
+        returncode = 0
+        stdout = "no_task\n"
+        stderr = ""
+
+    monkeypatch.setattr(gmf.subprocess, "run", lambda *a, **k: _R())
+    monkeypatch.setattr(gmf.sys, "platform", "win32")
+    out = gmf.heal_bob_dag_mcp_local()
+    assert out["token"] == "no_task"
+    assert out["ok"] is False
+
+
+def test_fr13199_heal_prefers_winrm_when_no_local_task(monkeypatch, gmf):
+    monkeypatch.setattr(
+        gmf,
+        "heal_bob_dag_mcp_local",
+        lambda: {"ok": False, "token": "no_task", "actions": ["no_task"]},
+    )
+    monkeypatch.setattr(
+        gmf,
+        "heal_bob_dag_mcp_walrus_winrm",
+        lambda: {"ok": True, "rc": 0, "json": {"ok": True}},
+    )
+    out = gmf.heal_bob_dag_mcp()
+    assert out["mode"] == "winrm"
+    assert out["ok"] is True
+
+
+def test_fr13199_start_bob_dag_mcp_script_shipped():
+    text = DAG_MCP.read_text(encoding="utf-8-sig")
+    assert "127.0.0.1:7711" in text
+    assert "list_catalog" in text
+    assert "get_skill" in text
+    assert "bob.ntsa.uk" in text
+
+
+def test_fr13199_winrm_helper_documents_task():
+    text = DAG_WINRM.read_text(encoding="utf-8-sig")
+    assert "13199" in text
+    assert "BobDagMcp" in text
+    assert "Start-ScheduledTask" in text
+    assert "CredMan" in text or "CredRead" in text
+
+
+def test_fr13199_monitor_start_mentions_bob_dag_heal():
+    t = MONITOR_START.read_text(encoding="utf-8")
+    assert "13199" in t or "BobDagMcp" in t
