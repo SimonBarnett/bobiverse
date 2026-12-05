@@ -28,6 +28,8 @@ def test_worker_dials_wss_and_redacts_secrets():
     assert "dial=wss://wsirc.ntsa.uk/" in out
     assert "PASS <redacted>" in out
     assert "AUTHENTICATE <redacted>" in out
+    assert "authenticate-plain=yes" in out
+    assert "nick-after-sasl=yes" in out
     assert "NICK Bob-redqueen" in out
     assert "cap-end=yes" in out
     assert "join=3" in out
