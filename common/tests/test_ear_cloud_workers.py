@@ -130,7 +130,8 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
     assert mcp["mcpServers"]["skill-dag"]["url"] == "https://bob-mcp.ntsa.uk/mcp"
     prompt = ecw.job_prompt("assign", "MRB", "SimonBarnett/bobiverse", "9", "#marchhare", r"C:\ai\bob\home\cloud-seats\marchhare-cloud1\outbox.txt")
     assert "list_catalog and get_skill" in prompt
-    assert "skill-dag-mcp-down" in prompt
+    assert "do not GIVEUP skill-dag-mcp-down" in prompt
+    assert "GIVEUP with reason skill-dag-mcp-down" not in prompt
     assert "DONE MRB SimonBarnett/bobiverse#9 PASS|FAIL" in prompt
     box = tmp_path / "outbox.txt"
     assert ecw.append_seat_outbox(box, "#marchhare", "ACK MRB SimonBarnett/bobiverse#9") == "ACK MRB SimonBarnett/bobiverse#9"

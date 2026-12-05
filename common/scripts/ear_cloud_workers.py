@@ -1617,6 +1617,17 @@ def job_prompt(
             repo,
             install_root=str(install_root) if install_root is not None else None,
         )
+    if kind == "UAT":
+        dag_down = (
+            "If skill-dag is still missing or dead after those probes, "
+            "GIVEUP with reason skill-dag-mcp-down. "
+        )
+    else:
+        dag_down = (
+            "If skill-dag is still missing or dead after those probes, "
+            "do not GIVEUP skill-dag-mcp-down. "
+            "Continue from the fallback skill path above. "
+        )
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
@@ -1629,8 +1640,7 @@ def job_prompt(
         f"Do not read a process-local skill-dag-core stub. Do not WebFetch that URL. "
         f"Do not run skill_dag_mcp.py, do not run a command from .cursor\\mcp.json, "
         f"and do not read ~/.grok\\skills.{mrb_exempt}{fr_exempt} "
-        "If skill-dag is still missing or dead after those probes, GIVEUP with reason skill-dag-mcp-down "
-        "(Cloud MRB/FR: not when only the cursor namespace remains — see FR #11954 / #13130 above). "
+        f"{dag_down}"
         f"Do not invent skill bodies. Do not git clone a skill book. "
         f"Finish only by appending to {box}. Never write the ear home outbox. "
         f"Each line is PRIVMSG {channel} :<text>. "
