@@ -1,0 +1,3 @@
+name: resync
+project: jeeves/service/commands/resync
+tests: jeeves/service/commands/resync/tests
