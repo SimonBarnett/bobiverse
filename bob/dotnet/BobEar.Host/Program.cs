@@ -9,6 +9,12 @@ public static class Program
 {
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--version")
+        {
+            var version = Assembly.GetExecutingAssembly().GetName().Version;
+            Console.WriteLine(version == null ? "0.0.0" : version.ToString(3));
+            return 0;
+        }
         if (args.Length > 0 && args[0] == "--self-check")
         {
             return SelfCheck(args.Skip(1).ToArray());
