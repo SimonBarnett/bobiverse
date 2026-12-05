@@ -82,6 +82,10 @@ public sealed class EarWorker : BackgroundService
         {
             url = "wss://wsirc.ntsa.uk/";
         }
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("BOB_EAR_LOG")))
+        {
+            Environment.SetEnvironmentVariable("BOB_EAR_LOG", Path.Combine(home, "logs", "ear-net.log"));
+        }
         var req = new EarDialRequest
         {
             Url = url,

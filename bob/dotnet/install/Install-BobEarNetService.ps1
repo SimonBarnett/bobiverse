@@ -46,13 +46,35 @@ function Invoke-LiveCutover {
     $null = [System.Management.Automation.Language.Parser]::ParseFile($rb, [ref]$tokens, [ref]$parseErrors)
     if ($parseErrors) { throw "rollback script did not parse" }
     & sc.exe stop $ServiceName | Out-Null
+    for ($i = 0; $i -lt 30; $i++) {
+        $query = & sc.exe query $ServiceName 2>&1 | Out-String
+        if ($query -match 'STOPPED' -or $query -match '1060') { break }
+        Start-Sleep -Seconds 1
+    }
     & sc.exe delete $ServiceName | Out-Null
+    Start-Sleep -Seconds 2
     $quoted = '"' + $exe + '"'
     & sc.exe create $ServiceName binPath= $quoted start= auto | Out-Null
     & sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
+    $log = 'C:\ai\bob\home\logs\ear-net.log'
+    if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue }
     & sc.exe start $ServiceName | Out-Null
+    $joined = $false
+    for ($i = 0; $i -lt 40; $i++) {
+        $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+        if ($svc -and $svc.Status -eq 'Running' -and (Test-Path -LiteralPath $log)) {
+            $tail = Get-Content -LiteralPath $log -Tail 50 -ErrorAction SilentlyContinue
+            if ($tail -match 'joined=yes') { $joined = $true; break }
+        }
+        Start-Sleep -Seconds 1
+    }
+    if (-not $joined) {
+        & powershell.exe -NoProfile -File $rb
+        throw "wss join was not logged"
+    }
     Write-Output ("backup " + $bak)
     Write-Output ("started " + $exe)
+    Write-Output "joined=yes"
 }
 switch ($Action) {
     'Cutover' {
