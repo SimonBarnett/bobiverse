@@ -1,0 +1,3 @@
+name: ignore
+project: jeeves/service/commands/ignore
+tests: jeeves/service/commands/ignore/tests
