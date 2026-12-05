@@ -8,6 +8,7 @@ public static class DialChecks
         var lines = new List<string>();
         var socket = new ScriptSocket(new[]
         {
+            ":irc CAP * ACK :sasl",
             "AUTHENTICATE +",
             ":irc 903 Bob-redqueen :SASL authentication successful",
             ":irc 001 Bob-redqueen :Welcome",
@@ -32,7 +33,12 @@ public static class DialChecks
         Console.WriteLine(log);
         Console.WriteLine(log.Contains(secret, StringComparison.Ordinal) ? "secret-in-log=yes" : "secret-in-log=no");
         Console.WriteLine(socket.Sent.Any(s => s.StartsWith("PASS ", StringComparison.Ordinal) && s.Contains(secret, StringComparison.Ordinal)) ? "pass-sent=yes" : "pass-sent=no");
-        Console.WriteLine(socket.Sent.Any(s => s.StartsWith("AUTHENTICATE ", StringComparison.Ordinal) && s != "AUTHENTICATE PLAIN" && !s.Contains(secret, StringComparison.Ordinal)) ? "sasl-sent=yes" : "sasl-sent=no");
+        var bodies = socket.Sent.Select(s => s.EndsWith("\r\n", StringComparison.Ordinal) ? s.Substring(0, s.Length - 2) : s).ToList();
+        Console.WriteLine(bodies.Any(s => s.StartsWith("AUTHENTICATE ", StringComparison.Ordinal) && s != "AUTHENTICATE PLAIN" && !s.Contains(secret, StringComparison.Ordinal)) ? "sasl-sent=yes" : "sasl-sent=no");
+        var plainAt = bodies.FindIndex(s => s == "AUTHENTICATE PLAIN");
+        var capEndAt = bodies.FindIndex(s => s == "CAP END");
+        var nickAt = bodies.FindIndex(s => s.StartsWith("NICK ", StringComparison.Ordinal));
+        Console.WriteLine(plainAt >= 0 && capEndAt > plainAt && nickAt > capEndAt ? "nick-after-sasl=yes" : "nick-after-sasl=no");
         var crlf = socket.Sent.Count > 0 && socket.Sent.All(s => s.EndsWith("\r\n", StringComparison.Ordinal) && !s.Substring(0, s.Length - 2).Contains('\r') && !s.Substring(0, s.Length - 2).Contains('\n'));
         Console.WriteLine(crlf ? "crlf=yes" : "crlf=no");
         Console.WriteLine("connect=" + socket.Connected);

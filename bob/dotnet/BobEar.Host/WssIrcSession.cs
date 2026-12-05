@@ -154,6 +154,18 @@ public static class EarDial
         var uri = new Uri(req.Url);
         await socket.ConnectAsync(uri, cancellationToken).ConfigureAwait(false);
         Task Send(string line) => socket.SendTextAsync(EarWire.Frame(line), cancellationToken);
+        var nickSent = false;
+        async Task SendNick()
+        {
+            if (nickSent)
+            {
+                return;
+            }
+            await Send("NICK " + req.Nick).ConfigureAwait(false);
+            log("NICK " + req.Nick);
+            await Send("USER " + req.User + " 0 * :bob-ear").ConfigureAwait(false);
+            nickSent = true;
+        }
         log("dial=" + uri.Scheme + "://" + uri.Host + uri.AbsolutePath);
         if (!string.IsNullOrEmpty(req.ServerPassword))
         {
@@ -173,11 +185,10 @@ public static class EarDial
         else
         {
             log("sasl=missing");
+            await SendNick().ConfigureAwait(false);
         }
-        await Send("NICK " + req.Nick).ConfigureAwait(false);
-        log("NICK " + req.Nick);
-        await Send("USER " + req.User + " 0 * :bob-ear").ConfigureAwait(false);
 
+        var sentPlain = false;
         var sentPayload = false;
         var sentCapEnd = false;
         var registered = false;
@@ -187,12 +198,30 @@ public static class EarDial
         var deadline = DateTime.UtcNow + req.RegistrationTimeout;
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (!registered && DateTime.UtcNow > deadline)
+            if (!registered && DateTime.UtcNow >= deadline)
             {
                 log("registration-timeout");
                 throw new InvalidOperationException("registration-timeout");
             }
-            var chunk = await socket.ReceiveTextAsync(cancellationToken).ConfigureAwait(false);
+            string? chunk;
+            using (var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                var remaining = deadline - DateTime.UtcNow;
+                if (remaining < TimeSpan.Zero)
+                {
+                    remaining = TimeSpan.Zero;
+                }
+                wait.CancelAfter(remaining);
+                try
+                {
+                    chunk = await socket.ReceiveTextAsync(wait.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    log("registration-timeout");
+                    throw new InvalidOperationException("registration-timeout");
+                }
+            }
             if (chunk is null)
             {
                 if (req.StopAfterJoin && announced)
@@ -214,6 +243,13 @@ public static class EarDial
                     await Send("PONG " + token).ConfigureAwait(false);
                     continue;
                 }
+                if (sasl && !sentPlain && line.Contains(" ACK ", StringComparison.OrdinalIgnoreCase) && line.Contains("sasl", StringComparison.OrdinalIgnoreCase))
+                {
+                    await Send("AUTHENTICATE PLAIN").ConfigureAwait(false);
+                    log("authenticate-plain=yes");
+                    sentPlain = true;
+                    continue;
+                }
                 if (sasl && !sentPayload && line.Contains("AUTHENTICATE +", StringComparison.Ordinal))
                 {
                     var raw = "\0" + req.SaslUser + "\0" + req.SaslPassword;
@@ -226,8 +262,17 @@ public static class EarDial
                 if (sasl && !sentCapEnd && (line.Contains(" 903 ", StringComparison.Ordinal) || line.Contains(" 904 ", StringComparison.Ordinal) || line.Contains(" 906 ", StringComparison.Ordinal)))
                 {
                     await Send("CAP END").ConfigureAwait(false);
-                    log("cap-end=yes");
                     sentCapEnd = true;
+                    if (line.Contains(" 903 ", StringComparison.Ordinal))
+                    {
+                        log("cap-end=yes");
+                        await SendNick().ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        log("sasl-fail");
+                        throw new InvalidOperationException("sasl-fail");
+                    }
                     continue;
                 }
                 if (!registered && line.Contains(" 001 ", StringComparison.Ordinal))
