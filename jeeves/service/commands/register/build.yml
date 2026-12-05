@@ -1,0 +1,3 @@
+name: register
+project: jeeves/service/commands/register
+tests: jeeves/service/commands/register/tests

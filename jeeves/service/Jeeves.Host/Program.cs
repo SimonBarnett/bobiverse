@@ -119,6 +119,16 @@ public static class Program
                 Console.WriteLine(string.Join(" | ", reply));
                 Console.WriteLine(api.Roster.Refresh());
                 return 0;
+            case "failure":
+                var failApi = new HostApi();
+                FailurePath.CommandThrew(failApi, new InvalidOperationException("boom"));
+                FailurePath.CommandThrew(failApi, new InvalidOperationException("boom"));
+                FailurePath.ServiceStop(failApi, ircUp: false);
+                FailurePath.ServiceFault(failApi, "reader", new IOException("stale"), ircUp: true);
+                Console.WriteLine("logs=" + failApi.Logs.Count);
+                Console.WriteLine("intakes=" + string.Join(",", failApi.Intakes));
+                Console.WriteLine("announces=" + failApi.Announcements.Count);
+                return 0;
             case "join-hold":
                 var q = new StubQueue { Joined = false };
                 Console.WriteLine(q.Joined ? "offered" : "held");
