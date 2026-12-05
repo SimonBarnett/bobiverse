@@ -28,6 +28,9 @@ def _cloud_idle_digest(home: Path, mid: str = "marchhare") -> None:
         {"nick": f"{mid}-cloud1", "state": "idle", "work": "", "updated": "2026-11-30T00:00:00Z"},
         {"nick": f"{mid}-cloud2", "state": "idle", "work": "", "updated": "2026-11-30T00:00:00Z"},
     ]
+    # FR #13213: idle-push uses shop_irc_nicks, not worker_list alone.
+    doc["machines"][mid]["shop_irc_nicks"] = [f"{mid}-cloud1", f"{mid}-cloud2", "Jeeves"]
+    doc["machines"][mid]["shop_members_ts"] = "2026-11-30T00:00:00Z"
     bobreport.save_digest(home, doc)
 
 

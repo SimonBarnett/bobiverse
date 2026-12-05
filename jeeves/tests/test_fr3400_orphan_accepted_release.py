@@ -127,6 +127,8 @@ def test_assign_releases_orphan_accepted_and_offers(tmp_path, monkeypatch):
     doc["machines"][MID]["worker_list"] = [
         {"nick": LIVE, "state": "idle", "work": "", "updated": "2026-10-08T12:00:00Z"}
     ]
+    doc["machines"][MID]["shop_irc_nicks"] = [LIVE, "Jeeves"]
+    doc["machines"][MID]["shop_members_ts"] = "2026-10-08T12:00:00Z"
     bobreport.save_digest(h, doc)
     gitclaim._write_queue(
         gitclaim.queue_path(h),
@@ -149,6 +151,9 @@ def test_assign_refuses_absent_nick(tmp_path, monkeypatch):
     doc["machines"][MID]["worker_list"] = [
         {"nick": "marchhare-29948", "state": "idle", "work": "", "updated": "t"}
     ]
+    # FR #13213: known shop membership omits LIVE.
+    doc["machines"][MID]["shop_irc_nicks"] = ["marchhare-29948", "Jeeves"]
+    doc["machines"][MID]["shop_members_ts"] = "2026-10-08T12:00:00Z"
     bobreport.save_digest(h, doc)
     gitclaim._write_queue(
         gitclaim.queue_path(h),

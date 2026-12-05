@@ -35,6 +35,9 @@ def _put_idle(home, nick="marchhare-1"):
                 "updated": "2026-10-06T10:00:00Z",
             }
         ],
+        # FR #13213: idle-push uses shop_irc_nicks, not worker_list alone.
+        "shop_irc_nicks": [nick, "Jeeves"],
+        "shop_members_ts": "2026-10-06T10:00:00Z",
         "working_on": "",
     }
     bobreport.save_digest(home, doc)

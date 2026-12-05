@@ -109,6 +109,22 @@ def chair(tmp_path, monkeypatch):
         {"repo": "o/b", "task": "MRB", "id": "#2", "seq": 2, "ts": "2026-10-01T10:00:02Z", "line": "x",
          "title": "mrb two", "url": "https://github.com/o/b/pull/2"},
     ]})
+    # FR #13213: FakeChair NAMES refresh returns None; seed shop_irc_nicks so
+    # !assign does not refuse "membership unknown after NAMES".
+    doc = bobreport.empty_digest()
+    for mid, seats in (
+        ("marchhare", ["marchhare-41928", "marchhare-5", "marchhare-9"]),
+        ("flamingo", ["flamingo-9"]),
+        ("win-mpre8vi4u6u", ["win-mpre8vi4u6u-1"]),
+    ):
+        doc["machines"][mid] = {
+            "id": mid,
+            "online": True,
+            "worker_list": [{"nick": n, "state": "idle"} for n in seats],
+            "shop_irc_nicks": seats + ["Jeeves"],
+            "shop_members_ts": "2026-12-05T12:00:00Z",
+        }
+    bobreport.save_digest(tmp_path, doc)
     return c
 
 
