@@ -156,6 +156,10 @@ public sealed class SelfOps
 
     public IReadOnlyList<string> Grants(IReadOnlyList<string> channels, bool operOk)
     {
+        if (operOk)
+        {
+            return Array.Empty<string>();
+        }
         var need = new List<string>();
         foreach (var channel in channels)
         {
@@ -637,18 +641,6 @@ public static class IrcLink
             {
                 operState = "ok";
                 Log("oper=ok");
-                foreach (var channel in channels)
-                {
-                    if (selfOps.Holds(channel))
-                    {
-                        Log("self-op skip " + channel);
-                    }
-                }
-                foreach (var line in selfOps.Grants(channels, true))
-                {
-                    await SendAsync(ws, line, stoppingToken);
-                    Log("self-op " + line);
-                }
                 foreach (var grant in privs.Replay(true))
                 {
                     await SendAsync(ws, grant, stoppingToken);
@@ -667,7 +659,7 @@ public static class IrcLink
                     Log("self-op skip " + listed);
                 }
                 var useOper = operState == "ok";
-                if (useOper || operState == "failed" || oper is null)
+                if (!useOper && (operState == "failed" || oper is null))
                 {
                     foreach (var line in selfOps.Grants(channels, useOper))
                     {

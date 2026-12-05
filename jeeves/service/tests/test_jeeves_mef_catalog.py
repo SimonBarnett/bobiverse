@@ -98,7 +98,7 @@ def test_self_op_skips_channel_already_held():
     subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
     out = run_host("self-op")
     assert "skip #bobiverse" in out
-    assert "SAMODE #walrus +o Jeeves" in out
+    assert "SAMODE" not in out
     assert "SAMODE #bobiverse +o Jeeves" not in out
     assert "SAMODE #flamingo +o Jeeves" not in out
     oper = (ROOT / "Jeeves.Host" / "OperCred.cs").read_text(encoding="utf-8")
