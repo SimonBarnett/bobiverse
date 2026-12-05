@@ -56,6 +56,8 @@ def test_nick_channels_outbox_and_side_effects():
     ping = run("HostChecks", "ping")
     assert ping.splitlines()[0] == "pong"
     assert ping.splitlines()[1] == "none"
+    assert ping.splitlines()[2] == "pong"
+    assert ping.splitlines()[3] == "none"
 
 
 def test_auth_json_dacl_unchanged_and_stores_split():

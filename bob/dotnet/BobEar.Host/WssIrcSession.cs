@@ -262,6 +262,19 @@ public static class EarDial
                     await Send("PONG " + token).ConfigureAwait(false);
                     continue;
                 }
+                if (announced && EarInbound.TryPrivmsg(line, req.Nick, out var spoken))
+                {
+                    var pong = EarBehavior.ShopPingReply(spoken.Text, req.Nick, req.Machine);
+                    if (pong != null)
+                    {
+                        if (!spoken.IsPm && EarChannels.IsShop(spoken.Channel, req.Machine))
+                        {
+                            await Send("PRIVMSG " + spoken.Channel + " :" + pong).ConfigureAwait(false);
+                            log("ping-reply=1");
+                        }
+                        continue;
+                    }
+                }
                 if (announced && req.OnCommand != null && EarInbound.TryHeard(line, req.Nick, out var heard))
                 {
                     if (heard.IsPm || !EarChannels.IsShop(heard.Channel, req.Machine))
@@ -400,7 +413,13 @@ public readonly record struct EarHeard(string Nick, string Account, string Text,
 
 public static class EarInbound
 {
-    public static bool TryHeard(string raw, string earNick, out EarHeard heard)
+    public static bool TryHeard(string raw, string earNick, out EarHeard heard) =>
+        TryPrivmsg(raw, earNick, true, out heard);
+
+    public static bool TryPrivmsg(string raw, string earNick, out EarHeard heard) =>
+        TryPrivmsg(raw, earNick, false, out heard);
+
+    static bool TryPrivmsg(string raw, string earNick, bool requireBang, out EarHeard heard)
     {
         heard = default;
         var line = raw.Trim();
@@ -451,7 +470,7 @@ public static class EarInbound
         }
         var target = line[..colon].Trim();
         var text = line[(colon + 2)..].Trim();
-        if (!text.StartsWith("!", StringComparison.Ordinal))
+        if (requireBang && !text.StartsWith("!", StringComparison.Ordinal))
         {
             return false;
         }

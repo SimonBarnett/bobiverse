@@ -38,6 +38,8 @@ public static class HostChecks
             case "ping":
                 Console.WriteLine(EarBehavior.PingReply("ping") ?? "none");
                 Console.WriteLine(EarBehavior.PingReply("!ping") ?? "none");
+                Console.WriteLine(EarBehavior.ShopPingReply("ping bob-redqueen", "Bob-redqueen", "redqueen") ?? "none");
+                Console.WriteLine(EarBehavior.ShopPingReply("ping jeeves", "Bob-redqueen", "redqueen") ?? "none");
                 return 0;
             case "auth":
                 return Auth(args.ElementAtOrDefault(1) ?? Path.Combine(Path.GetTempPath(), "auth-" + Guid.NewGuid().ToString("N") + ".json"));
