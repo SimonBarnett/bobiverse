@@ -6,14 +6,14 @@ namespace BobEar.Command.Help;
 [Export(typeof(IEarCommand))]
 [ExportMetadata("CommandName", "help")]
 [ExportMetadata("Syntax", "!help | !help <command>")]
-[ExportMetadata("Help", "Private message or the ear's own shop channel. Lists each loaded command and seat type from its Syntax export. A name shows that part's Syntax and Help.")]
+[ExportMetadata("Help", "Only the ear's own shop channel. Silent in a private message and in every other channel. Lists each loaded command and seat type from its Syntax export. A name shows that part's Syntax and Help.")]
 public sealed class HelpCommand : IEarCommand
 {
     public const string Usage = "usage: !help | !help <command>";
 
     public IReadOnlyList<string> Execute(IEarHost host, EarRequest request)
     {
-        if (!request.IsPm && !EarChannels.IsShop(request.Channel, request.Machine))
+        if (request.IsPm || !EarChannels.IsShop(request.Channel, request.Machine))
         {
             return Array.Empty<string>();
         }
