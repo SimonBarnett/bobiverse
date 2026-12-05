@@ -204,23 +204,34 @@ public static class EarDial
                 throw new InvalidOperationException("registration-timeout");
             }
             string? chunk;
-            using (var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            var receiveToken = cancellationToken;
+            CancellationTokenSource? wait = null;
+            if (!registered)
             {
+                wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 var remaining = deadline - DateTime.UtcNow;
                 if (remaining < TimeSpan.Zero)
                 {
                     remaining = TimeSpan.Zero;
                 }
                 wait.CancelAfter(remaining);
+                receiveToken = wait.Token;
+            }
+            try
+            {
                 try
                 {
-                    chunk = await socket.ReceiveTextAsync(wait.Token).ConfigureAwait(false);
+                    chunk = await socket.ReceiveTextAsync(receiveToken).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                catch (OperationCanceledException) when (!registered && !cancellationToken.IsCancellationRequested)
                 {
                     log("registration-timeout");
                     throw new InvalidOperationException("registration-timeout");
                 }
+            }
+            finally
+            {
+                wait?.Dispose();
             }
             if (chunk is null)
             {
