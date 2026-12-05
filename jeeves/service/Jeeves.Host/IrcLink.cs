@@ -25,6 +25,21 @@ public sealed class PlanPing : IJeevesCommand
     }
 }
 
+public sealed class PlanShop : IJeevesCommand
+{
+    public string Name => "shopwire";
+    public string Description => "Shop bored.";
+    public string Syntax => "!bored";
+    public IReadOnlyList<string> Execute(IHostApi api, CommandRequest request)
+    {
+        if (request.IsPm || !request.Text.Equals("!bored", StringComparison.OrdinalIgnoreCase))
+        {
+            return Array.Empty<string>();
+        }
+        return new[] { request.Nick + ": nothing queued" };
+    }
+}
+
 public sealed class FleetOps
 {
     const string Fleet = "#bobiverse";
@@ -288,17 +303,23 @@ public static class IrcLink
         }
         var pm = !target.StartsWith("#", StringComparison.Ordinal);
         var fleet = target.Equals("#bobiverse", StringComparison.OrdinalIgnoreCase);
-        if (!pm && !fleet)
+        var bored = text.Equals("!bored", StringComparison.OrdinalIgnoreCase);
+        var shop = !pm && !fleet && bored;
+        if (!pm && !fleet && !shop)
         {
             return Array.Empty<string>();
         }
         var back = pm ? from : target;
         var verb = text.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0].TrimStart('!');
-        if (!isOp(from))
+        if (!shop && !isOp(from))
         {
             return new[] { "PRIVMSG " + back + " :denied (ops or halfops required)" };
         }
         var cmd = api.Commands.FirstOrDefault(c => c.Name.Equals(verb, StringComparison.OrdinalIgnoreCase));
+        if (cmd is null && bored)
+        {
+            cmd = api.Commands.FirstOrDefault(c => c.Name.Equals("shopwire", StringComparison.OrdinalIgnoreCase));
+        }
         if (cmd is null)
         {
             return Array.Empty<string>();
@@ -331,9 +352,9 @@ public static class IrcLink
                 from,
                 "",
                 text,
-                fleet ? target : "",
+                pm ? "" : target,
                 pm,
-                ""));
+                shop ? target.TrimStart('#') : ""));
         }
         catch (Exception ex)
         {
