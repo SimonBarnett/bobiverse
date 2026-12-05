@@ -1,0 +1,29 @@
+name: build-bob-ear-install
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-bob-ear-install.yml
+      - bob/dotnet/install/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-bob-ear-install.yml
+      - bob/dotnet/install/**
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install pytest
+        run: python -m pip install pytest
+      - name: pytest bob/dotnet/install/tests
+        run: python -m pytest bob/dotnet/install/tests -q
