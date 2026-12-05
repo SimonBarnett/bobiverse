@@ -365,6 +365,7 @@ public static class IrcLink
         foreach (var path in new[]
         {
             Environment.GetEnvironmentVariable("JEEVES_NICKSERV_FILE"),
+            @"C:\ai\jeeves\config\nickserv.password",
             @"C:\Users\Administrator\.jeeves\nickserv.password",
             @"C:\ai\jeeves\home-jeeves\nickserv.password",
         })
