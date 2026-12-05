@@ -1112,14 +1112,19 @@ def handle_shop_worker_line(
         return out
     out["handled"] = True
     out["verb"] = parsed.verb
-    # Copilot seats are <machine>-copilotN. They are shop nicks, not pid workers.
-    # Leaving them out of this parse made every ACK/GIVEUP status=bad-nick.
+    # Named shop seats: <machine>-cloudN / -cursorN / -copilotN (not pid workers).
+    # Leaving them out of this parse made every ACK/DONE/GIVEUP status=bad-nick
+    # (FR #13202: redqueen-cursor1 ACK then Jeeves GIVEUP bad-nick — never DONE).
     named = bobreport.parse_cloud_seat_nick(nick) or bobreport.parse_copilot_seat_nick(nick)
     if named:
         mid = named[0]
         slot = str(named[1])
         try:
-            pid = int(slot.removeprefix("cloud").removeprefix("copilot"))
+            pid = int(
+                slot.removeprefix("cloud")
+                .removeprefix("copilot")
+                .removeprefix("cursor")
+            )
         except (TypeError, ValueError):
             pid = None
     else:
