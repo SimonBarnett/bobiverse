@@ -27,6 +27,9 @@ def main() -> None:
     import webhook_resync
 
     webhook_resync.start_hourly(digest)
+    import intake_poll
+
+    intake_poll.start(digest)
     try:
         httpd = bobcallback.serve(digest, host=args.bind, port=args.port)
     except OSError as exc:
