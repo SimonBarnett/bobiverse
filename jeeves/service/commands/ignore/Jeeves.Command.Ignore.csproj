@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Jeeves.Command.Ignore</AssemblyName>
+    <RootNamespace>Jeeves.Command.Ignore</RootNamespace>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Jeeves.Contracts\Jeeves.Contracts.csproj" />
+    <PackageReference Include="System.Composition.AttributedModel" Version="8.0.0" />
+  </ItemGroup>
+</Project>
