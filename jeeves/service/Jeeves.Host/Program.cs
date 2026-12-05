@@ -200,6 +200,19 @@ public static class Program
                 Console.WriteLine("shop=" + shop.Count);
                 Console.WriteLine("own=" + own.Count);
                 return 0;
+            case "ping-reply":
+                var pingApi = new HostApi { Commands = new IJeevesCommand[] { new PlanPing() } };
+                foreach (var line in IrcLink.Whisper(pingApi, ":simon!a@b PRIVMSG #bobiverse :ping", "Jeeves", _ => true))
+                {
+                    Console.WriteLine(line);
+                }
+                foreach (var line in IrcLink.Whisper(pingApi, ":simon!a@b PRIVMSG Jeeves :!ping", "Jeeves", _ => true))
+                {
+                    Console.WriteLine(line);
+                }
+                var pingShop = IrcLink.Whisper(pingApi, ":simon!a@b PRIVMSG #flamingo :ping", "Jeeves", _ => true);
+                Console.WriteLine("shop=" + pingShop.Count);
+                return 0;
             case "join-priv":
                 var priv = new JoinPrivSession("Jeeves", new[] { "flamingo", "walrus" }, new[] { "simon" });
                 foreach (var irc in new[]
