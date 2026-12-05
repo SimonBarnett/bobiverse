@@ -160,6 +160,24 @@ public static class Program
                     Console.WriteLine(line);
                 }
                 return 0;
+            case "self-op":
+                var mine = new SelfOps("Jeeves");
+                foreach (var irc in new[]
+                {
+                    ":irc 353 Jeeves = #bobiverse :@Jeeves simon",
+                    ":irc 366 Jeeves #bobiverse :End of /NAMES list",
+                    ":irc 353 Jeeves = #walrus :simon Jeeves",
+                    ":irc 366 Jeeves #walrus :End of /NAMES list",
+                })
+                {
+                    mine.Apply(irc);
+                }
+                Console.WriteLine(mine.Holds("#bobiverse") ? "skip #bobiverse" : "need #bobiverse");
+                foreach (var line in mine.Grants(new[] { "#bobiverse", "#walrus", "#flamingo" }, true))
+                {
+                    Console.WriteLine(line);
+                }
+                return 0;
             case "help-reply":
                 var ops = new FleetOps();
                 ops.Apply(":irc 353 Jeeves = #bobiverse :@simon %half +voice");

@@ -111,6 +111,149 @@ public sealed class FleetOps
     static bool IsFleet(string line) => line.Contains(Fleet, StringComparison.OrdinalIgnoreCase);
 }
 
+public sealed class SelfOps
+{
+    readonly string _nick;
+    readonly HashSet<string> _held = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _asked = new(StringComparer.OrdinalIgnoreCase);
+
+    public SelfOps(string nick) => _nick = string.IsNullOrWhiteSpace(nick) ? "Jeeves" : nick.Trim();
+
+    public bool Holds(string channel) => _held.Contains(channel);
+
+    public void Apply(string line)
+    {
+        var cmd = IrcLink.Classify(line);
+        if (cmd == "353" && TryChannel(line, out var namesChannel))
+        {
+            NoteNames(namesChannel, line);
+            return;
+        }
+        if (cmd == "366" && TryChannel(line, out var endChannel))
+        {
+            _seen.Add(endChannel);
+            return;
+        }
+        if (!line.Contains(" MODE ", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+        NoteMode(line);
+    }
+
+    public IReadOnlyList<string> Grants(IReadOnlyList<string> channels, bool operOk)
+    {
+        var need = new List<string>();
+        foreach (var channel in channels)
+        {
+            if (!_seen.Contains(channel) || _held.Contains(channel) || _asked.Contains(channel))
+            {
+                continue;
+            }
+            _asked.Add(channel);
+            need.Add(channel);
+        }
+        return OperCred.OpLines(operOk, need, _nick);
+    }
+
+    void NoteNames(string channel, string line)
+    {
+        var colon = line.IndexOf(" :", StringComparison.Ordinal);
+        if (colon < 0)
+        {
+            return;
+        }
+        foreach (var token in line.Substring(colon + 2).Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var nick = token.TrimStart('@', '%', '+', '~', '&');
+            if (!nick.Equals(_nick, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            var prefix = token.Substring(0, token.Length - nick.Length);
+            if (prefix.IndexOfAny(new[] { '@', '~', '&' }) >= 0)
+            {
+                _held.Add(channel);
+                _asked.Add(channel);
+            }
+            else
+            {
+                _held.Remove(channel);
+            }
+        }
+    }
+
+    void NoteMode(string line)
+    {
+        var parts = line.Split(' ');
+        var channelAt = -1;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].StartsWith("#", StringComparison.Ordinal))
+            {
+                channelAt = i;
+                break;
+            }
+        }
+        if (channelAt < 0 || channelAt + 1 >= parts.Length)
+        {
+            return;
+        }
+        var channel = parts[channelAt];
+        var sign = '+';
+        var arg = channelAt + 2;
+        foreach (var ch in parts[channelAt + 1])
+        {
+            if (ch == '+' || ch == '-')
+            {
+                sign = ch;
+                continue;
+            }
+            if ("ohvbqae".IndexOf(ch) < 0)
+            {
+                continue;
+            }
+            if (arg >= parts.Length)
+            {
+                break;
+            }
+            var who = parts[arg++];
+            if (ch == 'o' && who.Equals(_nick, StringComparison.OrdinalIgnoreCase))
+            {
+                if (sign == '+')
+                {
+                    _held.Add(channel);
+                    _asked.Add(channel);
+                }
+                else
+                {
+                    _held.Remove(channel);
+                    _asked.Remove(channel);
+                }
+            }
+        }
+    }
+
+    public static string ChannelOf(string line)
+    {
+        foreach (var part in line.Split(' '))
+        {
+            if (part.StartsWith("#", StringComparison.Ordinal))
+            {
+                return part;
+            }
+        }
+        return "";
+    }
+
+    static bool TryChannel(string line, out string channel)
+    {
+        channel = ChannelOf(line);
+        return channel.Length > 0;
+    }
+}
+
 public static class IrcLink
 {
     public const string DefaultUrl = "wss://wsirc.ntsa.uk:443/";
@@ -381,6 +524,7 @@ public static class IrcLink
         }
         var welcomed = false;
         var fleetOps = new FleetOps();
+        var selfOps = new SelfOps(nick);
         var privs = new JoinPrivSession(nick, LoadMachines(), JoinPrivSession.OwnerAccounts());
         var buffer = new byte[8192];
         while (ws.State == WebSocketState.Open && !stoppingToken.IsCancellationRequested)
@@ -393,6 +537,7 @@ public static class IrcLink
             }
             Log("rx " + PublicLine(text));
             fleetOps.Apply(text);
+            selfOps.Apply(text);
             foreach (var grant in privs.OnLine(text, operState == "ok"))
             {
                 await SendAsync(ws, grant, stoppingToken);
@@ -472,11 +617,18 @@ public static class IrcLink
             {
                 operState = "ok";
                 Log("oper=ok");
-                foreach (var line in OperCred.OpLines(true, channels, nick))
+                foreach (var channel in channels)
+                {
+                    if (selfOps.Holds(channel))
+                    {
+                        Log("self-op skip " + channel);
+                    }
+                }
+                foreach (var line in selfOps.Grants(channels, true))
                 {
                     await SendAsync(ws, line, stoppingToken);
+                    Log("self-op " + line);
                 }
-                Log("samode channels=" + channels.Count);
                 foreach (var grant in privs.Replay(true))
                 {
                     await SendAsync(ws, grant, stoppingToken);
@@ -486,6 +638,23 @@ public static class IrcLink
             if (text.Contains(" +o ", StringComparison.Ordinal) && text.Contains(nick, StringComparison.OrdinalIgnoreCase))
             {
                 Log("op-in " + ModeChannel(text));
+            }
+            if (kind == "366")
+            {
+                var listed = SelfOps.ChannelOf(text);
+                if (listed.Length > 0 && selfOps.Holds(listed))
+                {
+                    Log("self-op skip " + listed);
+                }
+                var useOper = operState == "ok";
+                if (useOper || operState == "failed" || oper is null)
+                {
+                    foreach (var line in selfOps.Grants(channels, useOper))
+                    {
+                        await SendAsync(ws, line, stoppingToken);
+                        Log("self-op " + line);
+                    }
+                }
             }
             if (kind == "nick-taken")
             {
@@ -500,19 +669,14 @@ public static class IrcLink
                     await SendAsync(ws, "JOIN " + channel, stoppingToken);
                 }
                 Log("channel-sync registered=" + channels.Count + " joined=" + string.Join(",", channels));
-                await SendAsync(ws, "NAMES #bobiverse", stoppingToken);
+                foreach (var channel in channels)
+                {
+                    await SendAsync(ws, "NAMES " + channel, stoppingToken);
+                }
                 if (operState == "pending" && oper is OperCred.Cred cred)
                 {
                     Log("oper-sending name=" + cred.Name);
                     await SendAsync(ws, "OPER " + cred.Name + " " + cred.Password, stoppingToken);
-                }
-                else if (operState != "ok")
-                {
-                    foreach (var line in OperCred.OpLines(false, channels, nick))
-                    {
-                        await SendAsync(ws, line, stoppingToken);
-                    }
-                    Log("oper=" + operState + " chanserv-op=" + channels.Count);
                 }
             }
         }
