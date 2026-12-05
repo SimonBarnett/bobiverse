@@ -90,17 +90,23 @@ public sealed class EarWorker : BackgroundService
         {
             Environment.SetEnvironmentVariable("BOB_EAR_LOG", Path.Combine(home, "logs", "ear-net.log"));
         }
+        var catalog = CommandCatalog.Load(AppContext.BaseDirectory);
+        var live = new LiveEar(machine, root, home, catalog);
         var req = new EarDialRequest
         {
             Url = url,
             Nick = EarBoot.EarNick(machine),
             User = "bob",
+            Machine = live.Machine,
             Channels = EarBoot.Channels(machine),
             ServerPassword = EarSecret.Read(Path.Combine(root, "config", "ergo.password")),
             SaslUser = "bob-" + machine.Trim().ToLowerInvariant(),
             SaslPassword = EarSecret.Read(Path.Combine(home, "nickserv.password")),
             OutboxPath = Path.Combine(home, "outbox.txt"),
             PosPath = Path.Combine(home, "outbox.txt.pos"),
+            CommandCount = catalog.Commands.Count,
+            SeatCount = catalog.Seats.Count,
+            OnCommand = live.Dispatch,
         };
         await using var socket = new ClientEarSocket();
         await EarDial.RunAsync(req, socket, Log, stoppingToken).ConfigureAwait(false);

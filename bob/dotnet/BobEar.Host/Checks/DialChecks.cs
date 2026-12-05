@@ -78,6 +78,37 @@ public static class DialChecks
         var stayed = DateTime.UtcNow - started;
         var postLog = string.Join("\n", post);
         Console.WriteLine(postLog.Contains("registration-timeout", StringComparison.Ordinal) || stayed < TimeSpan.FromMilliseconds(400) ? "post-join-timeout=yes" : "post-join-timeout=no");
+
+        var cmdSocket = new ScriptSocket(new[]
+        {
+            ":irc 001 Bob-redqueen :Welcome",
+            ":Bob-redqueen JOIN #redqueen",
+            "@account=simon :simon!s@h PRIVMSG #redqueen :!help",
+        });
+        var heard = new List<string>();
+        try
+        {
+            EarDial.RunAsync(new EarDialRequest
+            {
+                Url = "wss://wsirc.ntsa.uk/",
+                Nick = "Bob-redqueen",
+                User = "bob",
+                Machine = "redqueen",
+                Channels = new[] { "#redqueen" },
+                StopAfterJoin = false,
+                RegistrationTimeout = TimeSpan.FromSeconds(2),
+                OnCommand = request =>
+                {
+                    heard.Add(request.Account + " " + request.Text);
+                    return new[] { "help-ok" };
+                },
+            }, cmdSocket, _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "socket-closed")
+        {
+        }
+        var cmdBodies = cmdSocket.Sent.Select(s => s.EndsWith("\r\n", StringComparison.Ordinal) ? s.Substring(0, s.Length - 2) : s).ToList();
+        Console.WriteLine(heard.Contains("simon !help") && cmdBodies.Contains("PRIVMSG #redqueen :help-ok") ? "cmd-reply=yes" : "cmd-reply=no");
         return 0;
     }
 

@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using System.Text;
+using BobEar.Contracts;
 
 namespace BobEar.Host;
 
@@ -131,6 +132,10 @@ public sealed class EarDialRequest
     public bool StopAfterJoin { get; init; }
     public bool StopAfterRegister { get; init; }
     public TimeSpan RegistrationTimeout { get; init; } = TimeSpan.FromSeconds(20);
+    public string Machine { get; init; } = "";
+    public int CommandCount { get; init; }
+    public int SeatCount { get; init; }
+    public Func<EarRequest, IReadOnlyList<string>>? OnCommand { get; init; }
 }
 
 public static class EarWire
@@ -167,6 +172,7 @@ public static class EarDial
             nickSent = true;
         }
         log("dial=" + uri.Scheme + "://" + uri.Host + uri.AbsolutePath);
+        log("commands=" + req.CommandCount + " seats=" + req.SeatCount);
         if (!string.IsNullOrEmpty(req.ServerPassword))
         {
             await Send("PASS " + req.ServerPassword).ConfigureAwait(false);
@@ -179,7 +185,7 @@ public static class EarDial
         var sasl = !string.IsNullOrEmpty(req.SaslUser) && !string.IsNullOrEmpty(req.SaslPassword);
         if (sasl)
         {
-            await Send("CAP REQ :sasl").ConfigureAwait(false);
+            await Send("CAP REQ :sasl account-tag").ConfigureAwait(false);
             log("sasl=present");
         }
         else
@@ -252,6 +258,37 @@ public static class EarDial
                 {
                     var token = line.Length > 5 ? line[5..] : "";
                     await Send("PONG " + token).ConfigureAwait(false);
+                    continue;
+                }
+                if (announced && req.OnCommand != null && EarInbound.TryHeard(line, req.Nick, out var heard))
+                {
+                    var request = new EarRequest(heard.Nick, heard.Account, heard.Text, heard.IsPm ? heard.Nick : heard.Channel, heard.IsPm, req.Machine, false);
+                    IReadOnlyList<string> replies;
+                    try
+                    {
+                        replies = req.OnCommand(request);
+                    }
+                    catch (Exception)
+                    {
+                        log("cmd-fail");
+                        continue;
+                    }
+                    var target = heard.IsPm ? heard.Nick : heard.Channel;
+                    var sent = 0;
+                    foreach (var reply in replies)
+                    {
+                        if (string.IsNullOrWhiteSpace(reply))
+                        {
+                            continue;
+                        }
+                        var text = reply.Replace('\r', ' ').Replace('\n', ' ');
+                        await Send("PRIVMSG " + target + " :" + text).ConfigureAwait(false);
+                        sent++;
+                    }
+                    if (sent > 0)
+                    {
+                        log("cmd-reply=" + sent);
+                    }
                     continue;
                 }
                 if (sasl && !sentPlain && line.Contains(" ACK ", StringComparison.OrdinalIgnoreCase) && line.Contains("sasl", StringComparison.OrdinalIgnoreCase))
@@ -344,6 +381,71 @@ public static class EarDial
         {
             log("outbox sent=" + result.Sent + " dropped=" + result.Dropped);
         }
+    }
+}
+
+public readonly record struct EarHeard(string Nick, string Account, string Text, string Channel, bool IsPm);
+
+public static class EarInbound
+{
+    public static bool TryHeard(string raw, string earNick, out EarHeard heard)
+    {
+        heard = default;
+        var line = raw.Trim();
+        var account = "";
+        if (line.StartsWith("@", StringComparison.Ordinal))
+        {
+            var split = line.IndexOf(' ');
+            if (split < 0)
+            {
+                return false;
+            }
+            foreach (var tag in line[1..split].Split(';'))
+            {
+                var eq = tag.IndexOf('=');
+                if (eq > 0 && tag[..eq].Equals("account", StringComparison.OrdinalIgnoreCase))
+                {
+                    account = tag[(eq + 1)..];
+                }
+            }
+            line = line[(split + 1)..].TrimStart();
+        }
+        if (!line.StartsWith(":", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var prefixEnd = line.IndexOf(' ');
+        if (prefixEnd < 0)
+        {
+            return false;
+        }
+        var prefix = line[1..prefixEnd];
+        var bang = prefix.IndexOf('!');
+        var nick = bang >= 0 ? prefix[..bang] : prefix;
+        if (nick.Equals(earNick, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        line = line[(prefixEnd + 1)..].TrimStart();
+        if (!line.StartsWith("PRIVMSG ", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        line = line["PRIVMSG ".Length..];
+        var colon = line.IndexOf(" :", StringComparison.Ordinal);
+        if (colon < 0)
+        {
+            return false;
+        }
+        var target = line[..colon].Trim();
+        var text = line[(colon + 2)..].Trim();
+        if (!text.StartsWith("!", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var isPm = !target.StartsWith("#", StringComparison.Ordinal);
+        heard = new EarHeard(nick, account, text, isPm ? nick : target, isPm);
+        return true;
     }
 }
 
