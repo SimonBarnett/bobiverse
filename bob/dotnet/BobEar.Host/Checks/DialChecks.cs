@@ -85,6 +85,11 @@ public static class DialChecks
             ":Bob-redqueen JOIN #redqueen",
             "@account=simon :simon!s@h PRIVMSG #redqueen :!help",
             "@account=simon :simon!s@h PRIVMSG #bobiverse :!help",
+            ":simon!s@h PRIVMSG #redqueen :ping",
+            ":simon!s@h PRIVMSG #redqueen :ping redqueen",
+            ":simon!s@h PRIVMSG #redqueen :ping jeeves",
+            ":simon!s@h PRIVMSG #bobiverse :ping",
+            ":simon!s@h PRIVMSG Bob-redqueen :ping",
         });
         var heard = new List<string>();
         try
@@ -112,6 +117,9 @@ public static class DialChecks
         var shopHelp = heard.Contains("simon !help") && cmdBodies.Contains("PRIVMSG #redqueen :help-ok");
         var otherHelp = cmdBodies.Contains("PRIVMSG #bobiverse :help-ok");
         Console.WriteLine(shopHelp && !otherHelp ? "cmd-reply=yes" : "cmd-reply=no");
+        var shopPongs = cmdBodies.FindAll(line => line == "PRIVMSG #redqueen :pong").Count;
+        var strayPong = cmdBodies.Any(line => line == "PRIVMSG #bobiverse :pong" || line == "PRIVMSG simon :pong");
+        Console.WriteLine(shopPongs == 2 && !strayPong ? "ping-reply=yes" : "ping-reply=no");
 
         var place = new ScriptSocket(new[]
         {

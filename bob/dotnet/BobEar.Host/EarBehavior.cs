@@ -63,11 +63,64 @@ public static class EarBehavior
 
     public static string? PingReply(string text)
     {
-        var body = text.Trim();
+        var body = (text ?? "").Trim();
         if (body.Equals("ping", StringComparison.OrdinalIgnoreCase) || body.StartsWith("\u0001PING", StringComparison.OrdinalIgnoreCase))
         {
             return "pong";
         }
         return null;
+    }
+
+    public static string? ShopPingReply(string text, string nick, string machine)
+    {
+        var direct = PingReply(text);
+        if (direct != null)
+        {
+            return direct;
+        }
+        var body = (text ?? "").Trim();
+        string rest;
+        if (body.StartsWith("ping:", StringComparison.OrdinalIgnoreCase))
+        {
+            rest = body[5..].Trim();
+        }
+        else if (body.StartsWith("ping ", StringComparison.OrdinalIgnoreCase))
+        {
+            rest = body[5..].Trim();
+        }
+        else
+        {
+            return null;
+        }
+        var tok = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        if (Matches(nick, tok) || Matches(machine, tok))
+        {
+            return "pong";
+        }
+        return null;
+    }
+
+    static bool Matches(string nick, string selector)
+    {
+        var n = (nick ?? "").Trim().ToLowerInvariant();
+        var sel = (selector ?? "").Trim().ToLowerInvariant().TrimEnd(',', ':', ';', '!', '?');
+        if (n.Length == 0 || sel.Length == 0)
+        {
+            return false;
+        }
+        if (sel == n)
+        {
+            return true;
+        }
+        if (sel.IndexOfAny(new[] { '*', '?' }) >= 0)
+        {
+            var pattern = "^" + System.Text.RegularExpressions.Regex.Escape(sel).Replace("\\*", ".*").Replace("\\?", ".") + "$";
+            return System.Text.RegularExpressions.Regex.IsMatch(n, pattern);
+        }
+        if (n.StartsWith(sel, StringComparison.Ordinal))
+        {
+            return true;
+        }
+        return sel.Length >= 3 && n.Contains(sel, StringComparison.Ordinal);
     }
 }
