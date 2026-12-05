@@ -1,0 +1,32 @@
+name: build-jeeves-cmd-cleargiveup
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - jeeves/service/commands/cleargiveup/**
+      - jeeves/service/Jeeves.Contracts/**
+      - .github/workflows/build-jeeves-cmd-cleargiveup.yml
+  push:
+    branches: [main]
+    paths:
+      - jeeves/service/commands/cleargiveup/**
+      - jeeves/service/Jeeves.Contracts/**
+      - .github/workflows/build-jeeves-cmd-cleargiveup.yml
+
+permissions:
+  contents: read
+
+jobs:
+  cleargiveup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pytest cleargiveup
+        run: python -m pytest jeeves/service/commands/cleargiveup/tests -q
