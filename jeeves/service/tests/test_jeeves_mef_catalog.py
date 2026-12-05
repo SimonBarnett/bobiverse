@@ -78,6 +78,8 @@ def test_irc_plan_names_the_fleet_socket_without_opening_one():
     assert "ClientWebSocket" in src
     assert "wss://wsirc.ntsa.uk:443/" in src
     assert "Jeeves_" not in src
+    assert "pass-rejected" in src
+    assert "BOB_IRC_PASSWORD" in src
     subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
     out = run_host("irc-plan")
     assert "wss://wsirc.ntsa.uk:443/" in out
