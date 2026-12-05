@@ -1,0 +1,8 @@
+name: command-name
+project: jeeves/service/commands/command-name
+tests: jeeves/service/commands/command-name/tests
+rules:
+  - build only jeeves/service/commands/command-name
+  - pytest only jeeves/service/commands/command-name/tests
+  - do not run jeeves/service/tests
+  - do not run another command's tests
