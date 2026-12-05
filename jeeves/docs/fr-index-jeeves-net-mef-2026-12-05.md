@@ -20,9 +20,7 @@ Parent digest: https://github.com/SimonBarnett/bobiverse/issues/13332 (`fr-diges
 | #13348 | Jeeves command: ignore (+repo, -repo, bare list) |
 | #13351 | Jeeves command: assign |
 | #13352 | Jeeves command: resync (queue and grant replan) |
-| #13354 | Jeeves command: recycle |
-| #13355 | Jeeves command: build |
-| #13356 | Jeeves command: installtest |
+| #13355 | Jeeves command: build (includes installtest) |
 | #13357 | Jeeves command: register (+channel, -channel) |
 | #13359 | Jeeves command: pin (+row, -row) |
 | #13361 | Jeeves command: cleargiveup |
