@@ -229,6 +229,16 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - Intake fleet-ops lessons and harvest-tip markers must sit before
 <!-- harvest-tip:intake-in_ens_c57afce53f7a -->
 - Grok seat with config.toml but no skill-dag namespace must GIVEUP per cloud seat contract; MRB on skill-dag FRs needs agent restart or hotpatched ensure_cloud_grok_skill_dag_mcp on live launcher path
+<!-- harvest-tip:intake-in_d2225c9ad6314cc2 -->
+- bob-ear 4.0.0 publishes self-contained win-x64 with PublishSingleFile false so the MEF plugin dlls sit beside bob-ear.exe. The host project must not ProjectReference those plugins. Copy-Item -LiteralPath does not expand a star; stage the artifact folder with -Path.
+- gh pr checks exit 8 means the checks are still pending, not failed. Stacked covering PRs that contain the earlier commits must be merged with merge commits; a squash makes the next pull request replay the same tree.
+- From PowerShell, gh api graphql strips quotes around string literals. Pass owner and name as GraphQL variables.
+- MarchHare unelevated Administrator cannot write the bob install root and schtasks /Create /RU SYSTEM returns Access is denied. Removing NSSM ircBob and installing bob-ear 4.0.0 must run elevated. Do not report the service changed.
+- bob-ear 4.0.0 EarWorker only waits and never opens WSS. Do not point ircBob at that exe until the host joins (FR #13450). Install-BobEarNetService.ps1 still throws on a live SCM change (FR #13451). Both are tip-priority on Digest #13452 with no Depends-on while that digest is held.
+<!-- harvest-tip:intake-in_ens_bf974b0a405c -->
+- Walrus install for shop_listen/bobreport script fixes: hotpatch flat scripts + ROLLBACK then Install-JeevesWalrusWinRm -SiYes for matching tip exe; verify removeprefix(cursor) after swap
+<!-- harvest-tip:intake-in_ens_660393eb9e9a -->
+- !seats is allowed only when the caller has ops in the ear shop. A shop command is answered in that channel, and a private command is answered by private message.
 <!-- harvest-lessons-eof -->
 <!-- harvest-tip:intake-in_ens_d73cb4a29a3f -->
 - When build-jeeves cancels before upload, install the local dist\jeeves.exe (jeeves-build\dist\jeeves.exe), not jeeves-build-out\jeeves.exe. Chair health is :7701; :7700 is webhooks.exe. Stop only ircJeeves.
