@@ -11,6 +11,6 @@ def test_reply():
     assert 'workers: busy=0' in out
     assert 'roster: machines=1 (walrus)' in out
     assert 'last_resync: roster 8s ago' in out
-    assert 'next: (none)' in out
+    assert 'next: MRB SimonBarnett/bobiverse#3' in out
     assert 'webhooks: SimonBarnett/bobiverse 12s ago' in out
     assert 'stuck: (none)' in out
