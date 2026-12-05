@@ -46,7 +46,7 @@ switch (mode)
         Console.WriteLine("lines=" + cmd.Execute(host, Req("!help", "#bobiverse")).Count);
         break;
     case "pm":
-        foreach (var line in cmd.Execute(host, new EarRequest("simon", "simon", "!help", "simon", true, "redqueen", false))) Console.WriteLine(line);
+        Console.WriteLine("lines=" + cmd.Execute(host, new EarRequest("simon", "simon", "!help", "simon", true, "redqueen", false)).Count);
         break;
     case "from-dll":
         foreach (var line in cmd.Execute(host, Req("!help"))) Console.WriteLine(line);
