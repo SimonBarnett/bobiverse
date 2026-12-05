@@ -1,0 +1,36 @@
+name: build-bob-ear-wss
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-bob-ear-wss.yml
+      - bob/dotnet/BobEar.Host/WssIrcSession.cs
+      - bob/dotnet/BobEar.Host/Checks/TransportChecks.cs
+      - bob/dotnet/wss/tests/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-bob-ear-wss.yml
+      - bob/dotnet/BobEar.Host/WssIrcSession.cs
+      - bob/dotnet/BobEar.Host/Checks/TransportChecks.cs
+      - bob/dotnet/wss/tests/**
+
+permissions:
+  contents: read
+
+jobs:
+  wss:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install pytest
+        run: python -m pip install pytest
+      - name: pytest bob/dotnet/wss/tests
+        run: python -m pytest bob/dotnet/wss/tests -q
