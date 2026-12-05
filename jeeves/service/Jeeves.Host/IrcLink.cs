@@ -90,7 +90,7 @@ public static class IrcLink
             }
             catch (Exception ex)
             {
-                Log("connect-fail cause=" + ex.GetType().Name);
+                Log("connect-fail cause=" + SafeDetail(ex));
             }
             try
             {
@@ -126,7 +126,12 @@ public static class IrcLink
         ws.Options.AddSubProtocol("binary.ircv3.net");
         Log("connecting " + SafeUrl(url));
         await ws.ConnectAsync(new Uri(url), stoppingToken);
-        Log("socket-open");
+        Log("socket-open protocol=" + (ws.SubProtocol ?? "none"));
+        var connectPassword = LoadConnectPassword();
+        if (!string.IsNullOrEmpty(connectPassword))
+        {
+            await SendAsync(ws, "PASS " + connectPassword, stoppingToken);
+        }
         var secret = LoadSecret();
         var user = Environment.GetEnvironmentVariable("BOB_IRC_SASL_USER");
         if (string.IsNullOrWhiteSpace(user))
@@ -155,6 +160,7 @@ public static class IrcLink
                 Log("socket-closed");
                 return;
             }
+            Log("rx " + PublicLine(text));
             var reply = Reply(text.Trim());
             if (reply is not null)
             {
@@ -206,6 +212,11 @@ public static class IrcLink
                 }
             }
             var kind = Classify(text);
+            if (kind == "464")
+            {
+                Log("pass-rejected");
+                return;
+            }
             if (kind == "nick-taken")
             {
                 Log("nick-taken");
@@ -314,6 +325,33 @@ public static class IrcLink
         return uri.Scheme + "://" + uri.Host + ":" + port + uri.AbsolutePath;
     }
 
+    static string? LoadConnectPassword()
+    {
+        var env = Environment.GetEnvironmentVariable("BOB_IRC_PASSWORD");
+        if (!string.IsNullOrWhiteSpace(env))
+        {
+            return env.Trim();
+        }
+        foreach (var path in new[]
+        {
+            Environment.GetEnvironmentVariable("JEEVES_IRC_PASSWORD_FILE"),
+            @"C:\ai\jeeves\config\ergo.password",
+            @"C:\Users\Administrator\.grok\ergo\connect.password",
+        })
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                continue;
+            }
+            var text = File.ReadAllText(path).Trim();
+            if (text.Length > 0)
+            {
+                return text;
+            }
+        }
+        return null;
+    }
+
     static string? LoadSecret()
     {
         foreach (var name in new[] { "BOB_IRC_SASL_PASSWORD", "BOB_NICKSERV_PASSWORD" })
@@ -348,6 +386,29 @@ public static class IrcLink
     {
         var raw = Encoding.UTF8.GetBytes("\0" + user + "\0" + secret);
         return Convert.ToBase64String(raw);
+    }
+
+    static string SafeDetail(Exception ex)
+    {
+        var msg = (ex.Message ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+        if (msg.Length > 140)
+        {
+            msg = msg.Substring(0, 140);
+        }
+        return ex.GetType().Name + " " + msg;
+    }
+
+    static string PublicLine(string line)
+    {
+        var lower = line.ToLowerInvariant();
+        foreach (var word in new[] { "identify", "authenticate", "pass ", "oper " })
+        {
+            if (lower.Contains(word))
+            {
+                return "redacted";
+            }
+        }
+        return line.Length > 160 ? line.Substring(0, 160) : line;
     }
 
     static void Log(string line)
