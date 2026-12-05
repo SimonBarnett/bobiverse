@@ -232,6 +232,25 @@ public static class Program
                         Console.WriteLine(line);
                     }
                 }
+                var already = new JoinPrivSession("Jeeves", new[] { "flamingo" }, new[] { "simon" });
+                var alreadySent = 0;
+                foreach (var irc in new[]
+                {
+                    ":irc 353 Jeeves = #bobiverse :~simon",
+                    ":irc 353 Jeeves = #redqueen :@simon",
+                    ":irc 353 Jeeves = #wonderland :@bob-flamingo",
+                    ":irc 330 Jeeves simon simon :is logged in as",
+                })
+                {
+                    foreach (var line in already.OnLine(irc, true))
+                    {
+                        if (line.StartsWith("SAMODE ", StringComparison.Ordinal))
+                        {
+                            alreadySent++;
+                        }
+                    }
+                }
+                Console.WriteLine("already-op-samode=" + alreadySent);
                 return 0;
             case "status-facts":
                 var counts = StatusFacts.ParseQueue("{\"unaccepted\":[{},{}],\"accepted\":[{}]}");

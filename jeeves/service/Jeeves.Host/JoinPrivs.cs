@@ -81,7 +81,7 @@ public sealed class JoinPrivSession
             {
                 foreach (var pending in channels.ToArray())
                 {
-                    Consider(sent, who, pending, 0, samode);
+                    Consider(sent, who, pending, RankOf(who, pending), samode);
                 }
                 _pending.Remove(who);
             }
@@ -142,6 +142,18 @@ public sealed class JoinPrivSession
             lines.Add(verb + " " + channel + " +o " + nick);
         }
         return lines;
+    }
+
+    int RankOf(string nick, string channel)
+    {
+        foreach (var row in _seen)
+        {
+            if (row.Nick.Equals(nick, StringComparison.OrdinalIgnoreCase) && row.Channel.Equals(channel, StringComparison.OrdinalIgnoreCase))
+            {
+                return row.Rank;
+            }
+        }
+        return 0;
     }
 
     bool NeedsWhois(string nick, string? account)

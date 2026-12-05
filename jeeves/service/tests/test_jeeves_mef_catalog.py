@@ -135,6 +135,7 @@ def test_join_priv_ops_simon_and_ears():
     assert "SAMODE #walrus +o bob-walrus" in out
     assert "flamingo_console" not in out
     assert "bob-nope" not in out
+    assert "already-op-samode=0" in out
 
 
 def test_status_reports_version_uptime_queue_and_resync():
