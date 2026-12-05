@@ -1,0 +1,36 @@
+name: build-bob-ear-cmd-help
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-bob-ear-cmd-help.yml
+      - bob/dotnet/commands/help/**
+      - bob/dotnet/BobEar.Contracts/**
+      - bob/dotnet/Directory.Build.props
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-bob-ear-cmd-help.yml
+      - bob/dotnet/commands/help/**
+      - bob/dotnet/BobEar.Contracts/**
+      - bob/dotnet/Directory.Build.props
+
+permissions:
+  contents: read
+
+jobs:
+  help:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install pytest
+        run: python -m pip install pytest
+      - name: pytest bob/dotnet/commands/help/tests
+        run: python -m pytest bob/dotnet/commands/help/tests -q
