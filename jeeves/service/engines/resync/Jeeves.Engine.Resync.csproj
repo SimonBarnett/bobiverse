@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Jeeves.Engine.Resync</AssemblyName>
+    <RootNamespace>Jeeves.Engine.Resync</RootNamespace>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Jeeves.Contracts\Jeeves.Contracts.csproj" />
+    <ProjectReference Include="..\queue\Jeeves.Engine.Queue.csproj" />
+  </ItemGroup>
+</Project>
