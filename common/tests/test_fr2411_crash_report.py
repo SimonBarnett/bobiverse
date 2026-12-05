@@ -240,3 +240,23 @@ def test_format_report_includes_crash_sig():
     assert f"crash-sig:{sig}" in body
     assert "token=<redacted>" in body or "leak" not in body
     assert title.startswith("crash: bob-tray")
+
+
+def test_safe_username_when_windows_identity_lookup_fails(monkeypatch):
+    import getpass
+
+    def boom():
+        raise OSError("No User exists for *")
+
+    monkeypatch.setattr(getpass, "getuser", boom)
+    assert crash_report.safe_username() == "unknown"
+
+
+def test_enforce_ear_runtime_scripts_survives_identity_lookup(tmp_path, monkeypatch):
+    import irc_agent
+
+    def boom(scripts, provenance):
+        raise OSError("No User exists for *")
+
+    monkeypatch.setattr(irc_agent, "_enforce_ear_runtime_scripts", boom)
+    irc_agent.enforce_ear_runtime_scripts(tmp_path, tmp_path / "provenance.txt")
