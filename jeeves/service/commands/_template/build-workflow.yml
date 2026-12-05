@@ -1,0 +1,28 @@
+name: build-jeeves-cmd-command-name
+
+on:
+  pull_request:
+    paths:
+      - jeeves/service/commands/command-name/**
+      - jeeves/service/Jeeves.Contracts/**
+      - .github/workflows/build-jeeves-cmd-command-name.yml
+  push:
+    branches: [main]
+    paths:
+      - jeeves/service/commands/command-name/**
+      - jeeves/service/Jeeves.Contracts/**
+      - .github/workflows/build-jeeves-cmd-command-name.yml
+
+jobs:
+  command_name:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pytest command-name
+        run: python -m pytest jeeves/service/commands/command-name/tests -q
