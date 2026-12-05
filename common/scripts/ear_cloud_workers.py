@@ -2798,7 +2798,7 @@ def flush_queued_intake(
             request = urllib.request.Request(
                 "https://bob.ntsa.uk/bob/v1/intake",
                 data=raw,
-                headers={"Content-Type": "application/json"},
+                headers={"Content-Type": "application/json", "User-Agent": "bob-ear-intake"},
                 method="POST",
             )
             try:
@@ -2872,7 +2872,12 @@ def report_agent_error(
     }
     url = "https://bob.ntsa.uk/bob/v1/intake"
     data = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+    request = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json", "User-Agent": "bob-ear-intake"},
+        method="POST",
+    )
     open_url = opener or urllib.request.urlopen
     ref = ""
     try:
