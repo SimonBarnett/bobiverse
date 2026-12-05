@@ -82,7 +82,7 @@ public sealed class CommandCatalog
         var part = Commands.FirstOrDefault(item => item.Metadata.CommandName.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (part == null)
         {
-            return new[] { "usage: !seats | !seats <type> ON | !seats <type> OFF | !seats <type> <n>" };
+            return Array.Empty<string>();
         }
         return part.Value.Execute(host, request);
     }

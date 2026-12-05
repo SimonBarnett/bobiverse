@@ -20,6 +20,8 @@ else
 {
     host.Commands.Add(new ExportText("help", "!help | !help <command>", "Lists loaded commands."));
     host.Commands.Add(new ExportText("seats", "!seats | !seats <type> ON | !seats <type> OFF | !seats <type> <n>", "Sets one seat pool."));
+    host.Seats.Add(new ExportText("grok", "{machine}-grokNN", "Ear maintains the grok seat."));
+    host.Seats.Add(new ExportText("copilot", "{machine}-copilotNN", "Ear maintains the copilot seat."));
     host.Seats.Add(new ExportText("cursor", "{machine}-cursorNN", "Ear maintains the cursor seat."));
     host.Commands.Add(new ExportText("blank", "", ""));
 }

@@ -7,14 +7,14 @@ namespace BobEar.Command.Seats;
 [Export(typeof(IEarCommand))]
 [ExportMetadata("CommandName", "seats")]
 [ExportMetadata("Syntax", "!seats | !seats <type> ON | !seats <type> OFF | !seats <type> <n>")]
-[ExportMetadata("Help", "Private message or the ear's own shop channel. Bare lists the cursor pool and the copilot pool, one type per line. Copilot shows tokens left and that count as a percent of max_recorded_usage. The unlimited flag is not a token balance. ON restores the last positive target (cursor defaults to 2, others to 1). OFF and 0 set that type to 0 and drain the highest suffix first. n sets the max. Only a nick with ops in that shop may run it. A missing type or an old line gets usage and no store write.")]
+[ExportMetadata("Help", "Only the ear's own shop channel. Silent in a private message and in every other channel. Bare lists the cursor pool and the copilot pool, one type per line. Copilot shows tokens left and that count as a percent of max_recorded_usage. The unlimited flag is not a token balance. ON restores the last positive target (cursor defaults to 2, others to 1). OFF and 0 set that type to 0 and drain the highest suffix first. n sets the max. Only a nick with ops in that shop may run it. A missing type or an old line gets usage and no store write.")]
 public sealed class SeatsCommand : IEarCommand
 {
     public const string Usage = "usage: !seats | !seats <type> ON | !seats <type> OFF | !seats <type> <n>";
 
     public IReadOnlyList<string> Execute(IEarHost host, EarRequest request)
     {
-        if (!request.IsPm && !EarChannels.IsShop(request.Channel, request.Machine))
+        if (request.IsPm || !EarChannels.IsShop(request.Channel, request.Machine))
         {
             return Array.Empty<string>();
         }

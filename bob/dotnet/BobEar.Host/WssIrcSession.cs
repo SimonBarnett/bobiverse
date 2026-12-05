@@ -264,6 +264,10 @@ public static class EarDial
                 }
                 if (announced && req.OnCommand != null && EarInbound.TryHeard(line, req.Nick, out var heard))
                 {
+                    if (heard.IsPm || !EarChannels.IsShop(heard.Channel, req.Machine))
+                    {
+                        continue;
+                    }
                     var shop = "#" + req.Machine.Trim().TrimStart('#');
                     var op = !string.IsNullOrWhiteSpace(req.Machine) && ops.IsOp(shop, heard.Nick);
                     var request = new EarRequest(heard.Nick, heard.Account, heard.Text, heard.IsPm ? heard.Nick : heard.Channel, heard.IsPm, req.Machine, op);

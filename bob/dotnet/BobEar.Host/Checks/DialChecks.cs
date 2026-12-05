@@ -84,6 +84,7 @@ public static class DialChecks
             ":irc 001 Bob-redqueen :Welcome",
             ":Bob-redqueen JOIN #redqueen",
             "@account=simon :simon!s@h PRIVMSG #redqueen :!help",
+            "@account=simon :simon!s@h PRIVMSG #bobiverse :!help",
         });
         var heard = new List<string>();
         try
@@ -108,7 +109,9 @@ public static class DialChecks
         {
         }
         var cmdBodies = cmdSocket.Sent.Select(s => s.EndsWith("\r\n", StringComparison.Ordinal) ? s.Substring(0, s.Length - 2) : s).ToList();
-        Console.WriteLine(heard.Contains("simon !help") && cmdBodies.Contains("PRIVMSG #redqueen :help-ok") ? "cmd-reply=yes" : "cmd-reply=no");
+        var shopHelp = heard.Contains("simon !help") && cmdBodies.Contains("PRIVMSG #redqueen :help-ok");
+        var otherHelp = cmdBodies.Contains("PRIVMSG #bobiverse :help-ok");
+        Console.WriteLine(shopHelp && !otherHelp ? "cmd-reply=yes" : "cmd-reply=no");
 
         var place = new ScriptSocket(new[]
         {
@@ -117,6 +120,7 @@ public static class DialChecks
             ":irc 353 Bob-redqueen = #redqueen :@OpNick Bob-redqueen",
             ":OpNick!u@h PRIVMSG #redqueen :!seats",
             ":Stranger!u@h PRIVMSG #redqueen :!seats",
+            ":OpNick!u@h PRIVMSG #bobiverse :!seats",
             ":OpNick!u@h PRIVMSG Bob-redqueen :!seats",
         });
         try
@@ -139,9 +143,8 @@ public static class DialChecks
         var placeBodies = place.Sent.Select(s => s.EndsWith("\r\n", StringComparison.Ordinal) ? s.Substring(0, s.Length - 2) : s).ToList();
         var channelOk = placeBodies.Contains("PRIVMSG #redqueen :seats-ok");
         var channelNack = placeBodies.Contains("PRIVMSG #redqueen :NACK seats: not op");
-        var pmOk = placeBodies.Contains("PRIVMSG OpNick :seats-ok");
-        var pmInChannel = placeBodies.Contains("PRIVMSG #redqueen :seats-ok") && placeBodies.Contains("PRIVMSG OpNick :NACK seats: not op");
-        Console.WriteLine(channelOk && channelNack && pmOk && !pmInChannel ? "reply-place=yes" : "reply-place=no");
+        var leftShop = placeBodies.Any(line => line.StartsWith("PRIVMSG #bobiverse ", StringComparison.Ordinal) || line.StartsWith("PRIVMSG OpNick ", StringComparison.Ordinal));
+        Console.WriteLine(channelOk && channelNack && !leftShop ? "reply-place=yes" : "reply-place=no");
         return 0;
     }
 
