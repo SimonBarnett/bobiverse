@@ -293,11 +293,12 @@ public static class IrcLink
             return Array.Empty<string>();
         }
         var back = pm ? from : target;
-        if (!isOp(from))
+        var verb = text.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0].TrimStart('!');
+        var ping = verb.Equals("ping", StringComparison.OrdinalIgnoreCase);
+        if (!ping && !isOp(from))
         {
             return new[] { "PRIVMSG " + back + " :denied (ops or halfops required)" };
         }
-        var verb = text.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0].TrimStart('!');
         var cmd = api.Commands.FirstOrDefault(c => c.Name.Equals(verb, StringComparison.OrdinalIgnoreCase));
         if (cmd is null)
         {
