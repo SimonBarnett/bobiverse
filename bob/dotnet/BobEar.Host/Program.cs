@@ -92,6 +92,7 @@ public sealed class EarWorker : BackgroundService
         }
         var catalog = CommandCatalog.Load(AppContext.BaseDirectory);
         var live = new LiveEar(machine, root, home, catalog, Log);
+        live.EnsureStored();
         var req = new EarDialRequest
         {
             Url = url,
