@@ -428,6 +428,8 @@ _TRAY_MACHINE_EXPORT_KEYS = (
     "overage_fetched_at",
     "usd_gbp_rate",
     "console_nicks",
+    "shop_irc_nicks",
+    "shop_members_ts",
     "cursor_known",
     "weekly_known",
     "sync",
@@ -5692,6 +5694,15 @@ def export_machine_for_tray(
         out.pop("workers_stale_age_s", None)
         out.pop("digest_post_failed", None)
     out["console_nicks"] = coerce_console_nicks(base.get("console_nicks"))
+    # FR #13213 / #13144: export NAMES membership so monitors see the same gate.
+    if isinstance(base.get("shop_irc_nicks"), list):
+        out["shop_irc_nicks"] = [
+            str(x).strip()
+            for x in base["shop_irc_nicks"]
+            if str(x or "").strip()
+        ]
+    if base.get("shop_members_ts"):
+        out["shop_members_ts"] = str(base["shop_members_ts"])
     out.setdefault("weekly", None)
     out.setdefault("period_end", None)
     out.setdefault("lastSeen", None)
@@ -6684,7 +6695,7 @@ def build_digest_alias_object(home: Path, briefer_nick: str = "") -> dict:
     exported: dict[str, dict] = {}
     for mid in roster:
         raw = machines.get(mid) if isinstance(machines.get(mid), dict) else {}
-        exported[mid] = {
+        row = {
             "id": mid,
             "nick": nick_for_machine({}, mid),
             "shop": shop_channel(mid),
@@ -6694,6 +6705,14 @@ def build_digest_alias_object(home: Path, briefer_nick: str = "") -> dict:
             "running": int(raw.get("running") or 0) if raw else 0,
             "queued": int(raw.get("queued") or 0) if raw else 0,
         }
+        # FR #13213: digest alias must carry shop_irc_nicks (not workers alone).
+        if isinstance(raw.get("shop_irc_nicks"), list):
+            row["shop_irc_nicks"] = [
+                str(x).strip() for x in raw["shop_irc_nicks"] if str(x or "").strip()
+            ]
+        if raw.get("shop_members_ts"):
+            row["shop_members_ts"] = str(raw["shop_members_ts"])
+        exported[mid] = row
     briefer = (briefer_nick or str(doc.get("briefer") or "")).strip() or "digest"
     chair = (os.environ.get(CHAIR_NICK_ENV) or "").strip() or str(
         doc.get("chairNick") or doc.get("chair_nick") or ""
