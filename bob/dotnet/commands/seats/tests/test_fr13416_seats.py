@@ -40,7 +40,7 @@ def test_bare_list_and_single_type_changes():
     assert "copilot pool Available seats 0/1" in lines
     assert " | " not in listed
     changed = run("set")
-    assert "ACK seats max 1 draining redqueen-cursor10,redqueen-cursor2" in changed
+    assert "ACK seats cursor max 1 draining redqueen-cursor10,redqueen-cursor2" in changed
     assert "copilot=0" in changed
     assert "cursor=1" in changed
     assert "ACK seats copilot max 0" in changed
@@ -59,7 +59,7 @@ def test_old_lines_unknown_and_off_shop_do_not_write():
     auth = run("auth")
     assert auth.count("NACK seats: not op") == 1
     assert "simon" not in auth
-    assert "ACK seats max 1" in auth
+    assert "ACK seats cursor max 1 0/1" in auth
 
 
 def test_on_restores_last_positive_and_help_export():
