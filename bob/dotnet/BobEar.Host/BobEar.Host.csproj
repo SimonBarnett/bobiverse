@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>bob-ear</AssemblyName>
+    <RootNamespace>BobEar.Host</RootNamespace>
+    <Description>net8 Windows service Bob ear. No compile-time reference to command or seat plugins.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BobEar.Contracts\BobEar.Contracts.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />
+    <PackageReference Include="System.IO.FileSystem.AccessControl" Version="5.0.0" />
+  </ItemGroup>
+</Project>
