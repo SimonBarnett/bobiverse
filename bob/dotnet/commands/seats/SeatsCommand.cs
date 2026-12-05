@@ -149,13 +149,13 @@ public sealed class SeatsCommand : IEarCommand
         }
         if (draining.Count > 0)
         {
-            return "ACK seats max " + target + " draining " + string.Join(",", draining);
+            return "ACK seats " + type + " max " + target + " draining " + string.Join(",", draining);
         }
         if (spawning.Count > 0)
         {
-            return "ACK seats max " + target + " spawning " + string.Join(",", spawning);
+            return "ACK seats " + type + " max " + target + " spawning " + string.Join(",", spawning);
         }
-        return "ACK seats max " + target + " " + host.Running(type) + "/" + target;
+        return "ACK seats " + type + " max " + target + " " + host.Running(type) + "/" + target;
     }
 
     public static int? NickIndex(string nick, string type)
