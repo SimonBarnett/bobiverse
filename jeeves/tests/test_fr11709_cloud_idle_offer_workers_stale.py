@@ -55,6 +55,9 @@ def test_live_seat_nicks_keeps_cloud_under_workers_stale(tmp_path, monkeypatch):
                 "updated": "2026-11-20T00:00:00Z",
             },
         ],
+        # FR #13213: shop IRC membership (cloud2 live; pid seat not on IRC).
+        "shop_irc_nicks": ["flamingo-cloud2", "Jeeves"],
+        "shop_members_ts": "2026-12-02T00:00:00Z",
     }
     bobreport.save_digest(home, doc)
     live = gitclaim.live_seat_nicks(home)
@@ -70,6 +73,8 @@ def test_digest_idle_ready_cloud_under_workers_stale(tmp_path, monkeypatch):
     doc["machines"]["flamingo"]["worker_list"] = [
         {"nick": "flamingo-cloud2", "state": "idle", "work": "", "updated": "2026-12-02T00:00:00Z"},
     ]
+    doc["machines"]["flamingo"]["shop_irc_nicks"] = ["flamingo-cloud2", "Jeeves"]
+    doc["machines"]["flamingo"]["shop_members_ts"] = "2026-12-02T00:00:00Z"
     bobreport.save_digest(home, doc)
     ready = gitclaim.digest_idle_ready_seats(home)
     nicks = {str(r.get("nick") or "") for r in ready}
@@ -84,6 +89,8 @@ def test_push_idle_offers_flamingo_cloud2(tmp_path, monkeypatch):
     doc["machines"]["flamingo"]["worker_list"] = [
         {"nick": "flamingo-cloud2", "state": "idle", "work": "", "updated": "2026-12-02T00:00:00Z"},
     ]
+    doc["machines"]["flamingo"]["shop_irc_nicks"] = ["flamingo-cloud2", "Jeeves"]
+    doc["machines"]["flamingo"]["shop_members_ts"] = "2026-12-02T00:00:00Z"
     bobreport.save_digest(home, doc)
     gitclaim._write_queue(
         gitclaim.queue_path(home),
@@ -148,7 +155,7 @@ def test_chair_heal_uses_monitor_digest_home(tmp_path, monkeypatch):
             {
                 "machines": {
                     "flamingo": {
-                        "worker_list": [{"nick": "flamingo-cloud2", "state": "idle"}],
+                        "worker_list": [{"nick": "flamingo-cloud2", "state": "idle"}],"shop_irc_nicks": ["flamingo-cloud2", "Jeeves"],"shop_members_ts": "2026-12-02T00:00:00Z",
                     }
                 }
             }

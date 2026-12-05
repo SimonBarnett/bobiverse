@@ -72,6 +72,59 @@ def clear_remembered_shop_irc_nicks() -> None:
     _SHOP_IRC_NICKS.clear()
 
 
+def _shop_irc_add(home: Path, machine: str, nick: str) -> None:
+    """FR #13213 / #7186: JOIN adds a live shop nick (remember + digest)."""
+    mid = str(machine or "").strip().lower()
+    n = str(nick or "").lstrip("@+%&~").strip()
+    if not mid or not n or not bobreport.is_worker_nick(n):
+        return
+    cur = set(remembered_shop_irc_nicks(home, mid) or set())
+    cur.add(n.lower())
+    remember_shop_irc_nicks(home, mid, cur)
+    try:
+        doc = bobreport.load_digest(home)
+        ent = (doc.get("machines") or {}).get(mid)
+        if not isinstance(ent, dict):
+            # Ensure a machine row exists so assign_row can see membership.
+            machines = doc.setdefault("machines", {})
+            ent = machines.setdefault(mid, bobreport._empty_machine(mid))
+        ent["shop_members_ts"] = bobreport._utc_now_iso()
+        prev = ent.get("shop_irc_nicks") if isinstance(ent.get("shop_irc_nicks"), list) else []
+        by_low = {str(x).strip().lower(): str(x).strip() for x in prev if str(x).strip()}
+        by_low[n.lower()] = n
+        ent["shop_irc_nicks"] = [by_low.get(k, k) for k in sorted(cur)]
+        bobreport.save_digest(home, doc)
+    except Exception:
+        pass
+
+
+def _shop_irc_drop(home: Path, machine: str, nick: str) -> None:
+    """FR #13213 / #7186: PART/QUIT/KICK removes a shop nick."""
+    mid = str(machine or "").strip().lower()
+    n = str(nick or "").lstrip("@+%&~").strip().lower()
+    if not mid or not n:
+        return
+    cur = remembered_shop_irc_nicks(home, mid)
+    if cur is not None:
+        cur.discard(n)
+        remember_shop_irc_nicks(home, mid, cur)
+    try:
+        doc = bobreport.load_digest(home)
+        ent = (doc.get("machines") or {}).get(mid)
+        if not isinstance(ent, dict):
+            return
+        prev = ent.get("shop_irc_nicks") if isinstance(ent.get("shop_irc_nicks"), list) else None
+        if prev is None and cur is None:
+            return
+        kept = [str(x).strip() for x in (prev or []) if str(x).strip().lower() != n]
+        ent["shop_irc_nicks"] = kept
+        ent["shop_members_ts"] = bobreport._utc_now_iso()
+        bobreport.save_digest(home, doc)
+    except Exception:
+        pass
+
+
+
 def machine_for_channel(home: Path, channel: str) -> str | None:
     """Machine id for a roster machine channel (``#win-mpre8vi4u6u`` -> ``win-mpre8vi4u6u``), else None."""
     ch = bobreport.normalize_channel(channel or "")
@@ -191,7 +244,8 @@ class WorkerTracker:
 
             gitclaim.clear_seat_no_clone_repos(self.home, nick)
         code = self.post(payload_for("worker-upsert", mid, nick))
-        self._stamp_shop_members(mid)
+        # FR #13213: JOIN must update shop_irc_nicks (assign/idle gate), not only ts.
+        _shop_irc_add(self.home, mid, nick)
         return code
 
     def on_bored(self, nick: str, channel: str) -> int | None:
@@ -232,14 +286,22 @@ class WorkerTracker:
             if mid:
                 bobreport.remove_machine_console_nick(self.home, mid, nick)
         if not mid or nick.lower() not in {n.lower() for n in self.listed(mid)}:
+            # Still drop shop IRC membership even when worker_list already cleared.
+            if mid:
+                _shop_irc_drop(self.home, mid, nick)
             return None
-        return self.post(payload_for("worker-remove", mid, nick))
+        code = self.post(payload_for("worker-remove", mid, nick))
+        _shop_irc_drop(self.home, mid, nick)
+        return code
 
     def on_quit(self, nick: str) -> list[int]:
+        mids = list(self._machines_with(nick))
         codes = [
             self.post(payload_for("worker-remove", mid, nick))
-            for mid in self._machines_with(nick)
+            for mid in mids
         ]
+        for mid in mids:
+            _shop_irc_drop(self.home, mid, nick)
         if str(nick or "").lower().endswith("_console"):
             # FR #5947: drop presence on every channel for this console nick.
             bobreport.remove_channel_console_nick(self.home, nick, None)
@@ -262,6 +324,7 @@ class WorkerTracker:
         for mid in mids:
             if mid == new_mid:
                 codes.append(self.post(payload_for("worker-upsert", mid, new_n)))
+                _shop_irc_add(self.home, mid, new_n)
         return codes
 
     def reconcile(self, channel: str, present: set[str]) -> list[str]:

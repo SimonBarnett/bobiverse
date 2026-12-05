@@ -83,6 +83,7 @@ def _chair(tmp_path, monkeypatch):
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     rm.sync_from_chanserv(tmp_path, ["#bobiverse", "#marchhare"])
     bobreport._SEAT_ROSTER_CACHE["key"] = None
+    chan_workers.clear_remembered_shop_irc_nicks()
     gitclaim._write_queue(
         gitclaim.queue_path(tmp_path),
         {"v": 1, "unaccepted": [], "accepted": [], "done": []},

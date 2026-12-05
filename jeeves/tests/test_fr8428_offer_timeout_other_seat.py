@@ -46,6 +46,9 @@ def test_fr8428_timeout_marks_seat_for_a_different_push(tmp_path, monkeypatch):
         ent = doc["machines"].setdefault(mid, bobreport._empty_machine(mid))
         ent["online"] = True
         ent["worker_list"] = [{"nick": nick, "state": "idle", "work": ""}]
+        # FR #13213: idle-push uses shop_irc_nicks, not worker_list alone.
+        ent["shop_irc_nicks"] = [nick, "Jeeves"]
+        ent["shop_members_ts"] = "2026-12-05T12:00:00Z"
     bobreport.save_digest(home, doc)
     now = time.time()
     gitclaim.note_idle_after_empty(home, "flamingo-22532", "#flamingo", now=now)

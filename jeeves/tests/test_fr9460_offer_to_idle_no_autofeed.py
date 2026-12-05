@@ -41,6 +41,9 @@ def _put_idle(home: Path, nick: str, *, state: str = "idle") -> None:
             "updated": "2026-11-23T21:48:00Z",
         }
     ]
+    # FR #13213: idle-push uses shop_irc_nicks, not worker_list alone.
+    ent["shop_irc_nicks"] = [nick, "Jeeves"]
+    ent["shop_members_ts"] = "2026-11-23T21:48:00Z"
     ent["working_on"] = ""
     bobreport.save_digest(home, doc)
 

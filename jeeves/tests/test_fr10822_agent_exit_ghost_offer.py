@@ -83,6 +83,13 @@ def test_absent_shop_nick_releases_offer_and_idle_push_skips(tmp_path, monkeypat
         {"nick": "marchhare-cloud1", "state": "idle"},
         {"nick": "marchhare-cloud2", "state": "idle"},
     ]
+    # FR #13213: cloud1/2 on IRC; marchhare-2 absent (ghost offer).
+    digest["machines"]["marchhare"]["shop_irc_nicks"] = [
+        "marchhare-cloud1",
+        "marchhare-cloud2",
+        "Jeeves",
+    ]
+    digest["machines"]["marchhare"]["shop_members_ts"] = "2026-11-30T10:00:00Z"
     bobreport.save_digest(home, digest)
     (home / "queue.json").write_text(
         json.dumps(

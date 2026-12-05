@@ -85,6 +85,13 @@ def _put_seat(doc, mid, pid, *, kind, start_model, configured_model="", state="i
             "configured_model": configured_model,
         }
     )
+    # FR #13213: offer_focus_top / idle gates use shop_irc_nicks.
+    irc = ent.setdefault("shop_irc_nicks", [])
+    if nick not in irc:
+        irc.append(nick)
+    if "Jeeves" not in irc:
+        irc.append("Jeeves")
+    ent["shop_members_ts"] = "2026-11-16T12:22:00Z"
 
 
 def _save_pair(home, *, free_state="idle", free_work=""):

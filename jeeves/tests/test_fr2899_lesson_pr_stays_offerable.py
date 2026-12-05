@@ -34,6 +34,9 @@ def _digest_live(home, nicks):
         "online": True,
         "workers": {},
         "worker_list": wl,
+        # FR #13213: idle-push / assign use shop_irc_nicks.
+        "shop_irc_nicks": list(nicks) + ["Jeeves"],
+        "shop_members_ts": "2026-10-06T10:00:00Z",
     }
     # Top-level mirror for shop/digest helpers that read the flat list.
     digest["worker_list"] = list(wl)

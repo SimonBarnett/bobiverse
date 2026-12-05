@@ -51,7 +51,7 @@ def _put_idle_digest(home: Path, *nicks: str) -> None:
     machines = doc.setdefault("machines", {})
     by_mid: dict[str, list[str]] = {}
     for nick in nicks:
-        parsed = bobreport.parse_seat_nick(nick)
+        parsed = bobreport.parse_seat_nick(nick) or bobreport.parse_cloud_seat_nick(nick)
         if not parsed:
             continue
         mid, _pid = parsed
@@ -68,6 +68,9 @@ def _put_idle_digest(home: Path, *nicks: str) -> None:
             }
             for n in seats
         ]
+        # FR #13213: idle-push authorizes via shop_irc_nicks, not worker_list.
+        ent["shop_irc_nicks"] = list(seats) + ["Jeeves"]
+        ent["shop_members_ts"] = "2026-10-06T10:00:00Z"
         ent["working_on"] = ""
     bobreport.save_digest(home, doc)
 
