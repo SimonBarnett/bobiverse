@@ -137,6 +137,14 @@ public static int Main(string[] args) {
 if (args.FirstOrDefault() != "--self-check") return 0;
 
 var api = new FakeApi();
+var dir = Path.Combine(Path.GetTempPath(), "jeeves-status-" + Guid.NewGuid().ToString("n"));
+Directory.CreateDirectory(dir);
+var queue = Path.Combine(dir, "queue.json");
+var focus = Path.Combine(dir, "focus.json");
+File.WriteAllText(queue, "{\"unaccepted\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#2\"},{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"MRB\",\"id\":\"#9\"},{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"MRB\",\"id\":\"#3\"},{\"repo\":\"SimonBarnett/other\",\"task\":\"MRB\",\"id\":\"#1\"}]}");
+File.WriteAllText(focus, "{\"strict\":true,\"repos\":{\"SimonBarnett/bobiverse\":{\"priority\":1,\"label\":\"high\"}}}");
+Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", queue);
+Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", focus);
 foreach (var line in new StatusCommand().Execute(api, Req("!status"))) Console.WriteLine(line);
 
 return 0; } }
