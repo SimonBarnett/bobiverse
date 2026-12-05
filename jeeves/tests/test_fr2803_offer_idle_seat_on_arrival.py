@@ -12,6 +12,8 @@ import focus_ignore as fi
 import gitclaim
 import registered_machines as rm
 
+from digest_shop_seed import stamp_shop_irc_nicks
+
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
@@ -69,6 +71,7 @@ def _put_idle_digest(home: Path, *nicks: str) -> None:
             for n in seats
         ]
         ent["working_on"] = ""
+        stamp_shop_irc_nicks(ent)
     bobreport.save_digest(home, doc)
 
 

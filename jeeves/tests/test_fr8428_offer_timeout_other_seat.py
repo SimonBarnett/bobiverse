@@ -9,6 +9,8 @@ import gitclaim
 import registered_machines as rm
 import stuck_job_sweep as sweep
 
+from digest_shop_seed import stamp_shop_irc_nicks
+
 
 def _home(tmp_path, monkeypatch):
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
@@ -46,6 +48,7 @@ def test_fr8428_timeout_marks_seat_for_a_different_push(tmp_path, monkeypatch):
         ent = doc["machines"].setdefault(mid, bobreport._empty_machine(mid))
         ent["online"] = True
         ent["worker_list"] = [{"nick": nick, "state": "idle", "work": ""}]
+        stamp_shop_irc_nicks(ent)
     bobreport.save_digest(home, doc)
     now = time.time()
     gitclaim.note_idle_after_empty(home, "flamingo-22532", "#flamingo", now=now)

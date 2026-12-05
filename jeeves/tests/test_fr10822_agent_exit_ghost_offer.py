@@ -11,6 +11,8 @@ import bobreport
 import gitclaim
 import registered_machines
 
+from digest_shop_seed import stamp_shop_irc_nicks
+
 
 def test_cloud_seat_matches_require_machine():
     assert gitclaim._seat_machine_id("marchhare-cloud1") == "marchhare"
@@ -83,6 +85,7 @@ def test_absent_shop_nick_releases_offer_and_idle_push_skips(tmp_path, monkeypat
         {"nick": "marchhare-cloud1", "state": "idle"},
         {"nick": "marchhare-cloud2", "state": "idle"},
     ]
+    stamp_shop_irc_nicks(digest["machines"]["marchhare"])
     bobreport.save_digest(home, digest)
     (home / "queue.json").write_text(
         json.dumps(

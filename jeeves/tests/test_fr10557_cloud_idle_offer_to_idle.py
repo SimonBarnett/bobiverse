@@ -20,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common" / "scripts
 
 import idle_seats  # noqa: E402
 
+from digest_shop_seed import stamp_shop_irc_nicks  # noqa: E402
+
 
 def _cloud_idle_digest(home: Path, mid: str = "marchhare") -> None:
     doc = bobreport.empty_digest()
@@ -28,6 +30,7 @@ def _cloud_idle_digest(home: Path, mid: str = "marchhare") -> None:
         {"nick": f"{mid}-cloud1", "state": "idle", "work": "", "updated": "2026-11-30T00:00:00Z"},
         {"nick": f"{mid}-cloud2", "state": "idle", "work": "", "updated": "2026-11-30T00:00:00Z"},
     ]
+    stamp_shop_irc_nicks(doc["machines"][mid], ts="2026-11-30T00:00:00Z")
     bobreport.save_digest(home, doc)
 
 

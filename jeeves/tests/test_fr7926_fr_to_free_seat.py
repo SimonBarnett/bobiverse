@@ -11,6 +11,8 @@ import focus_ignore as fi
 import gitclaim
 import registered_machines
 
+from digest_shop_seed import stamp_shop_irc_nicks
+
 
 @pytest.fixture(autouse=True)
 def _home(tmp_path, monkeypatch):
@@ -85,6 +87,7 @@ def _put_seat(doc, mid, pid, *, kind, start_model, configured_model="", state="i
             "configured_model": configured_model,
         }
     )
+    stamp_shop_irc_nicks(ent, ts="2026-11-16T12:22:00Z")
 
 
 def _save_pair(home, *, free_state="idle", free_work=""):
