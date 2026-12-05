@@ -241,6 +241,8 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - !seats is allowed only when the caller has ops in the ear shop. A shop command is answered in that channel, and a private command is answered by private message.
 <!-- harvest-tip:intake-in_d80c74f0778d4841 -->
 - A bare !seats sends one reply line per loaded seat type. Do not join those statuses with a pipe, because each command reply is one PRIVMSG.
+<!-- harvest-tip:intake-in_3065e9b63baf4cb6 -->
+- On !seats, Copilot shows remaining tokens and that count as a percent of max_recorded_usage. unlimited is only the shared company pool, so remaining 0 stays 0 left even when percent_remaining is 100.
 <!-- harvest-lessons-eof -->
 <!-- harvest-tip:intake-in_ens_d73cb4a29a3f -->
 - When build-jeeves cancels before upload, install the local dist\jeeves.exe (jeeves-build\dist\jeeves.exe), not jeeves-build-out\jeeves.exe. Chair health is :7701; :7700 is webhooks.exe. Stop only ircJeeves.
