@@ -173,10 +173,12 @@ public static class Program
                     mine.Apply(irc);
                 }
                 Console.WriteLine(mine.Holds("#bobiverse") ? "skip #bobiverse" : "need #bobiverse");
-                foreach (var line in mine.Grants(new[] { "#bobiverse", "#walrus", "#flamingo" }, true))
+                var granted = mine.Grants(new[] { "#bobiverse", "#walrus", "#flamingo" }, true);
+                foreach (var line in granted)
                 {
                     Console.WriteLine(line);
                 }
+                Console.WriteLine("again=" + mine.Grants(new[] { "#bobiverse", "#walrus", "#flamingo" }, true).Count);
                 return 0;
             case "help-reply":
                 var ops = new FleetOps();
