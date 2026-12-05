@@ -8,6 +8,9 @@ if still down.
 
 FR #9864: digest-ok XOR report-fail (hang/timeout) is EXIT 1 with fingerprint
 ``webhook:digest_ok_report_hang`` and same-turn BobCallback heal.
+
+FR #13206: ircJeeves Paused/PausePending needs Resume-Service (Start-Service alone
+does not clear Pause); heal_start_ircjeeves prefers Resume then Start.
 """
 from __future__ import annotations
 
@@ -203,7 +206,11 @@ def probe_public_digest(
 
 
 def heal_start_ircjeeves() -> dict[str, Any]:
-    """Start ircJeeves when Stopped. Never touches Ergo or BobIrcd (FR #9836)."""
+    """Start/resume ircJeeves when Stopped or Paused. Never Ergo/BobIrcd (FR #9836/#13206).
+
+    FR #13206: Paused/PausePending needs Resume-Service first; Start-Service alone
+    does not clear Pause. Fall through to Start-Service if Resume fails.
+    """
     if sys.platform != "win32":
         return {"ok": False, "skipped": "non_win32"}
     actions: list[str] = []
@@ -218,6 +225,16 @@ def heal_start_ircjeeves() -> dict[str, Any]:
                     "$s=Get-Service -Name 'ircJeeves' -ErrorAction SilentlyContinue; "
                     "if (-not $s) { 'missing' } "
                     "elseif ($s.Status -eq 'Running') { 'already_running' } "
+                    "elseif ($s.Status -eq 'Paused' -or $s.Status -eq 'PausePending') { "
+                    "  Resume-Service ircJeeves -ErrorAction SilentlyContinue; "
+                    "  Start-Sleep -Seconds 2; "
+                    "  $after=(Get-Service ircJeeves -ErrorAction SilentlyContinue).Status; "
+                    "  if ($after -eq 'Running') { 'service_resume' } "
+                    "  else { "
+                    "    Start-Service ircJeeves -ErrorAction SilentlyContinue; "
+                    "    Start-Sleep -Seconds 2; "
+                    "    if ((Get-Service ircJeeves -ErrorAction SilentlyContinue).Status -eq 'Running') { "
+                    "      'service_start_after_resume_fail' } else { 'service_resume_failed' } } } "
                     "else { Start-Service ircJeeves -ErrorAction SilentlyContinue; "
                     "  Start-Sleep -Seconds 2; "
                     "  if ((Get-Service ircJeeves -ErrorAction SilentlyContinue).Status -eq 'Running') { "
@@ -231,7 +248,12 @@ def heal_start_ircjeeves() -> dict[str, Any]:
         out = (r.stdout or "").strip()
         if out:
             actions.append(out.splitlines()[-1].strip())
-        ok = bool(actions) and actions[-1] in ("service_start", "already_running")
+        ok = bool(actions) and actions[-1] in (
+            "service_start",
+            "already_running",
+            "service_resume",
+            "service_start_after_resume_fail",
+        )
         return {"ok": ok, "actions": actions, "rc": r.returncode}
     except Exception as exc:
         return {"ok": False, "error": f"{type(exc).__name__}:{exc}", "actions": actions}
