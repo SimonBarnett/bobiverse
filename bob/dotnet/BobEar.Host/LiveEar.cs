@@ -46,9 +46,9 @@ public sealed class LiveEar : IEarHost
 
     public IReadOnlyList<string> SpawnUpTo(string seatType, int target) => Array.Empty<string>();
 
-    public int? CursorPoolPercent() => null;
+    public int? CursorPoolPercent() => SeatPools.CursorPercent(Home, Machine);
 
-    public string CopilotPoolWord() => "unknown";
+    public string CopilotPoolWord() => SeatPools.CopilotWord(Home);
 
     public IReadOnlyList<string> LoadedSeatTypeNames() =>
         _catalog.Seats.Select(part => part.Metadata.SeatType).ToList();
