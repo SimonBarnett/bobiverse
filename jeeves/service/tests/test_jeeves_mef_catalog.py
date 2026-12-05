@@ -120,6 +120,16 @@ def test_join_priv_ops_simon_and_ears():
     assert "bob-nope" not in out
 
 
+def test_status_reports_version_uptime_queue_and_resync():
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("status-facts")
+    assert "unaccepted=2 accepted=1" in out
+    assert "roster_age=90" in out
+    assert "version=1.0.8" in out
+    assert "uptime_s=" in out
+    assert "uptime_s=0" not in out
+
+
 def test_transport_is_websocket_443():
     out = run_host("transport")
     assert "refuse irc://irc.example:6667/" in out

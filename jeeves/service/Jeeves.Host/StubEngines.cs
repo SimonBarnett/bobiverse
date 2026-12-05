@@ -71,6 +71,7 @@ public sealed class HostApi : IHostApi
 {
     public string Version { get; init; } = "0";
     public int UptimeSeconds { get; init; }
+    public DateTime Started { get; init; } = DateTime.UtcNow;
     public List<string> Logs { get; } = new();
     public List<string> Intakes { get; } = new();
     public List<string> Announcements { get; } = new();

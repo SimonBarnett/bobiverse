@@ -202,6 +202,30 @@ public static class Program
                     }
                 }
                 return 0;
+            case "status-facts":
+                var counts = StatusFacts.ParseQueue("{\"unaccepted\":[{},{}],\"accepted\":[{}]}");
+                Console.WriteLine("unaccepted=" + counts.Unaccepted + " accepted=" + counts.Accepted);
+                var when = DateTimeOffset.FromUnixTimeSeconds(1090).UtcDateTime;
+                Console.WriteLine("roster_age=" + StatusFacts.ParseRosterAge("{\"refreshed_ts\":1000}", when));
+                var statusApi = new HostApi
+                {
+                    Commands = new IJeevesCommand[] { new ProbeStatus() },
+                    Version = "1.0.8",
+                    Started = DateTime.UtcNow.AddSeconds(-42),
+                };
+                foreach (var line in IrcLink.Whisper(statusApi, ":simon!u@h PRIVMSG #bobiverse :!status", "Jeeves", _ => true))
+                {
+                    Console.WriteLine(line);
+                }
+                return 0;
+            case "status-live":
+                var liveQueue = StatusFacts.ReadQueue();
+                Console.WriteLine(liveQueue is { } hit
+                    ? "unaccepted=" + hit.Unaccepted + " accepted=" + hit.Accepted
+                    : "queue=missing");
+                Console.WriteLine("version=" + StatusFacts.ReadVersion());
+                Console.WriteLine("roster_age=" + (StatusFacts.ReadRosterAge(DateTime.UtcNow)?.ToString() ?? "n/a"));
+                return 0;
             default:
                 Console.Error.WriteLine("unknown self-check");
                 return 1;
