@@ -137,6 +137,11 @@ public static int Main(string[] args) {
 if (args.FirstOrDefault() != "--self-check") return 0;
 
 var api = new FakeApi();
+var dir = Path.Combine(Path.GetTempPath(), "jeeves-build-" + Guid.NewGuid().ToString("n"));
+Directory.CreateDirectory(dir);
+var catalog = Path.Combine(dir, "builds.json");
+File.WriteAllText(catalog, "[{\"name\":\"Bobiverse fleet MSI\",\"yml\":\"SimonBarnett/bobiverse:.bobiverse/build.yml\",\"install\":\"fleet\",\"version\":\"\",\"ref\":\"main\"}]");
+Environment.SetEnvironmentVariable("JEEVES_BUILDS_FILE", catalog);
 var cmd = new BuildCommand();
 string[] lines = new[] {
  "!build", "!build help", "!build status", "!build cancel", "!build 3", "!build 3 1.2.3", "!build 3 1.2.3 abc",
