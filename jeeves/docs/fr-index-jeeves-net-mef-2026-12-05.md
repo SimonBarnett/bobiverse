@@ -20,8 +20,7 @@ Parent digest: https://github.com/SimonBarnett/bobiverse/issues/13332 (`fr-diges
 | #13346 | Jeeves command: focus (+add, -remove, bare list) |
 | #13348 | Jeeves command: ignore (+repo, -repo, bare list) |
 | #13351 | Jeeves command: assign |
-| #13352 | Jeeves command: resync |
-| #13353 | Jeeves command: sweep |
+| #13352 | Jeeves command: resync (queue and grant replan) |
 | #13354 | Jeeves command: recycle |
 | #13355 | Jeeves command: build |
 | #13356 | Jeeves command: installtest |
