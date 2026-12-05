@@ -155,6 +155,10 @@ public static class Program
                 Console.WriteLine(IrcLink.Classify(":irc.example 001 Jeeves :Welcome"));
                 var joined = IrcLink.ChannelsFromRegistry("{\"channels\":[\"#bobiverse\",\"#walrus\"]}");
                 Console.WriteLine(string.Join(",", joined));
+                foreach (var line in OperCred.OpLines(true, joined, "Jeeves"))
+                {
+                    Console.WriteLine(line);
+                }
                 return 0;
             default:
                 Console.Error.WriteLine("unknown self-check");
