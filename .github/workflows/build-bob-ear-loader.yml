@@ -1,0 +1,38 @@
+name: build-bob-ear-loader
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-bob-ear-loader.yml
+      - bob/dotnet/BobEar.Host/CommandCatalog.cs
+      - bob/dotnet/BobEar.Host/Checks/CatalogChecks.cs
+      - bob/dotnet/loader/**
+      - bob/dotnet/BobEar.Contracts/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-bob-ear-loader.yml
+      - bob/dotnet/BobEar.Host/CommandCatalog.cs
+      - bob/dotnet/BobEar.Host/Checks/CatalogChecks.cs
+      - bob/dotnet/loader/**
+      - bob/dotnet/BobEar.Contracts/**
+
+permissions:
+  contents: read
+
+jobs:
+  loader:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install pytest
+        run: python -m pip install pytest
+      - name: pytest bob/dotnet/loader/tests
+        run: python -m pytest bob/dotnet/loader/tests -q
