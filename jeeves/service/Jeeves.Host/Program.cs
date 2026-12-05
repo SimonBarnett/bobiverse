@@ -160,6 +160,21 @@ public static class Program
                     Console.WriteLine(line);
                 }
                 return 0;
+            case "help-reply":
+                var helpLines = IrcLink.Whisper(
+                    new HostApi { Commands = new[] { new PlanHelp() }, Utc = DateTime.UnixEpoch },
+                    ":simon!a@b PRIVMSG #bobiverse :!help",
+                    "Jeeves");
+                foreach (var line in helpLines)
+                {
+                    Console.WriteLine(line);
+                }
+                var own = IrcLink.Whisper(
+                    new HostApi { Commands = new[] { new PlanHelp() }, Utc = DateTime.UnixEpoch },
+                    ":Jeeves!a@b PRIVMSG #bobiverse :!help",
+                    "Jeeves");
+                Console.WriteLine("own=" + own.Count);
+                return helpLines.Count == 1 ? 0 : 1;
             default:
                 Console.Error.WriteLine("unknown self-check");
                 return 1;
@@ -175,7 +190,7 @@ public sealed class ChairWorker : BackgroundService
     {
         _api = ChairRuntime.Compose();
         Console.WriteLine("loaded " + _api.CatalogPath);
-        await IrcLink.RunAsync(stoppingToken);
+        await IrcLink.RunAsync(_api, stoppingToken);
         return;
     }
 }

@@ -1,8 +1,17 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using Jeeves.Contracts;
 
 namespace Jeeves.Host;
+
+public sealed class PlanHelp : IJeevesCommand
+{
+    public string Name => "help";
+    public string Description => "List commands or one command syntax.";
+    public string Syntax => "!help";
+    public IReadOnlyList<string> Execute(IHostApi api, CommandRequest request) => new[] { Name + " - " + Description };
+}
 
 public static class IrcLink
 {
@@ -16,6 +25,91 @@ public static class IrcLink
             "USER " + nick + " 0 * :" + nick,
             "CAP END",
         };
+    }
+
+    public static IReadOnlyList<string> Whisper(HostApi api, string ircLine, string myNick)
+    {
+        if (!TryCommand(ircLine, myNick, out var from, out var target, out var text))
+        {
+            return Array.Empty<string>();
+        }
+        var verb = text.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0].TrimStart('!');
+        var cmd = api.Commands.FirstOrDefault(c => c.Name.Equals(verb, StringComparison.OrdinalIgnoreCase));
+        if (cmd is null)
+        {
+            return Array.Empty<string>();
+        }
+        var clocked = new HostApi
+        {
+            Commands = api.Commands,
+            Queue = api.Queue,
+            Auth = api.Auth,
+            Resync = api.Resync,
+            Webhooks = api.Webhooks,
+            Roster = api.Roster,
+            Utc = DateTime.UtcNow,
+            ChairNick = myNick,
+        };
+        IReadOnlyList<string> lines;
+        try
+        {
+            lines = cmd.Execute(clocked, new CommandRequest(
+                from,
+                "",
+                text,
+                target.StartsWith("#", StringComparison.Ordinal) ? target : "",
+                !target.StartsWith("#", StringComparison.Ordinal),
+                ""));
+        }
+        catch (Exception ex)
+        {
+            Log("cmd-throw " + ex.GetType().Name);
+            return Array.Empty<string>();
+        }
+        var wires = new List<string>();
+        foreach (var line in lines)
+        {
+            var clean = line.Replace("\r", " ").Replace("\n", " ");
+            wires.Add("PRIVMSG " + from + " :" + clean);
+        }
+        return wires;
+    }
+
+    public static bool TryCommand(string line, string myNick, out string nick, out string target, out string text)
+    {
+        nick = "";
+        target = "";
+        text = "";
+        var raw = line.Trim();
+        if (!raw.StartsWith(":", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var bang = raw.IndexOf('!');
+        if (bang < 2)
+        {
+            return false;
+        }
+        nick = raw.Substring(1, bang - 1);
+        if (nick.Equals(myNick, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        var mark = " PRIVMSG ";
+        var at = raw.IndexOf(mark, StringComparison.OrdinalIgnoreCase);
+        if (at < 0)
+        {
+            return false;
+        }
+        var rest = raw.Substring(at + mark.Length);
+        var colon = rest.IndexOf(" :", StringComparison.Ordinal);
+        if (colon < 1)
+        {
+            return false;
+        }
+        target = rest.Substring(0, colon).Trim();
+        text = rest.Substring(colon + 2).Trim();
+        return text.StartsWith("!", StringComparison.Ordinal);
     }
 
     public static string? Reply(string line)
@@ -76,13 +170,13 @@ public static class IrcLink
         return found;
     }
 
-    public static async Task RunAsync(CancellationToken stoppingToken)
+    public static async Task RunAsync(HostApi api, CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                await RunOnceAsync(stoppingToken);
+                await RunOnceAsync(api, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -103,7 +197,7 @@ public static class IrcLink
         }
     }
 
-    static async Task RunOnceAsync(CancellationToken stoppingToken)
+    static async Task RunOnceAsync(HostApi api, CancellationToken stoppingToken)
     {
         var url = Environment.GetEnvironmentVariable("JEEVES_IRC_URL");
         if (string.IsNullOrWhiteSpace(url))
@@ -121,6 +215,7 @@ public static class IrcLink
             nick = "Jeeves";
         }
         var channels = LoadChannels();
+        Log("commands=" + api.Commands.Count);
         OperCred.Cred? oper = null;
         var operState = "nocred";
         try
@@ -176,6 +271,11 @@ public static class IrcLink
                 return;
             }
             Log("rx " + PublicLine(text));
+            foreach (var wire in Whisper(api, text, nick))
+            {
+                await SendAsync(ws, wire, stoppingToken);
+                Log("cmd-reply lines=1");
+            }
             var reply = Reply(text.Trim());
             if (reply is not null)
             {
