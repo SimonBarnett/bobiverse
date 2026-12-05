@@ -148,6 +148,12 @@ public static class IrcLink
         {
             return Array.Empty<string>();
         }
+        var now = DateTime.UtcNow;
+        var uptime = api.UptimeSeconds;
+        if (api is HostApi live)
+        {
+            uptime = (int)Math.Max(0, (now - live.Started).TotalSeconds);
+        }
         var clocked = new HostApi
         {
             Commands = api.Commands,
@@ -156,8 +162,12 @@ public static class IrcLink
             Resync = api.Resync,
             Webhooks = api.Webhooks,
             Roster = api.Roster,
-            Utc = DateTime.UtcNow,
+            Version = api.Version,
+            UptimeSeconds = uptime,
+            Started = api is HostApi started ? started.Started : now,
+            Utc = now,
             ChairNick = myNick,
+            CatalogPath = api.CatalogPath,
         };
         IReadOnlyList<string> lines;
         try

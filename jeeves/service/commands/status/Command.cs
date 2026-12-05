@@ -20,7 +20,7 @@ public sealed class StatusCommand : IJeevesCommand
             $"queue: unaccepted={counts.Unaccepted} accepted={counts.Accepted}",
             $"workers: busy={counts.Busy}",
             $"roster: machines={api.Roster.MachineCount} ({api.Roster.MachineIds})",
-            $"last_resync: roster {age}s ago",
+            "last_resync: roster " + (age is int seconds ? seconds + "s ago" : "n/a"),
             api.Queue.Pending is null ? "next: (none)" : $"next: {api.Queue.Pending.Kind} {api.Queue.Pending.Repo}#{api.Queue.Pending.Number}",
         };
         foreach (var hook in api.Webhooks.Ages(api.Utc))
