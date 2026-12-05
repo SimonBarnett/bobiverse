@@ -381,12 +381,25 @@ def pytest_temp_root_is_usable(
     return bool(box.get("ok"))
 
 
+def safe_username() -> str:
+    """Windows LocalSystem can raise ``No User exists for *`` from getpass.getuser."""
+    try:
+        import getpass
+
+        user = getpass.getuser()
+    except Exception:
+        user = ""
+    user = str(user or "").strip()
+    if not user or user == "*":
+        return "unknown"
+    return user
+
+
 def default_pytest_of_root() -> Path:
     """Same layout pytest TempPathFactory uses when basetemp is unset."""
-    import getpass
     import tempfile
 
-    user = getpass.getuser() or "unknown"
+    user = safe_username()
     temproot = Path(os.environ.get("PYTEST_DEBUG_TEMPROOT") or tempfile.gettempdir())
     return temproot / f"pytest-of-{user}"
 
@@ -420,7 +433,6 @@ def pytest_basetemp_needs_short_windows_path(config: Any) -> bool:
 
 def isolated_pytest_basetemp_parent(*, short: bool) -> Path:
     """Pick a session parent directory for redirected pytest ``basetemp``."""
-    import getpass
     import sys
 
     if short and sys.platform.startswith("win"):
@@ -430,7 +442,7 @@ def isolated_pytest_basetemp_parent(*, short: bool) -> Path:
                 return base
             except OSError:
                 continue
-    user = getpass.getuser() or "unknown"
+    user = safe_username()
     local = (os.environ.get("LOCALAPPDATA") or "").strip()
     parent = Path(local) / "Temp" if local else Path(tempfile_gettempdir()) / "pytest-basetemp"
     return parent / f"pytest-basetemp-{user}"

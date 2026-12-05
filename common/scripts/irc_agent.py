@@ -177,7 +177,23 @@ def enforce_ear_runtime_scripts(scripts: Path, provenance: Path) -> None:
     probe --help. Installed ears always ship provenance beside the scripts.
     FR #11099: hash drift logs and keeps running (NSSM AppThrottle pause on exit 2);
     missing or unlisted runtime scripts still exit 2.
+    A Windows identity lookup (``No User exists for *`` under LocalSystem) must
+    not become an unhandled traceback that exits the ear.
     """
+    try:
+        _enforce_ear_runtime_scripts(scripts, provenance)
+    except SystemExit:
+        raise
+    except BaseException as exc:
+        try:
+            import crash_report
+
+            crash_report.report_exception("bob-ear", type(exc), exc, exc.__traceback__)
+        except BaseException:
+            pass
+
+
+def _enforce_ear_runtime_scripts(scripts: Path, provenance: Path) -> None:
     if not Path(provenance).is_file():
         return
     try:
