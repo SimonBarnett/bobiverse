@@ -1,0 +1,367 @@
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+
+namespace Jeeves.Host;
+
+public static class IrcLink
+{
+    public const string DefaultUrl = "wss://wsirc.ntsa.uk:443/";
+
+    public static IReadOnlyList<string> RegistrationLines(string nick)
+    {
+        return new[]
+        {
+            "NICK " + nick,
+            "USER " + nick + " 0 * :" + nick,
+            "CAP END",
+        };
+    }
+
+    public static string? Reply(string line)
+    {
+        if (line.StartsWith("PING ", StringComparison.OrdinalIgnoreCase) || string.Equals(line, "PING", StringComparison.OrdinalIgnoreCase))
+        {
+            var rest = line.Length > 5 ? line.Substring(5) : "";
+            return "PONG " + rest;
+        }
+        return null;
+    }
+
+    public static string Classify(string line)
+    {
+        var cmd = Command(line);
+        if (cmd == "433")
+        {
+            return "nick-taken";
+        }
+        if (cmd == "001")
+        {
+            return "welcome";
+        }
+        if (cmd == "JOIN")
+        {
+            return "join";
+        }
+        return cmd.ToLowerInvariant();
+    }
+
+    public static IReadOnlyList<string> ChannelsFromRegistry(string json)
+    {
+        var found = new List<string>();
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.TryGetProperty("channels", out var channels) && channels.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in channels.EnumerateArray())
+            {
+                AddChannel(found, item.GetString());
+            }
+        }
+        if (found.Count == 0 && doc.RootElement.TryGetProperty("machines", out var machines) && machines.ValueKind == JsonValueKind.Array)
+        {
+            AddChannel(found, "#bobiverse");
+            foreach (var item in machines.EnumerateArray())
+            {
+                var id = (item.GetString() ?? "").Trim().TrimStart('#').ToLowerInvariant();
+                if (id.Length > 0 && id.All(c => char.IsLetterOrDigit(c) || c == '-'))
+                {
+                    AddChannel(found, "#" + id);
+                }
+            }
+        }
+        if (found.Count == 0)
+        {
+            AddChannel(found, "#bobiverse");
+        }
+        return found;
+    }
+
+    public static async Task RunAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await RunOnceAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                Log("connect-fail cause=" + ex.GetType().Name);
+            }
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    static async Task RunOnceAsync(CancellationToken stoppingToken)
+    {
+        var url = Environment.GetEnvironmentVariable("JEEVES_IRC_URL");
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = DefaultUrl;
+        }
+        if (IrcSession.RefuseTransport(url) is string why)
+        {
+            Log("refuse " + why);
+            return;
+        }
+        var nick = Environment.GetEnvironmentVariable("JEEVES_NICK");
+        if (string.IsNullOrWhiteSpace(nick))
+        {
+            nick = "Jeeves";
+        }
+        var channels = LoadChannels();
+        using var ws = new ClientWebSocket();
+        ws.Options.AddSubProtocol("text.ircv3.net");
+        ws.Options.AddSubProtocol("binary.ircv3.net");
+        Log("connecting " + SafeUrl(url));
+        await ws.ConnectAsync(new Uri(url), stoppingToken);
+        Log("socket-open");
+        var secret = LoadSecret();
+        var user = Environment.GetEnvironmentVariable("BOB_IRC_SASL_USER");
+        if (string.IsNullOrWhiteSpace(user))
+        {
+            user = nick;
+        }
+        var phase = string.IsNullOrEmpty(secret) ? "register" : "sasl";
+        if (phase == "sasl")
+        {
+            await SendAsync(ws, "CAP REQ :sasl", stoppingToken);
+        }
+        else
+        {
+            foreach (var line in RegistrationLines(nick))
+            {
+                await SendAsync(ws, line, stoppingToken);
+            }
+        }
+        var welcomed = false;
+        var buffer = new byte[8192];
+        while (ws.State == WebSocketState.Open && !stoppingToken.IsCancellationRequested)
+        {
+            var text = await ReceiveAsync(ws, buffer, stoppingToken);
+            if (text is null)
+            {
+                Log("socket-closed");
+                return;
+            }
+            var reply = Reply(text.Trim());
+            if (reply is not null)
+            {
+                await SendAsync(ws, reply, stoppingToken);
+                continue;
+            }
+            if (phase == "sasl")
+            {
+                var saslCmd = Command(text);
+                if (saslCmd == "CAP" && text.Contains(" ACK ", StringComparison.Ordinal) && text.Contains("sasl", StringComparison.OrdinalIgnoreCase))
+                {
+                    await SendAsync(ws, "AUTHENTICATE PLAIN", stoppingToken);
+                    continue;
+                }
+                if (saslCmd == "AUTHENTICATE")
+                {
+                    await SendAsync(ws, "AUTHENTICATE " + SaslPlain(user, secret!), stoppingToken);
+                    continue;
+                }
+                if (saslCmd == "CAP" && text.Contains(" NAK ", StringComparison.Ordinal))
+                {
+                    Log("no-sasl");
+                    phase = "register";
+                    foreach (var line in RegistrationLines(nick))
+                    {
+                        await SendAsync(ws, line, stoppingToken);
+                    }
+                    continue;
+                }
+                if (saslCmd == "903")
+                {
+                    Log("sasl-ok");
+                    phase = "register";
+                    foreach (var line in RegistrationLines(nick))
+                    {
+                        await SendAsync(ws, line, stoppingToken);
+                    }
+                    continue;
+                }
+                if (saslCmd is "902" or "904" or "905" or "906" or "907" or "FAIL")
+                {
+                    Log("no-sasl");
+                    phase = "register";
+                    foreach (var line in RegistrationLines(nick))
+                    {
+                        await SendAsync(ws, line, stoppingToken);
+                    }
+                    continue;
+                }
+            }
+            var kind = Classify(text);
+            if (kind == "nick-taken")
+            {
+                Log("nick-taken");
+                return;
+            }
+            if (kind == "welcome" && !welcomed)
+            {
+                welcomed = true;
+                foreach (var channel in channels)
+                {
+                    await SendAsync(ws, "JOIN " + channel, stoppingToken);
+                }
+                Log("channel-sync registered=" + channels.Count + " joined=" + string.Join(",", channels));
+            }
+        }
+    }
+
+    static async Task SendAsync(ClientWebSocket ws, string line, CancellationToken stoppingToken)
+    {
+        var bytes = Encoding.UTF8.GetBytes(line);
+        await ws.SendAsync(bytes, WebSocketMessageType.Text, true, stoppingToken);
+    }
+
+    static async Task<string?> ReceiveAsync(ClientWebSocket ws, byte[] buffer, CancellationToken stoppingToken)
+    {
+        using var ms = new MemoryStream();
+        while (true)
+        {
+            var result = await ws.ReceiveAsync(buffer, stoppingToken);
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+                return null;
+            }
+            ms.Write(buffer, 0, result.Count);
+            if (result.EndOfMessage)
+            {
+                return Encoding.UTF8.GetString(ms.ToArray()).Trim();
+            }
+        }
+    }
+
+    static IReadOnlyList<string> LoadChannels()
+    {
+        foreach (var path in RegistryPaths())
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    return ChannelsFromRegistry(File.ReadAllText(path));
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (JsonException)
+            {
+            }
+        }
+        return new[] { "#bobiverse" };
+    }
+
+    static IEnumerable<string> RegistryPaths()
+    {
+        var env = Environment.GetEnvironmentVariable("JEEVES_REGISTRY");
+        if (!string.IsNullOrWhiteSpace(env))
+        {
+            yield return env;
+        }
+        yield return @"C:\Users\Administrator\.bobiverse\registered-machines.json";
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(home))
+        {
+            yield return Path.Combine(home, ".bobiverse", "registered-machines.json");
+        }
+    }
+
+    static void AddChannel(List<string> found, string? name)
+    {
+        var channel = (name ?? "").Trim();
+        if (channel.Length < 2 || channel[0] != '#' || channel.Any(char.IsWhiteSpace))
+        {
+            return;
+        }
+        if (found.Any(existing => string.Equals(existing, channel, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+        found.Add(channel);
+    }
+
+    static string Command(string line)
+    {
+        var parts = line.Trim().Split(' ');
+        var index = line.TrimStart().StartsWith(":", StringComparison.Ordinal) ? 1 : 0;
+        return index < parts.Length ? parts[index] : "";
+    }
+
+    static string SafeUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return "wss";
+        }
+        var port = uri.Port == -1 ? 443 : uri.Port;
+        return uri.Scheme + "://" + uri.Host + ":" + port + uri.AbsolutePath;
+    }
+
+    static string? LoadSecret()
+    {
+        foreach (var name in new[] { "BOB_IRC_SASL_PASSWORD", "BOB_NICKSERV_PASSWORD" })
+        {
+            var value = Environment.GetEnvironmentVariable(name);
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value.Trim();
+            }
+        }
+        foreach (var path in new[]
+        {
+            Environment.GetEnvironmentVariable("JEEVES_NICKSERV_FILE"),
+            @"C:\Users\Administrator\.jeeves\nickserv.password",
+            @"C:\ai\jeeves\home-jeeves\nickserv.password",
+        })
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                continue;
+            }
+            var text = File.ReadAllText(path).Trim();
+            if (text.Length > 0)
+            {
+                return text;
+            }
+        }
+        return null;
+    }
+
+    static string SaslPlain(string user, string secret)
+    {
+        var raw = Encoding.UTF8.GetBytes("\0" + user + "\0" + secret);
+        return Convert.ToBase64String(raw);
+    }
+
+    static void Log(string line)
+    {
+        var row = DateTime.UtcNow.ToString("o") + " " + line;
+        Console.WriteLine(row);
+        try
+        {
+            var dir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "logs"));
+            Directory.CreateDirectory(dir);
+            File.AppendAllText(Path.Combine(dir, "net8-irc.log"), row + Environment.NewLine);
+        }
+        catch (IOException)
+        {
+        }
+    }
+}

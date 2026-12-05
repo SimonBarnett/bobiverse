@@ -33,7 +33,11 @@ public static class Program
         var settings = Path.Combine(AppContext.BaseDirectory, "appliance-settings.json");
         ChairBoot.ApplyAppliance(settings);
         var irc = new IrcSession();
-        var url = Environment.GetEnvironmentVariable("JEEVES_IRC_URL") ?? "wss://irc.example:443/";
+        var url = Environment.GetEnvironmentVariable("JEEVES_IRC_URL");
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = IrcLink.DefaultUrl;
+        }
         if (!irc.TryOpen(url))
         {
             Console.Error.WriteLine(irc.TransportRefusal);
@@ -139,6 +143,19 @@ public static class Program
                 var loaded = EngineCatalog.Load(args.ElementAtOrDefault(1) ?? "");
                 Console.WriteLine(ChairRuntime.Summary(0, loaded));
                 return loaded.Queue is null ? 1 : 0;
+            case "irc-plan":
+                Console.WriteLine(IrcLink.DefaultUrl);
+                Console.WriteLine(IrcSession.RefuseTransport(IrcLink.DefaultUrl) is null ? "url-ok" : "url-refuse");
+                foreach (var line in IrcLink.RegistrationLines("Jeeves"))
+                {
+                    Console.WriteLine(line);
+                }
+                Console.WriteLine(IrcLink.Reply("PING :x") ?? "");
+                Console.WriteLine(IrcLink.Classify(":irc.example 433 * Jeeves :Nickname is already in use"));
+                Console.WriteLine(IrcLink.Classify(":irc.example 001 Jeeves :Welcome"));
+                var joined = IrcLink.ChannelsFromRegistry("{\"channels\":[\"#bobiverse\",\"#walrus\"]}");
+                Console.WriteLine(string.Join(",", joined));
+                return 0;
             default:
                 Console.Error.WriteLine("unknown self-check");
                 return 1;
@@ -150,10 +167,11 @@ public sealed class ChairWorker : BackgroundService
 {
     HostApi? _api;
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _api = ChairRuntime.Compose();
         Console.WriteLine("loaded " + _api.CatalogPath);
-        return Task.Delay(Timeout.Infinite, stoppingToken);
+        await IrcLink.RunAsync(stoppingToken);
+        return;
     }
 }

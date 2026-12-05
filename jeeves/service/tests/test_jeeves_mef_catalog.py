@@ -73,6 +73,22 @@ def test_reader_sample_2_rejoins():
     assert "reconnects=1" in out
 
 
+def test_irc_plan_names_the_fleet_socket_without_opening_one():
+    src = (ROOT / "Jeeves.Host" / "IrcLink.cs").read_text(encoding="utf-8")
+    assert "ClientWebSocket" in src
+    assert "wss://wsirc.ntsa.uk:443/" in src
+    assert "Jeeves_" not in src
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("irc-plan")
+    assert "wss://wsirc.ntsa.uk:443/" in out
+    assert "url-ok" in out
+    assert "NICK Jeeves" in out
+    assert "PONG :x" in out
+    assert "nick-taken" in out
+    assert "welcome" in out
+    assert "#bobiverse,#walrus" in out
+
+
 def test_transport_is_websocket_443():
     out = run_host("transport")
     assert "refuse irc://irc.example:6667/" in out
