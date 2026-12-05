@@ -246,6 +246,7 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 <!-- harvest-tip:issue-13498 -->
 - !help is answered only in the ear's own shop channel. A private !help and a !help in any other channel get no reply.
 - The ear answers only a command it loaded, and only in its own shop channel. An unknown ! verb, a private message, and #bobiverse get no reply.
+- A bare ping in the ear shop, or ping addressed to the ear nick or machine, gets pong in that shop. A ping in #bobiverse or in a private message stays silent.
 <!-- harvest-lessons-eof -->
 <!-- harvest-tip:intake-in_ens_d73cb4a29a3f -->
 - When build-jeeves cancels before upload, install the local dist\jeeves.exe (jeeves-build\dist\jeeves.exe), not jeeves-build-out\jeeves.exe. Chair health is :7701; :7700 is webhooks.exe. Stop only ircJeeves.
