@@ -609,17 +609,21 @@ def _log_git_debug(event: str, payload: dict, result: dict | None) -> None:
     )
 
 
-def _write_git_db(event: str, payload: dict) -> None:
+def _write_git_db(event: str, payload: dict, home: Path | None = None) -> None:
     """BobCallback writes gitjobs from the existing /bob/v1/git delivery.
 
     A closed database must not change the HTTP result. GitHub repos already
-    post to this path.
+    post to this path. An opened issue number is copied into the intake folder.
     """
     result = None
     try:
         import github_db_webhook
 
         result = github_db_webhook.apply_github_event(payload, event)
+        if home is not None:
+            import intake_poll
+
+            intake_poll.stamp_from_event(home, event, payload)
     except Exception as exc:
         print(
             f"INFO git webhook event={event or '-'} db=error err={type(exc).__name__}",
@@ -680,7 +684,7 @@ def handle_git_webhook(
 
     # gitjobs-only: repository create/rename is not a chair GIT_EVENTS row.
     if ev == "repository":
-        _write_git_db(event, payload)
+        _write_git_db(event, payload, home)
         _log_git_ignore("repository gitjobs", event=event, repo=full[:80], delivery=delivery)
         return 204, b""
 
@@ -714,7 +718,7 @@ def handle_git_webhook(
         eid = str(env.get("id") or "")
         # Issues and pull requests land in gitjobs before the chair runs.
         # A chair failure must not drop the row until the next hourly resync.
-        _write_git_db(event, payload)
+        _write_git_db(event, payload, home)
         out = bobreport.apply_git_webhook(home, event, payload)
         if not out.ok:
             number = ""
@@ -1423,7 +1427,7 @@ def _replay_handlers(
         event = str(meta.get("event") or headers.get("X-GitHub-Event") or headers.get("x-github-event") or "").strip()
         if not event:
             raise RuntimeError("git_replay_no_event")
-        _write_git_db(event, payload)
+        _write_git_db(event, payload, home)
         out = bobreport.apply_git_webhook(home, event, payload)
         if not out.ok:
             raise RuntimeError(out.err or "git_replay_failed")

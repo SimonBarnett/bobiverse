@@ -266,6 +266,20 @@ def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
             DependsNumber INTEGER NOT NULL,
             PRIMARY KEY (Bucket, Repo, Task, IssueId, DependsRepo, DependsNumber)
         );
+        CREATE TABLE IF NOT EXISTS Intake (
+            IntakeId TEXT NOT NULL PRIMARY KEY,
+            Kind TEXT NOT NULL,
+            RepoId INTEGER NOT NULL,
+            Title TEXT NOT NULL DEFAULT '',
+            Body TEXT NOT NULL DEFAULT '',
+            TitleKey TEXT NOT NULL DEFAULT '',
+            IssueNumber INTEGER,
+            Url TEXT,
+            State TEXT NOT NULL DEFAULT '',
+            CreatedAtUtc TEXT NOT NULL,
+            PayloadJson TEXT NOT NULL DEFAULT '{}'
+        );
+        CREATE INDEX IF NOT EXISTS IX_Intake_RepoTitle ON Intake (RepoId, TitleKey);
         """
     )
     cols = {r[1] for r in conn.execute("PRAGMA table_info(Job)").fetchall()}

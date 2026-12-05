@@ -39,7 +39,7 @@ $dist = Join-Path $work 'dist'
 $hidden = @(
     'bobcallback', 'github_db_webhook', 'gitjobs_store', 'gitjobs_http', 'gitjobs_conn', 'pyodbc',
     'bobreport', 'bobhours', 'intake', 'builds_catalog', 'models_catalog', 'models_refresh',
-    'jeeves_settings', 'webhook_queue'
+    'jeeves_settings', 'webhook_queue', 'intake_gitjobs', 'intake_poll'
 )
 # Do not splat the automatic argument variable. It drops the PyInstaller command.
 $pyArgs = @(

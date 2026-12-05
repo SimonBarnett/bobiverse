@@ -11,6 +11,7 @@ import re
 import threading
 
 import harvest_lesson_tip
+import intake_gitjobs
 import intake_receipt_roll
 import time
 import uuid
@@ -3741,8 +3742,9 @@ def _save_issue_dedupe_keys(
     caller_key: str,
     title: str,
     body: str,
+    machine: str = "",
 ) -> None:
-    """Index both the caller key and the message fingerprint (FR #4963 / #8019)."""
+    """Index the caller key, the message fingerprint, and the title key."""
     keys: list[str] = []
     ck = str(caller_key or "").strip()
     if ck:
@@ -3750,6 +3752,9 @@ def _save_issue_dedupe_keys(
     msgfp = derive_message_dedupe_key(title, body)
     if msgfp and msgfp not in keys:
         keys.append(msgfp)
+    tkey = intake_gitjobs.title_dedupe_key(title, machine)
+    if tkey not in keys:
+        keys.append(tkey)
     kind = receipt_class(title)
     if kind:
         class_key = f"receipt-class:{kind}"
@@ -3902,6 +3907,7 @@ def _apply_dedupe_match(
         caller_key=key,
         title=str(norm.get("title") or ""),
         body=str(norm.get("body") or ""),
+        machine=str(rec.get("machine") or ""),
     )
     _save_record(home, rec)
     return rec
@@ -3943,6 +3949,12 @@ def _save_record(home: Path, rec: dict) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
     tmp.replace(path)
+    intake_gitjobs.upsert_record(rec)
+    link = intake_gitjobs.link_digest(home, rec)
+    if link and rec.get("digest") != link:
+        rec["digest"] = link
+        tmp.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(path)
     idem = str(rec.get("idempotency_key") or "")
     if idem:
         ip = _idem_path(home, idem)
@@ -3991,6 +4003,17 @@ def file_submission(
         "kind": kind,
         "repo": repo,
         "title": title,
+        "title_key": intake_gitjobs.intake_title_key(
+            title,
+            str((norm.get("source") or {}).get("machine") or "")
+            if isinstance(norm.get("source"), dict)
+            else "",
+        ),
+        "machine": (
+            str((norm.get("source") or {}).get("machine") or "")
+            if isinstance(norm.get("source"), dict)
+            else ""
+        ),
         "idempotency_key": norm.get("idempotency_key") or "",
         "dedupe_key": norm.get("dedupe_key") or "",
         "quarantine": quarantine,
@@ -4029,6 +4052,17 @@ def file_submission(
                         return _apply_dedupe_match(
                             home, norm, filer, rec, hit, quarantine=quarantine
                         )
+                machine = str(rec.get("machine") or "")
+                tkey = intake_gitjobs.title_dedupe_key(title, machine)
+                hit_title = _find_dedupe(home, repo, tkey)
+                if not (hit_title and hit_title.get("number")):
+                    hit_title = intake_gitjobs.lookup_original(
+                        repo, intake_gitjobs.intake_title_key(title, machine)
+                    )
+                if hit_title and hit_title.get("number"):
+                    return _apply_dedupe_match(
+                        home, norm, filer, rec, hit_title, quarantine=quarantine
+                    )
                 # FR #8019: explicit key missed (or absent). Same title+signature
                 # against an existing issue comments instead of filing a twin.
                 hit_sig = _lookup_message_signature_hit(
@@ -4076,6 +4110,7 @@ def file_submission(
                     caller_key=dkey,
                     title=title,
                     body=raw_for_sig,
+                    machine=str(rec.get("machine") or ""),
                 )
             finally:
                 if dedupe_lock is not None and dedupe_lock.locked():
@@ -4734,20 +4769,13 @@ def process_intake(
 ) -> IntakeResult:
     """Full POST handler logic. Returns HTTP status + JSON body."""
     cfg = cfg or IntakeConfig()
-    rate = rate or RateLimiter(cfg.rate_per_min)
+    # Intake is not rate limited. Callers may still pass rate=; it is ignored.
+    del rate, now
     key_ok = False
     if cfg.fleet_key:
         key_ok = (intake_key_header or "") == cfg.fleet_key
     if cfg.require_key and not key_ok:
         return IntakeResult(401, {"error": "unauthorized"}, log_safe="intake unauthorized")
-
-    # rate limit by IP + source machine
-    src_machine = ""
-    if isinstance(payload, dict) and isinstance(payload.get("source"), dict):
-        src_machine = str(payload["source"].get("machine") or "")
-    rk = f"{client_ip}|{src_machine or '-'}"
-    if not rate.allow(rk, now=now):
-        return IntakeResult(429, {"error": "rate_limited"}, log_safe=f"intake rate_limited ip={client_ip}")
 
     err, norm = validate_payload(payload, cfg=cfg, keyed=key_ok)
     if err:
