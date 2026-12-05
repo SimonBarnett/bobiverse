@@ -20,6 +20,12 @@ switch (mode)
         host.CopilotWord = "Available";
         Print(cmd.Execute(host, Req("!seats")));
         break;
+    case "must":
+        host.Types.Add("cursor");
+        host.CursorPct = 97;
+        host.CopilotWord = "Available";
+        Print(cmd.Execute(host, Req("!seats")));
+        break;
     case "set":
         host.Types.Add("cursor");
         host.Types.Add("copilot");

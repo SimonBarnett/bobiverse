@@ -24,6 +24,13 @@ def test_plugin_does_not_reference_the_host():
     assert "BobEar.Contracts" in text
 
 
+def test_bare_list_always_shows_both_pools():
+    shown = run("must")
+    lines = [line.strip() for line in shown.splitlines()]
+    assert "cursor pool 97% left seats 0" in lines
+    assert "copilot pool Available seats 0" in lines
+
+
 def test_bare_list_and_single_type_changes():
     listed = run("list")
     lines = [line.strip() for line in listed.splitlines()]
