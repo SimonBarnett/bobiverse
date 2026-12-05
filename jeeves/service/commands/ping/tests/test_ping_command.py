@@ -9,4 +9,4 @@ def test_reply():
     assert 'pong' in out
     assert 'glob=pong' in out
     assert 'miss=0' in out
-    assert 'bang=0' in out
+    assert 'bang=pong' in out

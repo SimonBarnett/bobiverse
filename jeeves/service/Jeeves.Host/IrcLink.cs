@@ -13,6 +13,18 @@ public sealed class PlanHelp : IJeevesCommand
     public IReadOnlyList<string> Execute(IHostApi api, CommandRequest request) => new[] { Name + " - " + Description };
 }
 
+public sealed class PlanPing : IJeevesCommand
+{
+    public string Name => "ping";
+    public string Description => "Reply pong.";
+    public string Syntax => "ping";
+    public IReadOnlyList<string> Execute(IHostApi api, CommandRequest request)
+    {
+        var text = request.Text.Trim().TrimStart('!');
+        return text.Equals("ping", StringComparison.OrdinalIgnoreCase) ? new[] { "pong" } : Array.Empty<string>();
+    }
+}
+
 public sealed class FleetOps
 {
     const string Fleet = "#bobiverse";
@@ -371,7 +383,15 @@ public static class IrcLink
         }
         target = rest.Substring(0, colon).Trim();
         text = rest.Substring(colon + 2).Trim();
-        return text.StartsWith("!", StringComparison.Ordinal);
+        return text.StartsWith("!", StringComparison.Ordinal) || IsPing(text);
+    }
+
+    static bool IsPing(string text)
+    {
+        var body = text.Trim();
+        return body.Equals("ping", StringComparison.OrdinalIgnoreCase)
+            || body.StartsWith("ping ", StringComparison.OrdinalIgnoreCase)
+            || body.StartsWith("ping:", StringComparison.OrdinalIgnoreCase);
     }
 
     public static string? Reply(string line)

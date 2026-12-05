@@ -11,7 +11,10 @@ public sealed class PingCommand : IJeevesCommand
     public IReadOnlyList<string> Execute(IHostApi api, CommandRequest request)
     {
         var text = request.Text.Trim();
-        if (text.StartsWith("!")) return Array.Empty<string>();
+        if (text.StartsWith("!", StringComparison.Ordinal))
+        {
+            text = text[1..].Trim();
+        }
         var bits = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (bits.Length == 0 || !bits[0].Equals("ping", StringComparison.OrdinalIgnoreCase)) return Array.Empty<string>();
         if (bits.Length == 1) return new[] { "pong" };

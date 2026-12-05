@@ -141,6 +141,6 @@ var cmd = new PingCommand();
 Console.WriteLine(string.Join("|", cmd.Execute(api, Req("ping"))));
 Console.WriteLine("glob=" + string.Join("|", cmd.Execute(api, new CommandRequest("a","", "ping J*", "#bobiverse", false, ""))));
 Console.WriteLine("miss=" + cmd.Execute(api, new CommandRequest("a","","ping Z*", "#bobiverse", false, "")).Count);
-Console.WriteLine("bang=" + cmd.Execute(api, Req("!ping")).Count);
+Console.WriteLine("bang=" + string.Join("|", cmd.Execute(api, Req("!ping"))));
 
 return 0; } }
