@@ -107,6 +107,19 @@ def test_help_reply_follows_where_it_was_asked():
     assert "own=0" in out
 
 
+def test_join_priv_ops_simon_and_ears():
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("join-priv")
+    assert "SAMODE #flamingo +o bob-flamingo" in out
+    assert "SAMODE #bobiverse +h bob-flamingo" in out
+    assert "SAMODE #wonderland +o bob-flamingo" in out
+    assert "WHOIS simon" in out
+    assert "SAMODE #bobiverse +o simon" in out
+    assert "SAMODE #walrus +o bob-walrus" in out
+    assert "flamingo_console" not in out
+    assert "bob-nope" not in out
+
+
 def test_transport_is_websocket_443():
     out = run_host("transport")
     assert "refuse irc://irc.example:6667/" in out

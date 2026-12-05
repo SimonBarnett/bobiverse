@@ -182,6 +182,26 @@ public static class Program
                 Console.WriteLine("shop=" + shop.Count);
                 Console.WriteLine("own=" + own.Count);
                 return 0;
+            case "join-priv":
+                var priv = new JoinPrivSession("Jeeves", new[] { "flamingo", "walrus" }, new[] { "simon" });
+                foreach (var irc in new[]
+                {
+                    ":bob-flamingo!a@b JOIN #flamingo",
+                    ":bob-flamingo!a@b JOIN #bobiverse",
+                    ":bob-flamingo!a@b JOIN #wonderland",
+                    ":bob-nope!a@b JOIN #nope",
+                    ":bob-flamingo_console!a@b JOIN #flamingo",
+                    ":simon!a@b JOIN #bobiverse",
+                    ":irc 330 Jeeves simon simon :is logged in as",
+                    ":irc 353 Jeeves = #walrus :bob-walrus @Jeeves",
+                })
+                {
+                    foreach (var line in priv.OnLine(irc, true))
+                    {
+                        Console.WriteLine(line);
+                    }
+                }
+                return 0;
             default:
                 Console.Error.WriteLine("unknown self-check");
                 return 1;

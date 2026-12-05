@@ -371,6 +371,7 @@ public static class IrcLink
         }
         var welcomed = false;
         var fleetOps = new FleetOps();
+        var privs = new JoinPrivSession(nick, LoadMachines(), JoinPrivSession.OwnerAccounts());
         var buffer = new byte[8192];
         while (ws.State == WebSocketState.Open && !stoppingToken.IsCancellationRequested)
         {
@@ -382,6 +383,11 @@ public static class IrcLink
             }
             Log("rx " + PublicLine(text));
             fleetOps.Apply(text);
+            foreach (var grant in privs.OnLine(text, operState == "ok"))
+            {
+                await SendAsync(ws, grant, stoppingToken);
+                Log("priv-grant " + grant);
+            }
             if (IrcLink.Classify(text) == "366" && text.Contains("#bobiverse", StringComparison.OrdinalIgnoreCase))
             {
                 Log("fleet-ops=" + fleetOps.Count);
@@ -461,6 +467,11 @@ public static class IrcLink
                     await SendAsync(ws, line, stoppingToken);
                 }
                 Log("samode channels=" + channels.Count);
+                foreach (var grant in privs.Replay(true))
+                {
+                    await SendAsync(ws, grant, stoppingToken);
+                    Log("priv-grant " + grant);
+                }
             }
             if (text.Contains(" +o ", StringComparison.Ordinal) && text.Contains(nick, StringComparison.OrdinalIgnoreCase))
             {
@@ -540,6 +551,27 @@ public static class IrcLink
             }
         }
         return new[] { "#bobiverse" };
+    }
+
+    static IReadOnlySet<string> LoadMachines()
+    {
+        foreach (var path in RegistryPaths())
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    return RegistryMachines.FromJson(File.ReadAllText(path));
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (JsonException)
+            {
+            }
+        }
+        return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
 
     static IEnumerable<string> RegistryPaths()
