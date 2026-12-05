@@ -12723,15 +12723,19 @@ def is_agent_exit_giveup_reason(reason: str) -> bool:
 
 
 def seat_shop_nick_absent(home: Path, nick: str) -> bool:
-    """True when this machine's digest worker_list is non-empty and omits ``nick``.
+    """True when this machine's shop membership omits ``nick``.
 
-    Empty worker_list means presence is unknown (cold digest / tests) and is not
-    an absence. Used so idle-push does not keep offering a ghost ``<machine>-<pid>``
-    that is not in the shop (issue #10822, nick marchhare-2).
+    A NAMES snapshot (in-process or digest ``shop_irc_nicks``) wins over
+    ``worker_list``. Empty worker_list and no NAMES yet means presence is
+    unknown (cold digest / tests) and is not an absence. Used so idle-push
+    does not keep offering a ghost that is not on IRC (issue #10822).
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
     if not me:
         return False
+    nicks, _when = seat_shop_member_snapshot(home, me)
+    if nicks is not None:
+        return me.lower() not in nicks
     cloud = bobreport.parse_cloud_seat_nick(me)
     seat = None if cloud else bobreport.parse_seat_nick(me)
     if cloud:
@@ -13575,6 +13579,20 @@ def _legacy_worker_live_nick(
     return nick
 
 
+def _irc_shop_allows(home: Path, machine: str, nick: str) -> bool:
+    """False when this process has a NAMES set for the shop and nick is not in it."""
+    try:
+        import chan_workers
+
+        remembered = chan_workers.remembered_shop_irc_nicks(home, machine)
+    except Exception:
+        return True
+    if remembered is None:
+        return True
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    return bool(me) and me in remembered
+
+
 def live_seat_nicks(home: Path, *, now: float | None = None) -> set[str]:
     """Seat nicks present in the digest for MRB/UAT author rules (FR #1401 / #4211).
 
@@ -13617,6 +13635,8 @@ def live_seat_nicks(home: Path, *, now: float | None = None) -> set[str]:
                     continue
                 state = str(r.get("state") or "").strip().lower()
                 if state in ("idle", "ready", ""):
+                    if not _irc_shop_allows(home, str(mid), nick):
+                        continue
                     out.add(canonical_worker_nick(nick) or nick)
             continue
         rows = bobreport._coerce_worker_list(ent.get("worker_list"))
@@ -13624,6 +13644,8 @@ def live_seat_nicks(home: Path, *, now: float | None = None) -> set[str]:
             for r in rows:
                 nick = str(r.get("nick") or "").strip()
                 if not nick:
+                    continue
+                if not _irc_shop_allows(home, str(mid), nick):
                     continue
                 out.add(canonical_worker_nick(nick) or nick)
             continue
@@ -17034,7 +17056,7 @@ def offer_focus_top(
                 ):
                     # FR #8442: grok paste / submit-verify is still in flight.
                     continue
-                if offer_pin_holds(cand, now_f):
+                if offer_pin_holds(cand, now_f) and not dead_pin:
                     continue
                 if dead_pin or age >= offer_timeout_s(cand):
                     # FR #7966: a silent seat is a recorded refusal, not a fresh offer.
@@ -20699,6 +20721,14 @@ def seat_shop_member_snapshot(
     if not seat_mid:
         return None, ""
     try:
+        import chan_workers
+
+        remembered = chan_workers.remembered_shop_irc_nicks(home, seat_mid[0])
+    except Exception:
+        remembered = None
+    if remembered is not None:
+        return remembered, "irc"
+    try:
         dig = bobreport.load_digest(_root(home))
         ent = (dig.get("machines") or {}).get(seat_mid[0]) or {}
         members_at = str(ent.get("shop_members_ts") or "")
@@ -20760,9 +20790,8 @@ def purge_offered_to_shop_absent(
                 continue
             if seat_in_shop_snapshot(home, to):
                 continue
-            # One job, one seat. A snapshot miss must not free a live pin.
-            if offer_pin_holds(cand, now_f):
-                continue
+            # Not on IRC: drop the issued offer now. A 90s/20min pin must not
+            # keep a job on a seat the shop NAMES list does not contain.
             to_c = (canonical_worker_nick(to) or to).strip()
             with contextlib.suppress(Exception):
                 note_offer_outcome(cand, to, "dead-pin", "seat-not-in-shop")

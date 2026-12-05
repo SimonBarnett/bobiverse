@@ -27,6 +27,49 @@ import bobreport
 # FR #11966: worker-upsert/reconcile under BobWebhooks+ircJeeves dual digest writers.
 _DIGEST_LOCK_RETRIES = 5
 _DIGEST_LOCK_SLEEP_S = 0.08
+# Last NAMES set per machine. The chair process must not rely on digest.json:
+# save_digest is a no-op in jeeves.exe, and the ear rewrites worker_list with
+# seats that have not been on IRC for days.
+_SHOP_IRC_NICKS: dict[tuple[str, str], set[str]] = {}
+
+
+def _shop_irc_key(home: Path, machine: str) -> tuple[str, str] | None:
+    mid = bobreport.fold_machine_id(machine)
+    if not mid:
+        return None
+    try:
+        root = bobreport.fleet_digest_home(Path(home))
+    except Exception:
+        root = Path(home)
+    return str(Path(root).resolve()).lower(), mid
+
+
+def remember_shop_irc_nicks(home: Path, machine: str, nicks: list[str] | set[str] | None) -> None:
+    key = _shop_irc_key(home, machine)
+    if key is None:
+        return
+    seen: set[str] = set()
+    for raw in nicks or []:
+        nick = str(raw or "").lstrip("@+%&~").strip().lower()
+        if nick and bobreport.is_worker_nick(nick):
+            seen.add(nick)
+    _SHOP_IRC_NICKS[key] = seen
+
+
+def remembered_shop_irc_nicks(home: Path, machine: str) -> set[str] | None:
+    """None until this process has seen NAMES for this home's shop.
+
+    An empty set is a known empty shop. Keyed by digest home so one test's
+    NAMES list cannot hide seats in another test.
+    """
+    key = _shop_irc_key(home, machine)
+    if key is None or key not in _SHOP_IRC_NICKS:
+        return None
+    return set(_SHOP_IRC_NICKS[key])
+
+
+def clear_remembered_shop_irc_nicks() -> None:
+    _SHOP_IRC_NICKS.clear()
 
 
 def machine_for_channel(home: Path, channel: str) -> str | None:
@@ -257,6 +300,7 @@ class WorkerTracker:
             if speaker_machine(self.home, nick, channel) != mid:
                 continue
             irc_nicks.append(nick)
+        remember_shop_irc_nicks(self.home, mid, irc_nicks)
         self._stamp_shop_members(mid, irc_nicks)
         # FR #5204: persist live *_console nicks for the public digest roster.
         bobreport.set_machine_console_nicks(self.home, mid, consoles)

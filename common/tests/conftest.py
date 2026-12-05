@@ -37,9 +37,13 @@ def _fr7315_winps51_psmodulepath():
 @pytest.fixture(autouse=True)
 def _fr4315_isolate_digest_home(tmp_path_factory, monkeypatch):
     """Pin digest/chair homes away from the operator profile when unset."""
+    import chan_workers
+
+    chan_workers.clear_remembered_shop_irc_nicks()
     if (os.environ.get("BOB_DIGEST_HOME") or "").strip():
         # !build / an explicit test already redirected — leave alone.
         yield
+        chan_workers.clear_remembered_shop_irc_nicks()
         return
     root = tmp_path_factory.mktemp("fr4315-digest")
     digest = root / ".bobiverse"
@@ -49,6 +53,7 @@ def _fr4315_isolate_digest_home(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("BOB_DIGEST_HOME", str(digest))
     monkeypatch.setenv("BOB_HOME", str(chair))
     yield
+    chan_workers.clear_remembered_shop_irc_nicks()
 
 
 @pytest.fixture
