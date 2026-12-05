@@ -1217,6 +1217,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Do not bolt unrelated jeeves idle_seats autouse fixtures onto ear cloud skill-dag PRs --- breaks CI monkeypatch tests
 <!-- harvest-tip:intake-in_ens_07cd35bd0057 -->
 - Cloud MRB without skill-dag: checkout PR branch, run common FR pins + agentirc CI scaffold; note seat_no_dotnet8 on board
+<!-- harvest-tip:intake-in_ens_b4664cb3b39e -->
+- Dispatch presence is shop_irc_nicks/NAMES only --- never authorize from worker_list; reader-stale must recv_idle_reconnect not os._exit(75); ear_cloud exempt-prose must degrade for frozen bob_worker
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
