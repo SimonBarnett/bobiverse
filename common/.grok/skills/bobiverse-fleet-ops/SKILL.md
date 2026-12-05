@@ -234,4 +234,6 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - When build-jeeves cancels before upload, install the local dist\jeeves.exe (jeeves-build\dist\jeeves.exe), not jeeves-build-out\jeeves.exe. Chair health is :7701; :7700 is webhooks.exe. Stop only ircJeeves.
 <!-- harvest-tip:intake-fr-12364 -->
 - Restricted/RemoteSigned hosts: ear hotpatch via Install-BobEarExe.cmd or powershell -NoProfile -ExecutionPolicy Bypass -File Install-BobEarExe.ps1 from a staged copy; never direct .ps1 or Set-ExecutionPolicy from install.
+<!-- harvest-tip:intake-in_278f2349fbe64cf6 -->
+- bob-ear WSS SASL: send AUTHENTICATE PLAIN after CAP ACK, then the payload, then CAP END, and only then NICK. A probe=001 without SASL does not prove the live nick joined. If the join is not logged, recreate the previous service with sc create, reg import, and sc start. reg import after sc delete alone leaves SCM at 1060.
 <!-- harvest-lessons-eof -->
