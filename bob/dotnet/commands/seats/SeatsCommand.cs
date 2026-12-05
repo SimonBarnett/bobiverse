@@ -7,14 +7,14 @@ namespace BobEar.Command.Seats;
 [Export(typeof(IEarCommand))]
 [ExportMetadata("CommandName", "seats")]
 [ExportMetadata("Syntax", "!seats | !seats <type> ON | !seats <type> OFF | !seats <type> <n>")]
-[ExportMetadata("Help", "Shop only. Bare lists each loaded seat type. ON restores the last positive target (cursor defaults to 2, others to 1). OFF and 0 set that type to 0 and drain the highest suffix first. n sets the max. Ops (+o/+h), the bob ear, Jeeves, or the owner may run it. A missing type or an old line gets usage and no store write.")]
+[ExportMetadata("Help", "Private message or the ear's own shop channel. Bare lists each loaded seat type. ON restores the last positive target (cursor defaults to 2, others to 1). OFF and 0 set that type to 0 and drain the highest suffix first. n sets the max. Only a nick with ops in that shop may run it. A missing type or an old line gets usage and no store write.")]
 public sealed class SeatsCommand : IEarCommand
 {
     public const string Usage = "usage: !seats | !seats <type> ON | !seats <type> OFF | !seats <type> <n>";
 
     public IReadOnlyList<string> Execute(IEarHost host, EarRequest request)
     {
-        if (!EarChannels.IsShop(request.Channel, request.Machine) || request.IsPm)
+        if (!request.IsPm && !EarChannels.IsShop(request.Channel, request.Machine))
         {
             return Array.Empty<string>();
         }
@@ -28,12 +28,9 @@ public sealed class SeatsCommand : IEarCommand
         {
             return new[] { Usage };
         }
-        if (!Allowed(request))
+        if (!request.OpOrHalfOp)
         {
-            var why = string.IsNullOrWhiteSpace(request.Account)
-                ? "not verified (log in to your services account)"
-                : "denied (verified simon, Jeeves or a bob-* ear only)";
-            return new[] { "NACK seats: " + why };
+            return new[] { "NACK seats: not op" };
         }
         if (string.IsNullOrWhiteSpace(request.Machine))
         {
@@ -89,23 +86,6 @@ public sealed class SeatsCommand : IEarCommand
             return true;
         }
         return parts.Length == 2 && int.TryParse(parts[1], out _);
-    }
-
-    static bool Allowed(EarRequest request)
-    {
-        if (request.OpOrHalfOp)
-        {
-            return true;
-        }
-        if (request.Nick.Equals("Jeeves", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-        if (request.Nick.StartsWith("bob-", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-        return request.Account.Equals("simon", StringComparison.OrdinalIgnoreCase);
     }
 
     static bool TryTarget(IEarHost host, string type, string raw, out int target)
