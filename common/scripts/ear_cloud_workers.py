@@ -2764,6 +2764,76 @@ def model_stdout_tail(lines: list[str] | None, limit: int = 4000) -> str:
     return blob
 
 
+def flush_queued_intake(
+    install_root: Path | str,
+    log: Callable[[str], None],
+    opener: Callable[..., Any] | None = None,
+) -> int:
+    """POST every queued report-outbox payload. Delete a file only after intake accepts it."""
+    import bob_home
+
+    install = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    try:
+        dirs = bob_home.report_outbox_dirs(ear_home=install / "home", install_root=install)
+    except Exception as exc:
+        log(log_line("intake-flush", "-", reason=type(exc).__name__))
+        return 0
+    open_url = opener or urllib.request.urlopen
+    posted = 0
+    seen: set[str] = set()
+    for directory in dirs:
+        root = Path(directory)
+        if not root.is_dir():
+            continue
+        for path in sorted(root.glob("*.json")):
+            key = str(path.resolve()).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                raw = path.read_bytes()
+            except OSError as exc:
+                log(log_line("intake-flush", "-", file=path.name, reason=type(exc).__name__))
+                continue
+            request = urllib.request.Request(
+                "https://bob.ntsa.uk/bob/v1/intake",
+                data=raw,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with open_url(request, timeout=15) as resp:
+                    code = int(getattr(resp, "status", 0) or 0)
+            except urllib.error.HTTPError as exc:
+                log(log_line("intake-flush", "-", file=path.name, reason="HTTPError", http_status=exc.code))
+                continue
+            except Exception as exc:
+                log(log_line("intake-flush", "-", file=path.name, reason=type(exc).__name__))
+                continue
+            if not 200 <= code < 300:
+                log(log_line("intake-flush", "-", file=path.name, reason="rejected", http_status=code))
+                continue
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            posted += 1
+            log(log_line("intake-flush", "-", file=path.name, status=code))
+    return posted
+
+
+def _queue_agent_error(install_root: Path | str, payload: dict, name: str, log: Callable[[str], None]) -> None:
+    try:
+        import bob_home
+        import intake
+
+        install = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+        dirs = bob_home.report_outbox_dirs(ear_home=install / "home", install_root=install)
+        intake.queue_report_outbox_payload(dirs, payload, filename=name)
+    except Exception as exc:
+        log(log_line("intake", "-", reason="queue_failed", detail=type(exc).__name__))
+
+
 def report_agent_error(
     *,
     nick: str,
@@ -2809,26 +2879,17 @@ def report_agent_error(
         with open_url(request, timeout=15) as resp:
             log(log_line("intake", nick, job=job, status=getattr(resp, "status", "")))
             ref = intake_announce_ref(resp)
-    except Exception as exc:  # noqa: BLE001 - queue locally, never drop the error
+    except urllib.error.HTTPError as exc:
         name = "report-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", f"{nick}-{job}-{why}")[:80] + ".json"
-        try:
-            import bob_home
-            import intake
-
-            install = (
-                Path(install_root)
-                if str(install_root or "").strip()
-                else Path(r"C:\ai\bob")
-            )
-            dirs = bob_home.report_outbox_dirs(
-                ear_home=install / "home",
-                install_root=install,
-            )
-            intake.queue_report_outbox_payload(dirs, payload, filename=name)
-        except OSError:
-            pass
+        _queue_agent_error(install_root, payload, name, log)
+        log(log_line("intake", nick, job=job, reason="HTTPError", http_status=exc.code, queued=name))
+        ref = "queued"
+    except Exception as exc:  # noqa: BLE001 - queue locally, then the flush keeps posting
+        name = "report-cloud-" + re.sub(r"[^A-Za-z0-9._-]", "-", f"{nick}-{job}-{why}")[:80] + ".json"
+        _queue_agent_error(install_root, payload, name, log)
         log(log_line("intake", nick, job=job, reason=type(exc).__name__, queued=name))
-        ref = ref or "queued"
+        ref = "queued"
+    flush_queued_intake(install_root, log, opener=open_url)
     announce_seat_error(install_root, nick, why, ref or "filed")
 
 
@@ -3607,6 +3668,7 @@ def run_pair(
 
     def _seat(nick: str) -> None:
         while not stop.is_set():
+            flush_queued_intake(install_root, write)
             target_now = _bob_seats.cloud_target(install_root)
             if not _bob_seats.should_restart_cloud_seat(
                 nick, machine, target_now, drain_requested=False

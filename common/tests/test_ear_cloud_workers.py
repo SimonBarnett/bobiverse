@@ -115,6 +115,36 @@ def test_agent_error_posts_intake(tmp_path, monkeypatch):
     assert "hunter2" not in (tmp_path / "agent.log").read_text(encoding="utf-8")
 
 
+def test_queued_intake_posts_until_accepted(tmp_path, monkeypatch):
+    queued = tmp_path / "home" / "report-outbox"
+    queued.mkdir(parents=True)
+    payload = {"kind": "issue", "repo": "SimonBarnett/bobiverse", "title": "cloud seat", "idempotency_key": "k"}
+    (queued / "report-cloud-seat-TypeError.json").write_text(json.dumps(payload), encoding="utf-8")
+    import bob_home
+    monkeypatch.setattr(bob_home, "report_outbox_dirs", lambda **kwargs: [queued])
+    calls = {"n": 0}
+
+    class _Resp:
+        status = 202
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    def _open(request, timeout=0):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise urllib.error.HTTPError(request.full_url, 503, "down", hdrs=None, fp=None)
+        return _Resp()
+
+    lines = []
+    assert ecw.flush_queued_intake(tmp_path, lines.append, opener=_open) == 0
+    assert (queued / "report-cloud-seat-TypeError.json").is_file()
+    assert any("http_status=503" in line for line in lines)
+    assert ecw.flush_queued_intake(tmp_path, lines.append, opener=_open) == 1
+    assert not (queued / "report-cloud-seat-TypeError.json").exists()
+
+
 def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
     argv = ecw.cursor_worker_argv(
         r"C:\Users\Administrator\AppData\Local\cursor-agent\agent.cmd",
