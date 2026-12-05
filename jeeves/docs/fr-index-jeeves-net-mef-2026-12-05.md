@@ -28,8 +28,7 @@ Parent digest: https://github.com/SimonBarnett/bobiverse/issues/13332 (`fr-diges
 | #13354 | Jeeves command: recycle |
 | #13355 | Jeeves command: build |
 | #13356 | Jeeves command: installtest |
-| #13357 | Jeeves command: register |
-| #13358 | Jeeves command: unregister |
+| #13357 | Jeeves command: register (+channel, -channel) |
 | #13359 | Jeeves command: pin (+row, -row) |
 | #13361 | Jeeves command: cleargiveup |
 | #13362 | Jeeves command: startworker |
