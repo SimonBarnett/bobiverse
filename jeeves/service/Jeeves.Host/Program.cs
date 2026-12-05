@@ -202,6 +202,23 @@ public static class Program
                 Console.WriteLine("shop=" + shop.Count);
                 Console.WriteLine("own=" + own.Count);
                 return 0;
+            case "bored-reply":
+                var boredApi = new HostApi { Commands = new IJeevesCommand[] { new PlanShop() }, Queue = new StubQueue() };
+                foreach (var line in IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :!bored", "Jeeves", _ => false))
+                {
+                    Console.WriteLine(line);
+                }
+                var helpShop = IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :!help", "Jeeves", _ => false);
+                Console.WriteLine("help-shop=" + helpShop.Count);
+                var boredDir = Path.Combine(Path.GetTempPath(), "jeeves-bored-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(boredDir);
+                File.WriteAllText(Path.Combine(boredDir, "queue.json"), "{\"unaccepted\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#2\"},{\"repo\":\"SimonBarnett/other\",\"task\":\"MRB\",\"id\":\"#1\"},{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"MRB\",\"id\":\"#9\"}]}");
+                File.WriteAllText(Path.Combine(boredDir, "focus.json"), "{\"strict\":true,\"repos\":{\"SimonBarnett/bobiverse\":{\"priority\":1}}}");
+                Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", Path.Combine(boredDir, "queue.json"));
+                Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(boredDir, "focus.json"));
+                var picked = StatusFacts.NextUnaccepted();
+                Console.WriteLine("disk=" + (picked is null ? "" : picked.Kind + " " + picked.Repo + "#" + picked.Number));
+                return 0;
             case "ping-reply":
                 var pingApi = new HostApi { Commands = new IJeevesCommand[] { new PlanPing() } };
                 foreach (var line in IrcLink.Whisper(pingApi, ":op!a@b PRIVMSG #bobiverse :ping", "Jeeves", _ => true))

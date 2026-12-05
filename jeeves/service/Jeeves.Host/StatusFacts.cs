@@ -106,6 +106,166 @@ public static class StatusFacts
 
     public static IQueueEngine WithDiskCounts(IQueueEngine inner) => new DiskQueue(inner);
 
+    public static JobRow? NextUnaccepted()
+    {
+        string? queue = null;
+        foreach (var path in BoredQueuePaths())
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    queue = File.ReadAllText(path);
+                    break;
+                }
+            }
+            catch (IOException)
+            {
+            }
+        }
+        if (queue is null)
+        {
+            return null;
+        }
+        string? focus = null;
+        foreach (var path in BoredFocusPaths())
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    focus = File.ReadAllText(path);
+                    break;
+                }
+            }
+            catch (IOException)
+            {
+            }
+        }
+        return PickUnaccepted(queue, focus);
+    }
+
+    public static JobRow? PickUnaccepted(string queueJson, string? focusJson)
+    {
+        var focus = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var strict = false;
+        if (!string.IsNullOrWhiteSpace(focusJson))
+        {
+            using var focusDoc = JsonDocument.Parse(focusJson);
+            strict = focusDoc.RootElement.TryGetProperty("strict", out var flag) && flag.ValueKind == JsonValueKind.True;
+            if (focusDoc.RootElement.TryGetProperty("repos", out var repos) && repos.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var repo in repos.EnumerateObject())
+                {
+                    var priority = 9;
+                    if (repo.Value.ValueKind == JsonValueKind.Object
+                        && repo.Value.TryGetProperty("priority", out var pr)
+                        && pr.TryGetInt32(out var value))
+                    {
+                        priority = value;
+                    }
+                    focus[repo.Name] = priority;
+                }
+            }
+        }
+        using var doc = JsonDocument.Parse(queueJson);
+        if (!doc.RootElement.TryGetProperty("unaccepted", out var rows) || rows.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+        string? bestRepo = null;
+        string? bestTask = null;
+        var bestNumber = 0;
+        var bestKey = (Priority: int.MaxValue, Task: int.MaxValue, Number: int.MaxValue, Repo: "");
+        foreach (var row in rows.EnumerateArray())
+        {
+            var repo = BoredText(row, "repo");
+            var task = BoredText(row, "task");
+            if (task.Length == 0)
+            {
+                task = BoredText(row, "kind");
+            }
+            if (repo.Length == 0 || task.Length == 0 || !int.TryParse(BoredText(row, "id").Trim().TrimStart('#'), out var number))
+            {
+                continue;
+            }
+            if (strict && !focus.ContainsKey(repo))
+            {
+                continue;
+            }
+            var priority = focus.TryGetValue(repo, out var pri) ? pri : 10000;
+            var key = (priority, BoredRank(task), number, repo);
+            if (bestRepo is null || BoredCompare(key, bestKey) < 0)
+            {
+                bestRepo = repo;
+                bestTask = task.ToUpperInvariant();
+                bestNumber = number;
+                bestKey = key;
+            }
+        }
+        return bestRepo is null
+            ? null
+            : new JobRow(bestRepo, bestTask!, bestNumber, "", "unaccepted", "", "any", false, false, false, "", false, false, "", bestKey.Priority, false, 0, 0, Array.Empty<string>());
+    }
+
+    static int BoredCompare((int Priority, int Task, int Number, string Repo) left, (int Priority, int Task, int Number, string Repo) right)
+    {
+        var priority = left.Priority.CompareTo(right.Priority);
+        if (priority != 0)
+        {
+            return priority;
+        }
+        var task = left.Task.CompareTo(right.Task);
+        if (task != 0)
+        {
+            return task;
+        }
+        var number = left.Number.CompareTo(right.Number);
+        return number != 0 ? number : string.Compare(left.Repo, right.Repo, StringComparison.OrdinalIgnoreCase);
+    }
+
+    static int BoredRank(string task) => task.ToUpperInvariant() switch
+    {
+        "MRB" => 0,
+        "UAT" => 1,
+        "FIX" => 2,
+        "FR" => 3,
+        _ => 4,
+    };
+
+    static string BoredText(JsonElement row, string name) =>
+        row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+
+    static IEnumerable<string> BoredQueuePaths()
+    {
+        var file = Environment.GetEnvironmentVariable("JEEVES_QUEUE_FILE");
+        if (!string.IsNullOrWhiteSpace(file))
+        {
+            yield return file;
+            yield break;
+        }
+        foreach (var path in QueuePaths())
+        {
+            yield return path;
+        }
+    }
+
+    static IEnumerable<string> BoredFocusPaths()
+    {
+        var file = Environment.GetEnvironmentVariable("JEEVES_FOCUS_FILE");
+        if (!string.IsNullOrWhiteSpace(file))
+        {
+            yield return file;
+            yield break;
+        }
+        var home = Environment.GetEnvironmentVariable("BOB_DIGEST_HOME");
+        if (!string.IsNullOrWhiteSpace(home))
+        {
+            yield return Path.Combine(home, "focus.json");
+        }
+        yield return @"C:\Users\Administrator\.bobiverse\focus.json";
+    }
+
     public static IRosterEngine WithDiskAge(IRosterEngine inner) => new DiskRoster(inner);
 
     static int Length(JsonElement root, string name) =>
@@ -143,7 +303,16 @@ public static class StatusFacts
             var disk = ReadQueue();
             return disk is { } hit ? (hit.Unaccepted, hit.Accepted, live.Busy) : live;
         }
-        public OfferDecision OfferBored(SeatView seat) => _inner.OfferBored(seat);
+        public OfferDecision OfferBored(SeatView seat)
+        {
+            var inner = _inner.OfferBored(seat);
+            if (inner.Sent && inner.Row is not null)
+            {
+                return inner;
+            }
+            var row = NextUnaccepted();
+            return row is null ? inner : new OfferDecision(true, "disk", row);
+        }
         public string Accept(SeatView seat, string kind, string repo, int number) => _inner.Accept(seat, kind, repo, number);
         public string Finish(SeatView seat, string verb, string kind, string repo, int number, string detail) => _inner.Finish(seat, verb, kind, repo, number, detail);
         public void SetShopMember(string nick, bool present) => _inner.SetShopMember(nick, present);
