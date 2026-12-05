@@ -21,6 +21,7 @@ LOCKED
 | S6 | Catalog parity | Every verb on `https://bob.ntsa.uk/jeeves/commands/` and in `common/scripts/chair_commands.py` has `jeeves/service/commands/<name>` and `jeeves/service/commands/<name>/tests`. Includes `status` and `stuck`. Same who-may-run rule, reply, and state change. | The service CI diffs `COMMANDS` against folder names. Each command CI runs only that command's tests and asserts reply plus state change. | Any catalog name has no project or no test suite, a reply is canned, or a command CI runs tests outside its folder. |
 | S7 | Full feature replacement | IRC, auth, queue and offer, focus, GitHub resync, webhooks, roster and ChanServ, ignore, sweep, assign, recycle, register, and shop wire run in this service. | Each engine project's CI runs only that engine's tests. Command behavior is not asserted in the service job. | A current feature is stubbed, still on the old process, or an engine CI runs command or other-engine tests. |
 | S8 | CI scope | The service build tests only the service. Each MEF build tests only that MEF. | Each workflow job's test command is a single project path: `jeeves/service/tests` or `jeeves/service/commands/<name>/tests`. | A job runs the full tree, a solution-wide `dotnet test`, or another project's tests. |
+| S9 | Chair stability | The port keeps the last day's chair fixes. No `+o` self-spam. A reconnect rejoins IRC. Assign and idle offer refuse a nick that is not in the shop. A service failure files one intake. | `pytest` `jeeves/service/tests` covers ops, reconnect, and intake. `pytest` `jeeves/service/engines/queue/tests` and `jeeves/service/commands/assign/tests` cover absent nicks. Evidence issues: #13145, #13311, #13212, #13221, #13244, #13144, #13213, #13148. | The chair MODE +o itself while already opped, stays Running with no JOIN after reconnect, offers a nick that is only on worker_list, or swallows a service failure with a log line only. |
 
 ## Shape
 
@@ -71,7 +72,8 @@ flowchart LR
 - **Inventory:** `https://bob.ntsa.uk/jeeves/commands/` and `chair_commands.py` `COMMANDS`. Closed set: help, list, filter, status, stuck, focus, unfocus, ignore, unignore, ignored, assign, resync, sweep, recycle, build, installtest, register, unregister, pin, unpin, cleargiveup, startworker, ping, and shop wire bored plus ACK, DONE, NACK, GIVEUP. `!filter` is its own part and keeps the list alias. `!startworker` keeps ear-side behavior inside its part.
 - **Failures:** command failure does intake, log, and announce. Service stop and unhandled errors do log and intake, and announce when IRC is up.
 - **Tests:** the service CI runs only `jeeves/service/tests`. Each MEF has `jeeves/service/commands/<name>/tests` and that command's CI runs only that folder. Engine projects test only themselves. No job runs a solution-wide test pass.
-- **Install:** Windows Service. No NSSM. Install work is a separate child from portable code.
+- **Stability (last 24h, digest #13211 and #13309):** do not SAMODE +o when the chair is already opped. A NAMES 353 that omits the nick is not lost ops (#13145, #13311). Reader-stale sample 1 only logs. Sample 2 reconnects in process and must JOIN again. Never exit 75 (#13212, #13221, #13244). Idle offer and `!assign` require live shop membership, not `worker_list` (#13144, #13213). Every service failure posts one intake (#13148).
+- **Install:** Windows Service. No NSSM. The host must not `os._exit` on a stale reader, because that Pause-thrashes a Windows service supervisor.
 
 LOCKED
 
