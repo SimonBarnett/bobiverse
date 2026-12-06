@@ -155,7 +155,7 @@ public static class HostChecks
         var sent = socket.Sent.Select(line => line.TrimEnd('\r', '\n')).ToList();
         Console.WriteLine(sent.Any(line => line.StartsWith("NICK marchhare-cursor1", StringComparison.Ordinal)) ? "nick=yes" : "nick=no");
         Console.WriteLine(sent.Any(line => line.Contains("HELO model=composer-2.5 nick=marchhare-cursor1", StringComparison.Ordinal)) ? "helo=yes" : "helo=no");
-        var ear = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "unknown";
+        var ear = SeatWire.ReadBuild(root);
         var helo = sent.FirstOrDefault(line => line.Contains("HELO model=", StringComparison.Ordinal)) ?? "";
         Console.WriteLine(helo.Contains("build=" + ear, StringComparison.Ordinal) && !helo.Contains("3.0.2065", StringComparison.Ordinal) ? "build=match" : "build=no");
         Console.WriteLine(sent.Contains("PRIVMSG #marchhare :!bored") ? "bored=yes" : "bored=no");
