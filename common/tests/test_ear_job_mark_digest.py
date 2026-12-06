@@ -13,9 +13,10 @@ def test_job_start_and_end_payloads():
     assert start["nick"] == "marchhare-cloud1"
     assert start["state"] == "doing"
     assert start["work"] == (
-        "PR SimonBarnett/bobiverse[#12]"
+        "FR SimonBarnett/bobiverse[#12]"
         "(https://github.com/SimonBarnett/bobiverse/issues/12)"
     )
+    assert start["job_type"] == "FR"
     assert "progress" not in start["work"]
     end = bobreport.job_mark_worker_payload("Job End marchhare-cloud1 idle 9 mins")
     assert end is not None
@@ -32,9 +33,10 @@ def test_ack_sets_doing_and_strips_non_english():
     assert payload["state"] == "doing"
     assert payload["machine"] == "redqueen"
     assert payload["work"] == (
-        "PR SimonBarnett/bobiverse[#44]"
+        "FR SimonBarnett/bobiverse[#44]"
         "(https://github.com/SimonBarnett/bobiverse/issues/44)"
     )
+    assert payload["job_type"] == "FR"
     assert bobreport.clean_worker_work("progress 作业 done") == "done"
 
 
@@ -53,9 +55,10 @@ def test_publish_writes_local_digest(tmp_path, monkeypatch):
     rows = doc["machines"]["flamingo"]["worker_list"]
     assert rows[0]["state"] == "doing"
     assert rows[0]["work"] == (
-        "PR SimonBarnett/bobiverse[#7]"
+        "FR SimonBarnett/bobiverse[#7]"
         "(https://github.com/SimonBarnett/bobiverse/issues/7)"
     )
+    assert rows[0]["job_type"] == "FR"
     assert "progress_phase" not in rows[0]
     bobreport.publish_seat_work(
         tmp_path, "flamingo-cloud2", "Job End flamingo-cloud2 idle 1 mins"
