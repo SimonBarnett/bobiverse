@@ -15,17 +15,53 @@ import bobreport
 
 FAKE_REFRESH = "FAKE_REFRESH_TOKEN_FOR_TESTS"
 FAKE_ACCESS = "FAKE_ACCESS_TOKEN_FOR_TESTS"
+_GROK_SLOT = "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828"
 
 
 def _flamingo_shaped_auth(key: str = FAKE_ACCESS, refresh: str = FAKE_REFRESH) -> dict:
     return {
-        "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828": {
+        _GROK_SLOT: {
             "key": key,
             "refresh_token": refresh,
             "expires_at": "2020-01-01T00:00:00Z",
             "email": "operator@example.test",
         }
     }
+
+
+def _grok_slot_key(path: Path) -> str:
+    body = json.loads(path.read_text(encoding="utf-8"))
+    return body[_GROK_SLOT]["key"]
+
+
+def _fake_oauth_token_urlopen(rotated: str = "FAKE_ROTATED_ACCESS"):
+    def fake_urlopen(req, timeout=0):  # noqa: ARG001
+        from urllib.error import HTTPError
+
+        url = req.get_full_url()
+        if "oauth2/token" in url:
+            payload = json.dumps(
+                {
+                    "access_token": rotated,
+                    "expires_in": 3600,
+                    "token_type": "Bearer",
+                }
+            ).encode("utf-8")
+
+            class _Resp:
+                def read(self):
+                    return payload
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+            return _Resp()
+        raise HTTPError(url, 500, "no billing in test", hdrs=None, fp=None)
+
+    return fake_urlopen
 
 
 def _icacls_dump(path: Path) -> str:
@@ -88,9 +124,7 @@ def test_fr13422_atomic_write_preserves_user_readable_dacl(tmp_path: Path):
     assert err is None
     after = _icacls_dump(path)
     assert after == before, "OAuth refresh write must not change auth.json DACL"
-    body = json.loads(path.read_text(encoding="utf-8"))
-    slot = body["https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828"]
-    assert slot["key"] == "NEW_KEY_AFTER_REFRESH"
+    assert _grok_slot_key(path) == "NEW_KEY_AFTER_REFRESH"
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows DACL")
@@ -105,33 +139,7 @@ def test_fr13422_ensure_refresh_preserves_dacl(monkeypatch, tmp_path: Path):
     before = _icacls_dump(path)
     now = datetime(2026, 11, 15, 12, 0, tzinfo=timezone.utc)
 
-    def fake_urlopen(req, timeout=0):  # noqa: ARG001
-        from urllib.error import HTTPError
-
-        url = req.get_full_url()
-        if "oauth2/token" in url:
-            payload = json.dumps(
-                {
-                    "access_token": "FAKE_ROTATED_ACCESS",
-                    "expires_in": 3600,
-                    "token_type": "Bearer",
-                }
-            ).encode("utf-8")
-
-            class _Resp:
-                def read(self):
-                    return payload
-
-                def __enter__(self):
-                    return self
-
-                def __exit__(self, *args):
-                    return False
-
-            return _Resp()
-        raise HTTPError(url, 500, "no billing in test", hdrs=None, fp=None)
-
-    with mock.patch("urllib.request.urlopen", fake_urlopen):
+    with mock.patch("urllib.request.urlopen", _fake_oauth_token_urlopen()):
         token, err, _label, did = bobreport.ensure_grok_auth_access_token(
             path, now=now, force=True
         )
@@ -139,9 +147,31 @@ def test_fr13422_ensure_refresh_preserves_dacl(monkeypatch, tmp_path: Path):
     assert err is None
     assert token == "FAKE_ROTATED_ACCESS"
     assert _icacls_dump(path) == before
-    body = json.loads(path.read_text(encoding="utf-8"))
-    slot = body["https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828"]
-    assert slot["key"] == "FAKE_ROTATED_ACCESS"
+    assert _grok_slot_key(path) == "FAKE_ROTATED_ACCESS"
+
+
+def test_fr13714_ensure_refresh_surfaces_auth_write_failed(monkeypatch, tmp_path: Path):
+    """FR #13714: refresh must not look successful when auth.json was not published."""
+    path = tmp_path / "Users" / "Operator" / ".grok" / "auth.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps(_flamingo_shaped_auth(), indent=2) + "\n",
+        encoding="utf-8",
+    )
+    now = datetime(2026, 11, 15, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(
+        bobreport,
+        "_atomic_write_grok_auth_json",
+        lambda _path, _doc: "auth-write-failed",
+    )
+    with mock.patch("urllib.request.urlopen", _fake_oauth_token_urlopen()):
+        token, err, _label, did = bobreport.ensure_grok_auth_access_token(
+            path, now=now, force=True
+        )
+    assert did is True
+    assert token == "FAKE_ROTATED_ACCESS"
+    assert err == "auth-write-failed"
+    assert _grok_slot_key(path) == FAKE_ACCESS
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows DACL")
