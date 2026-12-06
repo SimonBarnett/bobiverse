@@ -85,6 +85,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="Plan only; no copy / WinRM mutate")
     ap.add_argument("--no-recycle", action="store_true", help="Install only; do not queue recycleseat")
     ap.add_argument(
+        "--grok-build",
+        action="store_true",
+        help="Also install verified Grok Build CLI payload (FR #11395)",
+    )
+    ap.add_argument(
+        "--grok-build-only",
+        action="store_true",
+        help="Install Grok Build CLI only (skip bob-worker swap)",
+    )
+    ap.add_argument(
+        "--grok-build-artifact-dir",
+        default="",
+        help="Folder with agent.exe + grok-build-cli.manifest.json",
+    )
+    ap.add_argument(
         "--cred-target",
         default="Bobiverse/UpdateFleet",
         help="CredMan generic target name",
@@ -125,6 +140,12 @@ def main(argv: list[str] | None = None) -> int:
         cmd.append("-DryRun")
     if args.no_recycle:
         cmd.append("-NoRecycle")
+    if args.grok_build:
+        cmd.append("-GrokBuild")
+    if args.grok_build_only:
+        cmd.append("-GrokBuildOnly")
+    if args.grok_build_artifact_dir:
+        cmd.extend(["-GrokBuildArtifactDir", args.grok_build_artifact_dir])
 
     # --store-credential uses Read-Host. capture_output pipes stdin, so the
     # prompt never reaches the console and CredMan can be stored empty.
