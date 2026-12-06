@@ -71,3 +71,17 @@ def test_fr13822_hotpatch_step_before_artifact_upload():
     assert "RUNNER_TEMP" in block
     assert "IncludeSourceRevisionInInformationalVersion" in block
     assert "ExistingEarExe missing" in block or "must be named bob-ear.exe" in block
+
+
+def test_fr13822_hotpatch_refusal_uses_named_build_args_splat():
+    """Array splat binds Build-BobEarNet params positionally (Version gets the exe path)."""
+    text = _text()
+    hot_idx = text.index(f"- name: {HOTPATCH_STEP}")
+    upload_idx = text.index("- uses: actions/upload-artifact@v4")
+    block = text[hot_idx:upload_idx]
+    assert "[hashtable]$BuildArgs" in block
+    assert "@BuildArgs" in block
+    assert re.search(r"BuildArgs\s*@\{[^\n]*ExistingEarExe", block), (
+        "hotpatch refusal probes must splat named Build-BobEarNet args"
+    )
+    assert "-Argv @" not in block, "use hashtable splat for hotpatch refusal probes"
