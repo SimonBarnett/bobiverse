@@ -225,6 +225,50 @@ public static class StatusFacts
         PostOfferPin(kind, repo, number, nick);
     }
 
+    public static void NotePending(string nick, string repo, string kind, int number)
+    {
+        if (string.IsNullOrWhiteSpace(nick))
+        {
+            return;
+        }
+        lock (Pending)
+        {
+            Pending[nick] = (repo, kind, number);
+        }
+    }
+
+    static readonly Dictionary<string, (string Repo, string Kind, int Number)> Pending = new(StringComparer.OrdinalIgnoreCase);
+
+    public static void NoteAck(string nick)
+    {
+        if (string.IsNullOrWhiteSpace(nick))
+        {
+            return;
+        }
+        lock (Pending)
+        {
+            Pending.Remove(nick);
+        }
+    }
+
+    public static bool DropPending(string nick)
+    {
+        if (string.IsNullOrWhiteSpace(nick))
+        {
+            return false;
+        }
+        (string Repo, string Kind, int Number) row;
+        lock (Pending)
+        {
+            if (!Pending.Remove(nick, out row))
+            {
+                return false;
+            }
+        }
+        ReleaseOffer(row.Repo, row.Kind, row.Number);
+        return true;
+    }
+
     public static void KeepIssued(string repo, string kind, int number, string nick)
     {
         HoldOffer(repo, kind, number, nick);
@@ -801,11 +845,17 @@ public static class StatusFacts
                 return new OfferDecision(false, "work", null);
             }
             HoldOffer(row.Repo, row.Kind, row.Number, seat.Nick);
+            NotePending(seat.Nick, row.Repo, row.Kind, row.Number);
             return new OfferDecision(true, "work", row);
         }
-        public string Accept(SeatView seat, string kind, string repo, int number) => _inner.Accept(seat, kind, repo, number);
+        public string Accept(SeatView seat, string kind, string repo, int number)
+        {
+            NoteAck(seat.Nick);
+            return _inner.Accept(seat, kind, repo, number);
+        }
         public string Finish(SeatView seat, string verb, string kind, string repo, int number, string detail)
         {
+            NoteAck(seat.Nick);
             var nack = verb.Equals("NACK", StringComparison.OrdinalIgnoreCase);
             if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
                 || detail.Contains("already finished", StringComparison.OrdinalIgnoreCase)

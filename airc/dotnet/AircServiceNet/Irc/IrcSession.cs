@@ -621,6 +621,11 @@ public sealed class IrcSession
             return;
         }
 
+        if (!string.Equals(target, consoleNick, StringComparison.OrdinalIgnoreCase) && IsSeatOffer(cleaned))
+        {
+            return;
+        }
+
         if (!TryBuildOperatorReply(cleaned, nick, out var reply, out var deferReply))
         {
             return;
@@ -742,6 +747,37 @@ public sealed class IrcSession
         }
 
         return true;
+    }
+
+    private static bool IsSeatOffer(string text)
+    {
+        var body = (text ?? "").Trim();
+        var colon = body.IndexOf(':');
+        if (colon <= 0 || colon > 64)
+        {
+            return false;
+        }
+        var rest = body.Substring(colon + 1).TrimStart();
+        if (rest.Equals("nothing queued", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        var space = rest.IndexOf(' ');
+        if (space <= 0)
+        {
+            return false;
+        }
+        var task = rest.Substring(0, space);
+        if (!task.Equals("FR", StringComparison.OrdinalIgnoreCase)
+            && !task.Equals("MRB", StringComparison.OrdinalIgnoreCase)
+            && !task.Equals("FIX", StringComparison.OrdinalIgnoreCase)
+            && !task.Equals("UAT", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        var job = rest.Substring(space + 1).TrimStart();
+        var hash = job.IndexOf('#');
+        return hash > 0 && hash < job.Length - 1 && char.IsDigit(job[hash + 1]);
     }
 
     private bool IsControlTarget(string target, string consoleNick)

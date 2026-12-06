@@ -144,6 +144,7 @@ def test_bored_replies_in_the_shop_channel():
     assert "nack-noted" in out
     assert "nack-left=" in out
     assert "nack-left=FR" not in out
+    assert "absent=0" in out
 
 
 def test_join_priv_ops_simon_and_ears():

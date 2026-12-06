@@ -290,6 +290,8 @@ public static class IrcLink
 {
     public const string DefaultUrl = "wss://wsirc.ntsa.uk:443/";
 
+    public static ShopMembers? Shop { get; set; }
+
     public static IReadOnlyList<string> RegistrationLines(string nick)
     {
         return new[]
@@ -311,6 +313,10 @@ public static class IrcLink
         var shopWire = IsShopWire(text);
         var shop = !pm && !fleet && shopWire;
         if (!pm && !fleet && !shop)
+        {
+            return Array.Empty<string>();
+        }
+        if (shop && text.Trim().Equals("!bored", StringComparison.OrdinalIgnoreCase) && Shop is not null && Shop.Tracks(target) && !Shop.In(target, from))
         {
             return Array.Empty<string>();
         }
@@ -585,6 +591,8 @@ public static class IrcLink
         var welcomed = false;
         var fleetOps = new FleetOps();
         var selfOps = new SelfOps(nick);
+        var shopMembers = new ShopMembers();
+        Shop = shopMembers;
         var privs = new JoinPrivSession(nick, LoadMachines(), JoinPrivSession.OwnerAccounts());
         var buffer = new byte[8192];
         while (ws.State == WebSocketState.Open && !stoppingToken.IsCancellationRequested)
@@ -596,6 +604,13 @@ public static class IrcLink
                 return;
             }
             Log("rx " + PublicLine(text));
+            foreach (var gone in shopMembers.Apply(text))
+            {
+                if (StatusFacts.DropPending(gone))
+                {
+                    Log("offer-drop nick=" + gone);
+                }
+            }
             fleetOps.Apply(text);
             selfOps.Apply(text);
             foreach (var grant in privs.OnLine(text, operState == "ok"))
