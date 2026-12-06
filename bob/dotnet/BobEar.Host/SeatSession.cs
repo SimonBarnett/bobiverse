@@ -105,6 +105,16 @@ public sealed class SeatSession : IDisposable
         var attemptToken = attempt.Token;
         try
         {
+            var keep = 0;
+            lock (_gate)
+            {
+                keep = _agent?.Id ?? 0;
+            }
+            var orphans = SeatOrphans.Terminate(nick, keep);
+            if (orphans > 0)
+            {
+                Say(installRoot, nick, log, "orphan-kill nick=" + nick + " count=" + orphans);
+            }
             var why = TransportPolicy.Refuse(url);
             if (why is not null)
             {
@@ -564,6 +574,11 @@ public sealed class SeatSession : IDisposable
         var logPath = Path.Combine(seatDir, "agent.log");
         RunTool("schtasks", "/Delete", "/TN", "bob-seat-" + nick, "/F");
         var ask = "Read and carry out the job in " + Path.Combine(seatDir, "run", "prompt.txt") + ". Do not send ACK.";
+        var replaced = SeatOrphans.Terminate(nick, 0);
+        if (replaced > 0)
+        {
+            Say(installRoot, nick, log, "orphan-kill nick=" + nick + " count=" + replaced + " where=launch");
+        }
         var launched = SeatUser.Start(agent, workspace, model, _weights.Effort, copilot, ask, auth.Home, auth.AuthPath);
         if (launched.ErrorText.Length > 0 || launched.Process == null)
         {

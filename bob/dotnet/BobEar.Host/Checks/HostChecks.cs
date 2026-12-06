@@ -55,6 +55,8 @@ public static class HostChecks
                 return DrainWait();
             case "seat-link":
                 return SeatLink();
+            case "seat-orphans":
+                return SeatOrphansCheck();
             case "dial":
                 return DialChecks.Run();
             default:
@@ -252,6 +254,21 @@ public static class HostChecks
         var liveKept = SeatDigest.Captured.Count(line => line == "remove marchhare-cursor1") == kept;
         Console.WriteLine(gone && held && liveKept ? "reconcile-gone=yes" : "reconcile-gone=no");
         return 0;
+    }
+
+    static int SeatOrphansCheck()
+    {
+        var rows = new (int Pid, string CommandLine)[]
+        {
+            (10, @"C:\agent.exe -- C:\ai\bob\home\cloud-seats\marchhare-cursor1\run\prompt.txt"),
+            (11, @"C:\agent.exe -- C:\ai\bob\home\cloud-seats\marchhare-cursor2\run\prompt.txt"),
+            (12, @"C:\Users\Administrator\.grok\bin\grok.exe --cwd J:\"),
+        };
+        var hit = SeatOrphans.Matching(rows, "marchhare-cursor1", 0);
+        var kept = SeatOrphans.Matching(rows, "marchhare-cursor1", 10);
+        var ok = hit.Count == 1 && hit[0] == 10 && kept.Count == 0;
+        Console.WriteLine(ok ? "ok" : "bad");
+        return ok ? 0 : 1;
     }
 
     static int SeatLink()
