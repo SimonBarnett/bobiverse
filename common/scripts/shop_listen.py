@@ -340,7 +340,6 @@ def is_shop_worker_nick(nick: str, channel: str) -> bool:
         bobreport.parse_cursor_seat_nick(n)
         or bobreport.parse_cloud_seat_nick(n)
         or bobreport.parse_copilot_seat_nick(n)
-        or bobreport.parse_cloud_seat_nick(n)
         or bobreport.parse_seat_nick(n)
     )
     if typed:
@@ -1125,7 +1124,6 @@ def handle_shop_worker_line(
         bobreport.parse_cursor_seat_nick(nick)
         or bobreport.parse_cloud_seat_nick(nick)
         or bobreport.parse_copilot_seat_nick(nick)
-        or bobreport.parse_cloud_seat_nick(nick)
         or bobreport.parse_seat_nick(nick)
     )
     if named:
