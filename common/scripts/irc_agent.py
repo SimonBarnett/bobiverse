@@ -605,9 +605,11 @@ def write_outbox_line(path: Path, text: str, *, channel: str | None = None) -> N
             line = body
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    from outbox_io import outbox_leading_newline_prefix
+
     # explicit utf-8 no BOM (Python open utf-8 does not write BOM)
     with path.open("a", encoding="utf-8", newline="\n") as fh:
-        fh.write(line + "\n")
+        fh.write(outbox_leading_newline_prefix(path) + line + "\n")
 
 
 # FR #5826: CRED-SEAL body after optional leading id= (case-insensitive verb).
