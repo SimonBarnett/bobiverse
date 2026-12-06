@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""FR #4115: ACK status=missing records a seat hold so the seat is not treated as free.
+"""FR #4115 / FIX #12339: ACK status=missing records a seat hold so the seat is not treated as free.
 
 When a seat ACKs a job Jeeves has no queue row for (offers made before a Jeeves restart),
 record seat-holds.json for that nick. Accepted/ok ACK still clears the offer hold
-(accepted row takes over).
+(accepted row takes over). Rowless FR/FIX ack-missing holds remain busy in
+``seat_open_job``; MRB ack-missing clears (#11572 / #12561).
 """
 from __future__ import annotations
 
