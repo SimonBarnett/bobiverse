@@ -529,28 +529,17 @@ def _try_report_handler_failure(
     err: str,
 ) -> None:
     """After auth: best-effort intake issue + announce; never include secrets."""
-    import hashlib
-
+    del filer  # FR #13148: runtime_failure owns deduped intake; filer kept for callers.
     safe_err = intake._redact(str(err or "error")[:400])  # noqa: SLF001 — shared redactor
     _announce(home, f"WEBHOOK fail route={route} err={safe_err[:160]}")
-    if filer is None:
-        return
-    digest = hashlib.sha256(f"{route}|{safe_err}".encode("utf-8")).hexdigest()[:16]
-    payload = {
-        "kind": "issue",
-        "repo": "SimonBarnett/bobiverse",
-        "title": f"webhook failure: {route}",
-        "body": f"bobcallback handler failure after auth.\n\nroute: `{route}`\nerr: {safe_err}\n",
-        "source": {
-            "agent": "bobcallback",
-            "machine": "",
-            "skill_book": "bobiverse",
-            "version": "",
-        },
-        "idempotency_key": f"whfail-{route}-{digest}",
-    }
     try:
-        intake.process_intake(home, payload, filer=filer, client_ip="127.0.0.1")
+        import runtime_failure
+
+        runtime_failure.report_message(
+            "jeeves",
+            f"route={route} err={safe_err}",
+            site=f"bobcallback:{route}",
+        )
     except Exception:
         return
 

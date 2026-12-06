@@ -6857,6 +6857,7 @@ class Client:
                     continue
                 except OSError as e:
                     info(f"INFO recv-err {e}")
+                    file_reader_drop(e, site="irc-reader-recv")
                     return
                 if not data:
                     return
@@ -7190,7 +7191,8 @@ class Client:
                                 "target": target,
                             },
                         )
-        except OSError:
+        except OSError as exc:
+            file_reader_drop(exc, site="irc-reader")
             return
         except Exception as exc:  # noqa: BLE001 - FR #6282 reopen: never kill silently
             self._log_dispatch_error("reader", exc, cmd="line")

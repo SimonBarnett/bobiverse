@@ -667,8 +667,23 @@ def resync_cycle(
     return out
 
 
+def report_chair_job_failure(exc: BaseException, *, site: str) -> None:
+    """FR #13148: one deduped intake for a chair background job failure."""
+    try:
+        import runtime_failure
+
+        runtime_failure.report("jeeves", exc, site=site)
+    except Exception:
+        return
+
+
 class ChairJobs:
     """Owned by the chair Client. ``tick()`` is cheap and non-blocking; work runs in one daemon thread."""
+
+    def _warn_job_failure(self, label: str, exc: BaseException) -> None:
+        """Log plus one runtime_failure intake for a chair tick failure (FR #13148)."""
+        self.log(f"WARN {label}: {type(exc).__name__}: {exc}")
+        report_chair_job_failure(exc, site=f"chair:{label}")
 
     def __init__(self, home: Path, digest_home: Path, *, log, announce=None, http=default_http, fetch_json=None,
                  token_loader=default_token, ignored_loader=None, clock=time.time, sleep=time.sleep,
@@ -690,13 +705,13 @@ class ChairJobs:
             ensure_resync_repos_file(self.home)
             ensure_resync_repos_file(self.digest_home)
         except Exception as exc:  # noqa: BLE001
-            self.log(f"WARN ensure_resync_repos_file: {type(exc).__name__}: {exc}")
+            self._warn_job_failure("ensure-resync-repos", exc)
         # FR #11302: seed medium focus for plan/MCP repos (skills-visionary, jeeves-mcp, priority-mcp).
         try:
             ensure_default_medium_focus(self.home)
             ensure_default_medium_focus(self.digest_home)
         except Exception as exc:  # noqa: BLE001
-            self.log(f"WARN ensure_default_medium_focus: {type(exc).__name__}: {exc}")
+            self._warn_job_failure("ensure-medium-focus", exc)
         # FR #10996: memory offer plan from queue JSON before any !bored.
         try:
             import gitclaim
@@ -704,7 +719,7 @@ class ChairJobs:
             doc = gitclaim.load_queue(self.home)
             gitclaim.ingest_queue_json(self.home, doc)
         except Exception as exc:  # noqa: BLE001
-            self.log(f"WARN offer_preplan_ingest: {type(exc).__name__}: {exc}")
+            self._warn_job_failure("offer-preplan-ingest", exc)
         t0 = clock()
         self.next_probe = t0 + FIRST_PROBE_DELAY_S
         self.next_resync = t0 + FIRST_RESYNC_DELAY_S
@@ -785,7 +800,7 @@ class ChairJobs:
             try:
                 self._maybe_tick_fleet_pools()
             except Exception as exc:  # noqa: BLE001
-                self.log(f"WARN fleet-pool-watch: {type(exc).__name__}: {exc}")
+                self._warn_job_failure("fleet-pool-watch", exc)
             if self._fleet_watchdog_stop.wait(timeout=float(FLEET_POOL_WATCH_S)):
                 return
 
@@ -817,7 +832,7 @@ class ChairJobs:
             with urllib.request.urlopen(req, timeout=4) as resp:
                 self.log(f"INFO resync asked webhooks status={getattr(resp, 'status', '')}")
         except Exception as exc:  # noqa: BLE001
-            self.log(f"WARN resync webhooks call failed: {type(exc).__name__}")
+            self._warn_job_failure("resync-webhooks", exc)
 
     def _maybe_pull_resync_forward_after_skip(self, now: float) -> None:
         """FR #4422: after budget-backoff, schedule retry at rate-limit reset (not only +RESYNC_S)."""
@@ -894,7 +909,7 @@ class ChairJobs:
                     self.announce(line)
                     self.log("INFO webhook-health announced: " + line)
             except Exception as exc:  # noqa: BLE001
-                self.log(f"WARN webhook-health probe failed: {type(exc).__name__}: {exc}")
+                self._warn_job_failure("webhook-health", exc)
         now = self.clock()
         if now >= self.next_merge_on_green:
             self.next_merge_on_green = now + MERGE_ON_GREEN_S
@@ -929,14 +944,14 @@ class ChairJobs:
                             f"dropped={out.get('dropped', 0)} err={out.get('errors', 0)}"
                         )
                 except Exception as exc:  # noqa: BLE001
-                    self.log(f"WARN merge-on-green: {type(exc).__name__}: {exc}")
+                    self._warn_job_failure("merge-on-green", exc)
         now = self.clock()
         if now >= self.next_stall:
             self.next_stall = now + STALL_S
             try:
                 self._stall_scan()
             except Exception as exc:  # noqa: BLE001
-                self.log(f"WARN stall-scan: {type(exc).__name__}: {exc}")
+                self._warn_job_failure("stall-scan", exc)
             # FR #6443: deferred settings restart when accepted queue is clear.
             try:
                 import jeeves_settings as _js_restart
@@ -950,41 +965,41 @@ class ChairJobs:
                         f"via={tick.get('via')} service={tick.get('service')}"
                     )
             except Exception as exc:  # noqa: BLE001
-                self.log(f"WARN settings-restart: {type(exc).__name__}: {exc}")
+                self._warn_job_failure("settings-restart", exc)
         now = self.clock()
         if now >= self.next_stuck_sweep:
             self.next_stuck_sweep = now + STUCK_SWEEP_S
             try:
                 self._stuck_job_sweep()
             except Exception as exc:  # noqa: BLE001
-                self.log(f"WARN stuck-sweep: {type(exc).__name__}: {exc}")
+                self._warn_job_failure("stuck-sweep", exc)
         now = self.clock()
         if now >= self.next_idle_offer:
             self.next_idle_offer = now + IDLE_OFFER_PUSH_S
             try:
                 self._idle_offer_push()
             except Exception as exc:  # noqa: BLE001
-                self.log(f"WARN idle-offer-push: {type(exc).__name__}: {exc}")
+                self._warn_job_failure("idle-offer-push", exc)
         now = self.clock()
         if now >= self.next_copilot:
             self.next_copilot = now + COPILOT_TICK_S
             try:
                 self._copilot_tick()
             except Exception as exc:  # noqa: BLE001
-                self.log(f"WARN copilot-dispatch: {type(exc).__name__}: {exc}")
+                self._warn_job_failure("copilot-dispatch", exc)
         now = self.clock()
         if now >= self.next_webhook_ensure:
             self.next_webhook_ensure = now + WEBHOOK_ENSURE_S
             try:
                 self._ensure_webhooks()
             except Exception as exc:  # noqa: BLE001
-                self.log(f"WARN webhook-ensure: {type(exc).__name__}: {exc}")
+                self._warn_job_failure("webhook-ensure", exc)
         now = self.clock()
         if now >= self.next_intake_outbox:
             try:
                 self._drain_intake_outbox()
             except Exception as exc:  # noqa: BLE001
-                self.log(f"WARN intake-outbox-drain: {type(exc).__name__}: {exc}")
+                self._warn_job_failure("intake-outbox-drain", exc)
                 self._intake_backoff_s = min(
                     INTAKE_OUTBOX_BACKOFF_MAX_S, max(INTAKE_OUTBOX_S, self._intake_backoff_s) * 2.0
                 )
@@ -1001,7 +1016,7 @@ class ChairJobs:
                 self.last_ticket_closure = out if isinstance(out, dict) else {}
                 self.last_ticket_closure_at = now
             except Exception as exc:  # noqa: BLE001
-                self.log(f"WARN ticket-closure: {type(exc).__name__}: {exc}")
+                self._warn_job_failure("ticket-closure", exc)
                 self.last_ticket_closure = {"ok": False, "error": type(exc).__name__}
                 self.last_ticket_closure_at = now
 
@@ -1400,7 +1415,7 @@ class ChairJobs:
                 log=self.log,
             )
         except Exception as exc:
-            self.log(f"WARN copilot-draft-ready {type(exc).__name__}")
+            self._warn_job_failure("copilot-draft-ready", exc)
 
     def _stall_scan(self) -> None:
         """FR #5164: file one issue per distinct stall; never raise."""
@@ -1654,4 +1669,4 @@ class ChairJobs:
         except Exception as exc:  # noqa: BLE001
             self.resync_fail_streak = int(self.resync_fail_streak) + 1
             self.last_resync = {"ok": False, "error": type(exc).__name__}
-            self.log(f"WARN github-resync error: {type(exc).__name__}: {exc}")
+            self._warn_job_failure("github-resync", exc)
