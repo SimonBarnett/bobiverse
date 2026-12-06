@@ -273,4 +273,39 @@ public static class SeatWire
 
     static bool HasGit(string path) =>
         Directory.Exists(Path.Combine(path, ".git")) || File.Exists(Path.Combine(path, ".git"));
+
+    /// <summary>Shop DONE/GIVEUP the agent printed in agent.log when outbox relay lagged (FR #13706).</summary>
+    public static string? TerminalWireInBlob(string? blob, SeatJob? job)
+    {
+        if (string.IsNullOrEmpty(blob) || job == null)
+        {
+            return null;
+        }
+        var marker = job.Repo + "#" + job.Num;
+        foreach (var raw in blob.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+            var payload = PrivmsgBody(line) ?? line;
+            payload = payload.Replace('\r', ' ').Trim();
+            if (!payload.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase)
+                && !payload.StartsWith("GIVEUP ", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (!payload.Contains(marker, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (payload.IndexOf(" " + job.Task + " ", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                continue;
+            }
+            return payload;
+        }
+        return null;
+    }
 }

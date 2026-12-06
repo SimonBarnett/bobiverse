@@ -564,6 +564,9 @@ public sealed class SeatSession : IDisposable
         var outbox = Path.Combine(seatDir, "outbox.txt");
         var existing = File.Exists(outbox) ? new FileInfo(outbox).Length : 0;
         File.WriteAllText(outbox + ".seatpos", existing.ToString());
+        var runOutbox = Path.Combine(seatDir, "run", "outbox.txt");
+        var runExisting = File.Exists(runOutbox) ? new FileInfo(runOutbox).Length : 0;
+        File.WriteAllText(runOutbox + ".seatpos", runExisting.ToString());
         var prompt = job.Raw + "\nYou are " + nick + ". The program already sent ACK " + job.Task + " " + job.Repo + "#" + job.Num + ". Do not send ACK. Finish by appending one line to " + outbox + ": PRIVMSG " + shop + " :DONE " + job.Task + " " + job.Repo + "#" + job.Num + " <pr-url> or PRIVMSG " + shop + " :GIVEUP " + job.Task + " " + job.Repo + "#" + job.Num + " reason=<the actual error>. Use the skill-dag MCP at https://bob-mcp.ntsa.uk/mcp.";
         File.WriteAllText(Path.Combine(seatDir, "run", "prompt.txt"), prompt);
         var auth = SeatAuth.Provision(seatDir);
@@ -855,6 +858,29 @@ public sealed class SeatSession : IDisposable
         {
             if (StdoutStopped(logPath))
             {
+                var quietOutbox = Relay(installRoot, shop, nick, _job, send, log);
+                if (quietOutbox.Length > 0)
+                {
+                    Say(installRoot, nick, log, "stdout-stopped-outbox nick=" + nick + " text=" + (quietOutbox.Length > 120 ? quietOutbox[..120] : quietOutbox));
+                    StopAgent(agent);
+                    lock (_gate)
+                    {
+                        _agent = null;
+                    }
+                    return Task.FromResult<string?>("");
+                }
+                var quietLog = SeatWire.TerminalWireInBlob(CurrentRun(logPath), _job);
+                if (quietLog != null)
+                {
+                    send("PRIVMSG " + shop + " :" + quietLog).GetAwaiter().GetResult();
+                    Say(installRoot, nick, log, "stdout-stopped-log nick=" + nick + " text=" + (quietLog.Length > 120 ? quietLog[..120] : quietLog));
+                    StopAgent(agent);
+                    lock (_gate)
+                    {
+                        _agent = null;
+                    }
+                    return Task.FromResult<string?>("");
+                }
                 StopAgent(agent);
                 lock (_gate)
                 {
@@ -1026,10 +1052,31 @@ public sealed class SeatSession : IDisposable
         }
     }
 
+    static IEnumerable<string> SeatOutboxCandidates(string installRoot, string nick)
+    {
+        var seatDir = Path.Combine(installRoot, "home", "cloud-seats", nick);
+        yield return Path.Combine(seatDir, "outbox.txt");
+        yield return Path.Combine(seatDir, "run", "outbox.txt");
+    }
+
     static string Relay(string installRoot, string shop, string nick, SeatJob? job, Func<string, Task> send, Action<string> log)
     {
-        var text = ReadNew(installRoot, nick);
         var terminal = "";
+        foreach (var outboxPath in SeatOutboxCandidates(installRoot, nick))
+        {
+            var text = ReadNew(outboxPath);
+            if (text.Length == 0)
+            {
+                continue;
+            }
+            terminal = RelayText(text, installRoot, shop, nick, job, send, log, terminal);
+        }
+        return terminal;
+    }
+
+    static string RelayText(string text, string installRoot, string shop, string nick, SeatJob? job, Func<string, Task> send, Action<string> log, string priorTerminal)
+    {
+        var terminal = priorTerminal;
         var marker = job == null ? "" : job.Repo + "#" + job.Num;
         foreach (var line in text.Split('\n'))
         {
@@ -1062,9 +1109,9 @@ public sealed class SeatSession : IDisposable
         return terminal;
     }
 
-    static string ReadNew(string installRoot, string nick)
+    static string ReadNew(string outboxPath)
     {
-        var path = Path.Combine(installRoot, "home", "cloud-seats", nick, "outbox.txt");
+        var path = outboxPath;
         var posPath = path + ".seatpos";
         if (!File.Exists(path))
         {
