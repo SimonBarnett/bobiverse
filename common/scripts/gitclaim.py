@@ -3755,11 +3755,12 @@ def issue_skip_fr_reason(
     # FR #11880: bob-ear already filed the shop NACK/GIVEUP line; intake is audit only.
     if SEAT_WIRE_RECEIPT_TITLE_RE.match(title_s):
         return "seat_wire_intake_receipt"
-    # FR #13725: dotnet ear GIVEUP-intake from ReportGiveUp; triage only.
-    if "via-intake" in labs and (
-        EAR_CLOUD_GIVEUP_INTAKE_TITLE_RE.match(title_s)
-        or EAR_CLOUD_GIVEUP_INTAKE_BODY_RE.search(body or "")
-    ):
+    # FR #13725 / #13834: dotnet ear ReportGiveUp intake; triage only. Title shape is
+    # unique (GIVEUP FR owner/repo#N …) — match without via-intake so resync cannot
+    # enqueue when GitHub returns labels=[] on the issue row.
+    if EAR_CLOUD_GIVEUP_INTAKE_TITLE_RE.match(title_s):
+        return "ear_cloud_giveup_intake_receipt"
+    if "via-intake" in labs and EAR_CLOUD_GIVEUP_INTAKE_BODY_RE.search(body or ""):
         return "ear_cloud_giveup_intake_receipt"
     # FR #12499: ear-cloud agent error intake (exit_1 storm on flamingo-cloud2).
     if "via-intake" in labs and CLOUD_SEAT_AGENT_RECEIPT_BODY_RE.search(body or ""):
