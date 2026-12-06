@@ -281,6 +281,23 @@ public sealed class QueueEngine : IQueueEngine
         }
     }
 
+    /// <summary>Drop item focus when repo-level focus already covers the repo (FR #1520 / #13585).</summary>
+    public int PruneRedundantItemFocus()
+    {
+        var repoFocused = _rows
+            .Where(r => r.RepoFocus)
+            .Select(r => r.Repo)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var pruned = 0;
+        foreach (var row in _rows.Where(r => r.ItemRank >= 0 && repoFocused.Contains(r.Repo)).ToList())
+        {
+            RemoveFocus(row.Repo, row.Number);
+            pruned++;
+        }
+        return pruned;
+    }
+
     public void ClearFocus()
     {
         foreach (var row in _rows)
