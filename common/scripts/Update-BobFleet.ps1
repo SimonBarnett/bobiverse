@@ -60,7 +60,10 @@ param(
     [switch]$NoRecycle,
     [string]$CredTarget = 'Bobiverse/UpdateFleet',
     [int]$WinRmTimeoutSec = 120,
-    [int]$RecycleTtlSec = 300
+    [int]$RecycleTtlSec = 300,
+    [switch]$GrokBuild,
+    [string]$GrokBuildArtifactDir = '',
+    [switch]$GrokBuildOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -269,6 +272,168 @@ function Get-UpdateFleetExpectedSha {
         if ($raw -match '([A-Fa-f0-9]{64})') { return $Matches[1].ToLowerInvariant() }
     }
     return (Get-FileHash -LiteralPath (Join-Path $Dir 'bob-worker.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Get-UpdateFleetPython {
+    $py = [string]$env:BOBIVERSE_PYTHON
+    if ($py -and (Test-Path -LiteralPath $py)) { return $py }
+    $cmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source) { return [string]$cmd.Source }
+    return $null
+}
+
+function Get-UpdateFleetGrokBuildCliModule {
+    param([string]$BobRoot)
+    $candidates = @(
+        (Join-Path $BobRoot 'common\scripts\grok_build_cli.py'),
+        (Join-Path (Split-Path $BobRoot -Parent) 'common\scripts\grok_build_cli.py'),
+        (Join-Path $PSScriptRoot 'grok_build_cli.py')
+    )
+    foreach ($c in $candidates) {
+        if (Test-Path -LiteralPath $c) { return [IO.Path]::GetFullPath($c) }
+    }
+    return $null
+}
+
+function Resolve-UpdateFleetGrokBuildArtifactDir {
+    param([string]$Requested, [string]$BobRoot)
+    if ($Requested -and $Requested.Trim()) {
+        $p = [IO.Path]::GetFullPath($Requested.Trim())
+        $need = @('agent.exe', 'grok-build-cli.manifest.json')
+        foreach ($n in $need) {
+            if (-not (Test-Path -LiteralPath (Join-Path $p $n))) {
+                throw "GrokBuildArtifactDir missing $n : $p"
+            }
+        }
+        return $p
+    }
+    $local = Join-Path $BobRoot 'tools\grok-build'
+    if ((Test-Path -LiteralPath (Join-Path $local 'agent.exe')) -and (Test-Path -LiteralPath (Join-Path $local 'grok-build-cli.manifest.json'))) {
+        return [IO.Path]::GetFullPath($local)
+    }
+    throw 'No GrokBuildArtifactDir and local bob\tools\grok-build payload missing (agent.exe + grok-build-cli.manifest.json)'
+}
+
+function Install-UpdateFleetGrokBuildLocal {
+    param(
+        [string]$BobRoot,
+        [string]$ArtifactDir,
+        [switch]$DryRun
+    )
+    $result = [ordered]@{
+        method   = 'local'
+        install  = (Join-Path $BobRoot 'tools\grok-build\agent.exe')
+        ok       = $false
+        error    = $null
+        check    = $null
+        seat     = $null
+    }
+    $mod = Get-UpdateFleetGrokBuildCliModule -BobRoot $BobRoot
+    $py = Get-UpdateFleetPython
+    if (-not $mod -or -not $py) {
+        $result.error = 'grok-build-cli-python-or-module-missing'
+        return [pscustomobject]$result
+    }
+    $args = @($mod, 'install', '--install-root', $BobRoot, '--artifact-dir', $ArtifactDir)
+    if ($DryRun) { $args += '--dry-run' }
+    try {
+        $out = & $py @args 2>&1 | ForEach-Object { [string]$_ }
+        if ($LASTEXITCODE -ne 0) {
+            $result.error = ($out | Select-Object -Last 1)
+            if (-not $result.error) { $result.error = "grok_build_cli install exit=$LASTEXITCODE" }
+            return [pscustomobject]$result
+        }
+        if (-not $DryRun) {
+            $checkOut = & $py $mod @('check', '--install-root', $BobRoot) 2>&1
+            $seatOut = & $py $mod @('seat-record', '--install-root', $BobRoot) 2>&1
+            $checkLine = @($checkOut | Where-Object { $_ -match '^\{' } | Select-Object -Last 1)
+            $seatLine = @($seatOut | Where-Object { $_ -match '^\{' } | Select-Object -Last 1)
+            if ($checkLine) { $result.check = ($checkLine | ConvertFrom-Json) }
+            if ($seatLine) { $result.seat = ($seatLine | ConvertFrom-Json) }
+            $result.ok = [bool]$result.check.ok -and [bool]$result.seat.ok -and -not [bool]$result.seat.prohibited
+        } else {
+            $result.ok = $true
+        }
+    }
+    catch {
+        $result.error = [string]$_.Exception.Message
+    }
+    return [pscustomobject]$result
+}
+
+function Install-UpdateFleetGrokBuildRemote {
+    param(
+        [string]$ComputerName,
+        [System.Management.Automation.PSCredential]$Credential,
+        [string]$BobRoot,
+        [string]$ArtifactDir,
+        [int]$TimeoutSec,
+        [switch]$DryRun
+    )
+    $result = [ordered]@{
+        method = 'winrm'
+        host   = $ComputerName
+        ok     = $false
+        error  = $null
+    }
+    if ($DryRun) {
+        $result.ok = $true
+        $result.installed = 'dry-run'
+        return [pscustomobject]$result
+    }
+    $session = $null
+    try {
+        $timeoutMs = [Math]::Max(1000, [int]$TimeoutSec * 1000)
+        $sessOpt = New-PSSessionOption -OpenTimeout $timeoutMs -OperationTimeout $timeoutMs
+        $session = New-PSSession -ComputerName $ComputerName -Credential $Credential -SessionOption $sessOpt -ErrorAction Stop
+        $remoteArt = "C:\Windows\Temp\bob-grok-build-artifact-$(Get-Random)"
+        Invoke-Command -Session $session -ScriptBlock {
+            param($Path)
+            New-Item -ItemType Directory -Force -Path $Path | Out-Null
+        } -ArgumentList $remoteArt
+        Copy-Item -LiteralPath (Join-Path $ArtifactDir 'agent.exe') -Destination (Join-Path $remoteArt 'agent.exe') -ToSession $session -Force
+        Copy-Item -LiteralPath (Join-Path $ArtifactDir 'grok-build-cli.manifest.json') -Destination (Join-Path $remoteArt 'grok-build-cli.manifest.json') -ToSession $session -Force
+        $remoteResult = Invoke-Command -Session $session -ScriptBlock {
+            param($BobRoot, $RemoteArt)
+            $ErrorActionPreference = 'Stop'
+            $mods = @(
+                (Join-Path $BobRoot 'common\scripts\grok_build_cli.py'),
+                (Join-Path (Split-Path $BobRoot -Parent) 'common\scripts\grok_build_cli.py')
+            )
+            $mod = $mods | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+            $py = $env:BOBIVERSE_PYTHON
+            if (-not $py) {
+                $c = Get-Command python -ErrorAction SilentlyContinue
+                if ($c) { $py = $c.Source }
+            }
+            if (-not $mod -or -not $py) { throw 'remote python or grok_build_cli missing' }
+            $out = & $py $mod install --install-root $BobRoot --artifact-dir $RemoteArt 2>&1
+            if ($LASTEXITCODE -ne 0) { throw ($out | Select-Object -Last 1) }
+            $check = & $py $mod check --install-root $BobRoot 2>&1 | Where-Object { $_ -match '^\{' } | Select-Object -Last 1
+            $seat = & $py $mod seat-record --install-root $BobRoot 2>&1 | Where-Object { $_ -match '^\{' } | Select-Object -Last 1
+            return [pscustomobject]@{
+                check = if ($check) { $check | ConvertFrom-Json } else { $null }
+                seat  = if ($seat) { $seat | ConvertFrom-Json } else { $null }
+            }
+        } -ArgumentList $BobRoot, $remoteArt
+        $result.check = $remoteResult.check
+        $result.seat = $remoteResult.seat
+        $result.ok = [bool]$remoteResult.check.ok -and [bool]$remoteResult.seat.ok -and -not [bool]$remoteResult.seat.prohibited
+    }
+    catch {
+        if (Test-UpdateFleetWinRmClosed -Message $_.Exception.Message) {
+            $fb = Get-UpdateFleetWinRmClosedFallback -MachineId $ComputerName
+            $result.method = 'winrm-closed'
+            $result.fallback = $fb.fallback
+            $result.hint = $fb.hint
+        }
+        $result.error = [string]$_.Exception.Message
+        $result.ok = $false
+    }
+    finally {
+        if ($session) { Remove-PSSession $session -ErrorAction SilentlyContinue }
+    }
+    return [pscustomobject]$result
 }
 
 function Install-UpdateFleetWorkerLocal {
@@ -699,17 +864,35 @@ if (-not $DryRun -and $needRemote) {
     }
 }
 
-try {
-    $artifact = Resolve-UpdateFleetArtifactDir -Requested $ArtifactDir -BobRoot $bobRoot
-    $expected = Get-UpdateFleetExpectedSha -Dir $artifact
-}
-catch {
-    Write-UpdateFleetJson @{
-        ok    = $false
-        check = 'updatefleet'
-        error = ('artifact: ' + [string]$_.Exception.Message)
+$artifact = $null
+$expected = $null
+$grokArtifact = $null
+if (-not $GrokBuildOnly) {
+    try {
+        $artifact = Resolve-UpdateFleetArtifactDir -Requested $ArtifactDir -BobRoot $bobRoot
+        $expected = Get-UpdateFleetExpectedSha -Dir $artifact
     }
-    exit 2
+    catch {
+        Write-UpdateFleetJson @{
+            ok    = $false
+            check = 'updatefleet'
+            error = ('artifact: ' + [string]$_.Exception.Message)
+        }
+        exit 2
+    }
+}
+if ($GrokBuild -or $GrokBuildOnly) {
+    try {
+        $grokArtifact = Resolve-UpdateFleetGrokBuildArtifactDir -Requested $GrokBuildArtifactDir -BobRoot $bobRoot
+    }
+    catch {
+        Write-UpdateFleetJson @{
+            ok    = $false
+            check = 'updatefleet'
+            error = ('grok-build-artifact: ' + [string]$_.Exception.Message)
+        }
+        exit 2
+    }
 }
 
 $results = @()
@@ -724,17 +907,37 @@ foreach ($mid in $machines) {
         ok       = $false
     }
     try {
-        if ($row.local) {
-            $row.install = Install-UpdateFleetWorkerLocal -ArtifactDir $artifact -InstallWorker $installWorker -ExpectedSha $expected -DryRun:$DryRun
+        if (-not $GrokBuildOnly) {
+            if ($row.local) {
+                $row.install = Install-UpdateFleetWorkerLocal -ArtifactDir $artifact -InstallWorker $installWorker -ExpectedSha $expected -DryRun:$DryRun
+            }
+            else {
+                if (-not $cred -and -not $DryRun) { throw "missing CredMan credential for remote $mid" }
+                $row.install = Install-UpdateFleetWorkerRemote -ComputerName $mid -Credential $cred -ArtifactDir $artifact -InstallWorker $installWorker -ExpectedSha $expected -TimeoutSec $WinRmTimeoutSec -DryRun:$DryRun
+            }
         }
-        else {
-            if (-not $cred -and -not $DryRun) { throw "missing CredMan credential for remote $mid" }
-            $row.install = Install-UpdateFleetWorkerRemote -ComputerName $mid -Credential $cred -ArtifactDir $artifact -InstallWorker $installWorker -ExpectedSha $expected -TimeoutSec $WinRmTimeoutSec -DryRun:$DryRun
+        if ($GrokBuild -or $GrokBuildOnly) {
+            if ($row.local) {
+                $row.grok_build_cli = Install-UpdateFleetGrokBuildLocal -BobRoot $bobRoot -ArtifactDir $grokArtifact -DryRun:$DryRun
+            }
+            else {
+                if (-not $cred -and -not $DryRun) { throw "missing CredMan credential for remote $mid" }
+                $row.grok_build_cli = Install-UpdateFleetGrokBuildRemote -ComputerName $mid -Credential $cred -BobRoot $bobRoot -ArtifactDir $grokArtifact -TimeoutSec $WinRmTimeoutSec -DryRun:$DryRun
+            }
         }
         # FR #8532: do not attempt WinRM recycle when install already classified winrm-closed.
-        if (-not $row.install.ok -and [string]$row.install.method -eq 'winrm-closed') {
+        $winrmClosed = $false
+        if ($row.install -and (-not $row.install.ok) -and [string]$row.install.method -eq 'winrm-closed') {
+            $winrmClosed = $true
             $row.fallback = [string]$row.install.fallback
             $row.hint = [string]$row.install.hint
+        }
+        if ($row.grok_build_cli -and (-not $row.grok_build_cli.ok) -and [string]$row.grok_build_cli.method -eq 'winrm-closed') {
+            $winrmClosed = $true
+            if (-not $row.fallback) { $row.fallback = [string]$row.grok_build_cli.fallback }
+            if (-not $row.hint) { $row.hint = [string]$row.grok_build_cli.hint }
+        }
+        if ($winrmClosed) {
             if (-not $NoRecycle) {
                 $row.recycle = [pscustomobject]@{
                     ok      = $false
@@ -744,10 +947,13 @@ foreach ($mid in $machines) {
                 }
             }
         }
-        elseif (-not $NoRecycle) {
+        elseif (-not $NoRecycle -and -not $GrokBuildOnly) {
             $row.recycle = Invoke-UpdateFleetRecycle -ComputerName $mid -Credential $cred -BobRoot $bobRoot -MachineId $mid -IsLocal:([bool]$row.local) -TtlSec $RecycleTtlSec -DryRun:$DryRun
         }
-        $row.ok = [bool]$row.install.ok -and ($NoRecycle -or [bool]$row.recycle.ok -or ($row.recycle -and $row.recycle.disabled))
+        $workerOk = $GrokBuildOnly -or ($row.install -and [bool]$row.install.ok)
+        $grokOk = (-not $GrokBuild -and -not $GrokBuildOnly) -or ($row.grok_build_cli -and [bool]$row.grok_build_cli.ok)
+        $recycleOk = $GrokBuildOnly -or $NoRecycle -or ($row.recycle -and ([bool]$row.recycle.ok -or $row.recycle.disabled))
+        $row.ok = $workerOk -and $grokOk -and $recycleOk
         if (-not $row.ok) { $anyFail = $true }
     }
     catch {
@@ -764,11 +970,17 @@ $payload = [ordered]@{
     dry_run       = [bool]$DryRun
     digest        = $DigestUrl
     self          = $selfId
-    artifact_dir  = $artifact
-    expected_sha  = $expected
-    sha12         = $expected.Substring(0, [Math]::Min(12, $expected.Length))
     machines      = $machines
     results       = $results
+}
+if ($artifact) {
+    $payload.artifact_dir = $artifact
+    $payload.expected_sha = $expected
+    $payload.sha12 = $expected.Substring(0, [Math]::Min(12, $expected.Length))
+}
+if ($grokArtifact) {
+    $payload.grok_build_artifact_dir = $grokArtifact
+    $payload.grok_build = $true
 }
 Write-UpdateFleetJson $payload
 if ($anyFail) { exit 1 }

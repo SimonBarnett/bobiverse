@@ -3222,8 +3222,28 @@ def resolve_cursor_cmd(env: Optional[dict] = None, which: Callable = shutil.whic
     return None
 
 
-def resolve_grok_exe(env: Optional[dict] = None, which: Callable = shutil.which) -> Optional[str]:
+def resolve_grok_exe(
+    env: Optional[dict] = None,
+    which: Callable = shutil.which,
+    install_root: str | None = None,
+) -> Optional[str]:
+    """Resolve Grok Build CLI (FR #11395): verified fleet tree first, never grok.exe."""
     env = os.environ if env is None else env
+    root = (install_root or env.get("BOB_INSTALL_ROOT") or "").strip()
+    if not root:
+        try:
+            root = resolve_install_root(None)
+        except Exception:
+            root = ""
+    if root:
+        try:
+            import grok_build_cli as gbc
+
+            fleet = gbc.resolve_fleet_grok_build_exe(root, require_verified=True)
+            if fleet is not None:
+                return str(fleet)
+        except Exception:
+            pass
     up = env.get("USERPROFILE", "")
     if up:
         p = Path(up) / ".grok" / "bin" / "agent.exe"
