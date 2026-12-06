@@ -10023,7 +10023,12 @@ def _mrb_review_finished(
 
 
 def mrb_already_done(
-    doc: dict, row: dict, *, home: Path | None = None, pr_exists=None
+    doc: dict,
+    row: dict,
+    *,
+    home: Path | None = None,
+    pr_exists=None,
+    ignore_ledger_hold: bool = False,
 ) -> bool:
     """FR #740 / #1323: True when ``done`` or ledger ``mrb_done`` covers this MRB.
 
@@ -10072,7 +10077,11 @@ def mrb_already_done(
         rid = str(r.get("id") or "").strip()
         if rid == want or rid.lstrip("#") == want.lstrip("#"):
             return True
-    if home is not None and mrb_ledger_done_hold(home, repo, want):
+    if (
+        home is not None
+        and not ignore_ledger_hold
+        and mrb_ledger_done_hold(home, repo, want)
+    ):
         return True
     return False
 
@@ -11641,6 +11650,7 @@ def _purge_dead_mrb_unaccepted(
     home: Path | None = None,
     open_pulls: dict | None = None,
     fetched_repos: set | None = None,
+    want: set | None = None,
     log=None,
 ) -> int:
     """Drop unaccepted MRB rows that are already done or no longer an open pull (FR #740 / #1323 / #2458).
@@ -11655,9 +11665,14 @@ def _purge_dead_mrb_unaccepted(
 
     FR #11701: when ``open_pulls`` was not passed (``!bored`` budget-zero path), use the
     last resync snapshot on ``queue.json`` so merged PASS rows cannot re-offer cross-seat.
+
+    FR #12340: when ``want`` is the resync want set, rows still wanted bypass the
+    ledger ``mrb_done`` hold in ``mrb_already_done`` only (verdict and ``done[]``
+    checks unchanged).
     """
     before = len(doc.get("unaccepted") or [])
     kept: list[dict] = []
+    want_keys = want or set()
     if open_pulls is None and fetched_repos is None:
         parsed = _resync_open_pull_sets(doc)
         if parsed:
@@ -11672,7 +11687,18 @@ def _purge_dead_mrb_unaccepted(
             repo = str(row.get("repo") or "").strip()
             ident = _norm_row_id(str(row.get("id") or ""))
             label = f"{repo}{ident}" if repo or ident else "?"
-            if mrb_already_done(doc, row, home=home, pr_exists=row_pr):
+            ignore_ledger_hold = bool(
+                want_keys
+                and _job_key(repo, str(row.get("task") or "").upper(), ident)
+                in want_keys
+            )
+            if mrb_already_done(
+                doc,
+                row,
+                home=home,
+                pr_exists=row_pr,
+                ignore_ledger_hold=ignore_ledger_hold,
+            ):
                 _log_queue_purge(
                     f"INFO git-claim purge_dead_mrb {label} reason=already_done",
                     log=log,
@@ -24032,12 +24058,14 @@ def resync_from_github(
             doc["unaccepted"] = keep
             # FR #2458: belt-and-suspenders - drop MRB absent from open pulls for fetched repos
             # (covers id-shape / offered_to edge cases the keep loop may miss).
-            # Do not pass home here: without an open-PR checker, ledger mrb_done would
-            # re-kill still-open rows (FR #1585). open_pulls alone is the truth for this pass.
+            # FR #12340: pass ``want`` so a stale ledger stamp cannot purge a row GitHub
+            # still wants; ``home`` stays for verdict lookup and terminal cleanup.
             purged_n = _purge_dead_mrb_unaccepted(
                 doc,
                 open_pulls=open_pulls_map,
                 fetched_repos=fetched_set,
+                home=home,
+                want=want,
             )
             if purged_n:
                 dropped += purged_n

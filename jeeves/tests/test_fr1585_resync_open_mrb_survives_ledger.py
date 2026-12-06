@@ -112,8 +112,19 @@ def test_resync_keep_does_not_drop_want_mrb_for_ledger_alone(tmp_path, monkeypat
             "done": [],
         },
     )
-    gitclaim.resync_from_github(tmp_path, ["o/a"], fetch_json=_fetch_open_pr_99)
+    res = gitclaim.resync_from_github(tmp_path, ["o/a"], fetch_json=_fetch_open_pr_99)
+    assert res.get("ok") is True
     rows = gitclaim.load_unaccepted(tmp_path)
     mrb = [r for r in rows if r.get("id") == "#99"]
     assert len(mrb) == 1
     assert mrb[0].get("offered_to") == "marchhare-1"
+    assert mrb[0].get("ts") == "t"
+    assert gitclaim.mrb_ledger_done_hold(tmp_path, "o/a", "#99") is False
+
+    def pr_exists(repo: str, num: str) -> bool:
+        return repo == "o/a" and str(num).lstrip("#") == "99"
+
+    doc = gitclaim.load_queue(tmp_path)
+    n = gitclaim._purge_dead_mrb_unaccepted(doc, pr_exists=pr_exists, home=tmp_path)
+    assert n == 0
+    assert any(r.get("id") == "#99" for r in doc["unaccepted"])
