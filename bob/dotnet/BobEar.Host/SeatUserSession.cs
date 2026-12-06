@@ -31,8 +31,8 @@ public static class SeatUserSession
 
     internal static uint SelectLoggedOnLive()
     {
-        var console = WtsGetActiveConsoleSessionId();
-        if (!WtsEnumerateSessions(IntPtr.Zero, 0, 1, out var list, out var count) || list == IntPtr.Zero)
+        var console = WTSGetActiveConsoleSessionId();
+        if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var list, out var count) || list == IntPtr.Zero)
         {
             return Select(console, Array.Empty<SeatUserSessionRow>(), SessionHasTokenLive);
         }
@@ -49,13 +49,13 @@ public static class SeatUserSession
         }
         finally
         {
-            WtsFreeMemory(list);
+            WTSFreeMemory(list);
         }
     }
 
     static bool SessionHasTokenLive(uint session)
     {
-        if (!WtsQueryUserToken(session, out var token))
+        if (!WTSQueryUserToken(session, out var token))
         {
             return false;
         }
@@ -72,16 +72,16 @@ public static class SeatUserSession
     }
 
     [DllImport("kernel32.dll")]
-    static extern uint WtsGetActiveConsoleSessionId();
+    static extern uint WTSGetActiveConsoleSessionId();
 
     [DllImport("wtsapi32.dll", SetLastError = true)]
-    static extern bool WtsEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr sessions, out int count);
+    static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr sessions, out int count);
 
     [DllImport("wtsapi32.dll")]
-    static extern void WtsFreeMemory(IntPtr memory);
+    static extern void WTSFreeMemory(IntPtr memory);
 
     [DllImport("wtsapi32.dll", SetLastError = true)]
-    static extern bool WtsQueryUserToken(uint sessionId, out IntPtr token);
+    static extern bool WTSQueryUserToken(uint sessionId, out IntPtr token);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool CloseHandle(IntPtr handle);
