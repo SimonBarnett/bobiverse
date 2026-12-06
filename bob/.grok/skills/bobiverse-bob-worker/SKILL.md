@@ -262,4 +262,6 @@ Intake bullets for this book are the second lesson, `lessons.md`, beside this fi
 - Harvest MRB on CONFLICTING lesson tip: merge main keep-both; FR workflow-scope doc in bob-worker.md.
 <!-- harvest-tip:intake-in_233e08be21964678 -->
 - When removing a tray submenu, update ctor-level menu contract tests in the same PR, not only absence asserts in the menu block.
+<!-- harvest-tip:intake-in_ens_7f4d63f25fc3 MOVED from harvest PR #13757/#13758 -->
+- **Jeeves seat child (intake in_ens_7f4d63f25fc3 / FR #125):** default Jeeves shop seat child is `agent-host.exe` beside `grok`; use the `grok` CLI only for MCP bootstrap, not as the long-running seat process.
 <!-- harvest-lessons-eof -->
