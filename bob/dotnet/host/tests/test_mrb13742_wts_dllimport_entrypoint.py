@@ -7,8 +7,12 @@ SRC = ROOT / "BobEar.Host" / "SeatUserSession.cs"
 
 def test_wts_dllimport_lines_pin_entrypoint_not_method_name():
     text = SRC.read_text(encoding="utf-8")
-    lines = [ln.strip() for ln in text.splitlines() if "DllImport" in ln and "Wts" in ln]
-    assert lines, "expected WTS-related DllImport lines"
-    for ln in lines:
-        assert "EntryPoint" in ln, f"missing EntryPoint pin: {ln}"
-        assert 'EntryPoint = "WTS' in ln, f"expected WTS* export pin: {ln}"
+    needles = (
+        'EntryPoint = "WTSGetActiveConsoleSessionId"',
+        'EntryPoint = "WTSEnumerateSessions"',
+        'EntryPoint = "WTSFreeMemory"',
+        'EntryPoint = "WTSQueryUserToken"',
+    )
+    for needle in needles:
+        assert needle in text, f"missing explicit export pin {needle}"
+    assert "WtsGetActiveConsoleSessionId" not in text
