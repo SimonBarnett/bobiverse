@@ -40,10 +40,12 @@ def _icacls_dump(path: Path) -> str:
 
 
 def _grant_user_readable(path: Path) -> None:
+    """Operator (R) + SYSTEM (F) like live seats; runner (F) so pytest can write in-process."""
     user = os.environ.get("USERNAME") or "Users"
     for cmd in (
         ["icacls", str(path), "/inheritance:r"],
-        ["icacls", str(path), "/grant:r", f"{user}:(R)"],
+        ["icacls", str(path), "/grant:r", "Operator:(R)"],
+        ["icacls", str(path), "/grant:r", f"{user}:(F)"],
         ["icacls", str(path), "/grant:r", "BUILTIN\\Administrators:(F)"],
         ["icacls", str(path), "/grant:r", "NT AUTHORITY\\SYSTEM:(F)"],
     ):
@@ -137,6 +139,9 @@ def test_fr13422_ensure_refresh_preserves_dacl(monkeypatch, tmp_path: Path):
     assert err is None
     assert token == "FAKE_ROTATED_ACCESS"
     assert _icacls_dump(path) == before
+    body = json.loads(path.read_text(encoding="utf-8"))
+    slot = body["https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828"]
+    assert slot["key"] == "FAKE_ROTATED_ACCESS"
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows DACL")
