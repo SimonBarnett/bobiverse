@@ -77,6 +77,37 @@ def test_fr13674_ensure_opens_monitor_pr_not_commands_tip(tmp_path: Path):
     assert rec.get("number") != 13576
 
 
+def test_fr13674_recent_twin_wrong_book_skipped():
+    filer = intake.FakeGitHubFiler()
+    recent = dict(PR_13576)
+    recent["createdAt"] = "2026-12-06T12:00:00Z"
+    filer.prs.append(recent)
+    hit = intake.find_recent_harvest_lesson_twin(
+        filer,
+        REPO,
+        [MONITOR_LESSON],
+        book="bobiverse-jeeves-monitor",
+        hours=24.0,
+    )
+    assert hit is None
+
+
+def test_fr13674_overlay_skips_wrong_book_open_tip():
+    filer = intake.FakeGitHubFiler()
+    main = "# Monitor\n"
+    filer.repo_files[MONITOR_SKILL] = main
+    wrong_book_pr = dict(PR_13576)
+    wrong_book_pr["files"] = [
+        {"path": MONITOR_SKILL, "content": "# Monitor\n\n<!-- harvest-tip:in_wrong_book -->\n"}
+    ]
+    filer.prs.append(wrong_book_pr)
+    merged = intake.overlay_open_harvest_lesson_skill_md(
+        filer, REPO, MONITOR_SKILL, main, main_md=main
+    )
+    assert merged == main
+    assert "in_wrong_book" not in merged
+
+
 def test_fr13674_harvest_script_pins_book_gate():
     from repo_layout import ROOT
 
