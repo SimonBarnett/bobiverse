@@ -58,3 +58,4 @@ def test_refs_only_does_not_satisfy_closes():
 def test_bob_worker_doc_mentions_fr_pr_body_gate():
   doc = (ROOT / "bob" / "docs" / "bob-worker.md").read_text(encoding="utf-8-sig")
   assert "fr_pr_body_gate.py" in doc
+  assert "13730" in doc or "Refs owner/repo" in doc

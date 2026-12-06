@@ -13,6 +13,7 @@ def test_fr_skill_requires_duplicate_search_comment_close_and_pr_body_list():
     s = _t(SK / "bobiverse-bob-job-fr" / "SKILL.md")
     assert "(t857u)" in s and "Duplicate of #N / fixed by PR #M" in s
     assert "--reason \"not planned\"" in s and "Duplicates closed:" in s
+    assert "Refs" in s and "13730" in s
     assert "Closes <owner>/<repo>#D" in s
     assert s.index("Duplicates: find and close them") < s.index("Evidence required")
 
