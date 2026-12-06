@@ -14002,7 +14002,8 @@ def live_seat_nicks(home: Path, *, now: float | None = None) -> set[str]:
                 if not nick:
                     continue
                 if not (
-                    bobreport.parse_cloud_seat_nick(nick)
+                    bobreport.parse_cursor_seat_nick(nick)
+                    or bobreport.parse_cloud_seat_nick(nick)
                     or bobreport.parse_copilot_seat_nick(nick)
                 ):
                     continue
@@ -21111,6 +21112,7 @@ def seat_shop_member_snapshot(
     me = (canonical_worker_nick(nick) or nick or "").strip()
     seat_mid = (
         bobreport.parse_seat_nick(me)
+        or bobreport.parse_cursor_seat_nick(me)
         or bobreport.parse_cloud_seat_nick(me)
         or bobreport.parse_copilot_seat_nick(me)
     )
@@ -22207,6 +22209,7 @@ def assign_row(
     # after NAMES refresh = refuse. Cold tests with no names_refresh stay open.
     seat_mid = (
         bobreport.parse_seat_nick(me)
+        or bobreport.parse_cursor_seat_nick(me)
         or bobreport.parse_cloud_seat_nick(me)
         or bobreport.parse_copilot_seat_nick(me)
     )
@@ -26014,6 +26017,9 @@ def bored_gate(
     shop = worker_shop_channel(nick)
     if shop is None or _channel(channel) != shop:
         return "ignore"
+    # FR #3192: live offer pins stay busy before assign-seat gating (legacy/cloud too).
+    if seat_pending_offer(home, nick, now):
+        return "busy"
     # FR #13430: only cursor/copilot/pid seats get chair assigns on !bored.
     if not bobreport.is_jeeves_bored_assign_seat_nick(nick):
         return "ignore"
@@ -26034,11 +26040,6 @@ def bored_gate(
     # seat is claiming idle - clear the pin so offer_focus_top can re-send.
     with contextlib.suppress(Exception):
         release_sticky_offer_on_bored(home, nick, now)
-    # FR #3192: outstanding offered_to (pending ACK / undelivered assign) is busy.
-    # Do not drop a live offer or an accepted row on every !bored (that requeue
-    # made build-jeeves red and freed seats that still held work).
-    if seat_pending_offer(home, nick, now):
-        return "busy"
     # FR #4642: ack-missing hold for a job this seat already DONE'd (no later
     # re-offer) must not nak !bored forever when the follow-up DONE was lost.
     with contextlib.suppress(Exception):

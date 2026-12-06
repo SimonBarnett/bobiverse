@@ -338,8 +338,8 @@ def is_shop_worker_nick(nick: str, channel: str) -> bool:
         return False
     typed = (
         bobreport.parse_cursor_seat_nick(n)
-        or bobreport.parse_copilot_seat_nick(n)
         or bobreport.parse_cloud_seat_nick(n)
+        or bobreport.parse_copilot_seat_nick(n)
         or bobreport.parse_seat_nick(n)
     )
     if typed:
@@ -1122,8 +1122,8 @@ def handle_shop_worker_line(
     # (FR #13202: redqueen-cursor1 ACK then Jeeves GIVEUP bad-nick — never DONE).
     named = (
         bobreport.parse_cursor_seat_nick(nick)
-        or bobreport.parse_copilot_seat_nick(nick)
         or bobreport.parse_cloud_seat_nick(nick)
+        or bobreport.parse_copilot_seat_nick(nick)
         or bobreport.parse_seat_nick(nick)
     )
     if named:

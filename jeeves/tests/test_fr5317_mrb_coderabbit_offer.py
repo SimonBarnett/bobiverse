@@ -3,13 +3,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import bobreport
 import gitclaim
 import fuel_chain
+import registered_machines as rm
 
 
-def _home(tmp_path: Path) -> Path:
+def _home(tmp_path: Path, monkeypatch) -> Path:
     h = tmp_path / "chair"
     h.mkdir()
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(h))
+    rm.save_registered(h, {"n"})
+    bobreport._SEAT_ROSTER_CACHE["key"] = None
     gitclaim._write_queue(
         gitclaim.queue_path(h),
         {"v": 1, "unaccepted": [], "accepted": [], "done": [], "workers": {}},
@@ -36,7 +41,7 @@ def _mrb_row(num: str, *, since: float | None = None) -> dict:
 def test_offer_skips_unreviewed_until_timeout(tmp_path, monkeypatch):
     monkeypatch.setenv("BOB_FUEL_CODERABBIT", "1")
     monkeypatch.setenv("BOB_CODERABBIT_WAIT_MIN", "15")
-    home = _home(tmp_path)
+    home = _home(tmp_path, monkeypatch)
     gitclaim._write_queue(
         gitclaim.queue_path(home),
         {
@@ -68,7 +73,7 @@ def test_offer_skips_unreviewed_until_timeout(tmp_path, monkeypatch):
 
 def test_offer_when_coderabbit_reviewed(tmp_path, monkeypatch):
     monkeypatch.setenv("BOB_FUEL_CODERABBIT", "1")
-    home = _home(tmp_path)
+    home = _home(tmp_path, monkeypatch)
     # FR #5394: !bored uses stamped ready (or the shared budget); no extra live GET.
     row = _mrb_row("3", since=1_000.0)
     row["coderabbit"] = "ready"
@@ -91,7 +96,7 @@ def test_offer_when_coderabbit_reviewed(tmp_path, monkeypatch):
 
 def test_offer_unchanged_when_coderabbit_off(tmp_path, monkeypatch):
     monkeypatch.delenv("BOB_FUEL_CODERABBIT", raising=False)
-    home = _home(tmp_path)
+    home = _home(tmp_path, monkeypatch)
     gitclaim._write_queue(
         gitclaim.queue_path(home),
         {

@@ -61,6 +61,8 @@ def test_fr13430_longest_machine_cursor(tmp_path, monkeypatch):
 def test_fr13430_focus_top_strict_ok_cursor_not_legacy_pid(tmp_path, monkeypatch):
     """Cursor assigns with no roster. A cold-shop pid does too (MRB #13679)."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    rm.save_registered(tmp_path, set())
+    bobreport._SEAT_ROSTER_CACHE["key"] = None
     (tmp_path / "focus.json").write_text(
         '{"v":1,"repos":["SimonBarnett/bobiverse"],"strict":true}',
         encoding="utf-8",
