@@ -1269,6 +1269,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When an intake FR restates a defect fixed by a just-merged MRB tip, verify origin/main + twin FR skill: comment, close duplicate, DONE with the existing merged PR URL.
 <!-- harvest-tip:intake-in_ens_303cafd592e3 -->
 - When autoupdate.disabled moves into Get-BobiverseNoUpdateReason, ear-install refused still delegates via that helper --- drop duplicate checks only after pins prove same reason string.
+<!-- harvest-tip:intake-in_ens_5f9319281464 -->
+- workflows_for_entry honors catalog dep before RECIPE_WORKFLOWS --- dialog rows need their own dep token not a sibling tray dep
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
