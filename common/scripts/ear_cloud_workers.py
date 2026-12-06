@@ -1127,8 +1127,6 @@ def _resolve_grok_agent_exe(env: dict[str, str] | None = None) -> Path | None:
     drive = (e.get("SystemDrive") or os.environ.get("SystemDrive") or "C:").rstrip("\\")
     users = Path(drive + "\\Users")
     if users.is_dir():
-        for prefer in ("simon", "Simon"):
-            homes.append(users / prefer)
         for home in sorted(users.iterdir(), key=lambda p: (p.name.lower() == "administrator", p.name.lower())):
             homes.append(home)
     seen: set[str] = set()
