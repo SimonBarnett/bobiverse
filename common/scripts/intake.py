@@ -283,6 +283,9 @@ def lesson_owner_repo(
         return LessonOwner("SimonBarnett/agentic_fomprep", missing=False)
     if re.search(r"(?i)priority-mcp|priority\s+catalog|cat-t\d+", low):
         return LessonOwner("SimonBarnett/priority-mcp", missing=False)
+    # FR #13789: explicit harvest-priority-skills book stamps own priority-mcp.
+    if re.search(r"(?i)harvest-priority-skills", low):
+        return LessonOwner("SimonBarnett/priority-mcp", missing=False)
 
     # Bob fleet tooling stays in bobiverse.
     if re.search(
@@ -363,6 +366,12 @@ def harvest_priority_customer_repos(*, home=None, topic_repos=None, fetch_json=N
             return frozenset()
     return frozenset()
 
+# FR #13789: product-owned harvest books tip in their home repo (never bobiverse common/).
+SKILL_BOOK_OWNER_REPO: dict[str, str] = {
+    "harvest-priority-skills": "SimonBarnett/priority-mcp",
+}
+
+
 def rewrite_harvest_repo_for_skill_book(repo: str, skill_book: str) -> str:
     """FR #3959: bobiverse-* books never tip into product repos (a-search stubs).
 
@@ -370,11 +379,15 @@ def rewrite_harvest_repo_for_skill_book(repo: str, skill_book: str) -> str:
     payload still carries -Repo SimonBarnett/a-search, rewrite the tip home to
     SimonBarnett/bobiverse so we never ADD bob/.grok/skills/... into the product.
     Product honesty-box books (harvest-agent-skills, etc.) stay on the product.
+    FR #13789: harvest-priority-skills always tips SimonBarnett/priority-mcp.
     """
     repo_l = str(repo or "").strip().lower()
     book = str(skill_book or "").strip().lower()
     if not repo_l or not book:
         return str(repo or "").strip()
+    owner = SKILL_BOOK_OWNER_REPO.get(book)
+    if owner:
+        return owner
     if repo_l not in PRODUCT_DEFAULT_SKILL_BOOK:
         return str(repo or "").strip()
     if book.startswith("bobiverse-"):
@@ -385,6 +398,8 @@ def rewrite_harvest_repo_for_skill_book(repo: str, skill_book: str) -> str:
 SKILL_BOOK_PATHS: dict[str, str] = {
     "harvest": "common/.grok/skills/harvest/SKILL.md",
     "harvest-agent-skills": "common/.grok/skills/harvest-agent-skills/SKILL.md",
+    # FR #13789: canonical home is priority-mcp repo root (not common/ on bobiverse).
+    "harvest-priority-skills": ".grok/skills/harvest-priority-skills/SKILL.md",
     # FR #4830: ce-priority unlocked park (not common invent-harvest).
     "dayworks-launcher": "dayworks/.grok/skills/dayworks-launcher/SKILL.md",
     "bobiverse-fleet-ops": "common/.grok/skills/bobiverse-fleet-ops/SKILL.md",

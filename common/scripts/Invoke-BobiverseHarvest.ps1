@@ -1130,6 +1130,12 @@ if ($bobTooling) {
     # FR #4976: other SimonBarnett product/customer repos (topic set may be empty).
     $bookName = 'harvest-agent-skills'
     Write-Host "INFO FR #4976 product default skill_book=harvest-agent-skills for $Repo (not common/.grok/skills/harvest)"
+} elseif ($bookName -eq 'harvest-priority-skills') {
+    # FR #13789: canonical book lives on priority-mcp (not bobiverse common/).
+    if ($Repo -notmatch '(?i)^SimonBarnett/priority-mcp$') {
+        Write-Host "INFO FR #13789 harvest-priority-skills lesson -> repo=SimonBarnett/priority-mcp (was $Repo)"
+    }
+    $Repo = 'SimonBarnett/priority-mcp'
 }
 
 # FR #3317: DryRun (and payload) emit the owning skill-book path inside that repo.
@@ -1147,6 +1153,7 @@ switch -Regex ($bookName) {
     # docs/skill-sources/skills-visionary/_dag when dag.json is readable (no tip
     # worktree for a full tools/build-skill-dag.py rebuild).
     '^harvest-skills-visionary$' { $skillBookPath = '.grok/skills/harvest-skills-visionary/SKILL.md' }
+    '^harvest-priority-skills$' { $skillBookPath = '.grok/skills/harvest-priority-skills/SKILL.md' }
     '^dayworks-launcher$' { $skillBookPath = 'dayworks/.grok/skills/dayworks-launcher/SKILL.md' }
     '^harvest$' { $skillBookPath = 'common/.grok/skills/harvest/SKILL.md' }
     '^bobiverse-bob-worker$' { $skillBookPath = 'bob/.grok/skills/bobiverse-bob-worker/SKILL.md' }
