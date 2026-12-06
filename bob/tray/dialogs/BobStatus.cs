@@ -424,6 +424,7 @@ namespace BobDialogs
     internal static class DigestPoolLive
     {
         public static volatile bool Connected;
+        public static volatile bool HasSeats;
         public static long Seq;
 
         public static string UrlFromReport(string reportUrl)
@@ -450,7 +451,8 @@ namespace BobDialogs
 
         public static bool AllowSlowerPoll()
         {
-            return !Connected;
+            if (!Connected) return true;
+            return !HasSeats;
         }
     }
 
@@ -552,6 +554,9 @@ namespace BobDialogs
         {
             string root = InstallRoot();
             if (root.Length == 0 || string.IsNullOrEmpty(digestJson)) return;
+            bool seats = digestJson.IndexOf("\"nick\"", StringComparison.Ordinal) >= 0;
+            DigestPoolLive.HasSeats = seats;
+            if (!seats) return;
             string livePath = Path.Combine(root, "run\\tray-digest-live.json");
             File.WriteAllText(livePath, digestJson, new UTF8Encoding(false));
             string script = Path.Combine(root, "tools\\Update-BobTrayDigestPools.ps1");

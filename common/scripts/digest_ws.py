@@ -98,12 +98,41 @@ def allow_slower_poll(connected: bool, live_seq: int, poll_seq: int) -> bool:
     return True
 
 
+def frame_has_seats(doc: Any) -> bool:
+    """True when a public report document lists at least one seat nick.
+
+    The stored digest file can carry ``machines.*.workers`` as an empty object.
+    Publishing that document paints pool percentages and wipes the seat lines.
+    """
+    if not isinstance(doc, dict):
+        return False
+    machines = doc.get("machines")
+    if not isinstance(machines, dict):
+        return False
+    for node in machines.values():
+        if not isinstance(node, dict):
+            continue
+        workers = node.get("workers")
+        if isinstance(workers, list):
+            for row in workers:
+                if isinstance(row, str) and row.strip():
+                    return True
+                if isinstance(row, dict) and str(row.get("nick") or "").strip():
+                    return True
+        elif isinstance(workers, dict) and workers:
+            for key, val in workers.items():
+                if isinstance(val, dict) and str(key).strip():
+                    return True
+    return False
+
+
 class LiveSockets:
     """Open websocket writers. ``publish`` sends the digest document as one text frame."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._clients: list[Any] = []
+        self._latest: bytes | None = None
         self.seq = 0
 
     def add(self, writer: Any) -> None:
@@ -121,6 +150,7 @@ class LiveSockets:
             self.seq += 1
             seq = self.seq
             frame = encode_server_frame(json.dumps(digest, separators=(",", ":")))
+            self._latest = frame
             clients = list(self._clients)
         dead: list[Any] = []
         for client in clients:
@@ -134,6 +164,18 @@ class LiveSockets:
         for client in dead:
             self.discard(client)
         return seq
+
+    def replay(self, writer: Any) -> bool:
+        """Send the last published report frame to a client that just connected."""
+        with self._lock:
+            frame = self._latest
+        if not frame:
+            return False
+        writer.write(frame)
+        flush = getattr(writer, "flush", None)
+        if callable(flush):
+            flush()
+        return True
 
 
 live = LiveSockets()
@@ -198,6 +240,10 @@ def accept(handler: Any) -> None:
     except Exception:
         return
     live.add(writer)
+    try:
+        live.replay(writer)
+    except Exception:
+        pass
     try:
         while True:
             frame = _read_client_frame(handler.rfile)
