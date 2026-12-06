@@ -73,6 +73,22 @@ public sealed class IrcSessionShellJobsUpdateTests
     }
 
     [Fact]
+    public async Task Shop_offer_is_not_a_shell()
+    {
+        var (options, creds, log, fake) = MakeSession();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var target = new IrcTransportTarget(IrcTransportKind.Tls, options.Host, options.PreferredPort);
+        var session = new IrcSession(options, creds, log, fake, target, cts.Token);
+        await BootstrapJoinedAsync(session, fake, cts.Token);
+
+        fake.EnqueueServerLine(":jeeves!u@h PRIVMSG #testbox :redqueen-cursor2: FR SimonBarnett/bobiverse#12193 https://github.com/SimonBarnett/bobiverse/issues/12193");
+        await Task.Delay(500, cts.Token);
+
+        Assert.DoesNotContain(fake.Sent, l => l.Contains("12193", StringComparison.Ordinal) || l.StartsWith("PRIVMSG jeeves", StringComparison.Ordinal));
+        await cts.CancelAsync();
+    }
+
+    [Fact]
     public async Task Shell_runs_powershell_on_shop()
     {
         var (options, creds, log, fake) = MakeSession();

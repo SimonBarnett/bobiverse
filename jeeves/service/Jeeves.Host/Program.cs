@@ -239,6 +239,13 @@ public static class Program
                 }
                 var still = StatusFacts.NextFromWork();
                 Console.WriteLine("giveup-still=" + (still is null ? "" : still.Kind + " " + still.Repo + "#" + still.Number));
+                var members = new ShopMembers();
+                members.Apply(":marchhare-cursor1!a@b JOIN #marchhare");
+                members.Apply(":marchhare-cursor1!a@b QUIT :connection closed");
+                IrcLink.Shop = members;
+                var absent = IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :!bored", "Jeeves", _ => false);
+                Console.WriteLine("absent=" + absent.Count);
+                IrcLink.Shop = null;
                 Console.WriteLine(StatusFacts.NoteDone("FR", "SimonBarnett/bobiverse", 2, "NACK") ? "nack-noted" : "nack-miss");
                 var nackLeft = StatusFacts.NextUnaccepted();
                 Console.WriteLine("nack-left=" + (nackLeft is null ? "" : nackLeft.Kind + " " + nackLeft.Repo + "#" + nackLeft.Number));
