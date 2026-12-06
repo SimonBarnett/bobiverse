@@ -2219,9 +2219,23 @@ function Start-BobTrayVisibleProcessWithSessionEnv {
 
 function Test-BobTrayJeevesDrive {
     # FR #8686 / BOB-36: J: must be mapped. Pass -DriveRoot in a fixture; the menu uses the default.
+    # FR #13664: on a drive-letter miss, remap from HKCU\Network\<letter> into this token (elevated tray).
     param([string]$DriveRoot = 'J:\')
     if ([string]::IsNullOrWhiteSpace($DriveRoot)) { return $false }
-    return [bool](Test-Path -LiteralPath $DriveRoot)
+    if (Test-Path -LiteralPath $DriveRoot) { return $true }
+    if ($DriveRoot -match '^([A-Za-z]):\\?$') {
+        $letter = $Matches[1]
+        $regPath = "HKCU:\Network\$letter"
+        if (Test-Path -LiteralPath $regPath) {
+            $remote = (Get-ItemProperty -LiteralPath $regPath -Name RemotePath -ErrorAction SilentlyContinue).RemotePath
+            if ($remote) {
+                $local = "${letter}:"
+                & net.exe use $local $remote 2>&1 | Out-Null
+                return [bool](Test-Path -LiteralPath $DriveRoot)
+            }
+        }
+    }
+    return $false
 }
 
 function Start-BobTrayPriorityExe {
