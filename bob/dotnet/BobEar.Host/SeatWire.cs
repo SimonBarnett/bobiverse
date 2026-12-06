@@ -24,6 +24,10 @@ public static class SeatWire
         @"^(?:provider-http-\d{3}|HTTP\s*\d{3}|\d{3})$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
+    static readonly Regex AnsiControl = new(
+        @"\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007]*\u0007|\u001b.",
+        RegexOptions.Compiled);
+
     public static bool IsBareHttpShopPayload(string? payload)
     {
         var text = (payload ?? "").Trim();
@@ -279,7 +283,7 @@ public static class SeatWire
     static bool HasGit(string path) =>
         Directory.Exists(Path.Combine(path, ".git")) || File.Exists(Path.Combine(path, ".git"));
 
-    /// <summary>Shop DONE/GIVEUP the agent printed in agent.log when outbox relay lagged (FR #13706).</summary>
+    /// <summary>Shop DONE/GIVEUP the agent printed in agent.log when outbox relay lagged (FR #13706 / #13725).</summary>
     public static string? TerminalWireInBlob(string? blob, SeatJob? job)
     {
         if (string.IsNullOrEmpty(blob) || job == null)
@@ -287,7 +291,16 @@ public static class SeatWire
             return null;
         }
         var marker = job.Repo + "#" + job.Num;
-        foreach (var raw in blob.Split('\n'))
+        var flat = AnsiControl.Replace(blob, "").Replace('\r', ' ');
+        var embedded = Regex.Match(
+            flat,
+            $@"(?is)(?:PRIVMSG\s+\S+\s*:)?\s*((?:DONE|GIVEUP)\s+{Regex.Escape(job.Task)}\s+{Regex.Escape(job.Repo)}#{Regex.Escape(job.Num)}\b[^\r\n`]*)",
+            RegexOptions.CultureInvariant);
+        if (embedded.Success)
+        {
+            return embedded.Groups[1].Value.Trim();
+        }
+        foreach (var raw in flat.Split('\n'))
         {
             var line = raw.Trim();
             if (line.Length == 0)
@@ -295,7 +308,7 @@ public static class SeatWire
                 continue;
             }
             var payload = PrivmsgBody(line) ?? line;
-            payload = payload.Replace('\r', ' ').Trim();
+            payload = payload.Trim();
             if (!payload.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase)
                 && !payload.StartsWith("GIVEUP ", StringComparison.OrdinalIgnoreCase))
             {
