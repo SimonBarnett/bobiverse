@@ -73,6 +73,16 @@ def test_closed_predecessor_in_sql_does_not_gate(monkeypatch):
     assert [row["issue_id"] for row in out] == ["#875", "#880", "#998"]
 
 
+def test_row_held_open_treats_on_hold_label():
+    row = {
+        "repo": "SimonBarnett/priority-mcp",
+        "bucket": "unaccepted",
+        "row_state": "open",
+        "payload": {"labels": [{"name": "on-hold"}]},
+    }
+    assert gitjobs_http._row_held_open(row) is True
+
+
 def test_row_held_open_ignores_closed_and_done():
     held = {"repo": "SimonBarnett/priority-mcp", "bucket": "unaccepted", "row_state": "open", "payload": {"labels": ["hold"]}}
     assert gitjobs_http._row_held_open(held) is True
