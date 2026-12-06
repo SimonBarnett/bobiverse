@@ -27,6 +27,10 @@ $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyI
 $MachineId = ($MachineId -replace '[^A-Za-z0-9_-]+', '-').Trim('-_').ToLowerInvariant()
 $nick = "Bob-$MachineId"
 if (-not $InstallRoot) { $InstallRoot = Split-Path -Parent $scriptDir }
+if ($InstallRoot) {
+    # FR #12209 / #13196: NSSM AppParameters may pass C:\ai\bob\. which breaks LiteralPath binds.
+    $InstallRoot = $InstallRoot.Trim().TrimEnd('.', '\', '/')
+}
 try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { }
 if (-not $BobHome) {
     # Prefer profile home when running as a real user; service-local home under LocalSystem (issue #3).
