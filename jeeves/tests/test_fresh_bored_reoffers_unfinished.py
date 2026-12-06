@@ -5,7 +5,7 @@ import time
 
 import gitclaim
 
-NICK = "flamingo-cloud1"
+NICK = "flamingo-cursor1"
 
 
 def test_fresh_bored_clears_live_offer_instead_of_busy(tmp_path, monkeypatch):
