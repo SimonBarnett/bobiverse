@@ -224,12 +224,17 @@ def provision_seat_grok_auth(
             dest.unlink()
         except OSError:
             return result
-    try:
-        os.link(src, dest)
-        result["method"] = "link"
-    except OSError:
+    # FR #13422: Windows seats get a private copy; never a hard link writable by the seat.
+    if os.name == "nt":
         shutil.copy2(src, dest)
         result["method"] = "copy"
+    else:
+        try:
+            os.link(src, dest)
+            result["method"] = "link"
+        except OSError:
+            shutil.copy2(src, dest)
+            result["method"] = "copy"
     result["provisioned"] = dest.is_file()
     result["seat_auth_present"] = dest.is_file()
     return result
@@ -287,12 +292,14 @@ def grok_machine_auth_lock(
 
 def commit_refreshed_auth(auth_path: str | Path, body: str, *, timeout_s: float = 8.0) -> None:
     """Atomically replace the machine auth file under the cross-process lock."""
+    import bobreport
+
     path = Path(auth_path)
     text = str(body)
     tmp = path.with_name(path.name + ".tmp")
     with grok_machine_auth_lock(path, timeout_s=timeout_s):
         tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+        bobreport._replace_preserving_destination_dacl(tmp, path)
 
 
 def prepare_seat_grok_home(
