@@ -253,4 +253,6 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - !help is answered only in the ear's own shop channel. A private !help and a !help in any other channel get no reply.
 - The ear answers only a command it loaded, and only in its own shop channel. An unknown ! verb, a private message, and #bobiverse get no reply.
 - A bare ping in the ear shop, or ping addressed to the ear nick or machine, gets pong in that shop. A ping in #bobiverse or in a private message stays silent.
+<!-- harvest-tip:intake-in_ens_8b3734a2ae02 -->
+- HARVEST_SKIP
 <!-- harvest-lessons-eof -->
