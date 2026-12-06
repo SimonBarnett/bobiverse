@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace BobEar.Host.Checks;
 
 public static class SeatUserChecks
@@ -80,7 +82,7 @@ public static class SeatUserChecks
         var agentDir = Path.Combine(root, "bin");
         Directory.CreateDirectory(agentDir);
         var agentExe = Path.Combine(agentDir, "agent.exe");
-        File.Copy(Environment.GetEnvironmentVariable("ComSpec") ?? @"C:\Windows\System32\cmd.exe", agentExe, overwrite: true);
+        WriteStubAgent(agentExe);
         Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", models);
         Environment.SetEnvironmentVariable("BOB_INSTALL_ROOT", root);
         Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", null);
@@ -108,6 +110,19 @@ public static class SeatUserChecks
         Console.WriteLine(ackAt >= 0 && giveAt > ackAt ? "ack-before-giveup=yes" : "ack-before-giveup=no");
         Console.WriteLine(sent.Contains("PRIVMSG #marchhare :!bored") ? "bored-after=yes" : "bored-after=no");
         return 0;
+    }
+
+    static void WriteStubAgent(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var shell = Environment.GetEnvironmentVariable("ComSpec") ?? @"C:\Windows\System32\cmd.exe";
+            File.Copy(shell, path, overwrite: true);
+            return;
+        }
+        File.WriteAllText(path, "#!/bin/sh\nexit 0\n");
+        using var chmod = Process.Start(new ProcessStartInfo("chmod", "+x " + path) { UseShellExecute = false });
+        chmod?.WaitForExit();
     }
 
     sealed class WireSocket : IEarSocket
