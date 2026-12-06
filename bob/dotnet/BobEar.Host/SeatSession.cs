@@ -15,20 +15,17 @@ public sealed class SeatSession : IDisposable
     Task? _task;
     string _screen = "";
     int _running = 1;
-<<<<<<< Updated upstream
     int _busy;
     int _retire;
+    long _logBytes = -1;
+    DateTime _logMovedUtc = DateTime.MinValue;
+    static readonly TimeSpan StdoutQuiet = TimeSpan.FromMinutes(3);
 
     public bool Busy => Volatile.Read(ref _busy) == 1;
 
     public void Retire() => Volatile.Write(ref _retire, 1);
 
     bool StoppingSeat => Volatile.Read(ref _retire) == 1;
-=======
-    long _logBytes = -1;
-    DateTime _logMovedUtc = DateTime.MinValue;
-    static readonly TimeSpan StdoutQuiet = TimeSpan.FromMinutes(3);
->>>>>>> Stashed changes
 
     SeatSession(CancellationTokenSource stop) => _stop = stop;
 
