@@ -1229,6 +1229,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Agent-repo BUILD recipes mirror release-jeeves-agent.yml assets only; pin with sparse test_fr121 like webhooks/ircd split recipes.
 <!-- harvest-tip:intake-in_ens_15e82e474b07 -->
 - After a shop DONE, move that repo task and number from unaccepted to done. The next !bored must skip every row already in done.
+<!-- harvest-tip:intake-in_ens_3e7ca6aabe1a -->
+- BobWebhooks owns the hourly GitHub reconcile. If MANIFEST.json commit is older than a44f43a68, that loop is not in the running exe and open pulls stay out of gitjobs until a delivery arrives.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
