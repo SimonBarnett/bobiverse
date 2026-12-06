@@ -25,3 +25,9 @@ def test_plain_regex_end_anchor_before_quote_not_flagged():
     )
     for s in anchors:
         assert find_csharp6_interpolation_openers(s) == [], s
+
+
+def test_mrb13657_quantifier_m_before_end_anchor_not_interpolation():
+    # Regression: `\d+m$"` must not match as `$"` interpolation (alnum before $).
+    s = r'new Regex(@"(\d+)m$", RegexOptions.None);'
+    assert find_csharp6_interpolation_openers(s) == [], s
