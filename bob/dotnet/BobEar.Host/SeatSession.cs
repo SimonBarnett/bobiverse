@@ -15,6 +15,7 @@ public sealed class SeatSession : IDisposable
     Task? _task;
     string _screen = "";
     int _running = 1;
+<<<<<<< Updated upstream
     int _busy;
     int _retire;
 
@@ -23,6 +24,11 @@ public sealed class SeatSession : IDisposable
     public void Retire() => Volatile.Write(ref _retire, 1);
 
     bool StoppingSeat => Volatile.Read(ref _retire) == 1;
+=======
+    long _logBytes = -1;
+    DateTime _logMovedUtc = DateTime.MinValue;
+    static readonly TimeSpan StdoutQuiet = TimeSpan.FromMinutes(3);
+>>>>>>> Stashed changes
 
     SeatSession(CancellationTokenSource stop) => _stop = stop;
 
@@ -564,6 +570,8 @@ public sealed class SeatSession : IDisposable
         {
             _agent = launched.Process;
             _agentOwned = false;
+            _logBytes = -1;
+            _logMovedUtc = DateTime.UtcNow;
         }
         void OnLine(string line) => Say(installRoot, nick, log, "agent-out nick=" + nick + " text=" + line);
         Append(logPath, "--- " + DateTime.Now.ToString("HH:mm:ss") + " pid=" + launched.Process.Id + " job=" + job.Repo + "#" + job.Num + " ---");
@@ -827,6 +835,16 @@ public sealed class SeatSession : IDisposable
         }
         if (!agent.HasExited)
         {
+            if (StdoutStopped(logPath))
+            {
+                StopAgent(agent);
+                lock (_gate)
+                {
+                    _agent = null;
+                }
+                Append(logPath, "agent-stop reason=stdout_stopped");
+                return Task.FromResult<string?>("stdout_stopped");
+            }
             return Task.FromResult<string?>(null);
         }
         var code = ExitCode(agent, installRoot, nick);
@@ -896,6 +914,28 @@ public sealed class SeatSession : IDisposable
         var blob = Encoding.UTF8.GetString(buf, 0, read);
         var matches = Regex.Matches(blob, @"--- \d\d:\d\d:\d\d pid=");
         return matches.Count == 0 ? blob : blob[matches[matches.Count - 1].Index..];
+    }
+
+    bool StdoutStopped(string logPath)
+    {
+        long length = 0;
+        if (File.Exists(logPath))
+        {
+            length = new FileInfo(logPath).Length;
+        }
+        var now = DateTime.UtcNow;
+        if (length != _logBytes)
+        {
+            _logBytes = length;
+            _logMovedUtc = now;
+            return false;
+        }
+        if (_logMovedUtc == DateTime.MinValue)
+        {
+            _logMovedUtc = now;
+            return false;
+        }
+        return now - _logMovedUtc >= StdoutQuiet;
     }
 
     static void StopAgent(Process agent)
