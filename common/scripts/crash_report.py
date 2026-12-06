@@ -395,6 +395,20 @@ def safe_username() -> str:
     return user
 
 
+def safe_platform() -> str:
+    """``platform.platform()`` can raise OSError on Windows when WMI identity lookup fails."""
+    try:
+        return platform.platform()
+    except OSError:
+        pass
+    except Exception:
+        pass
+    try:
+        return f"{sys.platform}-{platform.release()}"
+    except Exception:
+        return sys.platform or "unknown"
+
+
 def default_pytest_of_root() -> Path:
     """Same layout pytest TempPathFactory uses when basetemp is unset."""
     import tempfile
@@ -579,7 +593,7 @@ def format_report(
     tb_text = redact(tb_text)[-12000:]
     body = (
         f"what: unhandled exception in `{exe}`\n"
-        f"where: machine=`{mach}` version=`{ver}` platform=`{platform.platform()}`\n"
+        f"where: machine=`{mach}` version=`{ver}` platform=`{safe_platform()}`\n"
         f"crash-sig:{sig}\n"
         f"exception: {et}: {msg}\n\n"
         f"```\n{tb_text}\n```\n"

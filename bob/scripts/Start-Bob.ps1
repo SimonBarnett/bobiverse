@@ -226,6 +226,7 @@ if ($noUpdateReason) {
             [Parameter(Mandatory)][string]$FilePath,
             [Parameter(Mandatory)][string[]]$ArgumentList
         )
+        if ([string]::IsNullOrWhiteSpace($FilePath)) { return }
         if (-not (Test-Path -LiteralPath $FilePath)) { return }
         $outLog = Join-Path $env:TEMP ("bob-start-{0}-{1}.out.log" -f $Label, $PID)
         $errLog = Join-Path $env:TEMP ("bob-start-{0}-{1}.err.log" -f $Label, $PID)
