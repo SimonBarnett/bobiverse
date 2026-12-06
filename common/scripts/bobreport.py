@@ -965,12 +965,16 @@ def parse_shop_seat_nick(nick: str) -> tuple[str, str] | None:
 def is_jeeves_bored_assign_seat_nick(nick: str) -> bool:
     """True when ``!bored`` may receive a new chair assign (#13430).
 
-    Cursor, copilot, and legacy ``<machine>-<pid>`` seats qualify.
-    ``bob-*`` ears, ``w-*``, and legacy ``-cloudN`` nicks do not."""
+    Cursor, copilot, cloud, and ``<machine>-<pid>`` seats qualify.
+    ``bob-*`` ears and ``w-*`` nicks do not."""
     n = (nick or "").strip()
-    if not n or n.lower().startswith("bob-"):
+    if not n or n.lower().startswith("bob-") or n.lower().startswith("w-"):
         return False
-    if parse_cursor_seat_nick(n) or parse_copilot_seat_nick(n):
+    if (
+        parse_cursor_seat_nick(n)
+        or parse_copilot_seat_nick(n)
+        or parse_cloud_seat_nick(n)
+    ):
         return True
     # ``parse_seat_nick`` still accepts ``w-*``; exclude it per #13430.
     if parse_seat_nick(n) and not parse_worker_nick(n):
@@ -1014,7 +1018,21 @@ def parse_seat_nick(nick: str) -> tuple[str, str] | None:
             rest = n[len(prefix):]
             if rest.isdigit() and int(rest) > 0:
                 return mid, str(int(rest))
-    return None
+    # Cold shops and unit homes have no registered-machines.json yet.
+    # Do not treat <machine>-cursorN / -cloudN / -copilotN as a pid.
+    loose = re.match(r"^([a-z0-9][a-z0-9_.-]*)-(\d+)$", n)
+    if not loose:
+        return None
+    mid = normalize_machine_id(loose.group(1))
+    if (
+        not mid
+        or int(loose.group(2)) < 1
+        or mid.endswith("-cursor")
+        or mid.endswith("-cloud")
+        or mid.endswith("-copilot")
+    ):
+        return None
+    return mid, str(int(loose.group(2)))
 
 
 def parse_talk_seat_nick(nick: str) -> str | None:
@@ -6081,7 +6099,13 @@ def fleet_shops_offline_for_offer(
     chair_mid: str | None = None,
     now: datetime | None = None,
 ) -> bool:
-    """True when no shop machine can accept chair offers (FR #13387)."""
+    """True when shop rows exist and none can accept chair offers (FR #13387).
+
+    An empty machine map is unknown, not offline. Tests and a digest that has
+    not published a shop yet must still count queue.json.
+    """
+    if not isinstance(machines, dict) or not machines:
+        return False
     return not fleet_has_live_shop_publish(machines, chair_mid=chair_mid, now=now)
 
 
