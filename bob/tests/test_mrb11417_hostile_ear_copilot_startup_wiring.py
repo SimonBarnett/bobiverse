@@ -8,7 +8,7 @@ from repo_layout import ROOT
 
 IRC = ROOT / "common" / "scripts" / "irc_agent.py"
 EAR_WF = ROOT / ".github" / "workflows" / "build-bob-ear.yml"
-ECW = "common/scripts/ear_copilot_workers.py"
+SEATS_GLOB = "bob/dotnet/seats/**"
 
 
 def _on_block(text: str) -> str:
@@ -31,7 +31,7 @@ def test_mrb11417_ear_copilot_workers_in_build_bob_ear_paths():
     on = _on_block(text)
     for event in ("pull_request", "push"):
         paths = _event_block(on, event)
-        assert ECW in paths, f"build-bob-ear {event} path filter missing {ECW}"
+        assert SEATS_GLOB in paths, f"build-bob-ear {event} path filter missing {SEATS_GLOB}"
 
 
 def test_mrb11417_irc_agent_001_starts_copilot_watch():

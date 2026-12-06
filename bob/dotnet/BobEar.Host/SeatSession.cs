@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace BobEar.Host;
@@ -17,6 +19,10 @@ public sealed class SeatSession : IDisposable
     int _running = 1;
     int _busy;
     int _retire;
+    long _logBytes = -1;
+    DateTime _logMovedUtc = DateTime.MinValue;
+    static readonly TimeSpan StdoutQuiet = TimeSpan.FromMinutes(3);
+    static readonly HttpClient IntakeHttp = new() { Timeout = TimeSpan.FromSeconds(8) };
 
     public bool Busy => Volatile.Read(ref _busy) == 1;
 
@@ -89,27 +95,42 @@ public sealed class SeatSession : IDisposable
         {
             url = "wss://wsirc.ntsa.uk/";
         }
+        SeatJob? pendingHandback = null;
+        var pendingHandbackReason = "";
         while (!cancellationToken.IsCancellationRequested)
         {
         var owned = injected == null;
         IEarSocket socket = injected ?? new ClientEarSocket();
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var attemptToken = attempt.Token;
         try
         {
+            var keep = 0;
+            lock (_gate)
+            {
+                keep = _agent?.Id ?? 0;
+            }
+            var orphans = SeatOrphans.Terminate(nick, keep);
+            if (orphans > 0)
+            {
+                Say(installRoot, nick, log, "orphan-kill nick=" + nick + " count=" + orphans);
+            }
             var why = TransportPolicy.Refuse(url);
             if (why is not null)
             {
                 Say(installRoot, nick, log, "seat-fail nick=" + nick + " reason=" + why);
                 return;
             }
-            await socket.ConnectAsync(new Uri(url), cancellationToken).ConfigureAwait(false);
+            await socket.ConnectAsync(new Uri(url), attemptToken).ConfigureAwait(false);
+            var lastRx = DateTime.UtcNow;
             var sendGate = new SemaphoreSlim(1, 1);
             async Task Send(string line)
             {
-                await sendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await sendGate.WaitAsync(attemptToken).ConfigureAwait(false);
                 try
                 {
-                    var sent = socket.SendTextAsync(EarWire.Frame(line), cancellationToken);
-                    var done = await Task.WhenAny(sent, Task.Delay(TimeSpan.FromSeconds(2), cancellationToken)).ConfigureAwait(false);
+                    var sent = socket.SendTextAsync(EarWire.Frame(line), attemptToken);
+                    var done = await Task.WhenAny(sent, Task.Delay(TimeSpan.FromSeconds(2), attemptToken)).ConfigureAwait(false);
                     if (done != sent)
                     {
                         throw new InvalidOperationException("irc send stalled");
@@ -159,15 +180,66 @@ public sealed class SeatSession : IDisposable
                 Say(installRoot, nick, log, "!BORED nick=" + nick + " why=" + why);
                 nextBored = DateTime.UtcNow + BoredGap();
             }
-            while (!cancellationToken.IsCancellationRequested)
+            async Task DropTransport(string why)
+            {
+                if (_job != null)
+                {
+                    var flushed = Relay(installRoot, shop, nick, _job, line => Send(line), log);
+                    if (flushed.Length > 0 && flushed.Contains(_job.Repo + "#" + _job.Num, StringComparison.OrdinalIgnoreCase))
+                    {
+                        StopAgentOnTransport();
+                        working = false;
+                        closed = _job;
+                        closedWhy = flushed;
+                        nackSent = false;
+                        _job = null;
+                        Volatile.Write(ref _busy, 0);
+                        poll = null;
+                    }
+                    else
+                    {
+                        pendingHandback = _job;
+                        pendingHandbackReason = why;
+                        StopAgentOnTransport();
+                        working = false;
+                        _job = null;
+                        Volatile.Write(ref _busy, 0);
+                        poll = null;
+                    }
+                }
+                Say(installRoot, nick, log, "seat-fail nick=" + nick + " reason=" + why);
+                attempt.Cancel();
+            }
+
+            void StopAgentOnTransport()
+            {
+                Process? agent;
+                lock (_gate)
+                {
+                    agent = _agent;
+                    _agent = null;
+                }
+                if (agent != null)
+                {
+                    StopAgent(agent);
+                }
+            }
+
+            while (!attemptToken.IsCancellationRequested)
             {
                 if (!registered && DateTime.UtcNow >= deadline)
                 {
                     Say(installRoot, nick, log, "seat-fail nick=" + nick + " reason=registration-timeout");
                     return;
                 }
-                pending ??= socket.ReceiveTextAsync(cancellationToken);
-                var tick = await Task.WhenAny(pending, Task.Delay(TimeSpan.FromSeconds(1), cancellationToken)).ConfigureAwait(false);
+                var transportWhy = TransportWhy(socket, lastRx);
+                if (transportWhy != null)
+                {
+                    await DropTransport(transportWhy).ConfigureAwait(false);
+                    throw new InvalidOperationException("irc transport lost");
+                }
+                pending ??= socket.ReceiveTextAsync(attemptToken);
+                var tick = await Task.WhenAny(pending, Task.Delay(TimeSpan.FromSeconds(1), attemptToken)).ConfigureAwait(false);
                 if (tick != pending)
                 {
                     if (joined && !working && StoppingSeat)
@@ -195,19 +267,21 @@ public sealed class SeatSession : IDisposable
                 }
                 if (chunk is null)
                 {
-                    Say(installRoot, nick, log, "seat-fail nick=" + nick + " reason=irc closed");
+                    await DropTransport("The IRC WebSocket closed.").ConfigureAwait(false);
                     if (owned)
                     {
                         throw new InvalidOperationException("irc closed");
                     }
                     return;
                 }
+                lastRx = DateTime.UtcNow;
                 foreach (var raw in chunk.Replace("\r", "").Split('\n'))
                 {
                     if (raw.Length == 0)
                     {
                         continue;
                     }
+                    lastRx = DateTime.UtcNow;
                     if (raw.StartsWith("PING", StringComparison.OrdinalIgnoreCase))
                     {
                         var token = raw.Length > 5 ? raw[5..] : "";
@@ -225,7 +299,28 @@ public sealed class SeatSession : IDisposable
                     {
                         joined = true;
                         SeatDigest.Start(machine, nick, model, SeatDigest.Kind(nick), line => Say(installRoot, nick, log, line));
-                        if (AgentStillRunning())
+                        if (pendingHandback != null)
+                        {
+                            var handback = pendingHandback;
+                            var handbackWhy = pendingHandbackReason;
+                            pendingHandback = null;
+                            pendingHandbackReason = "";
+                            await Send("PRIVMSG " + shop + " :" + SeatWire.GiveUp(handback, handbackWhy)).ConfigureAwait(false);
+                            Say(installRoot, nick, log, "GIVEUP nick=" + nick + " job=" + handback.Repo + "#" + handback.Num + " reason=" + handbackWhy);
+                            ReportGiveUp(installRoot, nick, handback, handbackWhy, log);
+                            closed = handback;
+                            closedWhy = handbackWhy;
+                            nackSent = false;
+                            SeatDigest.Idle(machine, nick, model, SeatDigest.Kind(nick), line => Say(installRoot, nick, log, line));
+                            if (StoppingSeat)
+                            {
+                                Say(installRoot, nick, log, "drain nick=" + nick + " reason=transport-handback");
+                                Volatile.Write(ref _running, 0);
+                                return;
+                            }
+                            await AskBored("after-transport-giveup").ConfigureAwait(false);
+                        }
+                        else if (AgentStillRunning())
                         {
                             working = true;
                             Say(installRoot, nick, log, "rejoin nick=" + nick + " job=still-running");
@@ -285,6 +380,7 @@ public sealed class SeatSession : IDisposable
                         Volatile.Write(ref _busy, 0);
                         await Send("PRIVMSG " + shop + " :" + SeatWire.GiveUp(job, reason)).ConfigureAwait(false);
                         Say(installRoot, nick, log, "GIVEUP nick=" + nick + " job=" + job.Repo + "#" + job.Num + " reason=" + reason);
+                        ReportGiveUp(installRoot, nick, job, reason, log);
                         closed = job;
                         closedWhy = reason;
                         nackSent = false;
@@ -333,6 +429,7 @@ public sealed class SeatSession : IDisposable
                         {
                             await Send("PRIVMSG " + shop + " :" + SeatWire.GiveUp(_job, finish)).ConfigureAwait(false);
                             Say(installRoot, nick, log, "GIVEUP nick=" + nick + " job=" + _job.Repo + "#" + _job.Num + " reason=" + finish);
+                            ReportGiveUp(installRoot, nick, _job, finish, log);
                         }
                         closed = _job;
                         closedWhy = finish.Length > 0 ? finish : "already finished " + _job.Repo + "#" + _job.Num;
@@ -405,6 +502,31 @@ public sealed class SeatSession : IDisposable
         return TimeSpan.FromMinutes(1);
     }
 
+    static TimeSpan RecvIdleSpan()
+    {
+        var raw = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_RECV_IDLE_S");
+        if (int.TryParse(raw, out var seconds) && seconds >= 30 && seconds <= 600)
+        {
+            return TimeSpan.FromSeconds(seconds);
+        }
+        return TimeSpan.FromSeconds(150);
+    }
+
+    static string? TransportWhy(IEarSocket socket, DateTime lastRx)
+    {
+        if (!socket.IsOpen)
+        {
+            return "The IRC WebSocket closed.";
+        }
+        var idle = DateTime.UtcNow - lastRx;
+        var limit = RecvIdleSpan();
+        if (idle >= limit)
+        {
+            return "No inbound IRC messages arrived for " + ((int)limit.TotalSeconds).ToString() + " seconds.";
+        }
+        return null;
+    }
+
     static string Safe(Exception ex)
     {
         var text = (ex.Message ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
@@ -452,6 +574,11 @@ public sealed class SeatSession : IDisposable
         var logPath = Path.Combine(seatDir, "agent.log");
         RunTool("schtasks", "/Delete", "/TN", "bob-seat-" + nick, "/F");
         var ask = "Read and carry out the job in " + Path.Combine(seatDir, "run", "prompt.txt") + ". Do not send ACK.";
+        var replaced = SeatOrphans.Terminate(nick, 0);
+        if (replaced > 0)
+        {
+            Say(installRoot, nick, log, "orphan-kill nick=" + nick + " count=" + replaced + " where=launch");
+        }
         var launched = SeatUser.Start(agent, workspace, model, _weights.Effort, copilot, ask, auth.Home, auth.AuthPath);
         if (launched.ErrorText.Length > 0 || launched.Process == null)
         {
@@ -461,6 +588,8 @@ public sealed class SeatSession : IDisposable
         {
             _agent = launched.Process;
             _agentOwned = false;
+            _logBytes = -1;
+            _logMovedUtc = DateTime.UtcNow;
         }
         void OnLine(string line) => Say(installRoot, nick, log, "agent-out nick=" + nick + " text=" + line);
         Append(logPath, "--- " + DateTime.Now.ToString("HH:mm:ss") + " pid=" + launched.Process.Id + " job=" + job.Repo + "#" + job.Num + " ---");
@@ -690,7 +819,7 @@ public sealed class SeatSession : IDisposable
             }
             return Task.FromResult<string?>(null);
         }
-        var terminal = Relay(installRoot, shop, nick, _job, send);
+        var terminal = Relay(installRoot, shop, nick, _job, send, log);
         if (terminal.Length > 0)
         {
             Say(installRoot, nick, log, "outbox nick=" + nick + " text=" + (terminal.Length > 120 ? terminal[..120] : terminal));
@@ -724,6 +853,16 @@ public sealed class SeatSession : IDisposable
         }
         if (!agent.HasExited)
         {
+            if (StdoutStopped(logPath))
+            {
+                StopAgent(agent);
+                lock (_gate)
+                {
+                    _agent = null;
+                }
+                Append(logPath, "agent-stop reason=stdout_stopped");
+                return Task.FromResult<string?>("stdout_stopped");
+            }
             return Task.FromResult<string?>(null);
         }
         var code = ExitCode(agent, installRoot, nick);
@@ -795,6 +934,84 @@ public sealed class SeatSession : IDisposable
         return matches.Count == 0 ? blob : blob[matches[matches.Count - 1].Index..];
     }
 
+    static void ReportGiveUp(string installRoot, string nick, SeatJob job, string reason, Action<string> log)
+    {
+        var stdout = Tail(Path.Combine(installRoot, "home", "cloud-seats", nick, "agent.log"), 4000);
+        var note = "GIVEUP-intake nick=" + nick + " job=" + job.Repo + "#" + job.Num + " reason=" + reason + " stdout_bytes=" + stdout.Length;
+        Say(installRoot, nick, log, note);
+        try
+        {
+            var seatLog = Path.Combine(installRoot, "home", "cloud-seats", nick, "seat.log");
+            Directory.CreateDirectory(Path.GetDirectoryName(seatLog)!);
+            File.AppendAllText(seatLog, note + "\n" + stdout + "\n");
+        }
+        catch (Exception)
+        {
+        }
+        if (Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT") == "1")
+        {
+            return;
+        }
+        try
+        {
+            var payload = JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["kind"] = "issue",
+                ["repo"] = "SimonBarnett/bobiverse",
+                ["title"] = "GIVEUP " + job.Task + " " + job.Repo + "#" + job.Num + " " + reason + " nick=" + nick,
+                ["body"] = "Seat " + nick + " gave up " + job.Task + " " + job.Repo + "#" + job.Num + " because " + reason + ".\n\nstdout:\n" + stdout,
+                ["dedupe_key"] = "giveup|" + nick + "|" + job.Repo + "#" + job.Num + "|" + reason,
+            });
+            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+            using var response = IntakeHttp.PostAsync("https://bob.ntsa.uk/bob/v1/intake", content).GetAwaiter().GetResult();
+            Say(installRoot, nick, log, "GIVEUP-intake nick=" + nick + " http=" + ((int)response.StatusCode));
+        }
+        catch (Exception ex)
+        {
+            Say(installRoot, nick, log, "GIVEUP-intake nick=" + nick + " error=" + ex.GetType().Name);
+        }
+    }
+
+    static string Tail(string path, int max)
+    {
+        if (!File.Exists(path))
+        {
+            return "";
+        }
+        string text;
+        try
+        {
+            text = ReadShared(path);
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+        return text.Length <= max ? text : text[^max..];
+    }
+
+    bool StdoutStopped(string logPath)
+    {
+        long length = 0;
+        if (File.Exists(logPath))
+        {
+            length = new FileInfo(logPath).Length;
+        }
+        var now = DateTime.UtcNow;
+        if (length != _logBytes)
+        {
+            _logBytes = length;
+            _logMovedUtc = now;
+            return false;
+        }
+        if (_logMovedUtc == DateTime.MinValue)
+        {
+            _logMovedUtc = now;
+            return false;
+        }
+        return now - _logMovedUtc >= StdoutQuiet;
+    }
+
     static void StopAgent(Process agent)
     {
         try
@@ -809,7 +1026,7 @@ public sealed class SeatSession : IDisposable
         }
     }
 
-    static string Relay(string installRoot, string shop, string nick, SeatJob? job, Func<string, Task> send)
+    static string Relay(string installRoot, string shop, string nick, SeatJob? job, Func<string, Task> send, Action<string> log)
     {
         var text = ReadNew(installRoot, nick);
         var terminal = "";
@@ -825,6 +1042,11 @@ public sealed class SeatSession : IDisposable
                 ? SeatWire.PrivmsgBody(body) ?? body
                 : body;
             payload = payload.Replace('\r', ' ');
+            if (SeatWire.IsBareHttpShopPayload(payload))
+            {
+                Say(installRoot, nick, log, "relay-skip bare-http nick=" + nick + " text=" + payload);
+                continue;
+            }
             var terminalLine = payload.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase) || payload.StartsWith("GIVEUP ", StringComparison.OrdinalIgnoreCase);
             var finishes = marker.Length > 0 && terminalLine && payload.Contains(marker, StringComparison.OrdinalIgnoreCase);
             if (terminalLine && !finishes)

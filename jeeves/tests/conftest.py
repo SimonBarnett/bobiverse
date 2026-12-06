@@ -44,6 +44,14 @@ _FR9382_SYNTHETIC_UAT_REPOS = (
 
 
 @pytest.fixture(autouse=True)
+def _fr13387_fleet_gate_synthetic_digest_bypass(monkeypatch):
+    """FR #13387: synthetic digests default online=false; dedicated pins own the gate."""
+    import gitclaim
+
+    monkeypatch.setattr(gitclaim, "fleet_shops_block_offer", lambda *_a, **_k: False)
+
+
+@pytest.fixture(autouse=True)
 def _clear_shared_github_lookup_caches():
     """FR lookup caches are process-global. A prior test must not close the next offer."""
     import gitclaim

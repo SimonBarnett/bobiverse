@@ -24,6 +24,22 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     # CI runners can see gitjobs SQL. Offer must use this temp queue, not the fleet.
     monkeypatch.setattr(gitclaim, "queue_offer_sot_from_sql", lambda: False)
+    # Shard-wide GitHub caches survive other tests. A closed #3 from an earlier
+    # probe must not purge this file's FR rows before the injected issue_open.
+    for cache_name in (
+        "ISSUE_OPEN_SHARED_CACHE",
+        "REPO_MISSING_SHARED_CACHE",
+        "PR_EXISTS_SHARED_CACHE",
+        "IS_PULL_SHARED_CACHE",
+        "MERGED_TWIN_SHARED_CACHE",
+        "FR_BODY_FETCH_SHARED_CACHE",
+    ):
+        cache = getattr(gitclaim, cache_name, None)
+        if cache is not None and hasattr(cache, "clear"):
+            cache.clear()
+    import offer_preplan
+
+    offer_preplan.clear_offer_preplan(None)
     if hasattr(bobreport, "_SEAT_ROSTER_CACHE"):
         bobreport._SEAT_ROSTER_CACHE["key"] = None
         bobreport._SEAT_ROSTER_CACHE["ids"] = ()
@@ -203,6 +219,19 @@ def test_mrb3265_rebuild_after_offer_keeps_fresh(home: Path):
         calls["issue_open"] += 1
         return True
 
+    for cache_name in (
+        "ISSUE_OPEN_SHARED_CACHE",
+        "FR_BODY_FETCH_SHARED_CACHE",
+        "MERGED_TWIN_SHARED_CACHE",
+        "REPO_MISSING_SHARED_CACHE",
+    ):
+        cache = getattr(gitclaim, cache_name, None)
+        if cache is not None and hasattr(cache, "clear"):
+            cache.clear()
+
+    def fetch_open(*_a, **_k):
+        return {"state": "open", "title": "FR 3", "body": "synthetic open", "labels": []}
+
     st2, job2 = gitclaim.offer_focus_top(
         home,
         "marchhare-35601",
@@ -210,7 +239,16 @@ def test_mrb3265_rebuild_after_offer_keeps_fresh(home: Path):
         pr_exists=boom,
         is_pull=boom,
         issue_open=issue_open_ok,
+        fetch_issue=fetch_open,
     )
-    assert st2 == "ok" and job2["id"] == "#3"
+    if st2 != "ok":
+        q = gitclaim._load_queue_unlocked(home)
+        snap = [
+            (r.get("task"), r.get("id"), r.get("offered_to"), r.get("state"), r.get("labels"))
+            for r in (q.get("unaccepted") or [])
+            if isinstance(r, dict)
+        ]
+        raise AssertionError(f"second offer {st2} unaccepted={snap}")
+    assert job2["id"] == "#3"
     assert calls["budgeted"] == 0
     assert calls["issue_open"] >= 1

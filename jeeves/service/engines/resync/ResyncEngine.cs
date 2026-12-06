@@ -11,10 +11,7 @@ public sealed class ResyncEngine : IResyncEngine
     public (int Unaccepted, int Accepted, int Purged) Run()
     {
         var purged = _queue.PurgeIgnored();
-        foreach (var row in _queue.Rows.Where(r => r.Labels.Contains("item-focus") && r.Labels.Contains("repo-focus")))
-        {
-            _queue.RemoveFocus(row.Repo, row.Number);
-        }
+        _queue.PruneRedundantItemFocus();
         var counts = _queue.Counts();
         return (counts.Unaccepted, counts.Accepted, purged);
     }

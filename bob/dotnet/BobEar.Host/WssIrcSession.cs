@@ -50,6 +50,7 @@ public sealed class NickSessions
 
 public interface IEarSocket : IAsyncDisposable
 {
+    bool IsOpen { get; }
     Task ConnectAsync(Uri uri, CancellationToken cancellationToken);
     Task SendTextAsync(string line, CancellationToken cancellationToken);
     Task<string?> ReceiveTextAsync(CancellationToken cancellationToken);
@@ -59,6 +60,8 @@ public sealed class ClientEarSocket : IEarSocket
 {
     readonly ClientWebSocket _ws = new();
     readonly byte[] _buf = new byte[16 * 1024];
+
+    public bool IsOpen => _ws.State == WebSocketState.Open;
 
     public Task ConnectAsync(Uri uri, CancellationToken cancellationToken) =>
         _ws.ConnectAsync(uri, cancellationToken);
@@ -96,6 +99,23 @@ public sealed class ClientEarSocket : IEarSocket
             {
                 await _ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "stop", CancellationToken.None)
                     .ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                try
+                {
+                    _ws.Abort();
+                }
+                catch (Exception)
+                {
+                }
+            }
+        }
+        else
+        {
+            try
+            {
+                _ws.Abort();
             }
             catch (Exception)
             {

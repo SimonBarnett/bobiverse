@@ -894,7 +894,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_b9e0dfc3dc9f439f -->
 - A !bored seat is a new idle process. Clear offered_to inside the ACK window and offer the job again. Do not NAK !BORED busy for that pin.
 <!-- harvest-tip:intake-in_c7bec17de0974daf -->
-- Ensure-BobiverseHarvestSkillPr: is_mrb_skill_playbook_lesson routes to bobiverse-bob-job-mrb (includes chair bored_reader_try_lock / git-claim.lock !bored reader playbooks, FR #11642); late harvest when `bored_reader_try_lock` is already on main `common/scripts/gitclaim.py` skips as lesson_already_covered; harvest_promote_pending_fr waits for cited FR close; harvest_promote_pending_main_path waits until cited common|bob|jeeves|airc scripts|tools paths exist on main (product FR first, same class as job-mrb docs/mrb)
+- Ensure-BobiverseHarvestSkillPr: is_mrb_skill_playbook_lesson routes to bobiverse-bob-job-mrb (includes chair bored_reader_try_lock / git-claim.lock !bored reader playbooks, FR #11642); late harvest when `bored_reader_try_lock` is already on main `common/scripts/gitclaim.py` skips as lesson_already_covered; harvest_promote_pending_fr waits for cited FR close; harvest_promote_pending_main_path waits until cited common|bob|jeeves|airc scripts|tools paths exist on main (product FR first, same class as job-mrb docs/mrb); FR #13674 open/recent lesson twins require the same `lesson(<book>):` book as `-Book` (never cite the newest unrelated harvest PR)
 <!-- harvest-tip:intake-in_d90660512d054e6e -->
 - Mutex(true,name,out createdNew) is the correct single-instance gate on Windows; same-process WaitOne(0) twins both pass.
 <!-- harvest-tip:intake-in_f74baea83ed24933 -->
@@ -1239,8 +1239,14 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - On channel join, SAMODE +o the chair nick once if NAMES does not already show @ ~ or &. Remember the channel so the OPER reply and the next names list do not both send it.
 <!-- harvest-tip:intake-in_ens_6cbfc7d45c96 -->
 - Pin BOB_GITLOCAL_OFF=1 in test_chair_worker_events chair fixture when gitlocal fast path masks offer_focus_top behavior
-<!-- harvest-tip:intake-in_ens_51026a74473c -->
-- A cloud seat shop line whose whole text is 408 is HTTP Request Timeout, not a Jeeves result. Relay sends that outbox line and leaves the ACK'd job in place.
+<!-- harvest-tip:intake-in_ens_9932395c887c -->
+- FR #13387 MRB: fleet_shops_block_offer needs load_digest ear_fresh persistence or pytest autouse bypass on synthetic digests --- default _empty_machine online=false is not fleet-degraded.
+<!-- harvest-tip:intake-in_ens_536dde3d60c0 -->
+- SeatSession.Relay must filter IsBareHttpShopPayload before shop PRIVMSG; pin ACK/DONE negatives in pytest
+<!-- harvest-tip:intake-in_ens_138358c41f8a -->
+- An elevated tray must reconnect a persistent HKCU Network drive letter into its own token before treating J: as unmapped.
+<!-- harvest-tip:intake-in_ens_9bd706670694 -->
+- A published shop roster is the machine-pid allow-list; an empty roster still parses machine-pid. Offer tests must clear the shared issue-open and issue-body caches or a cached closed issue hides the next row behind sticky-other.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

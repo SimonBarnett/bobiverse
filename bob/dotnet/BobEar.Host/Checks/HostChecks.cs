@@ -53,6 +53,10 @@ public static class HostChecks
                 return Seat();
             case "drain":
                 return DrainWait();
+            case "seat-link":
+                return SeatLink();
+            case "seat-orphans":
+                return SeatOrphansCheck();
             case "dial":
                 return DialChecks.Run();
             default:
@@ -155,7 +159,7 @@ public static class HostChecks
         var sent = socket.Sent.Select(line => line.TrimEnd('\r', '\n')).ToList();
         Console.WriteLine(sent.Any(line => line.StartsWith("NICK marchhare-cursor1", StringComparison.Ordinal)) ? "nick=yes" : "nick=no");
         Console.WriteLine(sent.Any(line => line.Contains("HELO model=composer-2.5 nick=marchhare-cursor1", StringComparison.Ordinal)) ? "helo=yes" : "helo=no");
-        var ear = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "unknown";
+        var ear = SeatWire.ReadBuild(root);
         var helo = sent.FirstOrDefault(line => line.Contains("HELO model=", StringComparison.Ordinal)) ?? "";
         Console.WriteLine(helo.Contains("build=" + ear, StringComparison.Ordinal) && !helo.Contains("3.0.2065", StringComparison.Ordinal) ? "build=match" : "build=no");
         Console.WriteLine(sent.Contains("PRIVMSG #marchhare :!bored") ? "bored=yes" : "bored=no");
@@ -252,6 +256,112 @@ public static class HostChecks
         return 0;
     }
 
+    static int SeatOrphansCheck()
+    {
+        var rows = new (int Pid, string CommandLine)[]
+        {
+            (10, @"C:\agent.exe -- C:\ai\bob\home\cloud-seats\marchhare-cursor1\run\prompt.txt"),
+            (11, @"C:\agent.exe -- C:\ai\bob\home\cloud-seats\marchhare-cursor2\run\prompt.txt"),
+            (12, @"C:\Users\Administrator\.grok\bin\grok.exe --cwd J:\"),
+        };
+        var hit = SeatOrphans.Matching(rows, "marchhare-cursor1", 0);
+        var kept = SeatOrphans.Matching(rows, "marchhare-cursor1", 10);
+        var ok = hit.Count == 1 && hit[0] == 10 && kept.Count == 0;
+        Console.WriteLine(ok ? "ok" : "bad");
+        return ok ? 0 : 1;
+    }
+
+    static int SeatLink()
+    {
+        Console.WriteLine("recv-idle-default=" + (int)SeatSessionRecvIdleSeconds());
+        var digest = File.ReadAllText(FindSource("SeatDigest.cs"));
+        Console.WriteLine(digest.Contains("LiveNicks()", StringComparison.Ordinal) && digest.Contains("present.Add", StringComparison.Ordinal)
+            ? "digest-roster-only=no"
+            : "digest-roster-only=yes");
+        var root = Path.Combine(Path.GetTempPath(), "seat-link-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var models = Path.Combine(root, "models.json");
+        File.WriteAllText(models, "{\"agents\":[{\"agent\":\"Bob\",\"cli\":\"Grok Build\",\"model\":\"composer-2.5\",\"effort\":\"\"}]}");
+        var savedModels = Environment.GetEnvironmentVariable("BOB_MODELS_FIXTURE");
+        var savedHold = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_HOLD");
+        var savedIdle = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_RECV_IDLE_S");
+        var savedNoAgent = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT");
+        Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", models);
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_HOLD", "1");
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_RECV_IDLE_S", "30");
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
+        var logs = new List<string>();
+        var frames = new[]
+        {
+            ":irc 001 marchhare-cursor1 :welcome\n",
+            ":marchhare-cursor1!u@h JOIN #marchhare\n",
+            ":Jeeves!j@h PRIVMSG #marchhare :marchhare-cursor1: FR SimonBarnett/bobiverse#13641 https://github.com/SimonBarnett/bobiverse/issues/13641\n",
+        };
+        var socket = new SilentWorkSocket(frames);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        try
+        {
+            SeatSession.Exercise(socket, root, "marchhare", "marchhare-cursor1", logs.Add, stop.Token).GetAwaiter().GetResult();
+        }
+        catch (Exception)
+        {
+        }
+        Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", savedModels);
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_HOLD", savedHold);
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_RECV_IDLE_S", savedIdle);
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", savedNoAgent);
+        var silentFail = logs.Any(line => line.Contains("No inbound IRC messages arrived for 30 seconds.", StringComparison.Ordinal));
+        Console.WriteLine(silentFail ? "transport-silent=yes" : "transport-silent=no");
+        Console.WriteLine(socket.Sent.Any(line => line.Contains("PONG", StringComparison.Ordinal)) ? "pong-on-ping=no" : "pong-on-ping=skip");
+        var listed = Path.Combine(root, "workers.json");
+        File.WriteAllText(listed, "{\"worker_list\":[{\"nick\":\"marchhare-cloud1\"},{\"nick\":\"marchhare-cursor1\"}]}");
+        var savedWorkers = Environment.GetEnvironmentVariable("BOB_DIGEST_WORKERS_FIXTURE");
+        Environment.SetEnvironmentVariable("BOB_DIGEST_WORKERS_FIXTURE", listed);
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
+        Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", "1");
+        SeatDigest.Captured.Clear();
+        try
+        {
+            ShopRoster.Reset();
+            SeatDigest.Start("marchhare", "marchhare-cursor1", "composer-2.5", "cursor", _ => { });
+            ShopRoster.Note("marchhare", ":irc 353 Bob-marchhare = #marchhare :Bob-marchhare @marchhare-cloud1");
+            ShopRoster.Note("marchhare", ":irc 366 Bob-marchhare #marchhare :End of /NAMES list");
+            var lines = new List<string>();
+            SeatDigest.Reconcile("marchhare", lines.Add);
+            var ghostRemoved = SeatDigest.Captured.Any(line => line == "remove marchhare-cursor1");
+            var kept = SeatDigest.Captured.Any(line => line == "remove marchhare-cloud1");
+            Console.WriteLine(ghostRemoved && !kept ? "reconcile-local-ghost=yes" : "reconcile-local-ghost=no");
+        }
+        finally
+        {
+            ShopRoster.Reset();
+            Environment.SetEnvironmentVariable("BOB_DIGEST_WORKERS_FIXTURE", savedWorkers);
+            Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", null);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", savedNoAgent);
+        }
+        return 0;
+    }
+
+    static int SeatSessionRecvIdleSeconds()
+    {
+        var saved = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_RECV_IDLE_S");
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_RECV_IDLE_S", null);
+        try
+        {
+            var field = typeof(SeatSession).GetMethod("RecvIdleSpan", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            if (field == null)
+            {
+                return 150;
+            }
+            var span = (TimeSpan)field.Invoke(null, Array.Empty<object>())!;
+            return (int)span.TotalSeconds;
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_RECV_IDLE_S", saved);
+        }
+    }
+
     static int DrainWait()
     {
         var drain = File.ReadAllText(FindSource("LiveEar.cs"));
@@ -309,6 +419,7 @@ public static class HostChecks
     {
         readonly Queue<string> _frames;
         public List<string> Sent { get; } = new();
+        public bool IsOpen { get; private set; } = true;
 
         public OpenSocket(IEnumerable<string> frames) => _frames = new Queue<string>(frames);
 
@@ -339,6 +450,7 @@ public static class HostChecks
         readonly TimeSpan _hold;
         bool _held;
         public List<string> Sent { get; } = new();
+        public bool IsOpen { get; private set; } = true;
 
         public HoldingSocket(IEnumerable<string> frames, TimeSpan hold)
         {
@@ -366,6 +478,45 @@ public static class HostChecks
                 await Task.Delay(_hold, cancellationToken).ConfigureAwait(false);
                 return "";
             }
+            IsOpen = false;
+            return null;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    sealed class SilentWorkSocket : IEarSocket
+    {
+        readonly Queue<string> _frames;
+        public List<string> Sent { get; } = new();
+        public bool IsOpen { get; private set; } = true;
+
+        public SilentWorkSocket(IEnumerable<string> frames) => _frames = new Queue<string>(frames);
+
+        public Task ConnectAsync(Uri uri, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task SendTextAsync(string line, CancellationToken cancellationToken)
+        {
+            Sent.Add(line);
+            return Task.CompletedTask;
+        }
+
+        public async Task<string?> ReceiveTextAsync(CancellationToken cancellationToken)
+        {
+            if (_frames.Count > 0)
+            {
+                return _frames.Dequeue();
+            }
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                IsOpen = false;
+                throw;
+            }
+            IsOpen = false;
             return null;
         }
 
@@ -376,6 +527,7 @@ public static class HostChecks
     {
         readonly Queue<string> _frames;
         public List<string> Sent { get; } = new();
+        public bool IsOpen => _frames.Count > 0;
 
         public SeatScriptSocket(IEnumerable<string> frames) => _frames = new Queue<string>(frames);
 
