@@ -29,9 +29,10 @@ def test_mrb12243_bored_fallthrough_when_ready_not_known():
 
 def test_mrb12243_chair_gitlocal_only_when_ready_known():
     text = IRC.read_text(encoding="utf-8")
-    needle = "gitlocal_offer_enabled() and gitclaim.ready_work_known()"
-    assert needle in text
     i = text.find("def _git_bored_chair")
-    only_i = text.find("only_key = None", i)
-    needle_i = text.find(needle, i)
-    assert i > 0 and only_i > 0 and needle_i > only_i
+    j = text.find("def _refresh_ledger", i)
+    chair = text[i:j] if i > 0 and j > i else ""
+    assert i > 0 and chair
+    # FR #12337: prefetched gitlocal is selected in _git_bored, not the queue reader.
+    assert "prepare_gitlocal_offer_key" not in chair
+    assert "gitlocal_offer_enabled()" not in chair

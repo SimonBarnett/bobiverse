@@ -5991,19 +5991,7 @@ class Client:
                     gitclaim.announce_fleet_work(self._digest_home(), "OFFER", src, same)
                 return
             info(f"INFO git-claim bored {gate} no held row; offering nick={src}")
-        # FR #11620: ledger refresh runs on chair background resync, not the IRC reader.
-        only_key = None
-        if gitclaim.gitlocal_offer_enabled() and gitclaim.ready_work_known():
-            only_key = gitclaim.prepare_gitlocal_offer_key(self.home)
-            if only_key is None:
-                gitclaim.note_worker_activity(self.home, src, now)
-                self._git_say(target, gitclaim.format_nothing_queued(src))
-                info(f"INFO git-claim bored gitlocal-empty nick={src}")
-                try:
-                    self._workers().on_done(src, target)
-                except Exception as exc:  # noqa: BLE001
-                    info(f"WARN workers idle error {type(exc).__name__}")
-                return
+        # FR #11620 / #12337: gitlocal dispatch lives in _git_bored only; this path is queue-backed.
         # #39 gap 2: focus-ordered, one wire line "<nick>: FR|MRB|UAT owner/repo#N url".
         # Acceptance is still the seat's ACK (FR #207).
         # FR #3212: zero REST on !bored — webhooks + stamped state only (budget=0).
@@ -6015,7 +6003,6 @@ class Client:
             pr_exists=None,
             is_pull=None,
             issue_open=None,
-            only_key=only_key,
         )
         if status == "ok" and isinstance(job, dict):
             # FR #3192: slow offer path — drop if the seat ACKed (or held another offer)
