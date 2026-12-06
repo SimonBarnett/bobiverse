@@ -5642,6 +5642,94 @@ function Assert-BobiverseJeevesAgentReleaseTagFr12027 {
     }
 }
 
+function Get-BobiverseJeevesAgentInstalledReleaseTag {
+    <#
+      FR #12270: read jeeves-mcp release tag from vendor\jeeves or jeeves\ MANIFEST (if present).
+    #>
+    param(
+        [Parameter(Mandatory)][string]$InstallRoot
+    )
+    foreach ($rel in @('vendor\jeeves\JeevesAgent.MANIFEST.json', 'jeeves\JeevesAgent.MANIFEST.json')) {
+        $path = Join-Path $InstallRoot $rel
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        try {
+            $raw = [IO.File]::ReadAllText($path)
+            if (-not $raw.Trim()) { continue }
+            $doc = $raw | ConvertFrom-Json
+            $tag = ([string]$doc.tag).Trim()
+            if ($tag) { return $tag }
+        } catch { }
+    }
+    return ''
+}
+
+function Update-BobiverseJeevesAgentVendorIfStaleFr12270 {
+    <#
+      FR #12270: fleet installs can keep MSI-staged vendor\jeeves\JeevesAgent.exe at v1.0.0 after
+      FR #12027 pack gate. When the on-disk manifest tag is older than v1.0.1 (or missing), download
+      jeeves-mcp JeevesAgent.exe via Save-BobiverseGhReleaseVerifiedExe, write MANIFEST, and mirror
+      into vendor\ via Copy-BobTrayVendorExes. Failures log WARN only so Sync can continue offline.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$InstallRoot,
+        [switch]$WhatIf
+    )
+    $InstallRoot = [string](Resolve-Path -LiteralPath $InstallRoot).Path
+    $min = 'v1.0.1'
+    $vendorExe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
+    $tag = Get-BobiverseJeevesAgentInstalledReleaseTag -InstallRoot $InstallRoot
+    $stale = $false
+    if (-not (Test-Path -LiteralPath $vendorExe -PathType Leaf)) {
+        $stale = $true
+    } elseif (-not $tag) {
+        $stale = $true
+    } elseif ((Compare-BobiverseVersion -Left $tag -Right $min) -lt 0) {
+        $stale = $true
+    }
+    if (-not $stale) {
+        Write-Host ("INFO FR #12270 jeeves-agent vendor ok tag={0}" -f $tag)
+        return $false
+    }
+    $tagDisp = if ($tag) { $tag } else { 'missing' }
+    if ($WhatIf) {
+        Write-Host ("INFO FR #12270 jeeves-agent vendor stale tag={0} refresh=needed" -f $tagDisp)
+        return $true
+    }
+    $helpers = Join-Path $PSScriptRoot 'Bobiverse-FetchHelpers.ps1'
+    if (-not (Test-Path -LiteralPath $helpers -PathType Leaf)) {
+        Write-Host 'WARN FR #12270 jeeves-agent vendor refresh skipped: FetchHelpers missing'
+        return $false
+    }
+    . $helpers
+    $jeevesExe = Join-Path $InstallRoot 'jeeves\JeevesAgent.exe'
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $jeevesExe) | Out-Null
+    $cache = Join-Path $InstallRoot 'home\vendor-cache\jeeves-mcp'
+    $dlTag = ([string]$env:BOB_JEEVES_AGENT_RELEASE_TAG).Trim()
+    try {
+        $vendor = Save-BobiverseGhReleaseVerifiedExe `
+            -Repo 'SimonBarnett/jeeves-mcp' `
+            -AssetName 'JeevesAgent.exe' `
+            -Destination $jeevesExe `
+            -Tag $dlTag `
+            -CacheDir $cache `
+            -TimeoutSec 900
+        Assert-BobiverseJeevesAgentReleaseTagFr12027 -Tag ([string]$vendor.tag)
+    } catch {
+        Write-Host ("WARN FR #12270 jeeves-agent vendor refresh failed: {0}" -f $_.Exception.Message)
+        return $false
+    }
+    $jeevesMan = Join-Path $InstallRoot 'jeeves\JeevesAgent.MANIFEST.json'
+    $null = Write-BobiverseVendoredExeManifest -Path $jeevesMan -Info $vendor -Fr '12270' -Bob ''
+    try {
+        $null = Copy-BobTrayVendorExes -Root $InstallRoot
+    } catch {
+        Write-Host ("WARN FR #12270 jeeves-agent vendor mirror failed: {0}" -f $_.Exception.Message)
+        return $false
+    }
+    Write-Host ("INFO FR #12270 refreshed jeeves-agent vendor tag={0}" -f $vendor.tag)
+    return $true
+}
+
 function Get-BobiverseBobTrayAgentsMenuLabelsFromSources {
     param(
         [Parameter(Mandatory)][string]$BobTrayCsText,
