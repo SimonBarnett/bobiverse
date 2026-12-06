@@ -746,11 +746,109 @@ def row_is_digest_gate(row: dict) -> bool:
     return row_digest_gate_reason(row) is not None
 
 
-def reconcile_fr_digest_repos(repos) -> list[dict]:
+DIGEST_GATE_CHILDREN_DONE = "digest_gate_children_done"
+
+
+def fr_digest_gate_done_in_done(doc: dict, repo: str, ident: str) -> bool:
+    """True when a held digest parent was archived gate-complete (FR #13811)."""
+    ident_s = str(ident or "").strip()
+    if ident_s and not ident_s.startswith("#"):
+        ident_s = f"#{ident_s}"
+    for row in doc.get("done") or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("task") or "").upper() != "FR":
+            continue
+        if not _same(row, repo, "FR", ident_s):
+            continue
+        if (
+            str(row.get("result") or "").strip().lower()
+            == DIGEST_GATE_CHILDREN_DONE
+        ):
+            return True
+    return False
+
+
+def archive_digest_gate_children_done(home: Path, results: list) -> int:
+    """Move gate-complete digest parents from unaccepted to done (FR #13811)."""
+    gates = [
+        r
+        for r in results or []
+        if isinstance(r, dict) and r.get("action") == "gate_children_done"
+    ]
+    if not gates:
+        return 0
+    moved = 0
+    try:
+        with _lock(home):
+            try:
+                doc = _load_queue_unlocked(home)
+            except (OSError, json.JSONDecodeError, ValueError):
+                return 0
+            for gate in gates:
+                repo = str(gate.get("repo") or "").strip()
+                num = str(gate.get("number") or "").strip().lstrip("#")
+                if not repo or not num.isdigit():
+                    continue
+                ident = f"#{num}"
+                if fr_digest_gate_done_in_done(doc, repo, ident):
+                    continue
+                row = None
+                for bucket in ("unaccepted", "accepted"):
+                    for cand in list(doc.get(bucket) or []):
+                        if isinstance(cand, dict) and _same(cand, repo, "FR", ident):
+                            row = cand
+                            doc[bucket].remove(cand)
+                            break
+                    if row is not None:
+                        break
+                if row is None:
+                    row = {
+                        "repo": repo,
+                        "task": "FR",
+                        "id": ident,
+                        "url": f"https://github.com/{repo}/issues/{num}",
+                    }
+                fin = dict(row)
+                fin["result"] = DIGEST_GATE_CHILDREN_DONE
+                fin["reconcile"] = "digest_gate_children_done"
+                _append_row_history(
+                    fin,
+                    str(gate.get("reason") or "held fr-digest gate complete"),
+                )
+                doc.setdefault("done", []).append(fin)
+                moved += 1
+
+            if moved < 1:
+                return 0
+            done = doc.get("done") or []
+            if len(done) > DONE_CAP:
+                doc["done"] = done[-DONE_CAP:]
+
+            def _stamp_fr_done(led: dict) -> None:
+                for gate in gates:
+                    repo = str(gate.get("repo") or "").strip()
+                    num = str(gate.get("number") or "").strip().lstrip("#")
+                    if repo and num.isdigit():
+                        led.setdefault("fr_done", {})[_lkey(repo, f"#{num}")] = _utc_now()
+
+            with contextlib.suppress(OSError):
+                _ledger_update(home, _stamp_fr_done)
+            try:
+                _write_queue(queue_path(home), doc)
+            except OSError:
+                return 0
+    except (TimeoutError, OSError):
+        return 0
+    return moved
+
+
+def reconcile_fr_digest_repos(repos, *, home: Path | None = None) -> list[dict]:
     """FR #9552 / #13786: close open fr-digests when every Depends-on child is closed.
 
     Used from github-resync (before enqueue) and offer_focus_top (!bored budget path)
     so gate rows do not stay offerable after the batch children land.
+    FR #13811: also archive held digests whose children are all closed.
     """
     out: list[dict] = []
     seen: set[str] = set()
@@ -766,6 +864,9 @@ def reconcile_fr_digest_repos(repos) -> list[dict]:
             import fr_digest_auto_close as _fac
 
             out.extend(_fac.reconcile_repo(repo) or [])
+    if home is not None and out:
+        with contextlib.suppress(Exception):
+            archive_digest_gate_children_done(home, out)
     return out
 
 
@@ -6072,6 +6173,8 @@ def fr_is_superseded(
     if fr_superseded_by_mrb(doc, repo, ident):
         return True
     if fr_superseded_by_open_closes_pr(repo, ident, open_closes):
+        return True
+    if fr_digest_gate_done_in_done(doc, repo, ident):
         return True
     return fr_superseded_by_done_pr(
         doc, repo, ident, open_pulls=open_pulls, fetched_repos=fetched_repos
@@ -17243,7 +17346,7 @@ def offer_focus_top(
                 digest_repos.add(_repo)
         if digest_repos:
             with contextlib.suppress(Exception):
-                reconcile_fr_digest_repos(sorted(digest_repos))
+                reconcile_fr_digest_repos(sorted(digest_repos), home=home)
     # FR #10998: stamp-only unless caller injects explicit checkers (tests / resync seams).
     depends_issue_open, depends_issue_fetch, fr_closed_issue_open, fr_merged_twin = (
         _offer_stamp_checkers(
@@ -23105,6 +23208,8 @@ def resync_from_github(
                 import fr_digest_auto_close as _fac
 
                 _digest_closed = _fac.reconcile_repo(repo) or []
+                if _digest_closed:
+                    archive_digest_gate_children_done(home, _digest_closed)
                 if any(
                     isinstance(r, dict) and r.get("action") == "closed"
                     for r in _digest_closed
@@ -24932,12 +25037,36 @@ def _ready_job(row: dict) -> dict | None:
     if not repo or not issue:
         return None
     title = str(row.get("title") or "").strip()
+    payload = row.get("payload")
+    if isinstance(payload, str):
+        with contextlib.suppress(json.JSONDecodeError):
+            payload = json.loads(payload)
+    if not isinstance(payload, dict):
+        payload = {}
+    labels = payload.get("labels") or []
+    label_names: list[str] = []
+    if isinstance(labels, list):
+        for item in labels:
+            if isinstance(item, dict):
+                name = str(item.get("name") or "").strip()
+            else:
+                name = str(item).strip()
+            if name:
+                label_names.append(name)
+    gate_probe = {
+        "task": "FR",
+        "title": title,
+        "body": str(payload.get("body") or ""),
+        "labels": label_names,
+        "line": title,
+    }
     # Watchdog and seat-wire receipts are audit rows. Handing them out makes
     # a copilot seat ACK and then GIVEUP because there is no pull request.
     if (
         REAP_SILENT_TITLE_RE.match(title)
         or SEAT_WIRE_RECEIPT_TITLE_RE.match(title)
-        or STALE_DIGEST_TITLE_RE.match(title)
+        or row_is_digest_gate(gate_probe)
+        or row_skip_fr_digest_parent(gate_probe)
     ):
         return None
     return {
