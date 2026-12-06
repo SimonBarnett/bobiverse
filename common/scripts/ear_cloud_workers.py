@@ -1331,11 +1331,12 @@ def _apply_bob_row_to_cursor_launcher(rd: Path, cwd: str, row: dict[str, str]) -
     """
     launcher = rd / "launch-cursor.ps1"
     via = "agent.cmd"
-    if not row or not _cli_is_grok(row.get("cli") or ""):
+    cli = str(row.get("cli") or "").strip() if row else ""
+    if not row or not _cli_is_grok(cli):
         (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
         return via
     model = str(row.get("model") or "").strip()
-    if _model_uses_cursor_agent(model):
+    if not _cli_is_grok_build(cli) and _model_uses_cursor_agent(model):
         (rd / "launch-via.txt").write_text(via + "\n", encoding="utf-8")
         return via
     grok_exe = _resolve_grok_agent_exe()

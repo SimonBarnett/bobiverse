@@ -102,3 +102,30 @@ def test_fr11394_seat_session_pins_grok_build_start_log():
     )
     assert 'start agent=Bob cli=Grok Build exe=' in src
     assert "IsGrokBuildCli" in src
+
+
+def test_fr11394_grok_build_cli_uses_agent_exe_even_for_composer(monkeypatch, tmp_path):
+    """Composer model ids must not force Cursor agent.cmd when cli is Grok Build (FR #11394)."""
+    fake = tmp_path / "agent.exe"
+    fake.write_bytes(b"stub")
+    monkeypatch.setattr(ecw, "_resolve_grok_agent_exe", lambda env=None: fake)
+    rd = tmp_path / "run"
+    rd.mkdir()
+    launcher = rd / "launch-cursor.ps1"
+    launcher.write_text(
+        "\n".join(
+            [
+                "$ErrorActionPreference = 'Stop'",
+                "$prompt = 'p'",
+                "& 'C:\\cursor\\agent.cmd' --trust --workspace 'C:\\w' -- $prompt",
+                "exit $LASTEXITCODE",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    row = {"cli": "Grok Build", "model": "composer-2.5", "effort": "low"}
+    via = ecw._apply_bob_row_to_cursor_launcher(rd, str(tmp_path / "ws"), row)
+    text = launcher.read_text(encoding="utf-8")
+    assert via == "agent.exe"
+    assert str(fake) in text
+    assert "agent.cmd" not in text
