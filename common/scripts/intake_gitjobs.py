@@ -6,13 +6,29 @@ import json
 import re
 
 
+_KEEP_TITLE_COUNTER_AFTER = frozenset({"item", "issue", "row", "id"})
+
+
 def intake_title_key(title: str, machine: str = "") -> str:
-    """Title identity after the reporting machine name and every digit run are gone."""
+    """Title identity after the reporting machine name and stray digit runs are gone.
+
+    Stall-style titles keep collapsing when only a trailing lag counter or a
+    replaced machine name differs. Queued rows that differ only by an ``item N``
+    suffix must stay distinct (FR #13598).
+    """
     text = (title or "").lower()
     machine = (machine or "").strip().lower()
     if machine:
         text = text.replace(machine, " ")
-    text = re.sub(r"\d+", " ", text)
+
+    def _digit_repl(match: re.Match[str]) -> str:
+        prefix = text[: match.start()].rstrip()
+        prev_word = prefix.rsplit(None, 1)[-1] if prefix else ""
+        if prev_word.rstrip(":") in _KEEP_TITLE_COUNTER_AFTER or prev_word == "#":
+            return match.group(0)
+        return " "
+
+    text = re.sub(r"\d+", _digit_repl, text)
     return re.sub(r"\s+", " ", text).strip()
 
 
