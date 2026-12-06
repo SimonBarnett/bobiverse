@@ -60,3 +60,9 @@ Get-Content <ai root>\bob\logs\stdout.log -Tail 40
 Get-CimInstance Win32_Process | ? CommandLine -match 'irc_agent.py --nick Bob-' | Select ProcessId,CommandLine   # must contain --host
 .\scripts\Assert-BobDigestWebhookLocal.ps1 -InstallRoot <ai root>\bob
 ```
+
+## Harvested lessons (intake)
+
+<!-- harvest-tip:intake-in_b5bcfe0c36d443c7 -->
+- Every ear command and seat MEF must export non-empty Syntax and Help or the host rejects the part. Seat nicks are machine-cursorN and machine-copilotN only. machine-cloudN is not a seat.
+<!-- harvest-lessons-eof -->

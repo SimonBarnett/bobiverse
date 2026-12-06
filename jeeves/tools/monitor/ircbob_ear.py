@@ -23,6 +23,9 @@ Restart-Service. Resume failure falls through to Restart.
 FR #9743: when more than one bob-ear / irc_agent child is present (duplicate ear),
 EXIT 1 with a Running-duplicate finding so a disconnected twin cannot drain
 outbox.pos ahead of the live ear.
+
+FR #12210: bounded PowerShell probes (taskkill on hang) so the check always
+returns one JSON line before monitor cycle kill (~90s); faster ear-child query.
 """
 from __future__ import annotations
 
@@ -48,6 +51,9 @@ from disk_starvation import min_free_gb, resolve_remediator, run_remediator
 from ear_down_gate import ear_down_gate
 
 DEFAULT_MAX_AGE_SEC = 900  # align with stale_digest
+DEFAULT_PS_PROBE_TIMEOUT_S = 20.0
+DEFAULT_HEAL_PS_TIMEOUT_S = 75.0
+DEFAULT_CHECK_BUDGET_S = 75.0  # stay under ~90s monitor child kill
 SERVICE_NAME = "ircBob"
 DEFAULT_INSTALL = Path(r"C:\ai\bob")
 ENOSPC_TAIL_BYTES = 256 * 1024
@@ -74,13 +80,99 @@ def _local_machine_id() -> str:
     except Exception:
         return raw.lower()
 _EAR_CHILD_PS = (
-    "@(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | "
-    "Where-Object { $_.CommandLine -and ("
-    "($_.CommandLine -match 'irc_agent\\.py' -and $_.CommandLine -match 'bobiverse') -or "
-    "($_.CommandLine -match 'bob-ear\\.exe') -or "
-    "($_.Name -match '(?i)^bob-ear')"
-    ") }).Count"
+    "$n = @(Get-Process -Name 'bob-ear' -ErrorAction SilentlyContinue).Count; "
+    "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" "
+    "-ErrorAction SilentlyContinue | ForEach-Object { "
+    "if ($_.CommandLine -match 'irc_agent\\.py' -and $_.CommandLine -match 'bobiverse') { $n++ } }; "
+    "$n"
 )
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        return max(0.1, float(raw))
+    except ValueError:
+        return default
+
+
+def _kill_process_tree(pid: int) -> None:
+    """FR #12210 / #9435: drop hung powershell/CIM grandchildren."""
+    if sys.platform != "win32" or pid <= 0:
+        return
+    taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
+    if not taskkill.is_file():
+        return
+    try:
+        subprocess.run(
+            [str(taskkill), "/PID", str(pid), "/T", "/F"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def _run_powershell_command(
+    command: str,
+    *,
+    timeout: float | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run PowerShell with a hard timeout; kill the tree when communicate stalls (FR #12210)."""
+    limit = float(timeout if timeout is not None else _env_float(
+        "BOB_IRCBOB_EAR_PROBE_TIMEOUT_S", DEFAULT_PS_PROBE_TIMEOUT_S
+    ))
+    argv = ["powershell", "-NoProfile", "-Command", command]
+    if sys.platform != "win32":
+        return subprocess.run(
+            argv, capture_output=True, text=True, timeout=limit, check=False
+        )
+    proc = subprocess.Popen(
+        argv,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        out, err = proc.communicate(timeout=limit)
+        return subprocess.CompletedProcess(argv, proc.returncode or 0, out, err)
+    except subprocess.TimeoutExpired as exc:
+        _kill_process_tree(proc.pid)
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        try:
+            proc.communicate(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        raise subprocess.TimeoutExpired(
+            exc.cmd, limit, output=exc.output, stderr=exc.stderr
+        ) from exc
+
+
+def _check_deadline() -> float | None:
+    """Monotonic deadline for the active check() (FR #12210)."""
+    raw = getattr(_check_deadline, "_deadline", None)
+    return float(raw) if raw is not None else None
+
+
+def _remaining_check_budget() -> float | None:
+    end = _check_deadline()
+    if end is None:
+        return None
+    return max(0.0, end - time.monotonic())
+
+
+def _timeout_cap(preferred: float) -> float:
+    rem = _remaining_check_budget()
+    if rem is None:
+        return preferred
+    return max(1.0, min(preferred, rem))
 
 
 def _parse_iso_age_s(raw: object, now: float) -> float | None:
@@ -112,17 +204,10 @@ def _service_state(name: str) -> str:
     if sys.platform != "win32":
         return "skipped"
     try:
-        r = subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                f"$s = Get-Service -Name '{name}' -ErrorAction SilentlyContinue; "
-                f"if (-not $s) {{ 'missing' }} else {{ $s.Status }}",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=30,
+        r = _run_powershell_command(
+            f"$s = Get-Service -Name '{name}' -ErrorAction SilentlyContinue; "
+            f"if (-not $s) {{ 'missing' }} else {{ $s.Status }}",
+            timeout=_timeout_cap(DEFAULT_PS_PROBE_TIMEOUT_S),
         )
         s = (r.stdout or "").strip()
         if s == "missing":
@@ -136,6 +221,8 @@ def _service_state(name: str) -> str:
         if err:
             return f"error:{err[:200]}"
         return "error:empty"
+    except subprocess.TimeoutExpired:
+        return "error:TimeoutExpired"
     except Exception as e:
         return f"error:{type(e).__name__}"
 
@@ -145,17 +232,10 @@ def _start_service(name: str) -> tuple[bool, str]:
     if sys.platform != "win32":
         return False, "skipped"
     try:
-        r = subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                f"Start-Service -Name '{name}' -ErrorAction Stop; "
-                f"(Get-Service -Name '{name}').Status",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=90,
+        r = _run_powershell_command(
+            f"Start-Service -Name '{name}' -ErrorAction Stop; "
+            f"(Get-Service -Name '{name}').Status",
+            timeout=_timeout_cap(DEFAULT_HEAL_PS_TIMEOUT_S),
         )
         out = (r.stdout or "").strip()
         err = (r.stderr or "").strip()
@@ -163,6 +243,8 @@ def _start_service(name: str) -> tuple[bool, str]:
             return True, out
         detail = out or err or f"exit={r.returncode}"
         return False, detail[:240]
+    except subprocess.TimeoutExpired:
+        return False, "TimeoutExpired"
     except Exception as e:
         return False, f"{type(e).__name__}: {e}"
 
@@ -175,18 +257,11 @@ def _restart_service(name: str) -> tuple[bool, str]:
     if sys.platform != "win32":
         return False, "skipped"
     try:
-        r = subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                f"Restart-Service -Name '{name}' -Force -ErrorAction Stop; "
-                f"Start-Sleep -Seconds 2; "
-                f"(Get-Service -Name '{name}').Status",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=120,
+        r = _run_powershell_command(
+            f"Restart-Service -Name '{name}' -Force -ErrorAction Stop; "
+            f"Start-Sleep -Seconds 2; "
+            f"(Get-Service -Name '{name}').Status",
+            timeout=_timeout_cap(DEFAULT_HEAL_PS_TIMEOUT_S),
         )
         out = (r.stdout or "").strip()
         err = (r.stderr or "").strip()
@@ -194,6 +269,8 @@ def _restart_service(name: str) -> tuple[bool, str]:
             return True, out
         detail = out or err or f"exit={r.returncode}"
         return False, detail[:240]
+    except subprocess.TimeoutExpired:
+        return False, "TimeoutExpired"
     except Exception as e:
         return False, f"{type(e).__name__}: {e}"
 
@@ -208,18 +285,11 @@ def _resume_service(name: str) -> tuple[bool, str]:
     if sys.platform != "win32":
         return False, "skipped"
     try:
-        r = subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                f"Resume-Service -Name '{name}' -ErrorAction Stop; "
-                f"Start-Sleep -Seconds 2; "
-                f"(Get-Service -Name '{name}').Status",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=90,
+        r = _run_powershell_command(
+            f"Resume-Service -Name '{name}' -ErrorAction Stop; "
+            f"Start-Sleep -Seconds 2; "
+            f"(Get-Service -Name '{name}').Status",
+            timeout=_timeout_cap(DEFAULT_HEAL_PS_TIMEOUT_S),
         )
         out = (r.stdout or "").strip()
         err = (r.stderr or "").strip()
@@ -227,6 +297,8 @@ def _resume_service(name: str) -> tuple[bool, str]:
             return True, out
         detail = out or err or f"exit={r.returncode}"
         return False, detail[:240]
+    except subprocess.TimeoutExpired:
+        return False, "TimeoutExpired"
     except Exception as e:
         return False, f"{type(e).__name__}: {e}"
 
@@ -239,11 +311,9 @@ def _ear_child_count() -> int | None:
     if sys.platform != "win32":
         return 1  # non-win: skip local child gate
     try:
-        r = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", _EAR_CHILD_PS],
-            capture_output=True,
-            text=True,
-            timeout=30,
+        r = _run_powershell_command(
+            _EAR_CHILD_PS,
+            timeout=_timeout_cap(DEFAULT_PS_PROBE_TIMEOUT_S),
         )
         raw = (r.stdout or "").strip()
         if r.returncode != 0:
@@ -254,6 +324,8 @@ def _ear_child_count() -> int | None:
             return max(0, int(raw))
         except ValueError:
             return None
+    except subprocess.TimeoutExpired:
+        return None
     except Exception:
         return None
 
@@ -596,6 +668,15 @@ def _missing_digest_overlay_blocked(
 
 
 def check(args):
+    budget = _env_float("BOB_IRCBOB_EAR_CHECK_BUDGET_S", DEFAULT_CHECK_BUDGET_S)
+    _check_deadline._deadline = time.monotonic() + budget  # type: ignore[attr-defined]
+    try:
+        return _check_impl(args)
+    finally:
+        _check_deadline._deadline = None  # type: ignore[attr-defined]
+
+
+def _check_impl(args):
     chair, digest = resolve_homes(args)
     path, digest_source, profile_home, install_cand = _resolve_digest_path(args)
     findings: list[str] = []
@@ -630,6 +711,10 @@ def check(args):
         and svc.strip().lower() == "running"
     ):
         pre_heal_child = _ear_child_alive()
+        if pre_heal_child is None:
+            notes.append(
+                "ear child probe timed out or failed (FR #12210; no heal on unknown)"
+            )
     # FR #11707: free disk before Restart-Service when ENOSPC correlates with
     # a dead or unprobed ear child (not when the child is already alive).
     if enospc_hits and local_mid and pre_heal_child is not True:
@@ -646,9 +731,16 @@ def check(args):
     if svc == "missing" and sys.platform == "win32":
         notes.append(f"local {SERVICE_NAME} service not installed on this host")
     else:
-        svc, heal_result, ear_child = _heal_local_ear(
-            svc, findings, notes, child_alive=pre_heal_child
-        )
+        rem = _remaining_check_budget()
+        if rem is not None and rem < 5.0:
+            notes.append(
+                f"local heal skipped: check budget exhausted ({rem:.1f}s left; FR #12210)"
+            )
+            ear_child = pre_heal_child
+        else:
+            svc, heal_result, ear_child = _heal_local_ear(
+                svc, findings, notes, child_alive=pre_heal_child
+            )
 
     if digest_source == "install_root_home":
         notes.append(f"digest read from install root home: {path}")

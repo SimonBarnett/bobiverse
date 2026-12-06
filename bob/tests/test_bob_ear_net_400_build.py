@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WF = ROOT / ".github" / "workflows" / "build-bob-ear-net.yml"
+WF = ROOT / ".github" / "workflows" / "build-bob-ear.yml"
 BUILD = ROOT / "bob" / "scripts" / "Build-BobEarNet.ps1"
 HOST = ROOT / "bob" / "dotnet" / "BobEar.Host" / "BobEar.Host.csproj"
 PROGRAM = ROOT / "bob" / "dotnet" / "BobEar.Host" / "Program.cs"
@@ -33,7 +33,7 @@ def test_bob_ear_net_publish_is_version_4_0_0():
 
 def test_bob_ear_net_workflow_publishes_4_0_0():
     text = _t(WF)
-    assert "name: build-bob-ear-net" in text
+    assert "name: build-bob-ear" in text
     assert "runs-on: windows-latest" in text
     assert "setup-dotnet@v4" in text
     assert "8.0.x" in text

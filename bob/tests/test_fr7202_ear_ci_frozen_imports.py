@@ -36,7 +36,7 @@ def test_frozen_graph_includes_shop_listen_and_chair_health():
     assert "common/scripts/unregister_cmd.py" in frozen
 
 
-def test_ear_workflow_paths_cover_frozen_common_scripts():
+def test_ear_workflow_paths_cover_net_publish_allowlist():
     text = EAR_WF.read_text(encoding="utf-8")
     on = _on_block(text)
     pr_paths = _event_block(on, "pull_request")
@@ -46,6 +46,5 @@ def test_ear_workflow_paths_cover_frozen_common_scripts():
     for rel in want:
         assert rel in pr_paths, f"ear pull_request path filter missing {rel}"
         assert rel in push_paths, f"ear push path filter missing {rel}"
-    # No extra common/scripts globs that skip the allowlist (would hide missing pins).
-    assert "common/scripts/**" not in pr_paths
-    assert "common/scripts/*" not in pr_paths.splitlines()
+    assert "Build-BobEarNet.ps1" in pr_paths
+    assert "bob/dotnet/BobEar.Host/**" in pr_paths

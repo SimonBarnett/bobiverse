@@ -15,7 +15,7 @@ from repo_layout import ROOT
 EAR_WF = ROOT / ".github" / "workflows" / "build-bob-ear.yml"
 TRAY_WF = ROOT / ".github" / "workflows" / "build-bob-tray.yml"
 WORKER_WF = ROOT / ".github" / "workflows" / "build-bob-worker.yml"
-EAR_BUILD = ROOT / "bob" / "scripts" / "Build-BobEar.ps1"
+EAR_BUILD = ROOT / "bob" / "scripts" / "Build-BobEarNet.ps1"
 EAR_DOCS = ROOT / "bob" / "docs" / "bob-ear.md"
 TRAY_DOCS = ROOT / "bob" / "docs" / "bob-tray-dialogs.md"
 
@@ -56,7 +56,7 @@ def test_fr7179_ear_workflow_push_main_and_pr_paths():
         assert rel in pr_paths, f"ear pull_request path filter missing {rel}"
         assert rel in push_paths, f"ear push path filter missing {rel}"
     assert "runs-on: windows-latest" in text
-    assert "Build-BobEar.ps1" in text
+    assert "Build-BobEarNet.ps1" in text
     assert "upload-artifact@v4" in text
     assert "name: bob-ear" in text
     assert "provenance.txt" in text
@@ -68,12 +68,12 @@ def test_fr7179_ear_workflow_push_main_and_pr_paths():
     assert EAR_BUILD.is_file()
 
 
-def test_fr7179_ear_path_filters_include_gitclaim():
-    """irc_agent imports gitclaim; a gitclaim-only PR must still rebuild the ear."""
+def test_fr7179_ear_path_filters_include_net_host():
+    """Net8 host edits must rebuild the bob-ear CI artifact."""
     on = _on_block(_text(EAR_WF))
     for event in ("pull_request", "push"):
         block = _event_block(on, event)
-        assert "common/scripts/gitclaim.py" in block, f"{event} missing gitclaim.py"
+        assert "bob/dotnet/BobEar.Host/**" in block, f"{event} missing BobEar.Host"
 
 
 def test_fr7179_ear_no_hard_behavior_pin():

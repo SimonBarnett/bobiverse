@@ -161,6 +161,8 @@ When an online shop has `workers=[]` and `!startworker` gets **no** ACK/NACK, th
 
 **FR #10561 probes:** unknown service state (`error:` from Get-Service) or unknown child probe (`ear_child_alive=null`) produce findings only — no Start/Resume/Restart. `missing` service is report-only (no heal).
 
+**FR #12210 bounded probes:** PowerShell service/child/heal calls use hard timeouts with `taskkill /T` on hang so the script always prints one JSON line within `BOB_IRCBOB_EAR_CHECK_BUDGET_S` (default 75s). Env: `BOB_IRCBOB_EAR_PROBE_TIMEOUT_S`. Ear-child count uses `Get-Process bob-ear` plus filtered `Win32_Process` for `irc_agent.py`, not a full-process CIM walk.
+
 **FR #9496:** when Status is **Running** and the child probe **confirms** no `bob-ear.exe` / `irc_agent.py` child, EXIT 1 with `Running without bob-ear child` and try one `Restart-Service` (`heal=restarted|failed`). Start-Service alone is a no-op while nssm still says Running. Recent `ENOSPC` / errno 28 / "No space left on device" in install `logs/stderr.log` (or stdout) is also a loud finding (`enospc=true`). TipForm `Get-BobTrayIrcBobServiceStatus` returns `Running-no-child` for that false-healthy state so `Resolve-BobTrayDigestFailNote` paints `digest ear-offline:`. `Start-BobFleetTray` never treats service Running alone as ear-up. Never touches Ergo / BobIrcd. Remote WinRM heal is out of scope.
 
 **FR #11707:** when `enospc=true`, run local `Invoke-BobiverseDiskStarvationRemediate` **before** ear heal so `Restart-Service` is not attempted on a full volume (`enospc_remediate` in the JSON payload). Opt out with `BOB_IRCBOB_EAR_ENOSPC_REMEDIATE=0`.
