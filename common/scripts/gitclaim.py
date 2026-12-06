@@ -3541,6 +3541,11 @@ def tipform_restore_escalate_reason(
 # FR #11716 / #10487: silent-process watchdog intake receipts, not shop FR work.
 REAP_SILENT_TITLE_RE = re.compile(r"(?i)^reap:\s*silent\b")
 
+# FR #12206: github_rate_limit monitor intake receipts, not shop FR work.
+GITHUB_RATE_LIMIT_RECEIPT_TITLE_RE = re.compile(
+    r"(?i)^github core rate limit exhausted\b"
+)
+
 # FR #11880: ear ``ear_nack_intake`` seat wire receipts (NACK/GIVEUP/!bored NAK), not shop FR work.
 SEAT_WIRE_RECEIPT_TITLE_RE = re.compile(
     r"(?i)^seat\s+(?:GIVEUP|NACK)\s+"
@@ -3588,6 +3593,9 @@ def issue_skip_fr_reason(
     # FR #11716: watchdog already reaped the pid; intake is an audit receipt only.
     if REAP_SILENT_TITLE_RE.match(title_s):
         return "silent_reap_receipt"
+    # FR #12206: monitor filed transient rate-limit exhaustion; auto-close when recovered.
+    if GITHUB_RATE_LIMIT_RECEIPT_TITLE_RE.match(title_s):
+        return "github_rate_limit_receipt"
     # FR #11880: bob-ear already filed the shop NACK/GIVEUP line; intake is audit only.
     if SEAT_WIRE_RECEIPT_TITLE_RE.match(title_s):
         return "seat_wire_intake_receipt"
