@@ -139,6 +139,8 @@ def test_bored_replies_in_the_shop_channel():
     assert "feed=FR SimonBarnett/bobiverse#3" in out
     assert "again=" in out
     assert "again=FR" not in out
+    assert "giveup-still=" in out
+    assert "giveup-still=FR" not in out
 
 
 def test_join_priv_ops_simon_and_ears():
