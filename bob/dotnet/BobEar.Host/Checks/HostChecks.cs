@@ -51,6 +51,8 @@ public static class HostChecks
                 return Spawn();
             case "seat":
                 return Seat();
+            case "drain":
+                return DrainWait();
             case "dial":
                 return DialChecks.Run();
             default:
@@ -248,6 +250,87 @@ public static class HostChecks
         var liveKept = SeatDigest.Captured.Count(line => line == "remove marchhare-cursor1") == kept;
         Console.WriteLine(gone && held && liveKept ? "reconcile-gone=yes" : "reconcile-gone=no");
         return 0;
+    }
+
+    static int DrainWait()
+    {
+        var drain = File.ReadAllText(FindSource("LiveEar.cs"));
+        var waitAt = drain.IndexOf("drain-wait nick=", StringComparison.Ordinal);
+        var killAt = drain.IndexOf("held.Dispose()", StringComparison.Ordinal);
+        Console.WriteLine(waitAt >= 0 && killAt > waitAt ? "drain-order=wait-then-stop" : "drain-order=no");
+        var root = Path.Combine(Path.GetTempPath(), "seat-drain-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var models = Path.Combine(root, "models.json");
+        File.WriteAllText(models, "{\"agents\":[{\"agent\":\"Bob\",\"cli\":\"Grok Build\",\"model\":\"composer-2.5\",\"effort\":\"\"}]}");
+        var savedModels = Environment.GetEnvironmentVariable("BOB_MODELS_FIXTURE");
+        var savedHold = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_HOLD");
+        var savedRelease = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_RELEASE");
+        Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", models);
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_HOLD", "1");
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_RELEASE", null);
+        var logs = new List<string>();
+        var frames = new[]
+        {
+            ":irc 001 marchhare-cursor1 :welcome\n",
+            ":marchhare-cursor1!u@h JOIN #marchhare\n",
+            ":Jeeves!j@h PRIVMSG #marchhare :marchhare-cursor1: FR SimonBarnett/jeeves-mcp#121 https://github.com/SimonBarnett/jeeves-mcp/issues/121\n",
+            "PING :lag\n",
+        };
+        var socket = new OpenSocket(frames);
+        SeatSession? session = null;
+        try
+        {
+            session = SeatSession.Begin(socket, root, "marchhare", "marchhare-cursor1", logs.Add, CancellationToken.None);
+            var busy = SpinWait.SpinUntil(() => session.Busy, TimeSpan.FromSeconds(5));
+            Console.WriteLine(busy ? "busy=yes" : "busy=no");
+            Console.WriteLine(socket.Sent.Any(line => line.Contains("PONG :lag", StringComparison.Ordinal)) ? "pong-while-task=yes" : "pong-while-task=no");
+            var boredBefore = socket.Sent.Count(line => line.Contains(":!bored", StringComparison.Ordinal));
+            session.Retire();
+            Thread.Sleep(1500);
+            Console.WriteLine(session.Running && session.Busy ? "still-on-task=yes" : "still-on-task=no");
+            Console.WriteLine(socket.Sent.Count(line => line.Contains(":!bored", StringComparison.Ordinal)) == boredBefore ? "no-bored-while-task=yes" : "no-bored-while-task=no");
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_RELEASE", "1");
+            var stopped = SpinWait.SpinUntil(() => !session.Running, TimeSpan.FromSeconds(5));
+            Console.WriteLine(stopped ? "stopped-after-task=yes" : "stopped-after-task=no");
+            Console.WriteLine(logs.Any(line => line.Contains("drain nick=marchhare-cursor1 reason=task finished", StringComparison.Ordinal)) ? "finished-then-stop=yes" : "finished-then-stop=no");
+            Console.WriteLine(socket.Sent.Count(line => line.Contains(":!bored", StringComparison.Ordinal)) == boredBefore ? "no-bored-after=yes" : "no-bored-after=no");
+        }
+        finally
+        {
+            session?.Dispose();
+            Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", savedModels);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_HOLD", savedHold);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_RELEASE", savedRelease);
+        }
+        return 0;
+    }
+
+    sealed class OpenSocket : IEarSocket
+    {
+        readonly Queue<string> _frames;
+        public List<string> Sent { get; } = new();
+
+        public OpenSocket(IEnumerable<string> frames) => _frames = new Queue<string>(frames);
+
+        public Task ConnectAsync(Uri uri, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task SendTextAsync(string line, CancellationToken cancellationToken)
+        {
+            Sent.Add(line);
+            return Task.CompletedTask;
+        }
+
+        public async Task<string?> ReceiveTextAsync(CancellationToken cancellationToken)
+        {
+            if (_frames.Count > 0)
+            {
+                return _frames.Dequeue();
+            }
+            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     sealed class HoldingSocket : IEarSocket

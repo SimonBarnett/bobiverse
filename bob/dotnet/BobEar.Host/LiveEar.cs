@@ -113,6 +113,12 @@ public sealed class LiveEar : IEarHost
             {
                 continue;
             }
+            if (held.Session is { Busy: true } session)
+            {
+                session.Retire();
+                _log("drain-wait nick=" + nick);
+                continue;
+            }
             _held.Remove(held);
             held.Dispose();
             _log("drain=" + nick);
