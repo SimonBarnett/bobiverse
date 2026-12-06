@@ -149,7 +149,7 @@ def test_duplicate_after_done_hold_prunes_unaccepted(tmp_path, monkeypatch):
 
 
 def test_done_mrb_pass_does_not_clear_fix_hold(tmp_path, monkeypatch):
-    """Hostile MRB #6583: earlier MRB PASS must not clear a FIX hold on same pull."""
+    """Hostile MRB #6583 / FR #12341: earlier MRB PASS must not clear a FIX hold on same pull."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     monkeypatch.setattr(
         "mrb_merge_gate.fetch_issue_comments",
