@@ -969,6 +969,17 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r")"
 )
 
+# FR #13831: intake-FR twin / just-merged-MRB playbooks (class #13826 / in_ens_315df22e82b5).
+_MRB_INTAKE_FR_TWIN_LESSON_RE = re.compile(
+    r"(?i)(?:"
+    r"intake\s+fr\s+restates[\s\S]{0,240}just-merged\s+mrb\s+tip|"
+    r"just-merged\s+mrb\s+tip[\s\S]{0,240}(?:done\s+with\s+the\s+existing\s+merged\s+pr|"
+    r"merged\s+pr\s+url)|"
+    r"mrb\s+follow[- ]?up\s+pr\s+fixes\s+an\s+fr\s+nit|"
+    r"close\s+the\s+intake\s+fr\s+against\s+the\s+fixing\s+pr"
+    r")"
+)
+
 # FR #11642: chair !bored / IRC reader lock playbooks ship in product code first.
 _CHAIR_MRB_ON_MAIN_ANCHOR_RE = re.compile(
     r"(?i)bored_reader_try_lock|\bbored_reader\b"
@@ -986,6 +997,8 @@ def is_mrb_skill_playbook_lesson(text: str) -> bool:
     if not t.strip():
         return False
     if is_mrb_process_routing_lesson(t):
+        return True
+    if _MRB_INTAKE_FR_TWIN_LESSON_RE.search(t):
         return True
     return bool(_MRB_SKILL_PLAYBOOK_RE.search(t))
 
