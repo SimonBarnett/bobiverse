@@ -162,6 +162,7 @@ public static class DialChecks
         public List<string> Sent { get; } = new();
         public string Connected { get; private set; } = "";
         public bool Hold { get; init; }
+        public bool IsOpen => Hold || _frames.Count > 0;
 
         public ScriptSocket(IEnumerable<string> frames) => _frames = new Queue<string>(frames);
 

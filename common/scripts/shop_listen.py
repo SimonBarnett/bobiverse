@@ -336,9 +336,12 @@ def is_shop_worker_nick(nick: str, channel: str) -> bool:
     n = (nick or "").strip()
     if not n or n.lower().startswith("bob-") or n.lower() in ("jeeves", "simon"):
         return False
-    cloud = bobreport.parse_cloud_seat_nick(n) or bobreport.parse_copilot_seat_nick(n)
-    if cloud:
-        mid = cloud[0]
+    typed = (
+        bobreport.parse_cursor_seat_nick(n)
+        or bobreport.parse_copilot_seat_nick(n)
+    )
+    if typed:
+        mid = typed[0]
     else:
         mid = bobreport.parse_talk_seat_nick(n) or (
             bobreport.parse_worker_nick(n)[0] if bobreport.parse_worker_nick(n) else None
@@ -1115,7 +1118,10 @@ def handle_shop_worker_line(
     # Named shop seats: <machine>-cloudN / -cursorN / -copilotN (not pid workers).
     # Leaving them out of this parse made every ACK/DONE/GIVEUP status=bad-nick
     # (FR #13202: redqueen-cursor1 ACK then Jeeves GIVEUP bad-nick — never DONE).
-    named = bobreport.parse_cloud_seat_nick(nick) or bobreport.parse_copilot_seat_nick(nick)
+    named = (
+        bobreport.parse_cursor_seat_nick(nick)
+        or bobreport.parse_copilot_seat_nick(nick)
+    )
     if named:
         mid = named[0]
         slot = str(named[1])

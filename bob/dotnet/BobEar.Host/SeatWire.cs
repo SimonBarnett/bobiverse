@@ -1,4 +1,4 @@
-using System.Reflection;
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 namespace BobEar.Host;
@@ -18,6 +18,17 @@ public static class SeatWire
     static readonly Regex ErrorId = new(
         @"FullyQualifiedErrorId\s*:\s*(\S+)",
         RegexOptions.CultureInvariant);
+
+    // FR #8049 / #13600: bare HTTP status tokens are not shop messages (tray meter uses the same shapes).
+    static readonly Regex BareHttpShopPayload = new(
+        @"^(?:provider-http-\d{3}|HTTP\s*\d{3}|\d{3})$",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    public static bool IsBareHttpShopPayload(string? payload)
+    {
+        var text = (payload ?? "").Trim();
+        return text.Length > 0 && BareHttpShopPayload.IsMatch(text);
+    }
 
     public static SeatJob? ParseAssign(string? body, string nick)
     {
@@ -100,6 +111,10 @@ public static class SeatWire
             {
                 continue;
             }
+            if (IsBareHttpShopPayload(line))
+            {
+                continue;
+            }
             return line.Length > 160 ? line[..157] + "..." : line;
         }
         return "";
@@ -140,10 +155,10 @@ public static class SeatWire
 
     public static string ReadBuild(string installRoot)
     {
-        var version = Assembly.GetExecutingAssembly().GetName().Version;
-        if (version != null)
+        var actual = EarProductVersion();
+        if (actual.Length > 0)
         {
-            return version.ToString(3);
+            return actual;
         }
         foreach (var rel in new[] { "VERSION", Path.Combine("bob", "VERSION") })
         {
@@ -159,6 +174,39 @@ public static class SeatWire
             }
         }
         return "unknown";
+    }
+
+    public static string EarProductVersion()
+    {
+        var path = Environment.ProcessPath ?? "";
+        if (!Path.GetFileName(path).Equals("bob-ear.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            var beside = Path.Combine(AppContext.BaseDirectory, "bob-ear.exe");
+            if (File.Exists(beside))
+            {
+                path = beside;
+            }
+        }
+        if (path.Length == 0 || !File.Exists(path))
+        {
+            return "";
+        }
+        var info = FileVersionInfo.GetVersionInfo(path);
+        var product = (info.ProductVersion ?? "").Trim();
+        var plus = product.IndexOf('+');
+        if (plus >= 0)
+        {
+            product = product[..plus].Trim();
+        }
+        if (product.Length > 0)
+        {
+            return product;
+        }
+        if (info.FileMajorPart == 0 && info.FileMinorPart == 0 && info.FileBuildPart == 0)
+        {
+            return "";
+        }
+        return info.FileMajorPart + "." + info.FileMinorPart + "." + info.FileBuildPart;
     }
 
     public static string FindAgent()

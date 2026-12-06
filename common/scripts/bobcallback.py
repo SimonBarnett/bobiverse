@@ -876,6 +876,33 @@ def digest_fuel_lock_fingerprint(get_status: int, post_status: int) -> str:
     return ""
 
 
+def _report_frame_for_dialog(home: Path, *, rebuild: bool) -> dict | None:
+    """Public report document for the pool dialog, including seat nick arrays.
+
+    The stored digest file is not that document: its ``workers`` values can be
+    empty objects, and painting it clears the seat lines.
+    """
+    import digest_ws
+
+    if not rebuild:
+        cached = bobreport.last_good_report_doc()
+        if digest_ws.frame_has_seats(cached):
+            return cached if isinstance(cached, dict) else None
+    doc = None
+    try:
+        doc = bobreport.build_digest_object(
+            home, "digest", budget_s=bobreport.report_build_budget_s()
+        )
+    except Exception:
+        doc = None
+    if digest_ws.frame_has_seats(doc):
+        return doc if isinstance(doc, dict) else None
+    cached = bobreport.last_good_report_doc()
+    if digest_ws.frame_has_seats(cached):
+        return cached if isinstance(cached, dict) else None
+    return None
+
+
 def handle_report_post(
     headers: dict[str, str],
     body: bytes | str,
@@ -948,6 +975,15 @@ def handle_report_post(
         return 400, b""
     if eid:
         webhook_queue.mark_done(home, eid, result={"ok": True, "changed": bool(out.changed)})
+    if out.changed:
+        try:
+            doc = _report_frame_for_dialog(home, rebuild=True)
+            if doc is not None:
+                import digest_ws
+
+                digest_ws.live.publish(doc)
+        except Exception:
+            pass
     if out.body is not None:
         return 200, out.body
     if not out.changed:
@@ -1580,6 +1616,21 @@ def make_handler(
                     self.close_connection = True
 
         def do_GET(self) -> None:
+            route = (self.path or "").split("?", 1)[0]
+            if route == "/bob/v1/report/ws":
+                import digest_ws
+
+                if digest_ws.wants_upgrade(self.headers):
+                    try:
+                        snap = _report_frame_for_dialog(home, rebuild=False)
+                        if snap is not None:
+                            digest_ws.live.publish(snap)
+                    except Exception:
+                        pass
+                    digest_ws.accept(self)
+                    return
+                self._reply(426, b'{"error":"upgrade_required"}')
+                return
             self._run("GET")
 
         def do_HEAD(self) -> None:

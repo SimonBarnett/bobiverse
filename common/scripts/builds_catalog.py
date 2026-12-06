@@ -245,14 +245,11 @@ def save_builds_sql(entries: Iterable[BuildCatalogEntry]) -> int:
         return len(rows)
 
 
-def load_catalog_file(home: Path | str) -> list[BuildCatalogEntry]:
-    if _builds_sql():
-        rows = _load_builds_sql()
-        if rows is not None:
-            return rows
+def _load_catalog_file_json(home: Path | str) -> list[BuildCatalogEntry] | None:
+    """Parse ``builds-catalog.json``. ``None`` when the file is absent."""
     path = catalog_path(home)
     if not path.is_file():
-        return []
+        return None
     try:
         raw = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, json.JSONDecodeError):
@@ -265,6 +262,18 @@ def load_catalog_file(home: Path | str) -> list[BuildCatalogEntry]:
         if entry is not None:
             out.append(entry)
     return out
+
+
+def load_catalog_file(home: Path | str) -> list[BuildCatalogEntry]:
+    """FR #13485: on-disk catalog wins when present so edits need no ircJeeves restart."""
+    file_rows = _load_catalog_file_json(home)
+    if file_rows is not None:
+        return file_rows
+    if _builds_sql():
+        rows = _load_builds_sql()
+        if rows is not None:
+            return rows
+    return []
 
 
 def catalog_to_public_list(entries: Iterable[BuildCatalogEntry]) -> list[dict]:
