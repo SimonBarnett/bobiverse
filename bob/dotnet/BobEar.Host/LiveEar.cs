@@ -4,18 +4,24 @@ namespace BobEar.Host;
 
 public sealed class HeldSeat : IDisposable
 {
-    public HeldSeat(string nick, ComposedSeat part, int pid)
+    public HeldSeat(string nick, ComposedSeat part, int pid, SeatSession? session)
     {
         Nick = nick;
         Part = part;
         Pid = pid;
+        Session = session;
     }
 
     public string Nick { get; }
     public ComposedSeat Part { get; }
     public int Pid { get; }
-    public bool Alive => SeatStarter.Alive(Pid);
-    public void Dispose() => Part.Dispose();
+    public SeatSession? Session { get; }
+    public bool Alive => Session != null ? Session.Running : SeatStarter.Alive(Pid);
+    public void Dispose()
+    {
+        Session?.Dispose();
+        Part.Dispose();
+    }
 }
 
 public sealed class LiveEar : IEarHost
@@ -24,6 +30,7 @@ public sealed class LiveEar : IEarHost
     readonly CommandCatalog _catalog;
     readonly Action<string> _log;
     readonly List<HeldSeat> _held = new();
+    CancellationToken _stopping;
 
     public LiveEar(string machine, string installRoot, string home, CommandCatalog catalog, Action<string>? log = null)
     {
@@ -54,6 +61,8 @@ public sealed class LiveEar : IEarHost
             _store.Write(seatType, target);
         }
     }
+
+    public void UseStop(CancellationToken stopping) => _stopping = stopping;
 
     public void EnsureStored()
     {
@@ -115,13 +124,13 @@ public sealed class LiveEar : IEarHost
             {
                 break;
             }
-            var started = SeatStarter.TryStart(InstallRoot, Machine, nick, meta.Metadata.SeatType, _log);
+            var started = SeatStarter.TryStart(InstallRoot, Machine, nick, meta.Metadata.SeatType, _log, _stopping);
             if (!started.Ok)
             {
                 part.Dispose();
                 break;
             }
-            _held.Add(new HeldSeat(nick, part, started.Pid));
+            _held.Add(new HeldSeat(nick, part, started.Pid, started.Session));
             created.Add(nick);
             _log("spawn=" + nick + " type=" + part.Type + " part=" + part.Value.GetType().Name + " id=" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(part.Value));
         }

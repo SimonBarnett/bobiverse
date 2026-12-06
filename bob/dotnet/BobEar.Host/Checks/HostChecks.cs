@@ -43,10 +43,14 @@ public static class HostChecks
                 return 0;
             case "auth":
                 return Auth(args.ElementAtOrDefault(1) ?? Path.Combine(Path.GetTempPath(), "auth-" + Guid.NewGuid().ToString("N") + ".json"));
+            case "authpath":
+                return AuthPathChecks.Run(args.Skip(1).ToArray());
             case "store":
                 return Store(args.ElementAtOrDefault(1) ?? Path.Combine(Path.GetTempPath(), "store-" + Guid.NewGuid().ToString("N")));
             case "spawn":
                 return Spawn();
+            case "seat":
+                return Seat();
             case "dial":
                 return DialChecks.Run();
             default:
@@ -108,6 +112,208 @@ public static class HostChecks
             Console.WriteLine(line);
         }
         return 0;
+    }
+
+    static int Seat()
+    {
+        var sentence = SeatWire.FailureSentence("The term 'agent.exe' is not recognized as the name of a cmdlet, function, script file, or operable program.");
+        Console.WriteLine("sentence=" + sentence);
+        Console.WriteLine("signin=" + SeatWire.NotStarted("0;grok\nGrok Build\nChoose a sign-in method\nSign in with Grok"));
+        var root = Path.Combine(Path.GetTempPath(), "seat-net-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "VERSION"), "3.0.2065\n");
+        var frames = new[]
+        {
+            ":irc 001 marchhare-cursor1 :welcome\n",
+            ":marchhare-cursor1!u@h JOIN #marchhare\n",
+            ":Jeeves!j@h PRIVMSG #marchhare :marchhare-cursor1: FR SimonBarnett/jeeves-mcp#121 https://github.com/SimonBarnett/jeeves-mcp/issues/121\n",
+            ":Jeeves!j@h PRIVMSG #marchhare :marchhare-cursor1: FR SimonBarnett/jeeves-mcp#121 https://github.com/SimonBarnett/jeeves-mcp/issues/121\n",
+        };
+        var socket = new SeatScriptSocket(frames);
+        var models = Path.Combine(root, "models.json");
+        File.WriteAllText(models, "{\"agents\":[{\"agent\":\"Bob\",\"cli\":\"Grok Build\",\"model\":\"composer-2.5\",\"effort\":\"\"},{\"agent\":\"Copilot\",\"cli\":\"Copilot\",\"model\":\"gpt-5.3-codex\",\"effort\":\"high\"}]}");
+        var previous = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT");
+        var savedModels = Environment.GetEnvironmentVariable("BOB_MODELS_FIXTURE");
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
+        Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", models);
+        try
+        {
+            var bob = SeatModels.For("cursor");
+            var copilotRow = SeatModels.For("copilot");
+            Console.WriteLine("bob-model=" + bob.Model);
+            Console.WriteLine("copilot-model=" + copilotRow.Model);
+            Console.WriteLine("copilot-effort=" + copilotRow.Effort);
+            SeatSession.Exercise(socket, root, "marchhare", "marchhare-cursor1", _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", previous);
+            Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", savedModels);
+        }
+        var sent = socket.Sent.Select(line => line.TrimEnd('\r', '\n')).ToList();
+        Console.WriteLine(sent.Any(line => line.StartsWith("NICK marchhare-cursor1", StringComparison.Ordinal)) ? "nick=yes" : "nick=no");
+        Console.WriteLine(sent.Any(line => line.Contains("HELO model=composer-2.5 nick=marchhare-cursor1", StringComparison.Ordinal)) ? "helo=yes" : "helo=no");
+        var ear = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "unknown";
+        var helo = sent.FirstOrDefault(line => line.Contains("HELO model=", StringComparison.Ordinal)) ?? "";
+        Console.WriteLine(helo.Contains("build=" + ear, StringComparison.Ordinal) && !helo.Contains("3.0.2065", StringComparison.Ordinal) ? "build=match" : "build=no");
+        Console.WriteLine(sent.Contains("PRIVMSG #marchhare :!bored") ? "bored=yes" : "bored=no");
+        Console.WriteLine(sent.Contains("PRIVMSG #marchhare :ACK FR SimonBarnett/jeeves-mcp#121") ? "ack=yes" : "ack=no");
+        Console.WriteLine(sent.Any(line => line.Contains("reason=agent launch is held", StringComparison.Ordinal)) ? "reason=yes" : "reason=no");
+        Console.WriteLine(sent.Any(line => line.Contains("NACK FR SimonBarnett/jeeves-mcp#121 reason=agent launch is held", StringComparison.Ordinal)) ? "nack-reason=yes" : "nack-reason=no");
+        var nackAt = sent.FindIndex(line => line.Contains("NACK FR SimonBarnett/jeeves-mcp#121", StringComparison.Ordinal));
+        Console.WriteLine(nackAt >= 0 && nackAt + 1 < sent.Count && sent[nackAt + 1].Contains("!bored", StringComparison.Ordinal) ? "nack-bored=yes" : "nack-bored=no");
+        var caps = SeatDigest.Captured.ToArray();
+        var doingAt = Array.FindIndex(caps, line => line.StartsWith("doing ", StringComparison.Ordinal));
+        Console.WriteLine(doingAt > 0 && caps[doingAt - 1].StartsWith("idle ", StringComparison.Ordinal) ? "digest-idle-before=yes" : "digest-idle-before=no");
+        Console.WriteLine(caps.Any(line => line.StartsWith("upsert ", StringComparison.Ordinal)) ? "digest-start=yes" : "digest-start=no");
+        Console.WriteLine(caps.Any(line => line.StartsWith("remove ", StringComparison.Ordinal)) ? "digest-remove=yes" : "digest-remove=no");
+        Console.WriteLine(sent.Any(line => line.Contains("not-run", StringComparison.Ordinal)) ? "not-run=yes" : "not-run=no");
+        Console.WriteLine(sent.Any(line => line.Contains("exit_1", StringComparison.Ordinal)) ? "code=yes" : "code=no");
+        Console.WriteLine(sent.Any(line => line.Contains("python", StringComparison.OrdinalIgnoreCase)) ? "python=yes" : "python=no");
+        Console.WriteLine("runtime=net8");
+        var src = Path.Combine(root, "machine-auth.json");
+        File.WriteAllText(src, "{\"demo\":{}}");
+        var before = AuthJsonGuard.Acl(src);
+        var saved = Environment.GetEnvironmentVariable("BOB_GROK_AUTH_PATH");
+        Environment.SetEnvironmentVariable("BOB_GROK_AUTH_PATH", src);
+        var got = SeatAuth.Provision(Path.Combine(root, "seat"));
+        Environment.SetEnvironmentVariable("BOB_GROK_AUTH_PATH", saved);
+        Console.WriteLine(got.Error.Length == 0 && File.Exists(got.AuthPath) ? "auth=yes" : "auth=no");
+        Console.WriteLine(AuthJsonGuard.Acl(src) == before ? "dacl=same" : "dacl=changed");
+        var idleFrames = new[]
+        {
+            ":irc 001 marchhare-cursor1 :welcome\n",
+            ":marchhare-cursor1!u@h JOIN #marchhare\n",
+        };
+        var idle = new HoldingSocket(idleFrames, TimeSpan.FromMilliseconds(1500));
+        var savedGap = Environment.GetEnvironmentVariable("BOB_EAR_BORED_EVERY_S");
+        Environment.SetEnvironmentVariable("BOB_EAR_BORED_EVERY_S", "1");
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
+        Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", models);
+        try
+        {
+            SeatSession.Exercise(idle, root, "marchhare", "marchhare-cursor1", _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BOB_EAR_BORED_EVERY_S", savedGap);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", previous);
+            Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", savedModels);
+        }
+        var idleBored = idle.Sent.Count(line => line.Contains(":!bored", StringComparison.Ordinal));
+        Console.WriteLine("minute-bored=" + idleBored);
+        var bill = Path.Combine(root, "billing.json");
+        File.WriteAllText(bill, "{\"config\":{\"creditUsagePercent\":28,\"currentPeriod\":{\"end\":\"2099-01-01T00:00:00Z\"}}}");
+        var savedBill = Environment.GetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE");
+        Environment.SetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE", bill);
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
+        SeatDigest.ResetPool();
+        var poolAt = DateTime.UnixEpoch.AddSeconds(1_700_000_000);
+        try
+        {
+            Console.WriteLine(SeatDigest.PublishPool("marchhare", poolAt, _ => { }) ? "pool-first=yes" : "pool-first=no");
+            Console.WriteLine(SeatDigest.PublishPool("marchhare", poolAt.AddSeconds(30), _ => { }) ? "pool-skip=no" : "pool-skip=yes");
+            Console.WriteLine(SeatDigest.PublishPool("marchhare", poolAt.AddSeconds(60), _ => { }) ? "pool-minute=yes" : "pool-minute=no");
+            Console.WriteLine(SeatDigest.Captured.Any(line => line == "pool marchhare remaining=72") ? "pool-remaining=72" : "pool-remaining=no");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE", savedBill);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", previous);
+        }
+        var listed = Path.Combine(root, "workers.json");
+        File.WriteAllText(listed, "{\"worker_list\":[{\"nick\":\"marchhare-cloud1\"},{\"nick\":\"marchhare-cursor1\"},{\"nick\":\"Bob-marchhare\"}]}");
+        var savedWorkers = Environment.GetEnvironmentVariable("BOB_DIGEST_WORKERS_FIXTURE");
+        Environment.SetEnvironmentVariable("BOB_DIGEST_WORKERS_FIXTURE", listed);
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
+        var kept = SeatDigest.Captured.Count(line => line == "remove marchhare-cursor1");
+        var ghosts = SeatDigest.Captured.Count(line => line == "remove marchhare-cloud1");
+        var held = true;
+        try
+        {
+            ShopRoster.Reset();
+            SeatDigest.Reconcile("marchhare", _ => { });
+            held = SeatDigest.Captured.Count(line => line == "remove marchhare-cloud1") == ghosts;
+            ShopRoster.Note("marchhare", ":irc 353 Bob-marchhare = #marchhare :Bob-marchhare @marchhare-cursor1");
+            ShopRoster.Note("marchhare", ":irc 366 Bob-marchhare #marchhare :End of /NAMES list");
+            SeatDigest.Reconcile("marchhare", _ => { });
+        }
+        finally
+        {
+            ShopRoster.Reset();
+            Environment.SetEnvironmentVariable("BOB_DIGEST_WORKERS_FIXTURE", savedWorkers);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", previous);
+        }
+        var gone = SeatDigest.Captured.Count(line => line == "remove marchhare-cloud1") == ghosts + 1;
+        var liveKept = SeatDigest.Captured.Count(line => line == "remove marchhare-cursor1") == kept;
+        Console.WriteLine(gone && held && liveKept ? "reconcile-gone=yes" : "reconcile-gone=no");
+        return 0;
+    }
+
+    sealed class HoldingSocket : IEarSocket
+    {
+        readonly Queue<string> _frames;
+        readonly TimeSpan _hold;
+        bool _held;
+        public List<string> Sent { get; } = new();
+
+        public HoldingSocket(IEnumerable<string> frames, TimeSpan hold)
+        {
+            _frames = new Queue<string>(frames);
+            _hold = hold;
+        }
+
+        public Task ConnectAsync(Uri uri, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task SendTextAsync(string line, CancellationToken cancellationToken)
+        {
+            Sent.Add(line);
+            return Task.CompletedTask;
+        }
+
+        public async Task<string?> ReceiveTextAsync(CancellationToken cancellationToken)
+        {
+            if (_frames.Count > 0)
+            {
+                return _frames.Dequeue();
+            }
+            if (!_held)
+            {
+                _held = true;
+                await Task.Delay(_hold, cancellationToken).ConfigureAwait(false);
+                return "";
+            }
+            return null;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    sealed class SeatScriptSocket : IEarSocket
+    {
+        readonly Queue<string> _frames;
+        public List<string> Sent { get; } = new();
+
+        public SeatScriptSocket(IEnumerable<string> frames) => _frames = new Queue<string>(frames);
+
+        public Task ConnectAsync(Uri uri, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task SendTextAsync(string line, CancellationToken cancellationToken)
+        {
+            Sent.Add(line);
+            return Task.CompletedTask;
+        }
+
+        public Task<string?> ReceiveTextAsync(CancellationToken cancellationToken)
+        {
+            if (_frames.Count == 0)
+            {
+                return Task.FromResult<string?>(null);
+            }
+            return Task.FromResult<string?>(_frames.Dequeue());
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     static int Store(string root)

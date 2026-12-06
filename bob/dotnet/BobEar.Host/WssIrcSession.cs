@@ -256,6 +256,11 @@ public static class EarDial
                     continue;
                 }
                 ops.Note(line);
+                ShopRoster.Note(req.Machine, line);
+                if (line.Contains(" 353 ", StringComparison.Ordinal) || line.Contains(" 366 ", StringComparison.Ordinal))
+                {
+                    log(line.Contains(" 353 ", StringComparison.Ordinal) ? "irc 353" : "irc 366");
+                }
                 if (line.StartsWith("PING", StringComparison.OrdinalIgnoreCase))
                 {
                     var token = line.Length > 5 ? line[5..] : "";
@@ -378,7 +383,9 @@ public static class EarDial
                         announced = true;
                         if (!string.IsNullOrWhiteSpace(req.Machine))
                         {
-                            await Send("NAMES #" + req.Machine.Trim().TrimStart('#')).ConfigureAwait(false);
+                            var shop = "#" + req.Machine.Trim().TrimStart('#');
+                            log("names-ask " + shop);
+                            await Send("NAMES " + shop).ConfigureAwait(false);
                         }
                     }
                     Drain(req, socket, log, cancellationToken);

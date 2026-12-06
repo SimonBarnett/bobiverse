@@ -92,7 +92,30 @@ public sealed class EarWorker : BackgroundService
         }
         var catalog = CommandCatalog.Load(AppContext.BaseDirectory);
         var live = new LiveEar(machine, root, home, catalog, Log);
+        live.UseStop(stoppingToken);
         live.EnsureStored();
+        _ = Task.Run(async () =>
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    SeatDigest.PublishPool(live.Machine, null, Log);
+                    SeatDigest.Reconcile(live.Machine, Log);
+                }
+                catch (Exception)
+                {
+                }
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+        });
         var req = new EarDialRequest
         {
             Url = url,
