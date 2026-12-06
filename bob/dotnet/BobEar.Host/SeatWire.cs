@@ -196,6 +196,11 @@ public static class SeatWire
 
     public static string FindAgent()
     {
+        var fixture = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_AGENT_EXE");
+        if (!string.IsNullOrWhiteSpace(fixture) && File.Exists(fixture))
+        {
+            return fixture;
+        }
         var path = Environment.GetEnvironmentVariable("PATH") ?? "";
         foreach (var dir in path.Split(Path.PathSeparator))
         {
