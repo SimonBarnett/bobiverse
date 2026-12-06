@@ -3547,6 +3547,15 @@ SEAT_WIRE_RECEIPT_TITLE_RE = re.compile(
     r"|^seat\s+NAK\s+\S+\s+!bored\b"
 )
 
+# FR #13551 / FR #9411: drop these skip_fr reasons from unaccepted on claim/offer.
+SKIP_FR_PURGE_UNACCEPTED = frozenset(
+    (
+        "ops_monitor_tracker",
+        "tipform_restore_escalate",
+        "seat_wire_intake_receipt",
+    )
+)
+
 # FR #13113: a bare "FR #N GIVEUP ..." title is a receipt. A colon after
 # GIVEUP/NACK is a shop FR (FR #10239) and stays offerable.
 _GIVEUP_RECEIPT_TITLE_RE = re.compile(
@@ -3656,7 +3665,10 @@ def row_skip_fr_reason(row: dict) -> str | None:
         return "hard_pin_umbrella"
     # Queue rows often store the issue title in ``line`` (offer/list); fall back so
     # mrb-home / harvest title skips still fire when ``title`` was never stamped.
-    title = str(row.get("title") or "").strip() or str(row.get("line") or "").strip()
+    # FR #13551: GIT announce lines embed the real title mid-line — use ``_job_title``.
+    title = str(row.get("title") or "").strip()
+    if not title:
+        title = (_job_title(row) or str(row.get("line") or "")).strip()
     task = _canon_task(row)
     # FR #9424: MRB/FIX (and PR-shaped) rows often have labels=[]; never treat a
     # title that mentions fr-digest / board tokens as skip_fr.
@@ -6646,7 +6658,7 @@ def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **e
             # FR #9402: ops/monitor trackers drop any twin + clear offered_to.
             # Other skip_fr reasons keep prior behaviour (return skipped; digests
             # and needs-human paths are handled by prune / label mutation).
-            if _skip_fr in ("ops_monitor_tracker", "tipform_restore_escalate"):
+            if _skip_fr in SKIP_FR_PURGE_UNACCEPTED:
                 store_repo = canonical_queue_repo(claim.repo)
                 _clear_unaccepted_offer_pins_for_job(
                     home, doc, store_repo, claim.task, claim.id
@@ -17222,10 +17234,10 @@ def offer_focus_top(
                     return None  # legacy hook; row_awaits_mrb1 always False (op 2026-10-04)
                 skip_why = row_skip_fr_reason(cand)
                 if skip_why:
-                    # FR #9411: ops-monitor trackers leave the unaccepted queue (not sticky).
-                    if skip_why in ("ops_monitor_tracker", "tipform_restore_escalate"):
+                    # FR #9411 / #13551: receipt-class skip_fr rows leave unaccepted.
+                    if skip_why in SKIP_FR_PURGE_UNACCEPTED:
                         if _drop_unaccepted_row(
-                            doc, cand, kind="ops-monitor", reason=skip_why
+                            doc, cand, kind="skip-fr-receipt", reason=skip_why
                         ):
                             purged = True
                     return None
@@ -17789,13 +17801,12 @@ def offer_top(
                 ):
                     i += 1
                     continue
-                # FR #9411: ops-monitor trackers leave the unaccepted queue (parity with
-                # offer_focus_top); other skip_fr reasons stay sticky skip.
+                # FR #9411 / #13551: receipt-class skip_fr rows leave unaccepted.
                 skip_why = row_skip_fr_reason(row)
                 if skip_why:
-                    if skip_why in ("ops_monitor_tracker", "tipform_restore_escalate"):
+                    if skip_why in SKIP_FR_PURGE_UNACCEPTED:
                         if _drop_unaccepted_row(
-                            doc, row, kind="ops-monitor", reason=skip_why
+                            doc, row, kind="skip-fr-receipt", reason=skip_why
                         ):
                             purged = True
                             continue
@@ -22094,15 +22105,12 @@ def assign_row(
                 return "refused", why
             if task_u == "FR" and fr_is_superseded(doc, str(cand.get("repo") or ""), str(cand.get("id") or "")):
                 return "refused", "FR superseded by an open PR"
-            # FR #9411 / #9827: refuse ops-monitor + TipForm-restore escalate even when hold cleared.
+            # FR #9411 / #9827 / #13551: refuse receipt-class skip_fr even when hold cleared.
             _assign_skip = row_skip_fr_reason(cand)
-            if task_u == "FR" and _assign_skip in (
-                "ops_monitor_tracker",
-                "tipform_restore_escalate",
-            ):
+            if task_u == "FR" and _assign_skip in SKIP_FR_PURGE_UNACCEPTED:
                 return (
                     "refused",
-                    f"{_assign_skip} (not shop FR; FR #9411/#9827)",
+                    f"{_assign_skip} (not shop FR; FR #9411/#9827/#13551)",
                 )
             # FR #10009: omitted checkers stay offline. Stamped state is the gate.
             _fr_open = issue_open
