@@ -86,7 +86,7 @@ def test_push_idle_offers_flamingo_cloud2(tmp_path, monkeypatch):
     doc["machines"]["flamingo"] = bobreport._empty_machine("flamingo")
     doc["machines"]["flamingo"]["workers_stale"] = True
     doc["machines"]["flamingo"]["worker_list"] = [
-        {"nick": "flamingo-cloud2", "state": "idle", "work": "", "updated": "2026-12-02T00:00:00Z"},
+        {"nick": "flamingo-cursor2", "state": "idle", "work": "", "updated": "2026-12-02T00:00:00Z"},
     ]
     stamp_shop_irc_nicks(doc["machines"]["flamingo"], ts="2026-12-02T00:00:00Z")
     bobreport.save_digest(home, doc)
@@ -118,9 +118,12 @@ def test_push_idle_offers_flamingo_cloud2(tmp_path, monkeypatch):
         return True
 
     monkeypatch.setattr("bobreport.enqueue_chair_fleet_privmsg", _enq)
-    n = gitclaim.push_idle_offers_via_chair_outbox(home, now=20_000.0)
+    t_idle = 20_000.0
+    gitclaim.note_worker_activity(home, "flamingo-cursor2", t_idle)
+    gitclaim.note_idle_after_empty(home, "flamingo-cursor2", "#flamingo", now=t_idle)
+    n = gitclaim.push_idle_offers_via_chair_outbox(home, now=t_idle)
     assert n >= 1
-    assert any("flamingo-cloud2" in line or "#flamingo" in ch for ch, line in enqueued)
+    assert any("flamingo-cursor2" in line or "#flamingo" in ch for ch, line in enqueued)
     assert any("11709" in line for _ch, line in enqueued)
 
 

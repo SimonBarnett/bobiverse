@@ -77,3 +77,30 @@ def _fr9382_allow_synthetic_uat_repos(monkeypatch):
             parts.append(piece)
     monkeypatch.setenv(uat_release.UAT_RELEASE_REPOS_ENV, ",".join(parts))
 
+
+_JEEVES_TEST_FLEET_MACHINES = frozenset(
+    {
+        "marchhare",
+        "redqueen",
+        "flamingo",
+        "walrus",
+        "ionos",
+        "win-mpre8vi4u6u",
+        "ce-priority-dev1",
+    }
+)
+
+
+@pytest.fixture(autouse=True)
+def _fr13430_jeeves_pid_seat_roster(tmp_path, monkeypatch):
+    """FR #13430: legacy ``<machine>-<pid>`` offer tests need registry ids in the digest home."""
+    import bobreport
+    import registered_machines as rm
+
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    cur = rm.load_registered(tmp_path)
+    merged = set(cur) | set(_JEEVES_TEST_FLEET_MACHINES)
+    if merged != set(cur):
+        rm.save_registered(tmp_path, merged)
+    bobreport._SEAT_ROSTER_CACHE["key"] = None
+
