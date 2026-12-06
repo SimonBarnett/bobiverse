@@ -11,28 +11,27 @@ import pytest
 MONITOR = Path(__file__).resolve().parents[1] / "tools" / "monitor"
 
 
-def _load(name: str):
+def _load(name: str, monkeypatch: pytest.MonkeyPatch):
     path = MONITOR / f"{name}.py"
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
+    monkeypatch.setitem(sys.modules, name, mod)
     # Ensure sibling imports (e.g. _common) resolve.
-    if str(MONITOR) not in sys.path:
-        sys.path.insert(0, str(MONITOR))
+    monkeypatch.syspath_prepend(str(MONITOR))
     spec.loader.exec_module(mod)
     return mod
 
 
-def test_fr11965_ensure_loads_chair_log_freshness():
-    common = _load("_common")
+def test_fr11965_ensure_loads_chair_log_freshness(monkeypatch):
+    common = _load("_common", monkeypatch)
     found = common.ensure_script_dir_on_path(
         "chair_log_freshness.py",
         start=MONITOR,
     )
     assert found is not None
     assert (found / "chair_log_freshness.py").is_file()
-    cp = _load("chair_progress")
+    cp = _load("chair_progress", monkeypatch)
     clf = cp._load_chair_log_freshness()
     assert callable(getattr(clf, "cmd_trace_stall_snapshot", None)) or callable(
         getattr(clf, "progress_snapshot", None)
@@ -40,7 +39,7 @@ def test_fr11965_ensure_loads_chair_log_freshness():
 
 
 def test_fr12039_auth_missing_not_block(tmp_path, monkeypatch):
-    dig = _load("digest_ci_gate")
+    dig = _load("digest_ci_gate", monkeypatch)
 
     def fake_fetch(repo, digests, digest_children, token=""):
         states = {}
@@ -73,8 +72,8 @@ def test_fr12039_auth_missing_not_block(tmp_path, monkeypatch):
     assert payload.get("verdict") != "BLOCK_DIGEST_CI"
 
 
-def test_fr12039_auth_missing_from_http_errors_only():
-    dig = _load("digest_ci_gate")
+def test_fr12039_auth_missing_from_http_errors_only(monkeypatch):
+    dig = _load("digest_ci_gate", monkeypatch)
     assert dig._auth_missing_from_http_errors(["issue#1:HTTP 403", "issue#2:HTTP 401"])
     assert not dig._auth_missing_from_http_errors(["issue#1:HTTP 403", "issue#2:URLError"])
 
@@ -89,8 +88,8 @@ def test_fr11963_idle_seats_non_chair_shop_wire_pin():
     assert "prefer_shop = False" in text
 
 
-def test_fr11966_restart_helper_exported():
-    health = _load("health")
+def test_fr11966_restart_helper_exported(monkeypatch):
+    health = _load("health", monkeypatch)
     assert callable(health.heal_restart_ircjeeves_mute)
 
 
