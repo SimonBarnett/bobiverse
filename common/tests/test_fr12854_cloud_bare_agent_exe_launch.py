@@ -16,7 +16,7 @@ def test_agent_exit_detail_powershell_term_not_recognized(tmp_path):
     launcher = tmp_path / "run" / "launch-cursor.ps1"
     launcher.parent.mkdir(parents=True)
     launcher.write_text("& 'agent.exe'", encoding="utf-8")
-    assert ecw.agent_exit_detail(1, [], log, launcher) == "launch_failed"
+    assert ecw.agent_exit_detail(1, [], log, launcher) == "The term 'agent.exe' is not recognized as a command"
 
 
 def test_cloud_launcher_bare_agent_exe_unresolved(tmp_path):

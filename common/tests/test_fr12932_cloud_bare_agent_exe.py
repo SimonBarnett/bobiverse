@@ -79,4 +79,4 @@ def test_agent_exit_detail_maps_agent_exe_not_recognized(tmp_path):
         "The term 'agent.exe' is not recognized as the name of a cmdlet, "
         "function, script file, or operable program."
     )
-    assert ecw.agent_exit_detail(1, [blob], log, launcher) == "launch_failed"
+    assert ecw.agent_exit_detail(1, [blob], log, launcher) == "The term 'agent.exe' is not recognized as a command"

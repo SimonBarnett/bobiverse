@@ -978,13 +978,39 @@ def cloud_launch_invocation_missing_detail(launcher: Path) -> str:
     return ""
 
 
+def agent_failure_sentence(blob: str) -> str:
+    """The error the program printed. Empty when the log has no sentence."""
+    text = blob or ""
+    match = re.search(
+        r"The term '([^']+)' is not recognized as the name of a cmdlet, function, script file, or operable program",
+        text,
+    )
+    if match:
+        return f"The term '{match.group(1)}' is not recognized as a command"
+    if re.search(r"batch file cannot be found", text, re.I):
+        return "The batch file cannot be found"
+    named = re.search(r"FullyQualifiedErrorId\s*:\s*(\S+)", text)
+    if named:
+        return named.group(1)
+    for raw in text.splitlines():
+        line = " ".join(raw.split())
+        if not line or line.startswith(("+", "At ", "CategoryInfo")):
+            continue
+        if line.lower() in {"ok", "still working"}:
+            continue
+        if len(line) > 160:
+            return line[:157] + "..."
+        return line
+    return ""
+
+
 def agent_exit_detail(
     code: int | None,
     collected: list[str],
     agent_log: Path,
     launcher: Path,
 ) -> str:
-    """Map a fast agent exit to a reason. A missing launcher is never a finished job."""
+    """The sentence from the agent log. A bare exit code is not a reason."""
     if code in (None, 0):
         return ""
     blob = "\n".join(collected or [])
@@ -993,11 +1019,12 @@ def agent_exit_detail(
             blob += "\n" + agent_log.read_text(encoding="utf-8", errors="replace")
     except OSError:
         pass
-    if _BATCH_FAILURE_RE.search(blob):
-        return "launch_failed"
+    sentence = agent_failure_sentence(blob)
+    if sentence:
+        return sentence
     if launcher and not launcher.is_file():
-        return "launch_failed"
-    return f"exit_{code}"
+        return f"{launcher.name} missing"
+    return f"agent exited {code} and the log did not say why"
 
 
 def cloud_launcher_has_unresolved_grok_exe(launcher: Path) -> bool:
@@ -2848,6 +2875,10 @@ def report_agent_error(
 ) -> None:
     """CAST IRON: every cloud-agent error is an intake issue on bobiverse."""
     why = cloud_intake_why(reason, detail, exc=exc)
+    shown = why
+    reason_text = re.search(r"(?i)\breason=(.+)$", detail or "")
+    if reason_text and reason_text.group(1).strip():
+        shown = reason_text.group(1).strip()
     evidence = safe_irc_reason(detail)
     model_out = (stdout or "").strip()
     if model_out:
@@ -2895,7 +2926,7 @@ def report_agent_error(
         log(log_line("intake", nick, job=job, reason=type(exc).__name__, queued=name))
         ref = "queued"
     flush_queued_intake(install_root, log, opener=open_url)
-    announce_seat_error(install_root, nick, why, ref or "filed")
+    announce_seat_error(install_root, nick, shown, ref or "filed")
 
 
 def cloud_join_ack(line: str, *, nick: str, shop: str) -> bool:
@@ -3558,7 +3589,7 @@ def run_one_seat(
                                     finish = f"{finish} reason={reader_error['name']}"
                                 elif code not in (0, None):
                                     detail = agent_exit_detail(code, collected, agent_log, launcher)
-                                    finish = f"{finish} reason={detail or f'exit_{code}'}"
+                                    finish = f"{finish} reason={detail or f'agent exited {code} and the log did not say why'}"
                                 else:
                                     finish = f"{finish} reason=no_shop_done"
                             append_seat_outbox(outbox, shop, finish)
