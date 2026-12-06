@@ -6718,6 +6718,14 @@ def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **e
         ]
         return "skipped"
     store_repo = canonical_queue_repo(claim.repo)
+    if _nack_cleared(doc, store_repo, claim.task, claim.id):
+        for bucket in ("unaccepted", "accepted"):
+            doc[bucket] = [
+                r
+                for r in (doc.get(bucket) or [])
+                if not (isinstance(r, dict) and _same(r, store_repo, claim.task, claim.id))
+            ]
+        return "skipped"
     if _already(doc, store_repo, claim.task, claim.id):
         # refresh refs/line on existing unaccepted row (case-insensitive match, FR #3817)
         for row in doc["unaccepted"]:
@@ -9098,6 +9106,15 @@ def _already(doc: dict, repo: str, task: str, ident: str) -> bool:
     return any(_same(row, repo, task, ident) for row in doc["unaccepted"]) or any(
         _same(row, repo, task, ident) for row in doc["accepted"]
     )
+
+
+def _nack_cleared(doc: dict, repo: str, task: str, ident: str) -> bool:
+    """A seat NACK moved this job to done. Hourly resync must not put it back on the digest."""
+    for row in doc.get("done") or []:
+        if isinstance(row, dict) and _same(row, repo, task, ident):
+            if str(row.get("result") or "").strip().upper() == "NACK":
+                return True
+    return False
 
 
 def collapse_case_variant_twins(doc: dict) -> int:
