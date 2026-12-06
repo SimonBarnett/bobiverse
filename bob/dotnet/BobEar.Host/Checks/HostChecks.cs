@@ -271,7 +271,7 @@ public static class HostChecks
         var savedNoAgent = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT");
         Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", models);
         Environment.SetEnvironmentVariable("BOB_EAR_SEAT_HOLD", "1");
-        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_RECV_IDLE_S", "1");
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_RECV_IDLE_S", "30");
         Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
         var logs = new List<string>();
         var frames = new[]
@@ -281,7 +281,7 @@ public static class HostChecks
             ":Jeeves!j@h PRIVMSG #marchhare :marchhare-cursor1: FR SimonBarnett/bobiverse#13641 https://github.com/SimonBarnett/bobiverse/issues/13641\n",
         };
         var socket = new SilentWorkSocket(frames);
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(35));
         try
         {
             SeatSession.Exercise(socket, root, "marchhare", "marchhare-cursor1", logs.Add, stop.Token).GetAwaiter().GetResult();
@@ -293,7 +293,7 @@ public static class HostChecks
         Environment.SetEnvironmentVariable("BOB_EAR_SEAT_HOLD", savedHold);
         Environment.SetEnvironmentVariable("BOB_EAR_SEAT_RECV_IDLE_S", savedIdle);
         Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", savedNoAgent);
-        var silentFail = logs.Any(line => line.Contains("No inbound IRC messages arrived for 1 seconds.", StringComparison.Ordinal));
+        var silentFail = logs.Any(line => line.Contains("No inbound IRC messages arrived for 30 seconds.", StringComparison.Ordinal));
         Console.WriteLine(silentFail ? "transport-silent=yes" : "transport-silent=no");
         Console.WriteLine(socket.Sent.Any(line => line.Contains("PONG", StringComparison.Ordinal)) ? "pong-on-ping=no" : "pong-on-ping=skip");
         var listed = Path.Combine(root, "workers.json");

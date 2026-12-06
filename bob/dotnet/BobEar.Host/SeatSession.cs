@@ -166,7 +166,7 @@ public sealed class SeatSession : IDisposable
             }
             async Task DropTransport(string why)
             {
-                if (working && _job != null)
+                if (_job != null)
                 {
                     var flushed = Relay(installRoot, shop, nick, _job, line => Send(line), log);
                     if (flushed.Length > 0 && flushed.Contains(_job.Repo + "#" + _job.Num, StringComparison.OrdinalIgnoreCase))

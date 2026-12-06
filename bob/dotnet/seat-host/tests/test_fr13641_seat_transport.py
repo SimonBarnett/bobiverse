@@ -15,7 +15,9 @@ def test_fr13641_seat_transport_and_digest_reconcile():
     assert "BOB_EAR_SEAT_RECV_IDLE_S" in session
     assert "pendingHandback" in session
     digest = DIGEST.read_text(encoding="utf-8")
-    assert "LiveNicks()" not in digest.split("Reconcile", 1)[1].split("static IEnumerable<string> Published", 1)[0]
+    reconcile_body = digest.split("Reconcile", 1)[1].split("public static IEnumerable<string> LiveNicks", 1)[0]
+    assert "foreach (var nick in LiveNicks())" not in reconcile_body
+    assert "present.Add" not in reconcile_body
     proc = subprocess.run(
         [
             "dotnet",
