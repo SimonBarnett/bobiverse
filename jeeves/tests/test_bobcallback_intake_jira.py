@@ -24,7 +24,7 @@ def _headers(**extra: str) -> dict[str, str]:
     return h
 
 
-def test_intake_post_files_issue_and_announces(tmp_path: Path) -> None:
+def test_intake_post_stores_pending_and_announces(tmp_path: Path) -> None:
     filer = intake.FakeGitHubFiler()
     body = json.dumps(
         {
@@ -48,8 +48,9 @@ def test_intake_post_files_issue_and_announces(tmp_path: Path) -> None:
     assert code == 202
     doc = json.loads(payload.decode("utf-8"))
     assert doc.get("intake_id")
-    assert doc.get("url")
-    assert filer.issues and filer.issues[-1]["title"] == "intake smoke"
+    assert doc.get("state") == "pending"
+    assert not doc.get("url")
+    assert filer.issues == []
     pending = list((tmp_path / "webhook-queue" / "pending").glob("*.json"))
     done = list((tmp_path / "webhook-queue" / "done").glob("*.json"))
     assert not pending
@@ -75,7 +76,8 @@ def test_intake_post_files_issue_and_announces(tmp_path: Path) -> None:
     assert code2 == 200
     st = json.loads(payload2.decode("utf-8"))
     assert st["intake_id"] == iid
-    assert st.get("url")
+    assert st.get("state") == "pending"
+    assert not st.get("url")
 
 
 def test_intake_open_without_secret(tmp_path: Path) -> None:
