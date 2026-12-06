@@ -49,6 +49,11 @@ public static class SeatUserChecks
         var src = File.ReadAllText(HostChecks.FindSource("SeatUser.cs"));
         Console.WriteLine(src.Contains("no interactive user is logged on", StringComparison.Ordinal) ? "wire-text=yes" : "wire-text=no");
         Console.WriteLine(src.Contains("new Win32Exception(Marshal.GetLastWin32Error()).Message", StringComparison.Ordinal) && src.Contains("WTSQueryUserToken(session, out var token)") ? "raw-wts-start=no" : "raw-wts-start=yes");
+        Console.WriteLine(src.Contains("LoggedOnSession", StringComparison.Ordinal) ? "stale-logged-on-session=yes" : "stale-logged-on-session=no");
+        var startProgram = src.AsSpan(src.IndexOf("StartProgram", StringComparison.Ordinal));
+        var startIdx = startProgram.IndexOf("public static SeatUserStart Start", StringComparison.Ordinal);
+        var startProgramBody = startIdx > 0 ? startProgram[..startIdx] : startProgram;
+        Console.WriteLine(startProgramBody.Contains("SeatUserSession.SelectLoggedOnLive()", StringComparison.Ordinal) ? "start-program-session=yes" : "start-program-session=no");
         return 0;
     }
 
