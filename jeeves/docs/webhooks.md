@@ -268,7 +268,7 @@ curl -sS "https://bob.ntsa.uk/bob/v1/hours/export?user=SimonB&from=2026-10-08&to
 
 When the handler is offline, webhook intakes should be cached and processed on resume (chair/cache policy — expand when listener lands).
 
-`POST /bob/v1/intake` is not rate limited. Accepted issue, FR, harvest, and skill rows are stored in `gitjobs.Intake` on `WALRUS\BOB` database `git`, with `RepoId` pointing at `gitjobs.Repo`. Titles that match after the reporting machine name and digits are removed share the original GitHub issue: the new report is a comment, and that original number is stored on the intake row. BobWebhooks polls every minute and writes the GitHub issue number into the digest `intake/records` file and into `gitjobs.Intake.IssueNumber`. That same number is enqueued on the digest as `repo FR #N`.
+`POST /bob/v1/intake` is not rate limited. Accepted issue, FR, harvest, and skill rows are stored in `gitjobs.Intake` on `WALRUS\BOB` database `git`, with `RepoId` pointing at `gitjobs.Repo`. Titles that match after the reporting machine name and digits are removed share the original GitHub issue: the new report is a comment, and that original number is stored on the intake row. BobWebhooks posts pending intake rows every 2 minutes (no intake rate limit) and writes the GitHub issue number into the digest `intake/records` file and into `gitjobs.Intake.IssueNumber`. That same number is enqueued on the digest as `repo FR #N`.
 
 ## Intake errors (FR #611)
 

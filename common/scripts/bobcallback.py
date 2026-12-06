@@ -964,8 +964,10 @@ def handle_intake_post(
     filer: intake.GitHubFiler | None = None,
     rate: intake.RateLimiter | None = None,
 ) -> tuple[int, bytes]:
-    # Open endpoint: skill harvest / no-GitHub reporters must POST without a fleet secret.
-    # No secret: rate limits + allowlist live in intake.process_intake.
+    # Open endpoint. Intake is not rate limited: ``rate`` is ignored and this
+    # route never returns 429. Allowlist stays in process_intake. Issue/FR
+    # rows are stored and returned before GitHub.
+    del rate
     if len(body or b"") > MAX_BODY_BYTES:
         return 413, b'{"error":"too_large"}'
     payload = _parse_json_body(body, scan_secret=False)
@@ -983,7 +985,7 @@ def handle_intake_post(
             filer=use_filer,
             client_ip=peer_ip or "0.0.0.0",
             intake_key_header=intake_key,
-            rate=rate,
+            defer_github=True,
         )
     except Exception as exc:  # noqa: BLE001
         _try_report_handler_failure(home, use_filer, route="intake", err=str(exc))
@@ -1391,7 +1393,9 @@ def handle_request(
     if route == GIT_WEBHOOK_PATH:
         return handle_git_webhook(headers, body, home, rate=report_rate)
     if route == INTAKE_PATH:
-        return handle_intake_post(headers, body, home, peer_ip, filer=filer, rate=intake_rate)
+        # intake_rate is not applied. POST /bob/v1/intake never returns 429.
+        del intake_rate
+        return handle_intake_post(headers, body, home, peer_ip, filer=filer, rate=None)
     if route == JIRA_PATH:
         return handle_jira_post(headers, body, home, filer=filer, rate=report_rate)
     return handle_report_post(headers, body, home, briefer_nick, filer=filer, rate=report_rate)
@@ -1499,7 +1503,8 @@ def make_handler(
 ):
     from http.server import BaseHTTPRequestHandler
 
-    rate = intake_rate or intake.RateLimiter()
+    # POST /bob/v1/intake is not rate limited. Git and report keep their limiter.
+    del intake_rate
     rrate = report_rate or intake.RateLimiter(per_min=report_rate_per_min())
     refresh_ctl = models_refresh_ctl or models_refresh.ModelsRefreshController(home)
 
@@ -1535,7 +1540,7 @@ def make_handler(
                 allow_ips,
                 briefer_nick,
                 filer=filer,
-                intake_rate=rate,
+                intake_rate=None,
                 report_rate=rrate,
                 models_refresh_ctl=refresh_ctl,
             )
