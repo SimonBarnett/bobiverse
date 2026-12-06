@@ -413,4 +413,8 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - Pin resync enqueue reconcile with inspect.getsource anchor before the force-refresh merge block when offer-gap class #11390 fixes land in gitclaim.
 <!-- harvest-tip:intake-in_ens_474fe9882798 MOVED from harvest PR #13804 -->
 - **MRB dead-code stub between real defs (MRB #13800 / intake in_ens_474fe9882798):** orphaned docstring-only lines between real `def` bodies (for example a removed `_load_clf` stub in `cmd_trace_stall.py`) are FAIL-class hygiene; deleting a two-line stub is PASS when `test_fr12177_monitor_chair_log_path.py` and `test_fr8580_monitor_shallow_install_root.py` stay green. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_ens_9ab93a5acc23 MOVED from harvest PR #13818 -->
+- When an intake FR restates bob-ear seat work already merged without Closes, verify main + HostChecks/pytest pins then DONE with the merged PR URL and close the issue by hand.
+<!-- harvest-tip:intake-in_ens_8671be47ddf3 MOVED from harvest PR #13818 -->
+- When held fr-digest children are all closed, archive_digest_gate_children_done plus fr_is_superseded blocks implement re-offer while GitHub issue stays on hold.
 <!-- harvest-lessons-eof -->
