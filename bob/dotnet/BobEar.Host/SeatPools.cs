@@ -40,6 +40,23 @@ public static class SeatPools
         return null;
     }
 
+    public static bool HasTokens(string home, string machine, string seatType)
+    {
+        if (seatType.Equals("cursor", StringComparison.OrdinalIgnoreCase))
+        {
+            return CursorPercent(home, machine) is > 0;
+        }
+        if (seatType.Equals("copilot", StringComparison.OrdinalIgnoreCase))
+        {
+            if (CopilotDoc(home) is not JsonElement el)
+            {
+                return false;
+            }
+            return Number(el, "remaining") is > 0;
+        }
+        return false;
+    }
+
     public static string CopilotWord(string home)
     {
         if (CopilotDoc(home) is not JsonElement el)

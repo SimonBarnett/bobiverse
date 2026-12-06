@@ -11,14 +11,14 @@ public static class SeatUser
 {
     public static SeatUserStart Start(string exe, string workspace, string model, string effort, bool copilot, string prompt, string grokHome, string authPath)
     {
-        var session = WTSGetActiveConsoleSessionId();
+        var session = LoggedOnSession();
         if (session == 0xFFFFFFFF)
         {
             return new SeatUserStart(null, null, null, "no interactive user is logged on");
         }
         if (!WTSQueryUserToken(session, out var token))
         {
-            return new SeatUserStart(null, null, null, new Win32Exception(Marshal.GetLastWin32Error()).Message);
+            return new SeatUserStart(null, null, null, "no interactive user is logged on");
         }
         try
         {
@@ -101,6 +101,52 @@ public static class SeatUser
             CloseHandle(process.hProcess);
         }
         return new SeatUserStart(child, output, error, "");
+    }
+
+    static uint LoggedOnSession()
+    {
+        var console = WTSGetActiveConsoleSessionId();
+        if (console != 0xFFFFFFFF && console != 0 && SessionHasToken(console))
+        {
+            return console;
+        }
+        if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var list, out var count) || list == IntPtr.Zero)
+        {
+            return 0xFFFFFFFF;
+        }
+        try
+        {
+            var size = Marshal.SizeOf<SessionInfo>();
+            uint active = 0xFFFFFFFF;
+            for (var i = 0; i < count; i++)
+            {
+                var info = Marshal.PtrToStructure<SessionInfo>(IntPtr.Add(list, i * size));
+                if (info.State != 0 || info.SessionId == 0)
+                {
+                    continue;
+                }
+                if (SessionHasToken(info.SessionId))
+                {
+                    active = info.SessionId;
+                    break;
+                }
+            }
+            return active;
+        }
+        finally
+        {
+            WTSFreeMemory(list);
+        }
+    }
+
+    static bool SessionHasToken(uint session)
+    {
+        if (!WTSQueryUserToken(session, out var token))
+        {
+            return false;
+        }
+        CloseHandle(token);
+        return true;
     }
 
     static IntPtr EnvironmentBlock(IntPtr token, string grokHome, string authPath)
@@ -204,8 +250,22 @@ public static class SeatUser
         public int bInheritHandle;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct SessionInfo
+    {
+        public uint SessionId;
+        public IntPtr WindowStation;
+        public int State;
+    }
+
     [DllImport("kernel32.dll")]
     static extern uint WTSGetActiveConsoleSessionId();
+
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr sessions, out int count);
+
+    [DllImport("wtsapi32.dll")]
+    static extern void WTSFreeMemory(IntPtr memory);
 
     [DllImport("wtsapi32.dll", SetLastError = true)]
     static extern bool WTSQueryUserToken(uint sessionId, out IntPtr token);

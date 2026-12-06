@@ -12,19 +12,9 @@ public static class SeatAuth
     {
         var home = Path.Combine(seatDir, "run", "grok-home");
         Directory.CreateDirectory(home);
-        var source = MachinePath();
-        if (source.Length == 0 || !File.Exists(source))
+        if (!TryRead(out var source, out var bytes, out var readError))
         {
-            return new SeatAuthResult(home, "", "auth.json is missing");
-        }
-        byte[] bytes;
-        try
-        {
-            bytes = ReadBytes(source);
-        }
-        catch (Exception)
-        {
-            return new SeatAuthResult(home, "", "auth.json is not readable");
+            return new SeatAuthResult(home, "", readError);
         }
         if (bytes.Length == 0)
         {
@@ -66,43 +56,155 @@ public static class SeatAuth
 
     public static string ReadMachineText()
     {
-        var path = MachinePath();
-        try
+        if (!TryRead(out _, out var bytes, out var error))
         {
-            var bytes = ReadBytes(path);
-            if (bytes.Length == 0)
-            {
-                throw new InvalidOperationException("auth.json is empty");
-            }
-            return Encoding.UTF8.GetString(bytes);
+            throw new InvalidOperationException(error);
         }
-        catch (InvalidOperationException)
-        {
-            throw;
-        }
-        catch (FileNotFoundException)
-        {
-            throw new InvalidOperationException("auth.json is missing");
-        }
-        catch (Exception)
-        {
-            throw new InvalidOperationException("auth.json is not readable");
-        }
+        return Encoding.UTF8.GetString(bytes);
     }
 
     public static string MachinePath()
     {
+        if (_chosen.Length > 0)
+        {
+            return _chosen;
+        }
+        foreach (var path in Candidates())
+        {
+            return path;
+        }
+        return Path.Combine(@"C:\Users\Administrator", ".grok", "auth.json");
+    }
+
+    static string _chosen = "";
+
+    static bool TryRead(out string path, out byte[] bytes, out string error)
+    {
+        path = "";
+        bytes = Array.Empty<byte>();
+        error = "auth.json is missing";
+        var any = false;
+        foreach (var candidate in Candidates())
+        {
+            any = true;
+            try
+            {
+                var got = ReadBytes(candidate);
+                if (got.Length == 0)
+                {
+                    path = candidate;
+                    error = "auth.json is empty";
+                    return false;
+                }
+                _chosen = candidate;
+                path = candidate;
+                bytes = got;
+                error = "";
+                return true;
+            }
+            catch (FileNotFoundException)
+            {
+            }
+            catch (DirectoryNotFoundException)
+            {
+            }
+            catch (Exception)
+            {
+                path = candidate;
+                error = "auth.json is not readable";
+                return false;
+            }
+        }
+        if (!any)
+        {
+            error = "auth.json is missing";
+        }
+        return false;
+    }
+
+    static IEnumerable<string> Candidates()
+    {
         var bob = Environment.GetEnvironmentVariable("BOB_GROK_AUTH_PATH");
         if (!string.IsNullOrWhiteSpace(bob))
         {
-            return bob.Trim();
+            yield return bob.Trim();
+            yield break;
         }
         var named = Environment.GetEnvironmentVariable("GROK_AUTH_PATH");
         if (!string.IsNullOrWhiteSpace(named) && !named.Contains("grok-home", StringComparison.OrdinalIgnoreCase))
         {
-            return named.Trim();
+            yield return named.Trim();
+            yield break;
         }
-        return Path.Combine(@"C:\Users\Administrator", ".grok", "auth.json");
+        var root = Environment.GetEnvironmentVariable("BOB_INSTALL_ROOT");
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            root = @"C:\ai\bob";
+        }
+        var stamp = Path.Combine(root.Trim(), "run", "grok-auth-path.txt");
+        if (File.Exists(stamp))
+        {
+            string? line = null;
+            try
+            {
+                foreach (var raw in File.ReadAllLines(stamp))
+                {
+                    var text = raw.Trim().Trim('"');
+                    if (text.Length > 0)
+                    {
+                        line = text;
+                        break;
+                    }
+                }
+            }
+            catch (IOException)
+            {
+            }
+            if (!string.IsNullOrWhiteSpace(line) && line.IndexOf("systemprofile", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                yield return line;
+            }
+        }
+        var user = LastLoggedOnUser();
+        if (user.Length > 0)
+        {
+            yield return Path.Combine(@"C:\Users", user, ".grok", "auth.json");
+        }
+        yield return Path.Combine(@"C:\Users\Administrator", ".grok", "auth.json");
+        yield return Path.Combine(root.Trim(), "home", ".grok", "auth.json");
+    }
+
+    static string LastLoggedOnUser()
+    {
+        try
+        {
+            var sam = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI",
+                "LastLoggedOnSAMUser",
+                "") as string ?? "";
+            var user = sam.Trim();
+            var slash = user.LastIndexOf('\\');
+            if (slash >= 0)
+            {
+                user = user[(slash + 1)..];
+            }
+            user = user.Trim().TrimStart('.');
+            if (user.Length == 0)
+            {
+                return "";
+            }
+            if (user.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase)
+                || user.Equals("LOCAL SERVICE", StringComparison.OrdinalIgnoreCase)
+                || user.Equals("NETWORK SERVICE", StringComparison.OrdinalIgnoreCase))
+            {
+                return "";
+            }
+            return user;
+        }
+        catch (Exception)
+        {
+            return "";
+        }
     }
 
     static bool LoginExpired(byte[] bytes)
@@ -150,6 +252,14 @@ public static class SeatAuth
         try
         {
             return File.ReadAllBytes(path);
+        }
+        catch (FileNotFoundException)
+        {
+            throw;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            throw;
         }
         catch (UnauthorizedAccessException)
         {

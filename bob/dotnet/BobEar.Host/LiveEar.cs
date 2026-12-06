@@ -30,6 +30,7 @@ public sealed class LiveEar : IEarHost
     readonly CommandCatalog _catalog;
     readonly Action<string> _log;
     readonly List<HeldSeat> _held = new();
+    readonly HashSet<string> _toldNoTokens = new(StringComparer.OrdinalIgnoreCase);
     CancellationToken _stopping;
 
     public LiveEar(string machine, string installRoot, string home, CommandCatalog catalog, Action<string>? log = null)
@@ -68,6 +69,21 @@ public sealed class LiveEar : IEarHost
     {
         foreach (var type in LoadedSeatTypeNames())
         {
+            if (!SeatPools.HasTokens(Home, Machine, type))
+            {
+                var live = LiveNicks(type).ToList();
+                if (live.Count > 0)
+                {
+                    _log("spawn-skip type=" + type + " reason=no tokens");
+                    Drain(live);
+                }
+                else if (_toldNoTokens.Add(type))
+                {
+                    _log("spawn-skip type=" + type + " reason=no tokens");
+                }
+                continue;
+            }
+            _toldNoTokens.Remove(type);
             var target = StoredTarget(type) ?? 0;
             if (target > 0)
             {

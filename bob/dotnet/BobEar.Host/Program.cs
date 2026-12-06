@@ -100,6 +100,7 @@ public sealed class EarWorker : BackgroundService
             {
                 try
                 {
+                    live.EnsureStored();
                     SeatDigest.PublishPool(live.Machine, null, Log);
                     SeatDigest.Reconcile(live.Machine, Log);
                 }
