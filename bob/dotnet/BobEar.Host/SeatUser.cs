@@ -9,6 +9,46 @@ public readonly record struct SeatUserStart(Process? Process, Stream? Output, St
 
 public static class SeatUser
 {
+    public static string StartProgram(string exe, string arguments, string cwd)
+    {
+        var session = LoggedOnSession();
+        if (session == 0xFFFFFFFF)
+        {
+            return "no interactive user is logged on";
+        }
+        if (!WTSQueryUserToken(session, out var token))
+        {
+            return "no interactive user is logged on";
+        }
+        try
+        {
+            if (!DuplicateTokenEx(token, 0xF01FF, IntPtr.Zero, 2, 1, out var primary))
+            {
+                return new Win32Exception(Marshal.GetLastWin32Error()).Message;
+            }
+            try
+            {
+                var command = Quote(exe) + (string.IsNullOrEmpty(arguments) ? "" : " " + arguments);
+                var info = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>() };
+                if (!CreateProcessAsUser(primary, null, command, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, cwd, ref info, out var process))
+                {
+                    return new Win32Exception(Marshal.GetLastWin32Error()).Message;
+                }
+                CloseHandle(process.hThread);
+                CloseHandle(process.hProcess);
+                return "";
+            }
+            finally
+            {
+                CloseHandle(primary);
+            }
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
     public static SeatUserStart Start(string exe, string workspace, string model, string effort, bool copilot, string prompt, string grokHome, string authPath)
     {
         var forced = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_USER_ERROR");

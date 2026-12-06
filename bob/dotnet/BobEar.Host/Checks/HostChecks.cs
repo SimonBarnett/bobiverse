@@ -57,6 +57,8 @@ public static class HostChecks
                 return SeatLink();
             case "seat-orphans":
                 return SeatOrphansCheck();
+            case "owned-tasks":
+                return OwnedTasksCheck();
             case "dial":
                 return DialChecks.Run();
             default:
@@ -254,6 +256,19 @@ public static class HostChecks
         var liveKept = SeatDigest.Captured.Count(line => line == "remove marchhare-cursor1") == kept;
         Console.WriteLine(gone && held && liveKept ? "reconcile-gone=yes" : "reconcile-gone=no");
         return 0;
+    }
+
+    static int OwnedTasksCheck()
+    {
+        var tray = 0;
+        var prune = 0;
+        var last = DateTime.MinValue;
+        EarOwnedTasks.Tick(@"C:\ai\bob", "marchhare", DateTime.UtcNow, ref last, () => false, () => tray++, () => prune++);
+        var again = DateTime.UtcNow;
+        EarOwnedTasks.Tick(@"C:\ai\bob", "marchhare", again, ref last, () => true, () => tray++, () => prune++);
+        var ok = tray == 1 && prune == 1 && !EarOwnedTasks.PruneDue(last, again);
+        Console.WriteLine(ok ? "ok" : "bad");
+        return ok ? 0 : 1;
     }
 
     static int SeatOrphansCheck()

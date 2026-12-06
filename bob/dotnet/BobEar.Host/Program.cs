@@ -94,6 +94,7 @@ public sealed class EarWorker : BackgroundService
         var live = new LiveEar(machine, root, home, catalog, Log);
         live.UseStop(stoppingToken);
         live.EnsureStored();
+        var lastPrune = DateTime.MinValue;
         _ = Task.Run(async () =>
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -103,6 +104,14 @@ public sealed class EarWorker : BackgroundService
                     live.EnsureStored();
                     SeatDigest.PublishPool(live.Machine, null, Log);
                     SeatDigest.Reconcile(live.Machine, Log);
+                    EarOwnedTasks.Tick(
+                        root,
+                        live.Machine,
+                        DateTime.UtcNow,
+                        ref lastPrune,
+                        () => System.Diagnostics.Process.GetProcessesByName("bob-tray").Length > 0,
+                        () => EarOwnedTasks.StartTray(root, live.Machine),
+                        () => EarOwnedTasks.StartPrune(root));
                 }
                 catch (Exception)
                 {
