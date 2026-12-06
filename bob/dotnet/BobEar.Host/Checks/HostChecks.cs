@@ -144,21 +144,30 @@ public static class HostChecks
         File.WriteAllText(models, "{\"agents\":[{\"agent\":\"Bob\",\"cli\":\"Grok Build\",\"model\":\"composer-2.5\",\"effort\":\"\"},{\"agent\":\"Copilot\",\"cli\":\"Copilot\",\"model\":\"gpt-5.3-codex\",\"effort\":\"high\"}]}");
         var previous = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT");
         var savedModels = Environment.GetEnvironmentVariable("BOB_MODELS_FIXTURE");
+        var savedAgentExe = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_AGENT_EXE");
+        var fakeGrok = Path.Combine(root, "agent.exe");
+        File.WriteAllText(fakeGrok, "stub");
+        var seatLog = new List<string>();
         Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
         Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", models);
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_AGENT_EXE", fakeGrok);
         try
         {
             var bob = SeatModels.For("cursor");
             var copilotRow = SeatModels.For("copilot");
             Console.WriteLine("bob-model=" + bob.Model);
+            Console.WriteLine("bob-agent=" + bob.Agent);
+            Console.WriteLine("bob-cli=" + bob.Cli);
             Console.WriteLine("copilot-model=" + copilotRow.Model);
             Console.WriteLine("copilot-effort=" + copilotRow.Effort);
-            SeatSession.Exercise(socket, root, "marchhare", "marchhare-cursor1", _ => { }, CancellationToken.None).GetAwaiter().GetResult();
+            SeatSession.Exercise(socket, root, "marchhare", "marchhare-cursor1", line => seatLog.Add(line), CancellationToken.None).GetAwaiter().GetResult();
+            Console.WriteLine(seatLog.Any(line => line.Contains("start agent=Bob", StringComparison.Ordinal) && line.Contains("cli=Grok Build", StringComparison.Ordinal) && line.Contains("exe=", StringComparison.Ordinal)) ? "start-grok-build=yes" : "start-grok-build=no");
         }
         finally
         {
             Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", previous);
             Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", savedModels);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_AGENT_EXE", savedAgentExe);
         }
         var sent = socket.Sent.Select(line => line.TrimEnd('\r', '\n')).ToList();
         Console.WriteLine(sent.Any(line => line.StartsWith("NICK marchhare-cursor1", StringComparison.Ordinal)) ? "nick=yes" : "nick=no");

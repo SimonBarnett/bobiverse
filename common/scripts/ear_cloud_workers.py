@@ -1429,6 +1429,11 @@ def cursor_worker_argv(
     rd = Path(run_dir)
     prepare_cloud_seat_run_dir(rd)
     row = weights_agent_row("Bob")
+    if not _cli_is_grok_build(str(row.get("cli") or "")):
+        got = str(row.get("cli") or "").strip() or "empty"
+        raise ValueError(f"Bob row cli must be Grok Build, not {got}")
+    if _resolve_grok_agent_exe() is None:
+        raise ValueError("Grok Build CLI is missing")
     saved_model = os.environ.get("BOB_CURSOR_MODEL")
     saved_grok = os.environ.get("BOB_GROK_MODEL")
     saved_effort = os.environ.get("BOB_GROK_EFFORT")
@@ -1910,22 +1915,35 @@ def _cli_is_grok(cli: str) -> bool:
     return folded in ("grok", "grokbuild")
 
 
-def resolve_cursor_model(env: dict[str, str] | None = None) -> str:
-    """Cloud-worker model from the Weights Bob row, then cursor settings.
+def _cli_is_grok_build(cli: str) -> bool:
+    """Exact Weights cli for agent Bob (FR #11394). Not grok.exe or Cursor."""
+    return str(cli or "").strip().lower().replace(" ", "") == "grokbuild"
 
-    Returns '' when neither source has a concrete id. Callers must not start seats.
-    """
+
+def resolve_bob_ear_start(
+    env: dict[str, str] | None = None,
+) -> tuple[str, dict[str, str], Path | None, str]:
+    """Bob ear start: agent Bob + cli Grok Build from GET /models; Grok Build exe only."""
     import worker_start_model as wsm
 
     bob = weights_agent_row("Bob", env)
+    cli = str(bob.get("cli") or "").strip()
+    if not _cli_is_grok_build(cli):
+        got = cli or "empty"
+        return "", bob, None, f"Bob row cli must be Grok Build, not {got}"
     model = wsm.concrete_model_id(bob.get("model"))
-    if model:
-        return model
-    settings = wsm.resolved_start_settings("cursor", env=env)
-    model = wsm.concrete_model_id(settings.get("model"))
-    if model:
-        return model
-    return wsm.concrete_model_id(wsm.cursor_cli_selected_model(env))
+    if not model:
+        return "", bob, None, "models_empty"
+    exe = _resolve_grok_agent_exe(env)
+    if exe is None or not exe.is_file():
+        return "", bob, None, "Grok Build CLI is missing"
+    return model, bob, exe, ""
+
+
+def resolve_cursor_model(env: dict[str, str] | None = None) -> str:
+    """Cloud-worker model from the Weights Bob row only (no Cursor CLI fallback)."""
+    model, _bob, _exe, _err = resolve_bob_ear_start(env)
+    return model
 
 
 def irc_privmsg_body(line: str) -> str:
@@ -3897,19 +3915,25 @@ def run_pair(
 ) -> None:
     """Start both seats when /models resolves. One seat dying restarts only that seat."""
     write = log or (lambda line: print(line, flush=True))
-    model = resolve_cursor_model(env)
+    e = env if env is not None else os.environ
+    model, _bob_row, grok_exe, start_err = resolve_bob_ear_start(e)
     nicks = cloud_nicks(machine)
-    if not model:
+    if start_err:
         for nick in nicks:
-            write(log_line("resolve", nick, model="", reason="models_empty"))
+            write(log_line("resolve", nick, agent="Bob", reason=start_err))
         return
     for nick in nicks:
-        write(log_line("resolve", nick, model=model))
+        write(
+            log_line(
+                "start",
+                nick,
+                agent="Bob",
+                cli="Grok Build",
+                model=model,
+                exe=str(grok_exe),
+            )
+        )
     build = read_build(install_root)
-    e = env if env is not None else os.environ
-    exe, _profile = resolve_agent_cmd(e)
-    for nick in nicks:
-        write(log_line("resolve", nick, launcher="agent.cmd" if exe else "missing"))
     irc_pass = str(e.get("BOB_IRC_PASSWORD") or "")
     stop = stop or threading.Event()
 

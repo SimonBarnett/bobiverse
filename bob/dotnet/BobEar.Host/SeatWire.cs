@@ -209,6 +209,12 @@ public static class SeatWire
         return info.FileMajorPart + "." + info.FileMinorPart + "." + info.FileBuildPart;
     }
 
+    public static bool IsGrokBuildCli(string? cli) =>
+        string.Equals((cli ?? "").Trim(), "Grok Build", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Grok Build CLI (agent.exe). Never Cursor agent.cmd or grok.exe.</summary>
+    public static string FindGrokBuildExe() => FindAgent();
+
     public static string FindAgent()
     {
         var fixture = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_AGENT_EXE");
