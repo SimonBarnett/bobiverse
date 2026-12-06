@@ -190,6 +190,7 @@ public static class StatusFacts
             {
                 return null;
             }
+            JobRow? outside = null;
             foreach (var row in work.EnumerateArray())
             {
                 var repo = BoredText(row, "repo");
@@ -213,10 +214,6 @@ public static class StatusFacts
                 {
                     continue;
                 }
-                if (strict && !focus.ContainsKey(repo))
-                {
-                    continue;
-                }
                 var key = JobKey(repo, task, number.ToString());
                 if (finished.Contains(key) || Handed.Contains(key) || (key.Length > 0 && pinKeys.Contains(key)))
                 {
@@ -226,7 +223,16 @@ public static class StatusFacts
                 {
                     continue;
                 }
-                return new JobRow(repo, task.ToUpperInvariant(), number, "", "unaccepted", "", "any", false, false, false, "", false, false, "", focus.TryGetValue(repo, out var pri) ? pri : 0, false, 0, 0, Array.Empty<string>());
+                var hit = new JobRow(repo, task.ToUpperInvariant(), number, "", "unaccepted", "", "any", false, false, false, "", false, false, "", focus.TryGetValue(repo, out var pri) ? pri : 0, false, 0, 0, Array.Empty<string>());
+                if (!strict || focus.ContainsKey(repo))
+                {
+                    return hit;
+                }
+                outside ??= hit;
+            }
+            if (outside is not null)
+            {
+                return outside;
             }
         }
         catch (JsonException)
@@ -649,6 +655,16 @@ public static class StatusFacts
                 }
             }
         }
+        var picked = PickBest(rows, finished, focus, strict);
+        if (picked is null && strict)
+        {
+            picked = PickBest(rows, finished, focus, false);
+        }
+        return picked;
+    }
+
+    static JobRow? PickBest(JsonElement rows, HashSet<string> finished, Dictionary<string, int> focus, bool honorStrict)
+    {
         string? bestRepo = null;
         string? bestTask = null;
         var bestNumber = 0;
@@ -669,7 +685,7 @@ public static class StatusFacts
             {
                 continue;
             }
-            if (strict && !focus.ContainsKey(repo))
+            if (honorStrict && !focus.ContainsKey(repo))
             {
                 continue;
             }

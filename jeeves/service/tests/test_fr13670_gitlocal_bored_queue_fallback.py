@@ -25,6 +25,7 @@ def test_fr13670_offer_bored_falls_back_to_next_unaccepted():
     assert "NextUnaccepted()" in body
     assert body.index("NextFromWork()") < body.index("NextUnaccepted()")
     assert 'new OfferDecision(true, "queue", row)' in body
+    assert "PickBest(rows, finished, focus, false)" in src
 
 
 def test_fr13670_read_work_json_logs_fetch_failure():
