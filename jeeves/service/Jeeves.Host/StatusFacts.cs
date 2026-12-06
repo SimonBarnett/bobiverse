@@ -185,7 +185,7 @@ public static class StatusFacts
                     continue;
                 }
                 var key = JobKey(repo, task, number.ToString());
-                if (finished.Contains(key) || Handed.Contains(key))
+                if (finished.Contains(key) || Handed.Contains(key) || Pinned(key))
                 {
                     continue;
                 }
@@ -213,15 +213,98 @@ public static class StatusFacts
             return;
         }
         Handed.Add(key);
+        WritePin(key, true);
         StampQueueOffer(kind, repo, number, nick);
         PostOfferPin(kind, repo, number, nick);
     }
 
     public static void ReleaseOffer(string repo, string kind, int number)
     {
-        Handed.Remove(JobKey(repo, kind, number.ToString()));
+        var key = JobKey(repo, kind, number.ToString());
+        Handed.Remove(key);
+        WritePin(key, false);
         StampQueueOffer(kind, repo, number, "");
         PostOfferPin(kind, repo, number, "");
+    }
+
+    static HashSet<string> PinKeys()
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var path = PinPath();
+        if (path is null || !File.Exists(path))
+        {
+            return keys;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return keys;
+            }
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                var text = item.GetString();
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    keys.Add(text);
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (JsonException)
+        {
+        }
+        return keys;
+    }
+
+    static bool Pinned(string key) => key.Length > 0 && PinKeys().Contains(key);
+
+    static void WritePin(string key, bool held)
+    {
+        if (key.Length == 0)
+        {
+            return;
+        }
+        var path = PinPath();
+        if (path is null)
+        {
+            return;
+        }
+        var keys = PinKeys();
+        if (held)
+        {
+            keys.Add(key);
+        }
+        else
+        {
+            keys.Remove(key);
+        }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(keys.OrderBy(item => item, StringComparer.OrdinalIgnoreCase)));
+            File.Move(tmp, path, true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    static string? PinPath()
+    {
+        foreach (var path in BoredQueuePaths())
+        {
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                return Path.Combine(dir, "offer-pins.json");
+            }
+        }
+        return null;
     }
 
     static void StampQueueOffer(string kind, string repo, int number, string nick)
