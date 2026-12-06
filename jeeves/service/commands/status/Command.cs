@@ -16,7 +16,7 @@ public sealed class StatusCommand : IJeevesCommand
         var age = api.Roster.SecondsSinceRefresh(api.Utc);
         var lines = new List<string>
         {
-            $"Jeeves status: version={api.Version} uptime_s={api.UptimeSeconds}",
+            $"Jeeves status: version={api.Version} uptime={FormatAge(api.UptimeSeconds)}",
             $"queue: unaccepted={counts.Unaccepted} accepted={counts.Accepted}",
             $"workers: busy={counts.Busy}",
             $"roster: machines={api.Roster.MachineCount} ({api.Roster.MachineIds})",

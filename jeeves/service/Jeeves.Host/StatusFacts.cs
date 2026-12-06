@@ -9,6 +9,11 @@ public static class StatusFacts
 {
     public static string ReadVersion()
     {
+        var running = RunningProductVersion();
+        if (running.Length > 0)
+        {
+            return running;
+        }
         foreach (var key in new[] { "JEEVES_VERSION", "BOBIVERSE_VERSION", "BOB_VERSION" })
         {
             var env = Environment.GetEnvironmentVariable(key);
@@ -40,6 +45,27 @@ public static class StatusFacts
             }
         }
         return "0";
+    }
+
+    static string RunningProductVersion()
+    {
+        foreach (var path in new[] { Environment.ProcessPath, typeof(StatusFacts).Assembly.Location })
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                continue;
+            }
+            if (!Path.GetFileName(path).StartsWith("jeeves-service", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            var product = System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion;
+            if (!string.IsNullOrWhiteSpace(product))
+            {
+                return product.Trim();
+            }
+        }
+        return "";
     }
 
     public static (int Unaccepted, int Accepted) ParseQueue(string json)
@@ -923,5 +949,14 @@ public sealed class ProbeStatus : IJeevesCommand
     public string Description => "probe";
     public string Syntax => "!status";
     public IReadOnlyList<string> Execute(IHostApi api, CommandRequest request) =>
-        new[] { "version=" + api.Version + " uptime_s=" + api.UptimeSeconds };
+        new[] { "version=" + api.Version + " uptime=" + ProbeAge(api.UptimeSeconds) };
+
+    static string ProbeAge(int seconds)
+    {
+        if (seconds < 0)
+        {
+            seconds = 0;
+        }
+        return (seconds / 3600) + "h " + ((seconds % 3600) / 60) + "m " + (seconds % 60) + "s";
+    }
 }

@@ -142,7 +142,7 @@ def test_docs_status_row_mentions_digest_doing():
     doc = Path(__file__).resolve().parents[1] / "docs" / "jeeves-commands.md"
     text = doc.read_text(encoding="utf-8")
     assert "!status" in text
-    assert "uptime_s" in text
+    assert "uptime=" in text
     assert "2728" in text
     assert "state=doing" in text or "state=doing" in text.replace("`", "")
     assert "accepted-queue" in text or "accepted-queue length" in text
