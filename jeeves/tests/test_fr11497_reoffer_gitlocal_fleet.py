@@ -86,5 +86,5 @@ def test_irc_agent_wires_reoffer_gitlocal_announce():
     )
     assert 'gate in ("busy", "reoffer")' in src
     assert "gitlocal_offer_enabled" in src
-    assert "prepare_gitlocal_offer_key" in src
+    assert "prepare_gitlocal_offer_key" not in src.split("def _git_bored_chair", 1)[-1]
     assert "announce_fleet_work" in src
