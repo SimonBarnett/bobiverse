@@ -6,7 +6,7 @@ def test_reply():
     proc = subprocess.run(['dotnet','run','--project',str(PROJ),'-c','Release','--no-build','--','--self-check'], capture_output=True, text=True)
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
-    assert 'Jeeves status: version=1.2.3 uptime_s=9' in out
+    assert 'Jeeves status: version=1.2.3 uptime=0h 0m 9s' in out
     assert 'queue: unaccepted=0 accepted=0' in out
     assert 'workers: busy=0' in out
     assert 'roster: machines=1 (walrus)' in out
