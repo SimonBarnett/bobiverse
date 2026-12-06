@@ -31,7 +31,7 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-status.yml",
     "output": "D:\\Temp\\bobiverse-build-bob-status",
     "install": "fleet",
-    "dep": ["bob-tray"],
+    "dep": ["bob-status"],
     "version": "0.1.40",
     "ref": "main"
   },
