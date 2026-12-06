@@ -5917,6 +5917,65 @@ def report_stale_ear_publish(machine_id: str, age_s: float, *, why: str) -> None
         return
 
 
+def report_chair_machine_id() -> str:
+    """Chair host machine id for fleet shop-offer gates (FR #13387)."""
+    raw = (os.environ.get("BOB_CHAIR_MACHINE") or os.environ.get("JEEVES_CHAIR_HOST") or "").strip()
+    if raw:
+        return fold_machine_id(raw)
+    with contextlib.suppress(Exception):
+        import jeeves_chair_host as jch
+
+        return fold_machine_id(jch.configured_chair_host())
+    return fold_machine_id("walrus")
+
+
+def shop_machine_ear_publish_live(ent: dict, *, now: datetime | None = None) -> bool:
+    """True when a shop machine row is online with a fresh ear publish (FR #13387)."""
+    if not isinstance(ent, dict):
+        return False
+    if not ent.get("online"):
+        return False
+    if ent.get("ear_fresh") is False:
+        return False
+    if ent.get("offline_at"):
+        return False
+    seen_age = _clock_age_s(ent.get("lastSeen"), now)
+    if seen_age is not None and seen_age > EAR_PUBLISH_STALE_S:
+        return False
+    return True
+
+
+def fleet_has_live_shop_publish(
+    machines: dict | None,
+    *,
+    chair_mid: str | None = None,
+    now: datetime | None = None,
+) -> bool:
+    """At least one non-chair shop machine has a live ear publish (FR #13387)."""
+    if not isinstance(machines, dict) or not machines:
+        return False
+    chair = fold_machine_id(chair_mid or report_chair_machine_id())
+    for mid, ent in machines.items():
+        if is_alias_machine_id(mid):
+            continue
+        cid = fold_machine_id(str(mid))
+        if chair and cid == chair:
+            continue
+        if shop_machine_ear_publish_live(ent, now=now):
+            return True
+    return False
+
+
+def fleet_shops_offline_for_offer(
+    machines: dict | None,
+    *,
+    chair_mid: str | None = None,
+    now: datetime | None = None,
+) -> bool:
+    """True when no shop machine can accept chair offers (FR #13387)."""
+    return not fleet_has_live_shop_publish(machines, chair_mid=chair_mid, now=now)
+
+
 def apply_ear_publish_staleness(
     ent: dict,
     now: datetime | None = None,
@@ -6165,8 +6224,18 @@ def _public_queue(home: Path) -> dict:
                 held_pass_n += 1
     # FR #8536: TipForm / monitor need fleet queue summary so healthy idle
     # (offerable empty / needs_human-only) is not mistaken for hung seats.
+    machines: dict = {}
+    with contextlib.suppress(Exception):
+        dig = load_digest(home)
+        raw_m = dig.get("machines") if isinstance(dig, dict) else None
+        if isinstance(raw_m, dict):
+            machines = raw_m
     summary = summarize_public_queue(
-        unaccepted, accepted, held_pass_count=held_pass_n
+        unaccepted,
+        accepted,
+        held_pass_count=held_pass_n,
+        machines=machines,
+        chair_mid=report_chair_machine_id(),
     )
     summary["unaccepted"] = unaccepted
     summary["accepted"] = accepted
@@ -6178,6 +6247,8 @@ def summarize_public_queue(
     accepted: list | None = None,
     *,
     held_pass_count: int | None = None,
+    machines: dict | None = None,
+    chair_mid: str | None = None,
 ) -> dict:
     """FR #8536: fleet queue counts for digest / TipForm (no I/O).
 
@@ -6214,6 +6285,12 @@ def summarize_public_queue(
         )
     except Exception:
         offerable_n = max(0, len(rows) - needs_human_n)
+    fleet_offline = False
+    if machines is not None and fleet_shops_offline_for_offer(
+        machines, chair_mid=chair_mid
+    ):
+        fleet_offline = True
+        offerable_n = 0
     out = {
         "unaccepted_count": len(rows),
         "needs_human_count": needs_human_n,
@@ -6230,6 +6307,11 @@ def summarize_public_queue(
     }
     if held_pass_count is not None:
         out["held_pass_count"] = int(held_pass_count)
+    if fleet_offline:
+        out["fleet_shops_offline"] = True
+        out["fleet_shops_offline_hint"] = (
+            "no shop machine online with fresh ear publish; chair offers suppressed (FR #13387)"
+        )
     return out
 
 

@@ -13742,6 +13742,20 @@ def _irc_shop_allows(home: Path, machine: str, nick: str) -> bool:
     return bool(me) and me in remembered
 
 
+def fleet_shops_block_offer(home: Path) -> bool:
+    """FR #13387: block chair offers when every shop machine is offline or ear-stale."""
+    try:
+        doc = bobreport.load_digest(_root(home))
+    except Exception:
+        return False
+    machines = doc.get("machines") if isinstance(doc, dict) else None
+    if not isinstance(machines, dict):
+        return False
+    return bobreport.fleet_shops_offline_for_offer(
+        machines, chair_mid=live_chair_host()
+    )
+
+
 def live_seat_nicks(home: Path, *, now: float | None = None) -> set[str]:
     """Seat nicks present in the digest for MRB/UAT author rules (FR #1401 / #4211).
 
@@ -17062,6 +17076,9 @@ def offer_focus_top(
         return "empty", None
     if seat_fuel_pause_reason(home, nick, now_f):
         note_offer_empty_skip(home, nick, "fuel-pause")
+        return "empty", None
+    if fleet_shops_block_offer(home):
+        note_offer_empty_skip(home, nick, "fleet-shops-offline")
         return "empty", None
     live = live_seat_nicks(home)
     free = free_seat_nicks(home, live)
