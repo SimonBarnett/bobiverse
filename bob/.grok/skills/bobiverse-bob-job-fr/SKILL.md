@@ -153,6 +153,26 @@ if ($st -ne 'OPEN') { throw 'issue closed; NACK instead of opening a PR' }
 
 If the issue is closed (duplicate, operator close, superseded), **do not** open or push a PR. Send `NACK FR owner/repo#N` (reason on a separate line, e.g. `issue closed upstream`) so the program releases `!bored`. A shop `CANCEL FR ... (closed by ...)` from Jeeves is the same stop: abandon, NACK, stop.
 
+## Never NOT_PLANNED-close the originating FR while its implement PR is open (FR #13755)
+
+The **assigned** issue N is the originating FR. While any **OPEN** implement PR still carries `Closes <owner>/<repo>#N` (and/or `closingIssuesReferences` lists N), **never** `gh issue close N --reason "not planned"` on that originating issue. Let MRB merge close it, or leave it open until the Closes PR merges. Class: #13740 closed NOT_PLANNED while PR #13743 was still OPEN.
+
+`--reason "not planned"` is only for **other** issue numbers (duplicates/twins of what your PR fixes), never for the originating FR while your implement PR is still open.
+
+Before a manual close on the originating issue (rare; operator abandon only):
+
+```powershell
+python common/scripts/fr_issue_close_guard.py check-close --repo owner/name --issue N --originating --reason "not planned"
+```
+
+When abandoning intentionally, add `--intentional-abandon` only with an explicit operator decision (comment on the issue first).
+
+If a seat wrongly closed the originating FR early, **reopen** before DONE/MRB merge so `Closes` can close it on merge:
+
+```powershell
+gh issue reopen N --repo owner/name --comment "Reopened: open implement PR still carries Closes; FR #13755"
+```
+
 ## Reuse an existing PR on a resumed branch (FR #10241 / FR #10105)
 
 A resumed `fr-N` branch may already have a pull request from an earlier run. Before `gh pr create`, look for it:
