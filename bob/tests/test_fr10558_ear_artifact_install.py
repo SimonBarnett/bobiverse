@@ -15,6 +15,8 @@ def test_fr10558_artifact_installer_pins():
     assert "no-ear-run-for-commit" in t
     assert "verify-failed" in t
     assert "rate-limited" in t.lower() or "RateLimit" in t
+    assert "FR #12567" in t
+    assert "CiRunRecordPath" in t
     assert "Install-BobEarExe.ps1" in t
     assert "Invoke-BobiverseBypassFileScript" in t
     assert "-SkipSmoke" not in t

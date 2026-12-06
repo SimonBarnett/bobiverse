@@ -6,7 +6,12 @@
 .DESCRIPTION
   Default DryRun prints one JSON object. -Apply stops ircBob, calls Install-BobEarExe.ps1,
   and restarts the service. Never falls back to a local Build-BobEar freeze when gh is
-  rate-limited. Pass -ArtifactDir + -Commit when offline.
+  rate-limited. Pass -ArtifactDir + -Commit when offline, or -CiRunRecordPath for a
+  gitjobs.Ci-verified bundle (FR #12567) with no gh/git/SQL on the target host.
+
+.PARAMETER CiRunRecordPath
+  Operator-prepared JSON that binds a trusted artifact folder to one green gitjobs.Ci
+  workflow_run. Requires -ArtifactDir, -Commit, and -RunId. Makes no gh calls.
 
 .PARAMETER Apply
   Perform the install (otherwise plan only).
@@ -26,6 +31,7 @@ param(
     [string]$ArtifactDir = '',
     [string]$Commit = '',
     [string]$RunId = '',
+    [string]$CiRunRecordPath = '',
     [string]$InstallRoot = '',
     [string]$Repo = 'SimonBarnett/bobiverse',
     [string]$Workflow = 'build-bob-ear.yml',
@@ -63,6 +69,104 @@ function Assert-FullSha {
         throw "FR #10558 commit must be full 40-hex SHA (got '$Sha')"
     }
     return $Sha.ToLowerInvariant()
+}
+
+function Assert-Hex64 {
+    param([string]$Hex, [string]$Label)
+    $h = ([string]$Hex).Trim().ToLowerInvariant()
+    if ($h -notmatch '^[0-9a-f]{64}$') {
+        throw ("FR #12567 {0} must be 64-hex sha256 (got '{1}')" -f $Label, $Hex)
+    }
+    return $h
+}
+
+function Get-WorkflowPath {
+    param([string]$WorkflowFile)
+    $w = ([string]$WorkflowFile).Trim().Replace('\', '/')
+    if ($w -match '^\.github/workflows/') { return $w }
+    return ('.github/workflows/' + $w)
+}
+
+function Get-FileSha256Hex {
+    param([string]$Path)
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Read-CiRunRecord {
+    param([string]$Path)
+    if (-not $Path -or -not $Path.Trim()) {
+        throw 'FR #12567 CiRunRecordPath empty'
+    }
+    $full = [IO.Path]::GetFullPath($Path.Trim())
+    if (-not (Test-Path -LiteralPath $full)) {
+        throw "FR #12567 CiRunRecord missing: $full"
+    }
+    try {
+        $raw = [IO.File]::ReadAllText($full)
+        $obj = $raw | ConvertFrom-Json
+    } catch {
+        throw "FR #12567 CiRunRecord invalid JSON: $full"
+    }
+    $need = @('repo', 'workflow_path', 'source', 'run_id', 'head_sha', 'status', 'conclusion', 'artifact_name', 'provenance_sha256')
+    foreach ($k in $need) {
+        if (-not ($obj.PSObject.Properties.Name -contains $k)) {
+            throw "FR #12567 CiRunRecord missing field $k"
+        }
+    }
+    return $obj
+}
+
+function Resolve-GitjobsCiEarArtifactDir {
+    param(
+        [string]$RecordPath,
+        [string]$Dir,
+        [string]$Rid,
+        [string]$TargetSha,
+        [string]$RepoName,
+        [string]$WorkflowFile,
+        [string]$Artifact
+    )
+    $record = Read-CiRunRecord -Path $RecordPath
+    if ([string]$record.repo -ne $RepoName) {
+        throw ("FR #12567 CiRunRecord repo mismatch want={0} got={1}" -f $RepoName, $record.repo)
+    }
+    $wantPath = Get-WorkflowPath -WorkflowFile $WorkflowFile
+    if ([string]$record.workflow_path -ne $wantPath) {
+        throw ("FR #12567 CiRunRecord workflow_path mismatch want={0} got={1}" -f $wantPath, $record.workflow_path)
+    }
+    if ([string]$record.source -ne 'workflow_run') {
+        throw ("FR #12567 CiRunRecord source must be workflow_run (got {0})" -f $record.source)
+    }
+    if ([string]$record.run_id -ne [string]$Rid) {
+        throw ("FR #12567 CiRunRecord run_id mismatch want={0} got={1}" -f $Rid, $record.run_id)
+    }
+    $recSha = Assert-FullSha ([string]$record.head_sha)
+    if ($recSha -ne $TargetSha) {
+        throw ("FR #12567 CiRunRecord head_sha {0} != target {1}" -f $recSha, $TargetSha)
+    }
+    if ([string]$record.status -ne 'completed' -or [string]$record.conclusion -ne 'success') {
+        throw ("FR #12567 CiRunRecord not green status={0} conclusion={1}" -f $record.status, $record.conclusion)
+    }
+    if ([string]$record.artifact_name -ne $Artifact) {
+        throw ("FR #12567 CiRunRecord artifact_name mismatch want={0} got={1}" -f $Artifact, $record.artifact_name)
+    }
+  $wantProv = Assert-Hex64 ([string]$record.provenance_sha256) 'provenance_sha256'
+    if (-not ($Dir -and $Dir.Trim())) {
+        throw 'FR #12567 -CiRunRecordPath requires -ArtifactDir'
+    }
+    $p = [IO.Path]::GetFullPath($Dir.Trim())
+    $provPath = Join-Path $p 'provenance.txt'
+    if (-not (Test-Path -LiteralPath $provPath)) {
+        throw "FR #12567 ArtifactDir missing provenance.txt: $p"
+    }
+    $gotProv = Get-FileSha256Hex -Path $provPath
+    if ($gotProv -ne $wantProv) {
+        throw 'FR #12567 provenance_sha256 mismatch (record vs artifact dir)'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $p 'bob-ear.exe'))) {
+        throw "ArtifactDir missing bob-ear.exe: $p"
+    }
+    return @{ path = $p; run_id = [string]$Rid; source = 'gitjobs_ci_artifact_dir' }
 }
 
 function Test-GhRateLimitPreflight {
@@ -104,7 +208,18 @@ function Resolve-EarArtifactDir {
     }
     $pre = Test-GhRateLimitPreflight
     if (-not $pre.ok) {
-        throw ("FR #10558 gh preflight failed reason={0} (no local-freeze fallback)" -f $pre.reason)
+        $msg = ("FR #10558 gh preflight failed reason={0} (no local-freeze fallback)" -f $pre.reason)
+        if ([string]$pre.reason -eq 'rate-limited') {
+            $hint = 'verified offline: -CiRunRecordPath with -ArtifactDir -Commit -RunId'
+            if ($null -ne $pre.reset -and [int]$pre.reset -gt 0) {
+                $resetUtc = [DateTimeOffset]::FromUnixTimeSeconds([int]$pre.reset).UtcDateTime.ToString('o')
+                $rem = if ($null -ne $pre.remaining) { $pre.remaining } else { '?' }
+                $msg = $msg + "; gh_retry_after=$resetUtc remaining=$rem; $hint"
+            } else {
+                $msg = $msg + "; $hint"
+            }
+        }
+        throw $msg
     }
     $gh = Get-Command gh -ErrorAction SilentlyContinue
   if (-not $gh) { throw 'gh missing; pass -ArtifactDir' }
@@ -136,7 +251,11 @@ function Resolve-EarArtifactDir {
 }
 
 function Verify-EarArtifactLayout {
-    param([string]$Dir, [string]$TargetSha)
+    param(
+        [string]$Dir,
+        [string]$TargetSha,
+        [switch]$StrictCompanionHashes
+    )
     $exe = Join-Path $Dir 'bob-ear.exe'
     if (-not (Test-Path -LiteralPath $exe)) { throw "verify-failed: missing bob-ear.exe" }
     $provPath = Join-Path $Dir 'provenance.txt'
@@ -157,6 +276,9 @@ function Verify-EarArtifactLayout {
         }
     }
     $gotExe = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($StrictCompanionHashes) {
+        Assert-Hex64 ([string]$map['exe_sha256']) 'exe_sha256' | Out-Null
+    }
     if ($map['exe_sha256'] -and $gotExe -ne $map['exe_sha256'].ToLowerInvariant()) {
         throw 'verify-failed: exe sha256 mismatch'
     }
@@ -176,7 +298,9 @@ function Verify-EarArtifactLayout {
     )
     foreach ($c in $companions) {
         $want = $map[$c.Key]
-        if (-not $want) { continue }
+        if ($StrictCompanionHashes) {
+            $want = Assert-Hex64 ([string]$want) $c.Key
+        } elseif (-not $want) { continue }
         $p = Join-Path $Dir $c.Name
         if (-not (Test-Path -LiteralPath $p)) { throw ("verify-failed: missing companion {0}" -f $c.Name) }
         $got = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -195,6 +319,12 @@ if (-not $InstallRoot) {
 if (-not $InstallRoot) { $InstallRoot = 'C:\ai\bob' }
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
 
+if ($CiRunRecordPath -and $CiRunRecordPath.Trim()) {
+    if (-not ($ArtifactDir -and $Commit -and $RunId)) {
+        throw 'FR #12567 -CiRunRecordPath requires -ArtifactDir, -Commit, and -RunId'
+    }
+}
+
 if ($ArtifactDir -and -not $Commit) {
     throw 'FR #10558 -ArtifactDir requires -Commit (full SHA)'
 }
@@ -207,8 +337,21 @@ if (-not $Commit) {
 }
 $targetSha = Assert-FullSha $Commit
 
-$art = Resolve-EarArtifactDir -Dir $ArtifactDir -Rid $RunId -TargetSha $targetSha
-$verify = Verify-EarArtifactLayout -Dir $art.path -TargetSha $targetSha
+$strictHashes = $false
+if ($CiRunRecordPath -and $CiRunRecordPath.Trim()) {
+    $art = Resolve-GitjobsCiEarArtifactDir `
+        -RecordPath $CiRunRecordPath `
+        -Dir $ArtifactDir `
+        -Rid $RunId `
+        -TargetSha $targetSha `
+        -RepoName $Repo `
+        -WorkflowFile $Workflow `
+        -Artifact $ArtifactName
+    $strictHashes = $true
+} else {
+    $art = Resolve-EarArtifactDir -Dir $ArtifactDir -Rid $RunId -TargetSha $targetSha
+}
+$verify = Verify-EarArtifactLayout -Dir $art.path -TargetSha $targetSha -StrictCompanionHashes:$strictHashes
 
 $plan = @{
     fr           = 10558
