@@ -53,19 +53,18 @@ def dialogs(tmp_path_factory) -> Path:
     return out
 
 
-def test_fr6309_tray_source_has_opencode_keys_menu_and_masked_input():
-    """FR #6309 store + masked dialogs remain; FR #9264 moved the menu off the top strip onto About."""
+def test_fr6309_tray_source_has_headless_opencode_store_only():
+    """FR #6309 store + headless flags remain; FR #11393 removed tray OpenCode keys UI."""
     src = TRAY_CS.read_text(encoding="utf-8-sig")
-    assert "SeedOpencodeKeyChoices" in src
-    assert "ShowOpencodeKeysFromAbout" in src
-    assert "PasswordChar" in src
+    assert "SeedOpencodeKeyChoices" not in src
+    assert "ShowOpencodeKeysFromAbout" not in src
     assert "opencode-keys" in src
     assert "selected.txt" in src
     assert "--opencode-key-write" in src
     assert "--opencode-key-select" in src
     assert "--opencode-key-remove" in src
     assert "class OpencodeKeysStore" in src
-    store = src.split("class OpencodeKeysStore", 1)[1].split("class OpencodeKeyDialog", 1)[0]
+    store = src.split("class OpencodeKeysStore", 1)[1].split("internal static class TrayStatusAge", 1)[0]
     assert "WriteAllText(dest, key" in store
     assert "Write-Host" not in store
     assert "Console.Write(key" not in store
@@ -76,10 +75,10 @@ def test_fr6309_tray_source_has_opencode_keys_menu_and_masked_input():
     assert 'return new string[0]' in list_body
 
 
-def test_fr6309_docs_mention_tipform_opencode_keys_menu():
+def test_fr6309_docs_mention_headless_opencode_store():
     text = DOCS.read_text(encoding="utf-8")
-    assert "OpenCode keys" in text
-    assert "6309" in text or "FR #6309" in text
+    assert "6309" in text or "opencode-key-write" in text
+    assert "11393" in text or "removed the OpenCode keys" in text
 
 
 def test_fr6309_write_helper_still_masked():

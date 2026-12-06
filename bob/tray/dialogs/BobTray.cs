@@ -1215,7 +1215,6 @@ namespace BobDialogs
             Item("Weights", delegate { ShowWeights(); });
             Item("About", delegate { Acknowledge(); ShowAbout(); });
             // FR #9261 / BOB-TRAY-UI-01: no top-level Seats: or Open log (About Show logs opens the tray log).
-            // FR #9264 / BOB-TRAY-UI-04: OpenCode keys live on About (no top-level menu item).
             menu.Items.Add(new ToolStripSeparator()); MenuItems.Add("-");
             // FR #8706 / BOB-07 (operator 2026-11-24): Exit > Restart / Reload Engine / --- / Exit.
             // Restart = host relaunch (Restart); Reload Engine = engine-only (ReloadEngine); leaf Exit = ExitTray.
@@ -2053,25 +2052,9 @@ namespace BobDialogs
             try
             {
                 if (aboutForm != null && !aboutForm.IsDisposed) { aboutForm.Activate(); aboutForm.BringToFront(); return; }
-                // FR #9264: wire OpenCode keys button to the same set/select/remove UI as former top menu.
-                aboutForm = new AboutForm(root, ShowOpencodeKeysFromAbout);
+                aboutForm = new AboutForm(root);
                 aboutForm.FormClosed += delegate { aboutForm = null; };
                 aboutForm.Show();
-            }
-            catch { }
-        }
-
-        // FR #9264 / BOB-TRAY-UI-04: same SeedOpencodeKeyChoices UI, shown from About.
-        void ShowOpencodeKeysFromAbout(Control anchor)
-        {
-            try
-            {
-                ContextMenuStrip cms = new ContextMenuStrip();
-                SeedOpencodeKeyChoices(cms.Items, false);
-                if (anchor != null && !anchor.IsDisposed)
-                    cms.Show(anchor, new Point(0, anchor.Height));
-                else
-                    cms.Show(Cursor.Position);
             }
             catch { }
         }
@@ -3109,93 +3092,6 @@ namespace BobDialogs
         }
 
 
-        // FR #6309 / #9264: seed Set/Select/Remove into a dropdown or About ContextMenuStrip.
-        void SeedOpencodeKeyChoices(ToolStripMenuItem parent, bool record)
-        {
-            SeedOpencodeKeyChoices(parent.DropDownItems, record);
-        }
-
-        void SeedOpencodeKeyChoices(ToolStripItemCollection items, bool record)
-        {
-            items.Clear();
-            ToolStripMenuItem set = new ToolStripMenuItem("Set key...");
-            set.Click += delegate { SetOpencodeKeyInteractive(); };
-            items.Add(set);
-            if (record) MenuItems.Add("Set key...");
-            string[] labels = OpencodeKeysStore.ListLabels(root);
-            string selected = OpencodeKeysStore.ReadSelected(root);
-            foreach (string lab in labels)
-            {
-                string mark = string.Equals(lab, selected, StringComparison.OrdinalIgnoreCase) ? " (selected)" : "";
-                ToolStripMenuItem mi = new ToolStripMenuItem("Select " + lab + mark);
-                string capture = lab;
-                mi.Click += delegate { SelectOpencodeKey(capture); };
-                items.Add(mi);
-            }
-            ToolStripMenuItem rem = new ToolStripMenuItem("Remove key...");
-            rem.Click += delegate { RemoveOpencodeKeyInteractive(); };
-            items.Add(rem);
-            if (record) MenuItems.Add("Remove key...");
-        }
-
-        void SetOpencodeKeyInteractive()
-        {
-            using (OpencodeKeyDialog dlg = new OpencodeKeyDialog(""))
-            {
-                if (dlg.ShowDialog() != DialogResult.OK) return;
-                string err;
-                if (!OpencodeKeysStore.Write(root, dlg.LabelValue, dlg.KeyValue, true, out err))
-                {
-                    try { MessageBox.Show(err.Length > 0 ? err : "write failed", "OpenCode keys", MessageBoxButtons.OK, MessageBoxIcon.Warning); } catch { }
-                    return;
-                }
-                try { MessageBox.Show("Saved labelled OpenCode key '" + dlg.LabelValue + "' (selected).", "OpenCode keys", MessageBoxButtons.OK, MessageBoxIcon.Information); } catch { }
-            }
-        }
-
-        void SelectOpencodeKey(string label)
-        {
-            string err;
-            if (!OpencodeKeysStore.Select(root, label, out err))
-            {
-                try { MessageBox.Show(err.Length > 0 ? err : "select failed", "OpenCode keys", MessageBoxButtons.OK, MessageBoxIcon.Warning); } catch { }
-                return;
-            }
-            try { MessageBox.Show("Selected OpenCode key '" + label + "'.", "OpenCode keys", MessageBoxButtons.OK, MessageBoxIcon.Information); } catch { }
-        }
-
-        void RemoveOpencodeKeyInteractive()
-        {
-            string[] labels = OpencodeKeysStore.ListLabels(root);
-            if (labels.Length == 0)
-            {
-                try { MessageBox.Show("No labelled OpenCode keys on this box.", "OpenCode keys", MessageBoxButtons.OK, MessageBoxIcon.Information); } catch { }
-                return;
-            }
-            string pick = labels[0];
-            if (labels.Length > 1)
-            {
-                using (OpencodeKeyPickDialog dlg = new OpencodeKeyPickDialog(labels, OpencodeKeysStore.ReadSelected(root)))
-                {
-                    if (dlg.ShowDialog() != DialogResult.OK) return;
-                    pick = dlg.LabelValue;
-                }
-            }
-            else
-            {
-                DialogResult dr = DialogResult.Cancel;
-                try { dr = MessageBox.Show("Remove OpenCode key '" + pick + "'?", "OpenCode keys", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning); } catch { }
-                if (dr != DialogResult.OK) return;
-            }
-            string err;
-            if (!OpencodeKeysStore.Remove(root, pick, out err))
-            {
-                try { MessageBox.Show(err.Length > 0 ? err : "remove failed", "OpenCode keys", MessageBoxButtons.OK, MessageBoxIcon.Warning); } catch { }
-                return;
-            }
-            try { MessageBox.Show("Removed OpenCode key '" + pick + "'.", "OpenCode keys", MessageBoxButtons.OK, MessageBoxIcon.Information); } catch { }
-        }
-
         void OpenLog()
         {
             try
@@ -3970,73 +3866,6 @@ namespace BobDialogs
             catch { }
         }
     }
-
-    internal class OpencodeKeyDialog : Form
-    {
-        readonly TextBox labelBox;
-        readonly TextBox keyBox;
-        public string LabelValue { get { return (labelBox.Text ?? "").Trim(); } }
-        public string KeyValue { get { return keyBox.Text ?? ""; } }
-
-        public OpencodeKeyDialog(string initialLabel)
-        {
-            Text = "OpenCode Go API key";
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(420, 160);
-            MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
-            Font = new Font("Segoe UI", 9f);
-            Label l1 = new Label(); l1.Text = "Label"; l1.Location = new Point(16, 18); l1.AutoSize = true;
-            labelBox = new TextBox(); labelBox.Location = new Point(100, 14); labelBox.Width = 290; labelBox.Text = initialLabel ?? "";
-            Label l2 = new Label(); l2.Text = "API key"; l2.Location = new Point(16, 54); l2.AutoSize = true;
-            keyBox = new TextBox(); keyBox.Location = new Point(100, 50); keyBox.Width = 290; keyBox.PasswordChar = '*'; keyBox.UseSystemPasswordChar = true;
-            Button ok = new Button(); ok.Text = "Save"; ok.Location = new Point(220, 100); ok.DialogResult = DialogResult.None;
-            Button cancel = new Button(); cancel.Text = "Cancel"; cancel.Location = new Point(310, 100); cancel.DialogResult = DialogResult.Cancel;
-            ok.Click += delegate
-            {
-                if (!OpencodeKeysStore.ValidLabel(LabelValue))
-                {
-                    MessageBox.Show(this, "Label must be 1-64 chars: letter/digit then . _ @ + -", "OpenCode keys", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-                if ((KeyValue ?? "").Trim().Length == 0)
-                {
-                    MessageBox.Show(this, "Key is required.", "OpenCode keys", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-                DialogResult = DialogResult.OK;
-                Close();
-            };
-            Controls.AddRange(new Control[] { l1, labelBox, l2, keyBox, ok, cancel });
-            AcceptButton = ok; CancelButton = cancel;
-        }
-    }
-
-    internal class OpencodeKeyPickDialog : Form
-    {
-        readonly ComboBox box;
-        public string LabelValue { get { return (box.SelectedItem == null ? "" : Convert.ToString(box.SelectedItem)) ?? ""; } }
-
-        public OpencodeKeyPickDialog(string[] labels, string selected)
-        {
-            Text = "Remove OpenCode key";
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(360, 120);
-            MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
-            Font = new Font("Segoe UI", 9f);
-            Label l = new Label(); l.Text = "Label to remove"; l.Location = new Point(16, 18); l.AutoSize = true;
-            box = new ComboBox(); box.DropDownStyle = ComboBoxStyle.DropDownList; box.Location = new Point(16, 42); box.Width = 320;
-            foreach (string lab in labels) box.Items.Add(lab);
-            if (!string.IsNullOrEmpty(selected) && box.Items.Contains(selected)) box.SelectedItem = selected;
-            else if (box.Items.Count > 0) box.SelectedIndex = 0;
-            Button ok = new Button(); ok.Text = "Remove"; ok.Location = new Point(160, 78); ok.DialogResult = DialogResult.OK;
-            Button cancel = new Button(); cancel.Text = "Cancel"; cancel.Location = new Point(250, 78); cancel.DialogResult = DialogResult.Cancel;
-            Controls.AddRange(new Control[] { l, box, ok, cancel });
-            AcceptButton = ok; CancelButton = cancel;
-        }
-    }
-
 
     // FR #7505: tray-status.json age (2 minutes) for exception reporting + heal.
     internal static class TrayStatusAge

@@ -1,7 +1,7 @@
 ---
 name: bobiverse-bob-worker
 description: >
-  How to start and operate a bob shop worker: ircBob cloud shop seats (FR #10522) and manual desktop bob-worker.exe CLI; tray refuses mode=agent desktop-cli starts (FR #11451); !startworker may queue but tray path does not launch desktop CLI; automatic Grok -> Cursor -> OpenCode when desktop CLI runs; CWD <ai root>\bob\worker, always-new agent, IRC relay, logs. Tray Agents is Plan/Priority/Jeeves; Workers rows remain until FR #11393. Use when starting, debugging or changing the worker.
+  How to start and operate a bob shop worker: ircBob cloud shop seats (FR #10522) and manual desktop bob-worker.exe CLI; tray refuses mode=agent desktop-cli starts (FR #11451); !startworker may queue but tray path does not launch desktop CLI; automatic Grok -> Cursor -> OpenCode when desktop CLI runs; CWD <ai root>\bob\worker, always-new agent, IRC relay, logs. Tray Agents is Plan/Priority/Jeeves; no Workers submenu (FR #11393). Use when starting, debugging or changing the worker.
 ---
 
 # bobiverse bob - worker agent (bob-worker.exe)
@@ -32,7 +32,7 @@ Everything about starting and running a **worker agent** from the bob install (`
 
 ## Start it (three ways)
 
-1. **ircBob cloud shop seats** (normal shop path on cloud-enabled boxes, FR #10522). The ear supervises `{machine}-cloud1/2` with program-owned ACK/DONE relay; see `docs/bob-ear.md` (cloud suppress / seats-off signals). The ear may still **queue** `!startworker` / empty-online fill for the tray launcher path — that queue is **not** a successful desktop seat when TipForm refuses `mode=agent` (FR #11451 / desktop-cli). Systray **Workers** (Grok / Cursor / Open Code) and those queue paths call `Start-BobTrayWorkerExe`, which refuses before copy/start. **Agents** is Plan / Priority / Jeeves only. Held FR **#11393** removes the Workers menu and OpenCode-keys UI.
+1. **ircBob cloud shop seats** (normal shop path on cloud-enabled boxes, FR #10522). The ear supervises `{machine}-cloud1/2` with program-owned ACK/DONE relay; see `docs/bob-ear.md` (cloud suppress / seats-off signals). The ear may still **queue** `!startworker` / empty-online fill for the tray launcher path — that queue is **not** a successful desktop seat when TipForm refuses `mode=agent` (FR #11451 / desktop-cli). Those queue paths call `Start-BobTrayWorkerExe`, which refuses before copy/start. **Agents** is Plan / Priority / Jeeves only; no **Workers** submenu (FR **#11393**).
 2. **Command line** (PowerShell, operator desktop CLI; the binary cloud seats and manual starts share):
    `& <ai root>\bob\worker\bob-worker.exe --mode agent --install-root <ai root>\bob --machine-id <machine>`
    (`--machine-id` defaults to `BOB_MACHINE_ID`, then the computer name; add `--echo` to also print the log; `--no-tls` is for tests only). Optional `--agent grok|cursor|opencode` matches an explicit seat; omit `--agent` for Automatic.

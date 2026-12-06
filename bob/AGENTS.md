@@ -35,10 +35,10 @@ Docs in `docs\`:
 
 ## Shop worker seats vs tray Agents (FR #11364 / #11451)
 
-- **Shop FR/MRB/UAT seats** on fleet boxes are primarily **ircBob cloud shop seats** (`{machine}-cloud*`, FR #10522). Desktop `bob-worker.exe --mode agent` is **manual CLI** (operator command line) or legacy paths the tray now **refuses** (`mode=agent` desktop-cli, FR #11451) — including **Workers** menu rows and the ear's `!startworker` queue into `Start-BobTrayWorkerExe`. Queuing `!startworker` is not a started desktop seat when the tray refuses. Each successful desktop start is a **NEW** agent — never `--resume`/`--continue`.
+- **Shop FR/MRB/UAT seats** on fleet boxes are primarily **ircBob cloud shop seats** (`{machine}-cloud*`, FR #10522). Desktop `bob-worker.exe --mode agent` is **manual CLI** (operator command line) or legacy paths the tray now **refuses** (`mode=agent` desktop-cli, FR #11451) — including the ear's `!startworker` queue into `Start-BobTrayWorkerExe` (tray refuses before copy/start). Queuing `!startworker` is not a started desktop seat when the tray refuses. Each successful desktop start is a **NEW** agent — never `--resume`/`--continue`.
 - **Automatic** order when desktop CLI runs: Grok, then Cursor, then OpenCode (FR #3997 / #6120). Explicit `--agent grok|cursor|opencode` refuses when that CLI or fuel is missing instead of substituting another agent.
 - Shop worker CWD is `<ai root>\bob\worker` (this file + skills). Full guide: `bobiverse-bob-worker`; cloud and ear paths in `docs/bob-ear.md`.
-- **Tray Agents** submenu is **Plan**, **Priority**, and **Jeeves** only (FR #8713 / #9640) — product seats, not shop CLI picks. **Workers** (Grok/Cursor/Open Code) still appears until held FR **#11393** removes the menu; clicks refuse desktop CLI starts today. Plan CWD is `<ai root>\bob\plan` with vendored `PlanAgent.exe` from skills-visionary (FR #8833 / #9354); pointer `agents/plan/README.md`.
+- **Tray Agents** submenu is **Plan**, **Priority**, and **Jeeves** only (FR #8713 / #9640) — product seats, not shop CLI picks. **No Workers submenu** and **no OpenCode keys button** on the tray (FR **#11393**). Plan CWD is `<ai root>\bob\plan` with vendored `PlanAgent.exe` from skills-visionary (FR #8833 / #9354); pointer `agents/plan/README.md`.
 
 ## Hard rules (CAST IRON)
 
