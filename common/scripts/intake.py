@@ -2446,7 +2446,12 @@ def harvest_lessons_added_by_tip_anchors(
 
 
 def merge_missing_harvest_tip_blocks(
-    base: str, overlay: str, *, main_md: str = ""
+    base: str,
+    overlay: str,
+    *,
+    main_md: str = "",
+    skill_book: str = "",
+    skill_path: str = "",
 ) -> str:
     """Insert harvest-tip blocks present in overlay but missing from base (FR #10791).
 
@@ -2481,9 +2486,13 @@ def merge_missing_harvest_tip_blocks(
     if not missing:
         return str(base or "")
     insert = "".join(missing).rstrip() + "\n"
+    book = _resolve_harvest_skill_book(skill_book, skill_path)
+    head = _harvest_lessons_heading_at(text, skill_book=book)
+    if head is not None:
+        text = _strip_premature_harvest_eof_markers(text, head.start())
+    idx = _canonical_harvest_eof_index(text, skill_book=book)
     eof = HARVEST_LESSONS_EOF_MARKER
-    if eof in text:
-        idx = text.index(eof)
+    if idx is not None:
         return text[:idx].rstrip() + "\n" + insert + text[idx:]
     return text.rstrip() + "\n" + insert
 
@@ -2552,18 +2561,53 @@ def overlay_open_harvest_lesson_skill_md(
     return merged
 
 
+def _resolve_harvest_skill_book(skill_book: str, skill_path: str = "") -> str:
+    """Infer owning book from path when the caller omits ``skill_book`` (FR #13728)."""
+    book = str(skill_book or "").strip()
+    if book:
+        return book
+    return skill_book_for_repo_path(skill_path)
+
+
 def _harvest_lessons_heading_at(base: str, *, skill_book: str = "") -> re.Match[str] | None:
-    """Line-anchored harvested-lessons heading (FR #13565: not prose mentions)."""
+    """Line-anchored harvested-lessons heading (FR #13565 / #13728: not prose mentions)."""
     plain_only = skill_book == JOB_MRB_SKILL_BOOK
     if not plain_only:
         m = _HARVEST_LESSONS_HEADING_INTAKE_RE.search(base)
         if m:
             return m
-    return _HARVEST_LESSONS_HEADING_PLAIN_RE.search(base)
+    last: re.Match[str] | None = None
+    for m in _HARVEST_LESSONS_HEADING_PLAIN_RE.finditer(str(base or "")):
+        last = m
+    return last
 
 
 def _harvest_lessons_use_eof_marker(skill_book: str) -> bool:
     return skill_book != JOB_MRB_SKILL_BOOK
+
+
+def _strip_premature_harvest_eof_markers(text: str, section_start: int) -> str:
+    """Remove eof markers parked above the real harvested-lessons section (FR #13728)."""
+    marker = HARVEST_LESSONS_EOF_MARKER
+    body = str(text or "")
+    if section_start <= 0 or marker not in body[:section_start]:
+        return body
+    prefix = body[:section_start].replace(marker + "\n", "").replace(marker, "")
+    return prefix + body[section_start:]
+
+
+def _canonical_harvest_eof_index(text: str, *, skill_book: str = "") -> int | None:
+    """Last eof marker at or after the harvested-lessons section (FR #13728 / #9915)."""
+    body = str(text or "")
+    marker = HARVEST_LESSONS_EOF_MARKER
+    if marker not in body:
+        return None
+    head = _harvest_lessons_heading_at(body, skill_book=skill_book)
+    if head is None:
+        return body.rfind(marker)
+    if marker in body[head.start() :]:
+        return body.rfind(marker)
+    return None
 
 
 def apply_lessons_to_skill_md(
@@ -2573,6 +2617,7 @@ def apply_lessons_to_skill_md(
     covered_md: str = "",
     tip_anchor: str = "",
     skill_book: str = "",
+    skill_path: str = "",
 ) -> str:
     """Append lessons under ``## Harvested lessons (intake)`` (FR #2705 / #9915).
 
@@ -2585,10 +2630,11 @@ def apply_lessons_to_skill_md(
     so sibling harvest-lesson tips that append different bullets do not land
     CONFLICTING/DIRTY on the shared trailing hunk.
 
-    FR #13565: ``bobiverse-bob-job-mrb`` uses plain ``## Harvested lessons`` at
-    EOF (no eof marker); match headings at line start only so prose that cites
-    ``## Harvested lessons (intake)`` does not become the insert anchor.
+    FR #13565 / #13728: ``bobiverse-bob-job-mrb`` appends under line-start
+    ``## Harvested lessons`` (not prose ``(intake)`` cites); do not add new eof
+    markers for that book; keep a single trailing eof when one already exists.
     """
+    book = _resolve_harvest_skill_book(skill_book, skill_path)
     cleaned = [unescape_harvest_lesson_text(x) for x in (lessons or [])]
     fresh = filter_new_lessons(covered_md or existing, cleaned)
     base = str(existing or "").rstrip() + "\n"
@@ -2600,9 +2646,12 @@ def apply_lessons_to_skill_md(
         s = str(x).strip()
         if s:
             lines.append(f"- {s}")
-    use_eof = _harvest_lessons_use_eof_marker(skill_book)
+    use_eof = _harvest_lessons_use_eof_marker(book)
     eof = HARVEST_LESSONS_EOF_MARKER
-    heading_match = _harvest_lessons_heading_at(base, skill_book=skill_book)
+    heading_match = _harvest_lessons_heading_at(base, skill_book=book)
+    if heading_match is not None:
+        base = _strip_premature_harvest_eof_markers(base, heading_match.start())
+        heading_match = _harvest_lessons_heading_at(base, skill_book=book)
     if not lines:
         if (
             use_eof
@@ -2615,7 +2664,7 @@ def apply_lessons_to_skill_md(
     if heading_match is None:
         new_heading = (
             HARVESTED_LESSONS_PLAIN_HEADING
-            if skill_book == JOB_MRB_SKILL_BOOK
+            if book == JOB_MRB_SKILL_BOOK
             else HARVESTED_LESSONS_HEADING
         )
         out = (
@@ -2629,16 +2678,16 @@ def apply_lessons_to_skill_md(
         if use_eof:
             out += eof + "\n"
         return out
-    if use_eof and eof in base:
-        idx = base.index(eof)
+    eof_idx = _canonical_harvest_eof_index(base, skill_book=book)
+    if eof_idx is not None:
         return (
-            base[:idx].rstrip()
+            base[:eof_idx].rstrip()
             + "\n"
             + bullets
             + "\n"
             + eof
             + "\n"
-            + base[idx + len(eof) :].lstrip("\n")
+            + base[eof_idx + len(eof) :].lstrip("\n")
         )
     heading_end = heading_match.end()
     after = base[heading_end:]
@@ -4794,6 +4843,7 @@ def file_submission(
                     covered_md=covered_md,
                     tip_anchor=str(branch or rec.get("id") or ""),
                     skill_book=str(book or ""),
+                    skill_path=str(skill_path or ""),
                 )
                 if harvest_book and _norm_repo_rel_path(skill_path) == (
                     SKILL_BOOK_PATHS.get("harvest")

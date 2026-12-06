@@ -29,7 +29,8 @@ def test_fr13565_job_mrb_lesson_appends_in_harvested_section_not_before_hygiene(
         skill_book=intake.JOB_MRB_SKILL_BOOK,
     )
     assert out.count(TIP) == 1
-    assert out.count(intake.HARVEST_LESSONS_EOF_MARKER) == 0
+    base_eof = base.count(intake.HARVEST_LESSONS_EOF_MARKER)
+    assert out.count(intake.HARVEST_LESSONS_EOF_MARKER) == base_eof
     tip_idx = out.index(TIP)
     harvested = out.rindex("\n## Harvested lessons\n")
     hygiene_idx = out.index(HYGIENE)
