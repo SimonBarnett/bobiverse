@@ -1018,21 +1018,7 @@ def parse_seat_nick(nick: str) -> tuple[str, str] | None:
             rest = n[len(prefix):]
             if rest.isdigit() and int(rest) > 0:
                 return mid, str(int(rest))
-    # Cold shops and unit homes have no registered-machines.json yet.
-    # Do not treat <machine>-cursorN / -cloudN / -copilotN as a pid.
-    loose = re.match(r"^([a-z0-9][a-z0-9_.-]*)-(\d+)$", n)
-    if not loose:
-        return None
-    mid = normalize_machine_id(loose.group(1))
-    if (
-        not mid
-        or int(loose.group(2)) < 1
-        or mid.endswith("-cursor")
-        or mid.endswith("-cloud")
-        or mid.endswith("-copilot")
-    ):
-        return None
-    return mid, str(int(loose.group(2)))
+    return None
 
 
 def parse_talk_seat_nick(nick: str) -> str | None:
