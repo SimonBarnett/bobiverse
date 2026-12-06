@@ -77,3 +77,18 @@ def test_seat_wire_terminal_blob_documents_fr13771_class():
     text = WIRE.read_text(encoding="utf-8")
     assert "TerminalWireInBlob" in text
     assert "FlattenAgentLogBlob" in text
+
+
+def test_fr13771_marchhare_title_requires_via_intake_label_for_skip_fr():
+    import sys
+
+    root = Path(__file__).resolve().parents[4]
+    common = root / "common" / "scripts"
+    if str(common) not in sys.path:
+        sys.path.insert(0, str(common))
+    import gitclaim
+
+    title = (
+        "GIVEUP MRB SimonBarnett/jeeves-mcp#134 stdout_stopped nick=marchhare-cursor2"
+    )
+    assert gitclaim.issue_skip_fr_reason(title=title, body="", labels=()) is None
