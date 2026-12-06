@@ -19,6 +19,17 @@ public static class SeatWire
         @"FullyQualifiedErrorId\s*:\s*(\S+)",
         RegexOptions.CultureInvariant);
 
+    // FR #8049 / #13600: bare HTTP status tokens are not shop messages (tray meter uses the same shapes).
+    static readonly Regex BareHttpShopPayload = new(
+        @"^(?:provider-http-\d{3}|HTTP\s*\d{3}|\d{3})$",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    public static bool IsBareHttpShopPayload(string? payload)
+    {
+        var text = (payload ?? "").Trim();
+        return text.Length > 0 && BareHttpShopPayload.IsMatch(text);
+    }
+
     public static SeatJob? ParseAssign(string? body, string nick)
     {
         var text = (body ?? "").Trim();
@@ -97,6 +108,10 @@ public static class SeatWire
                 continue;
             }
             if (line.Equals("ok", StringComparison.OrdinalIgnoreCase) || line.Equals("still working", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (IsBareHttpShopPayload(line))
             {
                 continue;
             }
