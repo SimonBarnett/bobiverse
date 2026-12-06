@@ -1524,6 +1524,7 @@ def _filer_list_open_pulls(filer: Any, repo: str) -> list[dict[str, Any]]:
 
 
 _LESSON_TITLE_PREFIX_RE = re.compile(r"(?i)^lesson\([^)]+\):\s*")
+_LESSON_BOOK_FROM_TITLE_RE = re.compile(r"(?i)^lesson\(([^)]+)\)\s*:")
 _HARVEST_GENERIC_TOKENS = frozenset(
     {
         "selftest",
@@ -1633,6 +1634,33 @@ _HARVEST_GENERIC_TOKENS = frozenset(
         "write",
     }
 )
+
+
+def lesson_book_from_pr_title(title: str) -> str:
+    """Book slug from ``lesson(<book>):`` tip title (FR #11705 / #13674)."""
+    m = _LESSON_BOOK_FROM_TITLE_RE.match(str(title or "").strip())
+    if m:
+        return str(m.group(1) or "").strip()
+    return ""
+
+
+def skill_book_for_repo_path(skill_path: str) -> str:
+    path_n = _norm_repo_rel_path(skill_path)
+    if not path_n:
+        return ""
+    for book, want in SKILL_BOOK_PATHS.items():
+        if _norm_repo_rel_path(want) == path_n:
+            return str(book)
+    return ""
+
+
+def harvest_lesson_pr_matches_book(book: str, pr: dict[str, Any]) -> bool:
+    """FR #13674: never link an open/recent lesson PR for a different skill book."""
+    want = str(book or "").strip().lower()
+    if not want:
+        return True
+    got = lesson_book_from_pr_title(str(pr.get("title") or "")).strip().lower()
+    return bool(got) and got == want
 
 
 def harvest_lesson_title_stem(title: str) -> str:
@@ -1850,6 +1878,7 @@ def find_open_harvest_lesson_twin(
     *,
     seat: str = "",
     new_title: str = "",
+    book: str = "",
 ) -> dict[str, Any] | None:
     """Return an open harvest-lesson PR that already covers this lesson.
 
@@ -1857,6 +1886,7 @@ def find_open_harvest_lesson_twin(
     FR #4953: any seat; title stem or distinctive-token reword also matches
     (a-search #4866-#4877 flood). ``seat`` is kept for callers; it no longer
     excludes a covering tip from another seat.
+    FR #13674: ``book`` must match ``lesson(<book>):`` on the open tip title.
     """
     _ = seat
     lesson_rows = [str(x or "").strip() for x in (lessons or []) if str(x or "").strip()]
@@ -1868,6 +1898,8 @@ def find_open_harvest_lesson_twin(
         # FR #5569: live list_open_pulls is every open PR. Never treat a
         # product FR tip as an open harvest-lesson twin.
         if not _is_harvest_lesson_pr(pr):
+            continue
+        if not harvest_lesson_pr_matches_book(book, pr):
             continue
         if _harvest_pr_matches_lessons(pr, lesson_rows, new_title=new_title):
             return pr
@@ -1917,6 +1949,7 @@ def find_recent_harvest_lesson_twin(
     *,
     new_title: str = "",
     hours: float = 24.0,
+    book: str = "",
 ) -> dict[str, Any] | None:
     """FR #4953: open or recently closed harvest-lesson PR covering this lesson."""
     lesson_rows = [str(x or "").strip() for x in (lessons or []) if str(x or "").strip()]
@@ -1926,6 +1959,8 @@ def find_recent_harvest_lesson_twin(
         return None
     for pr in _filer_list_harvest_lesson_pulls(filer, repo):
         if not _pr_created_recent(pr, hours=hours):
+            continue
+        if not harvest_lesson_pr_matches_book(book, pr):
             continue
         if _harvest_pr_matches_lessons(pr, lesson_rows, new_title=new_title):
             return pr
@@ -2503,8 +2538,11 @@ def overlay_open_harvest_lesson_skill_md(
         if main_md is not None
         else str(_filer_get_file(filer, repo, path) or "")
     )
+    want_book = skill_book_for_repo_path(path)
     for pr in _filer_list_open_pulls(filer, repo):
         if not _is_harvest_lesson_pr(pr):
+            continue
+        if want_book and not harvest_lesson_pr_matches_book(want_book, pr):
             continue
         overlay = _filer_pr_skill_md_content(filer, repo, path, pr)
         if overlay:
@@ -4611,7 +4649,12 @@ def file_submission(
                     (src or {}).get("promote_split_child")
                 ):
                     twin = find_open_harvest_lesson_twin(
-                        filer, repo, lessons, seat=src_seat, new_title=title
+                        filer,
+                        repo,
+                        lessons,
+                        seat=src_seat,
+                        new_title=title,
+                        book=book,
                     )
                 if twin and twin.get("url") and _harvest_open_lesson_false_twin(
                     twin, lessons, new_title=title
@@ -4634,7 +4677,7 @@ def file_submission(
                     (src or {}).get("promote_split_child")
                 ):
                     recent = find_recent_harvest_lesson_twin(
-                        filer, repo, lessons, new_title=title
+                        filer, repo, lessons, new_title=title, book=book
                     )
                 if recent and recent.get("url") and _harvest_open_lesson_false_twin(
                     recent, lessons, new_title=title
