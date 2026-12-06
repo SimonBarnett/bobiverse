@@ -840,7 +840,11 @@ def is_lesson_review_meta_loop(text: str) -> bool:
     if not t.strip():
         return False
     # FR #2970 / #2991 own these; do not short-circuit their re-route / covered paths.
-    if is_fail_supersede_thin_twin_lesson(t) or is_mrb_process_routing_lesson(t):
+    if (
+        is_fail_supersede_thin_twin_lesson(t)
+        or is_mrb_process_routing_lesson(t)
+        or is_fr_process_routing_lesson(t)
+    ):
         return False
     is_meta_subject = bool(
         _re.search(
@@ -986,21 +990,93 @@ def is_mrb_skill_playbook_lesson(text: str) -> bool:
     return bool(_MRB_SKILL_PLAYBOOK_RE.search(t))
 
 
+_FR_PROCESS_CUE_RE = re.compile(
+    r"(?i)(?:"
+    r"\bintake\s+fr\b|"
+    r"fr\s+twin|"
+    r"already[- ]fixed\s+fr|"
+    r"twin\s*/\s*already[- ]fixed|"
+    r"merged\s+without\s+closes|"
+    r"re[- ]offered\s+or\s+already[- ]covered\s+fr|"
+    r"bob[- ]ear\s+seat\s+work"
+    r")"
+)
+
+
+def is_fr_process_routing_lesson(text: str) -> bool:
+    """True when the lesson is FR-seat twin/dedupe routing (not a product playbook).
+
+    FR #13821: bob-ear FR-twin / merged-without-Closes playbooks belong in
+    bobiverse-bob-job-fr, not lesson(harvest).
+    """
+    t = str(text or "")
+    if not t.strip():
+        return False
+    if not _FR_PROCESS_CUE_RE.search(t):
+        return False
+    if re.search(r"(?i)belong(?:s)? in\s+`?bobiverse-bob-job-fr", t):
+        return True
+    if re.search(r"(?i)(?:stay|durable)\s+in\s+`?bobiverse-bob-job-fr", t):
+        return True
+    if re.search(r"(?i)durable\s+home\s+is\s+`?bobiverse-bob-job-fr", t):
+        return True
+    if re.search(r"(?i)merged\s+without\s+closes", t):
+        return True
+    if re.search(
+        r"(?i)done\s+with\s+(?:that\s+)?(?:the\s+)?(?:merged|existing)\s+pr\s+url",
+        t,
+    ):
+        return True
+    if re.search(r"(?i)verify\s+main\b", t) and re.search(
+        r"(?i)(?:hostchecks|pytest\s+pins?)", t
+    ):
+        return True
+    if re.search(r"(?i)restate(?:s|ing)?\s+(?:bob[- ]ear|intake)\b", t):
+        return True
+    if re.search(r"(?i)park(?:ed|s)?\s+under\s+harvest", t) and re.search(
+        r"(?i)bobiverse-bob-job-fr|twin\s*/\s*already", t
+    ):
+        return True
+    if re.search(
+        r"(?i)(?:do not|never)\s+park\b[\s\S]{0,120}?under\s+(?:`?harvest|harvest/SKILL)",
+        t,
+    ) and re.search(r"(?i)job-fr|already[- ]fixed\s+fr", t):
+        return True
+    return False
+
+
+def fr_process_routing_already_covered(filer: Any, repo: str) -> bool:
+    """True when bobiverse-bob-job-fr already carries twin / already-fixed FR gates."""
+    fr_md = _filer_get_file(
+        filer, repo, SKILL_BOOK_PATHS["bobiverse-bob-job-fr"]
+    ).lower()
+    twin_ok = ("twin / already-fixed" in fr_md) or (
+        "twin / already-fixed frs" in fr_md
+    )
+    done_ok = ("existing merged pr url" in fr_md) or (
+        "restate a defect already fixed" in fr_md
+    )
+    return bool(twin_ok and done_ok)
+
+
 def partition_harvest_and_mrb_lessons(
     lessons: list[str],
-) -> tuple[list[str], list[str]]:
-    """Split product/harvest lessons from per-line MRB playbooks (FR #11446)."""
+) -> tuple[list[str], list[str], list[str]]:
+    """Split harvest, MRB, and FR process playbooks (FR #11446 / FR #13821)."""
     harvest_lines: list[str] = []
     mrb_lines: list[str] = []
+    fr_lines: list[str] = []
     for raw in lessons or []:
         line = str(raw or "").strip()
         if not line:
             continue
         if is_mrb_skill_playbook_lesson(line):
             mrb_lines.append(line)
+        elif is_fr_process_routing_lesson(line):
+            fr_lines.append(line)
         else:
             harvest_lines.append(line)
-    return harvest_lines, mrb_lines
+    return harvest_lines, mrb_lines, fr_lines
 
 
 def cited_bobiverse_fr_numbers(text: str) -> list[int]:
@@ -1243,6 +1319,8 @@ def thin_twin_fail_supersede_already_covered(filer: Any, repo: str) -> bool:
     )
     fleet = _filer_get_file(filer, repo, fleet_path).lower()
     if mrb_process_routing_already_covered(filer, repo):
+        return True
+    if fr_process_routing_already_covered(filer, repo):
         return True
     harvest_ok = ("do not land a second copy" in harvest) or (
         "fail-supersede" in harvest and "twin" in harvest
@@ -1489,6 +1567,10 @@ def filter_harvest_wrong_book_lessons(
         # FR #11446: operational MRB playbooks never append under harvest/SKILL.md.
         if is_mrb_skill_playbook_lesson(line):
             continue
+        # FR #13821: FR twin/dedupe playbooks belong in bobiverse-bob-job-fr.
+        if is_fr_process_routing_lesson(line):
+            if fr_process_routing_already_covered(filer, repo):
+                continue
         if is_msi_copy_version_wrong_harvest_lesson(line):
             fleet_md = harvest_book_text_for_dedupe(filer, repo, fleet_path, "")
             fleet_key = _normalize_lesson_key(fleet_md)
@@ -2369,6 +2451,8 @@ def _harvest_tip_bullet_wrong_book(bullet: str, skill_path: str) -> bool:
     if path_n != harvest_path or not str(bullet or "").strip():
         return False
     if is_mrb_skill_playbook_lesson(bullet):
+        return True
+    if is_fr_process_routing_lesson(bullet):
         return True
     low = str(bullet).lower()
     if "mrb follow-up pr fixes an fr nit" in low:
@@ -4620,17 +4704,35 @@ def file_submission(
                     repo = tip_repo
                 harvest_book = str(book or "").strip().lower() == "harvest"
                 mrb_reroute_lessons: list[str] = []
+                fr_reroute_lessons: list[str] = []
                 if harvest_book:
-                    kept, mrb_reroute_lessons = partition_harvest_and_mrb_lessons(
-                        lessons
+                    kept, mrb_reroute_lessons, fr_reroute_lessons = (
+                        partition_harvest_and_mrb_lessons(lessons)
                     )
-                    if mrb_reroute_lessons and not kept:
+                    if (
+                        fr_reroute_lessons
+                        and not kept
+                        and not mrb_reroute_lessons
+                    ):
+                        book = "bobiverse-bob-job-fr"
+                        skill_path = SKILL_BOOK_PATHS[book]
+                        lessons = fr_reroute_lessons
+                        fr_reroute_lessons = []
+                        harvest_book = False
+                    elif fr_reroute_lessons and not kept and mrb_reroute_lessons:
+                        book = "bobiverse-bob-job-mrb"
+                        skill_path = SKILL_BOOK_PATHS[book]
+                        lessons = mrb_reroute_lessons
+                        harvest_book = False
+                    elif mrb_reroute_lessons and not kept:
                         book = "bobiverse-bob-job-mrb"
                         skill_path = SKILL_BOOK_PATHS[book]
                         lessons = mrb_reroute_lessons
                         mrb_reroute_lessons = []
                         harvest_book = False
                     elif mrb_reroute_lessons:
+                        lessons = kept
+                    elif fr_reroute_lessons:
                         lessons = kept
                 lesson_blob = "\n".join(lessons) + "\n" + raw_body + "\n" + title
                 if harvest_chair_mrb_lesson_product_on_main(filer, repo, lesson_blob):
@@ -4682,6 +4784,19 @@ def file_submission(
                         rec["thin_twin_coverage"] = True
                     _save_record(home, rec)
                     return rec
+                # FR #13821: FR twin/dedupe playbooks never open lesson(harvest).
+                if is_fr_process_routing_lesson(lesson_blob):
+                    if not (harvest_book and lessons):
+                        book = "bobiverse-bob-job-fr"
+                        skill_path = SKILL_BOOK_PATHS[book]
+                    if fr_process_routing_already_covered(filer, repo):
+                        rec["state"] = "lesson_already_covered"
+                        rec["skill_book"] = book
+                        rec["lesson_count"] = 0
+                        rec["queued"] = False
+                        rec["fr_process_on_main"] = True
+                        _save_record(home, rec)
+                        return rec
                 # FR #2970 / #11074 / #11446: MRB playbooks never open lesson(harvest).
                 if is_mrb_skill_playbook_lesson(lesson_blob):
                     if not (harvest_book and lessons):
@@ -4713,8 +4828,10 @@ def file_submission(
                 if not src_seat:
                     src_seat = extract_seat_from_text(raw_body, title)
                 twin = None
-                if not bool((src or {}).get("mrb_reroute")) and not bool(
-                    (src or {}).get("promote_split_child")
+                if (
+                    not bool((src or {}).get("mrb_reroute"))
+                    and not bool((src or {}).get("fr_reroute"))
+                    and not bool((src or {}).get("promote_split_child"))
                 ):
                     twin = find_open_harvest_lesson_twin(
                         filer,
@@ -4741,8 +4858,10 @@ def file_submission(
                 # FR #4953: recently closed harvest-lesson PR (any seat) covering
                 # this title stem / distinctive lesson -> lesson_already_covered.
                 recent = None
-                if not bool((src or {}).get("mrb_reroute")) and not bool(
-                    (src or {}).get("promote_split_child")
+                if (
+                    not bool((src or {}).get("mrb_reroute"))
+                    and not bool((src or {}).get("fr_reroute"))
+                    and not bool((src or {}).get("promote_split_child"))
                 ):
                     recent = find_recent_harvest_lesson_twin(
                         filer, repo, lessons, new_title=title, book=book
@@ -4964,6 +5083,39 @@ def file_submission(
                             reroute_url = reroute_rec.get("url")
                             if reroute_url:
                                 rec["mrb_reroute_url"] = reroute_url
+                    if fr_reroute_lessons:
+                        reroute_src = (
+                            dict(src)
+                            if isinstance(src, dict)
+                            else {"skill_book": "bobiverse-bob-job-fr"}
+                        )
+                        reroute_src["skill_book"] = "bobiverse-bob-job-fr"
+                        reroute_src["fr_reroute"] = True
+                        reroute_lesson_block = "\n".join(
+                            f"- {x}" for x in fr_reroute_lessons
+                        )
+                        reroute_norm = dict(norm)
+                        reroute_norm["body"] = (
+                            "Session summary:\nFR #13821 FR twin dedupe reroute\n\n"
+                            f"Lessons:\n{reroute_lesson_block}\n"
+                        )
+                        reroute_norm["title"] = (
+                            "harvest: FR twin dedupe reroute (FR #13821)"
+                        )[:200]
+                        reroute_norm["source"] = reroute_src
+                        reroute_norm["files"] = []
+                        reroute_rec = file_submission(
+                            home,
+                            reroute_norm,
+                            filer,
+                            intake_id=f"{iid}_fr",
+                        )
+                        if reroute_rec.get("state") == "filed" and reroute_rec.get(
+                            "skill_book"
+                        ) == "bobiverse-bob-job-fr":
+                            reroute_url = reroute_rec.get("url")
+                            if reroute_url:
+                                rec["fr_reroute_url"] = reroute_url
                     if split_tail_lessons:
                         split_src = dict(src) if isinstance(src, dict) else {}
                         split_src["promote_split_child"] = True

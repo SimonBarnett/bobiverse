@@ -421,6 +421,28 @@ if (Test-HarvestTwinDoneLoop -SummaryText $Summary -LessonLines $Lesson) {
     return
 }
 
+# FR #13821: FR twin / merged-without-Closes playbooks belong in bobiverse-bob-job-fr.
+function Test-HarvestFrTwinJobFrLoop([string]$SummaryText, [string[]]$LessonLines) {
+    $joined = (@([string]$SummaryText) + @($LessonLines)) -join "`n"
+    $isFrCue = (
+        ($joined -match '(?i)\bintake\s+fr\b') -or
+        ($joined -match '(?i)fr\s+twin|already[- ]fixed\s+fr|twin\s*/\s*already[- ]fixed') -or
+        ($joined -match '(?i)bob[- ]ear\s+seat\s+work')
+    )
+    if (-not $isFrCue) { return $false }
+    if ($joined -match '(?i)belong(?:s)? in\s+`?bobiverse-bob-job-fr') { return $true }
+    if ($joined -match '(?i)durable\s+home\s+is\s+`?bobiverse-bob-job-fr') { return $true }
+    if ($joined -match '(?i)merged\s+without\s+closes') { return $true }
+    if ($joined -match '(?i)done\s+with\s+(?:that\s+)?(?:the\s+)?(?:merged|existing)\s+pr\s+url') { return $true }
+    if (($joined -match '(?i)verify\s+main\b') -and ($joined -match '(?i)(?:hostchecks|pytest\s+pins?)')) { return $true }
+    if ($joined -match '(?i)restate(?:s|ing)?\s+(?:bob[- ]ear|intake)\b') { return $true }
+    return $false
+}
+if (Test-HarvestFrTwinJobFrLoop -SummaryText $Summary -LessonLines $Lesson) {
+    Write-Host "SKIPPED harvest FR-twin job-fr loop (FR #13821): not filing lesson(harvest) for: $($Summary.Trim().Substring(0, [Math]::Min(80, $Summary.Trim().Length)))"
+    return
+}
+
 # FR #2970: FAIL-supersede / wrong-book Harvest-lesson MRB *process* playbooks belong in
 # bobiverse-bob-job-mrb. Re-harvesting them with default -Book harvest opens twin lesson(harvest)
 # tips that the next MRB FAIL-supersedes again. Skip client-side (intake also gates).
