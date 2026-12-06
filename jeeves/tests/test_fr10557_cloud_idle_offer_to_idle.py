@@ -107,7 +107,14 @@ def home(tmp_path, monkeypatch):
 
 
 def test_push_idle_offers_cloud_seat(home, monkeypatch):
-    _cloud_idle_digest(home)
+    doc = bobreport.empty_digest()
+    doc["machines"]["marchhare"] = bobreport._empty_machine("marchhare")
+    doc["machines"]["marchhare"]["worker_list"] = [
+        {"nick": "marchhare-cursor1", "state": "idle", "work": "", "updated": "2026-11-30T00:00:00Z"},
+        {"nick": "marchhare-cursor2", "state": "idle", "work": "", "updated": "2026-11-30T00:00:00Z"},
+    ]
+    stamp_shop_irc_nicks(doc["machines"]["marchhare"], ts="2026-11-30T00:00:00Z")
+    bobreport.save_digest(home, doc)
     gitclaim._write_queue(
         gitclaim.queue_path(home),
         {
@@ -129,8 +136,9 @@ def test_push_idle_offers_cloud_seat(home, monkeypatch):
             "done": [],
         },
     )
-    gitclaim.note_worker_activity(home, "marchhare-cloud1", 1.0)
-    gitclaim.note_worker_activity(home, "marchhare-cloud2", 1.0)
+    t_idle = 20_000.0
+    gitclaim.note_worker_activity(home, "marchhare-cursor1", t_idle)
+    gitclaim.note_idle_after_empty(home, "marchhare-cursor1", "#marchhare", now=t_idle)
     enqueued: list[tuple[str, str]] = []
 
     def _enq(h, text, channel=None, **_kw):
@@ -138,6 +146,6 @@ def test_push_idle_offers_cloud_seat(home, monkeypatch):
         return True
 
     monkeypatch.setattr("bobreport.enqueue_chair_fleet_privmsg", _enq)
-    n = gitclaim.push_idle_offers_via_chair_outbox(home, now=20_000.0)
+    n = gitclaim.push_idle_offers_via_chair_outbox(home, now=t_idle)
     assert n >= 1
-    assert any("marchhare-cloud" in line and "10557" in line for _ch, line in enqueued)
+    assert any("marchhare-cursor" in line and "10557" in line for _ch, line in enqueued)

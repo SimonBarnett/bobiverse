@@ -12,7 +12,7 @@ import registered_machines
 import pytest
 
 REPO = "SimonBarnett/bobiverse"
-ME = "redqueen-cloud1"
+ME = "redqueen-cursor1"
 SHOP = "#redqueen"
 
 

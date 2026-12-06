@@ -18,9 +18,11 @@ def test_parse_register_command():
 
 
 def test_registry_roundtrip(tmp_path: Path):
-    assert rm.add_registered(tmp_path, "MarchHare") == "marchhare"
-    assert rm.is_registered(tmp_path, "marchhare")
-    assert rm.load_registered(tmp_path) == {"marchhare"}
+    home = tmp_path / "registry_only"
+    home.mkdir()
+    assert rm.add_registered(home, "MarchHare") == "marchhare"
+    assert rm.is_registered(home, "marchhare")
+    assert rm.load_registered(home) == {"marchhare"}
     assert rm.bob_nick_for_machine("marchhare") == "Bob-marchhare"
     assert rm.machine_from_bob_nick("Bob-marchhare") == "marchhare"
     assert rm.machine_from_bob_nick("bob-ionos") == "ionos"
