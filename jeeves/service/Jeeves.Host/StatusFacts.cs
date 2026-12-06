@@ -191,6 +191,7 @@ public static class StatusFacts
                 return null;
             }
             JobRow? outside = null;
+            var sawInFocus = false;
             foreach (var row in work.EnumerateArray())
             {
                 var repo = BoredText(row, "repo");
@@ -214,6 +215,11 @@ public static class StatusFacts
                 {
                     continue;
                 }
+                var inFocus = !strict || focus.ContainsKey(repo);
+                if (inFocus)
+                {
+                    sawInFocus = true;
+                }
                 var key = JobKey(repo, task, number.ToString());
                 if (finished.Contains(key) || Handed.Contains(key) || (key.Length > 0 && pinKeys.Contains(key)))
                 {
@@ -224,13 +230,15 @@ public static class StatusFacts
                     continue;
                 }
                 var hit = new JobRow(repo, task.ToUpperInvariant(), number, "", "unaccepted", "", "any", false, false, false, "", false, false, "", focus.TryGetValue(repo, out var pri) ? pri : 0, false, 0, 0, Array.Empty<string>());
-                if (!strict || focus.ContainsKey(repo))
+                if (inFocus)
                 {
                     return hit;
                 }
                 outside ??= hit;
             }
-            if (outside is not null)
+            // FR #13683: offer outside focus only when the work list has no in-focus row.
+            // A claimed in-focus row must not fall through to another repo (bored-reply again=).
+            if (!sawInFocus && outside is not null)
             {
                 return outside;
             }
