@@ -17,7 +17,7 @@ def test_fr5359_drain_all_more_than_20(tmp_path: Path):
         _outbox_row(
             tmp_path,
             iid=f"in_fr5359_{i:02d}",
-            title=f"FR #5359 queued item {i}",
+            title=f"FR distinct drain row {'abcdefghijklmnopqrstuvwxyz'[i % 26]}{'abcdefghijklmnopqrstuvwxyz'[i // 26]}",
             body="queued_github_down replay",
             kind="issue",
             idem=f"idem-5359-{i}",
