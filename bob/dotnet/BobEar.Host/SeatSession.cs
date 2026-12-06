@@ -690,7 +690,7 @@ public sealed class SeatSession : IDisposable
             }
             return Task.FromResult<string?>(null);
         }
-        var terminal = Relay(installRoot, shop, nick, _job, send);
+        var terminal = Relay(installRoot, shop, nick, _job, send, log);
         if (terminal.Length > 0)
         {
             Say(installRoot, nick, log, "outbox nick=" + nick + " text=" + (terminal.Length > 120 ? terminal[..120] : terminal));
@@ -809,7 +809,7 @@ public sealed class SeatSession : IDisposable
         }
     }
 
-    static string Relay(string installRoot, string shop, string nick, SeatJob? job, Func<string, Task> send)
+    static string Relay(string installRoot, string shop, string nick, SeatJob? job, Func<string, Task> send, Action<string> log)
     {
         var text = ReadNew(installRoot, nick);
         var terminal = "";
@@ -825,6 +825,11 @@ public sealed class SeatSession : IDisposable
                 ? SeatWire.PrivmsgBody(body) ?? body
                 : body;
             payload = payload.Replace('\r', ' ');
+            if (SeatWire.IsBareHttpShopPayload(payload))
+            {
+                Say(installRoot, nick, log, "relay-skip bare-http nick=" + nick + " text=" + payload);
+                continue;
+            }
             var terminalLine = payload.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase) || payload.StartsWith("GIVEUP ", StringComparison.OrdinalIgnoreCase);
             var finishes = marker.Length > 0 && terminalLine && payload.Contains(marker, StringComparison.OrdinalIgnoreCase);
             if (terminalLine && !finishes)
