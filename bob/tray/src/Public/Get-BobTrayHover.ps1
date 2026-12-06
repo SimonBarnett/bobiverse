@@ -3265,6 +3265,35 @@ function Get-BobTrayDigestWorkers {
             $rows += ,[pscustomobject]$row
         }
     }
+    # The stored digest keeps seat rows on worker_list while machines.*.workers is {}.
+    if (@($rows).Count -eq 0 -and $ent) {
+        foreach ($altName in @('worker_list', 'workers_last_good')) {
+            if (@($ent.PSObject.Properties.Name) -notcontains $altName) { continue }
+            foreach ($w in @($ent.$altName)) {
+                if (-not $w) { continue }
+                $nick = ''
+                try { $nick = [string]$w.nick } catch { }
+                if (-not $nick) { continue }
+                $st = 'idle'
+                try { if ($w.state) { $st = ([string]$w.state).Trim().ToLowerInvariant() } } catch { }
+                if ($st -ne 'doing' -and $st -ne 'idle' -and $st -ne 'offered') { continue }
+                $work = ''
+                try {
+                    if ($w.work) { $work = [string]$w.work }
+                    elseif ($w.working_on) { $work = [string]$w.working_on }
+                } catch { }
+                $since = ''
+                try {
+                    if ($w.work_since) { $since = [string]$w.work_since }
+                    elseif ($w.last_progress) { $since = [string]$w.last_progress }
+                } catch { }
+                $row = [ordered]@{ nick = $nick; state = $st; work = $work; updated = ''; work_since = $since }
+                try { if ($w.kind) { $row.kind = [string]$w.kind } } catch { }
+                $rows += ,[pscustomobject]$row
+            }
+            if (@($rows).Count -gt 0) { break }
+        }
+    }
     return @($rows | Sort-Object -Property nick)
 }
 function Get-BobTrayTitle {

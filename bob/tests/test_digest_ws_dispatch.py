@@ -108,6 +108,9 @@ def test_report_publish_uses_public_report_not_digest_file():
     assert "HasSeats" in status
     assert "if (!seats) return;" in status
     assert "return !HasSeats;" in status
+    hover = (root / "bob" / "tray" / "src" / "Public" / "Get-BobTrayHover.ps1").read_text(encoding="utf-8")
+    assert "worker_list" in hover
+    assert "workers_last_good" in hover
 
 
 def test_pool_dialog_uses_report_websocket():
