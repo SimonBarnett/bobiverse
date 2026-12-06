@@ -21,3 +21,10 @@ def test_fr13568_resync_webhook_defaults_to_loopback():
     assert "/bob/v1/resync" in body
     assert "HttpClient" in body
     assert "PostAsync" in body
+
+
+def test_fr13568_resync_webhook_matches_python_chair_json_post():
+    """Same contract as chair_health.request_resync (empty JSON POST, 2xx including 202)."""
+    body = WEBHOOK.read_text(encoding="utf-8")
+    assert 'StringContent("{}", Encoding.UTF8, "application/json")' in body
+    assert "is >= 200 and < 300" in body
