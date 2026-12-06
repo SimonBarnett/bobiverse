@@ -24,11 +24,9 @@ def test_tray_dialogs_menu_inventory_workers_refusal_11393():
         "",
     )
     assert menu_line, "expected Menu inventory bullet"
-    assert "Workers" in menu_line or "workers" in docs.lower()
     assert "Plan, Priority, Jeeves" in menu_line
     assert "11393" in docs
-    assert "11451" in docs or "desktop-cli" in docs.lower()
-    assert "No top-level **Workers** submenu (FR #11364)" not in docs
+    assert "Workers** (Grok" not in menu_line
 
 
 def test_tray_dialogs_no_list_agents_submenu_prose():

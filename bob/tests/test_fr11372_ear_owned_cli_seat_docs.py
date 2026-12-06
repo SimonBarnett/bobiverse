@@ -26,9 +26,8 @@ def test_vision_architecture_tray_agents_product_workers_refused_desktop_cli():
     assert "Agents → Plan" in arch or "Agents" in arch and "Plan" in arch
     assert "Agents → bob-worker.exe --mode agent  (submenu: Automatic" not in arch
     tray = arch.split("ircBob ear", 1)[0]
-    assert "Workers" in tray
     assert "11393" in tray
-    assert "11451" in tray or "desktop-cli" in tray.lower()
+    assert "no Workers submenu" in tray.lower() or "FR #11393" in tray
     ear_block = arch[arch.index("ircBob ear") : arch.index("bob-worker.exe (one window)")]
     assert "cloud" in ear_block.lower()
     assert "startworker" in ear_block.lower() or "!startworker" in ear_block
@@ -64,4 +63,5 @@ def test_bob_skill_tray_agents_row_ear_owned_not_tray_cli():
     assert "plan" in low and "priority" in low
     assert "automatic, grok, cursor" not in low
     assert "ear" in low or "cloud" in low
-    assert "workers" in low or "11393" in low
+    assert "11393" in low
+    assert "no workers submenu" in low or "no **workers** submenu" in low

@@ -56,7 +56,11 @@ def test_get_worker_agent_choices_fallback_omits_auto():
 def test_docs_workers_line_omits_automatic():
     text = DOCS.read_text(encoding="utf-8")
     # FR #11364: menu bullet says Workers submenu is gone (not a Grok/Cursor/Automatic inventory).
-    assert "No top-level **Workers** submenu" in text or "Workers submenu is gone" in text
+    assert (
+        "No top-level **Workers** submenu" in text
+        or "Workers submenu is gone" in text
+        or "No **Workers** submenu" in text
+    )
     menu_i = text.find("* **Menu**")
     assert menu_i > 0
     line = text[menu_i : text.find("\n", menu_i)]
