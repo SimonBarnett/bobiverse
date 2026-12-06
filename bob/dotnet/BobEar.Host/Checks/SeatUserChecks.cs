@@ -132,6 +132,8 @@ public static class SeatUserChecks
 
         public WireSocket(IEnumerable<string> frames) => _frames = new Queue<string>(frames);
 
+        public bool IsOpen => true;
+
         public Task ConnectAsync(Uri uri, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task SendTextAsync(string line, CancellationToken cancellationToken)
