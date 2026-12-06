@@ -746,6 +746,29 @@ def row_is_digest_gate(row: dict) -> bool:
     return row_digest_gate_reason(row) is not None
 
 
+def reconcile_fr_digest_repos(repos) -> list[dict]:
+    """FR #9552 / #13786: close open fr-digests when every Depends-on child is closed.
+
+    Used from github-resync (before enqueue) and offer_focus_top (!bored budget path)
+    so gate rows do not stay offerable after the batch children land.
+    """
+    out: list[dict] = []
+    seen: set[str] = set()
+    for raw in repos or ():
+        repo = str(raw or "").strip()
+        if not repo or "/" not in repo:
+            continue
+        key = repo.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        with contextlib.suppress(Exception):
+            import fr_digest_auto_close as _fac
+
+            out.extend(_fac.reconcile_repo(repo) or [])
+    return out
+
+
 def clear_digest_gate_sticky_offers(doc: dict) -> bool:
     """Clear offered_to pins on digest gate rows (FR #11786 heal class of #11390)."""
     if not isinstance(doc, dict):
@@ -17209,6 +17232,18 @@ def offer_focus_top(
     precompute_ok = offer_precompute_fresh(home, _rows_peek)
     bored_budget = 0 if precompute_ok else BORED_GITHUB_CALL_BUDGET
     budget = _GithubCallBudget(bored_budget)
+    # FR #13786: close orphan fr-digests before pick when !bored may call GitHub.
+    if bored_budget > 0:
+        digest_repos: set[str] = set()
+        for _row in _rows_peek:
+            if not isinstance(_row, dict) or _canon_task(_row) != "FR":
+                continue
+            _repo = str(_row.get("repo") or "").strip()
+            if _repo and "/" in _repo:
+                digest_repos.add(_repo)
+        if digest_repos:
+            with contextlib.suppress(Exception):
+                reconcile_fr_digest_repos(sorted(digest_repos))
     # FR #10998: stamp-only unless caller injects explicit checkers (tests / resync seams).
     depends_issue_open, depends_issue_fetch, fr_closed_issue_open, fr_merged_twin = (
         _offer_stamp_checkers(
@@ -23064,6 +23099,20 @@ def resync_from_github(
             # FR #3212 / #4959: both lists unchanged - keep prior rows; surface as unchanged.
             unchanged.append(repo)
             continue
+        # FR #13786: auto-close fr-digest parents before enqueue when children are all closed.
+        if not issues_nm:
+            with contextlib.suppress(Exception):
+                import fr_digest_auto_close as _fac
+
+                _digest_closed = _fac.reconcile_repo(repo) or []
+                if any(
+                    isinstance(r, dict) and r.get("action") == "closed"
+                    for r in _digest_closed
+                ):
+                    try:
+                        issues = _fetch_all_pages(issues_url)
+                    except Exception:  # noqa: BLE001
+                        pass
         # One list changed: force-refresh the 304 side so prune/merge has a full picture
         # (empty [] from a skipped 304 would wrongly drop FR or MRB rows).
         try:
