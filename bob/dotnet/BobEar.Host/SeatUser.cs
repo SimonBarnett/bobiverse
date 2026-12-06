@@ -11,7 +11,7 @@ public static class SeatUser
 {
     public static string StartProgram(string exe, string arguments, string cwd)
     {
-        var session = LoggedOnSession();
+        var session = SeatUserSession.SelectLoggedOnLive();
         if (session == 0xFFFFFFFF)
         {
             return "no interactive user is logged on";
