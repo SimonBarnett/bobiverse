@@ -74,6 +74,17 @@ def test_fr12161_presync_fn_includes_forcenew_after_receipt_comments():
     assert "LogTag" in block
 
 
+def test_mrb13795_presync_test_uses_brace_extract_not_char_slice():
+    """MRB #13795: regressed if presync block reverts to fixed-byte window (FR #6674 class)."""
+    src = Path(__file__).read_text(encoding="utf-8")
+    assert "_extract_presync_tray_reload_fn" in src
+    fn = src.index("def test_fr12091_start_bob_presync_tray_reload_before_no_update_branch")
+    nxt = src.index("\ndef ", fn + 1)
+    body = src[fn:nxt]
+    assert "_extract_presync_tray_reload_fn(t)" in body
+    assert "fn_start + 1200" not in body
+
+
 def test_fr12091_lifecycle_binary_behind_source_forces_tray_reload():
     t = LIFE.read_text(encoding="utf-8")
     fn = "function Invoke-BobTraySilentWatchdogForceNewIfStale"
