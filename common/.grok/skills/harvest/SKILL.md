@@ -1249,6 +1249,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - A published shop roster is the machine-pid allow-list; an empty roster still parses machine-pid. Offer tests must clear the shared issue-open and issue-body caches or a cached closed issue hides the next row behind sticky-other.
 <!-- harvest-tip:intake-in_ens_747f3fa7ff06 -->
 - Chair MRB enqueue paths must gate on github_pull_blob_is_live_open; budget-zero purge needs doc= for resync_open_pulls
+<!-- harvest-tip:intake-in_ens_965b251151e4 -->
+- ensure_grok_auth_access_token can report did_refresh=True when auth-write-failed; refresh DACL tests must assert on-disk bytes not only icacls equality.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
