@@ -136,6 +136,7 @@ def test_bored_replies_in_the_shop_channel():
     assert "disk=MRB SimonBarnett/bobiverse#9" in out
     assert "noted" in out
     assert "after=FR SimonBarnett/bobiverse#2" in out
+    assert "feed=FR SimonBarnett/bobiverse#3" in out
 
 
 def test_join_priv_ops_simon_and_ears():
