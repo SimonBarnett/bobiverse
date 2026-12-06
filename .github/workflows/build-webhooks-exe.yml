@@ -12,7 +12,9 @@ on:
       - common/scripts/gitjobs_store.py
       - common/scripts/gitjobs_http.py
       - common/scripts/gitjobs_conn.py
+      - common/scripts/bobreport.py
       - jeeves/scripts/Build-Webhooks.ps1
+      - common/tests/test_fr13654_pool_merge_keeps_worker_row.py
       - common/requirements-freeze.txt
   push:
     branches: [main]
@@ -21,7 +23,9 @@ on:
       - common/scripts/webhooks_main.py
       - common/scripts/bobcallback.py
       - common/scripts/github_db_webhook.py
+      - common/scripts/bobreport.py
       - jeeves/scripts/Build-Webhooks.ps1
+      - common/tests/test_fr13654_pool_merge_keeps_worker_row.py
 
 concurrency:
   group: build-webhooks-exe-${{ github.event.pull_request.number || github.ref }}
