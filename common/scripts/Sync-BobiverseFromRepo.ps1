@@ -939,6 +939,12 @@ if ($Product -eq 'bob') {
             Write-Host ("WARN FR #8675 plan identity: {0}" -f $_.Exception.Message)
         }
     } catch { Write-Host ("WARN sync worker/plan folders: {0}" -f $_.Exception.Message) }
+    # FR #12270: refresh stale jeeves-mcp JeevesAgent.exe (v1.0.0 FATAL on bob MCP doctor) before mirror.
+    try {
+        $null = Update-BobiverseJeevesAgentVendorIfStaleFr12270 -InstallRoot $InstallRoot
+    } catch {
+        Write-Host ("WARN FR #12270 jeeves-agent vendor sync: {0}" -f $_.Exception.Message)
+    }
     # FR #9468: mirror plan\/priority\ MSI payloads into vendor\ for TipForm Plan/Priority clicks.
     try {
         $null = Copy-BobTrayVendorExes -Root $InstallRoot
