@@ -50,10 +50,10 @@ def test_post_resync_queues_on_loopback(tmp_path, monkeypatch):
 
 
 def test_chair_request_resync_posts_and_does_not_call_github(tmp_path, monkeypatch):
-    posts: list[str] = []
+    posts: list[tuple[str, bytes]] = []
 
     class _Resp:
-        status = 202
+        status = 200
 
         def __enter__(self):
             return self
@@ -61,8 +61,11 @@ def test_chair_request_resync_posts_and_does_not_call_github(tmp_path, monkeypat
         def __exit__(self, *a):
             return False
 
+        def read(self):
+            return b'{"ok":true,"added":0,"repos":[]}'
+
     def _urlopen(req, timeout=0):
-        posts.append(req.full_url)
+        posts.append((req.full_url, req.data))
         return _Resp()
 
     monkeypatch.setattr(chair_health.urllib.request, "urlopen", _urlopen)
@@ -74,6 +77,7 @@ def test_chair_request_resync_posts_and_does_not_call_github(tmp_path, monkeypat
         token_loader=lambda: ("tok", "env"),
         spawn=False,
     )
-    j.request_resync()
-    assert posts == ["http://127.0.0.1:7700/bob/v1/resync"]
+    out = j.request_resync()
+    assert posts == [("http://127.0.0.1:7700/bob/v1/resync", b'{"wait":true}')]
+    assert out["post_ok"] is True
     assert chair_health.RESYNC_S >= 3600

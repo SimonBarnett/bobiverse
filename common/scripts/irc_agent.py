@@ -5321,17 +5321,18 @@ class Client:
                 self._whois_hint(src)
                 return True
             self._cs_force = True       # ChanServ roster mirror re-read now
-            self._jobs().request_resync()   # authenticated GitHub FR/MRB re-sync on the next tick (<= ~2 s)
             purged = 0
             try:
                 for repo in focus_ignore.ignored_list(self.home):
                     purged += focus_ignore._purge_repo_from_queue(self.home, repo)
             except Exception:
                 pass
+            gh = self._jobs().request_resync()
             un = len(gitclaim.load_unaccepted(self.home))
             acc = len(gitclaim.load_accepted(self.home))
+            gh_line = chair_health.format_github_resync_irc_line(gh)
             self._cmd_reply(src, "resync", [
-                f"resync: roster refresh requested; GitHub FR/MRB re-sync queued (webhooks); "
+                f"resync: roster refresh requested; {gh_line}; "
                 f"queue unaccepted={un} accepted={acc} purged_ignored={purged}"])
             info(f"INFO resync nick={src} kind={who.kind}")
             return True

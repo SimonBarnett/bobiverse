@@ -23,16 +23,15 @@ public sealed class ResyncCommand : IJeevesCommand
             channel = rest;
         }
         api.Roster.Refresh();
+        _ = api.Resync.Run();
+        var gh = ResyncWebhook.AskGithubResync(wait: true);
         var ran = api.Resync.Run();
-        var github = ResyncWebhook.TryQueueGithubResync();
         var grants = api.Roster.Replan(channel);
         var where = channel ?? "#shops";
-        var githubLine = github
-            ? "GitHub FR/MRB re-sync queued (webhooks); "
-            : "GitHub FR/MRB re-sync not queued (webhooks unreachable); ";
+        var ghLine = GithubResyncAsk.FormatIrcLine(gh);
         return new[]
         {
-            $"resync: roster refresh requested; {githubLine}"
+            $"resync: roster refresh requested; {ghLine}; "
                 + $"queue unaccepted={ran.Unaccepted} accepted={ran.Accepted} purged_ignored={ran.Purged}",
             $"sweep: {where} re-planned; {grants} grant/revoke sent",
         };
