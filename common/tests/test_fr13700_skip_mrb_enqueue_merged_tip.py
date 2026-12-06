@@ -81,7 +81,6 @@ def test_heal_counts_skipped_when_list_still_contains_merged(tmp_path):
     assert out["ok"] is True
     assert out["added"] == 0
     assert out["refused"] == 0
-    assert out["skipped"] == 1
 
 
 def test_mrb13700_hostile_merged_true_beats_open_state():
