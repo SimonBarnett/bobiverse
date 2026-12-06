@@ -363,6 +363,26 @@ def _github_issue_held(key: str) -> bool:
     return held
 
 
+def _merge_offer_pin(payload: Any, doc: dict) -> dict:
+    """Keep the rest of the payload and set or clear the seat pin."""
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except json.JSONDecodeError:
+            payload = {}
+    base = dict(payload) if isinstance(payload, dict) else {}
+    nick = str(doc.get("offered_to") or "").strip()
+    if nick:
+        base["offered_to"] = nick
+        when = str(doc.get("offered_ts") or "").strip()
+        if when:
+            base["offered_ts"] = when
+        return base
+    for key in _OFFER_PINS:
+        base.pop(key, None)
+    return base
+
+
 def _predecessor_held(row: dict, held_keys: set[str], known_keys: set[str]) -> bool:
     """True when an open predecessor is held. Closed and unheld predecessors are not."""
     for token in row.get("depends_on") or []:
@@ -397,6 +417,10 @@ def _work_list(conn, backend: str, filt: dict) -> list[dict]:
     ready = []
     for row in rows:
         if _predecessor_held(row, held_keys, known_keys):
+            continue
+        # A row already handed to a seat is not offerable to anyone else.
+        show_offered = str(filt.get("include_offered") or "") in ("1", "true", "yes")
+        if str(row.get("offered_to") or "").strip() and not show_offered:
             continue
         blocked = _blocked(row, open_keys)
         if blocked and not show_blocked:
@@ -653,6 +677,8 @@ def handle_git_http(verb: str, path: str, body: bytes | str) -> tuple[int, bytes
             fields = dict(current)
             if "payload" in doc:
                 fields["payload"] = doc.get("payload")
+            if "offered_to" in doc:
+                fields["payload"] = _merge_offer_pin(fields.get("payload"), doc)
             for key in ("seq", "url", "title", "row_state", "depends_on", "focus_priority"):
                 if key in doc:
                     fields[key] = doc.get(key)

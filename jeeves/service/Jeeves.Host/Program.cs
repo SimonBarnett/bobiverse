@@ -227,6 +227,12 @@ public static class Program
                 Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(boredDir, "work.json"));
                 var fed = StatusFacts.NextFromWork();
                 Console.WriteLine("feed=" + (fed is null ? "" : fed.Kind + " " + fed.Repo + "#" + fed.Number));
+                if (fed is not null)
+                {
+                    StatusFacts.HoldOffer(fed.Repo, fed.Kind, fed.Number, "marchhare-cursor1");
+                }
+                var again = StatusFacts.NextFromWork();
+                Console.WriteLine("again=" + (again is null ? "" : again.Kind + " " + again.Repo + "#" + again.Number));
                 return 0;
             case "note-done":
                 if (!int.TryParse(args.ElementAtOrDefault(3), out var doneNumber))

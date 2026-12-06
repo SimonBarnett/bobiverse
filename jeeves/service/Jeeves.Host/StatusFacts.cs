@@ -184,7 +184,12 @@ public static class StatusFacts
                 {
                     continue;
                 }
-                if (finished.Contains(JobKey(repo, task, number.ToString())))
+                var key = JobKey(repo, task, number.ToString());
+                if (finished.Contains(key) || Handed.Contains(key) || Pinned(key))
+                {
+                    continue;
+                }
+                if (BoredText(row, "offered_to").Length > 0)
                 {
                     continue;
                 }
@@ -196,6 +201,185 @@ public static class StatusFacts
             return null;
         }
         return null;
+    }
+
+    static readonly HashSet<string> Handed = new(StringComparer.OrdinalIgnoreCase);
+
+    public static void HoldOffer(string repo, string kind, int number, string nick)
+    {
+        var key = JobKey(repo, kind, number.ToString());
+        if (key.Length == 0)
+        {
+            return;
+        }
+        Handed.Add(key);
+        WritePin(key, true);
+        StampQueueOffer(kind, repo, number, nick);
+        PostOfferPin(kind, repo, number, nick);
+    }
+
+    public static void ReleaseOffer(string repo, string kind, int number)
+    {
+        var key = JobKey(repo, kind, number.ToString());
+        Handed.Remove(key);
+        WritePin(key, false);
+        StampQueueOffer(kind, repo, number, "");
+        PostOfferPin(kind, repo, number, "");
+    }
+
+    static HashSet<string> PinKeys()
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var path = PinPath();
+        if (path is null || !File.Exists(path))
+        {
+            return keys;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return keys;
+            }
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                var text = item.GetString();
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    keys.Add(text);
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (JsonException)
+        {
+        }
+        return keys;
+    }
+
+    static bool Pinned(string key) => key.Length > 0 && PinKeys().Contains(key);
+
+    static void WritePin(string key, bool held)
+    {
+        if (key.Length == 0)
+        {
+            return;
+        }
+        var path = PinPath();
+        if (path is null)
+        {
+            return;
+        }
+        var keys = PinKeys();
+        if (held)
+        {
+            keys.Add(key);
+        }
+        else
+        {
+            keys.Remove(key);
+        }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(keys.OrderBy(item => item, StringComparer.OrdinalIgnoreCase)));
+            File.Move(tmp, path, true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    static string? PinPath()
+    {
+        foreach (var path in BoredQueuePaths())
+        {
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                return Path.Combine(dir, "offer-pins.json");
+            }
+        }
+        return null;
+    }
+
+    static void StampQueueOffer(string kind, string repo, int number, string nick)
+    {
+        foreach (var path in BoredQueuePaths())
+        {
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+                if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject node || node["unaccepted"] is not JsonArray open)
+                {
+                    return;
+                }
+                foreach (var item in open)
+                {
+                    if (item is not JsonObject row || !SameJob(row, kind, repo, number))
+                    {
+                        continue;
+                    }
+                    if (nick.Length == 0)
+                    {
+                        row.Remove("offered_to");
+                    }
+                    else
+                    {
+                        row["offered_to"] = nick;
+                    }
+                    var tmp = path + ".tmp";
+                    File.WriteAllText(tmp, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                    File.Move(tmp, path, true);
+                    return;
+                }
+                return;
+            }
+            catch (IOException)
+            {
+            }
+            catch (JsonException)
+            {
+            }
+        }
+    }
+
+    static void PostOfferPin(string kind, string repo, int number, string nick)
+    {
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("JEEVES_WORK_FILE")))
+        {
+            return;
+        }
+        var url = Environment.GetEnvironmentVariable("JEEVES_GITLOCAL_URL");
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = "http://127.0.0.1:7700/gitlocal";
+        }
+        try
+        {
+            var body = JsonSerializer.Serialize(new
+            {
+                bucket = "unaccepted",
+                repo,
+                task = kind.ToUpperInvariant(),
+                issue_id = "#" + number,
+                offered_to = nick,
+            });
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+            using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            using var request = new HttpRequestMessage(HttpMethod.Patch, url) { Content = content };
+            client.Send(request);
+        }
+        catch (Exception)
+        {
+        }
     }
 
     static string? ReadWorkJson()
@@ -562,9 +746,12 @@ public static class StatusFacts
         public OfferDecision OfferBored(SeatView seat)
         {
             var row = NextFromWork();
-            return row is null
-                ? new OfferDecision(false, "work", null)
-                : new OfferDecision(true, "work", row);
+            if (row is null)
+            {
+                return new OfferDecision(false, "work", null);
+            }
+            HoldOffer(row.Repo, row.Kind, row.Number, seat.Nick);
+            return new OfferDecision(true, "work", row);
         }
         public string Accept(SeatView seat, string kind, string repo, int number) => _inner.Accept(seat, kind, repo, number);
         public string Finish(SeatView seat, string verb, string kind, string repo, int number, string detail)
@@ -573,6 +760,11 @@ public static class StatusFacts
                 || detail.Contains("already finished", StringComparison.OrdinalIgnoreCase))
             {
                 NoteDone(kind, repo, number);
+            }
+            else if (verb.Equals("NACK", StringComparison.OrdinalIgnoreCase)
+                || verb.Equals("GIVEUP", StringComparison.OrdinalIgnoreCase))
+            {
+                ReleaseOffer(repo, kind, number);
             }
             return _inner.Finish(seat, verb, kind, repo, number, detail);
         }
