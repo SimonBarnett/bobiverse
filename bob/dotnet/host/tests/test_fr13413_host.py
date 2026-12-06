@@ -66,6 +66,10 @@ def test_auth_json_dacl_unchanged_and_stores_split():
     assert "dacl=same" in auth
     assert "setacl=no" in auth
     assert "icacls=no" in auth
+    digest_src = (ROOT / "BobEar.Host" / "SeatDigest.cs").read_text(encoding="utf-8")
+    assert "SetAccessControl" not in digest_src
+    guard_src = (ROOT / "BobEar.Host" / "AuthJsonGuard.cs").read_text(encoding="utf-8")
+    assert "SetAccessControl" not in guard_src
     store = run("HostChecks", "store")
     assert "cursor=0" in store
     assert "copilot=1" in store

@@ -446,14 +446,9 @@ public static class SeatDigest
         try
         {
             var path = SeatAuth.MachinePath();
-            var acl = AuthJsonGuard.Acl(path);
-            File.WriteAllText(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
-            if (!string.IsNullOrEmpty(acl))
-            {
-                var security = new System.Security.AccessControl.FileSecurity();
-                security.SetSecurityDescriptorSddlForm(acl);
-                new FileInfo(path).SetAccessControl(security);
-            }
+            AuthJsonGuard.Write(
+                path,
+                root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine);
         }
         catch (Exception)
         {

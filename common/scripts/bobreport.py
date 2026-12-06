@@ -2527,6 +2527,30 @@ def _write_text_with_retry(path: Path, text: str) -> None:
     raise last
 
 
+def _is_grok_cli_auth_json(path: Path) -> bool:
+    """True for interactive Grok CLI ``Users\\<u>\\.grok\\auth.json`` (FR #13422)."""
+    p = Path(path)
+    if p.name.lower() != "auth.json":
+        return False
+    return any(part.lower() == ".grok" for part in p.parts)
+
+
+def _replace_preserving_destination_dacl(src: Path, dst: Path) -> None:
+    """Atomic publish that keeps the destination DACL on Windows (FR #13422).
+
+    ``os.replace`` creates a new file with the process default ACL (SYSTEM-only
+    under ircBob) and locks out the interactive Grok login. ``shutil.copyfile`` into
+    an existing path overwrites bytes in place and preserves the prior DACL.
+    Never runs icacls / Set-Acl.
+    """
+    if os.name == "nt" and dst.is_file():
+        shutil.copyfile(src, dst)
+        with contextlib.suppress(OSError):
+            src.unlink()
+        return
+    _replace_with_retry(src, dst)
+
+
 def _replace_with_retry(src: Path, dst: Path) -> None:
     last: OSError | None = None
     for delay in (0.0,) + _REPLACE_RETRY_DELAYS:
@@ -8574,6 +8598,9 @@ def tighten_opencode_key_acl(path: Path) -> bool:
 
     Reports via acquisition stamp when callers record the label; never logs key text.
     """
+    # FR #13422: never touch interactive Grok ``.grok/auth.json``.
+    if _is_grok_cli_auth_json(path):
+        return False
     if os.name != "nt" or not path.exists():
         return False
     already = _opencode_key_acl_is_system_admins_only(path)
@@ -10542,12 +10569,12 @@ def _format_auth_expires_at(dt: datetime) -> str:
 
 
 def _atomic_write_grok_auth_json(path: Path, doc: dict) -> str | None:
-    """Write auth.json atomically (tmp + replace). Never logs contents."""
+    """Write auth.json atomically without changing DACL (FR #13422 / #7464). Never logs contents."""
     text = json.dumps(doc, indent=2, sort_keys=True) + "\n"
     tmp = path.with_name(path.name + ".bob-refresh.tmp")
     try:
         _write_text_with_retry(tmp, text)
-        _replace_with_retry(tmp, path)
+        _replace_preserving_destination_dacl(tmp, path)
         return None
     except OSError:
         try:
