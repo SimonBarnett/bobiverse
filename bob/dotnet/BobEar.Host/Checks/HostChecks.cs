@@ -59,6 +59,8 @@ public static class HostChecks
                 return SeatOrphansCheck();
             case "owned-tasks":
                 return OwnedTasksCheck();
+            case "job-type":
+                return JobTypeCheck();
             case "dial":
                 return DialChecks.Run();
             default:
@@ -267,6 +269,18 @@ public static class HostChecks
         var again = DateTime.UtcNow;
         EarOwnedTasks.Tick(@"C:\ai\bob", "marchhare", again, ref last, () => true, () => tray++, () => prune++);
         var ok = tray == 1 && prune == 1 && !EarOwnedTasks.PruneDue(last, again);
+        Console.WriteLine(ok ? "ok" : "bad");
+        return ok ? 0 : 1;
+    }
+
+    static int JobTypeCheck()
+    {
+        var mrb = SeatDigest.WorkerBody("worker-work", "marchhare", "marchhare-cursor1", "doing", "MRB SimonBarnett/bobiverse#1", "composer-2.5", "cursor", SeatDigest.DigestJobType("MRB"));
+        var pr = SeatDigest.WorkerBody("worker-work", "marchhare", "marchhare-cursor1", "doing", "FR SimonBarnett/bobiverse#2", "composer-2.5", "cursor", SeatDigest.DigestJobType("PR"));
+        var fix = SeatDigest.DigestJobType("FIX") == "FIX";
+        var uat = SeatDigest.DigestJobType("UAT") == "UAT";
+        var idle = SeatDigest.WorkerBody("worker-work", "marchhare", "marchhare-cursor1", "idle", "", "composer-2.5", "cursor", "MRB");
+        var ok = mrb["job_type"].Equals("MRB") && pr["job_type"].Equals("FR") && fix && uat && !idle.ContainsKey("job_type");
         Console.WriteLine(ok ? "ok" : "bad");
         return ok ? 0 : 1;
     }
