@@ -1070,6 +1070,152 @@ def harvest_promote_pending_missing_main_path(
     return None
 
 
+# FR #13644: harvest lessons that only restate merged product FR acceptance.
+_PRODUCT_LESSON_INFER_PATHS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("load_catalog_file", "builds-catalog"), "common/scripts/builds_catalog.py"),
+    (("handle_builds_get",), "common/scripts/builds_catalog.py"),
+    (("/bob/v1/builds", "catalog"), "common/scripts/builds_catalog.py"),
+)
+
+
+def _infer_product_script_paths_from_lesson(lesson: str, paths: list[str]) -> list[str]:
+    out: list[str] = list(paths)
+    seen = {p.replace("\\", "/") for p in out}
+    blob = str(lesson or "").lower()
+    for keys, path in _PRODUCT_LESSON_INFER_PATHS:
+        if all(k in blob for k in keys):
+            if path not in seen:
+                seen.add(path)
+                out.append(path)
+    return out
+
+
+def _find_fr_test_path_on_main(filer: Any, repo: str, fr_num: int) -> str:
+    prefix = f"common/tests/test_fr{int(fr_num)}_"
+    repo_files = getattr(filer, "repo_files", None)
+    if isinstance(repo_files, dict):
+        for key in repo_files:
+            kn = str(key).replace("\\", "/").lstrip("/")
+            if kn.startswith(prefix):
+                return kn
+        return ""
+    api = getattr(filer, "_api", None)
+    if not callable(api):
+        return ""
+    from urllib.parse import quote
+
+    try:
+        q = quote(f"repo:{repo} test_fr{int(fr_num)}_ path:common/tests", safe="")
+        data = api("GET", f"search/code?q={q}&per_page=1", timeout=60)
+    except Exception:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    items = data.get("items") or []
+    if not items or not isinstance(items[0], dict):
+        return ""
+    return str(items[0].get("path") or "").replace("\\", "/")
+
+
+def _lesson_overlaps_product_acceptance(lesson: str, product_blob: str) -> bool:
+    lesson_l = str(lesson or "").lower()
+    product_l = str(product_blob or "").lower()
+    if not lesson_l.strip() or not product_l.strip():
+        return False
+    for path in lesson_cited_product_script_paths(lesson):
+        stem = Path(path).stem.lower()
+        if stem and stem in product_l:
+            return True
+    for token in (
+        "load_catalog_file",
+        "builds-catalog.json",
+        "builds-catalog",
+        "handle_builds_get",
+        "/bob/v1/builds",
+    ):
+        if token in lesson_l and token.replace("-", "") in product_l.replace("-", ""):
+            return True
+    return False
+
+
+def _closed_fr_product_acceptance_on_main(
+    filer: Any,
+    repo: str,
+    fr_num: int,
+    lesson: str,
+    cite_blob: str,
+) -> bool:
+    marker = f"fr #{int(fr_num)}"
+    paths = _infer_product_script_paths_from_lesson(
+        lesson, lesson_cited_product_script_paths(f"{lesson}\n{cite_blob}")
+    )
+    for path in paths:
+        body = _filer_get_file(filer, repo, path)
+        if marker in body.lower() and _lesson_overlaps_product_acceptance(lesson, body):
+            return True
+    test_path = _find_fr_test_path_on_main(filer, repo, fr_num)
+    if test_path:
+        test_body = _filer_get_file(filer, repo, test_path)
+        if marker in test_body.lower() and _lesson_overlaps_product_acceptance(
+            lesson, test_body
+        ):
+            return True
+    return False
+
+
+def harvest_lesson_restates_merged_product_fr(
+    filer: Any, repo: str, lesson: str, cite_blob: str
+) -> bool:
+    """True when a closed cited product FR is already on main (FR #13644)."""
+    getter = getattr(filer, "get_issue_state", None)
+    if not callable(getter):
+        return False
+    target = str(repo or "").strip()
+    if not target:
+        return False
+    blob = f"{lesson}\n{cite_blob}"
+    fr_nums = cited_bobiverse_fr_numbers(blob)
+    if not fr_nums:
+        return False
+    for num in fr_nums:
+        try:
+            st = getter(target, num)
+        except GitHubDown:
+            continue
+        if str(st or "").lower() != "closed":
+            continue
+        if _closed_fr_product_acceptance_on_main(filer, target, num, lesson, cite_blob):
+            return True
+    return False
+
+
+def filter_harvest_merged_product_fr_lessons(
+    filer: Any, repo: str, lessons: list[str], cite_blob: str
+) -> list[str]:
+    """Drop lessons that only document merged product FR acceptance (FR #13644)."""
+    out: list[str] = []
+    for raw in lessons or []:
+        line = str(raw or "").strip()
+        if not line:
+            continue
+        if harvest_lesson_restates_merged_product_fr(filer, repo, line, cite_blob):
+            continue
+        out.append(line)
+    return out
+
+
+def harvest_all_lessons_restate_merged_product_fr(
+    filer: Any, repo: str, lessons: list[str], cite_blob: str
+) -> bool:
+    rows = [str(x or "").strip() for x in (lessons or []) if str(x or "").strip()]
+    if not rows:
+        return False
+    return all(
+        harvest_lesson_restates_merged_product_fr(filer, repo, row, cite_blob)
+        for row in rows
+    )
+
+
 def thin_twin_fail_supersede_already_covered(filer: Any, repo: str) -> bool:
     """True when fleet-ops / harvest / job-mrb already carry twin-close or MSI SkipCopy gates.
 
@@ -1517,6 +1663,102 @@ def _lesson_distinctive_tokens(text: str) -> set[str]:
     }
 
 
+def _harvest_lesson_distinctive_token_seq(text: str) -> list[str]:
+    """Ordered distinctive tokens (FR #6741 / FR #13621 parity with harvest.ps1)."""
+    return [t for t in _lesson_sig_tokens(text) if t not in _HARVEST_GENERIC_TOKENS]
+
+
+def _harvest_lesson_sentences_from_pr(pr: dict[str, Any]) -> list[str]:
+    """Lesson bullets + title body (FR #7903 / FR #13621; ignore session summary)."""
+    title = re.sub(
+        r"(?i)^lesson\([^)]+\):\s*",
+        "",
+        str(pr.get("title") or "").strip(),
+    )
+    out: list[str] = []
+    if title:
+        out.append(title)
+    in_lessons = False
+    for raw_line in str(pr.get("body") or "").splitlines():
+        line = raw_line.strip()
+        if re.match(r"(?i)^Lessons:\s*$", line):
+            in_lessons = True
+            continue
+        if not in_lessons:
+            continue
+        if re.match(r"(?i)^(Session summary:|Existing PR:|---)", line):
+            break
+        m = re.match(r"^[-*]\s+(.+)$", line)
+        if m:
+            sentence = m.group(1).strip()
+            if sentence and sentence.lower() != "(no new playbook line)":
+                out.append(sentence)
+            continue
+        if line:
+            break
+    return out
+
+
+def _harvest_open_lesson_false_twin(
+    pr: dict[str, Any], lessons: list[str], *, new_title: str = ""
+) -> bool:
+    """True when an open harvest tip is the wrong playbook (FR #13621 class)."""
+    rows = [str(x or "").strip() for x in (lessons or []) if str(x or "").strip()]
+    if not rows:
+        return False
+    existing = _harvest_lesson_sentences_from_pr(pr)
+    for new_l in rows:
+        nw = _normalize_lesson_key(new_l + " " + new_title)
+        new_helo = "helo" in nw or "productversion" in nw
+        new_grok = "grok" in nw and "auth" in nw
+        if not (new_helo or new_grok):
+            continue
+        for exist_l in existing:
+            ew = _normalize_lesson_key(exist_l)
+            if new_helo and ("grok" in ew and "auth" in ew) and "helo" not in ew:
+                return True
+            if new_grok and ("helo" in ew or "productversion" in ew) and "grok" not in ew:
+                return True
+    return False
+
+
+def _harvest_weak_distinctive_twin(
+    shared: set[str], exist_l: str, new_l: str
+) -> bool:
+    """Block two-token glue pairs across unrelated harvest topics (FR #13621)."""
+    if len(shared) != 2:
+        return False
+    glue = frozenset({"connect", "mssql", "inject"})
+    if shared != glue and shared != frozenset({"connect", "mssql"}):
+        return False
+    nw = _normalize_lesson_key(new_l)
+    ew = _normalize_lesson_key(exist_l)
+    topics = (
+        ("helo", "productversion"),
+        ("grok", "auth"),
+        ("digest", "weekly"),
+    )
+    new_tags = {name for names in topics for name in names if name in nw}
+    exist_tags = {name for names in topics for name in names if name in ew}
+    return bool(new_tags and exist_tags and new_tags != exist_tags)
+
+
+def _harvest_lesson_distinctive_overlap(existing_blob: str, new_lesson: str) -> bool:
+    """True when texts share a 3-token distinctive phrase or >=5 distinctive tokens."""
+    a_seq = _harvest_lesson_distinctive_token_seq(existing_blob)
+    b_seq = _harvest_lesson_distinctive_token_seq(new_lesson)
+    if len(b_seq) >= 3 and len(a_seq) >= 3:
+        hay = " ".join(a_seq)
+        for i in range(len(b_seq) - 2):
+            phrase = " ".join(b_seq[i : i + 3])
+            if phrase in hay:
+                return True
+    shared = len(
+        _lesson_distinctive_tokens(existing_blob) & _lesson_distinctive_tokens(new_lesson)
+    )
+    return shared >= 5
+
+
 def harvest_pr_covers_new_lesson(
     existing_title: str,
     existing_lesson: str,
@@ -1549,7 +1791,9 @@ def harvest_pr_covers_new_lesson(
     shared = da & db
     # Two distinctive tokens (never a single shared word: provenance
     # "bobiverse" / "secrets" must not collapse unrelated playbooks).
-    return len(shared) >= 2
+    if len(shared) >= 2 and not _harvest_weak_distinctive_twin(shared, exist_l, new_l):
+        return True
+    return _harvest_lesson_distinctive_overlap(exist_l, new_l)
 
 
 def _pr_lesson_blob(pr: dict[str, Any]) -> str:
@@ -2080,6 +2324,10 @@ def _harvest_tip_bullet_wrong_book(bullet: str, skill_path: str) -> bool:
     if "mrb follow-up pr fixes an fr nit" in low:
         return True
     if "close the intake fr against the fixing pr" in low:
+        return True
+    if "load_catalog_file" in low and "builds-catalog" in low:
+        return True
+    if "/bob/v1/builds" in low and "catalog" in low:
         return True
     return False
 
@@ -4307,6 +4555,16 @@ def file_submission(
                     rec["queued"] = False
                     _save_record(home, rec)
                     return rec
+                if harvest_all_lessons_restate_merged_product_fr(
+                    filer, repo, lessons, lesson_blob
+                ):
+                    rec["state"] = "lesson_already_covered"
+                    rec["skill_book"] = book
+                    rec["lesson_count"] = 0
+                    rec["queued"] = False
+                    rec["product_fr_on_main"] = True
+                    _save_record(home, rec)
+                    return rec
                 # FR #2991: thin FAIL-supersede already-covered twins never open lesson(harvest).
                 # Meta restatements ("already cover / close thin twins") are not product tips.
                 if is_fail_supersede_thin_twin_lesson(lesson_blob):
@@ -4355,6 +4613,10 @@ def file_submission(
                     twin = find_open_harvest_lesson_twin(
                         filer, repo, lessons, seat=src_seat, new_title=title
                     )
+                if twin and twin.get("url") and _harvest_open_lesson_false_twin(
+                    twin, lessons, new_title=title
+                ):
+                    twin = None
                 if twin and twin.get("url"):
                     rec["url"] = twin.get("url")
                     rec["number"] = twin.get("number")
@@ -4374,6 +4636,10 @@ def file_submission(
                     recent = find_recent_harvest_lesson_twin(
                         filer, repo, lessons, new_title=title
                     )
+                if recent and recent.get("url") and _harvest_open_lesson_false_twin(
+                    recent, lessons, new_title=title
+                ):
+                    recent = None
                 if recent and recent.get("url"):
                     rec["url"] = recent.get("url")
                     rec["number"] = recent.get("number")
@@ -4429,6 +4695,9 @@ def file_submission(
                 new_lessons = filter_new_lessons(main_branch_md, new_lessons)
                 new_lessons = filter_harvest_wrong_book_lessons(
                     filer, repo, book, skill_path, new_lessons
+                )
+                new_lessons = filter_harvest_merged_product_fr_lessons(
+                    filer, repo, new_lessons, lesson_blob
                 )
                 covered_markers: list[str] = []
                 if harvest_book and _norm_repo_rel_path(skill_path) == (

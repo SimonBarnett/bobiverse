@@ -196,10 +196,6 @@ public static class SeatDigest
                 }
                 _nextReconcile = now.Add(Gap());
             }
-            foreach (var nick in LiveNicks())
-            {
-                present.Add(nick);
-            }
             var mid = machine.Trim().ToLowerInvariant();
             var prefix = mid + "-";
             var published = new List<string>();
