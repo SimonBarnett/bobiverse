@@ -235,4 +235,22 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - When build-jeeves cancels before upload, install the local dist\jeeves.exe (jeeves-build\dist\jeeves.exe), not jeeves-build-out\jeeves.exe. Chair health is :7701; :7700 is webhooks.exe. Stop only ircJeeves.
 <!-- harvest-tip:intake-fr-12364 -->
 - Restricted/RemoteSigned hosts: ear hotpatch via Install-BobEarExe.cmd or powershell -NoProfile -ExecutionPolicy Bypass -File Install-BobEarExe.ps1 from a staged copy; never direct .ps1 or Set-ExecutionPolicy from install.
+<!-- harvest-tip:intake-in_d2225c9ad6314cc2 -->
+- bob-ear 4.0.0 publishes self-contained win-x64 with PublishSingleFile false so the MEF plugin dlls sit beside bob-ear.exe. The host project must not ProjectReference those plugins. Copy-Item -LiteralPath does not expand a star; stage the artifact folder with -Path.
+- gh pr checks exit 8 means the checks are still pending, not failed. Stacked covering PRs that contain the earlier commits must be merged with merge commits; a squash makes the next pull request replay the same tree.
+- From PowerShell, gh api graphql strips quotes around string literals. Pass owner and name as GraphQL variables.
+- MarchHare unelevated Administrator cannot write the bob install root and schtasks /Create /RU SYSTEM returns Access is denied. Removing NSSM ircBob and installing bob-ear 4.0.0 must run elevated. Do not report the service changed.
+- bob-ear 4.0.0 EarWorker only waits and never opens WSS. Do not point ircBob at that exe until the host joins (FR #13450). Install-BobEarNetService.ps1 still throws on a live SCM change (FR #13451). Both are tip-priority on Digest #13452 with no Depends-on while that digest is held.
+<!-- harvest-tip:intake-in_278f2349fbe64cf6 -->
+- bob-ear WSS SASL: send AUTHENTICATE PLAIN after CAP ACK, then the payload, then CAP END, and only then NICK. A probe=001 without SASL does not prove the live nick joined. If the join is not logged, recreate the previous service with sc create, reg import, and sc start. reg import after sc delete alone leaves SCM at 1060.
+<!-- harvest-tip:intake-in_ens_660393eb9e9a -->
+- !seats is allowed only when the caller has ops in the ear shop. A shop command is answered in that channel, and a private command is answered by private message.
+<!-- harvest-tip:intake-in_d80c74f0778d4841 -->
+- A bare !seats sends one reply line per loaded seat type. Do not join those statuses with a pipe, because each command reply is one PRIVMSG.
+<!-- harvest-tip:intake-in_3065e9b63baf4cb6 -->
+- On !seats, Copilot shows remaining tokens and that count as a percent of max_recorded_usage. unlimited is only the shared company pool, so remaining 0 stays 0 left even when percent_remaining is 100.
+<!-- harvest-tip:issue-13498 -->
+- !help is answered only in the ear's own shop channel. A private !help and a !help in any other channel get no reply.
+- The ear answers only a command it loaded, and only in its own shop channel. An unknown ! verb, a private message, and #bobiverse get no reply.
+- A bare ping in the ear shop, or ping addressed to the ear nick or machine, gets pong in that shop. A ping in #bobiverse or in a private message stays silent.
 <!-- harvest-lessons-eof -->

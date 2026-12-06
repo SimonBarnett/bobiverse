@@ -1,4 +1,4 @@
-"""Shared ear CI path-filter allowlist (FR #7179 / #7202)."""
+"""Shared ear CI path-filter allowlist (FR #7179 / #7202 / #13672 net8 publish)."""
 from __future__ import annotations
 
 import ast
@@ -9,17 +9,37 @@ from repo_layout import ROOT
 SCRIPTS = ROOT / "common" / "scripts"
 IRC_AGENT = SCRIPTS / "irc_agent.py"
 
-# Non-Python / wrapper / test pins that also rebuild the ear.
+# FR #13672: ircBob runs the net8 publish from Build-BobEarNet.ps1.
 EAR_CI_STATIC_PATHS = [
     ".github/workflows/build-bob-ear.yml",
-    "bob/scripts/Build-BobEar.ps1",
+    "bob/scripts/Build-BobEarNet.ps1",
     "bob/scripts/Install-BobEarExe.ps1",
+    "bob/scripts/Start-Bob.ps1",
+    "bob/scripts/Select-BobEarLaunch.ps1",
     "bob/docs/deploy-pool-monitor-manifest.txt",
+    "bob/dotnet/BobEar.Host/**",
+    "bob/dotnet/BobEar.Contracts/**",
+    "bob/dotnet/commands/**",
+    "bob/dotnet/seats/**",
+    "bob/tests/test_fr10707_ear_cloud_workers_ci_path.py",
+    "bob/tests/test_fr11363_bob_copilot.py",
+    "bob/tests/test_fr11366_ear_copilot_seats.py",
+    "bob/tests/test_fr11368_copilot_digest_seats.py",
+    "bob/tests/test_fr11369_ear_copilot_seat_mcp.py",
+    "bob/tests/test_fr11370_ear_copilot_seat_dispatch.py",
+    "bob/tests/test_mrb11417_hostile_ear_copilot_startup_wiring.py",
+    "bob/tests/test_mrb11482_build_bob_ear_workflow_fold.py",
+    "bob/dotnet/Directory.Build.props",
+    "bob/tests/test_bob_ear_net_400_build.py",
+    "bob/tests/test_fr13672_build_bob_ear_net_ci.py",
     "bob/tests/test_fr6254_ear_build_provenance_align.py",
     "bob/tests/test_fr7179_ear_tray_ci_main_push.py",
     "bob/tests/test_fr7202_ear_ci_frozen_imports.py",
     "bob/tests/test_fr7586_ear_provenance_fr_list.py",
+    "bob/tests/test_fr7390_ear_artifact_launchers.py",
+    "bob/tests/test_fr7394_ear_artifact_common.py",
     "bob/tests/ear_ci_source_paths.py",
+    "common/scripts/Bobiverse-Common.ps1",
 ]
 
 
@@ -75,5 +95,5 @@ def frozen_common_script_paths(entry: Path = IRC_AGENT) -> list[str]:
 
 
 def ear_ci_source_paths() -> list[str]:
-    """Full workflow path-filter list: static pins plus frozen common scripts."""
-    return sorted(set(EAR_CI_STATIC_PATHS) | set(frozen_common_script_paths()))
+    """Workflow path filters for the net8 build-bob-ear.yml job."""
+    return sorted(set(EAR_CI_STATIC_PATHS))
