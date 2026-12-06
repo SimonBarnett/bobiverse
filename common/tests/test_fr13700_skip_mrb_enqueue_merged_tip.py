@@ -81,3 +81,20 @@ def test_heal_counts_skipped_when_list_still_contains_merged(tmp_path):
     assert out["ok"] is True
     assert out["added"] == 0
     assert out["refused"] == 0
+    assert out["skipped"] == 1
+
+
+def test_mrb13700_hostile_merged_true_beats_open_state():
+    """Hostile: GitHub race blobs may show state=open with merged=True."""
+    pr = {
+        "number": 99,
+        "title": "tip",
+        "body": "",
+        "html_url": f"https://github.com/{REPO}/pull/99",
+        "state": "open",
+        "merged": True,
+        "draft": False,
+        "base": {"ref": "main", "repo": {"full_name": REPO}},
+    }
+    assert gitclaim.github_pull_blob_is_live_open(pr) is False
+    assert gitclaim.open_pr_expects_mrb_or_fix_row(pr) is False
