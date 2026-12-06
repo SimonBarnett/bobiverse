@@ -24,6 +24,11 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     # CI runners can see gitjobs SQL. Offer must use this temp queue, not the fleet.
     monkeypatch.setattr(gitclaim, "queue_offer_sot_from_sql", lambda: False)
+    # Shard-wide GitHub caches survive other tests. A closed #3 from an earlier
+    # probe must not purge this file's FR rows before the injected issue_open.
+    gitclaim.ISSUE_OPEN_SHARED_CACHE.clear()
+    gitclaim.REPO_MISSING_SHARED_CACHE.clear()
+    gitclaim.PR_EXISTS_SHARED_CACHE.clear()
     if hasattr(bobreport, "_SEAT_ROSTER_CACHE"):
         bobreport._SEAT_ROSTER_CACHE["key"] = None
         bobreport._SEAT_ROSTER_CACHE["ids"] = ()
@@ -203,6 +208,7 @@ def test_mrb3265_rebuild_after_offer_keeps_fresh(home: Path):
         calls["issue_open"] += 1
         return True
 
+    gitclaim.ISSUE_OPEN_SHARED_CACHE.clear()
     st2, job2 = gitclaim.offer_focus_top(
         home,
         "marchhare-35601",
