@@ -82,9 +82,10 @@ records that describe the same defect). For every duplicate (never the originati
 
 * comment on it **`Duplicate of #N / fixed by PR #M`** (N = the originating issue, M = your PR) and close it as not planned:
   `gh issue close <dup> --repo <owner>/<repo> --reason "not planned" --comment "Duplicate of #N / fixed by PR #M"`;
-* list every one in the PR body under **`Duplicates closed:`** (`- owner/repo#D duplicate of #N`). A *real* separate issue the PR also fixes gets its own
+* list every one in the PR body under **`Duplicates closed:`** on its **own line**, then bullets with **`Refs <owner>/<repo>#D (duplicate of #N)`** (FR #13730 — never `Duplicates closed: owner/repo#D` on one line; GitHub reads the header `closed` keyword and poisons `closingIssuesReferences`, class PR #13729 / #13706). A *real* separate issue the PR also fixes gets its own
   full-form **`Closes <owner>/<repo>#D`** line in the body (so merging closes it); a pure duplicate is closed now with the comment above, not left for the merge.
 * No duplicate found: write `Duplicates closed: none (searched: <keywords>)` in the PR body. The MRB checks this line.
+* Before `gh pr create` / DONE run `python common/scripts/fr_pr_body_gate.py --repo <owner/name> --issue N --body-file <prbody>` (FR #11460); if the duplicates prose check fails, rerun with `--fix` and re-check (FR #13730).
 
 ## Install work tree / sparse exclude (FR #132)
 
