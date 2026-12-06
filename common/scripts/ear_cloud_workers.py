@@ -358,6 +358,36 @@ def _repo_is_bobiverse(repo: str) -> bool:
     return raw.split("/")[-1].strip() == "bobiverse"
 
 
+def fr_assign_fetch_issue(repo: str, num: str, *, token: str) -> dict | None:
+    """GitHub issue JSON for cloud-seat FR preflight; None when unavailable."""
+    repo_c = (repo or "").strip()
+    num_c = str(num or "").strip().lstrip("#")
+    tok = (token or "").strip()
+    if not repo_c or not num_c.isdigit() or not tok:
+        return None
+    api = f"https://api.github.com/repos/{repo_c}/issues/{num_c}"
+    req = urllib.request.Request(
+        api,
+        headers={
+            "Authorization": f"Bearer {tok}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "bobiverse-ear-cloud",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            if not (200 <= int(getattr(resp, "status", 200) or 200) < 300):
+                return None
+            raw = resp.read()
+            data = json.loads(raw.decode("utf-8"))
+            return data if isinstance(data, dict) else None
+    except urllib.error.HTTPError:
+        return None
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+
+
 def fr_assign_github_missing(repo: str, num: str, *, token: str) -> bool:
     """True when the GitHub issue is gone (404/410). Unknown failures return False (FR #11509)."""
     repo_c = (repo or "").strip()
@@ -385,6 +415,36 @@ def fr_assign_github_missing(repo: str, num: str, *, token: str) -> bool:
         return False
     except OSError:
         return False
+
+
+def fr_assign_digest_gate_reason(repo: str, num: str, *, token: str) -> str | None:
+    """FR #13721: chair digest go-gate issues must not reach cloud prompt/ACK."""
+    issue = fr_assign_fetch_issue(repo, num, token=token)
+    if not issue:
+        return None
+    import gitclaim
+
+    labels: list[str] = []
+    for item in issue.get("labels") or []:
+        if isinstance(item, dict):
+            name = str(item.get("name") or "").strip()
+        else:
+            name = str(item).strip()
+        if name:
+            labels.append(name)
+    row = {
+        "task": "FR",
+        "title": str(issue.get("title") or ""),
+        "body": str(issue.get("body") or ""),
+        "labels": labels,
+        "state": str(issue.get("state") or ""),
+    }
+    return gitclaim.row_digest_gate_reason(row)
+
+
+def fr_assign_digest_gate_giveup_line(task: str, repo: str, num: str) -> str:
+    """Shop wire when assign is a digest go-gate (FR #12495 reason class)."""
+    return f"GIVEUP {task} {repo}#{num} reason=digest_go_gate_only"
 
 
 def _github_origin_url(repo: str) -> str:
@@ -3335,6 +3395,28 @@ def run_one_seat(
                         log=log,
                     )
                     continue
+                if parsed["task"] == "FR" and gh_preflight != "none":
+                    gate = fr_assign_digest_gate_reason(
+                        parsed["repo"],
+                        parsed["num"],
+                        token=preflight_env.get("GH_TOKEN", ""),
+                    )
+                    if gate:
+                        wire = fr_assign_digest_gate_giveup_line(
+                            parsed["task"], parsed["repo"], parsed["num"]
+                        )
+                        _receipt(wire, "outbox")
+                        _publish_cloud_seat_work(install_root, nick, wire, log)
+                        log(
+                            log_line(
+                                "GIVEUP",
+                                nick,
+                                task=parsed["task"],
+                                job=job,
+                                reason=gate,
+                            )
+                        )
+                        continue
                 outbox.parent.mkdir(parents=True, exist_ok=True)
                 ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
                 _receipt(ack_wire, "outbox")
