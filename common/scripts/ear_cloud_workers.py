@@ -1147,7 +1147,7 @@ def _grok_agent_exe_for_launcher() -> str | None:
 
 
 def ensure_cloud_grok_skill_dag_mcp(workspace: str) -> Path | None:
-    """FR #12418 / #13104: Grok agent.exe loads project ``.grok/config.toml``, not Cursor ``mcp.json``.
+    """FR #12403 / #12418 / #12674 / #13104: Grok loads project ``.grok/config.toml``.
 
     When the Weights Bob row routes a cloud seat to ``agent.exe``, seed the HTTP
     skill-dag catalog so GetDynamicTools exposes the ``skill-dag`` namespace.
