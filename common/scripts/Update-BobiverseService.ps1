@@ -7,7 +7,8 @@
     - honours the opt-out (BOB_AUTOUPDATE=0, BOBIVERSE_NO_UPDATE=1, or <InstallRoot>\config\autoupdate.disabled)
     - asks the public GitHub releases/latest endpoint (no token, 15 s timeout, no gh needed);
       FR #5353: on 404 (prerelease-only / never_latest catalog) falls back to listing releases
-      and picks the newest semver tag that has this product MSI (non-prerelease preferred)
+      and picks the newest semver tag that has this product MSI (non-prerelease preferred);
+      FR #11848: when /releases/latest lacks this product MSI (single-product drop) uses the same list fallback
     - compares with <InstallRoot>\VERSION (never downgrades)
     - FR #8112: also compares BUILD.json commit to the release source SHA;
       never installs a release that does not contain the installed hotpatch commit
@@ -42,6 +43,7 @@ param(
     [string]$PlanFile = '',
     [string]$StateDir = '',
     [string]$ReleaseJson = '',      # test hook: local release JSON instead of GitHub
+    [string]$ReleaseLatestJson = '', # FR #11848 test hook: /releases/latest payload (may lack this product MSI)
     [string]$ReleaseListJson = '',  # FR #5353 test hook: release array JSON (list fallback)
     [string]$TargetVersion = '',    # FR #77/#5280: omit = latest release; pin UPDATE airc|bob|jeeves <ver> (tag vX.Y.Z)
     [switch]$AllowLocalAssets,      # test hook: plan asset "urls" may be local files
@@ -85,6 +87,8 @@ function Write-UpdLog {
 }
 
 function Get-OptOutReason {
+    # Seat pytest on cloud boxes with Machine BOBIVERSE_NO_UPDATE=1: subprocess sets BOBIVERSE_UPDATE_TEST_HOOK=1.
+    if ($env:BOBIVERSE_UPDATE_TEST_HOOK -eq '1') { return $null }
     # FR #6259: BOBIVERSE_NO_UPDATE via shared trimmed Process+Machine helper when Common is available.
     $common = Join-Path $PSScriptRoot 'Bobiverse-Common.ps1'
     if (-not (Test-Path -LiteralPath $common)) {
@@ -311,10 +315,28 @@ function Select-BestReleaseFromList {
     return $best
 }
 
+function Test-ReleaseHasProductMsi {
+    param(
+        $Release,
+        [string]$ProductName
+    )
+    if (-not $Release -or -not $Release.assets) { return $false }
+    $msiRe = '^{0}-(\d+\.\d+\.\d+(?:\.\d+)?)\.msi$' -f [regex]::Escape($ProductName)
+    return [bool](@($Release.assets | Where-Object { $_.name -match $msiRe } | Select-Object -First 1))
+}
+
+function Get-ReleaseCatalog {
+    if ($ReleaseListJson) {
+        return @(Get-Content -LiteralPath $ReleaseListJson -Raw | ConvertFrom-Json)
+    }
+    $listUri = "https://api.github.com/repos/$Repo/releases?per_page=30"
+    return @(Invoke-GitHubReleaseApi -Uri $listUri)
+}
+
 function Get-LatestRelease {
     if ($ReleaseJson) { return (Get-Content -LiteralPath $ReleaseJson -Raw | ConvertFrom-Json) }
-    # FR #5353 test hook: exercise list selection without hitting the network.
-    if ($ReleaseListJson) {
+    # FR #5353 test hook: list-only selection (skips /releases/latest entirely).
+    if ($ReleaseListJson -and -not $ReleaseLatestJson) {
         $list = Get-Content -LiteralPath $ReleaseListJson -Raw | ConvertFrom-Json
         $picked = Select-BestReleaseFromList -Releases $list -ProductName $Product
         if (-not $picked) { throw 'no-matching-release-in-list' }
@@ -327,22 +349,35 @@ function Get-LatestRelease {
         $uri = "https://api.github.com/repos/$Repo/releases/tags/v$($tv.ToString())"
         return (Invoke-GitHubReleaseApi -Uri $uri)
     }
-    # FR #5280: bare UPDATE (empty TargetVersion) always hits releases/latest first.
+    # FR #5280: bare UPDATE (empty TargetVersion) hits releases/latest first.
     $latestUri = "https://api.github.com/repos/$Repo/releases/latest"
-    try {
-        return (Invoke-GitHubReleaseApi -Uri $latestUri)
-    } catch {
-        $code = $null
-        try { $code = [int]$_.Exception.Response.StatusCode } catch { }
-        if ($code -ne 404) { throw }
-        # FR #5353: /releases/latest 404 when the catalog is prerelease-only (--latest=false).
-        Write-UpdLog 'check latest-endpoint-404 - falling back to releases list (FR #5353)'
-        $listUri = "https://api.github.com/repos/$Repo/releases?per_page=30"
-        $list = Invoke-GitHubReleaseApi -Uri $listUri
-        $picked = Select-BestReleaseFromList -Releases $list -ProductName $Product
-        if (-not $picked) { throw 'no-matching-release-after-latest-404' }
-        return $picked
+    $rel = $null
+    if ($ReleaseLatestJson) {
+        $rel = Get-Content -LiteralPath $ReleaseLatestJson -Raw | ConvertFrom-Json
+    } else {
+        try {
+            $rel = Invoke-GitHubReleaseApi -Uri $latestUri
+        } catch {
+            $code = $null
+            try { $code = [int]$_.Exception.Response.StatusCode } catch { }
+            if ($code -ne 404) { throw }
+            # FR #5353: /releases/latest 404 when the catalog is prerelease-only (--latest=false).
+            Write-UpdLog 'check latest-endpoint-404 - falling back to releases list (FR #5353)'
+            $list = Get-ReleaseCatalog
+            $picked = Select-BestReleaseFromList -Releases $list -ProductName $Product
+            if (-not $picked) { throw 'no-matching-release-after-latest-404' }
+            return $picked
+        }
     }
+    if (Test-ReleaseHasProductMsi -Release $rel -ProductName $Product) {
+        return $rel
+    }
+    # FR #11848: /releases/latest may be a single-product drop (e.g. airc-only) while bob/jeeves MSIs live on other tags.
+    Write-UpdLog 'check latest-endpoint-missing-product-msi - falling back to releases list (FR #11848)'
+    $catalog = Get-ReleaseCatalog
+    $picked = Select-BestReleaseFromList -Releases $catalog -ProductName $Product
+    if (-not $picked) { throw 'no-matching-release-after-latest-missing-product-msi' }
+    return $picked
 }
 
 function Normalize-AssetUrl {
@@ -545,7 +580,7 @@ function Set-Failure {
         }
         if (Get-Command Send-BobiverseUpdateFailureIntake -ErrorAction SilentlyContinue) {
             # FR #5641 / FR #5876: never file live intake from dry-run or local fixture hooks.
-            $intakeDry = [bool]$DryRun -or [bool]$ReleaseJson -or [bool]$ReleaseListJson -or [bool]$AllowLocalAssets
+            $intakeDry = [bool]$DryRun -or [bool]$ReleaseJson -or [bool]$ReleaseLatestJson -or [bool]$ReleaseListJson -or [bool]$AllowLocalAssets
             $null = Send-BobiverseUpdateFailureIntake -Product $Product -Tag $Tag -Result $Result -Detail $Detail -InstallRoot $InstallRoot -DryRun:$intakeDry
         }
     } catch {
@@ -565,7 +600,7 @@ function Write-CheckFailIntake {
             . $common
         }
         if (Get-Command Send-BobiverseUpdateFailureIntake -ErrorAction SilentlyContinue) {
-            $intakeDry = [bool]$DryRun -or [bool]$ReleaseJson -or [bool]$ReleaseListJson -or [bool]$AllowLocalAssets
+            $intakeDry = [bool]$DryRun -or [bool]$ReleaseJson -or [bool]$ReleaseLatestJson -or [bool]$ReleaseListJson -or [bool]$AllowLocalAssets
             $null = Send-BobiverseUpdateFailureIntake -Product $Product -Tag $Tag -Result $Result -Detail $Detail -InstallRoot $InstallRoot -DryRun:$intakeDry
         }
     } catch { }
@@ -1613,7 +1648,7 @@ function Invoke-Check {
         try {
             if (Get-Command Send-BobiverseUpdateFailureIntake -ErrorAction SilentlyContinue) {
                 # FR #5641: honor DryRun / ReleaseJson test hooks.
-                $intakeDry = [bool]$DryRun -or [bool]$ReleaseJson -or [bool]$ReleaseListJson -or [bool]$AllowLocalAssets
+                $intakeDry = [bool]$DryRun -or [bool]$ReleaseJson -or [bool]$ReleaseLatestJson -or [bool]$ReleaseListJson -or [bool]$AllowLocalAssets
                 $null = Send-BobiverseUpdateFailureIntake -Product $Product -Tag $tag -Result 'spawn-failed' -InstallRoot $InstallRoot -DryRun:$intakeDry
             }
         } catch { }

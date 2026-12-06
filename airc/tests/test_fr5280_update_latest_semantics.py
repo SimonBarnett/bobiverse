@@ -50,8 +50,9 @@ def test_fr5280_get_latest_release_uses_latest_api_when_unpinned():
         fn,
     )
     assert "latest-endpoint-404" in fn
+    assert "latest-endpoint-missing-product-msi" in fn
     assert "Select-BestReleaseFromList" in fn
-    assert "releases?per_page=" in fn
+    assert "releases?per_page=" in fn or "Get-ReleaseCatalog" in fn
 
 
 def test_fr5280_bare_schedule_omits_target_version(tmp_path, monkeypatch):
