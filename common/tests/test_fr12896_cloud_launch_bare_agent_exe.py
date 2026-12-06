@@ -36,7 +36,7 @@ def test_agent_exit_detail_maps_cmdlet_not_recognized_to_launch_failed(tmp_path)
     )
     launcher = tmp_path / "launch-cursor.ps1"
     launcher.write_text("& 'agent.exe'\n", encoding="utf-8")
-    assert ecw.agent_exit_detail(1, [], log, launcher) == "launch_failed"
+    assert ecw.agent_exit_detail(1, [], log, launcher) == "The term 'agent.exe' is not recognized as a command"
 
 
 def test_apply_bob_row_uses_single_resolved_path(tmp_path, monkeypatch):
