@@ -39,7 +39,11 @@ def test_log_line_drops_secrets():
 
 
 def test_empty_model_does_not_start_and_never_launches_worker(monkeypatch):
-    monkeypatch.setattr(ecw, "resolve_cursor_model", lambda env=None: "")
+    monkeypatch.setattr(
+        ecw,
+        "resolve_bob_ear_start",
+        lambda env=None: ("", {}, None, "models_empty"),
+    )
     lines: list[str] = []
     ecw.run_pair(
         host="127.0.0.1",

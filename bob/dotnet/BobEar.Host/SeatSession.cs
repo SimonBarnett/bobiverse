@@ -157,7 +157,22 @@ public sealed class SeatSession : IDisposable
                 throw new InvalidOperationException(weights.Error);
             }
             _weights = weights;
-            Say(installRoot, nick, log, "models agent=" + weights.Agent + " model=" + weights.Model);
+            Say(installRoot, nick, log, "models agent=" + weights.Agent + " cli=" + weights.Cli + " model=" + weights.Model);
+            var copilotSeat = weights.Agent.Equals("Copilot", StringComparison.OrdinalIgnoreCase);
+            if (!copilotSeat)
+            {
+                if (!SeatWire.IsGrokBuildCli(weights.Cli))
+                {
+                    var got = weights.Cli.Length > 0 ? weights.Cli : "empty";
+                    throw new InvalidOperationException("Bob row cli must be Grok Build, not " + got);
+                }
+                var grokBuildExe = SeatWire.FindGrokBuildExe();
+                if (grokBuildExe.Length == 0)
+                {
+                    throw new InvalidOperationException("Grok Build CLI is missing");
+                }
+                Say(installRoot, nick, log, "start agent=Bob cli=Grok Build exe=" + grokBuildExe);
+            }
             var model = weights.Model;
             var build = SeatWire.ReadBuild(installRoot);
             var registered = false;
@@ -554,10 +569,15 @@ public sealed class SeatSession : IDisposable
             return "no local git checkout for " + job.Repo;
         }
         var copilot = _weights.Agent.Equals("Copilot", StringComparison.OrdinalIgnoreCase);
-        var agent = copilot ? SeatWire.FindCopilot() : SeatWire.FindAgent();
+        if (!copilot && !SeatWire.IsGrokBuildCli(_weights.Cli))
+        {
+            var got = _weights.Cli.Length > 0 ? _weights.Cli : "empty";
+            return "Bob row cli must be Grok Build, not " + got;
+        }
+        var agent = copilot ? SeatWire.FindCopilot() : SeatWire.FindGrokBuildExe();
         if (agent.Length == 0)
         {
-            return copilot ? "copilot.exe is not on PATH" : "agent.exe is not on PATH";
+            return copilot ? "copilot.exe is not on PATH" : "Grok Build CLI is missing";
         }
         var seatDir = Path.Combine(installRoot, "home", "cloud-seats", nick);
         Directory.CreateDirectory(Path.Combine(seatDir, "run"));

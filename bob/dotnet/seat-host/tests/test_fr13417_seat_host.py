@@ -95,6 +95,9 @@ def test_irc_seat_is_net8_and_says_the_reason():
     assert "dacl=same" in out
     assert "nick=yes" in out
     assert "bob-model=composer-2.5" in out
+    assert "bob-agent=Bob" in out
+    assert "bob-cli=Grok Build" in out
+    assert "start-grok-build=yes" in out
     assert "copilot-model=gpt-5.3-codex" in out
     assert "helo=yes" in out
     session = (HOST.parent / "SeatSession.cs").read_text(encoding="utf-8")

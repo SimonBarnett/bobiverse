@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace BobEar.Host;
 
-public readonly record struct WeightsRow(string Agent, string Model, string Effort, string Error);
+public readonly record struct WeightsRow(string Agent, string Cli, string Model, string Effort, string Error);
 
 public static class SeatModels
 {
@@ -17,13 +17,13 @@ public static class SeatModels
         }
         catch (Exception)
         {
-            return new WeightsRow(agent, "", "", "models webhook is not reachable");
+            return new WeightsRow(agent, "", "", "", "models webhook is not reachable");
         }
         using (doc)
         {
             if (!doc.RootElement.TryGetProperty("agents", out var agents))
             {
-                return new WeightsRow(agent, "", "", "models webhook has no " + agent + " model");
+                return new WeightsRow(agent, "", "", "", "models webhook has no " + agent + " model");
             }
             if (agents.ValueKind == JsonValueKind.Array)
             {
@@ -48,7 +48,7 @@ public static class SeatModels
                 }
             }
         }
-        return new WeightsRow(agent, "", "", "models webhook has no " + agent + " model");
+        return new WeightsRow(agent, "", "", "", "models webhook has no " + agent + " model");
     }
 
     static WeightsRow? Match(JsonElement row, string agent)
@@ -65,9 +65,9 @@ public static class SeatModels
         var model = Text(row, "model");
         if (model.Length == 0)
         {
-            return new WeightsRow(agent, "", "", "models webhook has no " + agent + " model");
+            return new WeightsRow(agent, "", "", "", "models webhook has no " + agent + " model");
         }
-        return new WeightsRow(agent, model, Text(row, "effort"), "");
+        return new WeightsRow(agent, Text(row, "cli"), model, Text(row, "effort"), "");
     }
 
     static string Text(JsonElement row, string name)
