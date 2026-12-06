@@ -3552,12 +3552,20 @@ SEAT_WIRE_RECEIPT_TITLE_RE = re.compile(
     r"|^seat\s+NAK\s+\S+\s+!bored\b"
 )
 
+# FR #12499: ear ``report_agent_error`` audit receipts (``what: cloud seat agent error`` body).
+CLOUD_SEAT_AGENT_RECEIPT_BODY_RE = re.compile(
+    r"(?is)^what:\s*cloud seat agent error\s*\n"
+    r"where:\s*\S+\s+job\s+"
+    r".*agent log:\s*home/cloud-seats/"
+)
+
 # FR #13551 / FR #9411: drop these skip_fr reasons from unaccepted on claim/offer.
 SKIP_FR_PURGE_UNACCEPTED = frozenset(
     (
         "ops_monitor_tracker",
         "tipform_restore_escalate",
         "seat_wire_intake_receipt",
+        "cloud_seat_agent_receipt",
     )
 )
 
@@ -3599,6 +3607,9 @@ def issue_skip_fr_reason(
     # FR #11880: bob-ear already filed the shop NACK/GIVEUP line; intake is audit only.
     if SEAT_WIRE_RECEIPT_TITLE_RE.match(title_s):
         return "seat_wire_intake_receipt"
+    # FR #12499: ear-cloud agent error intake (exit_1 storm on flamingo-cloud2).
+    if "via-intake" in labs and CLOUD_SEAT_AGENT_RECEIPT_BODY_RE.search(body or ""):
+        return "cloud_seat_agent_receipt"
     if _GIVEUP_RECEIPT_TITLE_RE.search(title_s):
         return "giveup_receipt"
     # Open stall:, GIVEUP/NACK receipts, CLI-exit receipts, and grok-context
