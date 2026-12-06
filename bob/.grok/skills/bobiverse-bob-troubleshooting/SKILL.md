@@ -94,4 +94,6 @@ Finish every session with the harvest step.
 - Pre-sync hostile tests anchor `Invoke-BobTraySilentWatchdogForceNewIfStale` before `sync-from-repo`, not the first `FR #12091` substring (BobTrayLifecycle has multiple).
 <!-- harvest-tip:intake-in_6cf65415f28c4af6 -->
 - Idle Roslyn VBCSCompiler dotnet exec hosts need roslyn_vbcs_compiler_server_exempt in Python watchdog and tray SilentProcessReaper (FR #12597).
+<!-- harvest-tip:intake-in_ens_c3d434490690 -->
+- SeatUserSession must import WTSGetActiveConsoleSessionId, WTSEnumerateSessions, WTSFreeMemory and WTSQueryUserToken. After PublishPool posts remaining, write that remaining_pct into digest.json before HasTokens runs.
 <!-- harvest-lessons-eof -->
