@@ -417,13 +417,7 @@ def fr_assign_github_missing(repo: str, num: str, *, token: str) -> bool:
         return False
 
 
-def fr_assign_digest_gate_reason(repo: str, num: str, *, token: str) -> str | None:
-    """FR #13721: chair digest go-gate issues must not reach cloud prompt/ACK."""
-    issue = fr_assign_fetch_issue(repo, num, token=token)
-    if not issue:
-        return None
-    import gitclaim
-
+def fr_assign_issue_to_gate_row(issue: dict) -> dict:
     labels: list[str] = []
     for item in issue.get("labels") or []:
         if isinstance(item, dict):
@@ -432,13 +426,38 @@ def fr_assign_digest_gate_reason(repo: str, num: str, *, token: str) -> str | No
             name = str(item).strip()
         if name:
             labels.append(name)
-    row = {
+    return {
         "task": "FR",
         "title": str(issue.get("title") or ""),
         "body": str(issue.get("body") or ""),
         "labels": labels,
         "state": str(issue.get("state") or ""),
     }
+
+
+def fr_assign_digest_gate_reason(
+    repo: str,
+    num: str,
+    *,
+    token: str = "",
+    install_root: Path | str | None = None,
+) -> str | None:
+    """FR #13721 / #13786: chair digest go-gate issues must not reach cloud prompt/ACK."""
+    tok = (token or "").strip()
+    if not tok and install_root is not None:
+        env: dict[str, str] = {}
+        apply_seat_gh(env, install_root=install_root)
+        tok = (env.get("GH_TOKEN") or "").strip()
+    if not tok:
+        return None
+    issue = fr_assign_fetch_issue(repo, num, token=tok)
+    if not issue:
+        return None
+    import gitclaim
+
+    row = fr_assign_issue_to_gate_row(issue)
+    if not gitclaim.row_is_digest_gate(row):
+        return None
     return gitclaim.row_digest_gate_reason(row)
 
 
@@ -3409,11 +3428,12 @@ def run_one_seat(
                         log=log,
                     )
                     continue
-                if parsed["task"] == "FR" and gh_preflight != "none":
+                if parsed["task"] == "FR":
                     gate = fr_assign_digest_gate_reason(
                         parsed["repo"],
                         parsed["num"],
                         token=preflight_env.get("GH_TOKEN", ""),
+                        install_root=install_root,
                     )
                     if gate:
                         wire = fr_assign_digest_gate_giveup_line(

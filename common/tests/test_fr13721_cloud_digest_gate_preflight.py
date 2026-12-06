@@ -13,6 +13,7 @@ if str(COMMON) not in sys.path:
     sys.path.insert(0, str(COMMON))
 
 import ear_cloud_workers as ecw
+import gitclaim
 
 DIGEST_ISSUE = {
     "title": "Digest: Grok Build fleet CLI",
@@ -32,6 +33,8 @@ def test_fr_assign_digest_gate_reason_matches_chair_gate():
             "SimonBarnett/bobiverse", "11390", token="t"
         )
     assert why and why.startswith("digest ")
+    row = ecw.fr_assign_issue_to_gate_row(DIGEST_ISSUE)
+    assert gitclaim.row_is_digest_gate(row)
 
 
 def test_fr_assign_digest_gate_giveup_line():
