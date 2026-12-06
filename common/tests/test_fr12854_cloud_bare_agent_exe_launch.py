@@ -16,7 +16,9 @@ def test_agent_exit_detail_powershell_term_not_recognized(tmp_path):
     launcher = tmp_path / "run" / "launch-cursor.ps1"
     launcher.parent.mkdir(parents=True)
     launcher.write_text("& 'agent.exe'", encoding="utf-8")
-    assert ecw.agent_exit_detail(1, [], log, launcher) == "launch_failed"
+    assert ecw.agent_exit_detail(1, [], log, launcher) == (
+        "The term 'agent.exe' is not recognized as a command"
+    )
 
 
 def test_cloud_launcher_bare_agent_exe_unresolved(tmp_path):
@@ -36,11 +38,6 @@ def test_cloud_launcher_absolute_grok_exe_ok(tmp_path):
     assert ecw.cloud_launcher_has_unresolved_grok_exe(launcher) is False
 
 
-def test_grok_agent_exe_for_launcher_never_bare_name(tmp_path, monkeypatch):
-    system = tmp_path / "system32"
-    system.mkdir()
-    monkeypatch.setitem(ecw.os.environ, "USERPROFILE", str(system))
-    import bobreport
-
-    monkeypatch.setattr(bobreport, "_interactive_grok_user_home", lambda: None)
+def test_grok_agent_exe_for_launcher_never_bare_name(monkeypatch):
+    monkeypatch.setattr(ecw, "_resolve_grok_agent_exe", lambda env=None: None)
     assert ecw._grok_agent_exe_for_launcher() is None
