@@ -7,9 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 
+import json
+
 import bob_recycle
 import bobreport
 import chair_commands as cc
+import chair_health
 import focus_ignore as fi
 import gitclaim
 import irc_agent
@@ -98,6 +101,25 @@ def chair(tmp_path, monkeypatch):
     monkeypatch.setattr(irc_agent, "info", lambda m: c.logs.append(m))
     monkeypatch.setattr(irc_agent.time, "sleep", lambda s: None)
     c.recycled = []
+
+    class _ResyncResp:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return json.dumps({"ok": True, "added": 0, "repos": []}).encode()
+
+    monkeypatch.setattr(
+        chair_health.urllib.request,
+        "urlopen",
+        lambda req, timeout=0: _ResyncResp(),
+    )
+
     monkeypatch.setattr(bob_recycle, "execute_local_recycle", lambda mid, home, **k: c.recycled.append(mid))
     import agent_control
     monkeypatch.setattr(agent_control, "request_agent_quit", lambda *a, **k: c.recycled.append("quit"))
@@ -238,7 +260,7 @@ def test_ping_pm(chair, op):
 
 def test_resync(chair, op):
     out = pm(chair, op, "!resync")
-    assert out[0].startswith("resync: roster refresh requested; GitHub FR/MRB re-sync queued")
+    assert out[0].startswith("resync: roster refresh requested; github_resync: ok")
     assert "queue unaccepted=2 accepted=0" in out[0]
     assert chair._jobs().next_resync == 0.0      # picked up on the next tick
     assert chair._cs_force is True
