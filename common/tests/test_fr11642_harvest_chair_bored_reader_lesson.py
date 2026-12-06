@@ -28,7 +28,7 @@ def test_fr11642_detects_chair_bored_reader_playbook():
 
 
 def test_fr11642_partition_bored_reader_line():
-    keep, mrb = intake.partition_harvest_and_mrb_lessons(
+    keep, mrb, _fr = intake.partition_harvest_and_mrb_lessons(
         [PRODUCT_LESSON, BORED_READER_LESSON]
     )
     assert keep == [PRODUCT_LESSON]

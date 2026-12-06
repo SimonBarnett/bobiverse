@@ -29,7 +29,7 @@ def test_fr11446_detects_merge_gate_playbook_lessons():
 
 
 def test_fr11446_partition_mrb_merge_gate_lines():
-    keep, mrb = intake.partition_harvest_and_mrb_lessons(
+    keep, mrb, _fr = intake.partition_harvest_and_mrb_lessons(
         [PRODUCT_LESSON, MERGE_GATE_LESSON]
     )
     assert keep == [PRODUCT_LESSON]
