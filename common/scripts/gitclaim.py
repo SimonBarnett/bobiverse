@@ -7697,6 +7697,12 @@ def _seat_machine_id(nick: str) -> str:
             return bobreport.fold_machine_id(cloud[0])
         except Exception:
             return str(cloud[0] or "").strip().lower()
+    copilot = bobreport.parse_copilot_seat_nick(nick)
+    if copilot:
+        try:
+            return bobreport.fold_machine_id(copilot[0])
+        except Exception:
+            return str(copilot[0] or "").strip().lower()
     p = bobreport.parse_seat_nick(nick) or bobreport.parse_worker_nick(nick)
     if not p:
         c = canonical_worker_nick(nick)
@@ -7707,6 +7713,12 @@ def _seat_machine_id(nick: str) -> str:
                     return bobreport.fold_machine_id(cloud[0])
                 except Exception:
                     return str(cloud[0] or "").strip().lower()
+            copilot = bobreport.parse_copilot_seat_nick(c)
+            if copilot:
+                try:
+                    return bobreport.fold_machine_id(copilot[0])
+                except Exception:
+                    return str(copilot[0] or "").strip().lower()
         p = bobreport.parse_seat_nick(c) if c else None
     if not p:
         # FR #8768: cold digest roster - peel ``<machine>-<pid>`` without parse_seat_nick.

@@ -476,11 +476,17 @@ def _bored_latency_stable_key(nick: str) -> str:
 
     FR #10533 / #10534: ``<machine>-cloud<N>`` shop nicks are stable logical slots;
     key each slot (``marchhare-cloud2``) instead of folding to the host machine id.
+
+    FR #13143: ``<machine>-copilot<N>`` ear Copilot shop seats are stable slots too
+    (not pid nicks); key each slot so heal + stall_filer dedupe per copilot seat.
     """
     try:
         import bobreport as _br
 
         if _br.parse_cloud_seat_nick(nick):
+            canon = gitclaim.canonical_worker_nick(nick) or nick
+            return (canon or nick or "").strip().lower()
+        if _br.parse_copilot_seat_nick(nick):
             canon = gitclaim.canonical_worker_nick(nick) or nick
             return (canon or nick or "").strip().lower()
     except Exception:
