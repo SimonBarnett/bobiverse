@@ -16739,7 +16739,7 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
                     break
             if not present:
                 # #11572: an ack-missing MRB with no queue row must not NAK !bored.
-                # A FIX/FR ack-missing hold stays (FR #4115 / #6583).
+                # A FIX/FR ack-missing hold stays (FR #4115 / #6583 / #12341).
                 via_h = str(h.get("via") or "offer").strip().lower() or "offer"
                 task_h = str(h.get("task") or "").upper()
                 if via_h != "ack-missing" or task_h == "MRB":
