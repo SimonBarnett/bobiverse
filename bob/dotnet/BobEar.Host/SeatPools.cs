@@ -5,10 +5,19 @@ namespace BobEar.Host;
 
 public static class SeatPools
 {
-    public static int? CursorPercent(string home, string machine)
+    public static int? CursorPercent(string home, string machine, DateTime? now = null)
     {
         var id = (machine ?? "").Trim().ToLowerInvariant();
-        if (string.IsNullOrWhiteSpace(home) || id.Length == 0)
+        if (id.Length == 0)
+        {
+            return null;
+        }
+        var live = SeatDigest.LiveCursorPercent(machine, now);
+        if (live is not null)
+        {
+            return live.Value;
+        }
+        if (string.IsNullOrWhiteSpace(home))
         {
             return null;
         }
