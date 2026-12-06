@@ -400,5 +400,5 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 <!-- harvest-tip:intake-in_ens_bf4aeb601c37 MOVED from harvest PR #13745 -->
 - **MRB pack scripts (MRB #122 / intake in_ens_bf4aeb601c37):** forbid MSI/chair globs (`jeeves-*.msi`), not bare `jeeves-*` when the recipe ships `jeeves-agent-AGENTS.md`. `Pack-JeevesAgentRelease` must not reject AGENTS markdown via a broad chair prefix. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_e384076417dc4a09 -->
-- Hostile MRB on jeeves-mcp !build pack: pytest pins are insufficient---run allowlist/order tests before PASS
+- **jeeves-mcp !build pack (intake in_e384076417dc4a09):** hostile MRB on jeeves-mcp !build pack: pytest pins are insufficient - run allowlist/order tests before PASS. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-lessons-eof -->
