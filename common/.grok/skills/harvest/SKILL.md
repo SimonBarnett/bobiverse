@@ -1259,8 +1259,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - SeatDigest LastWorkerPost + reconcile missing loop; pin RememberWorkerPost in Send and LastWorkerPost.Remove in Untrack
 <!-- harvest-tip:intake-in_ens_fd11bea5ba74 -->
 - A red build-jeeves-service means the one-seat claim is not on the live chair. NextFromWork must not offer an out-of-focus job after the in-focus row is already claimed.
-<!-- harvest-tip:intake-in_ens_bea43795f524 -->
-- Pin resync enqueue reconcile with inspect.getsource anchor before the force-refresh merge block when offer-gap class #11390 fixes land in gitclaim.
 <!-- harvest-tip:intake-in_ens_2343e89441cb -->
 - When Machine BOBIVERSE_NO_UPDATE=1 breaks airc Update win fixtures, distinguish seat opt-out from tip regression---FR #11848 hook tests set BOBIVERSE_UPDATE_TEST_HOOK=1.
 <!-- harvest-lessons-eof -->
