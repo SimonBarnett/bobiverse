@@ -1265,6 +1265,10 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When !resync tests hit live BobWebhooks, stub chair_health.urllib.request.urlopen in the chair fixture and assert github_resync: ok not legacy queued wording.
 <!-- harvest-tip:intake-in_ens_9e32767e4b7c -->
 - !build catalog rows with their own GHA workflow must use a dep token matching that workflow (e.g. bob-status), because workflows_for_entry prefers dep over RECIPE_WORKFLOWS.
+<!-- harvest-tip:intake-in_ens_23a04ddfe5d5 -->
+- When an intake FR restates a defect fixed by a just-merged MRB tip, verify origin/main + twin FR skill: comment, close duplicate, DONE with the existing merged PR URL.
+<!-- harvest-tip:intake-in_ens_303cafd592e3 -->
+- When autoupdate.disabled moves into Get-BobiverseNoUpdateReason, ear-install refused still delegates via that helper --- drop duplicate checks only after pins prove same reason string.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
