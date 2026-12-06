@@ -951,14 +951,15 @@ def parse_cloud_seat_nick(nick: str) -> tuple[str, str] | None:
 def is_jeeves_bored_assign_seat_nick(nick: str) -> bool:
     """True when ``!bored`` may receive a new chair assign (#13430).
 
-    Cursor, copilot, and legacy ``<machine>-<pid>`` / ``w-*`` seats qualify.
-    ``bob-*`` ears and legacy ``-cloudN`` nicks do not."""
+    Cursor, copilot, and legacy ``<machine>-<pid>`` seats qualify.
+    ``bob-*`` ears, ``w-*``, and legacy ``-cloudN`` nicks do not."""
     n = (nick or "").strip()
     if not n or n.lower().startswith("bob-"):
         return False
     if parse_cursor_seat_nick(n) or parse_copilot_seat_nick(n):
         return True
-    if parse_seat_nick(n) or parse_worker_nick(n):
+    # ``parse_seat_nick`` still accepts ``w-*``; exclude it per #13430.
+    if parse_seat_nick(n) and not parse_worker_nick(n):
         return True
     return False
 
