@@ -1243,6 +1243,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - FR #13387 MRB: fleet_shops_block_offer needs load_digest ear_fresh persistence or pytest autouse bypass on synthetic digests --- default _empty_machine online=false is not fleet-degraded.
 <!-- harvest-tip:intake-in_ens_536dde3d60c0 -->
 - SeatSession.Relay must filter IsBareHttpShopPayload before shop PRIVMSG; pin ACK/DONE negatives in pytest
+<!-- harvest-tip:intake-in_ens_0fb398d3813e -->
+- MRB merged product-FR harvest gate: early exit + filter_harvest_merged_product_fr_lessons + wrong-book builds-catalog bullets; pin with FakeGitHubFiler closed FR #13485 on main.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
