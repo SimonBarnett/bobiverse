@@ -10445,22 +10445,70 @@ def _auth_entry_refresh_token(entry: dict) -> str | None:
     return None
 
 
+def _auth_slot_is_xai_billing(slot: object, entry: dict) -> bool:
+    """True when the auth entry is the Grok/xAI OIDC session used for billing."""
+    issuer = str(entry.get("oidc_issuer") or "")
+    blob = (str(slot or "") + " " + issuer).lower()
+    return "auth.x.ai" in blob
+
+
 def grok_session_newer_than_fetch(
     auth_path: Path, *, fetched_at: datetime | None = None
 ) -> bool:
-    """FR #13118: session.json beside auth.json is newer than the last good fetch."""
-    session = Path(auth_path).parent / "session.json"
-    if not session.is_file():
-        return False
-    try:
-        mtime = datetime.fromtimestamp(session.stat().st_mtime, timezone.utc)
-    except OSError:
-        return False
-    if fetched_at is None:
-        return True
-    if fetched_at.tzinfo is None:
-        fetched_at = fetched_at.replace(tzinfo=timezone.utc)
-    return mtime > fetched_at.astimezone(timezone.utc)
+    """FR #13118 / #12477: interactive session stamp newer than last good weekly fetch.
+
+    Checks ``session.json`` and ``active_sessions.json`` beside ``auth.json``.
+    """
+    parent = Path(auth_path).parent
+    parsed_fetch: datetime | None = None
+    if fetched_at is not None:
+        parsed_fetch = fetched_at
+        if parsed_fetch.tzinfo is None:
+            parsed_fetch = parsed_fetch.replace(tzinfo=timezone.utc)
+    for name in ("session.json", "active_sessions.json"):
+        session = parent / name
+        if not session.is_file():
+            continue
+        try:
+            mtime = datetime.fromtimestamp(session.stat().st_mtime, timezone.utc)
+        except OSError:
+            continue
+        if parsed_fetch is None:
+            return True
+        if mtime > parsed_fetch.astimezone(timezone.utc):
+            return True
+    return False
+
+
+def reclassify_xai_billing_auth_error(
+    err: str | None,
+    *,
+    auth_path: Path,
+    now: datetime | None = None,
+) -> str | None:
+    """FR #12477: billing 401 is not always ``grok-login-expired``.
+
+    Cursor-only sessions, an unexpired xAI bearer, or a live interactive
+    session beside auth.json map to ``billing-unauthorized`` so the digest
+    does not tell the operator to sign in when the CLI session is still up.
+    """
+    if (err or "").strip() != XAI_GROK_LOGIN_EXPIRED:
+        return err
+    clock = now or datetime.now(timezone.utc)
+    if clock.tzinfo is None:
+        clock = clock.replace(tzinfo=timezone.utc)
+    doc, _rd_err = _read_grok_auth_doc(auth_path)
+    if doc:
+        slot, entry, _token, _label = _pick_grok_session_slot(doc, now=clock)
+        if entry is not None and slot is not None:
+            if not _auth_slot_is_xai_billing(slot, entry):
+                return "billing-unauthorized"
+            exp = _parse_auth_expires_at(entry.get("expires_at"))
+            if exp is not None and exp > clock:
+                return "billing-unauthorized"
+    if grok_session_newer_than_fetch(auth_path):
+        return "billing-unauthorized"
+    return err
 
 
 def _auth_entry_needs_refresh(entry: dict, *, now: datetime | None = None) -> bool:
@@ -10839,9 +10887,7 @@ def fetch_live_xai_weekly(*, now: datetime | None = None) -> dict | None:
         else:
             # force refresh declined (no refresh_token) — keep expired class
             raw = None
-    # FR #13118: a live session with a usable refresh token is not a logged-out Grok.
-    if bill_err == XAI_GROK_LOGIN_EXPIRED and grok_session_newer_than_fetch(path):
-        bill_err = "billing-unauthorized"
+    bill_err = reclassify_xai_billing_auth_error(bill_err, auth_path=path, now=clock)
 
     if bill_err or raw is None:
         _last_xai_acquisition = {
