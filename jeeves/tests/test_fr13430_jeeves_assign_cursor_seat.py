@@ -57,6 +57,37 @@ def test_fr13430_longest_machine_cursor(tmp_path, monkeypatch):
     assert bobreport.parse_cloud_seat_nick(nick) is None
 
 
+def test_fr13430_focus_top_strict_ok_cursor_not_legacy_pid(tmp_path, monkeypatch):
+    """FR #13430 gate: legacy pid strings without roster no longer assign; cursor does."""
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    (tmp_path / "focus.json").write_text(
+        '{"v":1,"repos":["SimonBarnett/bobiverse"],"strict":true}',
+        encoding="utf-8",
+    )
+    gitclaim._write_queue(
+        gitclaim.queue_path(tmp_path),
+        {
+            "v": 1,
+            "unaccepted": [
+                {
+                    "repo": "SimonBarnett/bobiverse",
+                    "task": "FR",
+                    "id": "#13430",
+                    "seq": 1,
+                    "ts": "t",
+                    "line": "x",
+                }
+            ],
+            "accepted": [],
+            "done": [],
+        },
+    )
+    st_old, _ = gitclaim.offer_focus_top(tmp_path, "marchhare-35600", "#marchhare")
+    assert st_old == "empty"
+    st, job = gitclaim.offer_focus_top(tmp_path, "marchhare-cursor1", "#marchhare")
+    assert st == "ok" and job and job["id"] == "#13430"
+
+
 def test_fr13430_chair_bored_assigns_cursor_seat(tmp_path, monkeypatch):
     """Integration: !bored from {machine}-cursorN gets a focus-top assign line."""
     import irc_agent

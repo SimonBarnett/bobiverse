@@ -46,7 +46,7 @@ def test_strict_offers_needs_mrb1_and_does_not_leak_club(tmp_path, monkeypatch):
             "done": [],
         },
     )
-    st, job = gitclaim.offer_focus_top(home, "marchhare-35600", "#marchhare")
+    st, job = gitclaim.offer_focus_top(home, "marchhare-cursor1", "#marchhare")
     assert st == "ok"
     assert job["id"] == "#1055"
 
@@ -75,7 +75,7 @@ def test_strict_offers_clear_bobiverse_not_club(tmp_path, monkeypatch):
             "done": [],
         },
     )
-    st, job = gitclaim.offer_focus_top(home, "marchhare-35600", "#marchhare")
+    st, job = gitclaim.offer_focus_top(home, "marchhare-cursor1", "#marchhare")
     assert st == "ok"
     assert job["id"] == "#1055"
     assert "bobiverse" in job["repo"]
@@ -99,7 +99,7 @@ def test_non_strict_fallback_still_keeps_the_flow(tmp_path, monkeypatch):
             "done": [],
         },
     )
-    st, job = gitclaim.offer_focus_top(home, "marchhare-35600", "#marchhare")
+    st, job = gitclaim.offer_focus_top(home, "marchhare-cursor1", "#marchhare")
     assert st == "ok"
     assert "Club-Madeira" in job["repo"]
 
