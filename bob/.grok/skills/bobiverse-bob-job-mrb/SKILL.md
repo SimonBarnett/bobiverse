@@ -397,5 +397,8 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Cloud FR-to-MRB same instance (FR #10999 / harvest tip / MRB #11490):** after FR DONE on cloud, expect MRB assign to the same instance; seat must GIVEUP self-MRB even when the chair offers it — never DONE PASS/FAIL from the implementer (worker skill duty; chair no longer self-blocks per FR #10999).
 <!-- harvest-tip:intake-in_ens_3e1e1202f6e9 -->
 - **Late-merged MRB (MRB #13718 / intake in_ens_3e1e1202f6e9):** post PASS board at head SHA; when the product PR is already MERGED, `mrb_merge_gate.py` exit 2 is expected (PR not OPEN) --- skip merge, verify `Closes` closed the issue and run targeted pytest on `origin/main`, then `DONE MRB … PASS` at the head SHA. Distinct from MRB #11448 exit 2 (no PASS board yet). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
-
+<!-- harvest-tip:intake-in_ens_bf4aeb601c37 MOVED from harvest PR #13745 -->
+- **MRB pack scripts (MRB #122 / intake in_ens_bf4aeb601c37):** forbid MSI/chair globs (`jeeves-*.msi`), not bare `jeeves-*` when the recipe ships `jeeves-agent-AGENTS.md`. `Pack-JeevesAgentRelease` must not reject AGENTS markdown via a broad chair prefix. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-lessons-eof -->
+<!-- harvest-tip:intake-in_e384076417dc4a09 -->
+- Hostile MRB on jeeves-mcp !build pack: pytest pins are insufficient---run allowlist/order tests before PASS
