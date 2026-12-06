@@ -39,8 +39,6 @@ def ordered_restart_allowed(*, overlay: bool) -> bool:
     return not overlay
 
 
-def _load_clf():
-    """FR #11965: walk for common/scripts (repo + flat install); no parents[N]."""
 def _try_load_clf():
     """FR #11965 / #12177: bounded upward walk; no Path.parents[N]."""
     found = ensure_script_dir_on_path(
