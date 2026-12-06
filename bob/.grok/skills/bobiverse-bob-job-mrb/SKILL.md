@@ -397,5 +397,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Cloud FR-to-MRB same instance (FR #10999 / harvest tip / MRB #11490):** after FR DONE on cloud, expect MRB assign to the same instance; seat must GIVEUP self-MRB even when the chair offers it — never DONE PASS/FAIL from the implementer (worker skill duty; chair no longer self-blocks per FR #10999).
 <!-- harvest-tip:intake-in_ens_3e1e1202f6e9 -->
 - **Late-merged MRB (MRB #13718 / intake in_ens_3e1e1202f6e9):** post PASS board at head SHA; when the product PR is already MERGED, `mrb_merge_gate.py` exit 2 is expected (PR not OPEN) --- skip merge, verify `Closes` closed the issue and run targeted pytest on `origin/main`, then `DONE MRB … PASS` at the head SHA. Distinct from MRB #11448 exit 2 (no PASS board yet). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
-
+<!-- harvest-tip:intake-in_ens_fc694c8dcef1 -->
+- Late-merged MRB: post PASS board, skip mrb_merge_gate merge (exit 2), DONE PASS after pytest on origin/main merge commit.
 <!-- harvest-lessons-eof -->
