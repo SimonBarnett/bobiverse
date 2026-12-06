@@ -72,13 +72,14 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _all_shops_offline(home: Path) -> None:
     doc = bobreport.load_digest(home)
-    now = _iso(datetime.now(timezone.utc))
+    stale = _iso(datetime(2020, 1, 1, tzinfo=timezone.utc))
     for mid in (MID_A, MID_B):
         ent = doc["machines"][mid]
         ent["online"] = False
         ent["ear_fresh"] = False
         ent["status"] = "I am offline"
-        ent["lastSeen"] = now
+        ent["lastSeen"] = stale
+        ent["worker_list"] = []
     bobreport.save_digest(home, doc)
 
 
@@ -136,3 +137,13 @@ def test_fr13387_offer_focus_top_ok_when_shop_live(home: Path, monkeypatch):
     st, job = gitclaim.offer_focus_top(home, NICK, f"#{MID_A}", now=1_700_000_000.0)
     assert st == "ok"
     assert job is not None
+
+
+def test_fr13387_ear_fresh_false_survives_digest_load(home: Path):
+    doc = bobreport.load_digest(home)
+    ent = doc["machines"][MID_A]
+    ent["online"] = False
+    ent["ear_fresh"] = False
+    bobreport.save_digest(home, doc)
+    reloaded = bobreport.load_digest(home)
+    assert reloaded["machines"][MID_A].get("ear_fresh") is False

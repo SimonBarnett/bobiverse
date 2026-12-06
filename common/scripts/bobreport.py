@@ -2386,6 +2386,8 @@ def _coerce_machine(mid: str, raw: object) -> dict:
         base["offline_at"] = str(raw["offline_at"])
     if raw.get("online_stuck_reported"):
         base["online_stuck_reported"] = True
+    if raw.get("ear_fresh") is False:
+        base["ear_fresh"] = False
     # FR #8028: free-pool reset/status must survive load_digest → _coerce_machine
     # so seat_fuel_pause_reason does not self-clear after stamping the worker.
     for key in (
