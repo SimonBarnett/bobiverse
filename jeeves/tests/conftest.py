@@ -92,12 +92,15 @@ _JEEVES_TEST_FLEET_MACHINES = frozenset(
 
 
 @pytest.fixture(autouse=True)
-def _fr13430_jeeves_pid_seat_roster(tmp_path, monkeypatch):
-    """FR #13430: legacy ``<machine>-<pid>`` offer tests need registry ids in the digest home."""
+def _fr13430_jeeves_pid_seat_roster(tmp_path):
+    """FR #13430: legacy ``<machine>-<pid>`` offer tests need registry ids in the digest home.
+
+    Seed only pytest's ``tmp_path`` (most suite tests set ``BOB_DIGEST_HOME`` there).
+    Do not set ``BOB_DIGEST_HOME`` globally — ear digest and registry isolation tests need a clean env.
+    """
     import bobreport
     import registered_machines as rm
 
-    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     cur = rm.load_registered(tmp_path)
     merged = set(cur) | set(_JEEVES_TEST_FLEET_MACHINES)
     if merged != set(cur):
