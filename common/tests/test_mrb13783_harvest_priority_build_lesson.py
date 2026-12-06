@@ -1,0 +1,19 @@
+"""MRB #13783: harvest-priority-skills !build lesson contiguous on bobiverse mirror."""
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SKILL = ROOT / "common" / ".grok" / "skills" / "harvest-priority-skills" / "SKILL.md"
+
+
+def test_mrb13783_priority_mcp_build_lesson_contiguous():
+    text = SKILL.read_text(encoding="utf-8")
+    needle = (
+        "!build for priority-mcp needs .bobiverse/build.yml with machine flamingo, "
+        "pack script scripts/Pack-PriorityAgentRelease.ps1, launcher suite only --- "
+        "no bob/jeeves/airc MSI artifacts"
+    )
+    assert needle in text
+    assert "name: harvest-priority-skills" in text
+    assert "<!-- harvest-tip:intake-in_ens_ed36fb620649 -->" in text
