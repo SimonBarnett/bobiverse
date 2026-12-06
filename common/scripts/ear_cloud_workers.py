@@ -2045,6 +2045,66 @@ def workspace_failure_reason(exc: BaseException | None, workspace: str) -> str:
     return ""
 
 
+def _cloud_worktree_git_root(
+    source: Path,
+    repo: str,
+    install_root: Path | str | None,
+    env: dict | None = None,
+) -> Path:
+    """Writable clone for cloud fetch/worktree add (FR #13719 / #13697)."""
+    from repo_clone_store import ensure_repo_clone, resolve_repo_clone
+
+    env_map = dict(os.environ if env is None else env)
+    if (repo or "").strip():
+        found = resolve_repo_clone(repo, env_map, install_root=install_root)
+        if found:
+            return Path(found)
+        clone, _err, _detail = ensure_repo_clone(
+            repo, env_map, install_root=install_root, provision=True
+        )
+        if clone:
+            return Path(clone)
+    return source
+
+
+def _cloud_fetch_main(
+    git_root: Path,
+    repo: str,
+    install_root: Path | str | None,
+    env: dict | None = None,
+) -> Path:
+    """``git fetch origin main`` with install mutex and bridge rebound (FR #13719)."""
+    from repo_clone_store import rebind_clone_after_install_fetch_failure
+    from seat_git import run_seat_git
+
+    root = Path(git_root)
+    fetch_args = ["git", "-C", str(root), "fetch", "origin", "main"]
+    proc = run_seat_git(fetch_args, wall_timeout_s=60.0)
+    if int(getattr(proc, "returncode", 1)) == 0:
+        return root
+    err = (getattr(proc, "stderr", "") or "") + "\n" + (getattr(proc, "stdout", "") or "")
+    env_map = dict(os.environ if env is None else env)
+    full_repo = (repo or "").strip() or "SimonBarnett/bobiverse"
+    alt, rebound = rebind_clone_after_install_fetch_failure(
+        full_repo,
+        env_map,
+        install_root or "",
+        str(root),
+        err.strip(),
+        provision=True,
+    )
+    if not rebound or not alt:
+        return root
+    alt_root = Path(alt)
+    proc2 = run_seat_git(
+        ["git", "-C", str(alt_root), "fetch", "origin", "main"],
+        wall_timeout_s=60.0,
+    )
+    if int(getattr(proc2, "returncode", 1)) != 0:
+        return root
+    return alt_root
+
+
 def prepare_seat_workspace(
     source: str,
     nick: str,
@@ -2053,6 +2113,7 @@ def prepare_seat_workspace(
     repo: str = "",
     mcp_home: str | None = None,
     install_root: Path | str | None = None,
+    seat_env: dict | None = None,
 ) -> str:
     """Git worktree the agent starts in. Not a skill-repo clone.
 
@@ -2070,13 +2131,27 @@ def prepare_seat_workspace(
     git_marker = dest / ".git"
     if not git_marker.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            ["git", "-C", str(src), "fetch", "origin", "main"],
-            check=False, capture_output=True, text=True, timeout=60,
+        git_root = _cloud_fetch_main(
+            _cloud_worktree_git_root(src, repo, install_root, env=seat_env),
+            repo,
+            install_root,
+            env=seat_env,
         )
         subprocess.run(
-            ["git", "-C", str(src), "worktree", "add", "--detach", str(dest), "origin/main"],
-            check=False, capture_output=True, text=True, timeout=60,
+            [
+                "git",
+                "-C",
+                str(git_root),
+                "worktree",
+                "add",
+                "--detach",
+                str(dest),
+                "origin/main",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
     if git_marker.exists():
         ensure_worktree_origin(dest, repo)
@@ -3324,6 +3399,7 @@ def run_one_seat(
                         repo=parsed["repo"],
                         mcp_home=child_env.get("USERPROFILE") or None,
                         install_root=install_root,
+                        seat_env=child_env,
                     )
                 except Exception as exc:
                     workspace_exc = exc

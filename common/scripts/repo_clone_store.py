@@ -387,8 +387,8 @@ def provision_repo_clone(
     if not leaf or not full:
         # Cannot attempt a clone without owner/name — same class as missing clone.
         return "", "no-clone", ""
-    # Re-check in case another seat raced us.
-    existing = resolve_repo_clone(repo, env)
+    # Re-check in case another seat raced us (never the live install — FR #13719).
+    existing = resolve_repo_clone(repo, env, install_root=None)
     if existing:
         return existing, "", ""
     bridge = bridge_home(env)
@@ -461,6 +461,7 @@ def ensure_repo_clone(
     Returns ``(path, error_class, detail)``. Empty path with empty error means
     "not found and provision disabled" (caller may NACK ``no-clone``).
     """
+    env = os.environ if env is None else env
     found = resolve_repo_clone(repo, env, install_root=install_root)
     if found:
         return found, "", ""
