@@ -43,7 +43,11 @@ def test_fr11707_ear_restart_names_ircbob_only(monkeypatch):
         seen.append(" ".join(argv))
         return _Done()
 
-    monkeypatch.setattr(ircbob_ear.subprocess, "run", fake_run)
+    monkeypatch.setattr(
+        ircbob_ear,
+        "_run_powershell_command",
+        lambda cmd, timeout=None: fake_run(["powershell", cmd], timeout=timeout),
+    )
     ok, detail = ircbob_ear._restart_service("ircBob")
     assert ok is True
     assert detail.lower() == "running"
