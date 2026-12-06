@@ -1350,9 +1350,26 @@ def handle_request(
             allow = allow_ips if allow_ips is not None else load_allow_ips()
             if allow and ip not in allow:
                 return 403, b""
-        import threading
+        import json as _json
 
         import webhook_resync
+
+        wait = False
+        if body:
+            try:
+                payload = _json.loads(body.decode("utf-8"))
+                wait = bool(payload.get("wait"))
+            except (UnicodeDecodeError, ValueError, TypeError):
+                wait = False
+        if wait:
+            out = webhook_resync.run_once(
+                home,
+                force=True,
+                log=lambda s: print(s, flush=True),
+            )
+            stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
+            return 200, _json.dumps(out).encode("utf-8")
+        import threading
 
         threading.Thread(
             target=webhook_resync.run_once,

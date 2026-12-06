@@ -11,8 +11,8 @@ WEBHOOK = RESYNC_CMD / "ResyncWebhook.cs"
 
 def test_fr13568_resync_command_posts_webhook_resync_url():
     text = COMMAND.read_text(encoding="utf-8")
-    assert "ResyncWebhook.TryQueueGithubResync" in text
-    assert "GitHub FR/MRB re-sync" in text
+    assert "ResyncWebhook.AskGithubResync" in text
+    assert "FormatIrcLine" in text
 
 
 def test_fr13568_resync_webhook_defaults_to_loopback():
@@ -24,7 +24,7 @@ def test_fr13568_resync_webhook_defaults_to_loopback():
 
 
 def test_fr13568_resync_webhook_matches_python_chair_json_post():
-    """Same contract as chair_health.request_resync (empty JSON POST, 2xx including 202)."""
+    """Same contract as chair_health.request_resync (wait JSON POST, 2xx with result body)."""
     body = WEBHOOK.read_text(encoding="utf-8")
-    assert 'StringContent("{}", Encoding.UTF8, "application/json")' in body
-    assert "is >= 200 and < 300" in body
+    assert "wait" in body and "AskGithubResync" in body
+    assert "JsonDocument" in body
