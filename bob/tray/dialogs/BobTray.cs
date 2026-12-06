@@ -2753,11 +2753,10 @@ namespace BobDialogs
             });
         }
 
-        // FR #8686 / BOB-36: Jeeves requires a J: map. The click passes J:\. Tests can call the same check with a fixture path.
+        // FR #8686 / BOB-36; FR #13664: Jeeves requires J:. Elevated tray remaps from HKCU\Network when missing in this token.
         bool JeevesJDrivePresent(string driveRoot)
         {
-            if (string.IsNullOrEmpty(driveRoot)) return false;
-            return Directory.Exists(driveRoot);
+            return JeevesJDrive.Present(driveRoot);
         }
 
         // FR #8699 / BOB-50: Agents > Priority starts vendor\priority\PriorityAgent.exe.
