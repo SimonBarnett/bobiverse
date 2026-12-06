@@ -1327,6 +1327,11 @@ def cloud_seat_home(install_root: Path | str, nick: str) -> Path:
     return Path(install_root) / "home" / "cloud-seats" / safe
 
 
+def cloud_seat_grok_home(install_root: Path | str, nick: str) -> Path:
+    """Per-seat ``GROK_HOME`` under ``home/cloud-seats/<nick>/run/grok-home`` (FR #13133)."""
+    return cloud_seat_home(install_root, nick) / "run" / "grok-home"
+
+
 def cloud_seat_start_config_document() -> dict[str, list[dict[str, str]]]:
     """Remote skill-dag MCP for cloud shop seats (FR #11954; parity with copilot start-config)."""
     return {"mcpServers": [dag_mcp_server()]}
@@ -1341,6 +1346,10 @@ def write_cloud_seat_start_config(install_root: Path | str, nick: str) -> Path |
             json.dumps(cloud_seat_start_config_document(), indent=2) + "\n",
             encoding="utf-8",
         )
+        # FR #13133: Grok Build joins skill-dag from seat GROK_HOME, not only start-config.json.
+        import bob_worker as bw
+
+        bw.write_grok_home_skill_dag_mcp_config(cloud_seat_grok_home(install_root, nick))
         return path
     except OSError:
         return None
@@ -1396,6 +1405,7 @@ def cursor_worker_argv(
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(text, encoding="utf-8")
     ensure_cloud_grok_skill_dag_mcp(cwd)
+    bob_worker.write_grok_home_skill_dag_mcp_config(rd / "grok-home")
     bob_worker.write_cursor_skill_dag_mcp_config_if_agent(spec, home=mcp_home)
     _apply_bob_row_to_cursor_launcher(rd, cwd, row)
     launcher_path = rd / "launch-cursor.ps1"
@@ -2071,7 +2081,12 @@ def prepare_seat_workspace(
     if git_marker.exists():
         ensure_worktree_origin(dest, repo)
         path = str(dest)
-        write_skill_dag_mcp(path, mcp_home or "")
+        grok_home = (
+            str(cloud_seat_grok_home(install_root, nick))
+            if str(install_root or "").strip()
+            else None
+        )
+        write_skill_dag_mcp(path, mcp_home or "", grok_home=grok_home)
         return path
     return source
 
@@ -2104,13 +2119,20 @@ def release_seat_workspace(path: str) -> bool:
         return False
 
 
-def write_skill_dag_mcp(workspace: str, home: str) -> Path | None:
+def write_skill_dag_mcp(
+    workspace: str,
+    home: str,
+    *,
+    grok_home: str | None = None,
+) -> Path | None:
     """Same start step as bob-worker default_spawn: write and approve skill-dag, then the process starts."""
     root = (workspace or "").strip()
     if not root:
         return None
     import bob_worker
     bob_worker.write_skill_dag_mcp_config(root)
+    if grok_home:
+        bob_worker.write_grok_home_skill_dag_mcp_config(grok_home)
     return bob_worker.write_cursor_skill_dag_mcp_config(root, home=home or None)
 
 
@@ -3410,7 +3432,11 @@ def run_one_seat(
                     continue
                 child_env["BOB_OUTBOX"] = str(outbox)
                 child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
-                write_skill_dag_mcp(workspace, child_env.get("USERPROFILE") or "")
+                write_skill_dag_mcp(
+                    workspace,
+                    child_env.get("USERPROFILE") or "",
+                    grok_home=str(run_dir / "grok-home"),
+                )
                 agent_log = seat_agent_log(outbox.parent)
                 out_off = outbox.stat().st_size
                 via_path = run_dir / "launch-via.txt"
