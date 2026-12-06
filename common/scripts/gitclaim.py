@@ -11484,6 +11484,80 @@ def drop_closed_cancel_notified_accepted(
     return before - len(kept)
 
 
+def release_headless_accepted_fr_rows(
+    doc: dict, home: Path | None = None, *, log=None
+) -> int:
+    """FR #13540: move accepted FR rows with no seat holder back to unaccepted.
+
+    Digest gate rows and other orphan ACC rows must stay visible in unaccepted so
+    token-free ``depends_gate_reason`` can walk held nested digests (class
+    priority-mcp #860 / #863 with children #874-879).
+    """
+    if not isinstance(doc, dict):
+        return 0
+    before = len(doc.get("accepted") or [])
+    kept: list[dict] = []
+    moved = 0
+    unacc = doc.setdefault("unaccepted", [])
+    for row in list(doc.get("accepted") or []):
+        if not isinstance(row, dict) or _canon_task(row) != "FR":
+            kept.append(row)
+            continue
+        if _seat_holder_nick(row):
+            kept.append(row)
+            continue
+        retry = _row_to_unaccepted_retry(row)
+        retry["note"] = "headless accepted (FR #13540)"
+        retry.pop("retry", None)
+        store_repo = canonical_queue_repo(str(retry.get("repo") or ""))
+        task = str(retry.get("task") or "FR")
+        ident = str(retry.get("id") or "")
+        dup = False
+        for existing in unacc:
+            if isinstance(existing, dict) and _same(existing, store_repo, task, ident):
+                for k, v in retry.items():
+                    if v and k not in ("note",):
+                        existing[k] = v
+                dup = True
+                break
+        if not dup:
+            unacc.append(retry)
+        moved += 1
+        repo = str(row.get("repo") or "").strip()
+        num = str(row.get("id") or "").strip().lstrip("#")
+        if home is not None and repo and num:
+            with contextlib.suppress(Exception):
+                _clear_job_seat_holds_unlocked(home, repo, "FR", ident or f"#{num}")
+        _log_queue_purge(
+            f"INFO git-claim release headless-acc {repo}#{num} -> unaccepted",
+            log=log,
+        )
+    doc["accepted"] = kept
+    return moved
+
+
+def sweep_held_digest_child_offers(doc: dict, home: Path | None = None) -> bool:
+    """FR #13540 / #9832: clear child sticky offers for every held digest in the queue."""
+    if not isinstance(doc, dict):
+        return False
+    changed = False
+    for bucket in (doc.get("unaccepted") or [], doc.get("accepted") or []):
+        for row in bucket:
+            if not isinstance(row, dict) or _canon_task(row) != "FR":
+                continue
+            if not digest_issue_reason(row):
+                continue
+            labs = _depend_row_label_names(row)
+            if "hold" not in labs and "on-hold" not in labs:
+                continue
+            repo = str(row.get("repo") or "")
+            ident = str(row.get("id") or "")
+            cleared = clear_offers_for_held_digest_children(home, doc, repo, ident)
+            if cleared:
+                changed = True
+    return changed
+
+
 def _purge_closed_fr_accepted(doc: dict, *, issue_open=None, home: Path | None = None) -> int:
     """Move orphan accepted FR rows whose GitHub issue is CLOSED into done (FR #2361).
 
@@ -16963,6 +17037,11 @@ def offer_focus_top(
             # FR #3867: promote unaccepted rows a digest seat is already working (lost ACK
             # across chair restart) before purging offered_to or picking a new offer.
             purged = bool(_reconcile_lost_ack_unlocked(home, doc))
+            # FR #13540: headless accepted digest rows hide Depends-on gates from !bored.
+            if release_headless_accepted_fr_rows(doc, home):
+                purged = True
+            if sweep_held_digest_child_offers(doc, home):
+                purged = True
             # FR #10822: drop offered_to pins for nicks absent from the shop snapshot.
             if purge_offered_to_shop_absent(home, now=now_f, locked_doc=doc):
                 purged = True
