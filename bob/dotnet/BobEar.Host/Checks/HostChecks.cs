@@ -393,7 +393,13 @@ public static class HostChecks
             session = SeatSession.Begin(socket, root, "marchhare", "marchhare-cursor1", logs.Add, CancellationToken.None);
             var busy = SpinWait.SpinUntil(() => session.Busy, TimeSpan.FromSeconds(5));
             Console.WriteLine(busy ? "busy=yes" : "busy=no");
-            Console.WriteLine(socket.Sent.Any(line => line.Contains("PONG :lag", StringComparison.Ordinal)) ? "pong-while-task=yes" : "pong-while-task=no");
+            SpinWait.SpinUntil(
+                () => socket.Sent.Any(line => line.Contains("PONG :lag", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(5));
+            Console.WriteLine(
+                session.Busy && socket.Sent.Any(line => line.Contains("PONG :lag", StringComparison.Ordinal))
+                    ? "pong-while-task=yes"
+                    : "pong-while-task=no");
             var boredBefore = socket.Sent.Count(line => line.Contains(":!bored", StringComparison.Ordinal));
             session.Retire();
             Thread.Sleep(1500);
