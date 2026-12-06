@@ -156,6 +156,7 @@ public static class StatusFacts
         }
         var finished = DoneKeys();
         var (strict, focus) = ReadFocusMap();
+        var pinKeys = PinKeys();
         try
         {
             using var doc = JsonDocument.Parse(json);
@@ -185,7 +186,7 @@ public static class StatusFacts
                     continue;
                 }
                 var key = JobKey(repo, task, number.ToString());
-                if (finished.Contains(key) || Handed.Contains(key) || Pinned(key))
+                if (finished.Contains(key) || Handed.Contains(key) || (key.Length > 0 && pinKeys.Contains(key)))
                 {
                     continue;
                 }
@@ -259,8 +260,6 @@ public static class StatusFacts
         }
         return keys;
     }
-
-    static bool Pinned(string key) => key.Length > 0 && PinKeys().Contains(key);
 
     static void WritePin(string key, bool held)
     {
