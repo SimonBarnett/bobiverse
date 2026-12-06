@@ -1239,8 +1239,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - On channel join, SAMODE +o the chair nick once if NAMES does not already show @ ~ or &. Remember the channel so the OPER reply and the next names list do not both send it.
 <!-- harvest-tip:intake-in_ens_6cbfc7d45c96 -->
 - Pin BOB_GITLOCAL_OFF=1 in test_chair_worker_events chair fixture when gitlocal fast path masks offer_focus_top behavior
-<!-- harvest-tip:intake-in_ens_51026a74473c -->
-- A cloud seat shop line whose whole text is 408 is HTTP Request Timeout, not a Jeeves result. Relay sends that outbox line and leaves the ACK'd job in place.
 <!-- harvest-tip:intake-in_ens_9932395c887c -->
 - FR #13387 MRB: fleet_shops_block_offer needs load_digest ear_fresh persistence or pytest autouse bypass on synthetic digests --- default _empty_machine online=false is not fleet-degraded.
 <!-- harvest-tip:intake-in_ens_536dde3d60c0 -->
