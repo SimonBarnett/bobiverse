@@ -22,7 +22,7 @@ def test_old_copilot_rewrites():
 
 
 def test_cursor_nick_is_a_cursor_seat():
-    assert bobreport.parse_cloud_seat_nick("flamingo-cursor1")[0] == "flamingo"
+    assert bobreport.parse_cursor_seat_nick("flamingo-cursor1")[0] == "flamingo"
     assert bobreport.parse_cloud_seat_nick("flamingo-cloud1")[0] == "flamingo"
     assert bobreport.is_shop_starve_nick("flamingo-cursor1")
     assert gitclaim.seat_agent_kind(Path("."), "flamingo-cursor1") == "cursor"

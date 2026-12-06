@@ -897,43 +897,70 @@ def seat_machine_ids() -> tuple[str, ...]:
     return _SEAT_ROSTER_CACHE["ids"]
 
 
-_CLOUD_SEAT_RE = re.compile(r"^(.+)-(cloud|cursor)(\d+)$")
-_COPILOT_SEAT_RE = re.compile(r"^(.+)-copilot(\d+)$")
+_TYPED_SHOP_SEAT_RE = {
+    "cursor": re.compile(r"^cursor(\d+)$"),
+    "cloud": re.compile(r"^cloud(\d+)$"),
+    "copilot": re.compile(r"^copilot(\d+)$"),
+}
+
+
+def _parse_machine_typed_seat(nick: str, seat_type: str) -> tuple[str, str] | None:
+    """``<machine>-{cursor|cloud|copilot}<N>`` using the registered machine roster."""
+    if seat_type not in _TYPED_SHOP_SEAT_RE:
+        return None
+    n = (nick or "").strip().lower()
+    if not n or n.startswith("bob-") or n.startswith("w-"):
+        return None
+    pat = _TYPED_SHOP_SEAT_RE[seat_type]
+    for mid in seat_machine_ids():
+        prefix = f"{mid}-"
+        if not n.startswith(prefix):
+            continue
+        rest = n[len(prefix) :]
+        m = pat.match(rest)
+        if not m:
+            continue
+        if int(m.group(1)) < 1:
+            continue
+        return mid, f"{seat_type}{m.group(1)}"
+    # Cold seats / unit tests before the machine is in registered-machines.json.
+    loose = re.match(rf"^(.+)-{re.escape(seat_type)}(\d+)$", n)
+    if not loose:
+        return None
+    mid = normalize_machine_id(loose.group(1))
+    if not mid or int(loose.group(2)) < 1:
+        return None
+    return mid, f"{seat_type}{loose.group(2)}"
+
+
+def parse_cursor_seat_nick(nick: str) -> tuple[str, str] | None:
+    """``<machine>-cursor<N>`` agent.exe shop seat (FR #12514 / #13430)."""
+    return _parse_machine_typed_seat(nick, "cursor")
 
 
 def parse_copilot_seat_nick(nick: str) -> tuple[str, str] | None:
     """``<machine>-copilot<N>`` ear Copilot shop seat. Not a pid and not ``bob-*``."""
-    n = (nick or "").strip().lower()
-    if not n or n.startswith("bob-") or n.startswith("w-"):
-        return None
-    match = _COPILOT_SEAT_RE.match(n)
-    if not match:
-        return None
-    mid = normalize_machine_id(match.group(1))
-    if not mid:
-        return None
-    num = int(match.group(2))
-    if num < 1:
-        return None
-    return mid, f"copilot{num}"
+    return _parse_machine_typed_seat(nick, "copilot")
 
 
 def parse_cloud_seat_nick(nick: str) -> tuple[str, str] | None:
-    """``<machine>-cloud<N>`` for any N >= 1. Not a pid seat and not ``bob-*``."""
-    n = (nick or "").strip().lower()
-    if not n or n.startswith("bob-") or n.startswith("w-"):
-        return None
-    match = _CLOUD_SEAT_RE.match(n)
-    if not match:
-        return None
-    mid = normalize_machine_id(match.group(1))
-    if not mid:
-        return None
-    num = int(match.group(3))
-    if num < 1:
-        return None
-    kind = match.group(2)
-    return mid, f"{kind}{num}"
+    """Legacy ``<machine>-cloud<N>`` digest nick. Not a Jeeves assign seat (FR #13430)."""
+    return _parse_machine_typed_seat(nick, "cloud")
+
+
+def is_jeeves_bored_assign_seat_nick(nick: str) -> bool:
+    """True when ``!bored`` may receive a new chair assign (#13430).
+
+    Cursor, copilot, and legacy ``<machine>-<pid>`` / ``w-*`` seats qualify.
+    ``bob-*`` ears and legacy ``-cloudN`` nicks do not."""
+    n = (nick or "").strip()
+    if not n or n.lower().startswith("bob-"):
+        return False
+    if parse_cursor_seat_nick(n) or parse_copilot_seat_nick(n):
+        return True
+    if parse_seat_nick(n) or parse_worker_nick(n):
+        return True
+    return False
 
 
 _SHOP_STARVE_PID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*-\d+$", re.I)
@@ -948,7 +975,11 @@ def is_shop_starve_nick(nick: str) -> bool:
     n = (nick or "").strip()
     if not n or n.lower().startswith("w-") or n.lower().startswith("bob-"):
         return False
-    if parse_cloud_seat_nick(n) or parse_copilot_seat_nick(n):
+    if (
+        parse_cursor_seat_nick(n)
+        or parse_cloud_seat_nick(n)
+        or parse_copilot_seat_nick(n)
+    ):
         return True
     return bool(_SHOP_STARVE_PID_RE.match(n))
 
@@ -1480,6 +1511,9 @@ _REPO_NUM_RE = re.compile(r"(?i)^([^/\s]+/[^#\s]+)/?#([A-Za-z0-9][A-Za-z0-9-]{0,
 
 def _seat_machine_id(nick: str) -> str:
     n = (nick or "").strip()
+    cursor = parse_cursor_seat_nick(n)
+    if cursor:
+        return cursor[0]
     cloud = parse_cloud_seat_nick(n)
     if cloud:
         return cloud[0]
@@ -1533,7 +1567,7 @@ def _linked_shop_work(token: str) -> str:
 def _seat_work_fields(nick: str) -> dict:
     """Cloud shop seats are Cursor. Never leave a stale grok kind on them."""
     fields = {"clear_progress": True, "stamp_work_since": True}
-    if parse_cloud_seat_nick(nick):
+    if parse_cursor_seat_nick(nick) or parse_cloud_seat_nick(nick):
         fields["kind"] = "cursor"
         fields["agent"] = "cursor"
     return fields

@@ -5802,6 +5802,10 @@ class Client:
         if not chair:
             info(f"INFO git-claim bored ear-noop nick={src} (Jeeves assigns; gh-Jeeves#106)")
             return
+        # FR #13430: bob-* and legacy -cloudN nicks do not take chair assigns.
+        if not bobreport.is_jeeves_bored_assign_seat_nick(src):
+            info(f"INFO git-claim bored not-a-seat nick={src}")
+            return
         # The hand-out list is already in memory. Say the next job before any
         # queue lock, heal, or HTTP. The stamp runs after the shop line.
         if gitclaim.gitlocal_offer_enabled():
