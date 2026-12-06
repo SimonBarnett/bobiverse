@@ -17,3 +17,10 @@ def test_mrb13783_priority_mcp_build_lesson_contiguous():
     assert needle in text
     assert "name: harvest-priority-skills" in text
     assert "<!-- harvest-tip:intake-in_ens_ed36fb620649 -->" in text
+
+
+def test_mrb13785_harvest_priority_skills_frontmatter_depends():
+    text = SKILL.read_text(encoding="utf-8")
+    assert text.endswith("\n")
+    assert "depends_on:\n  - harvest-agent-skills" in text
+    assert "Foundation: `harvest-agent-skills` (honesty box)" in text
