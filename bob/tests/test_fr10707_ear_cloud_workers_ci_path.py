@@ -1,7 +1,7 @@
-"""FR #10707: build-bob-ear path filters must include ear_cloud_workers.py.
+"""FR #10707 / #13672: build-bob-ear path filters must rebuild cloud seat sources.
 
-PyInstaller loads it from the irc_agent ear startup path; merges that only
-touch this module must rebuild bob-ear.exe (see PR #10700 / workflow_dispatch).
+Fleet ircBob runs the net8 publish; cursor/cloud seat code lives under
+bob/dotnet/seats/cursor (PyInstaller ear_cloud_workers.py is legacy-only).
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 from repo_layout import ROOT
 
 EAR_WF = ROOT / ".github" / "workflows" / "build-bob-ear.yml"
-ECW = "common/scripts/ear_cloud_workers.py"
+SEATS_GLOB = "bob/dotnet/seats/**"
 
 
 def _on_block(text: str) -> str:
@@ -34,4 +34,4 @@ def test_fr10707_ear_cloud_workers_in_pull_request_and_push_paths():
     on = _on_block(text)
     for event in ("pull_request", "push"):
         paths = _event_block(on, event)
-        assert ECW in paths, f"build-bob-ear {event} path filter missing {ECW}"
+        assert SEATS_GLOB in paths, f"build-bob-ear {event} path filter missing {SEATS_GLOB}"

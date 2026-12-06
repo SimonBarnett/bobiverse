@@ -10,10 +10,9 @@ EAR_WF = ROOT / ".github" / "workflows" / "build-bob-ear.yml"
 HANDOFF = ROOT / "bob" / "docs" / "fr-11434-build-bob-ear-workflow-handoff.yml"
 
 COPILOT_PATHS = (
+    "bob/dotnet/seats/**",
     "bob/tests/test_fr11369_ear_copilot_seat_mcp.py",
     "bob/tests/test_fr11370_ear_copilot_seat_dispatch.py",
-    "common/scripts/ear_copilot_seat.py",
-    "common/scripts/ear_copilot_workers.py",
 )
 
 
