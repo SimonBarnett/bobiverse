@@ -18,6 +18,7 @@ DEP_WORKFLOW = {
     "ircd": "build-jeeves-ircd",
     "bob-ear": "build-bob-ear",
     "bob-tray": "build-bob-tray",
+    "bob-status": "build-bob-status",
     "bob-worker": "build-bob-worker",
     "bob-worker-net": "build-bob-worker-net",
     "bob-msi": "build-bob-msi",

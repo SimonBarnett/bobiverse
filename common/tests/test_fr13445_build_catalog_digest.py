@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import yaml
 
+import build_ci_status as bcs
 from repo_layout import ROOT
 
 CATALOG = ROOT / "common" / "defaults" / "builds-catalog.example.json"
@@ -52,3 +54,17 @@ def test_fr13445_bob_tray_and_status_recipes_exist_and_skip_msi():
     assert status["pack"]["artifacts"] == ["bob-status.exe"]
     assert _by_name("Bob systray")["yml"].endswith(".bobiverse/build-bob-tray.yml")
     assert _by_name("Bob pool dialog")["yml"].endswith(".bobiverse/build-bob-status.yml")
+
+
+def test_fr13445_pool_dialog_tracks_build_bob_status_ci_not_tray():
+    """!build status lines use catalog dep before recipe map (build_ci_status.workflows_for_entry)."""
+    row = _by_name("Bob pool dialog")
+    assert row["dep"] == ["bob-status"]
+    entry = SimpleNamespace(repo="SimonBarnett/bobiverse", yml=row["yml"], dep=row["dep"])
+    assert bcs.workflows_for_entry(entry) == ["build-bob-status"]
+    tray = SimpleNamespace(
+        repo="SimonBarnett/bobiverse",
+        yml=_by_name("Bob systray")["yml"],
+        dep=_by_name("Bob systray")["dep"],
+    )
+    assert bcs.workflows_for_entry(tray) == ["build-bob-tray"]
