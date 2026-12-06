@@ -809,10 +809,10 @@ def resolve_repo_clone(
 ) -> str:
     """Locate the machine clone for *repo* (owner/name or leaf). Never invents a path.
 
-    Shared order (FR #8152 / ``repo_clone_store``): ``BOB_REPO_CLONE_<leaf>``,
-    bobiverse->install_root, ``BOB_AI_ROOT\\<leaf>``, then bob-bridge
-    ``repos`` / ``clones`` / ``mirrors`` (bare ``*.git`` accepted). Bare
-    ``BOB_REPO_CLONE`` is ignored (docs/mrb-6324) --- it has no repo name.
+    Shared order (FR #8152 / #13752 / ``repo_clone_store``): ``BOB_REPO_CLONE_<leaf>``,
+    job-worktree bare ``<base>/<leaf>/<leaf>.git``, bob-bridge stores,
+    ``BOB_AI_ROOT\\<leaf>``, ``_repo-clones``, then bobiverse install when writable.
+    Bare ``BOB_REPO_CLONE`` is ignored (docs/mrb-6324) --- it has no repo name.
     """
     return _repo_clone_store.resolve_repo_clone(repo, env, install_root=install_root)
 

@@ -203,6 +203,10 @@ def prime_bobiverse_repo_clone_env(
     env_key = f"BOB_REPO_CLONE_{leaf}"
     if str(env.get(env_key) or "").strip():
         return
+    for cand in job_worktree_bare_clone_paths(env, leaf):
+        if is_git_repo(cand):
+            env[env_key] = cand
+            return
     if git_refs_heads_writable(root):
         return
     clone, _err, _detail = ensure_repo_clone(
@@ -212,7 +216,7 @@ def prime_bobiverse_repo_clone_env(
         run=run,
         provision=provision,
     )
-    if clone:
+    if clone and str(Path(clone).resolve()) != str(root.resolve()):
         env[env_key] = clone
 
 
@@ -262,6 +266,44 @@ def bridge_clone_candidates(bridge: str, leaf: str) -> list[str]:
     ]
 
 
+def _job_worktree_base_hints(env: dict) -> list[str]:
+    """Bases to probe for ``<base>/<leaf>/<leaf>.git`` bare mirrors (FR #13752)."""
+    hints: list[str] = []
+    seen: set[str] = set()
+
+    def add(raw: str) -> None:
+        text = (raw or "").strip().strip('"')
+        if not text:
+            return
+        key = str(Path(text))
+        if key in seen:
+            return
+        seen.add(key)
+        hints.append(key)
+
+    add(str(env.get("BOB_JOB_WORKTREE_BASE") or ""))
+    bridge = str(env.get("BOB_BRIDGE_HOME") or "").strip()
+    if bridge:
+        add(str(Path(bridge) / "worktrees"))
+    return hints
+
+
+def job_worktree_bare_clone_paths(env: dict, leaf: str) -> list[str]:
+    """``<job-worktree-base>/<leaf>/<leaf>.git`` candidates (never invented)."""
+    if not leaf:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for base in _job_worktree_base_hints(env):
+        cand = Path(base) / leaf / f"{leaf}.git"
+        key = str(cand)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(key)
+    return out
+
+
 def resolve_repo_clone(
     repo: str,
     env: dict | None = None,
@@ -269,10 +311,10 @@ def resolve_repo_clone(
 ) -> str:
     """Locate the machine clone for *repo*. Never invents a path; never clones.
 
-    Order: ``BOB_REPO_CLONE_<leaf>``, bobiverse->install_root when git metadata is
-    writable, ``BOB_AI_ROOT\\<leaf>``, ``BOB_JOB_WORKTREE_BASE\\_repo-clones\\<leaf>``,
-    then bob-bridge ``repos`` / ``clones`` / ``mirrors``.
-    Bare ``BOB_REPO_CLONE`` is ignored (docs/mrb-6324).
+    Order: ``BOB_REPO_CLONE_<leaf>``, job-worktree bare ``<base>/<leaf>/<leaf>.git``
+    (FR #13752), bob-bridge stores, ``BOB_AI_ROOT\\<leaf>``,
+    ``BOB_JOB_WORKTREE_BASE\\_repo-clones\\<leaf>``, then bobiverse install_root only
+    when git metadata is writable (FR #13581). Bare ``BOB_REPO_CLONE`` is ignored.
     """
     env = os.environ if env is None else env
     leaf = repo_leaf(repo)
@@ -285,10 +327,14 @@ def resolve_repo_clone(
         raw = str(env.get(key) or "").strip().strip('"')
         if raw and is_git_repo(raw):
             return str(Path(raw))
-    if leaf.lower() == "bobiverse" and install_root:
-        root = Path(str(install_root))
-        if is_git_repo(root) and git_refs_heads_writable(root):
-            return str(root)
+    for cand in job_worktree_bare_clone_paths(env, leaf):
+        if is_git_repo(cand):
+            return str(Path(cand))
+    bridge = bridge_home(env)
+    if bridge:
+        for cand in bridge_clone_candidates(bridge, leaf):
+            if is_git_repo(cand):
+                return str(Path(cand))
     ai_root = str(env.get("BOB_AI_ROOT") or "").strip().strip('"')
     if not ai_root and install_root:
         inst = Path(str(install_root))
@@ -301,11 +347,10 @@ def resolve_repo_clone(
     store = job_worktree_clone_store(leaf, env)
     if store and is_git_repo(store):
         return store
-    bridge = bridge_home(env)
-    if bridge:
-        for cand in bridge_clone_candidates(bridge, leaf):
-            if is_git_repo(cand):
-                return str(Path(cand))
+    if leaf.lower() == "bobiverse" and install_root:
+        root = Path(str(install_root))
+        if is_git_repo(root) and git_refs_heads_writable(root):
+            return str(root)
     return ""
 
 
