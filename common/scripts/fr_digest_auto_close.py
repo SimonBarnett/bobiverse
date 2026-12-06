@@ -530,7 +530,47 @@ def reconcile_open_fr_digests(
         if closed_this_pass == 0:
             break
 
+    # FR #13811: held fr-digest parents stay OPEN until unhold but must leave the
+    # implement offer path once every Depends-on child is closed.
+    for num, dig in list(by_num.items()):
+        if results_by_num.get(num, {}).get("action") == "closed":
+            continue
+        gate = held_digest_gate_done_if_children_closed(
+            dig, working, home, num
+        )
+        if gate:
+            results_by_num[num] = gate
+
     return [results_by_num[n] for n in sorted(results_by_num)]
+
+
+def held_digest_gate_done_if_children_closed(
+    digest_issue: dict[str, Any],
+    open_issues: Iterable[dict[str, Any]],
+    repo: str,
+    num: int | str,
+) -> dict[str, Any] | None:
+    """Held fr-digest with zero open children: queue gate-complete (FR #13811)."""
+    home = _canon_repo(repo)
+    try:
+        pnum = _canon_num(num)
+    except ValueError:
+        return None
+    if not isinstance(digest_issue, dict):
+        return None
+    if _issue_state(digest_issue) in ("closed", "close"):
+        return None
+    if not is_fr_digest_issue(digest_issue) or not is_held_issue(digest_issue):
+        return None
+    children = find_open_children(home, pnum, open_issues)
+    if children:
+        return None
+    return {
+        "repo": home,
+        "number": pnum,
+        "action": "gate_children_done",
+        "reason": "held fr-digest; all Depends-on children closed",
+    }
 
 
 def default_fetch_issue(repo: str, number: int) -> dict[str, Any] | None:

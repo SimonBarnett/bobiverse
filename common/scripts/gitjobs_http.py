@@ -403,6 +403,36 @@ def _issue_num(issue_id: str) -> int:
     return int(digits) if digits else 0
 
 
+def _payload_body(payload: Any) -> str:
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except json.JSONDecodeError:
+            return ""
+    if not isinstance(payload, dict):
+        return ""
+    return str(payload.get("body") or "")
+
+
+def _row_is_digest_parent(row: dict) -> bool:
+    """FR #9304 / #13811: digest gate rows must not appear on /gitlocal/work."""
+    title = str(row.get("title") or "").strip()
+    if _DIGEST_TITLE_RE.match(title):
+        return True
+    import gitclaim
+
+    labels = _payload_labels(row.get("payload"))
+    probe = {
+        "task": "FR",
+        "title": title,
+        "body": _payload_body(row.get("payload")),
+        "labels": sorted(labels),
+    }
+    return bool(
+        gitclaim.row_is_digest_gate(probe) or gitclaim.row_skip_fr_digest_parent(probe)
+    )
+
+
 def _work_list(conn, backend: str, filt: dict) -> list[dict]:
     query = {"bucket": filt.get("bucket") or "unaccepted"}
     if filt.get("repo"):
@@ -426,7 +456,7 @@ def _work_list(conn, backend: str, filt: dict) -> list[dict]:
         if blocked and not show_blocked:
             continue
         title = str(row.get("title") or "").strip()
-        if _RECEIPT_TITLE_RE.match(title) or _DIGEST_TITLE_RE.match(title):
+        if _RECEIPT_TITLE_RE.match(title) or _row_is_digest_parent(row):
             continue
         row = dict(row)
         row["blocked"] = blocked

@@ -149,7 +149,7 @@ def test_fr13786_offer_reconcile_runs_before_pick(home: Path, monkeypatch: pytes
     fi.handle_focus_cmd(home, REPO)
     calls: list = []
 
-    def _reconcile(repos):
+    def _reconcile(repos, *, home=None):
         calls.append(list(repos))
         return []
 
