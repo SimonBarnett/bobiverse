@@ -118,6 +118,23 @@ def test_fr13811_held_digest_gate_done_when_children_closed():
     assert gate["action"] == "gate_children_done"
 
 
+def test_fr13811_held_digest_not_gate_done_while_child_open():
+    open_child = {
+        "number": 13412,
+        "state": "open",
+        "title": "child FR",
+        "body": "Depends-on: #13411\n",
+        "labels": [],
+    }
+    gate = fdc.held_digest_gate_done_if_children_closed(
+        HELD_DIGEST,
+        open_issues=[open_child],
+        repo=REPO,
+        num=13411,
+    )
+    assert gate is None
+
+
 def test_fr13811_archive_moves_digest_parent_to_done(home: Path):
     digest_row = {
         "repo": REPO,
