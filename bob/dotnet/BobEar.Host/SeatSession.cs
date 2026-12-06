@@ -364,7 +364,7 @@ public sealed class SeatSession : IDisposable
                     SeatDigest.Idle(machine, nick, model, seatKind, line => Say(installRoot, nick, log, line));
                     await Send("PRIVMSG " + shop + " :" + SeatWire.Ack(job)).ConfigureAwait(false);
                     Say(installRoot, nick, log, "ACK nick=" + nick + " job=" + job.Repo + "#" + job.Num);
-                    SeatDigest.Doing(machine, nick, model, seatKind, job.Repo + "#" + job.Num, line => Say(installRoot, nick, log, line));
+                    SeatDigest.Doing(machine, nick, model, seatKind, job.Repo + "#" + job.Num, job.Task, line => Say(installRoot, nick, log, line));
                     Volatile.Write(ref _busy, 1);
                     string reason;
                     try

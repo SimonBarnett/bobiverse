@@ -26,6 +26,21 @@ public static class SeatDigest
     public static string Kind(string nick) =>
         nick.Contains("copilot", StringComparison.OrdinalIgnoreCase) ? "copilot" : "cursor";
 
+    /// <summary>Digest job_type. Shop PR is the implement job and is stored as FR.</summary>
+    public static string DigestJobType(string task)
+    {
+        var t = (task ?? "").Trim().ToUpperInvariant();
+        if (t is "MRB" or "FIX" or "UAT")
+        {
+            return t;
+        }
+        if (t is "FR" or "PR")
+        {
+            return "FR";
+        }
+        return "";
+    }
+
     public static void ResetPool()
     {
         lock (Gate)
@@ -43,8 +58,16 @@ public static class SeatDigest
     public static void Idle(string machine, string nick, string model, string kind, Action<string> log) =>
         Send(Worker("worker-work", machine, nick, "idle", "", model, kind), "idle " + nick, log);
 
-    public static void Doing(string machine, string nick, string model, string kind, string work, Action<string> log) =>
-        Send(Worker("worker-work", machine, nick, "doing", work, model, kind), "doing " + nick + " " + work, log);
+    public static void Doing(string machine, string nick, string model, string kind, string work, string jobType, Action<string> log)
+    {
+        var typed = DigestJobType(jobType);
+        var shown = work ?? "";
+        if (typed.Length > 0 && !shown.StartsWith(typed + " ", StringComparison.OrdinalIgnoreCase))
+        {
+            shown = typed + " " + shown.Trim();
+        }
+        Send(Worker("worker-work", machine, nick, "doing", shown, model, kind, typed), "doing " + nick + " " + shown, log);
+    }
 
     public static void Remove(string machine, string nick, Action<string> log)
     {
@@ -153,7 +176,10 @@ public static class SeatDigest
         return TimeSpan.FromMinutes(1);
     }
 
-    static Dictionary<string, object> Worker(string op, string machine, string nick, string state, string work, string model, string kind)
+    public static Dictionary<string, object> WorkerBody(string op, string machine, string nick, string state, string work, string model, string kind, string jobType = "") =>
+        Worker(op, machine, nick, state, work, model, kind, jobType);
+
+    static Dictionary<string, object> Worker(string op, string machine, string nick, string state, string work, string model, string kind, string jobType = "")
     {
         var body = new Dictionary<string, object>
         {
@@ -170,6 +196,10 @@ public static class SeatDigest
         {
             body["work"] = work;
             body["working_on"] = work;
+            if (state == "doing" && jobType.Length > 0)
+            {
+                body["job_type"] = jobType;
+            }
         }
         return body;
     }
