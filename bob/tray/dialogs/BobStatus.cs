@@ -10,8 +10,11 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Diagnostics;
 using System.IO;
+using System.Net.WebSockets;
 using System.Text;
+using System.Threading;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
@@ -418,6 +421,39 @@ namespace BobDialogs
         }
     }
 
+    internal static class DigestPoolLive
+    {
+        public static volatile bool Connected;
+        public static long Seq;
+
+        public static string UrlFromReport(string reportUrl)
+        {
+            string raw = (reportUrl ?? "").Trim();
+            if (raw.Length == 0) raw = "https://bob.ntsa.uk/bob/v1/report";
+            int q = raw.IndexOf('?');
+            if (q >= 0) raw = raw.Substring(0, q);
+            raw = raw.TrimEnd('/');
+            bool secure = raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || raw.StartsWith("wss://", StringComparison.OrdinalIgnoreCase);
+            string rest = raw;
+            if (rest.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) rest = rest.Substring(8);
+            else if (rest.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) rest = rest.Substring(7);
+            else if (rest.StartsWith("wss://", StringComparison.OrdinalIgnoreCase)) rest = rest.Substring(6);
+            else if (rest.StartsWith("ws://", StringComparison.OrdinalIgnoreCase)) rest = rest.Substring(5);
+            if (!rest.EndsWith("/bob/v1/report/ws", StringComparison.OrdinalIgnoreCase))
+            {
+                if (rest.EndsWith("/bob/v1/report", StringComparison.OrdinalIgnoreCase)) rest = rest + "/ws";
+                else rest = "bob.ntsa.uk/bob/v1/report/ws";
+            }
+            return (secure ? "wss://" : "ws://") + rest;
+        }
+
+        public static bool AllowSlowerPoll()
+        {
+            return !Connected;
+        }
+    }
+
     internal class StatusForm : Form
     {
         readonly CardView card = new CardView();
@@ -428,6 +464,8 @@ namespace BobDialogs
         DateTime lastDigestWrite = DateTime.MinValue;
         long lastDigestLen = -1;
         readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer();
+        volatile bool liveStop;
+        ClientWebSocket liveSocket;
 
         public StatusForm(string root)
         {
@@ -453,6 +491,135 @@ namespace BobDialogs
             Reload(true);
             Resize2(true);
             poll.Interval = 2000; poll.Tick += delegate { Reload(false); }; poll.Start();
+            FormClosed += delegate { liveStop = true; try { if (liveSocket != null) liveSocket.Abort(); } catch { } };
+            Thread live = new Thread(RunDigestSocket);
+            live.IsBackground = true;
+            live.Name = "digest-pool-ws";
+            live.Start();
+        }
+
+        string InstallRoot()
+        {
+            string run = Path.GetDirectoryName(file) ?? "";
+            return Path.GetDirectoryName(run) ?? "";
+        }
+
+        string ReportUrl()
+        {
+            string env = (Environment.GetEnvironmentVariable("BOB_DIGEST_REPORT_URL") ?? "").Trim();
+            if (env.Length == 0) env = (Environment.GetEnvironmentVariable("BOB_DIGEST_URL") ?? "").Trim();
+            if (env.Length > 0) return env;
+            string root = InstallRoot();
+            foreach (string rel in new string[] { "config\\bobiverse.json", "bobiverse.json" })
+            {
+                string path = Path.Combine(root, rel);
+                if (!File.Exists(path)) continue;
+                try
+                {
+                    Dictionary<string, object> d = Common.Dict(Common.ParseJson(File.ReadAllText(path)));
+                    if (d == null) continue;
+                    string u = Common.Str(d, "reportUrl");
+                    if (u.Length > 0) return u;
+                }
+                catch { }
+            }
+            return "https://bob.ntsa.uk/bob/v1/report";
+        }
+
+        void Ui(Action act)
+        {
+            try
+            {
+                if (liveStop || IsDisposed || !IsHandleCreated) return;
+                BeginInvoke(act);
+            }
+            catch { }
+        }
+
+        void MarkSocketDown()
+        {
+            DigestPoolLive.Connected = false;
+            if (card.Model == null) card.Model = new StatusModel();
+            if (card.Model.Note.IndexOf("websocket", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                if (string.IsNullOrEmpty(card.Model.Note)) card.Model.Note = "digest websocket disconnected";
+                else card.Model.Note = card.Model.Note + "; digest websocket disconnected";
+            }
+            card.Invalidate();
+        }
+
+        void PaintFromDigest(string digestJson)
+        {
+            string root = InstallRoot();
+            if (root.Length == 0 || string.IsNullOrEmpty(digestJson)) return;
+            string livePath = Path.Combine(root, "run\\tray-digest-live.json");
+            File.WriteAllText(livePath, digestJson, new UTF8Encoding(false));
+            string script = Path.Combine(root, "tools\\Update-BobTrayDigestPools.ps1");
+            if (!File.Exists(script))
+            {
+                string alt = Path.Combine(root, "tray\\tools\\Update-BobTrayDigestPools.ps1");
+                if (File.Exists(alt)) script = alt;
+                else return;
+            }
+            string win = Environment.GetEnvironmentVariable("SystemRoot") ?? "C:\\Windows";
+            string ps = Path.Combine(win, "System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+            ProcessStartInfo psi = new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -Root \"" + root + "\" -DigestPath \"" + livePath + "\"");
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.WorkingDirectory = root;
+            using (Process p = Process.Start(psi))
+            {
+                if (p != null && !p.WaitForExit(15000))
+                {
+                    try { p.Kill(); } catch { }
+                }
+            }
+            Ui(delegate { lastDigestLen = -1; Reload(false); });
+        }
+
+        void RunDigestSocket()
+        {
+            while (!liveStop)
+            {
+                ClientWebSocket ws = null;
+                try
+                {
+                    ws = new ClientWebSocket();
+                    liveSocket = ws;
+                    ws.ConnectAsync(new Uri(DigestPoolLive.UrlFromReport(ReportUrl())), CancellationToken.None).Wait(8000);
+                    if (ws.State != WebSocketState.Open) throw new IOException("digest websocket closed");
+                    DigestPoolLive.Connected = true;
+                    byte[] buf = new byte[8192];
+                    using (MemoryStream ms = new MemoryStream())
+                    {
+                        while (!liveStop && ws.State == WebSocketState.Open)
+                        {
+                            ArraySegment<byte> seg = new ArraySegment<byte>(buf);
+                            WebSocketReceiveResult got = ws.ReceiveAsync(seg, CancellationToken.None).Result;
+                            if (got.MessageType == WebSocketMessageType.Close) break;
+                            ms.Write(buf, 0, got.Count);
+                            if (!got.EndOfMessage) continue;
+                            if (ms.Length > 0 && ms.Length < 4000000)
+                            {
+                                string text = Encoding.UTF8.GetString(ms.ToArray());
+                                System.Threading.Interlocked.Increment(ref DigestPoolLive.Seq);
+                                PaintFromDigest(text);
+                            }
+                            ms.SetLength(0);
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    DigestPoolLive.Connected = false;
+                    try { if (ws != null) ws.Abort(); } catch { }
+                    if (object.ReferenceEquals(liveSocket, ws)) liveSocket = null;
+                }
+                Ui(MarkSocketDown);
+                if (liveStop) break;
+                Thread.Sleep(2000);
+            }
         }
 
         void Resize2(bool place)
