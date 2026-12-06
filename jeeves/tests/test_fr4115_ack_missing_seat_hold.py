@@ -99,6 +99,18 @@ def test_shop_listen_ack_missing_notes_seat_hold(tmp_path: Path, monkeypatch):
     assert "held" in why and "4115" in why
 
 
+def test_fix12339_module_doc_pins_fr_vs_mrb_rowless_ack_missing():
+    """Hostile pin: FIX #12339 regression doc stays contiguous in module docstring."""
+    import inspect
+
+    mod = inspect.getmodule(test_fix12339_module_doc_pins_fr_vs_mrb_rowless_ack_missing)
+    doc = inspect.getdoc(mod) or ""
+    assert "FIX #12339" in doc
+    assert "Rowless FR/FIX ack-missing holds remain busy" in doc
+    assert "MRB ack-missing clears" in doc
+    assert "#11572" in doc and "#12561" in doc
+
+
 def test_irc_agent_ack_missing_records_hold_not_clear(tmp_path: Path):
     """Source pin: ACK status=missing notes a hold; ok/duplicate still clear."""
     src = IRC.read_text(encoding="utf-8")
