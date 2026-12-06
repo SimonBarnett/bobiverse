@@ -1517,6 +1517,102 @@ def _lesson_distinctive_tokens(text: str) -> set[str]:
     }
 
 
+def _harvest_lesson_distinctive_token_seq(text: str) -> list[str]:
+    """Ordered distinctive tokens (FR #6741 / FR #13621 parity with harvest.ps1)."""
+    return [t for t in _lesson_sig_tokens(text) if t not in _HARVEST_GENERIC_TOKENS]
+
+
+def _harvest_lesson_sentences_from_pr(pr: dict[str, Any]) -> list[str]:
+    """Lesson bullets + title body (FR #7903 / FR #13621; ignore session summary)."""
+    title = re.sub(
+        r"(?i)^lesson\([^)]+\):\s*",
+        "",
+        str(pr.get("title") or "").strip(),
+    )
+    out: list[str] = []
+    if title:
+        out.append(title)
+    in_lessons = False
+    for raw_line in str(pr.get("body") or "").splitlines():
+        line = raw_line.strip()
+        if re.match(r"(?i)^Lessons:\s*$", line):
+            in_lessons = True
+            continue
+        if not in_lessons:
+            continue
+        if re.match(r"(?i)^(Session summary:|Existing PR:|---)", line):
+            break
+        m = re.match(r"^[-*]\s+(.+)$", line)
+        if m:
+            sentence = m.group(1).strip()
+            if sentence and sentence.lower() != "(no new playbook line)":
+                out.append(sentence)
+            continue
+        if line:
+            break
+    return out
+
+
+def _harvest_open_lesson_false_twin(
+    pr: dict[str, Any], lessons: list[str], *, new_title: str = ""
+) -> bool:
+    """True when an open harvest tip is the wrong playbook (FR #13621 class)."""
+    rows = [str(x or "").strip() for x in (lessons or []) if str(x or "").strip()]
+    if not rows:
+        return False
+    existing = _harvest_lesson_sentences_from_pr(pr)
+    for new_l in rows:
+        nw = _normalize_lesson_key(new_l + " " + new_title)
+        new_helo = "helo" in nw or "productversion" in nw
+        new_grok = "grok" in nw and "auth" in nw
+        if not (new_helo or new_grok):
+            continue
+        for exist_l in existing:
+            ew = _normalize_lesson_key(exist_l)
+            if new_helo and ("grok" in ew and "auth" in ew) and "helo" not in ew:
+                return True
+            if new_grok and ("helo" in ew or "productversion" in ew) and "grok" not in ew:
+                return True
+    return False
+
+
+def _harvest_weak_distinctive_twin(
+    shared: set[str], exist_l: str, new_l: str
+) -> bool:
+    """Block two-token glue pairs across unrelated harvest topics (FR #13621)."""
+    if len(shared) != 2:
+        return False
+    glue = frozenset({"connect", "mssql", "inject"})
+    if shared != glue and shared != frozenset({"connect", "mssql"}):
+        return False
+    nw = _normalize_lesson_key(new_l)
+    ew = _normalize_lesson_key(exist_l)
+    topics = (
+        ("helo", "productversion"),
+        ("grok", "auth"),
+        ("digest", "weekly"),
+    )
+    new_tags = {name for names in topics for name in names if name in nw}
+    exist_tags = {name for names in topics for name in names if name in ew}
+    return bool(new_tags and exist_tags and new_tags != exist_tags)
+
+
+def _harvest_lesson_distinctive_overlap(existing_blob: str, new_lesson: str) -> bool:
+    """True when texts share a 3-token distinctive phrase or >=5 distinctive tokens."""
+    a_seq = _harvest_lesson_distinctive_token_seq(existing_blob)
+    b_seq = _harvest_lesson_distinctive_token_seq(new_lesson)
+    if len(b_seq) >= 3 and len(a_seq) >= 3:
+        hay = " ".join(a_seq)
+        for i in range(len(b_seq) - 2):
+            phrase = " ".join(b_seq[i : i + 3])
+            if phrase in hay:
+                return True
+    shared = len(
+        _lesson_distinctive_tokens(existing_blob) & _lesson_distinctive_tokens(new_lesson)
+    )
+    return shared >= 5
+
+
 def harvest_pr_covers_new_lesson(
     existing_title: str,
     existing_lesson: str,
@@ -1549,7 +1645,9 @@ def harvest_pr_covers_new_lesson(
     shared = da & db
     # Two distinctive tokens (never a single shared word: provenance
     # "bobiverse" / "secrets" must not collapse unrelated playbooks).
-    return len(shared) >= 2
+    if len(shared) >= 2 and not _harvest_weak_distinctive_twin(shared, exist_l, new_l):
+        return True
+    return _harvest_lesson_distinctive_overlap(exist_l, new_l)
 
 
 def _pr_lesson_blob(pr: dict[str, Any]) -> str:
@@ -4355,6 +4453,10 @@ def file_submission(
                     twin = find_open_harvest_lesson_twin(
                         filer, repo, lessons, seat=src_seat, new_title=title
                     )
+                if twin and twin.get("url") and _harvest_open_lesson_false_twin(
+                    twin, lessons, new_title=title
+                ):
+                    twin = None
                 if twin and twin.get("url"):
                     rec["url"] = twin.get("url")
                     rec["number"] = twin.get("number")
@@ -4374,6 +4476,10 @@ def file_submission(
                     recent = find_recent_harvest_lesson_twin(
                         filer, repo, lessons, new_title=title
                     )
+                if recent and recent.get("url") and _harvest_open_lesson_false_twin(
+                    recent, lessons, new_title=title
+                ):
+                    recent = None
                 if recent and recent.get("url"):
                     rec["url"] = recent.get("url")
                     rec["number"] = recent.get("number")
