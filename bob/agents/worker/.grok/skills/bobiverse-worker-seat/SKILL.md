@@ -73,7 +73,7 @@ Before the agent starts, `Copy-BobProjectSkills` calls `list_catalog` then `get_
 
 ## Job worktree create / prune (FR #8023)
 
-* Fetch the base clone before `git worktree add` (`git -C <install> fetch origin main`). Fetch failure => GIVEUP / NACK `worktree-create-failed:fetch`.
+* Fetch the base **clone** before `git worktree add` (`git -C $clone fetch origin main`). Prefer `$env:BOB_REPO_CLONE_bobiverse` when set (FR #13581 / #13697: fleet install `.git` is SYSTEM-owned or contends with `ircBob` sync); never fetch only through `<install>` when the writable clone env is pinned. Fetch failure => GIVEUP / NACK `worktree-create-failed:fetch`.
 * On low disk for the job-worktree volume: run `Clear-BobiverseJobWorktrees.ps1` only; never hand-delete. If still low, NACK `worktree-create-failed:disk` or GIVEUP and file a disk intake.
 * Clear keeps dirty, unpushed, or unknown trees and reports them (`kept-dirty` / `kept-unpushed` / `kept-unknown-*`). Never delete those by hand.
 

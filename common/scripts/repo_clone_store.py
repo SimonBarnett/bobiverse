@@ -119,6 +119,56 @@ def git_refs_heads_writable(root: str | Path) -> bool:
     return True
 
 
+def install_fetch_metadata_contention(stderr: str) -> bool:
+    """True when fetch failed because another writer holds install git metadata (FR #13697)."""
+    blob = (stderr or "").lower()
+    if "fetch_head" not in blob:
+        return False
+    if "permission denied" in blob or "cannot open" in blob:
+        return True
+    if "unable to create" in blob and ".lock" in blob:
+        return True
+    return False
+
+
+def rebind_clone_after_install_fetch_failure(
+    repo: str,
+    env: dict | None,
+    install_root: str | Path | None,
+    current_clone: str,
+    stderr: str,
+    *,
+    run=None,
+    provision: bool = True,
+) -> tuple[str, bool]:
+    """When fetch on the fleet install failed with contention, use a writable clone."""
+    if not install_fetch_metadata_contention(stderr):
+        return current_clone, False
+    if install_root is None or not str(install_root).strip():
+        return current_clone, False
+    try:
+        same = Path(current_clone).resolve() == Path(install_root).resolve()
+    except OSError:
+        return current_clone, False
+    if not same:
+        return current_clone, False
+    alt, err, _detail = ensure_repo_clone(
+        repo,
+        env,
+        install_root=install_root,
+        run=run,
+        provision=provision,
+    )
+    if not alt or err:
+        return current_clone, False
+    try:
+        if Path(alt).resolve() == Path(install_root).resolve():
+            return current_clone, False
+    except OSError:
+        return current_clone, False
+    return alt, True
+
+
 def job_worktree_clone_store(leaf: str, env: dict | None = None) -> str:
     """User-writable clone store under the job base (FR #13581): ``<base>\\_repo-clones\\<leaf>``."""
     name = str(leaf or "").strip().lower()
