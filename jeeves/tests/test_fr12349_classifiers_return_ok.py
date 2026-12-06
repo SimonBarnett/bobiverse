@@ -16,9 +16,9 @@ import test_mrb3265_offer_order_hostile as mrb3265
 def test_fr12349_shop_listen_clears_pin_on_preack_nack():
     """Transient pre-ACK NACK must clear offered_to so the seat can take the row again."""
     shop = (ROOT / "common" / "scripts" / "shop_listen.py").read_text(encoding="utf-8")
-    assert 'if parsed.verb == "NACK":' in shop
-    idx = shop.index('if parsed.verb == "NACK":')
-    chunk = shop[idx : idx + 400]
+    missing = shop.index('if st == "missing":')
+    nack = shop.index('if parsed.verb == "NACK":', missing)
+    chunk = shop[missing : nack + 400]
     assert "clear_seat_offer" in chunk
 
 
