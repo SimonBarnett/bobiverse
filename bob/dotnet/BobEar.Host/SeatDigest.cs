@@ -12,6 +12,7 @@ public static class SeatDigest
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
     static readonly object Gate = new();
     static readonly HashSet<string> Live = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, Dictionary<string, object>> LastWorkerPost = new(StringComparer.OrdinalIgnoreCase);
     static DateTime _nextPool = DateTime.MinValue;
     static DateTime _nextReconcile = DateTime.MinValue;
     static string _liveMachine = "";
@@ -50,6 +51,15 @@ public static class SeatDigest
         {
             _nextPool = DateTime.MinValue;
             ClearLiveBillingLocked();
+        }
+    }
+
+    public static void ResetReconcileForTests()
+    {
+        lock (Gate)
+        {
+            _nextReconcile = DateTime.MinValue;
+            LastWorkerPost.Clear();
         }
     }
 
@@ -297,6 +307,25 @@ public static class SeatDigest
                 Remove(mid, nick, note);
             }
             note("digest reconcile here=" + string.Join(",", here) + " published=" + string.Join(",", published));
+            var publishedSet = new HashSet<string>(published, StringComparer.OrdinalIgnoreCase);
+            foreach (var nick in here)
+            {
+                if (publishedSet.Contains(nick))
+                {
+                    continue;
+                }
+                if (!TryLastWorkerPost(mid, nick, out var last))
+                {
+                    continue;
+                }
+                note("digest reconcile missing " + nick);
+                var state = last.TryGetValue("state", out var st) ? st?.ToString() ?? "" : "";
+                var work = last.TryGetValue("work", out var w) ? w?.ToString() ?? "" : "";
+                var caption = state.Equals("doing", StringComparison.OrdinalIgnoreCase)
+                    ? "re-upsert " + nick + " doing " + work
+                    : "re-upsert " + nick + " " + state;
+                Send(new Dictionary<string, object>(last), caption, note);
+            }
         }
         catch (Exception ex)
         {
@@ -365,6 +394,7 @@ public static class SeatDigest
 
     static void Send(Dictionary<string, object> payload, string caption, Action<string> log)
     {
+        RememberWorkerPost(payload);
         if (Capture())
         {
             lock (Gate)
@@ -608,7 +638,53 @@ public static class SeatDigest
         lock (Gate)
         {
             Live.RemoveWhere(row => row.EndsWith("|" + nick, StringComparison.OrdinalIgnoreCase));
+            var suffix = "|" + nick;
+            var drop = LastWorkerPost.Keys.Where(key => key.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)).ToArray();
+            foreach (var key in drop)
+            {
+                LastWorkerPost.Remove(key);
+            }
         }
+    }
+
+    static void RememberWorkerPost(Dictionary<string, object> payload)
+    {
+        if (!payload.TryGetValue("op", out var opObj) || opObj is not string op)
+        {
+            return;
+        }
+        if (op is not ("worker-work" or "worker-upsert"))
+        {
+            return;
+        }
+        if (!payload.TryGetValue("nick", out var nickObj) || nickObj is not string nick)
+        {
+            return;
+        }
+        if (!payload.TryGetValue("machine", out var midObj) || midObj is not string mid)
+        {
+            return;
+        }
+        var key = mid.Trim().ToLowerInvariant() + "|" + nick;
+        lock (Gate)
+        {
+            LastWorkerPost[key] = new Dictionary<string, object>(payload);
+        }
+    }
+
+    static bool TryLastWorkerPost(string machine, string nick, out Dictionary<string, object> payload)
+    {
+        var key = machine.Trim().ToLowerInvariant() + "|" + nick;
+        lock (Gate)
+        {
+            if (LastWorkerPost.TryGetValue(key, out var stored))
+            {
+                payload = new Dictionary<string, object>(stored);
+                return true;
+            }
+        }
+        payload = new Dictionary<string, object>();
+        return false;
     }
 
     static void FlushRemoves()
