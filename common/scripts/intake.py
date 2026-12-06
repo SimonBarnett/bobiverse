@@ -2556,7 +2556,11 @@ def overlay_open_harvest_lesson_skill_md(
         overlay = _filer_pr_skill_md_content(filer, repo, path, pr)
         if overlay:
             merged = merge_missing_harvest_tip_blocks(
-                merged, overlay, main_md=main_ref
+                merged,
+                overlay,
+                main_md=main_ref,
+                skill_book=want_book,
+                skill_path=path,
             )
     return merged
 
@@ -4757,7 +4761,9 @@ def file_submission(
                 if skill_file_base is not None:
                     # FR #11072: seat SkillFile can lag main; backfill on-main harvest-tip blocks.
                     existing_md = merge_missing_harvest_tip_blocks(
-                        skill_file_base, main_branch_md
+                        skill_file_base,
+                        main_branch_md,
+                        skill_path=str(skill_path or ""),
                     )
                 # FR #10791: default-branch SKILL.md lags open harvest-lesson tips.
                 if not skip_sibling_overlay:

@@ -101,3 +101,9 @@ def test_fr13728_merge_missing_tip_blocks_before_canonical_eof():
     )
     assert "overlay tip" in merged
     assert _harvested_heading_offset(merged) < merged.index("overlay tip")
+
+
+def test_fr13728_overlay_merge_passes_skill_path_for_job_mrb():
+    src = Path(intake_mod.__file__).read_text(encoding="utf-8")
+    assert "skill_path=path" in src
+    assert 'skill_path=str(skill_path or "")' in src
