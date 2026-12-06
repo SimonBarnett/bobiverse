@@ -948,6 +948,20 @@ def parse_cloud_seat_nick(nick: str) -> tuple[str, str] | None:
     return _parse_machine_typed_seat(nick, "cloud")
 
 
+def parse_shop_seat_nick(nick: str) -> tuple[str, str] | None:
+    """Pid or typed shop seat (``<machine>-<pid>``, ``-cursor<N>``, ``-copilot<N>``, ``-cloud<N>``)."""
+    for fn in (
+        parse_seat_nick,
+        parse_cursor_seat_nick,
+        parse_copilot_seat_nick,
+        parse_cloud_seat_nick,
+    ):
+        parsed = fn(nick)
+        if parsed:
+            return parsed
+    return None
+
+
 def is_jeeves_bored_assign_seat_nick(nick: str) -> bool:
     """True when ``!bored`` may receive a new chair assign (#13430).
 
@@ -1975,7 +1989,7 @@ def _mirror_worker_list_to_legacy_workers(ent: dict, mid: str, nick: str) -> Non
     n = str(nick or "").strip()
     if not n:
         return
-    parsed = parse_seat_nick(n)
+    parsed = parse_shop_seat_nick(n)
     if not parsed:
         return
     seat_mid, pid_s = parsed
@@ -1997,12 +2011,16 @@ def _mirror_worker_list_to_legacy_workers(ent: dict, mid: str, nick: str) -> Non
     idle = state == "idle"
     # Legacy pid rows historically used ``running`` for active; keep ``idle`` as idle.
     legacy_state = "idle" if idle else ("running" if state in ("doing", "offered") else state)
+    try:
+        seat_key = worker_key(mid, pid_s)
+    except ValueError:
+        seat_key = f"{normalize_machine_id(mid) or mid}:{pid_s}"
     merged = {
         **prev,
         "state": legacy_state,
         "working_on": "" if idle else work,
         "nick": n,
-        "key": worker_key(mid, pid_s),
+        "key": seat_key,
     }
     # FR #7147: mirror model fields from worker_list onto pid workers.
     for _k, _v in _model_fields_from_payload(row, prev).items():
@@ -3864,11 +3882,58 @@ def _merge_non_cursor_pcent(existing: object, incoming: object | None) -> dict:
     return kept
 
 
+def _merge_payload_is_pool_heartbeat(payload: dict) -> bool:
+    """FR #13654: ear fuel/pool merge (lastSeen + meters) is not a worker-work replace."""
+    if not isinstance(payload, dict):
+        return False
+    if str(payload.get("op") or "merge").strip().lower() != "merge":
+        return False
+    if str(payload.get("nick") or "").strip() and str(payload.get("state") or "").strip():
+        return False
+    if payload.get("pid") not in (None, "") and str(payload.get("working_on") or "").strip():
+        return False
+    if payload.get("lastSeen") not in (None, ""):
+        return True
+    for key in ("weekly", "pcent", "xai_weekly", "cursor_pools", "copilot"):
+        if key in payload:
+            return True
+    return False
+
+
+def _union_worker_list_floor(ent: dict, floor_rows: list[dict]) -> None:
+    """FR #13654: pool merge must not drop worker_list rows present at merge load."""
+    if not isinstance(ent, dict) or not floor_rows:
+        return
+    current = {
+        str(r.get("nick") or "").lower(): r
+        for r in _coerce_worker_list(ent.get("worker_list"))
+    }
+    changed = False
+    for row in floor_rows:
+        nick = str(row.get("nick") or "").strip()
+        if not nick:
+            continue
+        low = nick.lower()
+        if low in current:
+            continue
+        current[low] = dict(row)
+        changed = True
+    if not changed:
+        return
+    ent["worker_list"] = _coerce_worker_list(list(current.values()))
+    _refresh_machine_activity_from_worker_list(ent)
+
+
 def _apply_merge_payload(doc: dict, mid: str, payload: dict) -> list[str]:
     """Mutate digest doc for one machine merge; return new English actions."""
     actions: list[str] = []
     pid_raw = payload.get("pid")
     ent = _machine_entry(doc, mid)
+    wl_snapshot = (
+        _coerce_worker_list(ent.get("worker_list"))
+        if _merge_payload_is_pool_heartbeat(payload)
+        else []
+    )
     if pid_raw is not None and str(pid_raw) != "" and "working_on" in payload:
         try:
             pid_s = str(int(str(pid_raw)))
@@ -4084,6 +4149,8 @@ def _apply_merge_payload(doc: dict, mid: str, payload: dict) -> list[str]:
             ent.pop("seat_target", None)
     if "empty_online_disabled" in ent:
         ent["empty_online_disabled"] = bool(ent["empty_online_disabled"])
+    if _merge_payload_is_pool_heartbeat(payload):
+        _union_worker_list_floor(ent, wl_snapshot)
     # FR #8513: apply after pid/model refresh so last-good clear cannot drop the flag.
     if "digest_post_failed" in payload:
         if payload.get("digest_post_failed"):
@@ -4939,6 +5006,11 @@ def _apply_callback_digest(
             # fleet list once machines report their own so it cannot go stale.
             doc.pop("cursor_pools", None)
         actions = _apply_merge_payload(doc, mid, payload)
+        if _merge_payload_is_pool_heartbeat(payload):
+            _union_worker_list_floor(
+                _machine_entry(doc, mid),
+                _coerce_worker_list(ent_before.get("worker_list")),
+            )
         fp_after = _machine_fingerprint(_machine_entry(doc, mid))
         pools_after = doc.get("cursor_pools")
         if fp_before == fp_after and pools_before == pools_after:
