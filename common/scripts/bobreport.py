@@ -944,7 +944,7 @@ def parse_copilot_seat_nick(nick: str) -> tuple[str, str] | None:
 
 
 def parse_cloud_seat_nick(nick: str) -> tuple[str, str] | None:
-    """Legacy ``<machine>-cloud<N>`` digest nick. Not a Jeeves assign seat (FR #13430)."""
+    """Legacy ``<machine>-cloud<N>`` digest nick; assignable via !bored (FR #13430 / #13679)."""
     return _parse_machine_typed_seat(nick, "cloud")
 
 
