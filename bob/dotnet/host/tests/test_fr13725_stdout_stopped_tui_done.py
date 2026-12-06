@@ -15,10 +15,12 @@ def test_terminal_wire_scans_flat_blob_for_privmsg_done():
 
 def test_report_giveup_skips_intake_when_stdout_had_done():
     text = SESSION.read_text(encoding="utf-8")
-    block = text.split("static void ReportGiveUp", 1)[1].split("static string Tail", 1)[0]
-    assert "stdout_stopped" in block
+    assert "SkipGiveUpIntakeWhenDoneAlreadyWritten" in text
+    block = text.split("static bool SkipGiveUpIntakeWhenDoneAlreadyWritten", 1)[1].split(
+        "static string ReadSeatOutboxBlob", 1
+    )[0]
     assert "GIVEUP-intake-skipped" in block
-    assert "TerminalWireInBlob(stdout, job)" in block
+    assert "TerminalWireInBlob(source.Item2, job)" in block
 
 
 def test_fr13725_issue_title_is_ear_cloud_giveup_receipt_skip_fr():

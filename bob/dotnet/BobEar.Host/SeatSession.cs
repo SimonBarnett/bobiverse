@@ -980,6 +980,55 @@ public sealed class SeatSession : IDisposable
         return matches.Count == 0 ? blob : blob[matches[matches.Count - 1].Index..];
     }
 
+    static bool SkipGiveUpIntakeWhenDoneAlreadyWritten(
+        string installRoot,
+        string nick,
+        SeatJob job,
+        string stdout,
+        Action<string> log)
+    {
+        foreach (var source in new[] { ("stdout", stdout), ("outbox", ReadSeatOutboxBlob(installRoot, nick)) })
+        {
+            if (string.IsNullOrEmpty(source.Item2))
+            {
+                continue;
+            }
+            if (SeatWire.TerminalWireInBlob(source.Item2, job) is not { } recovered
+                || !recovered.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            Say(
+                installRoot,
+                nick,
+                log,
+                "GIVEUP-intake-skipped nick=" + nick + " job=" + job.Repo + "#" + job.Num
+                    + " reason=" + source.Item1 + "-had-done");
+            return true;
+        }
+        return false;
+    }
+
+    static string ReadSeatOutboxBlob(string installRoot, string nick)
+    {
+        var parts = new List<string>();
+        foreach (var path in SeatOutboxCandidates(installRoot, nick))
+        {
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+            try
+            {
+                parts.Add(ReadShared(path));
+            }
+            catch (Exception)
+            {
+            }
+        }
+        return string.Join("\n", parts);
+    }
+
     static void ReportGiveUp(string installRoot, string nick, SeatJob job, string reason, Action<string> log)
     {
         var agentLog = Path.Combine(installRoot, "home", "cloud-seats", nick, "agent.log");
@@ -1001,10 +1050,8 @@ public sealed class SeatSession : IDisposable
             return;
         }
         if (reason.Equals("stdout_stopped", StringComparison.OrdinalIgnoreCase)
-            && SeatWire.TerminalWireInBlob(stdout, job) is { } recovered
-            && recovered.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase))
+            && SkipGiveUpIntakeWhenDoneAlreadyWritten(installRoot, nick, job, stdout, log))
         {
-            Say(installRoot, nick, log, "GIVEUP-intake-skipped nick=" + nick + " job=" + job.Repo + "#" + job.Num + " reason=stdout-had-done");
             return;
         }
         try
