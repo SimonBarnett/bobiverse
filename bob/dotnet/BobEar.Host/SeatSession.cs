@@ -982,7 +982,9 @@ public sealed class SeatSession : IDisposable
 
     static void ReportGiveUp(string installRoot, string nick, SeatJob job, string reason, Action<string> log)
     {
-        var stdout = Tail(Path.Combine(installRoot, "home", "cloud-seats", nick, "agent.log"), 4000);
+        var agentLog = Path.Combine(installRoot, "home", "cloud-seats", nick, "agent.log");
+        // FR #13751: match PollAgent CurrentRun window so TUI-glued DONE near run end is visible.
+        var stdout = CurrentRun(agentLog);
         var note = "GIVEUP-intake nick=" + nick + " job=" + job.Repo + "#" + job.Num + " reason=" + reason + " stdout_bytes=" + stdout.Length;
         Say(installRoot, nick, log, note);
         try

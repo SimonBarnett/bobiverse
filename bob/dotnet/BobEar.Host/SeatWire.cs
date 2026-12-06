@@ -28,6 +28,15 @@ public static class SeatWire
         @"\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007]*\u0007|\u001b.",
         RegexOptions.Compiled);
 
+    // Grok Build TUI sometimes leaves bare SGR fragments (no ESC prefix) in agent.log.
+    static readonly Regex OrphanSgr = new(
+        @"(?<!\x1b)\d{1,3}(?:;\d{1,3})*m",
+        RegexOptions.Compiled);
+
+    static readonly Regex TerminalPullUrl = new(
+        @"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\d+",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
     public static bool IsBareHttpShopPayload(string? payload)
     {
         var text = (payload ?? "").Trim();
@@ -289,7 +298,35 @@ public static class SeatWire
     static bool HasGit(string path) =>
         Directory.Exists(Path.Combine(path, ".git")) || File.Exists(Path.Combine(path, ".git"));
 
-    /// <summary>Shop DONE/GIVEUP the agent printed in agent.log when outbox relay lagged (FR #13706 / #13725).</summary>
+    public static string FlattenAgentLogBlob(string? blob)
+    {
+        var text = blob ?? "";
+        text = AnsiControl.Replace(text, "");
+        text = OrphanSgr.Replace(text, "");
+        return text.Replace('\r', ' ');
+    }
+
+    static string EnrichTerminalWire(string flat, string payload, int foundAt)
+    {
+        var line = payload.Trim();
+        if (line.Length == 0)
+        {
+            return line;
+        }
+        if (TerminalPullUrl.IsMatch(line))
+        {
+            return line;
+        }
+        var tail = foundAt >= 0 && foundAt < flat.Length ? flat[foundAt..] : flat;
+        if (tail.Length > 2048)
+        {
+            tail = tail[..2048];
+        }
+        var url = TerminalPullUrl.Match(tail);
+        return url.Success ? line + " " + url.Value : line;
+    }
+
+    /// <summary>Shop DONE/GIVEUP the agent printed in agent.log when outbox relay lagged (FR #13706 / #13725 / #13751).</summary>
     public static string? TerminalWireInBlob(string? blob, SeatJob? job)
     {
         if (string.IsNullOrEmpty(blob) || job == null)
@@ -297,14 +334,14 @@ public static class SeatWire
             return null;
         }
         var marker = job.Repo + "#" + job.Num;
-        var flat = AnsiControl.Replace(blob, "").Replace('\r', ' ');
+        var flat = FlattenAgentLogBlob(blob);
         var embedded = Regex.Match(
             flat,
             $@"(?is)(?:PRIVMSG\s+\S+\s*:)?\s*((?:DONE|GIVEUP)\s+{Regex.Escape(job.Task)}\s+{Regex.Escape(job.Repo)}#{Regex.Escape(job.Num)}\b[^\r\n`]*)",
             RegexOptions.CultureInvariant);
         if (embedded.Success)
         {
-            return embedded.Groups[1].Value.Trim();
+            return EnrichTerminalWire(flat, embedded.Groups[1].Value, embedded.Index);
         }
         foreach (var raw in flat.Split('\n'))
         {
@@ -328,7 +365,7 @@ public static class SeatWire
             {
                 continue;
             }
-            return payload;
+            return EnrichTerminalWire(flat, payload, flat.IndexOf(line, StringComparison.Ordinal));
         }
         return null;
     }
