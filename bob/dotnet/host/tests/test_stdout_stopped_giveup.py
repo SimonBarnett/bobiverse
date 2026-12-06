@@ -9,3 +9,6 @@ def test_quiet_stdout_giveup_reason():
     assert "stdout_stopped" in text
     assert "TimeSpan.FromMinutes(3)" in text
     assert "StdoutStopped" in text
+    assert "GIVEUP-intake" in text
+    assert "https://bob.ntsa.uk/bob/v1/intake" in text
+    assert '"stdout:\\n"' in text or "stdout:\\n" in text
