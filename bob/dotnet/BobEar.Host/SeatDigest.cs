@@ -14,6 +14,9 @@ public static class SeatDigest
     static readonly HashSet<string> Live = new(StringComparer.OrdinalIgnoreCase);
     static DateTime _nextPool = DateTime.MinValue;
     static DateTime _nextReconcile = DateTime.MinValue;
+    static string _liveMachine = "";
+    static int? _liveRemaining;
+    static DateTime _liveExpiresUtc = DateTime.MinValue;
 
     static SeatDigest()
     {
@@ -46,6 +49,26 @@ public static class SeatDigest
         lock (Gate)
         {
             _nextPool = DateTime.MinValue;
+            ClearLiveBillingLocked();
+        }
+    }
+
+    /// <summary>Latest xAI weekly remaining from the ear billing read (FR #13726).</summary>
+    public static int? LiveCursorPercent(string machine, DateTime? now = null)
+    {
+        var id = (machine ?? "").Trim().ToLowerInvariant();
+        if (id.Length == 0)
+        {
+            return null;
+        }
+        var clock = (now ?? DateTime.UtcNow).ToUniversalTime();
+        lock (Gate)
+        {
+            if (_liveMachine != id || _liveRemaining is null || clock >= _liveExpiresUtc)
+            {
+                return null;
+            }
+            return _liveRemaining.Value;
         }
     }
 
@@ -133,8 +156,17 @@ public static class SeatDigest
         }
         if (error != null || remaining is null)
         {
+            lock (Gate)
+            {
+                ClearLiveBillingLocked();
+            }
             note("pool xai-weekly error=" + (error ?? "xai weekly billing is not reachable"));
             return false;
+        }
+        var mid = machine.Trim().ToLowerInvariant();
+        lock (Gate)
+        {
+            StoreLiveBillingLocked(mid, remaining.Value, clock);
         }
         var fetched = clock.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
         var meter = new Dictionary<string, object>
@@ -150,7 +182,6 @@ public static class SeatDigest
             ["window"] = "weekly",
             ["direction"] = "remaining",
         };
-        var mid = machine.Trim().ToLowerInvariant();
         Send(new Dictionary<string, object>
         {
             ["op"] = "merge",
@@ -164,6 +195,20 @@ public static class SeatDigest
             ["lastSeen"] = fetched,
         }, "pool " + mid + " remaining=" + remaining.Value.ToString(CultureInfo.InvariantCulture), note);
         return true;
+    }
+
+    static void StoreLiveBillingLocked(string machine, int remaining, DateTime clock)
+    {
+        _liveMachine = machine;
+        _liveRemaining = remaining;
+        _liveExpiresUtc = clock.ToUniversalTime().Add(TimeSpan.FromTicks(Gap().Ticks * 2));
+    }
+
+    static void ClearLiveBillingLocked()
+    {
+        _liveMachine = "";
+        _liveRemaining = null;
+        _liveExpiresUtc = DateTime.MinValue;
     }
 
     static TimeSpan Gap()

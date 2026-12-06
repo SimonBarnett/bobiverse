@@ -93,7 +93,6 @@ public sealed class EarWorker : BackgroundService
         var catalog = CommandCatalog.Load(AppContext.BaseDirectory);
         var live = new LiveEar(machine, root, home, catalog, Log);
         live.UseStop(stoppingToken);
-        live.EnsureStored();
         var lastPrune = DateTime.MinValue;
         _ = Task.Run(async () =>
         {
@@ -101,8 +100,8 @@ public sealed class EarWorker : BackgroundService
             {
                 try
                 {
-                    live.EnsureStored();
                     SeatDigest.PublishPool(live.Machine, null, Log);
+                    live.EnsureStored();
                     SeatDigest.Reconcile(live.Machine, Log);
                     EarOwnedTasks.Tick(
                         root,
