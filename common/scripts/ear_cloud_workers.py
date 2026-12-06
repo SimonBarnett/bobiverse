@@ -209,11 +209,28 @@ def seat_github_token_paths(
 
 
 def prime_cloud_seat_config(env: dict[str, str], install_root: Path | str | None) -> None:
-    """Let gh_filer inside the cloud agent resolve install config\\github.token."""
-    if (env.get("BOB_CONFIG_DIR") or "").strip():
-        return
+    """Install config for gh_filer plus a writable bobiverse clone for job git (FR #13550)."""
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
-    env["BOB_CONFIG_DIR"] = str(root / "config")
+    if not (env.get("BOB_CONFIG_DIR") or "").strip():
+        env["BOB_CONFIG_DIR"] = str(root / "config")
+    from repo_clone_store import ensure_repo_clone, git_refs_heads_writable, repo_leaf
+
+    leaf = repo_leaf("SimonBarnett/bobiverse")
+    if not leaf:
+        return
+    env_key = f"BOB_REPO_CLONE_{leaf}"
+    if str(env.get(env_key) or "").strip():
+        return
+    if git_refs_heads_writable(root):
+        return
+    clone, _err, _detail = ensure_repo_clone(
+        "SimonBarnett/bobiverse",
+        env,
+        install_root=root,
+        provision=True,
+    )
+    if clone:
+        env[env_key] = clone
 
 
 def bind_cursor_cloud_api_key(env: dict[str, str], install_root: Path | str | None) -> str:
@@ -457,6 +474,7 @@ def workspace_for_repo(
     from repo_clone_store import (
         bridge_clone_candidates,
         bridge_home,
+        git_refs_heads_writable,
         is_git_repo,
         provision_repo_clone,
         repo_leaf,
@@ -473,7 +491,7 @@ def workspace_for_repo(
             return str(Path(found))
     candidates: list[Path] = []
     root = Path(install_root) if str(install_root or "").strip() else None
-    if root is not None and _repo_is_bobiverse(repo):
+    if root is not None and _repo_is_bobiverse(repo) and git_refs_heads_writable(root):
         candidates.append(root)
     candidates.append(Path(r"C:\ai") / name)
     if name == "bobiverse":
