@@ -906,11 +906,32 @@ function Test-HarvestPrCoversLesson {
     return $false
 }
 
+function Get-HarvestLessonBookFromPrTitle {
+    param([string]$Title)
+    if ([string]$Title -match '(?i)^lesson\(([^)]+)\)\s*:') {
+        return ([string]$Matches[1]).Trim()
+    }
+    return ''
+}
+
+function Test-HarvestLessonPrBookMatches {
+    param(
+        [string]$BookName,
+        [string]$PrTitle
+    )
+    $want = ([string]$BookName).Trim()
+    if (-not $want) { return $true }
+    $got = Get-HarvestLessonBookFromPrTitle -Title $PrTitle
+    if (-not $got) { return $false }
+    return ($got -eq $want)
+}
+
 function Test-HarvestOpenLessonTwin {
     param(
         [string]$RepoName,
         [string[]]$LessonLines,
-        [string]$Seat
+        [string]$Seat,
+        [string]$BookName = ''
     )
     if (-not $RepoName) { return $false }
     $lessons = @(
@@ -926,6 +947,8 @@ function Test-HarvestOpenLessonTwin {
         if ($raw) {
             $prs = $raw | ConvertFrom-Json
             foreach ($pr in @($prs)) {
+                # FR #13674: open tip book must match this harvest -Book.
+                if (-not (Test-HarvestLessonPrBookMatches -BookName $BookName -PrTitle ([string]$pr.title))) { continue }
                 # FR #4953: any seat (seat arg kept for callers / logs).
                 if (Test-HarvestPrCoversLesson -PrTitle ([string]$pr.title) -PrBody ([string]$pr.body) -LessonLines $lessons) {
                     return [string]$pr.url
@@ -948,7 +971,8 @@ function Test-HarvestPrClosedUnmerged {
 function Test-HarvestRecentLessonDedup {
     param(
         [string]$RepoName,
-        [string[]]$LessonLines
+        [string[]]$LessonLines,
+        [string]$BookName = ''
     )
     if (-not $RepoName) { return $false }
     $lessons = @(
@@ -972,6 +996,7 @@ function Test-HarvestRecentLessonDedup {
             $created = $null
             try { $created = [datetime]::Parse([string]$pr.createdAt).ToUniversalTime() } catch { continue }
             if ($created -lt $cutoff) { continue }
+            if (-not (Test-HarvestLessonPrBookMatches -BookName $BookName -PrTitle ([string]$pr.title))) { continue }
             # FR #8347: 24h dedup must not treat a short shared token as a cover.
             if (Test-HarvestPrCoversLesson -PrTitle ([string]$pr.title) -PrBody ([string]$pr.body) -LessonLines $lessons -SentenceOnly) {
                 return [string]$pr.url
@@ -1287,12 +1312,12 @@ function Ensure-BobiverseHarvestSkillPr {
 }
 
 # FR #3824: client-side skip when an open tip from this seat already has the lesson.
-$openTwinUrl = Test-HarvestOpenLessonTwin -RepoName $Repo -LessonLines $Lesson -Seat $seatNick
+$openTwinUrl = Test-HarvestOpenLessonTwin -RepoName $Repo -LessonLines $Lesson -Seat $seatNick -BookName $bookName
 if ($openTwinUrl) {
     Write-Host "SKIPPED harvest open lesson twin (FR #3824/#4953/#6741): open harvest-lesson PR already covers this lesson $openTwinUrl (any seat; cite existing PR; lesson_already_covered)"
     return
 }
-$recentTwinUrl = Test-HarvestRecentLessonDedup -RepoName $Repo -LessonLines $Lesson
+$recentTwinUrl = Test-HarvestRecentLessonDedup -RepoName $Repo -LessonLines $Lesson -BookName $bookName
 if ($recentTwinUrl) {
     Write-Host "SKIPPED harvest recent lesson dedup (FR #4780/#6741): open/closed harvest-lesson PR in last 24h already carries this lesson $recentTwinUrl"
     return

@@ -20,9 +20,6 @@ ListOpenPulls = Callable[[str], list[dict[str, Any]]]
 GetFileAtRef = Callable[[str, str, str], str]
 ClosePull = Callable[[str, int, str], None]
 
-_LESSON_BOOK_RE = re.compile(r"^lesson\(([^)]+)\)\s*:", re.IGNORECASE)
-
-
 def skill_path_for_lesson_book(book: str) -> str:
     key = str(book or "").strip().lower()
     if key in intake.SKILL_BOOK_PATHS:
@@ -31,10 +28,8 @@ def skill_path_for_lesson_book(book: str) -> str:
 
 
 def lesson_book_from_pr_title(title: str) -> str:
-    m = _LESSON_BOOK_RE.match(str(title or "").strip())
-    if m:
-        return str(m.group(1) or "").strip()
-    return "harvest"
+    book = intake.lesson_book_from_pr_title(title)
+    return book if book else "harvest"
 
 
 def pr_is_stale_harvest_lesson(
