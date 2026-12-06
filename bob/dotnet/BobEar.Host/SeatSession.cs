@@ -978,6 +978,13 @@ public sealed class SeatSession : IDisposable
         {
             return;
         }
+        if (reason.Equals("stdout_stopped", StringComparison.OrdinalIgnoreCase)
+            && SeatWire.TerminalWireInBlob(stdout, job) is { } recovered
+            && recovered.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase))
+        {
+            Say(installRoot, nick, log, "GIVEUP-intake-skipped nick=" + nick + " job=" + job.Repo + "#" + job.Num + " reason=stdout-had-done");
+            return;
+        }
         try
         {
             var payload = JsonSerializer.Serialize(new Dictionary<string, string>

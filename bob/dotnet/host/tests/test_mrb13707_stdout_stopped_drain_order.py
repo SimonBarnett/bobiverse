@@ -17,3 +17,4 @@ def test_terminal_wire_uses_privmsg_body_parser():
     wire = WIRE.read_text(encoding="utf-8")
     fn = wire.split("public static string? TerminalWireInBlob", 1)[1].split("}\n}", 1)[0]
     assert "PrivmsgBody(line)" in fn
+    assert "Regex.Match" in fn

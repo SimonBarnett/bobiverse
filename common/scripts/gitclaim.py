@@ -3552,6 +3552,15 @@ SEAT_WIRE_RECEIPT_TITLE_RE = re.compile(
     r"|^seat\s+NAK\s+\S+\s+!bored\b"
 )
 
+# FR #13725: BobEar.Host ReportGiveUp intake (`GIVEUP MRB owner/repo#N reason nick=`), audit only.
+EAR_CLOUD_GIVEUP_INTAKE_TITLE_RE = re.compile(
+    r"(?i)^GIVEUP\s+(?:FR|MRB|UAT|FIX)\s+[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\d+\s+\S"
+)
+
+EAR_CLOUD_GIVEUP_INTAKE_BODY_RE = re.compile(
+    r"(?is)^Seat\s+\S+\s+gave up\s+(?:FR|MRB|UAT|FIX)\s+"
+)
+
 # FR #12499: ear ``report_agent_error`` audit receipts (``what: cloud seat agent error`` body).
 CLOUD_SEAT_AGENT_RECEIPT_BODY_RE = re.compile(
     r"(?is)^what:\s*cloud seat agent error\s*\n"
@@ -3566,6 +3575,7 @@ SKIP_FR_PURGE_UNACCEPTED = frozenset(
         "tipform_restore_escalate",
         "seat_wire_intake_receipt",
         "cloud_seat_agent_receipt",
+        "ear_cloud_giveup_intake_receipt",
     )
 )
 
@@ -3607,6 +3617,12 @@ def issue_skip_fr_reason(
     # FR #11880: bob-ear already filed the shop NACK/GIVEUP line; intake is audit only.
     if SEAT_WIRE_RECEIPT_TITLE_RE.match(title_s):
         return "seat_wire_intake_receipt"
+    # FR #13725: dotnet ear GIVEUP-intake from ReportGiveUp; triage only.
+    if "via-intake" in labs and (
+        EAR_CLOUD_GIVEUP_INTAKE_TITLE_RE.match(title_s)
+        or EAR_CLOUD_GIVEUP_INTAKE_BODY_RE.search(body or "")
+    ):
+        return "ear_cloud_giveup_intake_receipt"
     # FR #12499: ear-cloud agent error intake (exit_1 storm on flamingo-cloud2).
     if "via-intake" in labs and CLOUD_SEAT_AGENT_RECEIPT_BODY_RE.search(body or ""):
         return "cloud_seat_agent_receipt"
