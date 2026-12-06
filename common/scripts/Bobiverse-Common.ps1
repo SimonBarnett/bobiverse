@@ -150,7 +150,8 @@ function Get-BobiverseNoUpdateReason {
       FR #10581 / #10599: honour install home\no-update.guard (ircBob SYSTEM home), install-root guard,
       profile .bobiverse\no-update.guard, bridge seat_target=0, and empty-online.disabled so tip sync does
       not replace a pinned bob-ear.exe on seats-off machines.
-      Does not cover BOB_AUTOUPDATE=0 or config\autoupdate.disabled (those opt out of release Update only).
+      FR #13196: config\autoupdate.disabled suppresses sync-from-repo on service start (same as release Update opt-out).
+      Does not cover BOB_AUTOUPDATE=0 (release Update only when guard absent).
     #>
     param([string]$InstallRoot = '')
     foreach ($scope in @('Process', 'Machine')) {
@@ -168,6 +169,10 @@ function Get-BobiverseNoUpdateReason {
         $emptyOnline = Join-Path $InstallRoot 'run\startworker\empty-online.disabled'
         if (Test-Path -LiteralPath $emptyOnline -PathType Leaf) {
             return 'empty-online.disabled present'
+        }
+        $auto = Join-Path $InstallRoot 'config\autoupdate.disabled'
+        if (Test-Path -LiteralPath $auto -PathType Leaf) {
+            return 'config\autoupdate.disabled present'
         }
     }
     $profile = [string]$env:USERPROFILE
@@ -193,10 +198,6 @@ function Get-BobiverseBobEarInstallRefused {
     if ($r) { return $r }
     if ($InstallRoot) {
         try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { }
-        $auto = Join-Path $InstallRoot 'config\autoupdate.disabled'
-        if (Test-Path -LiteralPath $auto -PathType Leaf) {
-            return 'config\autoupdate.disabled present'
-        }
         $pin = Join-Path $InstallRoot 'config\ear-pin.marker'
         if (Test-Path -LiteralPath $pin -PathType Leaf) {
             return 'config\ear-pin.marker present'

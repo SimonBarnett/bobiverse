@@ -63,6 +63,8 @@ if ($g -and (Test-Path -LiteralPath (Join-Path $g 'common\VERSION'))) {
 . (Join-Path $here 'Bobiverse-Common.ps1')
 # t780u: no hard-coded C:\ai - the <drive>:\ai root is discovered on the fixed disks (BOB_AI_ROOT overrides).
 if (-not $InstallRoot) { $InstallRoot = Join-Path (Get-BobiverseAiRoot -Create) 'bob' }
+else { $InstallRoot = $InstallRoot.Trim().TrimEnd('.', '\', '/') }
+try { $InstallRoot = [IO.Path]::GetFullPath($InstallRoot) } catch { }
 
 
 if (-not (Test-BobiverseIsAdmin)) {
