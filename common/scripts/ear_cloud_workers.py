@@ -1495,16 +1495,11 @@ def seat_outbox_path(install_root: Path | str, nick: str) -> Path:
 
 def append_seat_outbox(path: Path, shop: str, payload: str) -> str:
     """Program ACK/NACK on receipt. Same file the ear relays."""
+    from outbox_io import outbox_leading_newline_prefix
+
     text = (payload or "").strip()
     path.parent.mkdir(parents=True, exist_ok=True)
-    prefix = ""
-    if path.is_file():
-        try:
-            raw = path.read_bytes()
-        except OSError:
-            raw = b""
-        if raw and not raw.endswith((b"\n", b"\r")):
-            prefix = "\n"
+    prefix = outbox_leading_newline_prefix(path)
     with path.open("a", encoding="utf-8", errors="replace") as handle:
         handle.write(prefix + f"PRIVMSG {shop} :{text}\n")
     return text

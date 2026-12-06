@@ -14933,8 +14933,12 @@ def append_outbox_line(path: Path | str, text: str, *, retries: int = 8, delay_s
     for i in range(max(1, int(retries))):
         try:
             p.parent.mkdir(parents=True, exist_ok=True)
+            if str(_common_scripts_dir()) not in sys.path:
+                sys.path.insert(0, str(_common_scripts_dir()))
+            from outbox_io import outbox_leading_newline_prefix
+
             with open(p, "a", encoding="utf-8") as fh:
-                fh.write(line)
+                fh.write(outbox_leading_newline_prefix(p) + line)
             return True
         except OSError:
             ensure_outbox(p)
@@ -22900,7 +22904,10 @@ def drain_outbox(
                     prev = path.read_text(encoding="utf-8-sig", errors="replace")
                 body = chr(10).join(unsent) + chr(10)
                 if prev.strip():
-                    body = body + prev
+                    if prev.endswith("\n") or prev.endswith("\r\n"):
+                        body = body + prev
+                    else:
+                        body = body + prev + "\n"
                 path.write_text(body, encoding="utf-8")
             except OSError:
                 ensure_outbox(path)
