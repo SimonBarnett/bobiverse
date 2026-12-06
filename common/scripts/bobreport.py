@@ -1018,7 +1018,24 @@ def parse_seat_nick(nick: str) -> tuple[str, str] | None:
             rest = n[len(prefix):]
             if rest.isdigit() and int(rest) > 0:
                 return mid, str(int(rest))
-    return None
+    # A published roster is the allow-list. With no roster yet, a cold shop
+    # still has <machine>-<pid> seats. Never invent ce from ce-priority-dev1,
+    # and never treat -cursor/-cloud/-copilot as a pid.
+    if seat_machine_ids():
+        return None
+    loose = re.match(r"^([a-z0-9][a-z0-9_.-]*)-(\d+)$", n)
+    if not loose:
+        return None
+    mid = normalize_machine_id(loose.group(1))
+    if (
+        not mid
+        or int(loose.group(2)) < 1
+        or mid.endswith("-cursor")
+        or mid.endswith("-cloud")
+        or mid.endswith("-copilot")
+    ):
+        return None
+    return mid, str(int(loose.group(2)))
 
 
 def parse_talk_seat_nick(nick: str) -> str | None:
