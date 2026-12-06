@@ -23,6 +23,16 @@ def test_mutex_name_stable_for_install():
     assert a.startswith("Global\\bobiverse-install-git-fetch-")
 
 
+def test_mutex_name_matches_powershell_safe_directory_key():
+    """Python seats and Sync-BobiverseWorkTree must share the same Global mutex name."""
+    key = igfl._install_root_mutex_key(r"C:\ai\bob")
+    assert key == "c:/ai/bob"
+    digest = __import__("hashlib").sha256(key.encode("utf-8")).hexdigest()[:16]
+    assert igfl.mutex_name_for_install(r"C:\ai\bob") == (
+        f"Global\\bobiverse-install-git-fetch-{digest}"
+    )
+
+
 def test_git_argv_install_fetch_detects_clone_fetch():
     ok, path = igfl.git_argv_install_fetch(["git", "-C", r"C:\ai\bob", "fetch", "origin", "main"])
     assert ok is True

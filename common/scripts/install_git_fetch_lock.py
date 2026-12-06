@@ -15,10 +15,19 @@ from typing import Iterator
 DEFAULT_MUTEX_WAIT_S = 120.0
 
 
+def _install_root_mutex_key(install_root: str | Path) -> str:
+    """Match ``Get-BobiverseGitSafeDirectory`` (FR #7301 / #13697) for mutex hashing."""
+    full = str(Path(install_root).resolve())
+    if len(full) > 3:
+        full = full.rstrip("\\/")
+    return full.replace("\\", "/").lower()
+
+
 def mutex_name_for_install(install_root: str | Path) -> str:
     """Shared name for Python seats and PowerShell Sync (must stay in sync)."""
-    full = str(Path(install_root).resolve()).rstrip("\\/")
-    digest = hashlib.sha256(full.lower().encode("utf-8")).hexdigest()[:16]
+    digest = hashlib.sha256(_install_root_mutex_key(install_root).encode("utf-8")).hexdigest()[
+        :16
+    ]
     return f"Global\\bobiverse-install-git-fetch-{digest}"
 
 

@@ -31,3 +31,14 @@ def test_fr13697_opencode_rebind_on_fetch_failure():
     chunk = text.split("def create_job_worktree(")[1].split("\ndef ", 1)[0]
     assert "rebind_clone_after_install_fetch_failure" in chunk
     assert "install_fetch_metadata_contention" in text
+
+
+def test_fr13697_mutex_key_matches_powershell_safe_directory():
+    igfl = (
+        Path(__file__).resolve().parents[2]
+        / "common"
+        / "scripts"
+        / "install_git_fetch_lock.py"
+    ).read_text(encoding="utf-8")
+    assert "_install_root_mutex_key" in igfl
+    assert "replace(\"\\\\\", \"/\")" in igfl
