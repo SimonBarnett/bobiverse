@@ -223,7 +223,7 @@ public static class Program
                 Console.WriteLine(StatusFacts.NoteDone("MRB", "SimonBarnett/bobiverse", 9) ? "noted" : "miss");
                 var after = StatusFacts.NextUnaccepted();
                 Console.WriteLine("after=" + (after is null ? "" : after.Kind + " " + after.Repo + "#" + after.Number));
-                File.WriteAllText(Path.Combine(boredDir, "work.json"), "{\"work\":[{\"repo\":\"SimonBarnett/priority-mcp\",\"task\":\"FR\",\"issue_id\":\"#875\"},{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"issue_id\":\"#3\"}]}");
+                File.WriteAllText(Path.Combine(boredDir, "work.json"), "{\"work\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"issue_id\":\"#13160\",\"title\":\"Digest: live digest websocket\"},{\"repo\":\"SimonBarnett/priority-mcp\",\"task\":\"FR\",\"issue_id\":\"#875\"},{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"issue_id\":\"#3\"}]}");
                 Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(boredDir, "work.json"));
                 var fed = StatusFacts.NextFromWork();
                 Console.WriteLine("feed=" + (fed is null ? "" : fed.Kind + " " + fed.Repo + "#" + fed.Number));
@@ -233,6 +233,12 @@ public static class Program
                 }
                 var again = StatusFacts.NextFromWork();
                 Console.WriteLine("again=" + (again is null ? "" : again.Kind + " " + again.Repo + "#" + again.Number));
+                if (fed is not null)
+                {
+                    StatusFacts.KeepIssued(fed.Repo, fed.Kind, fed.Number, "giveup");
+                }
+                var still = StatusFacts.NextFromWork();
+                Console.WriteLine("giveup-still=" + (still is null ? "" : still.Kind + " " + still.Repo + "#" + still.Number));
                 return 0;
             case "note-done":
                 if (!int.TryParse(args.ElementAtOrDefault(3), out var doneNumber))

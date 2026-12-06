@@ -181,6 +181,12 @@ public static class StatusFacts
                 {
                     continue;
                 }
+                var title = BoredText(row, "title").Trim();
+                if (title.StartsWith("Digest:", StringComparison.OrdinalIgnoreCase)
+                    && title.Substring("Digest:".Length).Trim().Length > 0)
+                {
+                    continue;
+                }
                 if (strict && !focus.ContainsKey(repo))
                 {
                     continue;
@@ -217,6 +223,11 @@ public static class StatusFacts
         WritePin(key, true);
         StampQueueOffer(kind, repo, number, nick);
         PostOfferPin(kind, repo, number, nick);
+    }
+
+    public static void KeepIssued(string repo, string kind, int number, string nick)
+    {
+        HoldOffer(repo, kind, number, nick);
     }
 
     public static void ReleaseOffer(string repo, string kind, int number)
@@ -760,10 +771,11 @@ public static class StatusFacts
             {
                 NoteDone(kind, repo, number);
             }
-            else if (verb.Equals("NACK", StringComparison.OrdinalIgnoreCase)
+            if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
+                || verb.Equals("NACK", StringComparison.OrdinalIgnoreCase)
                 || verb.Equals("GIVEUP", StringComparison.OrdinalIgnoreCase))
             {
-                ReleaseOffer(repo, kind, number);
+                KeepIssued(repo, kind, number, seat.Nick);
             }
             return _inner.Finish(seat, verb, kind, repo, number, detail);
         }
