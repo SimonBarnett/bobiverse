@@ -58,8 +58,8 @@ def test_fr13430_longest_machine_cursor(tmp_path, monkeypatch):
     assert bobreport.parse_cloud_seat_nick(nick) is None
 
 
-def test_fr13430_focus_top_strict_ok_cursor_and_pid(tmp_path, monkeypatch):
-    """FR #13430: cursor assigns. A <machine>-<pid> seat also assigns before the roster file exists."""
+def test_fr13430_focus_top_strict_ok_cursor_not_legacy_pid(tmp_path, monkeypatch):
+    """Cursor assigns with no roster. A cold-shop pid does too (MRB #13679)."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     (tmp_path / "focus.json").write_text(
         '{"v":1,"repos":["SimonBarnett/bobiverse"],"strict":true}',
@@ -85,8 +85,8 @@ def test_fr13430_focus_top_strict_ok_cursor_and_pid(tmp_path, monkeypatch):
     )
     assert bobreport.is_jeeves_bored_assign_seat_nick("marchhare-35600")
     assert bobreport.is_jeeves_bored_assign_seat_nick("marchhare-cursor1")
-    st_pid, job_pid = gitclaim.offer_focus_top(tmp_path, "marchhare-35600", "#marchhare")
-    assert st_pid == "ok" and job_pid and job_pid["id"] == "#13430"
+    st, job = gitclaim.offer_focus_top(tmp_path, "marchhare-cursor1", "#marchhare")
+    assert st == "ok" and job and job["id"] == "#13430"
 
 
 def test_fr13430_chair_bored_assigns_cursor_seat(tmp_path, monkeypatch):

@@ -1018,8 +1018,11 @@ def parse_seat_nick(nick: str) -> tuple[str, str] | None:
             rest = n[len(prefix):]
             if rest.isdigit() and int(rest) > 0:
                 return mid, str(int(rest))
-    # Cold shops and unit homes have no registered-machines.json yet.
-    # Do not treat <machine>-cursorN / -cloudN / -copilotN as a pid.
+    # A published roster is the allow-list. With no roster yet, a cold shop
+    # still has <machine>-<pid> seats. Never invent ce from ce-priority-dev1,
+    # and never treat -cursor/-cloud/-copilot as a pid.
+    if seat_machine_ids():
+        return None
     loose = re.match(r"^([a-z0-9][a-z0-9_.-]*)-(\d+)$", n)
     if not loose:
         return None
