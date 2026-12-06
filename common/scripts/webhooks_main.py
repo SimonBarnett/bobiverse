@@ -28,7 +28,9 @@ def main() -> None:
 
     webhook_resync.start_hourly(digest)
     import intake_poll
+    import digest_ws
 
+    print(f"INFO digest_ws path={digest_ws.PATH}", flush=True)
     intake_poll.start(digest)
     try:
         httpd = bobcallback.serve(digest, host=args.bind, port=args.port)

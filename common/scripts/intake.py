@@ -4018,6 +4018,45 @@ def _safe_log(norm: dict, intake_id: str, msg: str) -> str:
     )
 
 
+def _machine_of(norm: dict) -> str:
+    source = norm.get("source")
+    if isinstance(source, dict):
+        return str(source.get("machine") or "")
+    return ""
+
+
+def store_pending_issue(
+    home: Path,
+    norm: dict,
+    *,
+    intake_id: str | None = None,
+    quarantine: bool = False,
+) -> dict[str, Any]:
+    """Store an issue/FR row and return. Does not call GitHub."""
+    iid = intake_id or f"in_{uuid.uuid4().hex[:16]}"
+    title = str(norm["title"])
+    repo = str(norm["repo"])
+    machine = _machine_of(norm)
+    rec: dict[str, Any] = {
+        "intake_id": iid,
+        "kind": norm["kind"],
+        "repo": repo,
+        "title": title,
+        "body": _redact(str(norm.get("body") or "")),
+        "title_key": intake_gitjobs.intake_title_key(title, machine),
+        "machine": machine,
+        "idempotency_key": norm.get("idempotency_key") or "",
+        "dedupe_key": norm.get("dedupe_key") or "",
+        "quarantine": quarantine,
+        "ts": _utc(),
+        "state": "pending",
+        "url": None,
+        "queued": False,
+    }
+    _save_record(home, rec)
+    return rec
+
+
 def file_submission(
     home: Path,
     norm: dict,
@@ -4803,10 +4842,14 @@ def process_intake(
     intake_key_header: str = "",
     rate: RateLimiter | None = None,
     now: float | None = None,
+    defer_github: bool = False,
 ) -> IntakeResult:
-    """Full POST handler logic. Returns HTTP status + JSON body."""
+    """Full POST handler logic. Returns HTTP status + JSON body.
+
+    Intake is not rate limited. ``rate`` is ignored. There is no 429 on this path.
+    ``defer_github`` stores issue/FR rows and returns before ``create_issue``.
+    """
     cfg = cfg or IntakeConfig()
-    # Intake is not rate limited. Callers may still pass rate=; it is ignored.
     del rate, now
     key_ok = False
     if cfg.fleet_key:
@@ -4843,6 +4886,7 @@ def process_intake(
         "linked_existing_pr",
         "filed_issue_fallback",
         "filing",
+        "pending",
         "open_lesson_twin",
         "held_owner_missing",
     ):
@@ -4866,6 +4910,15 @@ def process_intake(
         quarantine = False  # open lab mode still labels via-intake only
 
     iid = f"in_{uuid.uuid4().hex[:16]}"
+    if defer_github and str(norm.get("kind") or "") in ("issue", "fr"):
+        rec = store_pending_issue(home, norm, intake_id=iid, quarantine=quarantine)
+        pub = _intake_public_fields(rec)
+        pub["queued"] = False
+        return IntakeResult(
+            202,
+            pub,
+            log_safe=_safe_log(norm, rec["intake_id"], "pending"),
+        )
     try:
         rec = file_submission(home, norm, filer, intake_id=iid, quarantine=quarantine)
     except GitHubDown as exc:
