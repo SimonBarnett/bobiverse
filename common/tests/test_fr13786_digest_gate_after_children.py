@@ -117,6 +117,13 @@ def test_reconcile_fr_digest_repos_dedupes_repos():
     rec.assert_called_once_with(REPO)
 
 
+def test_fr13786_resync_reconcile_runs_before_enqueue_merge():
+    text = inspect.getsource(gitclaim.resync_from_github)
+    anchor = text.index("FR #13786: auto-close fr-digest parents before enqueue")
+    refresh = text.index("# One list changed: force-refresh", anchor)
+    assert "reconcile_repo(repo)" in text[anchor:refresh]
+
+
 def test_fr13786_offer_reconcile_runs_before_pick(home: Path, monkeypatch: pytest.MonkeyPatch):
     """When !bored has GitHub budget, reconcile runs before offer pick."""
     monkeypatch.setattr(gitclaim, "BORED_GITHUB_CALL_BUDGET", 1)
