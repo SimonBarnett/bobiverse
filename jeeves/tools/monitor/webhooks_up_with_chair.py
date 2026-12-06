@@ -9,6 +9,10 @@ if still down.
 FR #9864: digest-ok XOR report-fail (hang/timeout) is EXIT 1 with fingerprint
 ``webhook:digest_ok_report_hang`` and same-turn BobCallback heal.
 
+FR #12313: public report 200 XOR public digest hang/timeout is EXIT 1 with
+fingerprint ``webhook:report_ok_digest_hang`` (including non-chair hosts; FR
+#8579 overlay must not soft-pass).
+
 FR #13206: ircJeeves Paused/PausePending needs Resume-Service (Start-Service alone
 does not clear Pause); heal_start_ircjeeves prefers Resume then Start.
 """
@@ -23,12 +27,22 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Optional
 
-from _common import EXIT_FINDING, EXIT_OK, live_report_url, non_chair_overlay, resolve_homes, run_check
+from _common import (
+    DIGEST_OK_REPORT_HANG_FP,
+    EXIT_FINDING,
+    EXIT_OK,
+    REPORT_OK_DIGEST_HANG_FP,
+    append_webhook_route_asymmetry_findings,
+    live_report_url,
+    non_chair_overlay,
+    non_chair_overlay_may_soft_pass,
+    resolve_homes,
+    run_check,
+)
 
 BOBCALLBACK_PORT = 7700
 DEFAULT_LOCAL_REPORT = "http://127.0.0.1:7700/bob/v1/report"
 DEFAULT_LOCAL_DIGEST = "http://127.0.0.1:7700/bob/v1/digest"
-DIGEST_OK_REPORT_HANG_FP = "webhook:digest_ok_report_hang"
 
 
 def auto_heal_enabled(env: Optional[dict] = None) -> bool:
@@ -331,8 +345,8 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
     listening = _port_listening(BOBCALLBACK_PORT)
     ok_probe, status, detail = probe_local_report(url)
     pub_ok, pub_status, pub_detail = probe_public_report(pub_url)
+    pub_dig_ok, pub_dig_status, pub_dig_detail = probe_public_digest(pub_dig_url)
     dig_ok, dig_status, dig_detail = False, 0, "not_used"
-    pub_dig_ok, pub_dig_status, pub_dig_detail = False, 0, "not_used"
     heal: dict[str, Any] = {}
     findings: list[str] = []
     notes: list[str] = []
@@ -361,6 +375,8 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
     intended = chair_intended_up(irc_start)
     ergo_up = ergo_is_up(bobircd, bobircd_start)
     chair_up = irc.lower() == "running"
+    if chair_up:
+        dig_ok, dig_status, dig_detail = probe_local_digest(dig_url)
 
     # FR #9826: Running + local down
     if chair_up and not ok_probe:
@@ -374,17 +390,19 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
             f"CAST IRON FR #9836: ircJeeves Running but public report not 200 "
             f"({pub_detail}; url={pub_url})"
         )
-    # FR #9864: digest-ok XOR report-fail (hang while digest still serves).
-    xor_local = bool(dig_ok and not ok_probe)
-    xor_public = bool(pub_dig_ok and not pub_ok)
-    if chair_up and (xor_local or xor_public):
-        fingerprint = DIGEST_OK_REPORT_HANG_FP
-        findings.append(
-            f"CAST IRON FR #9864: digest ok but report hang/fail "
-            f"(local digest={dig_detail} report={detail}; "
-            f"public digest={pub_dig_detail} report={pub_detail}; "
-            f"fingerprint={DIGEST_OK_REPORT_HANG_FP})"
-        )
+    fingerprint = append_webhook_route_asymmetry_findings(
+        findings,
+        chair_up=chair_up,
+        local_ok=ok_probe,
+        public_ok=pub_ok,
+        local_dig_ok=dig_ok,
+        public_dig_ok=pub_dig_ok,
+        local_detail=detail,
+        public_detail=pub_detail,
+        local_dig_detail=dig_detail,
+        public_dig_detail=pub_dig_detail,
+        fingerprint=fingerprint,
+    )
     # FR #9836: Stopped + intended-up + Ergo up
     if (not chair_up) and intended and ergo_up:
         findings.append(
@@ -406,46 +424,49 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
         chair_up = irc.lower() == "running"
         ok_probe, status, detail = probe_local_report(url)
         pub_ok, pub_status, pub_detail = probe_public_report(pub_url)
+        pub_dig_ok, pub_dig_status, pub_dig_detail = probe_public_digest(pub_dig_url)
         dig_ok, dig_status, dig_detail = False, 0, "not_used"
-        pub_dig_ok, pub_dig_status, pub_dig_detail = False, 0, "not_used"
+        if chair_up:
+            dig_ok, dig_status, dig_detail = probe_local_digest(dig_url)
         listening = _port_listening(BOBCALLBACK_PORT)
-        if chair_up and ok_probe and pub_ok:
-            findings = []
-            fingerprint = ""
-            notes.append(
-                "FR #9836 heal restored ircJeeves + local/public /bob/v1/report HTTP 200"
+        findings = []
+        fingerprint = ""
+        if chair_up and not ok_probe:
+            findings.append(
+                f"CAST IRON FR #9826: ircJeeves Running but local report not 200 "
+                f"({detail}; listen={listening}; url={url})"
             )
-        elif findings:
-            # refresh finding text after heal attempt
-            findings = []
-            fingerprint = ""
-            if chair_up and not ok_probe:
-                findings.append(
-                    f"CAST IRON FR #9826: ircJeeves Running but local report not 200 "
-                    f"({detail}; listen={listening}; url={url})"
-                )
-            if chair_up and not pub_ok:
-                findings.append(
-                    f"CAST IRON FR #9836: ircJeeves Running but public report not 200 "
-                    f"({pub_detail}; url={pub_url})"
-                )
-            xor_local = bool(dig_ok and not ok_probe)
-            xor_public = bool(pub_dig_ok and not pub_ok)
-            if chair_up and (xor_local or xor_public):
-                fingerprint = DIGEST_OK_REPORT_HANG_FP
-                findings.append(
-                    f"CAST IRON FR #9864: digest ok but report hang/fail after heal "
-                    f"(fingerprint={DIGEST_OK_REPORT_HANG_FP})"
-                )
-            if (not chair_up) and intended and ergo_up:
-                findings.append(
-                    f"CAST IRON FR #9836: ircJeeves={irc} still down after heal "
-                    f"(StartType={irc_start}); public={pub_detail}"
-                )
+        if chair_up and not pub_ok:
+            findings.append(
+                f"CAST IRON FR #9836: ircJeeves Running but public report not 200 "
+                f"({pub_detail}; url={pub_url})"
+            )
+        fingerprint = append_webhook_route_asymmetry_findings(
+            findings,
+            chair_up=chair_up,
+            local_ok=ok_probe,
+            public_ok=pub_ok,
+            local_dig_ok=dig_ok,
+            public_dig_ok=pub_dig_ok,
+            local_detail=detail,
+            public_detail=pub_detail,
+            local_dig_detail=dig_detail,
+            public_dig_detail=pub_dig_detail,
+            fingerprint=fingerprint,
+        )
+        if (not chair_up) and intended and ergo_up:
+            findings.append(
+                f"CAST IRON FR #9836: ircJeeves={irc} still down after heal "
+                f"(StartType={irc_start}); public={pub_detail}"
+            )
+        if not findings:
+            notes.append(
+                "FR #9836 heal restored webhooks (report+digest local/public HTTP 200)"
+            )
 
     if findings:
         overlay = non_chair_overlay(chair, digest, require_missing_queue=True)
-        if overlay:
+        if overlay and non_chair_overlay_may_soft_pass(fingerprint, findings):
             for f in findings:
                 notes.append(f"non-chair soft-ok (live /report fresh): {f}")
             findings = []
@@ -504,7 +525,7 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
         "remediation": (
             "Start-Service ircJeeves; Start-Jeeves / BobCallback / schtasks BobCallback; "
             "optional Start-Service W3SVC; never Ergo/BobIrcd "
-            "(FR #9836 / #9826 / #9864 digest-ok+report-hang)"
+            "(FR #9836 / #9826 / #9864 / #12313 webhook route hang)"
             if findings
             else ""
         ),

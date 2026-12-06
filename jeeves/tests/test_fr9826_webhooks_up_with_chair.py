@@ -78,6 +78,9 @@ def test_fr9826_ok_when_chair_up_report_200(monkeypatch):
     monkeypatch.setattr(wuc, "_port_listening", lambda *a, **k: True)
     monkeypatch.setattr(wuc, "probe_local_report", lambda *a, **k: (True, 200, "status=200"))
     monkeypatch.setattr(wuc, "probe_public_report", lambda *a, **k: (True, 200, "status=200"))
+    ok = (True, 200, "status=200")
+    monkeypatch.setattr(wuc, "probe_public_digest", lambda *a, **k: ok)
+    monkeypatch.setattr(wuc, "probe_local_digest", lambda *a, **k: ok)
     monkeypatch.setattr(
         wuc,
         "resolve_homes",
@@ -123,6 +126,9 @@ def test_fr9826_heal_then_ok(monkeypatch):
 
     monkeypatch.setattr(wuc, "probe_local_report", _probe)
     monkeypatch.setattr(wuc, "probe_public_report", _probe)
+    dig_ok = (True, 200, "status=200")
+    monkeypatch.setattr(wuc, "probe_public_digest", lambda *a, **k: dig_ok)
+    monkeypatch.setattr(wuc, "probe_local_digest", lambda *a, **k: dig_ok)
     monkeypatch.setattr(
         wuc,
         "heal_bobcallback_local",

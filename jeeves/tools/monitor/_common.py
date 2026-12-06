@@ -13,6 +13,60 @@ EXIT_OK = 0
 EXIT_FINDING = 1
 EXIT_ERROR = 2
 
+DIGEST_OK_REPORT_HANG_FP = "webhook:digest_ok_report_hang"
+REPORT_OK_DIGEST_HANG_FP = "webhook:report_ok_digest_hang"
+
+
+def non_chair_overlay_may_soft_pass(fingerprint: str, findings: list[str]) -> bool:
+    """FR #12313: public report 200 + digest hang must fail even on non-chair hosts."""
+    if fingerprint == REPORT_OK_DIGEST_HANG_FP:
+        return False
+    return not any("FR #12313" in f for f in findings)
+
+
+def append_webhook_route_asymmetry_findings(
+    findings: list[str],
+    *,
+    chair_up: bool,
+    local_ok: bool,
+    public_ok: bool,
+    local_dig_ok: bool,
+    public_dig_ok: bool,
+    local_detail: str,
+    public_detail: str,
+    local_dig_detail: str,
+    public_dig_detail: str,
+    fingerprint: str,
+) -> str:
+    """FR #9864 / #12313 CAST IRON webhook asymmetry; returns updated fingerprint."""
+    fp = fingerprint
+    if chair_up:
+        xor_local = bool(local_dig_ok and not local_ok)
+        xor_public = bool(public_dig_ok and not public_ok)
+        if xor_local or xor_public:
+            fp = DIGEST_OK_REPORT_HANG_FP
+            findings.append(
+                "CAST IRON FR #9864: digest ok but report hang/fail "
+                f"(local digest={local_dig_detail} report={local_detail}; "
+                f"public digest={public_dig_detail} report={public_detail}; "
+                f"fingerprint={DIGEST_OK_REPORT_HANG_FP})"
+            )
+    if public_ok and not public_dig_ok:
+        fp = REPORT_OK_DIGEST_HANG_FP
+        findings.append(
+            "CAST IRON FR #12313: public report 200 but public digest hang/fail "
+            f"(public digest={public_dig_detail} report={public_detail}; "
+            f"fingerprint={REPORT_OK_DIGEST_HANG_FP})"
+        )
+    elif chair_up and local_ok and not local_dig_ok:
+        fp = REPORT_OK_DIGEST_HANG_FP
+        findings.append(
+            "CAST IRON FR #12313: local report 200 but local digest hang/fail "
+            f"(local digest={local_dig_detail} report={local_detail}; "
+            f"fingerprint={REPORT_OK_DIGEST_HANG_FP})"
+        )
+    return fp
+
 # BOB-G3 / FR #9108: Digest flag recognition (mirrors gitclaim.digest_issue_reason).
 _DIGEST_LABELS = frozenset({"digest", "fr-digest"})
 _DIGEST_KIND_RE = re.compile(
