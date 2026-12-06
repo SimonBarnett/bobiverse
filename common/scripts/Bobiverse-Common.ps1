@@ -2537,6 +2537,41 @@ function Get-BobiverseGitSafeDirectory {
     return ($full -replace '\\', '/')
 }
 
+function Get-BobiverseInstallGitFetchMutexName {
+    <# FR #13697: same mutex name as common/scripts/install_git_fetch_lock.py #>
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    $full = (Get-BobiverseGitSafeDirectory -Root $InstallRoot).ToLowerInvariant()
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($full)
+        $hash = $sha.ComputeHash($bytes)
+        $hex = ([BitConverter]::ToString($hash) -replace '-', '').Substring(0, 16).ToLowerInvariant()
+        return "Global\bobiverse-install-git-fetch-$hex"
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+function Invoke-BobiverseInstallGitFetchSerialized {
+    <# FR #13697: ircBob sync fetch vs shop seat fetch on the same install .git. #>
+    param(
+        [Parameter(Mandatory)][string]$InstallRoot,
+        [Parameter(Mandatory)][scriptblock]$Body,
+        [int]$TimeoutMs = 120000
+    )
+    $name = Get-BobiverseInstallGitFetchMutexName -InstallRoot $InstallRoot
+    $mutex = New-Object System.Threading.Mutex($false, $name)
+    $held = $false
+    try {
+        try { $held = $mutex.WaitOne([Math]::Max(1000, $TimeoutMs)) } catch [System.Threading.AbandonedMutexException] { $held = $true }
+        if (-not $held) { throw 'FR#13697: timed out waiting for install git fetch mutex' }
+        & $Body
+    } finally {
+        if ($held) { try { $mutex.ReleaseMutex() } catch { } }
+        try { $mutex.Dispose() } catch { }
+    }
+}
+
 function Invoke-BobiverseGit {
     # Run git with a hard timeout and no prompts. Returns Code / Out / TimedOut. Never throws.
     param(
@@ -3065,16 +3100,31 @@ function Sync-BobiverseWorkTree {
         # FR #1074: longer default timeout + retries so transient GitHub slowness does not leave offer gates stale.
         $attempts = 1 + [Math]::Max(0, $FetchRetries)
         $f = $null
-        for ($attempt = 1; $attempt -le $attempts; $attempt++) {
-            $f = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=45', 'fetch', '--prune', '-q', 'origin')) -TimeoutSec $FetchTimeoutSec
-            if ($f.Code -eq 0) { break }
-            foreach ($l in ($f.Out | Select-Object -First 3)) { $log.Add("  $l") }
-            if ($f.TimedOut -and $attempt -lt $attempts) {
-                $log.Add("WARN sync-fetch timed out after ${FetchTimeoutSec}s (attempt $attempt/$attempts); retrying")
-                Start-Sleep -Seconds ([Math]::Min(5 * $attempt, 15))
-                continue
+        $mutexName = Get-BobiverseInstallGitFetchMutexName -InstallRoot $root
+        $fetchMutex = New-Object System.Threading.Mutex($false, $mutexName)
+        $fetchHeld = $false
+        try {
+            $waitMs = [Math]::Max(1000, $FetchTimeoutSec * 1000 * [Math]::Max(1, $attempts))
+            try { $fetchHeld = $fetchMutex.WaitOne($waitMs) } catch [System.Threading.AbandonedMutexException] { $fetchHeld = $true }
+            if (-not $fetchHeld) {
+                $log.Add('ALERT sync-fetch-failed: install git fetch mutex timeout (FR #13697)')
+                $f = [pscustomobject]@{ Code = 125; Out = @('install git fetch mutex timeout'); TimedOut = $true }
+            } else {
+                for ($attempt = 1; $attempt -le $attempts; $attempt++) {
+                    $f = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=45', 'fetch', '--prune', '-q', 'origin')) -TimeoutSec $FetchTimeoutSec
+                    if ($f.Code -eq 0) { break }
+                    foreach ($l in ($f.Out | Select-Object -First 3)) { $log.Add("  $l") }
+                    if ($f.TimedOut -and $attempt -lt $attempts) {
+                        $log.Add("WARN sync-fetch timed out after ${FetchTimeoutSec}s (attempt $attempt/$attempts); retrying")
+                        Start-Sleep -Seconds ([Math]::Min(5 * $attempt, 15))
+                        continue
+                    }
+                    break
+                }
             }
-            break
+        } finally {
+            if ($fetchHeld) { try { $fetchMutex.ReleaseMutex() } catch { } }
+            try { $fetchMutex.Dispose() } catch { }
         }
         if ($f.Code -ne 0) {
             if ($created) { Remove-Item -LiteralPath (Join-Path $root '.git') -Recurse -Force -ErrorAction SilentlyContinue }

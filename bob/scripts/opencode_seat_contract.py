@@ -896,10 +896,13 @@ def _wait_until_clone_free(clone: str) -> None:
 
 
 def _git_stderr_is_lock(proc) -> bool:
-    err = (getattr(proc, "stderr", "") or "").lower()
-    if "another git process" in err:
+    err = (getattr(proc, "stderr", "") or "") + (getattr(proc, "stdout", "") or "")
+    low = err.lower()
+    if "another git process" in low:
         return True
-    return "unable to create" in err and ".lock" in err
+    if _repo_clone_store.install_fetch_metadata_contention(err):
+        return True
+    return "unable to create" in low and ".lock" in low
 
 
 def _git_run(run, args: list[str], *, timeout: float = 120.0):
@@ -1748,6 +1751,7 @@ def create_job_worktree(
     clone_root: str,
     run=None,
     nick: str = "",
+    install_root: str | Path | None = None,
 ) -> tuple[bool, str, str]:
     """Create ``path`` as a linked worktree from *clone_root*. Idempotent.
 
@@ -1841,11 +1845,13 @@ def create_job_worktree(
     # FR #8023: FR/UAT fetch-before-add is mandatory (failure => fetch class).
     # FIX/MRB fetch is owned by _fetch_pr_head_oid (FR #8022 fatal_fetch) so a
     # blind origin/<branch> fetch cannot NACK when origin/<head> already matches.
+    install_ref = install_root or os.environ.get("BOB_INSTALL_ROOT") or ""
     if not pr_head:
+        fetch_args = ["git", "-C", clone, "fetch", "origin", "main"]
         try:
             fetch_proc = _git_run(
                 run,
-                ["git", "-C", clone, "fetch", "origin", "main"],
+                fetch_args,
                 timeout=WORKTREE_FETCH_TIMEOUT_S,
             )
             fetch_ok = int(getattr(fetch_proc, "returncode", 1)) == 0
@@ -1854,7 +1860,31 @@ def create_job_worktree(
                 return False, "timeout", ""
             return False, "fetch", ""
         if not fetch_ok:
-            return False, "fetch", ""
+            err_text = _proc_err_text(fetch_proc) if fetch_proc else ""
+            alt, rebound = _repo_clone_store.rebind_clone_after_install_fetch_failure(
+                repo or "SimonBarnett/bobiverse",
+                os.environ,
+                install_ref or clone,
+                clone,
+                err_text,
+                run=run,
+                provision=True,
+            )
+            if rebound:
+                clone = alt
+                try:
+                    fetch_proc = _git_run(
+                        run,
+                        ["git", "-C", clone, "fetch", "origin", "main"],
+                        timeout=WORKTREE_FETCH_TIMEOUT_S,
+                    )
+                    fetch_ok = int(getattr(fetch_proc, "returncode", 1)) == 0
+                except Exception as exc:
+                    if _is_timeout_exc(exc):
+                        return False, "timeout", ""
+                    return False, "fetch", ""
+            if not fetch_ok:
+                return False, "fetch", err_text[:160] if err_text else ""
 
     def _ref_ok(ref: str) -> bool:
         return bool(_rev_parse_oid(run, clone, ref))
@@ -2414,7 +2444,12 @@ def ensure_opencode_job_worktree(
             "error_detail": clone_detail or "",
         }
     ok, err_class, err_detail = create_job_worktree(
-        path, key, clone_root=clone, run=run, nick=nick
+        path,
+        key,
+        clone_root=clone,
+        run=run,
+        nick=nick,
+        install_root=install_root,
     )
     if not ok:
         nack = _nack_create_failed(key, err_class or "unknown", err_detail)
