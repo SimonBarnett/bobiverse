@@ -499,10 +499,16 @@ public static class StatusFacts
         {
             try
             {
-                return File.Exists(file) ? File.ReadAllText(file) : null;
+                if (!File.Exists(file))
+                {
+                    Console.Error.WriteLine("gitlocal/work read failed: file missing");
+                    return null;
+                }
+                return File.ReadAllText(file);
             }
-            catch (IOException)
+            catch (IOException ex)
             {
+                Console.Error.WriteLine("gitlocal/work read failed: " + ex.GetType().Name);
                 return null;
             }
         }
@@ -516,8 +522,9 @@ public static class StatusFacts
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
             return client.GetStringAsync(url).GetAwaiter().GetResult();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Console.Error.WriteLine("gitlocal/work read failed: " + ex.GetType().Name);
             return null;
         }
     }
@@ -868,7 +875,14 @@ public static class StatusFacts
             var row = NextFromWork();
             if (row is null)
             {
-                return new OfferDecision(false, "work", null);
+                row = NextUnaccepted();
+                if (row is null)
+                {
+                    return new OfferDecision(false, "work", null);
+                }
+                HoldOffer(row.Repo, row.Kind, row.Number, seat.Nick);
+                NotePending(seat.Nick, row.Repo, row.Kind, row.Number);
+                return new OfferDecision(true, "queue", row);
             }
             HoldOffer(row.Repo, row.Kind, row.Number, seat.Nick);
             NotePending(seat.Nick, row.Repo, row.Kind, row.Number);
