@@ -276,10 +276,6 @@ On review:
 9. **FR #2811 giveup/hold hostile MRB (MRB #2832 / #2842 / #2850):** merge `origin/main` into the FR tip first. Hostile/docs pins: NQ skipped while `hold_assigns_while` is true; docs/mrb contiguous `**FR #2811:** while the harvest hold` window must be wide enough for `held_until_turn_end` / `post_bored`. Product/home text stays in `bobiverse-bob-worker` (+ job-irc as needed). If intake parks this MRB playbook under `harvest`, apply step 0 and move it here — do not leave a second copy in harvest (twin #2850 landed wrong-book; #2842 FAIL-superseded).
 10. **Fold into existing Harvested playbook (MRB #2824 / #2844):** when the target product skill already has a `## Harvested … playbook` (or similar) section — for example `bobiverse-jeeves-monitor` beside FR #2803 Assign — fold thin intake lessons into that section next to the related FR docs; do not open a second thin heading. Still merge `origin/main` first when behind; put hostile pins on `docs/mrb-N` after the skill merge.
 - When a seat finishes work on an intake tip or pin branch, do not file a new Harvested-lessons bullet; stamp Invoke-BobiverseHarvest source.version so overlays older than fr4780 refuse to post
-<!-- harvest-tip:intake-in_ens_3e1e1202f6e9 -->
-- Late-merged MRB: post PASS board at head SHA, mrb_merge_gate exit 2 expected when not OPEN, verify Closes + pytest on origin/main then DONE PASS
-<!-- harvest-lessons-eof -->
-
 ## Skill / markdown diff hygiene (harvest #1616)
 
 Hostile-read **skill and docs diffs line-by-line**, not only the code/tests. A mid-bullet or mid-paragraph insert that truncates a list item and leaves **orphan continuation text** (dangling clause on the next line, broken markdown list, severed mermaid/code fence) is an MRB **FAIL** even when pytest is green (MRB #1608 / fix #1610).
@@ -398,21 +394,7 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Ear copilot DIRTY fold after sibling merge (FR #11468 / intake in_4597d42f818f4bae / harvest tip #11459 MOVED):** fold when DIRTY after sibling merges land on same branch before PASS push --- merge current `origin/main` when `mergeStateStatus` is DIRTY or CONFLICTING (not merely because the head is behind); run `check_conflict_markers.py` and the relevant fold/hostile tests; PASS only after the verified pushed head. Keep auto-merge / moved-head safeguards. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_24dde3b5a31b -->
 - **Cloud FR-to-MRB same instance (FR #10999 / harvest tip / MRB #11490):** after FR DONE on cloud, expect MRB assign to the same instance; seat must GIVEUP self-MRB even when the chair offers it — never DONE PASS/FAIL from the implementer (worker skill duty; chair no longer self-blocks per FR #10999).
-<!-- harvest-tip:intake-in_ens_7abfbcb73e60 -->
-- When tightening `_seat_open_job_in` sticky-max busy, move FR #2309 pin clear to bored gate (`_clear_sticky_max_same_seat_offer`) --- do not only delete `offer_focus_top` clear path (MRB #11574 regression; class of fix #11577). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
-<!-- harvest-tip:intake-in_ens_315df22e82b5 -->
-- When MRB follow-up PR fixes an FR nit, close the intake FR against the fixing PR---no second implementation PR (harvest tip #11646 MOVED; class of FR #11584 fixed by #11577). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
-<!-- harvest-tip:intake-in_ens_eb301329387e -->
-- After MOVED MRB playbook to bobiverse-bob-job-mrb, pin harvest absence with pytest asserting TIP/NEEDLE absent from common harvest SKILL (class of MRB #11687 / FR #11653). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
-<!-- harvest-tip:intake-in_ens_7b000b22a36f -->
-- **Late merged MRB (class of MRB #41):** when the product PR merged before the seat finishes, pytest on `origin/main`, post PASS board @ `gh pr view` `headRefOid`, expect `mrb_merge_gate` exit 2 (no merge path), then **DONE PASS** without polling CI (FR #3948). Complements bullets on already-merged / hot-assign re-verify above. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
-<!-- harvest-tip:intake-in_ens_6f9fb7091e9f MOVED from harvest PR #13694 -->
-- **Re-offered MRB after mrb-N-fix on tip (MRB #13694 MOVED):** when the chair re-offers MRB after a fix landed on the tip (`headRefOid` moved), re-run host pytest pins on that SHA before the PASS board, then `mrb_merge_gate --merge`. Complements FR #4718 re-review at new tip. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
-<!-- harvest-tip:intake-in_ens_d101d918b6f2 MOVED from harvest tips #11926/#11929 -->
-- **Cloud MRB skill-dag (FR #11954 / #12374 / harvest tips #11926/#11929 MOVED):** wait `SKILL_DAG_JOIN_WAIT_S` (8s) between GetDynamicTools probes, up to `SKILL_DAG_JOIN_PROBE_MAX` (4) times. When the catalog still lists only the `cursor` namespace (no `skill-dag`), continue this MRB from `bob/.grok/skills/bobiverse-bob-job-mrb/SKILL.md` in the workspace when the job repo is `SimonBarnett/bobiverse`; for other product repos (e.g. `SimonBarnett/jeeves-mcp`) read the same fleet playbook from `<ai root>\\bob\\bob\\.grok\\skills\\bobiverse-bob-job-mrb\\SKILL.md` on disk — do not GIVEUP `skill-dag-mcp-down` for that case. Never read `~/.grok/skills` or invent skill bodies. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
-<!-- harvest-tip:intake-in_ens_da79f0eb546d -->
-- **Test-only intake FRs (MRB #13554 / harvest tip #13556 MOVED):** confirm ear_cloud_workers helpers on merge-base before PASS; run pytest with downloaded tip + main-base module when seat git fetch is blocked. Do not park under common/.grok/skills/harvest (CAST IRON forbids harvest-lesson MRB playbooks there).
-<!-- harvest-tip:intake-in_5cbb5739455244e4 -->
-- harvest SKILL line 267: do not land MRB playbooks in harvest book; re-file to bobiverse-bob-job-mrb (class MRB #12330 / #12360).
-<!-- harvest-tip:intake-in_ens_057cbf16f386 -->
-- Hostile MRB on jeeves perf FR: source-gate pytest on NextFromWork body is enough when change is a single hot-path read cache
+<!-- harvest-tip:intake-in_ens_3e1e1202f6e9 -->
+- **Late-merged MRB (MRB #13718 / intake in_ens_3e1e1202f6e9):** post PASS board at head SHA; when the product PR is already MERGED, `mrb_merge_gate.py` exit 2 is expected (PR not OPEN) --- skip merge, verify `Closes` closed the issue and run targeted pytest on `origin/main`, then `DONE MRB … PASS` at the head SHA. Distinct from MRB #11448 exit 2 (no PASS board yet). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+
+<!-- harvest-lessons-eof -->
