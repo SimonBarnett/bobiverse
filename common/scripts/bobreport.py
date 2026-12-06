@@ -10924,9 +10924,10 @@ def ensure_grok_auth_access_token(
     """FR #7464: refresh near/expired access tokens via refresh_token, then return bearer.
 
     Returns ``(token, error, account_label, did_refresh)``. Writes auth.json
-    atomically on success. Reports ``grok-login-expired`` only when refresh is
-    rejected (or no refresh_token while access is already unusable). Never logs
-    token values.
+    atomically on success (``error`` is ``auth-write-failed`` when publish
+    fails but a fresh bearer is still returned for this cycle, FR #13714).
+    Reports ``grok-login-expired`` only when refresh is rejected (or no
+    refresh_token while access is already unusable). Never logs token values.
     """
     clock = now or datetime.now(timezone.utc)
     if clock.tzinfo is None:
@@ -10964,10 +10965,8 @@ def ensure_grok_auth_access_token(
     new_doc[slot] = updated
     werr = _atomic_write_grok_auth_json(path, new_doc)
     new_token = _auth_entry_bearer(updated) or token
-    # Even if disk write fails, return the fresh bearer for this cycle.
-    if werr:
-        return new_token, None, label, True
-    return new_token, None, label, True
+    # Fresh bearer for this cycle even when disk write fails; surface write err (FR #13714).
+    return new_token, werr, label, True
 
 
 def _xai_billing_config_keys(doc: object) -> list[str]:
