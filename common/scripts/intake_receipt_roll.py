@@ -13,6 +13,8 @@ from typing import Any
 import gitclaim
 from reap_silent_receipt import REAP_SILENT_TITLE_RE
 
+GITHUB_RATE_LIMIT_RECEIPT_TITLE_RE = gitclaim.GITHUB_RATE_LIMIT_RECEIPT_TITLE_RE
+
 CLOUD_SEAT_GIVEUP_TITLE_RE = re.compile(
     r"(?i)^cloud seat\b.+\b(?:GIVEUP|giveup_no_reason)\b"
     r"|^GIVEUP FR #\d+\s+\S+-cloud"
@@ -21,6 +23,7 @@ CLOUD_SEAT_GIVEUP_TITLE_RE = re.compile(
 _CLASS_PREDICATES: tuple[tuple[str, Any], ...] = (
     ("reap_silent", REAP_SILENT_TITLE_RE.match),
     ("seat_wire", gitclaim.SEAT_WIRE_RECEIPT_TITLE_RE.match),
+    ("github_rate_limit", GITHUB_RATE_LIMIT_RECEIPT_TITLE_RE.match),
     ("cloud_seat_giveup", CLOUD_SEAT_GIVEUP_TITLE_RE.match),
 )
 

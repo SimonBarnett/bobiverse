@@ -6,7 +6,7 @@ def test_reply():
     proc = subprocess.run(['dotnet','run','--project',str(PROJ),'-c','Release','--no-build','--','--self-check'], capture_output=True, text=True)
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
-    assert 'empty=0' in out
-    assert 'OFFER FR SimonBarnett/bobiverse#4' in out
-    assert 'ACK' in out
+    assert 'empty=flamingo-1: nothing queued' in out
+    assert 'flamingo-1: FR SimonBarnett/bobiverse#4 https://github.com/SimonBarnett/bobiverse/issues/4' in out
+    assert 'ack=0' in out
     assert 'pm=0' in out

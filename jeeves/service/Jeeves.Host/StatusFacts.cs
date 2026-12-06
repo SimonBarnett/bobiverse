@@ -1,4 +1,6 @@
+using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Jeeves.Contracts;
 
 namespace Jeeves.Host;
@@ -106,6 +108,654 @@ public static class StatusFacts
 
     public static IQueueEngine WithDiskCounts(IQueueEngine inner) => new DiskQueue(inner);
 
+    public static JobRow? NextUnaccepted()
+    {
+        string? queue = null;
+        foreach (var path in BoredQueuePaths())
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    queue = File.ReadAllText(path);
+                    break;
+                }
+            }
+            catch (IOException)
+            {
+            }
+        }
+        if (queue is null)
+        {
+            return null;
+        }
+        string? focus = null;
+        foreach (var path in BoredFocusPaths())
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    focus = File.ReadAllText(path);
+                    break;
+                }
+            }
+            catch (IOException)
+            {
+            }
+        }
+        return PickUnaccepted(queue, focus);
+    }
+
+    public static JobRow? NextFromWork()
+    {
+        var json = ReadWorkJson();
+        if (json is null)
+        {
+            return null;
+        }
+        var finished = DoneKeys();
+        var (strict, focus) = ReadFocusMap();
+        var pinKeys = PinKeys();
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("work", out var work) || work.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+            foreach (var row in work.EnumerateArray())
+            {
+                var repo = BoredText(row, "repo");
+                var task = BoredText(row, "task");
+                if (task.Length == 0)
+                {
+                    task = BoredText(row, "kind");
+                }
+                var issue = BoredText(row, "issue_id");
+                if (issue.Length == 0)
+                {
+                    issue = BoredText(row, "id");
+                }
+                if (repo.Length == 0 || task.Length == 0 || !int.TryParse(issue.Trim().TrimStart('#'), out var number))
+                {
+                    continue;
+                }
+                var title = BoredText(row, "title").Trim();
+                if (title.StartsWith("Digest:", StringComparison.OrdinalIgnoreCase)
+                    && title.Substring("Digest:".Length).Trim().Length > 0)
+                {
+                    continue;
+                }
+                if (strict && !focus.ContainsKey(repo))
+                {
+                    continue;
+                }
+                var key = JobKey(repo, task, number.ToString());
+                if (finished.Contains(key) || Handed.Contains(key) || (key.Length > 0 && pinKeys.Contains(key)))
+                {
+                    continue;
+                }
+                if (BoredText(row, "offered_to").Length > 0)
+                {
+                    continue;
+                }
+                return new JobRow(repo, task.ToUpperInvariant(), number, "", "unaccepted", "", "any", false, false, false, "", false, false, "", focus.TryGetValue(repo, out var pri) ? pri : 0, false, 0, 0, Array.Empty<string>());
+            }
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        return null;
+    }
+
+    static readonly HashSet<string> Handed = new(StringComparer.OrdinalIgnoreCase);
+
+    public static void HoldOffer(string repo, string kind, int number, string nick)
+    {
+        var key = JobKey(repo, kind, number.ToString());
+        if (key.Length == 0)
+        {
+            return;
+        }
+        Handed.Add(key);
+        WritePin(key, true);
+        StampQueueOffer(kind, repo, number, nick);
+        PostOfferPin(kind, repo, number, nick);
+    }
+
+    public static void KeepIssued(string repo, string kind, int number, string nick)
+    {
+        HoldOffer(repo, kind, number, nick);
+    }
+
+    public static void ReleaseOffer(string repo, string kind, int number)
+    {
+        var key = JobKey(repo, kind, number.ToString());
+        Handed.Remove(key);
+        WritePin(key, false);
+        StampQueueOffer(kind, repo, number, "");
+        PostOfferPin(kind, repo, number, "");
+    }
+
+    static HashSet<string> PinKeys()
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var path = PinPath();
+        if (path is null || !File.Exists(path))
+        {
+            return keys;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return keys;
+            }
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                var text = item.GetString();
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    keys.Add(text);
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (JsonException)
+        {
+        }
+        return keys;
+    }
+
+    static void WritePin(string key, bool held)
+    {
+        if (key.Length == 0)
+        {
+            return;
+        }
+        var path = PinPath();
+        if (path is null)
+        {
+            return;
+        }
+        var keys = PinKeys();
+        if (held)
+        {
+            keys.Add(key);
+        }
+        else
+        {
+            keys.Remove(key);
+        }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(keys.OrderBy(item => item, StringComparer.OrdinalIgnoreCase)));
+            File.Move(tmp, path, true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    static string? PinPath()
+    {
+        foreach (var path in BoredQueuePaths())
+        {
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                return Path.Combine(dir, "offer-pins.json");
+            }
+        }
+        return null;
+    }
+
+    static void StampQueueOffer(string kind, string repo, int number, string nick)
+    {
+        foreach (var path in BoredQueuePaths())
+        {
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+                if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject node || node["unaccepted"] is not JsonArray open)
+                {
+                    return;
+                }
+                foreach (var item in open)
+                {
+                    if (item is not JsonObject row || !SameJob(row, kind, repo, number))
+                    {
+                        continue;
+                    }
+                    if (nick.Length == 0)
+                    {
+                        row.Remove("offered_to");
+                    }
+                    else
+                    {
+                        row["offered_to"] = nick;
+                    }
+                    var tmp = path + ".tmp";
+                    File.WriteAllText(tmp, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                    File.Move(tmp, path, true);
+                    return;
+                }
+                return;
+            }
+            catch (IOException)
+            {
+            }
+            catch (JsonException)
+            {
+            }
+        }
+    }
+
+    static void PostOfferPin(string kind, string repo, int number, string nick)
+    {
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("JEEVES_WORK_FILE")))
+        {
+            return;
+        }
+        var url = Environment.GetEnvironmentVariable("JEEVES_GITLOCAL_URL");
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = "http://127.0.0.1:7700/gitlocal";
+        }
+        try
+        {
+            var body = JsonSerializer.Serialize(new
+            {
+                bucket = "unaccepted",
+                repo,
+                task = kind.ToUpperInvariant(),
+                issue_id = "#" + number,
+                offered_to = nick,
+            });
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+            using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            using var request = new HttpRequestMessage(HttpMethod.Patch, url) { Content = content };
+            client.Send(request);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    static void DropGitjobs(string kind, string repo, int number)
+    {
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("JEEVES_WORK_FILE")))
+        {
+            return;
+        }
+        var url = Environment.GetEnvironmentVariable("JEEVES_GITLOCAL_URL");
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = "http://127.0.0.1:7700/gitlocal";
+        }
+        var task = kind.ToUpperInvariant();
+        var issue = "#" + number;
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+            var drop = JsonSerializer.Serialize(new { bucket = "unaccepted", repo, task, issue_id = issue });
+            using var dropContent = new StringContent(drop, System.Text.Encoding.UTF8, "application/json");
+            using var dropRequest = new HttpRequestMessage(HttpMethod.Delete, url) { Content = dropContent };
+            client.Send(dropRequest);
+            var done = JsonSerializer.Serialize(new { bucket = "done", repo, task, issue_id = issue, result = "NACK" });
+            using var doneContent = new StringContent(done, System.Text.Encoding.UTF8, "application/json");
+            using var doneRequest = new HttpRequestMessage(HttpMethod.Post, url) { Content = doneContent };
+            client.Send(doneRequest);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    static string? ReadWorkJson()
+    {
+        var file = Environment.GetEnvironmentVariable("JEEVES_WORK_FILE");
+        if (!string.IsNullOrWhiteSpace(file))
+        {
+            try
+            {
+                return File.Exists(file) ? File.ReadAllText(file) : null;
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+        }
+        var url = Environment.GetEnvironmentVariable("JEEVES_WORK_URL");
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = "http://127.0.0.1:7700/gitlocal/work";
+        }
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            return client.GetStringAsync(url).GetAwaiter().GetResult();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    static HashSet<string> DoneKeys()
+    {
+        var finished = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in BoredQueuePaths())
+        {
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                if (!doc.RootElement.TryGetProperty("done", out var doneRows) || doneRows.ValueKind != JsonValueKind.Array)
+                {
+                    break;
+                }
+                foreach (var row in doneRows.EnumerateArray())
+                {
+                    var task = BoredText(row, "task");
+                    if (task.Length == 0)
+                    {
+                        task = BoredText(row, "kind");
+                    }
+                    var key = JobKey(BoredText(row, "repo"), task, BoredText(row, "id"));
+                    if (key.Length > 0)
+                    {
+                        finished.Add(key);
+                    }
+                }
+                break;
+            }
+            catch (IOException)
+            {
+            }
+            catch (JsonException)
+            {
+            }
+        }
+        return finished;
+    }
+
+    static (bool Strict, Dictionary<string, int> Focus) ReadFocusMap()
+    {
+        var focus = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in BoredFocusPaths())
+        {
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+                using var focusDoc = JsonDocument.Parse(File.ReadAllText(path));
+                var strict = focusDoc.RootElement.TryGetProperty("strict", out var flag) && flag.ValueKind == JsonValueKind.True;
+                if (focusDoc.RootElement.TryGetProperty("repos", out var repos) && repos.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var repo in repos.EnumerateObject())
+                    {
+                        var priority = 9;
+                        if (repo.Value.ValueKind == JsonValueKind.Object
+                            && repo.Value.TryGetProperty("priority", out var pr)
+                            && pr.TryGetInt32(out var value))
+                        {
+                            priority = value;
+                        }
+                        focus[repo.Name] = priority;
+                    }
+                }
+                return (strict, focus);
+            }
+            catch (IOException)
+            {
+            }
+            catch (JsonException)
+            {
+            }
+        }
+        return (false, focus);
+    }
+
+    public static JobRow? PickUnaccepted(string queueJson, string? focusJson)
+    {
+        var focus = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var strict = false;
+        if (!string.IsNullOrWhiteSpace(focusJson))
+        {
+            using var focusDoc = JsonDocument.Parse(focusJson);
+            strict = focusDoc.RootElement.TryGetProperty("strict", out var flag) && flag.ValueKind == JsonValueKind.True;
+            if (focusDoc.RootElement.TryGetProperty("repos", out var repos) && repos.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var repo in repos.EnumerateObject())
+                {
+                    var priority = 9;
+                    if (repo.Value.ValueKind == JsonValueKind.Object
+                        && repo.Value.TryGetProperty("priority", out var pr)
+                        && pr.TryGetInt32(out var value))
+                    {
+                        priority = value;
+                    }
+                    focus[repo.Name] = priority;
+                }
+            }
+        }
+        using var doc = JsonDocument.Parse(queueJson);
+        if (!doc.RootElement.TryGetProperty("unaccepted", out var rows) || rows.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+        var finished = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (doc.RootElement.TryGetProperty("done", out var doneRows) && doneRows.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var row in doneRows.EnumerateArray())
+            {
+                var key = JobKey(BoredText(row, "repo"), BoredText(row, "task").Length == 0 ? BoredText(row, "kind") : BoredText(row, "task"), BoredText(row, "id"));
+                if (key.Length > 0)
+                {
+                    finished.Add(key);
+                }
+            }
+        }
+        string? bestRepo = null;
+        string? bestTask = null;
+        var bestNumber = 0;
+        var bestKey = (Priority: int.MaxValue, Task: int.MaxValue, Number: int.MaxValue, Repo: "");
+        foreach (var row in rows.EnumerateArray())
+        {
+            var repo = BoredText(row, "repo");
+            var task = BoredText(row, "task");
+            if (task.Length == 0)
+            {
+                task = BoredText(row, "kind");
+            }
+            if (repo.Length == 0 || task.Length == 0 || !int.TryParse(BoredText(row, "id").Trim().TrimStart('#'), out var number))
+            {
+                continue;
+            }
+            if (finished.Contains(JobKey(repo, task, number.ToString())))
+            {
+                continue;
+            }
+            if (strict && !focus.ContainsKey(repo))
+            {
+                continue;
+            }
+            var priority = focus.TryGetValue(repo, out var pri) ? pri : 10000;
+            var key = (priority, BoredRank(task), number, repo);
+            if (bestRepo is null || BoredCompare(key, bestKey) < 0)
+            {
+                bestRepo = repo;
+                bestTask = task.ToUpperInvariant();
+                bestNumber = number;
+                bestKey = key;
+            }
+        }
+        return bestRepo is null
+            ? null
+            : new JobRow(bestRepo, bestTask!, bestNumber, "", "unaccepted", "", "any", false, false, false, "", false, false, "", bestKey.Priority, false, 0, 0, Array.Empty<string>());
+    }
+
+    static int BoredCompare((int Priority, int Task, int Number, string Repo) left, (int Priority, int Task, int Number, string Repo) right)
+    {
+        var priority = left.Priority.CompareTo(right.Priority);
+        if (priority != 0)
+        {
+            return priority;
+        }
+        var task = left.Task.CompareTo(right.Task);
+        if (task != 0)
+        {
+            return task;
+        }
+        var number = left.Number.CompareTo(right.Number);
+        return number != 0 ? number : string.Compare(left.Repo, right.Repo, StringComparison.OrdinalIgnoreCase);
+    }
+
+    static int BoredRank(string task) => task.ToUpperInvariant() switch
+    {
+        "MRB" => 0,
+        "UAT" => 1,
+        "FIX" => 2,
+        "FR" => 3,
+        _ => 4,
+    };
+
+    public static bool NoteDone(string kind, string repo, int number, string result = "")
+    {
+        foreach (var path in BoredQueuePaths())
+        {
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+                if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject node)
+                {
+                    return false;
+                }
+                if (node["done"] is not JsonArray done)
+                {
+                    done = new JsonArray();
+                    node["done"] = done;
+                }
+                var moved = false;
+                foreach (var bucket in new[] { "unaccepted", "accepted" })
+                {
+                    if (node[bucket] is not JsonArray rows)
+                    {
+                        continue;
+                    }
+                    for (var i = rows.Count - 1; i >= 0; i--)
+                    {
+                        if (rows[i] is not JsonObject row || !SameJob(row, kind, repo, number))
+                        {
+                            continue;
+                        }
+                        rows.RemoveAt(i);
+                        row["state"] = "done";
+                        if (!string.IsNullOrEmpty(result))
+                        {
+                            row["result"] = result;
+                        }
+                        done.Add(row);
+                        moved = true;
+                    }
+                }
+                if (!moved)
+                {
+                    return false;
+                }
+                var tmp = path + ".tmp";
+                File.WriteAllText(tmp, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tmp, path, true);
+                return true;
+            }
+            catch (IOException)
+            {
+            }
+            catch (JsonException)
+            {
+            }
+        }
+        return false;
+    }
+
+    static bool SameJob(JsonObject row, string kind, string repo, int number)
+    {
+        var rowRepo = NodeText(row["repo"]);
+        var rowTask = NodeText(row["task"]);
+        if (rowTask.Length == 0)
+        {
+            rowTask = NodeText(row["kind"]);
+        }
+        return rowRepo.Equals(repo, StringComparison.OrdinalIgnoreCase)
+            && rowTask.Equals(kind, StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(NodeText(row["id"]).Trim().TrimStart('#'), out var id)
+            && id == number;
+    }
+
+    static string NodeText(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
+
+    static string JobKey(string repo, string task, string id)
+    {
+        if (repo.Length == 0 || task.Length == 0 || !int.TryParse(id.Trim().TrimStart('#'), out var number))
+        {
+            return "";
+        }
+        return repo + "|" + task.ToUpperInvariant() + "|" + number;
+    }
+
+    static string BoredText(JsonElement row, string name) =>
+        row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+
+    static IEnumerable<string> BoredQueuePaths()
+    {
+        var file = Environment.GetEnvironmentVariable("JEEVES_QUEUE_FILE");
+        if (!string.IsNullOrWhiteSpace(file))
+        {
+            yield return file;
+            yield break;
+        }
+        foreach (var path in QueuePaths())
+        {
+            yield return path;
+        }
+    }
+
+    static IEnumerable<string> BoredFocusPaths()
+    {
+        var file = Environment.GetEnvironmentVariable("JEEVES_FOCUS_FILE");
+        if (!string.IsNullOrWhiteSpace(file))
+        {
+            yield return file;
+            yield break;
+        }
+        var home = Environment.GetEnvironmentVariable("BOB_DIGEST_HOME");
+        if (!string.IsNullOrWhiteSpace(home))
+        {
+            yield return Path.Combine(home, "focus.json");
+        }
+        yield return @"C:\Users\Administrator\.bobiverse\focus.json";
+    }
+
     public static IRosterEngine WithDiskAge(IRosterEngine inner) => new DiskRoster(inner);
 
     static int Length(JsonElement root, string name) =>
@@ -143,9 +793,38 @@ public static class StatusFacts
             var disk = ReadQueue();
             return disk is { } hit ? (hit.Unaccepted, hit.Accepted, live.Busy) : live;
         }
-        public OfferDecision OfferBored(SeatView seat) => _inner.OfferBored(seat);
+        public OfferDecision OfferBored(SeatView seat)
+        {
+            var row = NextFromWork();
+            if (row is null)
+            {
+                return new OfferDecision(false, "work", null);
+            }
+            HoldOffer(row.Repo, row.Kind, row.Number, seat.Nick);
+            return new OfferDecision(true, "work", row);
+        }
         public string Accept(SeatView seat, string kind, string repo, int number) => _inner.Accept(seat, kind, repo, number);
-        public string Finish(SeatView seat, string verb, string kind, string repo, int number, string detail) => _inner.Finish(seat, verb, kind, repo, number, detail);
+        public string Finish(SeatView seat, string verb, string kind, string repo, int number, string detail)
+        {
+            var nack = verb.Equals("NACK", StringComparison.OrdinalIgnoreCase);
+            if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
+                || detail.Contains("already finished", StringComparison.OrdinalIgnoreCase)
+                || nack)
+            {
+                NoteDone(kind, repo, number, nack ? "NACK" : "");
+            }
+            if (nack)
+            {
+                DropGitjobs(kind, repo, number);
+            }
+            if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
+                || nack
+                || verb.Equals("GIVEUP", StringComparison.OrdinalIgnoreCase))
+            {
+                KeepIssued(repo, kind, number, seat.Nick);
+            }
+            return _inner.Finish(seat, verb, kind, repo, number, detail);
+        }
         public void SetShopMember(string nick, bool present) => _inner.SetShopMember(nick, present);
         public void NoteWorkerList(string nick) => _inner.NoteWorkerList(nick);
         public bool Joined { get => _inner.Joined; set => _inner.Joined = value; }

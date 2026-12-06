@@ -25,6 +25,26 @@ public sealed class PlanPing : IJeevesCommand
     }
 }
 
+public sealed class PlanShop : IJeevesCommand
+{
+    public string Name => "shopwire";
+    public string Description => "Shop bored.";
+    public string Syntax => "!bored";
+    public IReadOnlyList<string> Execute(IHostApi api, CommandRequest request)
+    {
+        if (request.Text.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.WriteLine("shop-done");
+            return Array.Empty<string>();
+        }
+        if (request.IsPm || !request.Text.Equals("!bored", StringComparison.OrdinalIgnoreCase))
+        {
+            return Array.Empty<string>();
+        }
+        return new[] { request.Nick + ": nothing queued" };
+    }
+}
+
 public sealed class FleetOps
 {
     const string Fleet = "#bobiverse";
@@ -288,17 +308,23 @@ public static class IrcLink
         }
         var pm = !target.StartsWith("#", StringComparison.Ordinal);
         var fleet = target.Equals("#bobiverse", StringComparison.OrdinalIgnoreCase);
-        if (!pm && !fleet)
+        var shopWire = IsShopWire(text);
+        var shop = !pm && !fleet && shopWire;
+        if (!pm && !fleet && !shop)
         {
             return Array.Empty<string>();
         }
         var back = pm ? from : target;
         var verb = text.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0].TrimStart('!');
-        if (!isOp(from))
+        if (!shop && !isOp(from))
         {
             return new[] { "PRIVMSG " + back + " :denied (ops or halfops required)" };
         }
         var cmd = api.Commands.FirstOrDefault(c => c.Name.Equals(verb, StringComparison.OrdinalIgnoreCase));
+        if (cmd is null && shopWire)
+        {
+            cmd = api.Commands.FirstOrDefault(c => c.Name.Equals("shopwire", StringComparison.OrdinalIgnoreCase));
+        }
         if (cmd is null)
         {
             return Array.Empty<string>();
@@ -331,9 +357,9 @@ public static class IrcLink
                 from,
                 "",
                 text,
-                fleet ? target : "",
+                pm ? "" : target,
                 pm,
-                ""));
+                shop ? target.TrimStart('#') : ""));
         }
         catch (Exception ex)
         {
@@ -383,7 +409,21 @@ public static class IrcLink
         }
         target = rest.Substring(0, colon).Trim();
         text = rest.Substring(colon + 2).Trim();
-        return text.StartsWith("!", StringComparison.Ordinal) || IsPing(text);
+        return text.StartsWith("!", StringComparison.Ordinal) || IsPing(text) || IsShopWire(text);
+    }
+
+    public static bool IsShopWire(string text)
+    {
+        var body = text.Trim();
+        if (body.Equals("!bored", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        var verb = body.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        return verb.Equals("ACK", StringComparison.OrdinalIgnoreCase)
+            || verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
+            || verb.Equals("NACK", StringComparison.OrdinalIgnoreCase)
+            || verb.Equals("GIVEUP", StringComparison.OrdinalIgnoreCase);
     }
 
     static bool IsPing(string text)

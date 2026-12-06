@@ -126,6 +126,26 @@ def test_ping_replies_in_channel_and_private():
     assert "shop=0" in out
 
 
+def test_bored_replies_in_the_shop_channel():
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("bored-reply")
+    assert "PRIVMSG #marchhare :marchhare-cursor1: nothing queued" in out
+    assert "help-shop=0" in out
+    assert "shop-done" in out
+    assert "done-shop=0" in out
+    assert "disk=MRB SimonBarnett/bobiverse#9" in out
+    assert "noted" in out
+    assert "after=FR SimonBarnett/bobiverse#2" in out
+    assert "feed=FR SimonBarnett/bobiverse#3" in out
+    assert "again=" in out
+    assert "again=FR" not in out
+    assert "giveup-still=" in out
+    assert "giveup-still=FR" not in out
+    assert "nack-noted" in out
+    assert "nack-left=" in out
+    assert "nack-left=FR" not in out
+
+
 def test_join_priv_ops_simon_and_ears():
     subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
     out = run_host("join-priv")

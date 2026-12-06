@@ -202,6 +202,54 @@ public static class Program
                 Console.WriteLine("shop=" + shop.Count);
                 Console.WriteLine("own=" + own.Count);
                 return 0;
+            case "bored-reply":
+                var boredApi = new HostApi { Commands = new IJeevesCommand[] { new PlanShop() }, Queue = new StubQueue() };
+                foreach (var line in IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :!bored", "Jeeves", _ => false))
+                {
+                    Console.WriteLine(line);
+                }
+                var helpShop = IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :!help", "Jeeves", _ => false);
+                Console.WriteLine("help-shop=" + helpShop.Count);
+                var doneShop = IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :DONE MRB SimonBarnett/jeeves-mcp#122 https://github.com/SimonBarnett/jeeves-mcp/pull/122", "Jeeves", _ => false);
+                Console.WriteLine("done-shop=" + doneShop.Count);
+                var boredDir = Path.Combine(Path.GetTempPath(), "jeeves-bored-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(boredDir);
+                File.WriteAllText(Path.Combine(boredDir, "queue.json"), "{\"unaccepted\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#2\"},{\"repo\":\"SimonBarnett/other\",\"task\":\"MRB\",\"id\":\"#1\"},{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"MRB\",\"id\":\"#9\"}]}");
+                File.WriteAllText(Path.Combine(boredDir, "focus.json"), "{\"strict\":true,\"repos\":{\"SimonBarnett/bobiverse\":{\"priority\":1}}}");
+                Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", Path.Combine(boredDir, "queue.json"));
+                Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(boredDir, "focus.json"));
+                var picked = StatusFacts.NextUnaccepted();
+                Console.WriteLine("disk=" + (picked is null ? "" : picked.Kind + " " + picked.Repo + "#" + picked.Number));
+                Console.WriteLine(StatusFacts.NoteDone("MRB", "SimonBarnett/bobiverse", 9) ? "noted" : "miss");
+                var after = StatusFacts.NextUnaccepted();
+                Console.WriteLine("after=" + (after is null ? "" : after.Kind + " " + after.Repo + "#" + after.Number));
+                File.WriteAllText(Path.Combine(boredDir, "work.json"), "{\"work\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"issue_id\":\"#13160\",\"title\":\"Digest: live digest websocket\"},{\"repo\":\"SimonBarnett/priority-mcp\",\"task\":\"FR\",\"issue_id\":\"#875\"},{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"issue_id\":\"#3\"}]}");
+                Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(boredDir, "work.json"));
+                var fed = StatusFacts.NextFromWork();
+                Console.WriteLine("feed=" + (fed is null ? "" : fed.Kind + " " + fed.Repo + "#" + fed.Number));
+                if (fed is not null)
+                {
+                    StatusFacts.HoldOffer(fed.Repo, fed.Kind, fed.Number, "marchhare-cursor1");
+                }
+                var again = StatusFacts.NextFromWork();
+                Console.WriteLine("again=" + (again is null ? "" : again.Kind + " " + again.Repo + "#" + again.Number));
+                if (fed is not null)
+                {
+                    StatusFacts.KeepIssued(fed.Repo, fed.Kind, fed.Number, "giveup");
+                }
+                var still = StatusFacts.NextFromWork();
+                Console.WriteLine("giveup-still=" + (still is null ? "" : still.Kind + " " + still.Repo + "#" + still.Number));
+                Console.WriteLine(StatusFacts.NoteDone("FR", "SimonBarnett/bobiverse", 2, "NACK") ? "nack-noted" : "nack-miss");
+                var nackLeft = StatusFacts.NextUnaccepted();
+                Console.WriteLine("nack-left=" + (nackLeft is null ? "" : nackLeft.Kind + " " + nackLeft.Repo + "#" + nackLeft.Number));
+                return 0;
+            case "note-done":
+                if (!int.TryParse(args.ElementAtOrDefault(3), out var doneNumber))
+                {
+                    return 2;
+                }
+                Console.WriteLine(StatusFacts.NoteDone(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2) ?? "", doneNumber) ? "noted" : "miss");
+                return 0;
             case "ping-reply":
                 var pingApi = new HostApi { Commands = new IJeevesCommand[] { new PlanPing() } };
                 foreach (var line in IrcLink.Whisper(pingApi, ":op!a@b PRIVMSG #bobiverse :ping", "Jeeves", _ => true))

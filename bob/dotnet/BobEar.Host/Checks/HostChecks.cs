@@ -43,6 +43,8 @@ public static class HostChecks
                 return 0;
             case "auth":
                 return Auth(args.ElementAtOrDefault(1) ?? Path.Combine(Path.GetTempPath(), "auth-" + Guid.NewGuid().ToString("N") + ".json"));
+            case "authpath":
+                return AuthPathChecks.Run(args.Skip(1).ToArray());
             case "store":
                 return Store(args.ElementAtOrDefault(1) ?? Path.Combine(Path.GetTempPath(), "store-" + Guid.NewGuid().ToString("N")));
             case "spawn":

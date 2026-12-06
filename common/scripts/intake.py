@@ -132,8 +132,16 @@ def is_noop_harvest_lesson(line: str) -> bool:
     return bool(_LESSON_PLACEHOLDER_RE.match(text))
 
 HARVESTED_LESSONS_HEADING = "## Harvested lessons (intake)"
+HARVESTED_LESSONS_PLAIN_HEADING = "## Harvested lessons"
+JOB_MRB_SKILL_BOOK = "bobiverse-bob-job-mrb"
 # FR #9915: stable EOF marker so parallel tip appends share one context line.
 HARVEST_LESSONS_EOF_MARKER = "<!-- harvest-lessons-eof -->"
+_HARVEST_LESSONS_HEADING_INTAKE_RE = re.compile(
+    r"(?m)^## Harvested lessons \(intake\)\s*$"
+)
+_HARVEST_LESSONS_HEADING_PLAIN_RE = re.compile(
+    r"(?m)^## Harvested lessons\s*$"
+)
 # FR #8310: archive beside harvest/SKILL.md so skill-dag stays under 64KiB.
 HARVEST_LESSONS_ARCHIVE = "common/.grok/skills/harvest/lessons.md"
 # OpenCode drops a tool result over 50 KiB. Worker intake bullets live in lessons.md
@@ -2258,12 +2266,27 @@ def overlay_open_harvest_lesson_skill_md(
     return merged
 
 
+def _harvest_lessons_heading_at(base: str, *, skill_book: str = "") -> re.Match[str] | None:
+    """Line-anchored harvested-lessons heading (FR #13565: not prose mentions)."""
+    plain_only = skill_book == JOB_MRB_SKILL_BOOK
+    if not plain_only:
+        m = _HARVEST_LESSONS_HEADING_INTAKE_RE.search(base)
+        if m:
+            return m
+    return _HARVEST_LESSONS_HEADING_PLAIN_RE.search(base)
+
+
+def _harvest_lessons_use_eof_marker(skill_book: str) -> bool:
+    return skill_book != JOB_MRB_SKILL_BOOK
+
+
 def apply_lessons_to_skill_md(
     existing: str,
     lessons: list[str],
     *,
     covered_md: str = "",
     tip_anchor: str = "",
+    skill_book: str = "",
 ) -> str:
     """Append lessons under ``## Harvested lessons (intake)`` (FR #2705 / #9915).
 
@@ -2275,6 +2298,10 @@ def apply_lessons_to_skill_md(
     comment before new bullets. Pair with ``merge=union`` in ``.gitattributes``
     so sibling harvest-lesson tips that append different bullets do not land
     CONFLICTING/DIRTY on the shared trailing hunk.
+
+    FR #13565: ``bobiverse-bob-job-mrb`` uses plain ``## Harvested lessons`` at
+    EOF (no eof marker); match headings at line start only so prose that cites
+    ``## Harvested lessons (intake)`` does not become the insert anchor.
     """
     cleaned = [unescape_harvest_lesson_text(x) for x in (lessons or [])]
     fresh = filter_new_lessons(covered_md or existing, cleaned)
@@ -2287,25 +2314,36 @@ def apply_lessons_to_skill_md(
         s = str(x).strip()
         if s:
             lines.append(f"- {s}")
+    use_eof = _harvest_lessons_use_eof_marker(skill_book)
+    eof = HARVEST_LESSONS_EOF_MARKER
+    heading_match = _harvest_lessons_heading_at(base, skill_book=skill_book)
     if not lines:
-        if HARVEST_LESSONS_EOF_MARKER not in base and HARVESTED_LESSONS_HEADING in base:
-            return base.rstrip() + "\n" + HARVEST_LESSONS_EOF_MARKER + "\n"
+        if (
+            use_eof
+            and eof not in base
+            and _HARVEST_LESSONS_HEADING_INTAKE_RE.search(base)
+        ):
+            return base.rstrip() + "\n" + eof + "\n"
         return base
     bullets = "\n".join(lines)
-    heading = HARVESTED_LESSONS_HEADING
-    eof = HARVEST_LESSONS_EOF_MARKER
-    if heading not in base:
-        return (
+    if heading_match is None:
+        new_heading = (
+            HARVESTED_LESSONS_PLAIN_HEADING
+            if skill_book == JOB_MRB_SKILL_BOOK
+            else HARVESTED_LESSONS_HEADING
+        )
+        out = (
             base.rstrip()
             + "\n\n"
-            + heading
+            + new_heading
             + "\n\n"
             + bullets
             + "\n"
-            + eof
-            + "\n"
         )
-    if eof in base:
+        if use_eof:
+            out += eof + "\n"
+        return out
+    if use_eof and eof in base:
         idx = base.index(eof)
         return (
             base[:idx].rstrip()
@@ -2316,21 +2354,19 @@ def apply_lessons_to_skill_md(
             + "\n"
             + base[idx + len(eof) :].lstrip("\n")
         )
-    idx = base.index(heading)
-    after = base[idx + len(heading) :]
+    heading_end = heading_match.end()
+    after = base[heading_end:]
     next_h = re.search(r"\n##\s+", after)
     if next_h:
-        insert_at = idx + len(heading) + next_h.start()
-        return (
-            base[:insert_at].rstrip()
-            + "\n"
-            + bullets
-            + "\n"
-            + eof
-            + "\n"
-            + base[insert_at:]
-        )
-    return base.rstrip() + "\n" + bullets + "\n" + eof + "\n"
+        insert_at = heading_end + next_h.start()
+        head = base[:insert_at].rstrip() + "\n" + bullets + "\n"
+        tail = base[insert_at:]
+        if use_eof:
+            return head + eof + "\n" + tail.lstrip("\n")
+        return head + tail
+    if use_eof:
+        return base.rstrip() + "\n" + bullets + "\n" + eof + "\n"
+    return base.rstrip() + "\n" + bullets + "\n"
 
 
 
@@ -4406,6 +4442,7 @@ def file_submission(
                     new_lessons,
                     covered_md=covered_md,
                     tip_anchor=str(branch or rec.get("id") or ""),
+                    skill_book=str(book or ""),
                 )
                 if harvest_book and _norm_repo_rel_path(skill_path) == (
                     SKILL_BOOK_PATHS.get("harvest")

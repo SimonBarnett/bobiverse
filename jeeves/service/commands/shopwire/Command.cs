@@ -16,8 +16,11 @@ public sealed class ShopwireCommand : IJeevesCommand
         if (text.Equals("!bored", StringComparison.OrdinalIgnoreCase))
         {
             var offer = api.Queue.OfferBored(seat);
-            if (!offer.Sent || offer.Row is null) return Array.Empty<string>();
-            return new[] { $"OFFER {offer.Row.Kind} {offer.Row.Repo}#{offer.Row.Number}" };
+            if (!offer.Sent || offer.Row is null) return new[] { request.Nick + ": nothing queued" };
+            var task = offer.Row.Kind.ToUpperInvariant();
+            var path = task is "MRB" or "FIX" ? "pull" : "issues";
+            var url = "https://github.com/" + offer.Row.Repo + "/" + path + "/" + offer.Row.Number;
+            return new[] { request.Nick + ": " + task + " " + offer.Row.Repo + "#" + offer.Row.Number + " " + url };
         }
         var bits = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (bits.Length < 3) return Array.Empty<string>();
@@ -29,7 +32,12 @@ public sealed class ShopwireCommand : IJeevesCommand
         var hash = id.LastIndexOf('#');
         var repo = id[..hash];
         var number = int.Parse(id[(hash + 1)..]);
-        if (verb == "ACK") return new[] { api.Queue.Accept(seat, kind, repo, number) };
-        return new[] { api.Queue.Finish(seat, verb, kind, repo, number, bits.Length > 3 ? bits[^1] : "") };
+        if (verb == "ACK")
+        {
+            api.Queue.Accept(seat, kind, repo, number);
+            return Array.Empty<string>();
+        }
+        api.Queue.Finish(seat, verb, kind, repo, number, text);
+        return Array.Empty<string>();
     }
 }

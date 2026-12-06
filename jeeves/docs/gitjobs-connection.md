@@ -106,7 +106,7 @@ to bucket `done`.
 | Verb | Path | Effect |
 |------|------|--------|
 | GET | `/gitlocal` | List jobs. Query `bucket`, `repo`, `task`, `issue_id`. |
-| GET | `/gitlocal/work` | Sorted hand-out list. Focus priority, then MRB, UAT, FR, FIX, then issue number. Rows whose `depends_on` target is still unaccepted or accepted are left out. `include_blocked=1` keeps them and sets `blocked`. |
+| GET | `/gitlocal/work` | Sorted hand-out list. Focus priority, then MRB, UAT, FR, FIX, then issue number. Rows whose `depends_on` target is still unaccepted or accepted are left out. A row is also omitted when an open Depends-on predecessor carries label `hold` or `on-hold` (an unheld open predecessor stays; a closed predecessor does not gate). When the predecessor is missing from SQL, BobCallback reads the public GitHub issue (cached ~120s); a failed read omits the child (fail-closed). `include_blocked=1` keeps dependency-blocked rows and sets `blocked`; held-predecessor rows stay omitted. |
 | PUT, POST | `/gitlocal` | Upsert one job. Body needs `bucket`, `repo`, `task`, `issue_id`. |
 | PATCH | `/gitlocal` | Shallow job update, or a GitHub payload (`repository` plus `issue` or `pull_request`) that changes title, url, and state only. |
 | DELETE | `/gitlocal` | Delete that job identity. |

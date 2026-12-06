@@ -24,11 +24,33 @@ def test_work_list_surfaces_offered_to_from_payload(tmp_path, monkeypatch):
             "offered_ts": "2026-12-02T00:41:40Z",
         },
     }
+    free = {
+        "bucket": "unaccepted",
+        "repo": "SimonBarnett/bobiverse",
+        "task": "FR",
+        "issue_id": "#11640",
+        "title": "still free",
+    }
     assert gitjobs_http.handle_git_http("PUT", "/gitlocal", json.dumps(row).encode())[0] == 200
+    assert gitjobs_http.handle_git_http("PUT", "/gitlocal", json.dumps(free).encode())[0] == 200
     code, body = gitjobs_http.handle_git_http("GET", "/gitlocal/work", b"")
     assert code == 200
-    top = json.loads(body)["work"][0]
-    assert top["offered_to"] == "marchhare-cloud1"
+    work = json.loads(body)["work"]
+    assert [item["issue_id"] for item in work] == ["#11640"]
+    code, body = gitjobs_http.handle_git_http("GET", "/gitlocal/work?include_offered=1", b"")
+    assert code == 200
+    pinned = [item for item in json.loads(body)["work"] if item["issue_id"] == "#11662"]
+    assert pinned[0]["offered_to"] == "marchhare-cloud1"
+    pin = {
+        "bucket": "unaccepted",
+        "repo": "SimonBarnett/bobiverse",
+        "task": "FR",
+        "issue_id": "#11640",
+        "offered_to": "marchhare-cursor2",
+    }
+    assert gitjobs_http.handle_git_http("PATCH", "/gitlocal", json.dumps(pin).encode())[0] == 200
+    code, body = gitjobs_http.handle_git_http("GET", "/gitlocal/work", b"")
+    assert json.loads(body)["work"] == []
 
 
 def test_refresh_ready_work_reloads_sql_pin_after_memory_clear(monkeypatch):
