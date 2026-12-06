@@ -1436,8 +1436,9 @@ def is_transient_live_tls_io_error(exc: BaseException) -> bool:
 
 
 def file_reader_drop(exc: BaseException, *, site: str) -> None:
-    """FR #13147: one deduped intake for a reader crash or a socket-closed drop.
+    """FR #13147: one deduped intake for a reader/handler crash or a non-transient send fault.
 
+    Transient tls-io on ``irc-send`` (FR #13208 / #11855) reconnects in place with no intake.
     Reconnect and the handler log stay. This never raises.
     """
     try:
@@ -1745,9 +1746,12 @@ class Client:
             try:
                 self.sock.sendall((text + "\r\n").encode("utf-8"))
             except OSError as e:
-                # FR #11624: wss/TLS send races (e.g. SSL BAD_LENGTH) -> reconnect in-process.
-                info(f"INFO send-err {type(e).__name__}: {str(e)[:160]}")
-                if "socket closed" in str(e).lower():
+                # FR #11624 / #13208: transient wss/TLS send faults reconnect in-process, no intake.
+                if is_transient_live_tls_io_error(e):
+                    detail = str(e).replace("\n", " ").strip()[:160]
+                    info(f"INFO send transient tls-io {type(e).__name__}: {detail}"[:220])
+                else:
+                    info(f"INFO send-err {type(e).__name__}: {str(e)[:160]}")
                     file_reader_drop(e, site="irc-send")
                 self.recv_idle_reconnect()
                 raise
