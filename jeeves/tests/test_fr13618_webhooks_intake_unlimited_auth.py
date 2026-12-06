@@ -29,3 +29,14 @@ def test_fr13618_intake_errors_still_no_429():
     doc = WEBHOOKS.read_text(encoding="utf-8")
     section = doc.split("## Intake errors", 1)[1].split("##", 1)[0]
     assert "429" not in section
+
+
+def test_fr13618_dedupe_section_no_allowlist_rate_wording():
+    doc = WEBHOOKS.read_text(encoding="utf-8")
+    idx = doc.find("Optional **`dedupe_key`**")
+    assert idx >= 0
+    chunk = doc[idx : idx + 600]
+    lower = chunk.lower()
+    assert "allowlist/rate" not in lower
+    assert "allowlist/redaction" in lower
+    assert "not http rate limited" in lower
