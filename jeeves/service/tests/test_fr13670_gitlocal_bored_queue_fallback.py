@@ -27,6 +27,9 @@ def test_fr13670_offer_bored_falls_back_to_next_unaccepted():
     assert 'new OfferDecision(true, "queue", row)' in body
     assert "lock (OfferGate)" in body
     assert "PickBest(rows, finished, focus, false)" in src
+    work = src.split("public static JobRow? NextFromWork()", 1)[1].split("static readonly HashSet<string> Handed", 1)[0]
+    assert "sawInFocus" in work
+    assert "if (!sawInFocus && outside is not null)" in work
     assert 'BoredText(row, "offered_to")' in src.split("static JobRow? PickBest", 1)[1].split("static int BoredCompare", 1)[0]
 
 
