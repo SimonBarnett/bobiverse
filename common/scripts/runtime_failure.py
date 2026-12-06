@@ -219,3 +219,11 @@ def report_message(
     context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return report(component, RuntimeError(message), site=site, context=context)
+
+
+def report_caught(component: str, exc: BaseException, *, site: str = "") -> None:
+    """FR #13148: service-boundary intake on a caught failure. Never raises."""
+    try:
+        report(component, exc, site=site or "caught")
+    except Exception:
+        return
