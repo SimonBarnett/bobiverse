@@ -1,0 +1,228 @@
+using System.Reflection;
+using System.Text.RegularExpressions;
+
+namespace BobEar.Host;
+
+public sealed record SeatJob(string Task, string Repo, string Num, string Raw);
+
+public static class SeatWire
+{
+    static readonly Regex Assign = new(
+        @"^(?<nick>[^\s:]+):\s+(?<task>[A-Za-z]+)\s+(?<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?<num>\d+)\b",
+        RegexOptions.CultureInvariant);
+
+    static readonly Regex Term = new(
+        @"The term '([^']+)' is not recognized as the name of a cmdlet, function, script file, or operable program",
+        RegexOptions.CultureInvariant);
+
+    static readonly Regex ErrorId = new(
+        @"FullyQualifiedErrorId\s*:\s*(\S+)",
+        RegexOptions.CultureInvariant);
+
+    public static SeatJob? ParseAssign(string? body, string nick)
+    {
+        var text = (body ?? "").Trim();
+        var match = Assign.Match(text);
+        if (!match.Success)
+        {
+            return null;
+        }
+        if (!match.Groups["nick"].Value.Equals(nick, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        var task = match.Groups["task"].Value.ToUpperInvariant();
+        if (task is not ("FR" or "MRB" or "UAT" or "FIX"))
+        {
+            return null;
+        }
+        return new SeatJob(task, match.Groups["repo"].Value, int.Parse(match.Groups["num"].Value).ToString(), text);
+    }
+
+    public static string? PrivmsgBody(string line)
+    {
+        var mark = line.IndexOf("PRIVMSG", StringComparison.OrdinalIgnoreCase);
+        if (mark < 0)
+        {
+            return null;
+        }
+        var rest = line[(mark + "PRIVMSG".Length)..];
+        var colon = rest.IndexOf(':');
+        if (colon < 0)
+        {
+            return null;
+        }
+        return rest[(colon + 1)..].Trim();
+    }
+
+    public static string Helo(string model, string nick, string build) =>
+        "HELO model=" + model + " nick=" + nick + " build=" + build;
+
+    public static string Ack(SeatJob job) => "ACK " + job.Task + " " + job.Repo + "#" + job.Num;
+
+    public static string GiveUp(SeatJob job, string reason) =>
+        "GIVEUP " + job.Task + " " + job.Repo + "#" + job.Num + " reason=" + reason;
+
+    public static string FailureSentence(string? blob)
+    {
+        var text = blob ?? "";
+        var term = Term.Match(text);
+        if (term.Success)
+        {
+            return "The term '" + term.Groups[1].Value + "' is not recognized as a command";
+        }
+        if (text.Contains("batch file cannot be found", StringComparison.OrdinalIgnoreCase))
+        {
+            return "The batch file cannot be found";
+        }
+        var stuck = NotStarted(text);
+        if (stuck.Length > 0)
+        {
+            return stuck;
+        }
+        var named = ErrorId.Match(text);
+        if (named.Success)
+        {
+            return named.Groups[1].Value;
+        }
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = string.Join(" ", raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (line.Length == 0 || line.StartsWith('+') || line.StartsWith("---") || line.StartsWith("At ", StringComparison.Ordinal) || line.StartsWith("CategoryInfo", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            if (line.StartsWith("0;grok", StringComparison.Ordinal) || line.StartsWith("agent-exit", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            if (line.Equals("ok", StringComparison.OrdinalIgnoreCase) || line.Equals("still working", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            return line.Length > 160 ? line[..157] + "..." : line;
+        }
+        return "";
+    }
+
+    public static string NotStarted(string? blob)
+    {
+        var text = blob ?? "";
+        if (text.Contains("Choose a sign-in method", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Sign in with ", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Choose a sign-in method";
+        }
+        return "";
+    }
+
+    public static string ExitReason(string? blob, string code)
+    {
+        var stuck = NotStarted(blob);
+        if (stuck.Length > 0)
+        {
+            return stuck;
+        }
+        var sentence = FailureSentence(blob);
+        if (sentence.Contains("Thinking", StringComparison.OrdinalIgnoreCase)
+            || sentence.Contains("Welcome to the new Grok Build", StringComparison.OrdinalIgnoreCase)
+            || sentence.Contains("Grok Build", StringComparison.OrdinalIgnoreCase)
+            || sentence.Contains("Starting session", StringComparison.OrdinalIgnoreCase))
+        {
+            return "agent exited while still thinking";
+        }
+        if (sentence.Length > 0)
+        {
+            return sentence;
+        }
+        return "agent exited " + code + " and the log did not say why";
+    }
+
+    public static string ReadBuild(string installRoot)
+    {
+        var version = Assembly.GetExecutingAssembly().GetName().Version;
+        if (version != null)
+        {
+            return version.ToString(3);
+        }
+        foreach (var rel in new[] { "VERSION", Path.Combine("bob", "VERSION") })
+        {
+            var path = Path.Combine(installRoot, rel);
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+            var line = File.ReadLines(path).FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(line))
+            {
+                return line.Trim();
+            }
+        }
+        return "unknown";
+    }
+
+    public static string FindAgent()
+    {
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in path.Split(Path.PathSeparator))
+        {
+            var exe = Path.Combine(dir.Trim(), "agent.exe");
+            if (File.Exists(exe))
+            {
+                return exe;
+            }
+        }
+        var home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".grok", "bin", "agent.exe");
+        if (File.Exists(home))
+        {
+            return home;
+        }
+        var admin = Path.Combine(@"C:\Users\Administrator\.grok\bin", "agent.exe");
+        return File.Exists(admin) ? admin : "";
+    }
+
+    public static string FindCopilot()
+    {
+        var known = Path.Combine(@"C:\Users\Administrator\AppData\Local\GitHubCopilotCLI", "copilot.exe");
+        if (File.Exists(known))
+        {
+            return known;
+        }
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in path.Split(Path.PathSeparator))
+        {
+            var exe = Path.Combine(dir.Trim(), "copilot.exe");
+            if (File.Exists(exe))
+            {
+                return exe;
+            }
+        }
+        return "";
+    }
+
+    public static string Workspace(string repo, string installRoot)
+    {
+        var leaf = repo.Split('/').LastOrDefault() ?? "";
+        if (leaf.Length == 0)
+        {
+            return "";
+        }
+        if (repo.EndsWith("/bobiverse", StringComparison.OrdinalIgnoreCase) && HasGit(installRoot))
+        {
+            return installRoot;
+        }
+        var path = Path.Combine(@"C:\ai", leaf);
+        if (!Directory.Exists(path))
+        {
+            return "";
+        }
+        if (!HasGit(path))
+        {
+            return "";
+        }
+        return path;
+    }
+
+    static bool HasGit(string path) =>
+        Directory.Exists(Path.Combine(path, ".git")) || File.Exists(Path.Combine(path, ".git"));
+}
