@@ -409,3 +409,5 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Test-only intake FRs (MRB #13554 / harvest tip #13556 MOVED):** confirm ear_cloud_workers helpers on merge-base before PASS; run pytest with downloaded tip + main-base module when seat git fetch is blocked. Do not park under common/.grok/skills/harvest (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_5cbb5739455244e4 -->
 - harvest SKILL line 267: do not land MRB playbooks in harvest book; re-file to bobiverse-bob-job-mrb (class MRB #12330 / #12360).
+<!-- harvest-tip:intake-in_ens_057cbf16f386 -->
+- Hostile MRB on jeeves perf FR: source-gate pytest on NextFromWork body is enough when change is a single hot-path read cache
