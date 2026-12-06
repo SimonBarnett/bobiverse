@@ -215,26 +215,26 @@ jobs:
           if (-not (Test-Path -LiteralPath $artifactExe)) { throw "missing staged $artifactExe" }
 
           function Test-HotpatchRefuses {
-            param([string[]]$Argv, [string]$WantSubstr)
+            param([hashtable]$BuildArgs, [string]$WantSubstr)
             $out = Join-Path $env:RUNNER_TEMP ("bob-ear-hotpatch-refuse-" + [guid]::NewGuid().ToString('n'))
             New-Item -ItemType Directory -Force -Path $out | Out-Null
             $msg = $null
             try {
-              & $build -RepoRoot $root -OutDir $out @Argv | Out-Null
+              & $build -RepoRoot $root -OutDir $out @BuildArgs | Out-Null
             } catch {
               $msg = $_.Exception.Message
             }
-            if (-not $msg) { throw "expected hotpatch refusal for $($Argv -join ' ')" }
+            if (-not $msg) { throw "expected hotpatch refusal for $($BuildArgs.Keys -join ',')" }
             if ($msg -notlike "*$WantSubstr*") {
               throw "refusal mismatch: got '$msg' want *$WantSubstr*"
             }
           }
 
-          Test-HotpatchRefuses -Argv @('-ExistingEarExe', (Join-Path $env:RUNNER_TEMP 'no-such-bob-ear.exe')) -WantSubstr 'ExistingEarExe missing'
+          Test-HotpatchRefuses -BuildArgs @{ ExistingEarExe = (Join-Path $env:RUNNER_TEMP 'no-such-bob-ear.exe') } -WantSubstr 'ExistingEarExe missing'
           $wrongLeaf = Join-Path $env:RUNNER_TEMP 'not-bob-ear.exe'
           Set-Content -Encoding ascii -LiteralPath $wrongLeaf -Value 'x'
-          Test-HotpatchRefuses -Argv @('-ExistingEarExe', $wrongLeaf) -WantSubstr 'must be named bob-ear.exe'
-          Test-HotpatchRefuses -Argv @('-ExistingEarExe', $artifactExe, '-Version', '9.9.9') -WantSubstr 'cannot be combined with -Version'
+          Test-HotpatchRefuses -BuildArgs @{ ExistingEarExe = $wrongLeaf } -WantSubstr 'must be named bob-ear.exe'
+          Test-HotpatchRefuses -BuildArgs @{ ExistingEarExe = $artifactExe; Version = '9.9.9' } -WantSubstr 'cannot be combined with -Version'
 
           $hostProj = Join-Path $root "bob\dotnet\BobEar.Host\BobEar.Host.csproj"
           $fixtureDir = Join-Path $env:RUNNER_TEMP "bob-ear-hotpatch-fixture"
