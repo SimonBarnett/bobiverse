@@ -948,6 +948,17 @@ def handle_report_post(
         return 400, b""
     if eid:
         webhook_queue.mark_done(home, eid, result={"ok": True, "changed": bool(out.changed)})
+    if out.changed:
+        try:
+            import digest_ws
+
+            doc_path = bobreport.digest_path(home)
+            if doc_path.is_file():
+                doc = json.loads(doc_path.read_text(encoding="utf-8"))
+                if isinstance(doc, dict):
+                    digest_ws.live.publish(doc)
+        except Exception:
+            pass
     if out.body is not None:
         return 200, out.body
     if not out.changed:
@@ -1580,6 +1591,15 @@ def make_handler(
                     self.close_connection = True
 
         def do_GET(self) -> None:
+            route = (self.path or "").split("?", 1)[0]
+            if route == "/bob/v1/report/ws":
+                import digest_ws
+
+                if digest_ws.wants_upgrade(self.headers):
+                    digest_ws.accept(self)
+                    return
+                self._reply(426, b'{"error":"upgrade_required"}')
+                return
             self._run("GET")
 
         def do_HEAD(self) -> None:
