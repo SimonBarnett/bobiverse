@@ -723,7 +723,7 @@ def row_stale_digest_gate_reason(row: dict) -> str | None:
         return None
     if digest_issue_reason(row):
         return None
-    title = str(row.get("title") or "").strip() or str(row.get("line") or "").strip()
+    title = _row_issue_title(row)
     if not STALE_DIGEST_TITLE_RE.match(title):
         return None
     if _depend_row_label_names(row):
@@ -2519,6 +2519,20 @@ def _job_title(row: dict) -> str:
     return ""
 
 
+def _row_issue_title(row: dict) -> str:
+    """FR #13551 / #13764: title for FR skip/gate heuristics on queue rows."""
+    title = str(row.get("title") or "").strip()
+    if title:
+        return title
+    return (_job_title(row) or str(row.get("line") or "")).strip()
+
+
+def row_skip_fr_digest_parent(row: dict) -> bool:
+    """FR #13764: SKIP_FR digest parents stay queued for Depends-on (never implement)."""
+    why = row_skip_fr_reason(row)
+    return why in ("fr_digest_kind", "label:fr-digest")
+
+
 def _job_age(row: dict, *, now: float | None = None) -> str:
     """Compact age from ts/accepted_ts (e.g. 5m, 2h, 1d)."""
     import time as _time
@@ -3700,10 +3714,7 @@ def row_skip_fr_reason(row: dict) -> str | None:
         return "hard_pin_umbrella"
     # Queue rows often store the issue title in ``line`` (offer/list); fall back so
     # mrb-home / harvest title skips still fire when ``title`` was never stamped.
-    # FR #13551: GIT announce lines embed the real title mid-line — use ``_job_title``.
-    title = str(row.get("title") or "").strip()
-    if not title:
-        title = (_job_title(row) or str(row.get("line") or "")).strip()
+    title = _row_issue_title(row)
     task = _canon_task(row)
     # FR #9424: MRB/FIX (and PR-shaped) rows often have labels=[]; never treat a
     # title that mentions fr-digest / board tokens as skip_fr.
@@ -22503,6 +22514,10 @@ def prune_unassignable_queue(home: Path) -> dict:
                 if task == "FR" and row_is_digest_gate(row):
                     keep.append(row)
                     continue
+                # FR #13764: fr-digest SKIP_FR parents are gate rows, not implement junk.
+                if task == "FR" and row_skip_fr_digest_parent(row):
+                    keep.append(row)
+                    continue
                 if task == "FR" and row_skip_fr_reason(row):
                     dropped_detail.append(f"{_row_drop_label(row)} skip_fr")
                     continue
@@ -24087,6 +24102,11 @@ def resync_from_github(
                 # but closed digests absent from want still fall through to removal
                 # (MRB #9834: do not bypass closure reconciliation).
                 if task_u == "FR" and digest_issue_reason(row):
+                    if not (_row_fetched(repo_s) and job_k not in want):
+                        keep.append(row)
+                        continue
+                # FR #13764: keep digest parents marked label:fr-digest / Kind: fr-digest.
+                if task_u == "FR" and row_skip_fr_digest_parent(row):
                     if not (_row_fetched(repo_s) and job_k not in want):
                         keep.append(row)
                         continue
