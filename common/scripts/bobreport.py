@@ -1520,7 +1520,7 @@ _JOB_END_RE = re.compile(
 
 
 _SHOP_TASKS = ("MRB", "FR", "PR", "UAT", "FIX")
-_DIGEST_TASK_TYPES = ("PR", "MRB", "FIX", "UAT")
+_DIGEST_TASK_TYPES = ("FR", "MRB", "FIX", "UAT")
 _REPO_NUM_RE = re.compile(r"(?i)^([^/\s]+/[^#\s]+)/?#([A-Za-z0-9][A-Za-z0-9-]{0,40})$")
 
 
@@ -1542,13 +1542,21 @@ def _seat_machine_id(nick: str) -> str:
 
 
 def digest_task_type(task: str) -> str:
-    """Seat digest work always leads with PR, MRB, FIX, or UAT. FR is a pull request."""
+    """Work-string prefix: FR, MRB, FIX, UAT; legacy shop ``PR`` unchanged (FR #13675)."""
     task_u = (task or "").strip().upper()
-    if task_u == "FR":
-        return "PR"
+    if task_u in _DIGEST_TASK_TYPES or task_u == "PR":
+        return task_u
+    return "FR"
+
+
+def digest_job_type_field(task: str) -> str:
+    """Persisted ``job_type`` on worker-work rows: FR, MRB, FIX, or UAT only."""
+    task_u = (task or "").strip().upper()
     if task_u in _DIGEST_TASK_TYPES:
         return task_u
-    return "PR"
+    if task_u == "PR":
+        return "FR"
+    return "FR"
 
 
 def shop_task_work(task: str, repo: str, number: str) -> str:
@@ -1564,6 +1572,14 @@ def shop_task_work(task: str, repo: str, number: str) -> str:
     return clean_worker_work(label)
 
 
+def _task_from_shop_token(token: str) -> str:
+    text = " ".join((token or "").split())
+    parts = text.split(None, 1)
+    if len(parts) >= 1 and parts[0].upper() in _SHOP_TASKS:
+        return parts[0].upper()
+    return ""
+
+
 def _linked_shop_work(token: str) -> str:
     """Turn ``FR owner/repo#n`` or ``owner/repo#n`` into a GitHub-linked work string."""
     text = " ".join((token or "").split())
@@ -1577,6 +1593,15 @@ def _linked_shop_work(token: str) -> str:
     if not m:
         return clean_worker_work(text)
     return shop_task_work(task, m.group(1).rstrip("/"), m.group(2)) or clean_worker_work(text)
+
+
+def _doing_worker_work_fields(task: str, work: str, nick: str) -> dict:
+    """Shared doing-row fields for ear worker-work posts (FR #13675 job_type)."""
+    fields = _seat_work_fields(nick)
+    jt = digest_job_type_field(task)
+    if jt:
+        fields["job_type"] = jt
+    return fields
 
 
 def _seat_work_fields(nick: str) -> dict:
@@ -1611,7 +1636,7 @@ def job_mark_worker_payload(body: str, speaker: str = "") -> dict | None:
             "work": work,
             "working_on": work,
         }
-        row.update(_seat_work_fields(nick))
+        row.update(_doing_worker_work_fields(_task_from_shop_token(start.group(2)), work, nick))
         return row
     end = _JOB_END_RE.match(text)
     if end:
@@ -1655,7 +1680,7 @@ def job_mark_worker_payload(body: str, speaker: str = "") -> dict | None:
             "work": work,
             "working_on": work,
         }
-        row.update(_seat_work_fields(who))
+        row.update(_doing_worker_work_fields(str(parsed.task or ""), work, who))
         return row
     if verb in ("DONE", "NACK", "GIVEUP"):
         row = {
@@ -1773,6 +1798,9 @@ def _coerce_worker_list(raw: object, *, now: float | None = None) -> list[dict]:
         work_since = _work_since_iso(ent.get("work_since"))
         if work_since:
             row["work_since"] = work_since
+        job_type = str(ent.get("job_type") or "").strip().upper()
+        if job_type in _DIGEST_TASK_TYPES:
+            row["job_type"] = job_type
         if isinstance(ent.get("last_exit"), dict):
             row["last_exit"] = coerce_last_exit(ent["last_exit"])
         out.append(row)
@@ -4730,9 +4758,17 @@ def _apply_worker_op(home: Path, op: str, mid: str, payload: dict, briefer_nick:
                     row["work"] = "waiting"
         else:
             row["work"] = ""
+            row.pop("job_type", None)
             # Idle / remove progress markers so tray does not show a stale phase.
             row.pop("last_progress", None)
             row.pop("progress_phase", None)
+        job_type = str(payload.get("job_type") or "").strip().upper()
+        if job_type in _DIGEST_TASK_TYPES:
+            row["job_type"] = job_type
+        elif work_raw is not None and row["state"] in ("doing", "offered") and row.get("work"):
+            m_jt = re.match(r"^(FR|MRB|FIX|UAT|PR)\b", str(row.get("work") or ""))
+            if m_jt:
+                row["job_type"] = digest_job_type_field(m_jt.group(1))
         if payload.get("clear_progress"):
             row.pop("last_progress", None)
             row.pop("progress_phase", None)
