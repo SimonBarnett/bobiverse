@@ -4487,6 +4487,25 @@ def write_skill_dag_mcp_config(
     return cfg
 
 
+def write_grok_home_skill_dag_mcp_config(grok_home: str | Path) -> Path | None:
+    """FR #13133: seed HTTP skill-dag into seat ``run/grok-home/config.toml``.
+
+    Grok Build cloud shops use per-seat ``GROK_HOME``; project ``.grok/config.toml``
+    alone does not always join the dynamic MCP catalog (class of marchhare-cloud1 MRB).
+    """
+    home = Path(grok_home)
+    if not str(grok_home or "").strip():
+        return None
+    home.mkdir(parents=True, exist_ok=True)
+    cfg = home / "config.toml"
+    block = skill_dag_remote_mcp_toml_block()
+    text = cfg.read_text(encoding="utf-8") if cfg.is_file() else ""
+    new = _upsert_skill_dag_toml(text, block)
+    if text != new or not cfg.is_file():
+        cfg.write_text(new, encoding="utf-8")
+    return cfg
+
+
 def write_skill_dag_mcp_config_if_agent(spec: LaunchSpec) -> None:
     if not getattr(spec, "write_skill_dag_mcp", False):
         return
