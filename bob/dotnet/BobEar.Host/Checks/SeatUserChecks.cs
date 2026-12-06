@@ -12,6 +12,7 @@ public static class SeatUserChecks
             "select" => SelectCases(),
             "wire" => WireGiveUp(),
             "exports" => ExportCases(),
+            "wts-exports" => WtsExports(),
             _ => Unknown(name),
         };
     }
@@ -88,6 +89,20 @@ public static class SeatUserChecks
         var startProgramBody = startIdx > 0 ? startProgram[..startIdx] : startProgram;
         Console.WriteLine(startProgramBody.Contains("SeatUserSession.SelectLoggedOnLive()", StringComparison.Ordinal) ? "start-program-session=yes" : "start-program-session=no");
         return 0;
+    }
+
+    static int WtsExports()
+    {
+        var src = File.ReadAllText(HostChecks.FindSource("SeatUserSession.cs"));
+        static bool Ok(string text, string good, string bad) =>
+            text.Contains(good, StringComparison.Ordinal) && !text.Contains(bad, StringComparison.Ordinal);
+
+        var ok = Ok(src, "WTSGetActiveConsoleSessionId", "WtsGetActiveConsoleSessionId")
+            && Ok(src, "WTSEnumerateSessions", "WtsEnumerateSessions")
+            && Ok(src, "WTSFreeMemory", "WtsFreeMemory")
+            && Ok(src, "WTSQueryUserToken", "WtsQueryUserToken");
+        Console.WriteLine(ok ? "wts-exports=yes" : "wts-exports=no");
+        return ok ? 0 : 1;
     }
 
     static int WireGiveUp()

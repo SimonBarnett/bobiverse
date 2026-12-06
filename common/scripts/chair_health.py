@@ -667,6 +667,29 @@ def resync_cycle(
     return out
 
 
+def format_github_resync_irc_line(ask: dict) -> str:
+    """FR #13744: one IRC fragment for the BobWebhooks github-resync leg of !resync."""
+    if not ask.get("post_ok"):
+        err = ask.get("error") or f"http_{ask.get('http_status') or 'fail'}"
+        return f"github_resync: failed ({err})"
+    wh = ask.get("webhook")
+    if not isinstance(wh, dict):
+        return "github_resync: failed (no webhook body)"
+    if wh.get("ok") is False and wh.get("error"):
+        return f"github_resync: failed error={wh['error']}"
+    added = int(wh.get("added") or 0)
+    repos = wh.get("repos") or []
+    nrepos = len(repos) if isinstance(repos, list) else 0
+    note = str(wh.get("note") or "").strip()
+    line = f"github_resync: ok added={added} repos={nrepos}"
+    if note:
+        line += f" note={note}"
+    err = wh.get("error")
+    if err and added == 0:
+        line = f"github_resync: failed error={err}"
+    return line
+
+
 def report_chair_job_failure(exc: BaseException, *, site: str) -> None:
     """FR #13148: one deduped intake for a chair background job failure."""
     try:
@@ -813,7 +836,7 @@ class ChairJobs:
         self.next_intake_outbox = 0.0
         self._intake_backoff_s = INTAKE_OUTBOX_S
 
-    def request_resync(self) -> None:
+    def request_resync(self) -> dict:
         # !sync / !resync asks BobWebhooks to resync. The chair does not call GitHub.
         self.next_resync = 0.0
         with contextlib.suppress(Exception):
@@ -824,15 +847,32 @@ class ChairJobs:
             os.environ.get("BOB_WEBHOOKS_RESYNC_URL")
             or "http://127.0.0.1:7700/bob/v1/resync"
         ).strip()
+        out: dict = {"post_ok": False, "http_status": None, "webhook": None, "error": None}
         try:
+            import json as _json
             import urllib.request
 
-            req = urllib.request.Request(url, data=b"{}", method="POST")
+            req = urllib.request.Request(
+                url, data=b'{"wait":true}', method="POST"
+            )
             req.add_header("Content-Type", "application/json")
-            with urllib.request.urlopen(req, timeout=4) as resp:
-                self.log(f"INFO resync asked webhooks status={getattr(resp, 'status', '')}")
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                out["http_status"] = int(getattr(resp, "status", 0) or 0)
+                out["post_ok"] = 200 <= out["http_status"] < 300
+                raw = resp.read()
+                self.log(
+                    f"INFO resync asked webhooks status={out['http_status']} "
+                    f"bytes={len(raw)}"
+                )
+                if raw and out["post_ok"]:
+                    try:
+                        out["webhook"] = _json.loads(raw.decode("utf-8"))
+                    except (UnicodeDecodeError, ValueError, TypeError):
+                        out["error"] = "invalid-json"
         except Exception as exc:  # noqa: BLE001
+            out["error"] = f"{type(exc).__name__}: {exc}"
             self._warn_job_failure("resync-webhooks", exc)
+        return out
 
     def _maybe_pull_resync_forward_after_skip(self, now: float) -> None:
         """FR #4422: after budget-backoff, schedule retry at rate-limit reset (not only +RESYNC_S)."""

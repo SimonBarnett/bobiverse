@@ -89,6 +89,24 @@ python -c "import json,sys; print(json.dumps({'body': open(sys.argv[1],encoding=
 - Prefer same-repo `Closes #N` on its own line near the top of the body.
 - Full-form `Closes owner/repo#N` alone may leave the field empty on some repos.
 
+## Originating FR + NOT_PLANNED close (FR #13755)
+
+Do **not** `gh issue close <originating-fr> --reason "not planned"` while an **OPEN** implement PR still lists that issue in `closingIssuesReferences` or carries `Closes owner/repo#N` (class #13740 / PR #13743). The issue should close on **merge**, or only after explicit intentional abandon.
+
+Before closing the originating FR as not planned:
+
+```powershell
+python common/scripts/fr_issue_close_guard.py check-close --repo OWNER/REPO --issue N --originating --reason "not planned"
+```
+
+When a seat closed too early, reopen before MRB merge:
+
+```powershell
+gh issue reopen N --repo OWNER/REPO --comment "Reopened: open implement PR still carries Closes; FR #13755"
+```
+
+`--reason "not planned"` remains correct for **duplicate** issues (not the originating FR).
+
 ## Merge races
 
 - GraphQL `gh pr merge` can briefly say not mergeable while UI is CLEAN; retry REST:

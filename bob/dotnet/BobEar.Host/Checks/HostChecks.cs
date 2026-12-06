@@ -63,6 +63,8 @@ public static class HostChecks
                 return JobTypeCheck();
             case "dial":
                 return DialChecks.Run();
+            case "reconcile-reupsert":
+                return ReconcileReupsert();
             default:
                 Console.Error.WriteLine("unknown host check");
                 return 1;
@@ -307,6 +309,62 @@ public static class HostChecks
         var ok = hit.Count == 1 && hit[0] == 10 && kept.Count == 0;
         Console.WriteLine(ok ? "ok" : "bad");
         return ok ? 0 : 1;
+    }
+
+    static int ReconcileReupsert()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "reconcile-reupsert-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var listed = Path.Combine(root, "workers.json");
+        File.WriteAllText(listed, "{\"worker_list\":[{\"nick\":\"marchhare-cursor2\"}]}");
+        var savedWorkers = Environment.GetEnvironmentVariable("BOB_DIGEST_WORKERS_FIXTURE");
+        var savedCapture = Environment.GetEnvironmentVariable("BOB_DIGEST_CAPTURE");
+        var savedNoAgent = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT");
+        Environment.SetEnvironmentVariable("BOB_DIGEST_WORKERS_FIXTURE", listed);
+        Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", "1");
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
+        SeatDigest.ResetReconcileForTests();
+        SeatDigest.Captured.Clear();
+        var doing = false;
+        var idle = false;
+        var invented = false;
+        try
+        {
+            ShopRoster.Reset();
+            SeatDigest.Doing("marchhare", "marchhare-cursor1", "composer-2.5", "cursor", "SimonBarnett/bobiverse#13742", "MRB", _ => { });
+            ShopRoster.Note("marchhare", ":irc 353 Bob-marchhare = #marchhare :Bob-marchhare @marchhare-cursor1 @marchhare-cursor2");
+            ShopRoster.Note("marchhare", ":irc 366 Bob-marchhare #marchhare :End of /NAMES list");
+            var lines = new List<string>();
+            SeatDigest.Reconcile("marchhare", lines.Add);
+            doing = SeatDigest.Captured.Any(line => line == "re-upsert marchhare-cursor1 doing MRB SimonBarnett/bobiverse#13742");
+            SeatDigest.ResetReconcileForTests();
+            SeatDigest.Captured.Clear();
+            ShopRoster.Reset();
+            ShopRoster.Note("marchhare", ":irc 353 Bob-marchhare = #marchhare :Bob-marchhare @marchhare-cursor3");
+            ShopRoster.Note("marchhare", ":irc 366 Bob-marchhare #marchhare :End of /NAMES list");
+            SeatDigest.Reconcile("marchhare", _ => { });
+            invented = SeatDigest.Captured.Any(line => line.StartsWith("re-upsert", StringComparison.Ordinal));
+            SeatDigest.ResetReconcileForTests();
+            SeatDigest.Captured.Clear();
+            ShopRoster.Reset();
+            SeatDigest.Start("marchhare", "marchhare-cursor4", "composer-2.5", "cursor", _ => { });
+            ShopRoster.Note("marchhare", ":irc 353 Bob-marchhare = #marchhare :Bob-marchhare @marchhare-cursor4");
+            ShopRoster.Note("marchhare", ":irc 366 Bob-marchhare #marchhare :End of /NAMES list");
+            SeatDigest.Reconcile("marchhare", _ => { });
+            idle = SeatDigest.Captured.Any(line => line == "re-upsert marchhare-cursor4 idle");
+        }
+        finally
+        {
+            ShopRoster.Reset();
+            Environment.SetEnvironmentVariable("BOB_DIGEST_WORKERS_FIXTURE", savedWorkers);
+            Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", savedCapture);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", savedNoAgent);
+        }
+        Console.WriteLine(doing && idle && !invented ? "reconcile-reupsert=yes" : "reconcile-reupsert=no");
+        Console.WriteLine(doing ? "doing-reupsert=yes" : "doing-reupsert=no");
+        Console.WriteLine(idle ? "idle-reupsert=yes" : "idle-reupsert=no");
+        Console.WriteLine(invented ? "invented-job=yes" : "invented-job=no");
+        return doing && idle && !invented ? 0 : 1;
     }
 
     static int SeatLink()

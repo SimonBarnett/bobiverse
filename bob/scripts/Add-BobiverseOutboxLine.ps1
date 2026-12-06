@@ -1,4 +1,5 @@
 # FR #4363: share-safe append to seat/ear outbox.txt under concurrent drain.
+# FR #13759: leading newline when the file tail has no LF/CR (no glued PRIVMSG lines).
 # bob-worker drain_outbox does os.replace while agents often Add-Content; WinPS
 # then throws "Stream was not readable" / GetContentWriterArgumentError.
 # Prefer this helper (FileShare.ReadWrite + retry) over bare Add-Content.
@@ -17,7 +18,17 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding $false
-$payload = ([string]$Line).TrimEnd("`r", "`n") + "`n"
+$prefix = ''
+if (Test-Path -LiteralPath $Path) {
+    $tail = [System.IO.File]::ReadAllBytes($Path)
+    if ($tail.Length -gt 0) {
+        $last = [int]$tail[$tail.Length - 1]
+        if ($last -ne 10 -and $last -ne 13) {
+            $prefix = "`n"
+        }
+    }
+}
+$payload = $prefix + ([string]$Line).TrimEnd("`r", "`n") + "`n"
 $bytes = $utf8.GetBytes($payload)
 $parent = Split-Path -Parent $Path
 

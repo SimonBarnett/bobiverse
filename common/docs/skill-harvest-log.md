@@ -828,6 +828,18 @@ Conflict-fix MRB when PR already merged: re-verify origin/main, hostile-run scop
 
 Books: bobiverse-bob-job-mrb. Refs: SimonBarnett/bobiverse#10888
 
+## 2026-12-06 - digest shop missing after worker-work 204 (FR #13766)
+
+Frozen chair webhooks.exe predating bobreport pool-merge worker_list floor can drop digest rows on ear POST merge; compare exe to main before blaming job_type; ear reconcile does not re-upsert IRC-present nicks absent from digest.
+
+Books: bobiverse-bob-troubleshooting. Refs: Closes SimonBarnett/bobiverse#13766; lessons #13757/#13758 absorbed by PR #13761.
+
+## 2026-12-06 - MRB pack MSI globs not bare jeeves-* (FR #13745 / MRB #122)
+
+Pack-JeevesAgentRelease and similar MRB pack guards must forbid chair MSI assets with `jeeves-*.msi`, not a bare `jeeves-*` prefix that rejects `jeeves-agent-AGENTS.md`. MOVED from harvest intake in_ens_bf4aeb601c37 to bobiverse-bob-job-mrb.
+
+Books: bobiverse-bob-job-mrb. Refs: SimonBarnett/bobiverse#13745
+
 ## 2026-12-01 FR #11193 harvest cite IrcSessionNamesChannelArgsTests
 
 Closed harvest bundle PR #11188 cited nonexistent `WssAgpkSessionTests` for IRC 353/366 channel arg indexing. On main pin `IrcSessionNamesChannelArgsTests` (or `IrcSessionShellJobsUpdateTests` bootstrap); reserve `WssAgpkSessionTests` for FR #11055 tip.
