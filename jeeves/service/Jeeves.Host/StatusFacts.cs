@@ -392,6 +392,36 @@ public static class StatusFacts
         }
     }
 
+    static void DropGitjobs(string kind, string repo, int number)
+    {
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("JEEVES_WORK_FILE")))
+        {
+            return;
+        }
+        var url = Environment.GetEnvironmentVariable("JEEVES_GITLOCAL_URL");
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = "http://127.0.0.1:7700/gitlocal";
+        }
+        var task = kind.ToUpperInvariant();
+        var issue = "#" + number;
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+            var drop = JsonSerializer.Serialize(new { bucket = "unaccepted", repo, task, issue_id = issue });
+            using var dropContent = new StringContent(drop, System.Text.Encoding.UTF8, "application/json");
+            using var dropRequest = new HttpRequestMessage(HttpMethod.Delete, url) { Content = dropContent };
+            client.Send(dropRequest);
+            var done = JsonSerializer.Serialize(new { bucket = "done", repo, task, issue_id = issue, result = "NACK" });
+            using var doneContent = new StringContent(done, System.Text.Encoding.UTF8, "application/json");
+            using var doneRequest = new HttpRequestMessage(HttpMethod.Post, url) { Content = doneContent };
+            client.Send(doneRequest);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
     static string? ReadWorkJson()
     {
         var file = Environment.GetEnvironmentVariable("JEEVES_WORK_FILE");
@@ -606,7 +636,7 @@ public static class StatusFacts
         _ => 4,
     };
 
-    public static bool NoteDone(string kind, string repo, int number)
+    public static bool NoteDone(string kind, string repo, int number, string result = "")
     {
         foreach (var path in BoredQueuePaths())
         {
@@ -616,32 +646,42 @@ public static class StatusFacts
                 {
                     continue;
                 }
-                if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject node || node["unaccepted"] is not JsonArray open)
+                if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject node)
                 {
                     return false;
                 }
-                JsonObject? hit = null;
-                for (var i = open.Count - 1; i >= 0; i--)
-                {
-                    if (open[i] is not JsonObject row || !SameJob(row, kind, repo, number))
-                    {
-                        continue;
-                    }
-                    hit = row;
-                    open.RemoveAt(i);
-                    break;
-                }
-                if (hit is null)
-                {
-                    return false;
-                }
-                hit["state"] = "done";
                 if (node["done"] is not JsonArray done)
                 {
                     done = new JsonArray();
                     node["done"] = done;
                 }
-                done.Add(hit);
+                var moved = false;
+                foreach (var bucket in new[] { "unaccepted", "accepted" })
+                {
+                    if (node[bucket] is not JsonArray rows)
+                    {
+                        continue;
+                    }
+                    for (var i = rows.Count - 1; i >= 0; i--)
+                    {
+                        if (rows[i] is not JsonObject row || !SameJob(row, kind, repo, number))
+                        {
+                            continue;
+                        }
+                        rows.RemoveAt(i);
+                        row["state"] = "done";
+                        if (!string.IsNullOrEmpty(result))
+                        {
+                            row["result"] = result;
+                        }
+                        done.Add(row);
+                        moved = true;
+                    }
+                }
+                if (!moved)
+                {
+                    return false;
+                }
                 var tmp = path + ".tmp";
                 File.WriteAllText(tmp, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
                 File.Move(tmp, path, true);
@@ -766,13 +806,19 @@ public static class StatusFacts
         public string Accept(SeatView seat, string kind, string repo, int number) => _inner.Accept(seat, kind, repo, number);
         public string Finish(SeatView seat, string verb, string kind, string repo, int number, string detail)
         {
+            var nack = verb.Equals("NACK", StringComparison.OrdinalIgnoreCase);
             if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
-                || detail.Contains("already finished", StringComparison.OrdinalIgnoreCase))
+                || detail.Contains("already finished", StringComparison.OrdinalIgnoreCase)
+                || nack)
             {
-                NoteDone(kind, repo, number);
+                NoteDone(kind, repo, number, nack ? "NACK" : "");
+            }
+            if (nack)
+            {
+                DropGitjobs(kind, repo, number);
             }
             if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
-                || verb.Equals("NACK", StringComparison.OrdinalIgnoreCase)
+                || nack
                 || verb.Equals("GIVEUP", StringComparison.OrdinalIgnoreCase))
             {
                 KeepIssued(repo, kind, number, seat.Nick);

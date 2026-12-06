@@ -239,6 +239,9 @@ public static class Program
                 }
                 var still = StatusFacts.NextFromWork();
                 Console.WriteLine("giveup-still=" + (still is null ? "" : still.Kind + " " + still.Repo + "#" + still.Number));
+                Console.WriteLine(StatusFacts.NoteDone("FR", "SimonBarnett/bobiverse", 2, "NACK") ? "nack-noted" : "nack-miss");
+                var nackLeft = StatusFacts.NextUnaccepted();
+                Console.WriteLine("nack-left=" + (nackLeft is null ? "" : nackLeft.Kind + " " + nackLeft.Repo + "#" + nackLeft.Number));
                 return 0;
             case "note-done":
                 if (!int.TryParse(args.ElementAtOrDefault(3), out var doneNumber))
