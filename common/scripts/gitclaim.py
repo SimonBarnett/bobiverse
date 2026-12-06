@@ -6736,6 +6736,9 @@ def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **e
             if not (isinstance(r, dict) and _same(r, store_repo, claim.task, claim.id))
         ]
         return "skipped"
+    # FR #13700: never enqueue MRB for merged/closed tips (owner merge before review).
+    if claim.task == "MRB" and not mrb_claim_targets_live_open_pull(claim):
+        return "skipped"
     store_repo = canonical_queue_repo(claim.repo)
     if _nack_cleared(doc, store_repo, claim.task, claim.id):
         for bucket in ("unaccepted", "accepted"):
@@ -8597,6 +8600,32 @@ def list_open_prs_explicit_non_default_base(prs) -> list[dict]:
     return out
 
 
+def github_pull_blob_is_live_open(pr: dict | None) -> bool:
+    """True when a GitHub pull blob is still open (not merged/closed).
+
+    FR #13700: stale list payloads or race windows must not enqueue MRB on tips
+    that are already merged (class bobiverse#13700 / owner merge before MRB).
+    """
+    if not isinstance(pr, dict):
+        return False
+    st = str(pr.get("state") or "open").strip().lower()
+    if st and st != "open":
+        return False
+    if pr.get("merged") is True:
+        return False
+    return True
+
+
+def mrb_claim_targets_live_open_pull(claim: "GitClaim") -> bool:
+    """FR #13700: refuse MRB enqueue when the claim is for a closed/merged pull."""
+    st = str(getattr(claim, "state", "") or "open").strip().lower()
+    if st and st != "open":
+        return False
+    if getattr(claim, "merged", None) is True:
+        return False
+    return True
+
+
 def open_pr_expects_mrb_or_fix_row(
     pr: dict | None,
     *,
@@ -8615,6 +8644,8 @@ def open_pr_expects_mrb_or_fix_row(
     id -> lowest PR number) to ignore a twin that resync will not queue.
     """
     if not isinstance(pr, dict):
+        return False
+    if not github_pull_blob_is_live_open(pr):
         return False
     if pr.get("draft") is True:
         return False
@@ -8820,6 +8851,16 @@ def heal_open_prs_missing_mrb(
                     refused += 1
                     details.append(
                         {"repo": pr_repo, "number": num, "result": "refused:pr_not_in_list"}
+                    )
+                    continue
+                if not github_pull_blob_is_live_open(pr):
+                    skipped += 1
+                    details.append(
+                        {
+                            "repo": pr_repo,
+                            "number": num,
+                            "result": "skipped:pull_not_open",
+                        }
                     )
                     continue
                 # claim_from_github_issue treats /pull/ URLs (and pull_request blobs) as MRB.
@@ -11751,7 +11792,9 @@ def _purge_dead_mrb_unaccepted(
             # FR #4968: purge uses mrb_row_purge_dead_reason so lesson_of_lesson
             # still drops (offer path deliberately omits that refuse - FR #6340).
             why = mrb_row_purge_dead_reason(row, pr_exists=row_pr)
-            if why is not None or not mrb_row_offerable(row, pr_exists=row_pr):
+            if why is not None or not mrb_row_offerable(
+                row, pr_exists=row_pr, doc=doc
+            ):
                 if why is None:
                     why = "not_offerable"
                 _log_queue_purge(
@@ -11914,7 +11957,7 @@ def _mrb_is_dead(doc: dict, row: dict, *, pr_exists=None, home: Path | None = No
     row_pr = None if row_needs_human(row, "") else pr_exists
     if mrb_already_done(doc, row, home=home, pr_exists=row_pr):
         return True
-    return not mrb_row_offerable(row, pr_exists=row_pr)
+    return not mrb_row_offerable(row, pr_exists=row_pr, doc=doc)
 
 
 
@@ -23133,6 +23176,13 @@ def resync_from_github(
                 continue
             num = pr.get("number")
             if not isinstance(num, int):
+                continue
+            if not github_pull_blob_is_live_open(pr):
+                print(
+                    f"resync skip non-open PR {repo}#{num} "
+                    f"state={pr.get('state')!s} merged={pr.get('merged')!s}",
+                    flush=True,
+                )
                 continue
             title = str(pr.get("title") or "")
             body = str(pr.get("body") or "")
