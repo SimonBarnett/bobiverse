@@ -260,3 +260,32 @@ def test_enforce_ear_runtime_scripts_survives_identity_lookup(tmp_path, monkeypa
 
     monkeypatch.setattr(irc_agent, "_enforce_ear_runtime_scripts", boom)
     irc_agent.enforce_ear_runtime_scripts(tmp_path, tmp_path / "provenance.txt")
+
+
+def test_safe_platform_when_platform_lookup_fails(monkeypatch):
+    def boom():
+        raise OSError("No User exists for *")
+
+    monkeypatch.setattr(crash_report.platform, "platform", boom)
+    assert crash_report.safe_platform().startswith("win32-")
+
+
+def test_format_report_survives_platform_lookup_failure(monkeypatch):
+    def boom():
+        raise OSError("No User exists for *")
+
+    monkeypatch.setattr(crash_report.platform, "platform", boom)
+
+    try:
+        raise RuntimeError("hash probe")
+    except RuntimeError as exc:
+        title, body, sig = crash_report.format_report(
+            exe="bob-ear",
+            exc_type=type(exc),
+            exc_value=exc,
+            tb=exc.__traceback__,
+            version="1.0.8",
+        )
+    assert "platform=`win32-" in body
+    assert f"crash-sig:{sig}" in body
+    assert title.startswith("crash: bob-ear")

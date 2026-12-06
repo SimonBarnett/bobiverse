@@ -213,24 +213,9 @@ def prime_cloud_seat_config(env: dict[str, str], install_root: Path | str | None
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
     if not (env.get("BOB_CONFIG_DIR") or "").strip():
         env["BOB_CONFIG_DIR"] = str(root / "config")
-    from repo_clone_store import ensure_repo_clone, git_refs_heads_writable, repo_leaf
+    from repo_clone_store import prime_bobiverse_repo_clone_env
 
-    leaf = repo_leaf("SimonBarnett/bobiverse")
-    if not leaf:
-        return
-    env_key = f"BOB_REPO_CLONE_{leaf}"
-    if str(env.get(env_key) or "").strip():
-        return
-    if git_refs_heads_writable(root):
-        return
-    clone, _err, _detail = ensure_repo_clone(
-        "SimonBarnett/bobiverse",
-        env,
-        install_root=root,
-        provision=True,
-    )
-    if clone:
-        env[env_key] = clone
+    prime_bobiverse_repo_clone_env(env, root, provision=True)
 
 
 def bind_cursor_cloud_api_key(env: dict[str, str], install_root: Path | str | None) -> str:
@@ -1147,7 +1132,7 @@ def _grok_agent_exe_for_launcher() -> str | None:
 
 
 def ensure_cloud_grok_skill_dag_mcp(workspace: str) -> Path | None:
-    """FR #12403 / #12418 / #13104: Grok agent.exe loads project ``.grok/config.toml``, not Cursor ``mcp.json``.
+    """FR #12403 / #12418 / #12674 / #13104: Grok loads project ``.grok/config.toml``.
 
     When the Weights Bob row routes a cloud seat to ``agent.exe``, seed the HTTP
     skill-dag catalog so GetDynamicTools exposes the ``skill-dag`` namespace.

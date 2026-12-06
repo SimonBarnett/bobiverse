@@ -7,7 +7,7 @@
 
 Default public base: `https://bob.ntsa.uk` (FR #5272 / FR #6142 / FR #6166). IRC host stays `irc.ntsa.uk` (TLS 6697); never use the IRC hostname for `/bob/v1/*` HTTP (Hours and all other HTTP examples below use `bob.ntsa.uk`). Local listener often `127.0.0.1:7700` (align IIS; do not bake `:19781`).
 
-Auth: **report / intake / jira / hours need no password** (v0.1.16). Nothing to copy between machines for those routes. Protection is validation instead: body size caps (413), strict JSON/op schema (400), per-machine rate limit (429), GitHub hooks only for allow-listed owners (`BOB_GIT_OWNERS`, default `SimonBarnett`; 403 otherwise), and `POST /bob/v1/report` only from machine ids on the **roster Jeeves publishes** (`registered-machines.json`, mirrored from ChanServ by the chair; 403 otherwise). The receiver only reads that file - it never talks to ChanServ or IRC. A stray `X-Bob-Secret` header is ignored. `POST /bob/v1/intake`, `POST|GET /bob/v1/jira`, and `POST|GET /bob/v1/hours` stay open with their own rate limits / schema gates (hours also rejects obvious credential fields and never logs request bodies).
+Auth: **report / intake / jira / hours need no password** (v0.1.16). Nothing to copy between machines for those routes. Protection is validation instead: body size caps (413), strict JSON/op schema (400), per-machine rate limits (429) on `POST /bob/v1/report`, `/bob/v1/git`, `POST|GET /bob/v1/jira`, and hours routes, GitHub hooks only for allow-listed owners (`BOB_GIT_OWNERS`, default `SimonBarnett`; 403 otherwise), and `POST /bob/v1/report` only from machine ids on the **roster Jeeves publishes** (`registered-machines.json`, mirrored from ChanServ by the chair; 403 otherwise). The receiver only reads that file - it never talks to ChanServ or IRC. A stray `X-Bob-Secret` header is ignored. **`POST /bob/v1/intake` is not rate limited** (FR #13604 / #13615): it never returns **429**; allow-list and schema gates still apply. `POST|GET /bob/v1/jira` and `POST|GET /bob/v1/hours` stay open with those per-route limits plus schema gates (hours also rejects obvious credential fields and never logs request bodies). GitHub filing for intake is paced by the BobWebhooks poll (**Intake (gitjobs)** below), not by HTTP 429 on POST.
 
 **Git HMAC (FR #7467, optional):** when `BOB_GIT_WEBHOOK_SECRET_FILE` or `<BOB_CONFIG_DIR>/github-webhook.secret` exists, `POST /bob/v1/git` requires `X-Hub-Signature-256` (HMAC-SHA256 over the raw body). Invalid signatures always return **401**. `BOB_GIT_ALLOW_UNSIGNED=1` allows a *missing* signature only (migration). With no secret file the unsigned owner-gated contract is unchanged. Real 4xx bodies are compact JSON `{"ok":false,"error":"<fixed reason>"}`. Processing failures return **503** `{"error":"processing deferred"}` with `Retry-After` and keep the durable envelope pending.
 
@@ -188,7 +188,7 @@ curl -sS -X POST "https://bob.ntsa.uk/bob/v1/intake" \
   -d "{\"kind\":\"harvest\",\"title\":\"example lesson\",\"body\":\"…\",\"repo\":\"SimonBarnett/bobiverse\"}"
 ```
 
-Optional **`dedupe_key`** (FR #4963, at most 128 chars; else `400 bad_dedupe_key`): scoped per `repo`. When omitted on `kind=issue|fr`, intake derives a stable `msgfp:` key from a normalized title+body fingerprint (FR #6196: strips timestamps, intake ids, machine-pid nicks, `lag_s`, `elapsed_ms`, job ids; exact match only; no fuzzy merge). An explicit `dedupe_key` is tried first. Decision order after allowlist/rate/redaction:
+Optional **`dedupe_key`** (FR #4963, at most 128 chars; else `400 bad_dedupe_key`): scoped per `repo`. When omitted on `kind=issue|fr`, intake derives a stable `msgfp:` key from a normalized title+body fingerprint (FR #6196: strips timestamps, intake ids, machine-pid nicks, `lag_s`, `elapsed_ms`, job ids; exact match only; no fuzzy merge). An explicit `dedupe_key` is tried first. Decision order after allowlist/redaction (intake POST is not HTTP rate limited):
 
 1. **`idempotency_key`** — same POST retry is a no-op (`duplicate: true`, original `action`/`number`/`url`).
 2. **`dedupe_key`** — open match: comment (`action=commented`); closed match: reopen then comment (`action=reopened`).
@@ -268,7 +268,9 @@ curl -sS "https://bob.ntsa.uk/bob/v1/hours/export?user=SimonB&from=2026-10-08&to
 
 When the handler is offline, webhook intakes should be cached and processed on resume (chair/cache policy — expand when listener lands).
 
-`POST /bob/v1/intake` is not rate limited. Accepted issue, FR, harvest, and skill rows are stored in `gitjobs.Intake` on `WALRUS\BOB` database `git`, with `RepoId` pointing at `gitjobs.Repo`. Titles that match after the reporting machine name and digits are removed share the original GitHub issue: the new report is a comment, and that original number is stored on the intake row. BobWebhooks polls every minute and writes the GitHub issue number into the digest `intake/records` file and into `gitjobs.Intake.IssueNumber`. That same number is enqueued on the digest as `repo FR #N`.
+### Intake (gitjobs)
+
+`POST /bob/v1/intake` is not rate limited. Accepted issue, FR, harvest, and skill rows are stored in `gitjobs.Intake` on `WALRUS\BOB` database `git`, with `RepoId` pointing at `gitjobs.Repo`. Titles that match after the reporting machine name and digits are removed share the original GitHub issue: the new report is a comment, and that original number is stored on the intake row. BobWebhooks posts pending intake rows every 2 minutes (no intake rate limit) and writes the GitHub issue number into the digest `intake/records` file and into `gitjobs.Intake.IssueNumber`. That same number is enqueued on the digest as `repo FR #N`.
 
 ## Intake errors (FR #611)
 

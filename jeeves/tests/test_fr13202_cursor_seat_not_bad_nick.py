@@ -18,8 +18,8 @@ def _seed(home, machines=("redqueen", "flamingo", "marchhare")):
     registered_machines.save_registered(home, set(machines))
 
 
-def test_fr13202_parse_cloud_seat_nick_includes_cursor():
-    assert bobreport.parse_cloud_seat_nick("redqueen-cursor1") == ("redqueen", "cursor1")
+def test_fr13202_parse_cursor_seat_nick():
+    assert bobreport.parse_cursor_seat_nick("redqueen-cursor1") == ("redqueen", "cursor1")
     assert bobreport.parse_cloud_seat_nick("redqueen-cloud2") == ("redqueen", "cloud2")
     assert bobreport.parse_copilot_seat_nick("redqueen-copilot1") == ("redqueen", "copilot1")
 

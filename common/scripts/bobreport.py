@@ -897,43 +897,71 @@ def seat_machine_ids() -> tuple[str, ...]:
     return _SEAT_ROSTER_CACHE["ids"]
 
 
-_CLOUD_SEAT_RE = re.compile(r"^(.+)-(cloud|cursor)(\d+)$")
-_COPILOT_SEAT_RE = re.compile(r"^(.+)-copilot(\d+)$")
+_TYPED_SHOP_SEAT_RE = {
+    "cursor": re.compile(r"^cursor(\d+)$"),
+    "cloud": re.compile(r"^cloud(\d+)$"),
+    "copilot": re.compile(r"^copilot(\d+)$"),
+}
+
+
+def _parse_machine_typed_seat(nick: str, seat_type: str) -> tuple[str, str] | None:
+    """``<machine>-{cursor|cloud|copilot}<N>`` using the registered machine roster."""
+    if seat_type not in _TYPED_SHOP_SEAT_RE:
+        return None
+    n = (nick or "").strip().lower()
+    if not n or n.startswith("bob-") or n.startswith("w-"):
+        return None
+    pat = _TYPED_SHOP_SEAT_RE[seat_type]
+    for mid in seat_machine_ids():
+        prefix = f"{mid}-"
+        if not n.startswith(prefix):
+            continue
+        rest = n[len(prefix) :]
+        m = pat.match(rest)
+        if not m:
+            continue
+        if int(m.group(1)) < 1:
+            continue
+        return mid, f"{seat_type}{m.group(1)}"
+    # Cold seats / unit tests before the machine is in registered-machines.json.
+    loose = re.match(rf"^(.+)-{re.escape(seat_type)}(\d+)$", n)
+    if not loose:
+        return None
+    mid = normalize_machine_id(loose.group(1))
+    if not mid or int(loose.group(2)) < 1:
+        return None
+    return mid, f"{seat_type}{loose.group(2)}"
+
+
+def parse_cursor_seat_nick(nick: str) -> tuple[str, str] | None:
+    """``<machine>-cursor<N>`` agent.exe shop seat (FR #12514 / #13430)."""
+    return _parse_machine_typed_seat(nick, "cursor")
 
 
 def parse_copilot_seat_nick(nick: str) -> tuple[str, str] | None:
     """``<machine>-copilot<N>`` ear Copilot shop seat. Not a pid and not ``bob-*``."""
-    n = (nick or "").strip().lower()
-    if not n or n.startswith("bob-") or n.startswith("w-"):
-        return None
-    match = _COPILOT_SEAT_RE.match(n)
-    if not match:
-        return None
-    mid = normalize_machine_id(match.group(1))
-    if not mid:
-        return None
-    num = int(match.group(2))
-    if num < 1:
-        return None
-    return mid, f"copilot{num}"
+    return _parse_machine_typed_seat(nick, "copilot")
 
 
 def parse_cloud_seat_nick(nick: str) -> tuple[str, str] | None:
-    """``<machine>-cloud<N>`` for any N >= 1. Not a pid seat and not ``bob-*``."""
-    n = (nick or "").strip().lower()
-    if not n or n.startswith("bob-") or n.startswith("w-"):
-        return None
-    match = _CLOUD_SEAT_RE.match(n)
-    if not match:
-        return None
-    mid = normalize_machine_id(match.group(1))
-    if not mid:
-        return None
-    num = int(match.group(3))
-    if num < 1:
-        return None
-    kind = match.group(2)
-    return mid, f"{kind}{num}"
+    """Legacy ``<machine>-cloud<N>`` digest nick. Not a Jeeves assign seat (FR #13430)."""
+    return _parse_machine_typed_seat(nick, "cloud")
+
+
+def is_jeeves_bored_assign_seat_nick(nick: str) -> bool:
+    """True when ``!bored`` may receive a new chair assign (#13430).
+
+    Cursor, copilot, and legacy ``<machine>-<pid>`` seats qualify.
+    ``bob-*`` ears, ``w-*``, and legacy ``-cloudN`` nicks do not."""
+    n = (nick or "").strip()
+    if not n or n.lower().startswith("bob-"):
+        return False
+    if parse_cursor_seat_nick(n) or parse_copilot_seat_nick(n):
+        return True
+    # ``parse_seat_nick`` still accepts ``w-*``; exclude it per #13430.
+    if parse_seat_nick(n) and not parse_worker_nick(n):
+        return True
+    return False
 
 
 _SHOP_STARVE_PID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*-\d+$", re.I)
@@ -948,7 +976,11 @@ def is_shop_starve_nick(nick: str) -> bool:
     n = (nick or "").strip()
     if not n or n.lower().startswith("w-") or n.lower().startswith("bob-"):
         return False
-    if parse_cloud_seat_nick(n) or parse_copilot_seat_nick(n):
+    if (
+        parse_cursor_seat_nick(n)
+        or parse_cloud_seat_nick(n)
+        or parse_copilot_seat_nick(n)
+    ):
         return True
     return bool(_SHOP_STARVE_PID_RE.match(n))
 
@@ -1480,6 +1512,9 @@ _REPO_NUM_RE = re.compile(r"(?i)^([^/\s]+/[^#\s]+)/?#([A-Za-z0-9][A-Za-z0-9-]{0,
 
 def _seat_machine_id(nick: str) -> str:
     n = (nick or "").strip()
+    cursor = parse_cursor_seat_nick(n)
+    if cursor:
+        return cursor[0]
     cloud = parse_cloud_seat_nick(n)
     if cloud:
         return cloud[0]
@@ -1533,7 +1568,7 @@ def _linked_shop_work(token: str) -> str:
 def _seat_work_fields(nick: str) -> dict:
     """Cloud shop seats are Cursor. Never leave a stale grok kind on them."""
     fields = {"clear_progress": True, "stamp_work_since": True}
-    if parse_cloud_seat_nick(nick):
+    if parse_cursor_seat_nick(nick) or parse_cloud_seat_nick(nick):
         fields["kind"] = "cursor"
         fields["agent"] = "cursor"
     return fields
@@ -2386,6 +2421,8 @@ def _coerce_machine(mid: str, raw: object) -> dict:
         base["offline_at"] = str(raw["offline_at"])
     if raw.get("online_stuck_reported"):
         base["online_stuck_reported"] = True
+    if raw.get("ear_fresh") is False:
+        base["ear_fresh"] = False
     # FR #8028: free-pool reset/status must survive load_digest → _coerce_machine
     # so seat_fuel_pause_reason does not self-clear after stamping the worker.
     for key in (
@@ -5917,6 +5954,65 @@ def report_stale_ear_publish(machine_id: str, age_s: float, *, why: str) -> None
         return
 
 
+def report_chair_machine_id() -> str:
+    """Chair host machine id for fleet shop-offer gates (FR #13387)."""
+    raw = (os.environ.get("BOB_CHAIR_MACHINE") or os.environ.get("JEEVES_CHAIR_HOST") or "").strip()
+    if raw:
+        return fold_machine_id(raw)
+    with contextlib.suppress(Exception):
+        import jeeves_chair_host as jch
+
+        return fold_machine_id(jch.configured_chair_host())
+    return fold_machine_id("walrus")
+
+
+def shop_machine_ear_publish_live(ent: dict, *, now: datetime | None = None) -> bool:
+    """True when a shop machine row is online with a fresh ear publish (FR #13387)."""
+    if not isinstance(ent, dict):
+        return False
+    if not ent.get("online"):
+        return False
+    if ent.get("ear_fresh") is False:
+        return False
+    if ent.get("offline_at"):
+        return False
+    seen_age = _clock_age_s(ent.get("lastSeen"), now)
+    if seen_age is not None and seen_age > EAR_PUBLISH_STALE_S:
+        return False
+    return True
+
+
+def fleet_has_live_shop_publish(
+    machines: dict | None,
+    *,
+    chair_mid: str | None = None,
+    now: datetime | None = None,
+) -> bool:
+    """At least one non-chair shop machine has a live ear publish (FR #13387)."""
+    if not isinstance(machines, dict) or not machines:
+        return False
+    chair = fold_machine_id(chair_mid or report_chair_machine_id())
+    for mid, ent in machines.items():
+        if is_alias_machine_id(mid):
+            continue
+        cid = fold_machine_id(str(mid))
+        if chair and cid == chair:
+            continue
+        if shop_machine_ear_publish_live(ent, now=now):
+            return True
+    return False
+
+
+def fleet_shops_offline_for_offer(
+    machines: dict | None,
+    *,
+    chair_mid: str | None = None,
+    now: datetime | None = None,
+) -> bool:
+    """True when no shop machine can accept chair offers (FR #13387)."""
+    return not fleet_has_live_shop_publish(machines, chair_mid=chair_mid, now=now)
+
+
 def apply_ear_publish_staleness(
     ent: dict,
     now: datetime | None = None,
@@ -6165,8 +6261,18 @@ def _public_queue(home: Path) -> dict:
                 held_pass_n += 1
     # FR #8536: TipForm / monitor need fleet queue summary so healthy idle
     # (offerable empty / needs_human-only) is not mistaken for hung seats.
+    machines: dict = {}
+    with contextlib.suppress(Exception):
+        dig = load_digest(home)
+        raw_m = dig.get("machines") if isinstance(dig, dict) else None
+        if isinstance(raw_m, dict):
+            machines = raw_m
     summary = summarize_public_queue(
-        unaccepted, accepted, held_pass_count=held_pass_n
+        unaccepted,
+        accepted,
+        held_pass_count=held_pass_n,
+        machines=machines,
+        chair_mid=report_chair_machine_id(),
     )
     summary["unaccepted"] = unaccepted
     summary["accepted"] = accepted
@@ -6178,6 +6284,8 @@ def summarize_public_queue(
     accepted: list | None = None,
     *,
     held_pass_count: int | None = None,
+    machines: dict | None = None,
+    chair_mid: str | None = None,
 ) -> dict:
     """FR #8536: fleet queue counts for digest / TipForm (no I/O).
 
@@ -6214,6 +6322,12 @@ def summarize_public_queue(
         )
     except Exception:
         offerable_n = max(0, len(rows) - needs_human_n)
+    fleet_offline = False
+    if machines is not None and fleet_shops_offline_for_offer(
+        machines, chair_mid=chair_mid
+    ):
+        fleet_offline = True
+        offerable_n = 0
     out = {
         "unaccepted_count": len(rows),
         "needs_human_count": needs_human_n,
@@ -6230,6 +6344,11 @@ def summarize_public_queue(
     }
     if held_pass_count is not None:
         out["held_pass_count"] = int(held_pass_count)
+    if fleet_offline:
+        out["fleet_shops_offline"] = True
+        out["fleet_shops_offline_hint"] = (
+            "no shop machine online with fresh ear publish; chair offers suppressed (FR #13387)"
+        )
     return out
 
 
@@ -10445,22 +10564,70 @@ def _auth_entry_refresh_token(entry: dict) -> str | None:
     return None
 
 
+def _auth_slot_is_xai_billing(slot: object, entry: dict) -> bool:
+    """True when the auth entry is the Grok/xAI OIDC session used for billing."""
+    issuer = str(entry.get("oidc_issuer") or "")
+    blob = (str(slot or "") + " " + issuer).lower()
+    return "auth.x.ai" in blob
+
+
 def grok_session_newer_than_fetch(
     auth_path: Path, *, fetched_at: datetime | None = None
 ) -> bool:
-    """FR #13118: session.json beside auth.json is newer than the last good fetch."""
-    session = Path(auth_path).parent / "session.json"
-    if not session.is_file():
-        return False
-    try:
-        mtime = datetime.fromtimestamp(session.stat().st_mtime, timezone.utc)
-    except OSError:
-        return False
-    if fetched_at is None:
-        return True
-    if fetched_at.tzinfo is None:
-        fetched_at = fetched_at.replace(tzinfo=timezone.utc)
-    return mtime > fetched_at.astimezone(timezone.utc)
+    """FR #13118 / #12477: interactive session stamp newer than last good weekly fetch.
+
+    Checks ``session.json`` and ``active_sessions.json`` beside ``auth.json``.
+    """
+    parent = Path(auth_path).parent
+    parsed_fetch: datetime | None = None
+    if fetched_at is not None:
+        parsed_fetch = fetched_at
+        if parsed_fetch.tzinfo is None:
+            parsed_fetch = parsed_fetch.replace(tzinfo=timezone.utc)
+    for name in ("session.json", "active_sessions.json"):
+        session = parent / name
+        if not session.is_file():
+            continue
+        try:
+            mtime = datetime.fromtimestamp(session.stat().st_mtime, timezone.utc)
+        except OSError:
+            continue
+        if parsed_fetch is None:
+            return True
+        if mtime > parsed_fetch.astimezone(timezone.utc):
+            return True
+    return False
+
+
+def reclassify_xai_billing_auth_error(
+    err: str | None,
+    *,
+    auth_path: Path,
+    now: datetime | None = None,
+) -> str | None:
+    """FR #12477: billing 401 is not always ``grok-login-expired``.
+
+    Cursor-only sessions, an unexpired xAI bearer, or a live interactive
+    session beside auth.json map to ``billing-unauthorized`` so the digest
+    does not tell the operator to sign in when the CLI session is still up.
+    """
+    if (err or "").strip() != XAI_GROK_LOGIN_EXPIRED:
+        return err
+    clock = now or datetime.now(timezone.utc)
+    if clock.tzinfo is None:
+        clock = clock.replace(tzinfo=timezone.utc)
+    doc, _rd_err = _read_grok_auth_doc(auth_path)
+    if doc:
+        slot, entry, _token, _label = _pick_grok_session_slot(doc, now=clock)
+        if entry is not None and slot is not None:
+            if not _auth_slot_is_xai_billing(slot, entry):
+                return "billing-unauthorized"
+            exp = _parse_auth_expires_at(entry.get("expires_at"))
+            if exp is not None and exp > clock:
+                return "billing-unauthorized"
+    if grok_session_newer_than_fetch(auth_path):
+        return "billing-unauthorized"
+    return err
 
 
 def _auth_entry_needs_refresh(entry: dict, *, now: datetime | None = None) -> bool:
@@ -10839,9 +11006,7 @@ def fetch_live_xai_weekly(*, now: datetime | None = None) -> dict | None:
         else:
             # force refresh declined (no refresh_token) — keep expired class
             raw = None
-    # FR #13118: a live session with a usable refresh token is not a logged-out Grok.
-    if bill_err == XAI_GROK_LOGIN_EXPIRED and grok_session_newer_than_fetch(path):
-        bill_err = "billing-unauthorized"
+    bill_err = reclassify_xai_billing_auth_error(bill_err, auth_path=path, now=clock)
 
     if bill_err or raw is None:
         _last_xai_acquisition = {

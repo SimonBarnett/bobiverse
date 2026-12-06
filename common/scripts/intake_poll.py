@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""BobWebhooks minute poll: file the intake outbox and stamp GitHub issue numbers."""
+"""BobWebhooks poll: post pending intake rows, then stamp GitHub issue numbers."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ from pathlib import Path
 import intake
 import intake_gitjobs
 
-INTERVAL_S = 60.0
+INTERVAL_S = 120.0
 _LOCK = threading.Lock()
 
 
@@ -150,25 +150,103 @@ def repos_waiting(home: Path) -> list[str]:
     return names
 
 
-def poll_once(home: Path, *, issues: list[dict] | None = None) -> dict:
-    """Drain the outbox and stamp issue numbers. Pass issues= to skip gh."""
+def due(last_s: float, now_s: float, interval_s: float = INTERVAL_S) -> bool:
+    """True when a scheduler pass is due. No per-request rate limit."""
+    return (float(now_s) - float(last_s)) >= float(interval_s)
+
+
+def _pending_records(home: Path) -> list[dict]:
+    root = intake.intake_root(home) / "records"
+    rows: list[dict] = []
+    if not root.is_dir():
+        return rows
+    for path in sorted(root.glob("in_*.json")):
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(rec, dict):
+            continue
+        if str(rec.get("state") or "") != "pending":
+            continue
+        if str(rec.get("kind") or "") not in ("issue", "fr"):
+            continue
+        if rec.get("number"):
+            continue
+        rows.append(rec)
+    return rows
+
+
+def post_pending(home: Path, filer) -> dict:
+    """Comment on a stripped-title match, or file one issue. No rate cap."""
+    home = Path(home)
+    filed = 0
+    commented = 0
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for rec in _pending_records(home):
+        machine = _machine(rec)
+        key = (
+            str(rec.get("repo") or ""),
+            intake_gitjobs.intake_title_key(str(rec.get("title") or ""), machine),
+        )
+        groups.setdefault(key, []).append(rec)
+    for rows in groups.values():
+        for rec in rows:
+            norm = {
+                "kind": rec.get("kind") or "issue",
+                "repo": rec.get("repo"),
+                "title": rec.get("title"),
+                "body": rec.get("body") or "",
+                "idempotency_key": rec.get("idempotency_key") or "",
+                "dedupe_key": rec.get("dedupe_key") or "",
+                "source": {"machine": _machine(rec)},
+            }
+            try:
+                done = intake.file_submission(
+                    home,
+                    norm,
+                    filer,
+                    intake_id=str(rec.get("intake_id") or ""),
+                    quarantine=bool(rec.get("quarantine")),
+                )
+            except intake.GitHubDown:
+                break
+            action = str(done.get("action") or "")
+            if action == "commented":
+                commented += 1
+            elif done.get("number"):
+                filed += 1
+    return {"filed": filed, "commented": commented, "groups": len(groups)}
+
+
+def poll_once(home: Path, *, issues: list[dict] | None = None, filer=None) -> dict:
+    """Post pending intake rows, drain the outbox, stamp issue numbers."""
     home = Path(home)
     drained = False
+    posted = {"filed": 0, "commented": 0, "groups": 0}
     if issues is None:
         try:
             import gh_filer
 
-            intake.drain_intake_outbox_all(home, gh_filer.default_filer(), batch=20)
+            live = filer or gh_filer.default_filer()
+            posted = post_pending(home, live)
+            intake.drain_intake_outbox_all(home, live, batch=20)
             drained = True
         except Exception as exc:
             print(f"WARN intake-poll drain: {type(exc).__name__}: {exc}", flush=True)
         issues = fetch_open_issues(repos_waiting(home))
+    elif filer is not None:
+        posted = post_pending(home, filer)
     stamped = stamp_issues(home, issues)
-    return {"drained": drained, "stamped": stamped}
+    return {"drained": drained, "stamped": stamped, "posted": posted}
 
 
 def start(home: Path, *, interval_s: float = INTERVAL_S) -> None:
-    """Daemon thread on BobWebhooks. One pass immediately, then every minute."""
+    """Daemon thread on BobWebhooks. One pass immediately, then every 2 minutes.
+
+    Intake POSTs are not rate limited. This loop is the GitHub poster only.
+    """
+    print(f"INFO intake rate_limit=off interval_s={interval_s}", flush=True)
 
     def _loop() -> None:
         while True:
@@ -176,7 +254,7 @@ def start(home: Path, *, interval_s: float = INTERVAL_S) -> None:
                 try:
                     out = poll_once(Path(home))
                     print(
-                        f"INFO intake-poll stamped={out.get('stamped')} drained={out.get('drained')}",
+                        f"INFO intake-poll stamped={out.get('stamped')} drained={out.get('drained')} posted={out.get('posted')}",
                         flush=True,
                     )
                 except Exception as exc:

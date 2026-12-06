@@ -3552,12 +3552,20 @@ SEAT_WIRE_RECEIPT_TITLE_RE = re.compile(
     r"|^seat\s+NAK\s+\S+\s+!bored\b"
 )
 
+# FR #12499: ear ``report_agent_error`` audit receipts (``what: cloud seat agent error`` body).
+CLOUD_SEAT_AGENT_RECEIPT_BODY_RE = re.compile(
+    r"(?is)^what:\s*cloud seat agent error\s*\n"
+    r"where:\s*\S+\s+job\s+"
+    r".*agent log:\s*home/cloud-seats/"
+)
+
 # FR #13551 / FR #9411: drop these skip_fr reasons from unaccepted on claim/offer.
 SKIP_FR_PURGE_UNACCEPTED = frozenset(
     (
         "ops_monitor_tracker",
         "tipform_restore_escalate",
         "seat_wire_intake_receipt",
+        "cloud_seat_agent_receipt",
     )
 )
 
@@ -3599,6 +3607,9 @@ def issue_skip_fr_reason(
     # FR #11880: bob-ear already filed the shop NACK/GIVEUP line; intake is audit only.
     if SEAT_WIRE_RECEIPT_TITLE_RE.match(title_s):
         return "seat_wire_intake_receipt"
+    # FR #12499: ear-cloud agent error intake (exit_1 storm on flamingo-cloud2).
+    if "via-intake" in labs and CLOUD_SEAT_AGENT_RECEIPT_BODY_RE.search(body or ""):
+        return "cloud_seat_agent_receipt"
     if _GIVEUP_RECEIPT_TITLE_RE.search(title_s):
         return "giveup_receipt"
     # Open stall:, GIVEUP/NACK receipts, CLI-exit receipts, and grok-context
@@ -7594,12 +7605,15 @@ def canonical_worker_nick(nick: str) -> str | None:
     ``w-io-*`` / ``w-mh-*`` !bored seats bypass GIVEUP / needs_human / ledger
     blocks and re-offer needs-mrb1 FRs forever while full-form seats got empty.
     """
-    cloud = bobreport.parse_cloud_seat_nick(nick)
-    if cloud:
-        return f"{cloud[0]}-{cloud[1]}"
+    cursor = bobreport.parse_cursor_seat_nick(nick)
+    if cursor:
+        return f"{cursor[0]}-{cursor[1]}"
     copilot = bobreport.parse_copilot_seat_nick(nick)
     if copilot:
         return f"{copilot[0]}-{copilot[1]}"
+    cloud = bobreport.parse_cloud_seat_nick(nick)
+    if cloud:
+        return f"{cloud[0]}-{cloud[1]}"
     seat = bobreport.parse_seat_nick(nick)
     if seat:
         return f"{seat[0]}-{seat[1]}"
@@ -7680,22 +7694,46 @@ def drop_nick_from_giveup_seats(row: dict, nick: str) -> None:
 
 def _seat_machine_id(nick: str) -> str:
     """Folded machine id from a seat nick, or empty."""
+    cursor = bobreport.parse_cursor_seat_nick(nick)
+    if cursor:
+        try:
+            return bobreport.fold_machine_id(cursor[0])
+        except Exception:
+            return str(cursor[0] or "").strip().lower()
     cloud = bobreport.parse_cloud_seat_nick(nick)
     if cloud:
         try:
             return bobreport.fold_machine_id(cloud[0])
         except Exception:
             return str(cloud[0] or "").strip().lower()
+    copilot = bobreport.parse_copilot_seat_nick(nick)
+    if copilot:
+        try:
+            return bobreport.fold_machine_id(copilot[0])
+        except Exception:
+            return str(copilot[0] or "").strip().lower()
     p = bobreport.parse_seat_nick(nick) or bobreport.parse_worker_nick(nick)
     if not p:
         c = canonical_worker_nick(nick)
         if c:
+            cursor = bobreport.parse_cursor_seat_nick(c)
+            if cursor:
+                try:
+                    return bobreport.fold_machine_id(cursor[0])
+                except Exception:
+                    return str(cursor[0] or "").strip().lower()
             cloud = bobreport.parse_cloud_seat_nick(c)
             if cloud:
                 try:
                     return bobreport.fold_machine_id(cloud[0])
                 except Exception:
                     return str(cloud[0] or "").strip().lower()
+            copilot = bobreport.parse_copilot_seat_nick(c)
+            if copilot:
+                try:
+                    return bobreport.fold_machine_id(copilot[0])
+                except Exception:
+                    return str(copilot[0] or "").strip().lower()
         p = bobreport.parse_seat_nick(c) if c else None
     if not p:
         # FR #8768: cold digest roster - peel ``<machine>-<pid>`` without parse_seat_nick.
@@ -7759,8 +7797,9 @@ def _channel(target: str) -> str:
 def worker_shop_channel(nick: str) -> str | None:
     parsed = (
         bobreport.parse_seat_nick(nick)
-        or bobreport.parse_cloud_seat_nick(nick)
+        or bobreport.parse_cursor_seat_nick(nick)
         or bobreport.parse_copilot_seat_nick(nick)
+        or bobreport.parse_cloud_seat_nick(nick)
     )
     if not parsed:
         return None
@@ -7799,14 +7838,12 @@ def worker_working_on(home: Path, nick: str) -> str:
     map still has ``working_on`` / ``running``, heal the map (and machine roll)
     so ``!bored`` does not nak-busy forever after a lost DONE.
     """
+    cursor = bobreport.parse_cursor_seat_nick(nick)
+    copilot = bobreport.parse_copilot_seat_nick(nick)
     cloud = bobreport.parse_cloud_seat_nick(nick)
-    copilot = bobreport.parse_copilot_seat_nick(nick) if not cloud else None
     parsed = bobreport.parse_seat_nick(nick)
-    if cloud:
-        mid = cloud[0]
-        pid = None
-    elif copilot:
-        mid = copilot[0]
+    if cursor or copilot or cloud:
+        mid = (cursor or copilot or cloud)[0]
         pid = None
     elif parsed:
         mid, pid = parsed
@@ -13719,6 +13756,20 @@ def _irc_shop_allows(home: Path, machine: str, nick: str) -> bool:
     return bool(me) and me in remembered
 
 
+def fleet_shops_block_offer(home: Path) -> bool:
+    """FR #13387: block chair offers when every shop machine is offline or ear-stale."""
+    try:
+        doc = bobreport.load_digest(_root(home))
+    except Exception:
+        return False
+    machines = doc.get("machines") if isinstance(doc, dict) else None
+    if not isinstance(machines, dict):
+        return False
+    return bobreport.fleet_shops_offline_for_offer(
+        machines, chair_mid=live_chair_host()
+    )
+
+
 def live_seat_nicks(home: Path, *, now: float | None = None) -> set[str]:
     """Seat nicks present in the digest for MRB/UAT author rules (FR #1401 / #4211).
 
@@ -15368,7 +15419,7 @@ def seat_agent_kind(home: Path, nick: str) -> str:
     park every MRB behind held FRs and !bored logged ``no-eligible``.
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
-    if bobreport.parse_cloud_seat_nick(me):
+    if bobreport.parse_cursor_seat_nick(me) or bobreport.parse_cloud_seat_nick(me):
         return "cursor"
     parsed = bobreport.parse_seat_nick(me)
     if not parsed:
@@ -17040,6 +17091,9 @@ def offer_focus_top(
     if seat_fuel_pause_reason(home, nick, now_f):
         note_offer_empty_skip(home, nick, "fuel-pause")
         return "empty", None
+    if fleet_shops_block_offer(home):
+        note_offer_empty_skip(home, nick, "fleet-shops-offline")
+        return "empty", None
     live = live_seat_nicks(home)
     free = free_seat_nicks(home, live)
     # FR #5163: unlock cross give-up / queue recycleseat for author-only MRB deadlock
@@ -17048,6 +17102,9 @@ def offer_focus_top(
         heal_mrb_reviewer_deadlock(home, idle=free, live=live, now=now_f)
     me_raw = (nick or "").strip()
     me = (canonical_worker_nick(me_raw) or me_raw).strip()
+    if not bobreport.is_jeeves_bored_assign_seat_nick(me_raw):
+        note_offer_empty_skip(home, me, "not-a-seat")
+        return "empty", None
     if not seat_in_shop_snapshot(home, me):
         with contextlib.suppress(Exception):
             drop_ghost_seat_after_names_miss(
@@ -25692,6 +25749,9 @@ def bored_gate(
         reconcile_lost_ack_from_digest(home)
     shop = worker_shop_channel(nick)
     if shop is None or _channel(channel) != shop:
+        return "ignore"
+    # FR #13430: only cursor/copilot/pid seats get chair assigns on !bored.
+    if not bobreport.is_jeeves_bored_assign_seat_nick(nick):
         return "ignore"
     # Offer webhooks: a seat that already holds a mark does not get another job.
     with contextlib.suppress(Exception):

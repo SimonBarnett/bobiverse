@@ -142,5 +142,5 @@ Troubleshoot: compare TipForm vs `Invoke-JeevesMonitorCheck -Check stuck_accepte
 <!-- harvest-tip:intake-in_ens_7f7900936345 -->
 - Tray hover: Job Start and Job End stamp work_since on the digest worker row. Format-BobTrayWorkerLine shows that age as Nm on the worker line. Do not print the word progress on the tray line. Do not park this playbook under harvest/SKILL.md (MRB #11060).
 <!-- harvest-tip:intake-in_a397f047e13a472e -->
-- LocalSystem ircBob grok-login-expired: diag acquisition interactive-auth still reads the seat auth.json. If the only slot is cursor::session, billing 401 is not an app sign-out. The xAI issuer slot is gone. active_sessions.json is not the billing auth. See #12477.
+- FR #12477: billing 401 after an unexpired xAI bearer, a cursor-only auth slot, or a fresh `session.json` / `active_sessions.json` beside auth.json maps to `billing-unauthorized` (no `error_action` sign-in line). True `grok-login-expired` remains when OAuth refresh is rejected on an expired access token.
 <!-- harvest-lessons-eof -->

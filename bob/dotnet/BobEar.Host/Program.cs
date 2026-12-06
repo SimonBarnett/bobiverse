@@ -11,8 +11,8 @@ public static class Program
     {
         if (args.Length > 0 && args[0] == "--version")
         {
-            var version = Assembly.GetExecutingAssembly().GetName().Version;
-            Console.WriteLine(version == null ? "0.0.0" : version.ToString(3));
+            var version = SeatWire.EarProductVersion();
+            Console.WriteLine(version.Length == 0 ? "0.0.0" : version);
             return 0;
         }
         if (args.Length > 0 && args[0] == "--self-check")

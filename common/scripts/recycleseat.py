@@ -507,6 +507,27 @@ def decide(
             kind=kind,
             seat_nick=seat_nick,
         )
+    # FR #13143: Copilot shop seats are ear-supervised (no tray recycle queue).
+    if bobreport.parse_copilot_seat_nick(seat_nick):
+        if write:
+            try:
+                import seat_drain as sd
+
+                sd.queue_drain(install_root, [seat_nick], by="bored-latency")
+            except OSError as e:
+                return nack(
+                    "queue_error",
+                    f"could not queue copilot drain ({type(e).__name__})",
+                    kind=kind,
+                    seat_nick=seat_nick,
+                )
+        return Decision(
+            True,
+            "ok",
+            f"ACK recycleseat {seat_nick} on {local} (copilot drain; by {nick})",
+            kind=kind,
+            seat_nick=seat_nick,
+        )
     adir = alive_dir(install_root)
     if not sw.tray_alive(adir, now):
         return nack(

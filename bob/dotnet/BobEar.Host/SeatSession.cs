@@ -15,6 +15,14 @@ public sealed class SeatSession : IDisposable
     Task? _task;
     string _screen = "";
     int _running = 1;
+    int _busy;
+    int _retire;
+
+    public bool Busy => Volatile.Read(ref _busy) == 1;
+
+    public void Retire() => Volatile.Write(ref _retire, 1);
+
+    bool StoppingSeat => Volatile.Read(ref _retire) == 1;
 
     SeatSession(CancellationTokenSource stop) => _stop = stop;
 
@@ -31,6 +39,13 @@ public sealed class SeatSession : IDisposable
     {
         var session = new SeatSession(new CancellationTokenSource());
         return session.Loop(installRoot, machine, nick, log, socket, cancellationToken);
+    }
+
+    public static SeatSession Begin(IEarSocket socket, string installRoot, string machine, string nick, Action<string> log, CancellationToken cancellationToken)
+    {
+        var session = new SeatSession(CancellationTokenSource.CreateLinkedTokenSource(cancellationToken));
+        session._task = Task.Run(() => session.Loop(installRoot, machine, nick, log, socket, session._stop.Token));
+        return session;
     }
 
     public void Dispose()
@@ -87,7 +102,25 @@ public sealed class SeatSession : IDisposable
                 return;
             }
             await socket.ConnectAsync(new Uri(url), cancellationToken).ConfigureAwait(false);
-            Task Send(string line) => socket.SendTextAsync(EarWire.Frame(line), cancellationToken);
+            var sendGate = new SemaphoreSlim(1, 1);
+            async Task Send(string line)
+            {
+                await sendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    var sent = socket.SendTextAsync(EarWire.Frame(line), cancellationToken);
+                    var done = await Task.WhenAny(sent, Task.Delay(TimeSpan.FromSeconds(2), cancellationToken)).ConfigureAwait(false);
+                    if (done != sent)
+                    {
+                        throw new InvalidOperationException("irc send stalled");
+                    }
+                    await sent.ConfigureAwait(false);
+                }
+                finally
+                {
+                    sendGate.Release();
+                }
+            }
             var password = EarSecret.Read(Path.Combine(installRoot, "config", "ergo.password"));
             if (!string.IsNullOrEmpty(password))
             {
@@ -115,8 +148,13 @@ public sealed class SeatSession : IDisposable
             var nextBored = DateTime.MaxValue;
             var deadline = DateTime.UtcNow.AddMinutes(1);
             Task<string?>? pending = null;
+            Task<string?>? poll = null;
             async Task AskBored(string why)
             {
+                if (StoppingSeat)
+                {
+                    return;
+                }
                 await Send("PRIVMSG " + shop + " :!bored").ConfigureAwait(false);
                 Say(installRoot, nick, log, "!BORED nick=" + nick + " why=" + why);
                 nextBored = DateTime.UtcNow + BoredGap();
@@ -128,35 +166,23 @@ public sealed class SeatSession : IDisposable
                     Say(installRoot, nick, log, "seat-fail nick=" + nick + " reason=registration-timeout");
                     return;
                 }
-                if (working)
-                {
-                    var finish = await PollAgent(installRoot, shop, nick, log, Send).ConfigureAwait(false);
-                    if (finish != null && _job != null)
-                    {
-                        working = false;
-                        if (finish.Length > 0)
-                        {
-                            await Send("PRIVMSG " + shop + " :" + SeatWire.GiveUp(_job, finish)).ConfigureAwait(false);
-                            Say(installRoot, nick, log, "GIVEUP nick=" + nick + " job=" + _job.Repo + "#" + _job.Num + " reason=" + finish);
-                        }
-                        closed = _job;
-                        closedWhy = finish.Length > 0 ? finish : "already finished " + _job.Repo + "#" + _job.Num;
-                        nackSent = false;
-                        _job = null;
-                        SeatDigest.Idle(machine, nick, model, SeatDigest.Kind(nick), line => Say(installRoot, nick, log, line));
-                        await AskBored("after-finish").ConfigureAwait(false);
-                    }
-                }
                 pending ??= socket.ReceiveTextAsync(cancellationToken);
                 var tick = await Task.WhenAny(pending, Task.Delay(TimeSpan.FromSeconds(1), cancellationToken)).ConfigureAwait(false);
                 if (tick != pending)
                 {
+                    if (joined && !working && StoppingSeat)
+                    {
+                        Say(installRoot, nick, log, "drain nick=" + nick + " reason=idle");
+                        Volatile.Write(ref _running, 0);
+                        return;
+                    }
                     if (joined && !working && DateTime.UtcNow >= nextBored)
                     {
                         await AskBored("idle").ConfigureAwait(false);
                     }
-                    continue;
                 }
+                else
+                {
                 string? chunk;
                 try
                 {
@@ -199,7 +225,15 @@ public sealed class SeatSession : IDisposable
                     {
                         joined = true;
                         SeatDigest.Start(machine, nick, model, SeatDigest.Kind(nick), line => Say(installRoot, nick, log, line));
-                        await AskBored("join").ConfigureAwait(false);
+                        if (AgentStillRunning())
+                        {
+                            working = true;
+                            Say(installRoot, nick, log, "rejoin nick=" + nick + " job=still-running");
+                        }
+                        else
+                        {
+                            await AskBored("join").ConfigureAwait(false);
+                        }
                     }
                     var body = SeatWire.PrivmsgBody(raw);
                     var job = body is null ? null : SeatWire.ParseAssign(body, nick);
@@ -223,12 +257,20 @@ public sealed class SeatSession : IDisposable
                         }
                         continue;
                     }
+                    if (StoppingSeat)
+                    {
+                        await Send("PRIVMSG " + shop + " :NACK " + job.Task + " " + job.Repo + "#" + job.Num + " reason=seat is stopping").ConfigureAwait(false);
+                        Say(installRoot, nick, log, "NACK nick=" + nick + " job=" + job.Repo + "#" + job.Num + " reason=seat is stopping");
+                        Volatile.Write(ref _running, 0);
+                        return;
+                    }
                     nextBored = DateTime.MaxValue;
                     var seatKind = SeatDigest.Kind(nick);
                     SeatDigest.Idle(machine, nick, model, seatKind, line => Say(installRoot, nick, log, line));
                     await Send("PRIVMSG " + shop + " :" + SeatWire.Ack(job)).ConfigureAwait(false);
                     Say(installRoot, nick, log, "ACK nick=" + nick + " job=" + job.Repo + "#" + job.Num);
                     SeatDigest.Doing(machine, nick, model, seatKind, job.Repo + "#" + job.Num, line => Say(installRoot, nick, log, line));
+                    Volatile.Write(ref _busy, 1);
                     string reason;
                     try
                     {
@@ -240,17 +282,70 @@ public sealed class SeatSession : IDisposable
                     }
                     if (reason.Length > 0)
                     {
+                        Volatile.Write(ref _busy, 0);
                         await Send("PRIVMSG " + shop + " :" + SeatWire.GiveUp(job, reason)).ConfigureAwait(false);
                         Say(installRoot, nick, log, "GIVEUP nick=" + nick + " job=" + job.Repo + "#" + job.Num + " reason=" + reason);
                         closed = job;
                         closedWhy = reason;
                         nackSent = false;
                         SeatDigest.Idle(machine, nick, model, SeatDigest.Kind(nick), line => Say(installRoot, nick, log, line));
+                        if (StoppingSeat)
+                        {
+                            Say(installRoot, nick, log, "drain nick=" + nick + " reason=task finished");
+                            Volatile.Write(ref _running, 0);
+                            return;
+                        }
                         await AskBored("after-giveup").ConfigureAwait(false);
                     }
                     else
                     {
                         working = true;
+                    }
+                }
+                }
+                if (working && poll == null)
+                {
+                    poll = Task.Run(() => PollAgent(installRoot, shop, nick, log, Send).GetAwaiter().GetResult());
+                }
+                if (poll != null && poll.IsCompleted)
+                {
+                    string? finish;
+                    try
+                    {
+                        finish = poll.GetAwaiter().GetResult();
+                    }
+                    catch (Exception ex)
+                    {
+                        poll = null;
+                        Say(installRoot, nick, log, "seat-fail nick=" + nick + " reason=" + Safe(ex));
+                        if (owned)
+                        {
+                            throw;
+                        }
+                        return;
+                    }
+                    poll = null;
+                    if (finish != null && _job != null)
+                    {
+                        working = false;
+                        Volatile.Write(ref _busy, 0);
+                        if (finish.Length > 0)
+                        {
+                            await Send("PRIVMSG " + shop + " :" + SeatWire.GiveUp(_job, finish)).ConfigureAwait(false);
+                            Say(installRoot, nick, log, "GIVEUP nick=" + nick + " job=" + _job.Repo + "#" + _job.Num + " reason=" + finish);
+                        }
+                        closed = _job;
+                        closedWhy = finish.Length > 0 ? finish : "already finished " + _job.Repo + "#" + _job.Num;
+                        nackSent = false;
+                        _job = null;
+                        SeatDigest.Idle(machine, nick, model, SeatDigest.Kind(nick), line => Say(installRoot, nick, log, line));
+                        if (StoppingSeat)
+                        {
+                            Say(installRoot, nick, log, "drain nick=" + nick + " reason=task finished");
+                            Volatile.Write(ref _running, 0);
+                            return;
+                        }
+                        await AskBored("after-finish").ConfigureAwait(false);
                     }
                 }
             }
@@ -323,6 +418,10 @@ public sealed class SeatSession : IDisposable
     string Launch(string installRoot, string shop, string nick, string model, SeatJob job, Action<string> log)
     {
         _job = job;
+        if (Environment.GetEnvironmentVariable("BOB_EAR_SEAT_HOLD") == "1")
+        {
+            return "";
+        }
         if (Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT") == "1")
         {
             return "agent launch is held";
@@ -554,6 +653,28 @@ public sealed class SeatSession : IDisposable
         return new ToolResult(process.ExitCode, text);
     }
 
+    bool AgentStillRunning()
+    {
+        Process? agent;
+        lock (_gate)
+        {
+            agent = _agent;
+        }
+        if (agent == null)
+        {
+            return false;
+        }
+        try
+        {
+            Process.GetProcessById(agent.Id);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     Task<string?> PollAgent(string installRoot, string shop, string nick, Action<string> log, Func<string, Task> send)
     {
         Process? agent;
@@ -563,10 +684,13 @@ public sealed class SeatSession : IDisposable
         }
         if (agent == null)
         {
+            if (Environment.GetEnvironmentVariable("BOB_EAR_SEAT_HOLD") == "1")
+            {
+                return Task.FromResult<string?>(Environment.GetEnvironmentVariable("BOB_EAR_SEAT_RELEASE") == "1" ? "" : null);
+            }
             return Task.FromResult<string?>(null);
         }
-        NoteScreen(agent.Id, installRoot, nick, log);
-        var terminal = Relay(installRoot, shop, nick, _job, send);
+        var terminal = Relay(installRoot, shop, nick, _job, send, log);
         if (terminal.Length > 0)
         {
             Say(installRoot, nick, log, "outbox nick=" + nick + " text=" + (terminal.Length > 120 ? terminal[..120] : terminal));
@@ -657,7 +781,16 @@ public sealed class SeatSession : IDisposable
         {
             return "";
         }
-        var blob = ReadShared(logPath);
+        using var stream = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var take = (int)Math.Min(stream.Length, 65536);
+        if (take <= 0)
+        {
+            return "";
+        }
+        stream.Seek(-take, SeekOrigin.End);
+        var buf = new byte[take];
+        var read = stream.Read(buf, 0, take);
+        var blob = Encoding.UTF8.GetString(buf, 0, read);
         var matches = Regex.Matches(blob, @"--- \d\d:\d\d:\d\d pid=");
         return matches.Count == 0 ? blob : blob[matches[matches.Count - 1].Index..];
     }
@@ -676,7 +809,7 @@ public sealed class SeatSession : IDisposable
         }
     }
 
-    static string Relay(string installRoot, string shop, string nick, SeatJob? job, Func<string, Task> send)
+    static string Relay(string installRoot, string shop, string nick, SeatJob? job, Func<string, Task> send, Action<string> log)
     {
         var text = ReadNew(installRoot, nick);
         var terminal = "";
@@ -692,6 +825,11 @@ public sealed class SeatSession : IDisposable
                 ? SeatWire.PrivmsgBody(body) ?? body
                 : body;
             payload = payload.Replace('\r', ' ');
+            if (SeatWire.IsBareHttpShopPayload(payload))
+            {
+                Say(installRoot, nick, log, "relay-skip bare-http nick=" + nick + " text=" + payload);
+                continue;
+            }
             var terminalLine = payload.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase) || payload.StartsWith("GIVEUP ", StringComparison.OrdinalIgnoreCase);
             var finishes = marker.Length > 0 && terminalLine && payload.Contains(marker, StringComparison.OrdinalIgnoreCase);
             if (terminalLine && !finishes)

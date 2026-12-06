@@ -3261,6 +3261,8 @@ namespace BobDialogs
         // FR #9011: ThreadPool/timer only; Interlocked skip when a prior WaitForExit is still running.
         void RefreshDigestPools()
         {
+            // While the pool dialog's websocket is up, this slower GET must not overwrite a newer frame.
+            if (!DigestPoolLive.AllowSlowerPoll()) return;
             if (System.Threading.Interlocked.Exchange(ref digestPoolsBusy, 1) == 1) return;
             try
             {
