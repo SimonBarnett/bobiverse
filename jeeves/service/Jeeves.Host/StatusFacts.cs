@@ -244,6 +244,8 @@ public static class StatusFacts
 
     static readonly HashSet<string> Handed = new(StringComparer.OrdinalIgnoreCase);
 
+    static readonly object OfferGate = new();
+
     public static void HoldOffer(string repo, string kind, int number, string nick)
     {
         var key = JobKey(repo, kind, number.ToString());
@@ -251,10 +253,13 @@ public static class StatusFacts
         {
             return;
         }
-        Handed.Add(key);
-        WritePin(key, true);
-        StampQueueOffer(kind, repo, number, nick);
-        PostOfferPin(kind, repo, number, nick);
+        lock (OfferGate)
+        {
+            Handed.Add(key);
+            WritePin(key, true);
+            StampQueueOffer(kind, repo, number, nick);
+            PostOfferPin(kind, repo, number, nick);
+        }
     }
 
     public static void NotePending(string nick, string repo, string kind, int number)
@@ -309,10 +314,13 @@ public static class StatusFacts
     public static void ReleaseOffer(string repo, string kind, int number)
     {
         var key = JobKey(repo, kind, number.ToString());
-        Handed.Remove(key);
-        WritePin(key, false);
-        StampQueueOffer(kind, repo, number, "");
-        PostOfferPin(kind, repo, number, "");
+        lock (OfferGate)
+        {
+            Handed.Remove(key);
+            WritePin(key, false);
+            StampQueueOffer(kind, repo, number, "");
+            PostOfferPin(kind, repo, number, "");
+        }
     }
 
     static HashSet<string> PinKeys()
@@ -685,6 +693,15 @@ public static class StatusFacts
             {
                 continue;
             }
+            if (BoredText(row, "offered_to").Length > 0)
+            {
+                continue;
+            }
+            var handedKey = JobKey(repo, task, number.ToString());
+            if (handedKey.Length > 0 && Handed.Contains(handedKey))
+            {
+                continue;
+            }
             if (honorStrict && !focus.ContainsKey(repo))
             {
                 continue;
@@ -888,21 +905,24 @@ public static class StatusFacts
         }
         public OfferDecision OfferBored(SeatView seat)
         {
-            var row = NextFromWork();
-            if (row is null)
+            lock (OfferGate)
             {
-                row = NextUnaccepted();
+                var row = NextFromWork();
                 if (row is null)
                 {
-                    return new OfferDecision(false, "work", null);
+                    row = NextUnaccepted();
+                    if (row is null)
+                    {
+                        return new OfferDecision(false, "work", null);
+                    }
+                    HoldOffer(row.Repo, row.Kind, row.Number, seat.Nick);
+                    NotePending(seat.Nick, row.Repo, row.Kind, row.Number);
+                    return new OfferDecision(true, "queue", row);
                 }
                 HoldOffer(row.Repo, row.Kind, row.Number, seat.Nick);
                 NotePending(seat.Nick, row.Repo, row.Kind, row.Number);
-                return new OfferDecision(true, "queue", row);
+                return new OfferDecision(true, "work", row);
             }
-            HoldOffer(row.Repo, row.Kind, row.Number, seat.Nick);
-            NotePending(seat.Nick, row.Repo, row.Kind, row.Number);
-            return new OfferDecision(true, "work", row);
         }
         public string Accept(SeatView seat, string kind, string repo, int number)
         {
