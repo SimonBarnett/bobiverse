@@ -68,6 +68,104 @@ def owner_repo(repo: str) -> str:
     return f"{owner}/{name}"
 
 
+def git_dir_for_root(root: str | Path) -> Path | None:
+    """``.git`` directory for a checkout, or the repo dir when bare."""
+    path = Path(root)
+    git = path / ".git"
+    if git.is_dir():
+        return git
+    if git.is_file():
+        try:
+            line = git.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            return None
+        if line.lower().startswith("gitdir:"):
+            raw = line.split(":", 1)[1].strip()
+            found = Path(raw)
+            if not found.is_absolute():
+                found = (path / found).resolve()
+            return found if found.is_dir() else None
+    if (path / "HEAD").is_file() and (
+        (path / "objects").is_dir() or (path / "packed-refs").is_file()
+    ):
+        return path
+    return None
+
+
+def _git_dir_probe_writable(git_dir: Path, probe_name: str) -> bool:
+    probe = git_dir / probe_name
+    try:
+        probe.write_text("", encoding="utf-8")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def git_refs_heads_writable(root: str | Path) -> bool:
+    """True when ``git fetch`` / worktree add can write git metadata (FR #13550 / #13581).
+
+    Fleet ``ircBob`` owns ``<ai root>\\bob\\.git`` as SYSTEM. Cloud seats may read the
+    install tree but cannot create ``FETCH_HEAD`` or ``refs/heads/*.lock`` there.
+    """
+    git_dir = git_dir_for_root(root)
+    if git_dir is None:
+        return False
+    if not _git_dir_probe_writable(git_dir, ".bob_git_meta_write_probe"):
+        return False
+    heads = git_dir / "refs" / "heads"
+    if heads.is_dir():
+        return _git_dir_probe_writable(heads, ".bob_refs_write_probe")
+    return True
+
+
+def job_worktree_clone_store(leaf: str, env: dict | None = None) -> str:
+    """User-writable clone store under the job base (FR #13581): ``<base>\\_repo-clones\\<leaf>``."""
+    name = str(leaf or "").strip().lower()
+    if not name:
+        return ""
+    e = os.environ if env is None else env
+    base = str(e.get("BOB_JOB_WORKTREE_BASE") or "").strip().strip('"')
+    if not base:
+        return ""
+    base_path = Path(base)
+    norm = str(base_path).rstrip("\\/")
+    anchor = base_path.anchor.rstrip("\\/")
+    if anchor and norm.lower() == anchor.lower():
+        return ""
+    return str(base_path / "_repo-clones" / name)
+
+
+def prime_bobiverse_repo_clone_env(
+    env: dict,
+    install_root: str | Path | None,
+    *,
+    run=None,
+    provision: bool = True,
+) -> None:
+    """Pin ``BOB_REPO_CLONE_bobiverse`` when the fleet install git metadata is read-only."""
+    root = Path(install_root) if str(install_root or "").strip() else None
+    if root is None:
+        return
+    leaf = repo_leaf("SimonBarnett/bobiverse")
+    if not leaf:
+        return
+    env_key = f"BOB_REPO_CLONE_{leaf}"
+    if str(env.get(env_key) or "").strip():
+        return
+    if git_refs_heads_writable(root):
+        return
+    clone, _err, _detail = ensure_repo_clone(
+        "SimonBarnett/bobiverse",
+        env,
+        install_root=root,
+        run=run,
+        provision=provision,
+    )
+    if clone:
+        env[env_key] = clone
+
+
 def is_git_repo(root: str | Path) -> bool:
     """True for a linked/checkout (``.git``) or a bare repo (``HEAD`` + objects)."""
     path = Path(root)
@@ -121,8 +219,9 @@ def resolve_repo_clone(
 ) -> str:
     """Locate the machine clone for *repo*. Never invents a path; never clones.
 
-    Order: ``BOB_REPO_CLONE_<leaf>``, bobiverse->install_root,
-    ``BOB_AI_ROOT\\<leaf>``, then bob-bridge ``repos`` / ``clones`` / ``mirrors``.
+    Order: ``BOB_REPO_CLONE_<leaf>``, bobiverse->install_root when git metadata is
+    writable, ``BOB_AI_ROOT\\<leaf>``, ``BOB_JOB_WORKTREE_BASE\\_repo-clones\\<leaf>``,
+    then bob-bridge ``repos`` / ``clones`` / ``mirrors``.
     Bare ``BOB_REPO_CLONE`` is ignored (docs/mrb-6324).
     """
     env = os.environ if env is None else env
@@ -138,7 +237,7 @@ def resolve_repo_clone(
             return str(Path(raw))
     if leaf.lower() == "bobiverse" and install_root:
         root = Path(str(install_root))
-        if is_git_repo(root):
+        if is_git_repo(root) and git_refs_heads_writable(root):
             return str(root)
     ai_root = str(env.get("BOB_AI_ROOT") or "").strip().strip('"')
     if not ai_root and install_root:
@@ -149,6 +248,9 @@ def resolve_repo_clone(
         cand = Path(ai_root) / leaf
         if is_git_repo(cand):
             return str(cand)
+    store = job_worktree_clone_store(leaf, env)
+    if store and is_git_repo(store):
+        return store
     bridge = bridge_home(env)
     if bridge:
         for cand in bridge_clone_candidates(bridge, leaf):

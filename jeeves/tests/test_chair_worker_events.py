@@ -85,6 +85,8 @@ class FakeChair:
 @pytest.fixture
 def chair(tmp_path, monkeypatch):
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    # FR #12338: FakeChair exercises offer_focus_top + on_offer; not GET /gitlocal/work.
+    monkeypatch.setenv("BOB_GITLOCAL_OFF", "1")
     rm.sync_from_chanserv(tmp_path, ["#bobiverse", "#marchhare", "#win-mpre8vi4u6u"])
     bobreport._SEAT_ROSTER_CACHE["key"] = None
     c = FakeChair(tmp_path)

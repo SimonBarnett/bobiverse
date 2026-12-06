@@ -26,7 +26,10 @@ def test_fr12491_receipt_class_helpers():
     assert intake_receipt_roll.receipt_class_for_title(
         "cloud seat redqueen-cloud2 giveup_no_reason"
     ) == "cloud_seat_giveup"
-    assert intake_receipt_roll.receipt_class_for_title("cloud seat redqueen-cloud2 exit_1") is None
+    assert (
+        intake_receipt_roll.receipt_class_for_title("cloud seat redqueen-cloud2 exit_1")
+        == "cloud_seat_exit"
+    )
     assert (
         intake_receipt_roll.receipt_class_for_title(
             "GIVEUP FR #12491 redqueen-cloud2 skill-dag-mcp-down"

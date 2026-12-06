@@ -57,6 +57,11 @@ def chair(tmp_path, monkeypatch):
     rm.sync_from_chanserv(tmp_path, ["#bobiverse", "#redqueen"])
     bobreport._SEAT_ROSTER_CACHE["key"] = None
     c = FakeChair(tmp_path)
+
+    def _no_gitlocal_http():
+        raise AssertionError("queue-backed !bored must not call fetch_gitlocal_work")
+
+    monkeypatch.setattr(gitclaim, "fetch_gitlocal_work", _no_gitlocal_http)
     monkeypatch.setattr(irc_agent, "info", lambda m: c.logs.append(m))
     return c
 
@@ -90,6 +95,7 @@ def test_fr11620_irc_bored_uses_reader_try_lock():
     assert "bored_reader_try_lock" in src
     chair_src = inspect.getsource(irc_agent.Client._git_bored_chair)
     assert "_refresh_ledger" not in chair_src
+    assert "prepare_gitlocal_offer_key" not in chair_src
 
 
 def test_fr11620_offer_focus_top_lock_busy_under_contention(tmp_path):

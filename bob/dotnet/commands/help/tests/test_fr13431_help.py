@@ -1,4 +1,4 @@
-"""FR #13431: !help reads Syntax and Help exports and stays in the shop channel."""
+"""FR #13431: !help reads Syntax and Help exports only in the ear's own channel."""
 import shutil
 import subprocess
 import tempfile
@@ -30,7 +30,11 @@ def test_shop_replies_come_from_exports():
     listed = run("list")
     assert "!help !help | !help <command>" in listed
     assert "!seats !seats | !seats <type> ON" in listed
-    assert "cursor {machine}-cursorNN" in listed
+    assert "Seat Types: grok | copilot | cursor" in listed
+    source = HELP.read_text(encoding="utf-8")
+    assert '"cursor"' not in source
+    assert '"copilot"' not in source
+    assert "{machine}-cursorNN" not in listed
     assert "blank" not in listed
     one = run("one")
     assert "!seats | !seats <type> ON | !seats <type> OFF | !seats <type> <n>" in one
@@ -43,6 +47,9 @@ def test_shop_replies_come_from_exports():
     assert "!seats" in unknown
     silent = run("silent")
     assert "lines=0" in silent
+    pm = run("pm")
+    assert "lines=0" in pm
+    assert "!help !help | !help <command>" not in pm
 
 
 def test_real_command_dll_exports_are_listed():

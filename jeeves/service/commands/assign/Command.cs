@@ -11,7 +11,7 @@ public sealed class AssignCommand : IJeevesCommand
     public IReadOnlyList<string> Execute(IHostApi api, CommandRequest request)
     {
         if (!api.Auth.May("assign", request.Nick, request.Account))
-            return new[] { "assign: denied (simon or bob-* ops only)" };
+            return new[] { api.Auth.DeniedLine("assign") };
         var bits = request.Text.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (bits.Length != 4 || !bits[0].Equals("!assign", StringComparison.OrdinalIgnoreCase))
             return new[] { "assign: usage !assign <owner/name> <FR|MRB|UAT|FIX> <number>" };

@@ -36,7 +36,7 @@ public sealed class IrcSession
         {
             return "irc transport must be a websocket on port 443";
         }
-        if (uri.Port != 443)
+        if (uri.Port != 443 && uri.Port != -1)
         {
             return "irc transport port must be 443";
         }

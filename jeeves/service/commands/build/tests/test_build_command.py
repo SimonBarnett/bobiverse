@@ -6,7 +6,8 @@ def test_reply():
     proc = subprocess.run(['dotnet','run','--project',str(PROJ),'-c','Release','--no-build','--','--self-check'], capture_output=True, text=True)
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
-    assert 'build: catalog empty' in out
+    assert 'build catalog:' in out
+    assert '1) Bobiverse fleet MSI  SimonBarnett/bobiverse  install=fleet  version=next:?  ref=main' in out
     assert 'build: run 3' in out
     assert 'build: run 3 1.2.3' in out
     assert 'build: tests-only 3' in out

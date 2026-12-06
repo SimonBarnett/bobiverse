@@ -33,7 +33,11 @@ public static class Program
         var settings = Path.Combine(AppContext.BaseDirectory, "appliance-settings.json");
         ChairBoot.ApplyAppliance(settings);
         var irc = new IrcSession();
-        var url = Environment.GetEnvironmentVariable("JEEVES_IRC_URL") ?? "wss://irc.example:443/";
+        var url = Environment.GetEnvironmentVariable("JEEVES_IRC_URL");
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = IrcLink.DefaultUrl;
+        }
         if (!irc.TryOpen(url))
         {
             Console.Error.WriteLine(irc.TransportRefusal);
@@ -139,6 +143,200 @@ public static class Program
                 var loaded = EngineCatalog.Load(args.ElementAtOrDefault(1) ?? "");
                 Console.WriteLine(ChairRuntime.Summary(0, loaded));
                 return loaded.Queue is null ? 1 : 0;
+            case "irc-plan":
+                Console.WriteLine(IrcLink.DefaultUrl);
+                Console.WriteLine(IrcSession.RefuseTransport(IrcLink.DefaultUrl) is null ? "url-ok" : "url-refuse");
+                foreach (var line in IrcLink.RegistrationLines("Jeeves"))
+                {
+                    Console.WriteLine(line);
+                }
+                Console.WriteLine(IrcLink.Reply("PING :x") ?? "");
+                Console.WriteLine(IrcLink.Classify(":irc.example 433 * Jeeves :Nickname is already in use"));
+                Console.WriteLine(IrcLink.Classify(":irc.example 001 Jeeves :Welcome"));
+                var joined = IrcLink.ChannelsFromRegistry("{\"channels\":[\"#bobiverse\",\"#walrus\"]}");
+                Console.WriteLine(string.Join(",", joined));
+                foreach (var line in OperCred.OpLines(true, joined, "Jeeves"))
+                {
+                    Console.WriteLine(line);
+                }
+                return 0;
+            case "self-op":
+                var mine = new SelfOps("Jeeves");
+                foreach (var irc in new[]
+                {
+                    ":irc 353 Jeeves = #bobiverse :@Jeeves simon",
+                    ":irc 366 Jeeves #bobiverse :End of /NAMES list",
+                    ":irc 353 Jeeves = #walrus :simon Jeeves",
+                    ":irc 366 Jeeves #walrus :End of /NAMES list",
+                })
+                {
+                    mine.Apply(irc);
+                }
+                Console.WriteLine(mine.Holds("#bobiverse") ? "skip #bobiverse" : "need #bobiverse");
+                var granted = mine.Grants(new[] { "#bobiverse", "#walrus", "#flamingo" }, true);
+                foreach (var line in granted)
+                {
+                    Console.WriteLine(line);
+                }
+                Console.WriteLine("again=" + mine.Grants(new[] { "#bobiverse", "#walrus", "#flamingo" }, true).Count);
+                return 0;
+            case "help-reply":
+                var ops = new FleetOps();
+                ops.Apply(":irc 353 Jeeves = #bobiverse :@simon %half +voice");
+                ops.Apply(":irc 366 Jeeves #bobiverse :End of /NAMES list");
+                var helpApi = new HostApi { Commands = new[] { new PlanHelp() }, Utc = DateTime.UnixEpoch };
+                foreach (var line in IrcLink.Whisper(helpApi, ":simon!a@b PRIVMSG #bobiverse :!help", "Jeeves", ops.IsOp))
+                {
+                    Console.WriteLine(line);
+                }
+                foreach (var line in IrcLink.Whisper(helpApi, ":half!a@b PRIVMSG Jeeves :!help", "Jeeves", ops.IsOp))
+                {
+                    Console.WriteLine(line);
+                }
+                foreach (var line in IrcLink.Whisper(helpApi, ":voice!a@b PRIVMSG #bobiverse :!help", "Jeeves", ops.IsOp))
+                {
+                    Console.WriteLine(line);
+                }
+                var shop = IrcLink.Whisper(helpApi, ":simon!a@b PRIVMSG #flamingo :!help", "Jeeves", ops.IsOp);
+                var own = IrcLink.Whisper(helpApi, ":Jeeves!a@b PRIVMSG #bobiverse :!help", "Jeeves", ops.IsOp);
+                Console.WriteLine("shop=" + shop.Count);
+                Console.WriteLine("own=" + own.Count);
+                return 0;
+            case "bored-reply":
+                var boredApi = new HostApi { Commands = new IJeevesCommand[] { new PlanShop() }, Queue = new StubQueue() };
+                foreach (var line in IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :!bored", "Jeeves", _ => false))
+                {
+                    Console.WriteLine(line);
+                }
+                var helpShop = IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :!help", "Jeeves", _ => false);
+                Console.WriteLine("help-shop=" + helpShop.Count);
+                var doneShop = IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :DONE MRB SimonBarnett/jeeves-mcp#122 https://github.com/SimonBarnett/jeeves-mcp/pull/122", "Jeeves", _ => false);
+                Console.WriteLine("done-shop=" + doneShop.Count);
+                var boredDir = Path.Combine(Path.GetTempPath(), "jeeves-bored-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(boredDir);
+                File.WriteAllText(Path.Combine(boredDir, "queue.json"), "{\"unaccepted\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#2\"},{\"repo\":\"SimonBarnett/other\",\"task\":\"MRB\",\"id\":\"#1\"},{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"MRB\",\"id\":\"#9\"}]}");
+                File.WriteAllText(Path.Combine(boredDir, "focus.json"), "{\"strict\":true,\"repos\":{\"SimonBarnett/bobiverse\":{\"priority\":1}}}");
+                Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", Path.Combine(boredDir, "queue.json"));
+                Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(boredDir, "focus.json"));
+                var picked = StatusFacts.NextUnaccepted();
+                Console.WriteLine("disk=" + (picked is null ? "" : picked.Kind + " " + picked.Repo + "#" + picked.Number));
+                Console.WriteLine(StatusFacts.NoteDone("MRB", "SimonBarnett/bobiverse", 9) ? "noted" : "miss");
+                var after = StatusFacts.NextUnaccepted();
+                Console.WriteLine("after=" + (after is null ? "" : after.Kind + " " + after.Repo + "#" + after.Number));
+                File.WriteAllText(Path.Combine(boredDir, "work.json"), "{\"work\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"issue_id\":\"#13160\",\"title\":\"Digest: live digest websocket\"},{\"repo\":\"SimonBarnett/priority-mcp\",\"task\":\"FR\",\"issue_id\":\"#875\"},{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"issue_id\":\"#3\"}]}");
+                Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(boredDir, "work.json"));
+                var fed = StatusFacts.NextFromWork();
+                Console.WriteLine("feed=" + (fed is null ? "" : fed.Kind + " " + fed.Repo + "#" + fed.Number));
+                if (fed is not null)
+                {
+                    StatusFacts.HoldOffer(fed.Repo, fed.Kind, fed.Number, "marchhare-cursor1");
+                }
+                var again = StatusFacts.NextFromWork();
+                Console.WriteLine("again=" + (again is null ? "" : again.Kind + " " + again.Repo + "#" + again.Number));
+                if (fed is not null)
+                {
+                    StatusFacts.KeepIssued(fed.Repo, fed.Kind, fed.Number, "giveup");
+                }
+                var still = StatusFacts.NextFromWork();
+                Console.WriteLine("giveup-still=" + (still is null ? "" : still.Kind + " " + still.Repo + "#" + still.Number));
+                var members = new ShopMembers();
+                members.Apply(":marchhare-cursor1!a@b JOIN #marchhare");
+                members.Apply(":marchhare-cursor1!a@b QUIT :connection closed");
+                IrcLink.Shop = members;
+                var absent = IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :!bored", "Jeeves", _ => false);
+                Console.WriteLine("absent=" + absent.Count);
+                IrcLink.Shop = null;
+                Console.WriteLine(StatusFacts.NoteDone("FR", "SimonBarnett/bobiverse", 2, "NACK") ? "nack-noted" : "nack-miss");
+                var nackLeft = StatusFacts.NextUnaccepted();
+                Console.WriteLine("nack-left=" + (nackLeft is null ? "" : nackLeft.Kind + " " + nackLeft.Repo + "#" + nackLeft.Number));
+                return 0;
+            case "note-done":
+                if (!int.TryParse(args.ElementAtOrDefault(3), out var doneNumber))
+                {
+                    return 2;
+                }
+                Console.WriteLine(StatusFacts.NoteDone(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2) ?? "", doneNumber) ? "noted" : "miss");
+                return 0;
+            case "ping-reply":
+                var pingApi = new HostApi { Commands = new IJeevesCommand[] { new PlanPing() } };
+                foreach (var line in IrcLink.Whisper(pingApi, ":op!a@b PRIVMSG #bobiverse :ping", "Jeeves", _ => true))
+                {
+                    Console.WriteLine(line);
+                }
+                foreach (var line in IrcLink.Whisper(pingApi, ":op!a@b PRIVMSG Jeeves :!ping", "Jeeves", _ => true))
+                {
+                    Console.WriteLine(line);
+                }
+                foreach (var line in IrcLink.Whisper(pingApi, ":voice!a@b PRIVMSG #bobiverse :ping", "Jeeves", _ => false))
+                {
+                    Console.WriteLine(line);
+                }
+                var pingShop = IrcLink.Whisper(pingApi, ":simon!a@b PRIVMSG #flamingo :ping", "Jeeves", _ => true);
+                Console.WriteLine("shop=" + pingShop.Count);
+                return 0;
+            case "join-priv":
+                var priv = new JoinPrivSession("Jeeves", new[] { "flamingo", "walrus" }, new[] { "simon" });
+                foreach (var irc in new[]
+                {
+                    ":bob-flamingo!a@b JOIN #flamingo",
+                    ":bob-flamingo!a@b JOIN #bobiverse",
+                    ":bob-flamingo!a@b JOIN #wonderland",
+                    ":bob-nope!a@b JOIN #nope",
+                    ":bob-flamingo_console!a@b JOIN #flamingo",
+                    ":simon!a@b JOIN #bobiverse",
+                    ":irc 330 Jeeves simon simon :is logged in as",
+                    ":irc 353 Jeeves = #walrus :bob-walrus @Jeeves",
+                })
+                {
+                    foreach (var line in priv.OnLine(irc, true))
+                    {
+                        Console.WriteLine(line);
+                    }
+                }
+                var already = new JoinPrivSession("Jeeves", new[] { "flamingo" }, new[] { "simon" });
+                var alreadySent = 0;
+                foreach (var irc in new[]
+                {
+                    ":irc 353 Jeeves = #bobiverse :~simon",
+                    ":irc 353 Jeeves = #redqueen :@simon",
+                    ":irc 353 Jeeves = #wonderland :@bob-flamingo",
+                    ":irc 330 Jeeves simon simon :is logged in as",
+                })
+                {
+                    foreach (var line in already.OnLine(irc, true))
+                    {
+                        if (line.StartsWith("SAMODE ", StringComparison.Ordinal))
+                        {
+                            alreadySent++;
+                        }
+                    }
+                }
+                Console.WriteLine("already-op-samode=" + alreadySent);
+                return 0;
+            case "status-facts":
+                var counts = StatusFacts.ParseQueue("{\"unaccepted\":[{},{}],\"accepted\":[{}]}");
+                Console.WriteLine("unaccepted=" + counts.Unaccepted + " accepted=" + counts.Accepted);
+                var when = DateTimeOffset.FromUnixTimeSeconds(1090).UtcDateTime;
+                Console.WriteLine("roster_age=" + StatusFacts.ParseRosterAge("{\"refreshed_ts\":1000}", when));
+                var statusApi = new HostApi
+                {
+                    Commands = new IJeevesCommand[] { new ProbeStatus() },
+                    Version = "1.0.8",
+                    Started = DateTime.UtcNow.AddSeconds(-42),
+                };
+                foreach (var line in IrcLink.Whisper(statusApi, ":simon!u@h PRIVMSG #bobiverse :!status", "Jeeves", _ => true))
+                {
+                    Console.WriteLine(line);
+                }
+                return 0;
+            case "status-live":
+                var liveQueue = StatusFacts.ReadQueue();
+                Console.WriteLine(liveQueue is { } hit
+                    ? "unaccepted=" + hit.Unaccepted + " accepted=" + hit.Accepted
+                    : "queue=missing");
+                Console.WriteLine("version=" + StatusFacts.ReadVersion());
+                Console.WriteLine("roster_age=" + (StatusFacts.ReadRosterAge(DateTime.UtcNow)?.ToString() ?? "n/a"));
+                return 0;
             default:
                 Console.Error.WriteLine("unknown self-check");
                 return 1;
@@ -150,10 +348,11 @@ public sealed class ChairWorker : BackgroundService
 {
     HostApi? _api;
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _api = ChairRuntime.Compose();
         Console.WriteLine("loaded " + _api.CatalogPath);
-        return Task.Delay(Timeout.Infinite, stoppingToken);
+        await IrcLink.RunAsync(_api, stoppingToken);
+        return;
     }
 }

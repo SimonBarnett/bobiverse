@@ -834,3 +834,9 @@ Closed harvest bundle PR #11188 cited nonexistent `WssAgpkSessionTests` for IRC 
 
 Books: bobiverse-airc. Refs: SimonBarnett/bobiverse#11193
 
+## 2026-12-06 harvest #13571 net8 ear LocalSystem xAI weekly auth
+
+Flamingo digest stayed `online=false` while seat workers were listed because net8 `bob-ear.exe` could not read grok auth under LocalSystem; align with python `xai_weekly_auth_path`, false Exists + BackupRead, weekly POST 204.
+
+Books: bobiverse-bob. Refs: SimonBarnett/bobiverse#13571 intake in_ens_24252b85e13b
+

@@ -29,7 +29,7 @@ sealed class FakeAuth : IAuthEngine
     public bool Allow { get; set; } = true;
     public string Classify(string nick, string account) => Allow ? "owner" : "none";
     public bool May(string command, string nick, string account) => Allow || command is "help" or "status" or "ping";
-    public string DeniedLine(string command) => command + ": denied (simon or bob-* ops only)";
+    public string DeniedLine(string command) => command + ": denied (ops or halfops required)";
     public bool RegisterAllowed(bool opOrHalfop) => opOrHalfop;
 }
 sealed class FakeResync : IResyncEngine
@@ -141,6 +141,6 @@ var cmd = new PingCommand();
 Console.WriteLine(string.Join("|", cmd.Execute(api, Req("ping"))));
 Console.WriteLine("glob=" + string.Join("|", cmd.Execute(api, new CommandRequest("a","", "ping J*", "#bobiverse", false, ""))));
 Console.WriteLine("miss=" + cmd.Execute(api, new CommandRequest("a","","ping Z*", "#bobiverse", false, "")).Count);
-Console.WriteLine("bang=" + cmd.Execute(api, Req("!ping")).Count);
+Console.WriteLine("bang=" + string.Join("|", cmd.Execute(api, Req("!ping"))));
 
 return 0; } }

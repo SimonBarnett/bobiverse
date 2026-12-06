@@ -29,7 +29,7 @@ sealed class FakeAuth : IAuthEngine
     public bool Allow { get; set; } = true;
     public string Classify(string nick, string account) => Allow ? "owner" : "none";
     public bool May(string command, string nick, string account) => Allow || command is "help" or "status" or "ping";
-    public string DeniedLine(string command) => command + ": denied (simon or bob-* ops only)";
+    public string DeniedLine(string command) => command + ": denied (ops or halfops required)";
     public bool RegisterAllowed(bool opOrHalfop) => opOrHalfop;
 }
 sealed class FakeResync : IResyncEngine
@@ -137,6 +137,11 @@ public static int Main(string[] args) {
 if (args.FirstOrDefault() != "--self-check") return 0;
 
 var api = new FakeApi();
+var dir = Path.Combine(Path.GetTempPath(), "jeeves-build-" + Guid.NewGuid().ToString("n"));
+Directory.CreateDirectory(dir);
+var catalog = Path.Combine(dir, "builds.json");
+File.WriteAllText(catalog, "[{\"name\":\"Bobiverse fleet MSI\",\"yml\":\"SimonBarnett/bobiverse:.bobiverse/build.yml\",\"install\":\"fleet\",\"version\":\"\",\"ref\":\"main\"}]");
+Environment.SetEnvironmentVariable("JEEVES_BUILDS_FILE", catalog);
 var cmd = new BuildCommand();
 string[] lines = new[] {
  "!build", "!build help", "!build status", "!build cancel", "!build 3", "!build 3 1.2.3", "!build 3 1.2.3 abc",

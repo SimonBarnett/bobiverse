@@ -609,17 +609,21 @@ def _log_git_debug(event: str, payload: dict, result: dict | None) -> None:
     )
 
 
-def _write_git_db(event: str, payload: dict) -> None:
+def _write_git_db(event: str, payload: dict, home: Path | None = None) -> None:
     """BobCallback writes gitjobs from the existing /bob/v1/git delivery.
 
     A closed database must not change the HTTP result. GitHub repos already
-    post to this path.
+    post to this path. An opened issue number is copied into the intake folder.
     """
     result = None
     try:
         import github_db_webhook
 
         result = github_db_webhook.apply_github_event(payload, event)
+        if home is not None:
+            import intake_poll
+
+            intake_poll.stamp_from_event(home, event, payload)
     except Exception as exc:
         print(
             f"INFO git webhook event={event or '-'} db=error err={type(exc).__name__}",
@@ -680,7 +684,7 @@ def handle_git_webhook(
 
     # gitjobs-only: repository create/rename is not a chair GIT_EVENTS row.
     if ev == "repository":
-        _write_git_db(event, payload)
+        _write_git_db(event, payload, home)
         _log_git_ignore("repository gitjobs", event=event, repo=full[:80], delivery=delivery)
         return 204, b""
 
@@ -714,7 +718,7 @@ def handle_git_webhook(
         eid = str(env.get("id") or "")
         # Issues and pull requests land in gitjobs before the chair runs.
         # A chair failure must not drop the row until the next hourly resync.
-        _write_git_db(event, payload)
+        _write_git_db(event, payload, home)
         out = bobreport.apply_git_webhook(home, event, payload)
         if not out.ok:
             number = ""
@@ -872,6 +876,33 @@ def digest_fuel_lock_fingerprint(get_status: int, post_status: int) -> str:
     return ""
 
 
+def _report_frame_for_dialog(home: Path, *, rebuild: bool) -> dict | None:
+    """Public report document for the pool dialog, including seat nick arrays.
+
+    The stored digest file is not that document: its ``workers`` values can be
+    empty objects, and painting it clears the seat lines.
+    """
+    import digest_ws
+
+    if not rebuild:
+        cached = bobreport.last_good_report_doc()
+        if digest_ws.frame_has_seats(cached):
+            return cached if isinstance(cached, dict) else None
+    doc = None
+    try:
+        doc = bobreport.build_digest_object(
+            home, "digest", budget_s=bobreport.report_build_budget_s()
+        )
+    except Exception:
+        doc = None
+    if digest_ws.frame_has_seats(doc):
+        return doc if isinstance(doc, dict) else None
+    cached = bobreport.last_good_report_doc()
+    if digest_ws.frame_has_seats(cached):
+        return cached if isinstance(cached, dict) else None
+    return None
+
+
 def handle_report_post(
     headers: dict[str, str],
     body: bytes | str,
@@ -944,6 +975,15 @@ def handle_report_post(
         return 400, b""
     if eid:
         webhook_queue.mark_done(home, eid, result={"ok": True, "changed": bool(out.changed)})
+    if out.changed:
+        try:
+            doc = _report_frame_for_dialog(home, rebuild=True)
+            if doc is not None:
+                import digest_ws
+
+                digest_ws.live.publish(doc)
+        except Exception:
+            pass
     if out.body is not None:
         return 200, out.body
     if not out.changed:
@@ -960,8 +1000,10 @@ def handle_intake_post(
     filer: intake.GitHubFiler | None = None,
     rate: intake.RateLimiter | None = None,
 ) -> tuple[int, bytes]:
-    # Open endpoint: skill harvest / no-GitHub reporters must POST without a fleet secret.
-    # No secret: rate limits + allowlist live in intake.process_intake.
+    # Open endpoint. Intake is not rate limited: ``rate`` is ignored and this
+    # route never returns 429. Allowlist stays in process_intake. Issue/FR
+    # rows are stored and returned before GitHub.
+    del rate
     if len(body or b"") > MAX_BODY_BYTES:
         return 413, b'{"error":"too_large"}'
     payload = _parse_json_body(body, scan_secret=False)
@@ -979,7 +1021,7 @@ def handle_intake_post(
             filer=use_filer,
             client_ip=peer_ip or "0.0.0.0",
             intake_key_header=intake_key,
-            rate=rate,
+            defer_github=True,
         )
     except Exception as exc:  # noqa: BLE001
         _try_report_handler_failure(home, use_filer, route="intake", err=str(exc))
@@ -1387,7 +1429,9 @@ def handle_request(
     if route == GIT_WEBHOOK_PATH:
         return handle_git_webhook(headers, body, home, rate=report_rate)
     if route == INTAKE_PATH:
-        return handle_intake_post(headers, body, home, peer_ip, filer=filer, rate=intake_rate)
+        # intake_rate is not applied. POST /bob/v1/intake never returns 429.
+        del intake_rate
+        return handle_intake_post(headers, body, home, peer_ip, filer=filer, rate=None)
     if route == JIRA_PATH:
         return handle_jira_post(headers, body, home, filer=filer, rate=report_rate)
     return handle_report_post(headers, body, home, briefer_nick, filer=filer, rate=report_rate)
@@ -1423,7 +1467,7 @@ def _replay_handlers(
         event = str(meta.get("event") or headers.get("X-GitHub-Event") or headers.get("x-github-event") or "").strip()
         if not event:
             raise RuntimeError("git_replay_no_event")
-        _write_git_db(event, payload)
+        _write_git_db(event, payload, home)
         out = bobreport.apply_git_webhook(home, event, payload)
         if not out.ok:
             raise RuntimeError(out.err or "git_replay_failed")
@@ -1495,7 +1539,8 @@ def make_handler(
 ):
     from http.server import BaseHTTPRequestHandler
 
-    rate = intake_rate or intake.RateLimiter()
+    # POST /bob/v1/intake is not rate limited. Git and report keep their limiter.
+    del intake_rate
     rrate = report_rate or intake.RateLimiter(per_min=report_rate_per_min())
     refresh_ctl = models_refresh_ctl or models_refresh.ModelsRefreshController(home)
 
@@ -1531,7 +1576,7 @@ def make_handler(
                 allow_ips,
                 briefer_nick,
                 filer=filer,
-                intake_rate=rate,
+                intake_rate=None,
                 report_rate=rrate,
                 models_refresh_ctl=refresh_ctl,
             )
@@ -1571,6 +1616,21 @@ def make_handler(
                     self.close_connection = True
 
         def do_GET(self) -> None:
+            route = (self.path or "").split("?", 1)[0]
+            if route == "/bob/v1/report/ws":
+                import digest_ws
+
+                if digest_ws.wants_upgrade(self.headers):
+                    try:
+                        snap = _report_frame_for_dialog(home, rebuild=False)
+                        if snap is not None:
+                            digest_ws.live.publish(snap)
+                    except Exception:
+                        pass
+                    digest_ws.accept(self)
+                    return
+                self._reply(426, b'{"error":"upgrade_required"}')
+                return
             self._run("GET")
 
         def do_HEAD(self) -> None:

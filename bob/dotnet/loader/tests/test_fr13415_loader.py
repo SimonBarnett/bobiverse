@@ -38,8 +38,8 @@ def test_catalog_is_lazy_and_rejects_blank_and_bored():
     assert "blank" in out.split("rejected=")[1].splitlines()[0]
     assert "mark=absent" in out.splitlines()
     assert "reply=ran" in out
-    assert out.strip().splitlines()[-3 if False else -1].startswith("unknown=") or "unknown=usage: !seats" in out
-    assert "usage: !seats" in out
+    assert "unknown=" in out
+    assert "usage: !seats" not in out
 
 
 def test_workflow_scopes_the_loader():

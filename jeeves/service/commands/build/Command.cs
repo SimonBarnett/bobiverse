@@ -15,7 +15,7 @@ public sealed class BuildCommand : IJeevesCommand
         var bits = request.Text.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (bits.Length == 0 || !bits[0].Equals("!build", StringComparison.OrdinalIgnoreCase))
             return new[] { "use !build" };
-        if (bits.Length == 1) return new[] { "build: catalog empty" };
+        if (bits.Length == 1) return BuildCatalog.Lines();
         if (bits[1].Equals("help", StringComparison.OrdinalIgnoreCase)) return new[] { Syntax };
         if (bits[1].Equals("installtest", StringComparison.OrdinalIgnoreCase))
         {

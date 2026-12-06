@@ -31,13 +31,17 @@ def test_agent_exit_detail_batch_missing_not_exit_1(tmp_path):
         "The batch file cannot be found.\r\nTerminate batch job (Y/N)?",
         encoding="utf-8",
     )
-    assert ecw.agent_exit_detail(1, [], log, tmp_path / "run" / "launch-cursor.ps1") == "launch_failed"
+    assert ecw.agent_exit_detail(1, [], log, tmp_path / "run" / "launch-cursor.ps1") == (
+        "The batch file cannot be found"
+    )
     clean = tmp_path / "clean.log"
     clean.write_text("still working\n", encoding="utf-8")
     launcher = tmp_path / "run" / "launch-cursor.ps1"
     launcher.parent.mkdir(parents=True)
     launcher.write_text("$x=1", encoding="utf-8")
-    assert ecw.agent_exit_detail(1, ["ok"], clean, launcher) == "exit_1"
+    assert ecw.agent_exit_detail(1, ["ok"], clean, launcher) == (
+        "agent exited 1 and the log did not say why"
+    )
 
 
 def test_cursor_worker_argv_writes_launch_script(tmp_path, monkeypatch):

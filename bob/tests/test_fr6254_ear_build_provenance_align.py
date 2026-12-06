@@ -51,7 +51,7 @@ def test_workflow_builds_tip_without_hard_pin():
     assert "source_commit=$($env:WORKFLOW_COMMIT)" in text
     assert "workflow_commit=$($env:WORKFLOW_COMMIT)" in text
     assert "persist-credentials: false" in text
-    assert "bobiverse_build.py" in text
+    assert "Build-BobEarNet.ps1" in text
     assert "push:" in text
     assert "branches: [main]" in text
     # History comment may still cite FR #6558 merge; that is not a live gate.

@@ -209,11 +209,13 @@ def seat_github_token_paths(
 
 
 def prime_cloud_seat_config(env: dict[str, str], install_root: Path | str | None) -> None:
-    """Let gh_filer inside the cloud agent resolve install config\\github.token."""
-    if (env.get("BOB_CONFIG_DIR") or "").strip():
-        return
+    """Install config for gh_filer plus a writable bobiverse clone for job git (FR #13550)."""
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
-    env["BOB_CONFIG_DIR"] = str(root / "config")
+    if not (env.get("BOB_CONFIG_DIR") or "").strip():
+        env["BOB_CONFIG_DIR"] = str(root / "config")
+    from repo_clone_store import prime_bobiverse_repo_clone_env
+
+    prime_bobiverse_repo_clone_env(env, root, provision=True)
 
 
 def bind_cursor_cloud_api_key(env: dict[str, str], install_root: Path | str | None) -> str:
@@ -457,6 +459,7 @@ def workspace_for_repo(
     from repo_clone_store import (
         bridge_clone_candidates,
         bridge_home,
+        git_refs_heads_writable,
         is_git_repo,
         provision_repo_clone,
         repo_leaf,
@@ -473,7 +476,7 @@ def workspace_for_repo(
             return str(Path(found))
     candidates: list[Path] = []
     root = Path(install_root) if str(install_root or "").strip() else None
-    if root is not None and _repo_is_bobiverse(repo):
+    if root is not None and _repo_is_bobiverse(repo) and git_refs_heads_writable(root):
         candidates.append(root)
     candidates.append(Path(r"C:\ai") / name)
     if name == "bobiverse":
@@ -953,6 +956,50 @@ def prepare_cloud_seat_run_dir(run_dir: Path) -> None:
             pass
 
 
+def agent_failure_sentence(blob: str) -> str:
+    """The error the program printed. Empty when the log has no sentence."""
+    text = blob or ""
+    match = re.search(
+        r"The term '([^']+)' is not recognized as the name of a cmdlet, function, script file, or operable program",
+        text,
+    )
+    if match:
+        return f"The term '{match.group(1)}' is not recognized as a command"
+    if re.search(r"batch file cannot be found", text, re.I):
+        return "The batch file cannot be found"
+    named = re.search(r"FullyQualifiedErrorId\s*:\s*(\S+)", text)
+    if named:
+        return named.group(1)
+    for raw in text.splitlines():
+        line = " ".join(raw.split())
+        if not line or line.startswith(("+", "At ", "CategoryInfo")):
+            continue
+        if line.lower() in {"ok", "still working"}:
+            continue
+        if len(line) > 160:
+            return line[:157] + "..."
+        return line
+    return ""
+
+
+def agent_failure_intake_class(sentence: str) -> str:
+    """Stable intake title token for agent log sentences (FR #13547)."""
+    text = (sentence or "").strip()
+    if not text:
+        return ""
+    match = re.search(
+        r"The term '([^']+)' is not recognized as a command",
+        text,
+    )
+    if match:
+        exe = match.group(1).strip().lower()
+        base = Path(exe).stem if exe else "agent"
+        return f"{base.replace('.', '_')}_missing"
+    if re.search(r"batch file cannot be found", text, re.I):
+        return "launch_failed"
+    return ""
+
+
 def cloud_launch_invocation_missing_detail(launcher: Path) -> str:
     """FR #12896: cloud seats must not run a Grok launcher with bare ``agent.exe``."""
     if not launcher.is_file():
@@ -984,7 +1031,7 @@ def agent_exit_detail(
     agent_log: Path,
     launcher: Path,
 ) -> str:
-    """Map a fast agent exit to a reason. A missing launcher is never a finished job."""
+    """The error sentence from the agent log. A bare exit code is not a reason."""
     if code in (None, 0):
         return ""
     blob = "\n".join(collected or [])
@@ -993,11 +1040,14 @@ def agent_exit_detail(
             blob += "\n" + agent_log.read_text(encoding="utf-8", errors="replace")
     except OSError:
         pass
+    sentence = agent_failure_sentence(blob)
+    if sentence:
+        return sentence
     if _BATCH_FAILURE_RE.search(blob):
         return "launch_failed"
     if launcher and not launcher.is_file():
-        return "launch_failed"
-    return f"exit_{code}"
+        return f"{launcher.name} missing"
+    return f"agent exited {code} and the log did not say why"
 
 
 def cloud_launcher_has_unresolved_grok_exe(launcher: Path) -> bool:
@@ -1036,10 +1086,15 @@ def _model_uses_cursor_agent(model: str) -> bool:
     return False
 
 
-def _resolve_grok_agent_exe() -> Path | None:
-    """LocalSystem often lacks ``.grok\\bin\\agent.exe``; use the interactive owner (FR #12503)."""
+def _resolve_grok_agent_exe(env: dict[str, str] | None = None) -> Path | None:
+    """LocalSystem often lacks ``.grok\\bin\\agent.exe``; use a real user profile (FR #12503 / #13547)."""
+    e = env if env is not None else os.environ
     homes: list[Path] = []
-    profile = (os.environ.get("USERPROFILE") or "").strip()
+    cloud_user = (e.get("BOB_CLOUD_USER") or os.environ.get("BOB_CLOUD_USER") or "").strip().lstrip(">")
+    if cloud_user:
+        drive = (e.get("SystemDrive") or os.environ.get("SystemDrive") or "C:").rstrip("\\")
+        homes.append(Path(drive + "\\Users") / cloud_user)
+    profile = (e.get("USERPROFILE") or os.environ.get("USERPROFILE") or "").strip()
     if profile:
         homes.append(Path(profile))
     try:
@@ -1050,6 +1105,15 @@ def _resolve_grok_agent_exe() -> Path | None:
             homes.append(Path(ihome))
     except Exception:
         pass
+    console = interactive_user() if not cloud_user else ""
+    if console:
+        drive = (e.get("SystemDrive") or os.environ.get("SystemDrive") or "C:").rstrip("\\")
+        homes.append(Path(drive + "\\Users") / console)
+    drive = (e.get("SystemDrive") or os.environ.get("SystemDrive") or "C:").rstrip("\\")
+    users = Path(drive + "\\Users")
+    if users.is_dir():
+        for home in sorted(users.iterdir(), key=lambda p: (p.name.lower() == "administrator", p.name.lower())):
+            homes.append(home)
     seen: set[str] = set()
     for home in homes:
         key = str(home).lower()
@@ -1068,7 +1132,7 @@ def _grok_agent_exe_for_launcher() -> str | None:
 
 
 def ensure_cloud_grok_skill_dag_mcp(workspace: str) -> Path | None:
-    """FR #12418 / #13104: Grok agent.exe loads project ``.grok/config.toml``, not Cursor ``mcp.json``.
+    """FR #12403 / #12418 / #12674 / #13104: Grok loads project ``.grok/config.toml``.
 
     When the Weights Bob row routes a cloud seat to ``agent.exe``, seed the HTTP
     skill-dag catalog so GetDynamicTools exposes the ``skill-dag`` namespace.
@@ -2667,9 +2731,10 @@ def normalize_giveup_reason(detail: str) -> str:
 
 def cloud_intake_why(reason: str, detail: str, *, exc: BaseException | None = None) -> str:
     """Shop GIVEUP reason= wins; else the exception class (e.g. ConnectionError)."""
-    m = re.search(r"(?i)\breason=([^\s]+)", detail or "")
+    m = re.search(r"(?i)\breason=(.+)$", detail or "")
     if m:
-        token = cloud_intake_reason_class(m.group(1))
+        raw = m.group(1).strip()
+        token = agent_failure_intake_class(raw) or cloud_intake_reason_class(raw)
         if token and token.upper() not in _SHOP_VERB_TOKENS:
             return token
     if exc is not None:
@@ -2798,7 +2863,7 @@ def flush_queued_intake(
             request = urllib.request.Request(
                 "https://bob.ntsa.uk/bob/v1/intake",
                 data=raw,
-                headers={"Content-Type": "application/json"},
+                headers={"Content-Type": "application/json", "User-Agent": "bob-ear-intake"},
                 method="POST",
             )
             try:
@@ -2848,6 +2913,10 @@ def report_agent_error(
 ) -> None:
     """CAST IRON: every cloud-agent error is an intake issue on bobiverse."""
     why = cloud_intake_why(reason, detail, exc=exc)
+    shown = why
+    reason_text = re.search(r"(?i)\breason=(.+)$", detail or "")
+    if reason_text and reason_text.group(1).strip():
+        shown = reason_text.group(1).strip()
     evidence = safe_irc_reason(detail)
     model_out = (stdout or "").strip()
     if model_out:
@@ -2872,7 +2941,12 @@ def report_agent_error(
     }
     url = "https://bob.ntsa.uk/bob/v1/intake"
     data = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+    request = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json", "User-Agent": "bob-ear-intake"},
+        method="POST",
+    )
     open_url = opener or urllib.request.urlopen
     ref = ""
     try:
@@ -2890,7 +2964,7 @@ def report_agent_error(
         log(log_line("intake", nick, job=job, reason=type(exc).__name__, queued=name))
         ref = "queued"
     flush_queued_intake(install_root, log, opener=open_url)
-    announce_seat_error(install_root, nick, why, ref or "filed")
+    announce_seat_error(install_root, nick, shown, ref or "filed")
 
 
 def cloud_join_ack(line: str, *, nick: str, shop: str) -> bool:
@@ -3553,7 +3627,9 @@ def run_one_seat(
                                     finish = f"{finish} reason={reader_error['name']}"
                                 elif code not in (0, None):
                                     detail = agent_exit_detail(code, collected, agent_log, launcher)
-                                    finish = f"{finish} reason={detail or f'exit_{code}'}"
+                                    finish = (
+                                        f"{finish} reason={detail or f'agent exited {code} and the log did not say why'}"
+                                    )
                                 else:
                                     finish = f"{finish} reason=no_shop_done"
                             append_seat_outbox(outbox, shop, finish)

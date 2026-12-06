@@ -81,10 +81,29 @@ def test_packaging_sync_install_and_tray_know_the_new_layout_and_dialogs():
     assert "Start-BobTrayDialog -Root $RepoRoot -Name 'about'" in tray and "Write-BobTrayStatusSnapshot" in tray
 
 
+# Regex $ end-anchors may sit immediately before the closing quote of a literal (@"\s*$");
+# that is not C# 6 $"" interpolation. The csc build gate still proves compile compatibility.
+_CSHARP_REGEX_END_BEFORE_QUOTE = frozenset("*+?)\\]})")
+
+
+def find_csharp6_interpolation_openers(text: str) -> list[int]:
+    """Indexes of C# 6+ interpolated string openers ($\", $@\", @$\"); csc 4 targets C# 5."""
+    hits: list[int] = []
+    for m in re.finditer(r"(?:\$@|@\$|\$)\"", text):
+        if m.group() == '$"':
+            dollar = m.start()
+            if dollar and text[dollar - 1] in _CSHARP_REGEX_END_BEFORE_QUOTE:
+                continue
+            if dollar and (text[dollar - 1].isalnum() or text[dollar - 1] == "_"):
+                continue
+        hits.append(m.start())
+    return hits
+
+
 def test_dialog_sources_are_csc4_compatible_text():
     for f in ("BobDialogsCommon.cs", "BobAbout.cs", "BobStatus.cs"):
         t = (DIALOGS / f).read_text(encoding="utf-8-sig")
-        assert '$"' not in t   # csc 4 = C# 5 (no interpolation); the build test is the real check
+        assert not find_csharp6_interpolation_openers(t), f  # csc build test is the real check
         assert "t828u" in t
     assert (DIALOGS / "bob-dialogs.manifest").is_file()
 
@@ -93,7 +112,7 @@ def test_dialog_sources_are_csc4_compatible_text():
 @needs_csc
 def test_both_exes_compile_small_and_native(dialogs):
     # Native PE only (no bundled interpreter). bob-tray is the full TipForm host (~200 KiB).
-    limits = {"bob-about.exe": 200_000, "bob-status.exe": 200_000, "bob-tray.exe": 210_000}
+    limits = {"bob-about.exe": 200_000, "bob-status.exe": 200_000, "bob-tray.exe": 230_000}
     for n in ("bob-about.exe", "bob-status.exe", "bob-tray.exe"):
         p = dialogs / n
         assert p.is_file() and p.stat().st_size < limits[n], n

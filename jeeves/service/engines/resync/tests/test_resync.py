@@ -23,3 +23,13 @@ def test_no_issue_host_client():
     assert re.search(r"\bgithub\b", text, re.I) is None
     assert "HttpClient" not in text
     assert "ProcessStart" not in text
+
+
+def test_fr13585_resync_prunes_redundant_item_focus_with_empty_labels():
+    subprocess.check_call(["dotnet", "build", str(PROJ), "-c", "Release", "-v", "q"])
+    proc = subprocess.run(
+        ["dotnet", "run", "--project", str(PROJ), "-c", "Release", "--no-build", "--", "--self-check"],
+        capture_output=True, text=True, check=False)
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 0, out
+    assert "focus-prune-ok" in out

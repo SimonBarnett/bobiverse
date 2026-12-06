@@ -6,6 +6,10 @@ database API: GET, PUT, PATCH, POST, and DELETE. POST is an upsert, the same
 as PUT. Identity is bucket + repo + task + issue_id.
 
 GET /gitlocal/work is the sorted hand-out list (focus, task, dependencies).
+A row whose open predecessor carries label hold or on-hold is omitted, so
+!bored cannot offer it. An unheld open predecessor stays. A closed
+predecessor does not gate. A predecessor missing from SQL is read from the
+public issue (cached); if that read fails the child is omitted.
 /gitlocal/notes is agent comments. PATCH with a GitHub payload is a shallow
 update: title, url, and state only.
 """
@@ -13,8 +17,10 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import Request, urlopen
 
 import gitjobs_store as store
 
@@ -31,6 +37,9 @@ _DIGEST_TITLE_RE = re.compile(r"(?i)^Digest:\s+\S")
 _BUCKETS = frozenset({"unaccepted", "accepted", "done"})
 _MUTABLE = ("seq", "url", "title", "row_state", "payload", "depends_on", "focus_priority")
 _OFFER_PINS = ("offered_to", "offered_ts", "offered_channel", "offered_via")
+_HOLD_LABELS = frozenset({"hold", "on-hold"})
+_HELD_TTL_S = 120.0
+_held_cache: dict[str, tuple[float, bool]] = {}
 
 
 def _json(code: int, obj: dict) -> tuple[int, bytes]:
@@ -263,6 +272,132 @@ def _blocked(row: dict, open_keys: set[str]) -> bool:
     return False
 
 
+def _payload_labels(payload: Any) -> set[str]:
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except json.JSONDecodeError:
+            return set()
+    if not isinstance(payload, dict):
+        return set()
+    labels = payload.get("labels") or []
+    names: set[str] = set()
+    if not isinstance(labels, list):
+        return names
+    for item in labels:
+        name = item.get("name") if isinstance(item, dict) else item
+        if name:
+            names.add(str(name).strip().lower())
+    return names
+
+
+def _row_key(repo: Any, issue_id: Any) -> str:
+    num = str(issue_id or "").lstrip("#")
+    return f"{str(repo or '').lower()}#{num}"
+
+
+def _row_held_open(row: dict) -> bool:
+    if str(row.get("bucket") or "").lower() == "done":
+        return False
+    if str(row.get("row_state") or "").lower() == "closed":
+        return False
+    return bool(_payload_labels(row.get("payload")) & _HOLD_LABELS)
+
+
+def _held_open_keys(conn, backend: str) -> tuple[set[str], set[str]]:
+    """Open jobs labelled hold/on-hold, and every job key stored in SQL."""
+    if conn is None:
+        return set(), set()
+    cur = conn.execute(
+        f"SELECT Repo, IssueId, Bucket, RowState, PayloadJson FROM {_job_table_id(backend)}"
+    )
+    held: set[str] = set()
+    known: set[str] = set()
+    for repo, issue, bucket, state, payload in cur.fetchall():
+        row = {
+            "repo": repo,
+            "issue_id": issue,
+            "bucket": bucket,
+            "row_state": state,
+            "payload": payload,
+        }
+        key = _row_key(repo, issue)
+        if key.endswith("#") or key.startswith("#"):
+            continue
+        known.add(key)
+        if _row_held_open(row):
+            held.add(key)
+    return held, known
+
+
+def _github_issue_held(key: str) -> bool:
+    """True when the public issue is open and labelled hold or on-hold.
+
+    A failed read is held, so a child of an unknown predecessor is not offered.
+    """
+    now = time.monotonic()
+    hit = _held_cache.get(key)
+    if hit is not None and now - hit[0] < _HELD_TTL_S:
+        return hit[1]
+    held = True
+    try:
+        owner_repo, num = key.rsplit("#", 1)
+        if "/" not in owner_repo or not num.isdigit():
+            held = True
+        else:
+            req = Request(
+                f"https://api.github.com/repos/{owner_repo}/issues/{num}",
+                headers={
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "jeeves-workfeed",
+                },
+            )
+            with urlopen(req, timeout=4) as resp:
+                doc = json.loads(resp.read().decode("utf-8"))
+            state = str(doc.get("state") or "").lower()
+            names = _payload_labels({"labels": doc.get("labels") or []})
+            held = state == "open" and bool(names & _HOLD_LABELS)
+    except Exception:
+        held = True
+    _held_cache[key] = (now, held)
+    return held
+
+
+def _merge_offer_pin(payload: Any, doc: dict) -> dict:
+    """Keep the rest of the payload and set or clear the seat pin."""
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except json.JSONDecodeError:
+            payload = {}
+    base = dict(payload) if isinstance(payload, dict) else {}
+    nick = str(doc.get("offered_to") or "").strip()
+    if nick:
+        base["offered_to"] = nick
+        when = str(doc.get("offered_ts") or "").strip()
+        if when:
+            base["offered_ts"] = when
+        return base
+    for key in _OFFER_PINS:
+        base.pop(key, None)
+    return base
+
+
+def _predecessor_held(row: dict, held_keys: set[str], known_keys: set[str]) -> bool:
+    """True when an open predecessor is held. Closed and unheld predecessors are not."""
+    for token in row.get("depends_on") or []:
+        key = _dep_key(str(row.get("repo") or ""), str(token))
+        if not key:
+            continue
+        if key in held_keys:
+            return True
+        if key in known_keys:
+            continue
+        if _github_issue_held(key):
+            return True
+    return False
+
+
 def _issue_num(issue_id: str) -> int:
     digits = "".join(ch for ch in str(issue_id) if ch.isdigit())
     return int(digits) if digits else 0
@@ -276,10 +411,17 @@ def _work_list(conn, backend: str, filt: dict) -> list[dict]:
         query["task"] = filt["task"]
     rows = _list(conn, backend, query)
     open_keys = _open_keys(conn, backend)
+    held_keys, known_keys = _held_open_keys(conn, backend)
     focus = _focus_ranks(conn, backend)
     show_blocked = str(filt.get("include_blocked") or "") in ("1", "true", "yes")
     ready = []
     for row in rows:
+        if _predecessor_held(row, held_keys, known_keys):
+            continue
+        # A row already handed to a seat is not offerable to anyone else.
+        show_offered = str(filt.get("include_offered") or "") in ("1", "true", "yes")
+        if str(row.get("offered_to") or "").strip() and not show_offered:
+            continue
         blocked = _blocked(row, open_keys)
         if blocked and not show_blocked:
             continue
@@ -535,6 +677,8 @@ def handle_git_http(verb: str, path: str, body: bytes | str) -> tuple[int, bytes
             fields = dict(current)
             if "payload" in doc:
                 fields["payload"] = doc.get("payload")
+            if "offered_to" in doc:
+                fields["payload"] = _merge_offer_pin(fields.get("payload"), doc)
             for key in ("seq", "url", "title", "row_state", "depends_on", "focus_priority"):
                 if key in doc:
                     fields[key] = doc.get(key)

@@ -1436,8 +1436,9 @@ def is_transient_live_tls_io_error(exc: BaseException) -> bool:
 
 
 def file_reader_drop(exc: BaseException, *, site: str) -> None:
-    """FR #13147: one deduped intake for a reader crash or a socket-closed drop.
+    """FR #13147: one deduped intake for a reader/handler crash or a non-transient send fault.
 
+    Transient tls-io on ``irc-send`` (FR #13208 / #11855) reconnects in place with no intake.
     Reconnect and the handler log stay. This never raises.
     """
     try:
@@ -1745,9 +1746,12 @@ class Client:
             try:
                 self.sock.sendall((text + "\r\n").encode("utf-8"))
             except OSError as e:
-                # FR #11624: wss/TLS send races (e.g. SSL BAD_LENGTH) -> reconnect in-process.
-                info(f"INFO send-err {type(e).__name__}: {str(e)[:160]}")
-                if "socket closed" in str(e).lower():
+                # FR #11624 / #13208: transient wss/TLS send faults reconnect in-process, no intake.
+                if is_transient_live_tls_io_error(e):
+                    detail = str(e).replace("\n", " ").strip()[:160]
+                    info(f"INFO send transient tls-io {type(e).__name__}: {detail}"[:220])
+                else:
+                    info(f"INFO send-err {type(e).__name__}: {str(e)[:160]}")
                     file_reader_drop(e, site="irc-send")
                 self.recv_idle_reconnect()
                 raise
@@ -5798,6 +5802,10 @@ class Client:
         if not chair:
             info(f"INFO git-claim bored ear-noop nick={src} (Jeeves assigns; gh-Jeeves#106)")
             return
+        # FR #13430: bob-* and legacy -cloudN nicks do not take chair assigns.
+        if not bobreport.is_jeeves_bored_assign_seat_nick(src):
+            info(f"INFO git-claim bored not-a-seat nick={src}")
+            return
         # The hand-out list is already in memory. Say the next job before any
         # queue lock, heal, or HTTP. The stamp runs after the shop line.
         if gitclaim.gitlocal_offer_enabled():
@@ -5991,19 +5999,7 @@ class Client:
                     gitclaim.announce_fleet_work(self._digest_home(), "OFFER", src, same)
                 return
             info(f"INFO git-claim bored {gate} no held row; offering nick={src}")
-        # FR #11620: ledger refresh runs on chair background resync, not the IRC reader.
-        only_key = None
-        if gitclaim.gitlocal_offer_enabled() and gitclaim.ready_work_known():
-            only_key = gitclaim.prepare_gitlocal_offer_key(self.home)
-            if only_key is None:
-                gitclaim.note_worker_activity(self.home, src, now)
-                self._git_say(target, gitclaim.format_nothing_queued(src))
-                info(f"INFO git-claim bored gitlocal-empty nick={src}")
-                try:
-                    self._workers().on_done(src, target)
-                except Exception as exc:  # noqa: BLE001
-                    info(f"WARN workers idle error {type(exc).__name__}")
-                return
+        # FR #11620 / #12337: gitlocal dispatch lives in _git_bored only; this path is queue-backed.
         # #39 gap 2: focus-ordered, one wire line "<nick>: FR|MRB|UAT owner/repo#N url".
         # Acceptance is still the seat's ACK (FR #207).
         # FR #3212: zero REST on !bored — webhooks + stamped state only (budget=0).
@@ -6015,7 +6011,6 @@ class Client:
             pr_exists=None,
             is_pull=None,
             issue_open=None,
-            only_key=only_key,
         )
         if status == "ok" and isinstance(job, dict):
             # FR #3192: slow offer path — drop if the seat ACKed (or held another offer)

@@ -127,7 +127,7 @@ def test_fr12464_bored_waits_for_join_ack():
     assert "cloud_join_ack" in src
 
 
-def test_fr13147_handler_and_socket_closed_file_one_intake(monkeypatch):
+def test_fr13147_handler_crash_files_one_intake(monkeypatch):
     sites: list[str] = []
 
     def _report(component, exc, *, site="", **_k):
@@ -147,7 +147,7 @@ def test_fr13147_handler_and_socket_closed_file_one_intake(monkeypatch):
         raise ValueError("ordinary")
 
     irc_agent.Client._call_handler(client, "handle_privmsg", quiet)
-    assert sites == ["irc-handler:handle_privmsg"]
+    assert sites == ["irc-handler:handle_privmsg", "irc-handler:handle_privmsg"]
 
     class _Sock:
         def sendall(self, _b):
@@ -157,11 +157,18 @@ def test_fr13147_handler_and_socket_closed_file_one_intake(monkeypatch):
     client.ready = threading.Event()
     client.ready.set()
     client.lock = threading.Lock()
-    client.recv_idle_reconnect = lambda: None
+    reconnected: list[bool] = []
+
+    def _reconnect():
+        reconnected.append(True)
+
+    client.recv_idle_reconnect = _reconnect
     try:
         irc_agent.Client.send(client, "PING hi")
     except OSError:
         pass
     else:
         raise AssertionError("send should raise")
-    assert "irc-send" in sites
+    # FR #13208: transient socket closed on send reconnects, no intake (same as #11855 outbox).
+    assert len(sites) == 2
+    assert reconnected == [True]

@@ -5,6 +5,7 @@ namespace BobEar.Seat.Cursor;
 
 public sealed record CursorStart(string AgentPath, bool ModelListEmpty, bool SignatureOk, string Workspace, bool SkillDagReachable, int ElapsedSeconds);
 
+[PartCreationPolicy(CreationPolicy.NonShared)]
 [Export(typeof(ISeatType))]
 [ExportMetadata("SeatType", "cursor")]
 [ExportMetadata("Syntax", "{machine}-cursorNN")]

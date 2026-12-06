@@ -149,14 +149,18 @@ public static class ChairRuntime
             commands = Array.Empty<IJeevesCommand>();
         }
         var engines = EngineCatalog.Load(enginesDir);
+        var started = DateTime.UtcNow;
         return new HostApi
         {
             Commands = commands,
-            Queue = engines.Queue ?? new StubQueue(),
+            Queue = StatusFacts.WithDiskCounts(engines.Queue ?? new StubQueue()),
             Auth = engines.Auth ?? new StubAuth(),
             Resync = engines.Resync ?? new StubResync(),
             Webhooks = engines.Webhooks ?? new StubWebhooks(),
-            Roster = engines.Roster ?? new StubRoster(),
+            Roster = StatusFacts.WithDiskAge(engines.Roster ?? new StubRoster()),
+            Version = StatusFacts.ReadVersion(),
+            Started = started,
+            Utc = started,
             CatalogPath = Summary(commands.Count, engines),
         };
     }

@@ -7,14 +7,14 @@ namespace BobEar.Command.Seats;
 [Export(typeof(IEarCommand))]
 [ExportMetadata("CommandName", "seats")]
 [ExportMetadata("Syntax", "!seats | !seats <type> ON | !seats <type> OFF | !seats <type> <n>")]
-[ExportMetadata("Help", "Shop only. Bare lists each loaded seat type. ON restores the last positive target (cursor defaults to 2, others to 1). OFF and 0 set that type to 0 and drain the highest suffix first. n sets the max. Ops (+o/+h), the bob ear, Jeeves, or the owner may run it. A missing type or an old line gets usage and no store write.")]
+[ExportMetadata("Help", "Only the ear's own shop channel. Silent in a private message and in every other channel. Bare lists the cursor pool and the copilot pool, one type per line. Copilot shows tokens left and that count as a percent of max_recorded_usage. The unlimited flag is not a token balance. ON restores the last positive target (cursor defaults to 2, others to 1). OFF and 0 set that type to 0 and drain the highest suffix first. A seat on a task stays until that task finishes, then the seat stops. An idle seat stops at once. n sets the max. Only a nick with ops in that shop may run it. A missing type or an old line gets usage and no store write.")]
 public sealed class SeatsCommand : IEarCommand
 {
     public const string Usage = "usage: !seats | !seats <type> ON | !seats <type> OFF | !seats <type> <n>";
 
     public IReadOnlyList<string> Execute(IEarHost host, EarRequest request)
     {
-        if (!EarChannels.IsShop(request.Channel, request.Machine) || request.IsPm)
+        if (request.IsPm || !EarChannels.IsShop(request.Channel, request.Machine))
         {
             return Array.Empty<string>();
         }
@@ -28,12 +28,9 @@ public sealed class SeatsCommand : IEarCommand
         {
             return new[] { Usage };
         }
-        if (!Allowed(request))
+        if (!request.OpOrHalfOp)
         {
-            var why = string.IsNullOrWhiteSpace(request.Account)
-                ? "not verified (log in to your services account)"
-                : "denied (verified simon, Jeeves or a bob-* ear only)";
-            return new[] { "NACK seats: " + why };
+            return new[] { "NACK seats: not op" };
         }
         if (string.IsNullOrWhiteSpace(request.Machine))
         {
@@ -42,7 +39,15 @@ public sealed class SeatsCommand : IEarCommand
         var loaded = host.LoadedSeatTypeNames();
         if (parts.Length == 1)
         {
-            return new[] { string.Join(" | ", loaded.Select(type => Status(host, type))) };
+            var order = new List<string> { "cursor", "copilot" };
+            foreach (var name in loaded)
+            {
+                if (!order.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    order.Add(name);
+                }
+            }
+            return order.Select(type => Status(host, type)).ToArray();
         }
         var type = parts[1].ToLowerInvariant();
         if (!loaded.Contains(type, StringComparer.OrdinalIgnoreCase))
@@ -89,23 +94,6 @@ public sealed class SeatsCommand : IEarCommand
             return true;
         }
         return parts.Length == 2 && int.TryParse(parts[1], out _);
-    }
-
-    static bool Allowed(EarRequest request)
-    {
-        if (request.OpOrHalfOp)
-        {
-            return true;
-        }
-        if (request.Nick.Equals("Jeeves", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-        if (request.Nick.StartsWith("bob-", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-        return request.Account.Equals("simon", StringComparison.OrdinalIgnoreCase);
     }
 
     static bool TryTarget(IEarHost host, string type, string raw, out int target)
@@ -161,13 +149,13 @@ public sealed class SeatsCommand : IEarCommand
         }
         if (draining.Count > 0)
         {
-            return "ACK seats max " + target + " draining " + string.Join(",", draining);
+            return "ACK seats " + type + " max " + target + " draining " + string.Join(",", draining);
         }
         if (spawning.Count > 0)
         {
-            return "ACK seats max " + target + " spawning " + string.Join(",", spawning);
+            return "ACK seats " + type + " max " + target + " spawning " + string.Join(",", spawning);
         }
-        return "ACK seats max " + target + " " + host.Running(type) + "/" + target;
+        return "ACK seats " + type + " max " + target + " " + host.Running(type) + "/" + target;
     }
 
     public static int? NickIndex(string nick, string type)
@@ -193,11 +181,15 @@ public sealed class SeatsCommand : IEarCommand
             var pool = pct is null ? "unknown" : pct.Value + "% left";
             return "cursor pool " + pool + " " + seats;
         }
+        if (!type.Equals("copilot", StringComparison.OrdinalIgnoreCase))
+        {
+            return type + " pool unknown " + seats;
+        }
         var word = host.CopilotPoolWord();
-        if (word is not ("Available" or "Not Available"))
+        if (string.IsNullOrWhiteSpace(word))
         {
             word = "unknown";
         }
-        return type + " pool " + word + " " + seats;
+        return "copilot pool " + word + " " + seats;
     }
 }

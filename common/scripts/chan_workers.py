@@ -92,8 +92,9 @@ def speaker_machine(home: Path, nick: str, channel: str) -> str | None:
         return None
     seat = (
         bobreport.parse_seat_nick(nick)
-        or bobreport.parse_cloud_seat_nick(nick)
+        or bobreport.parse_cursor_seat_nick(nick)
         or bobreport.parse_copilot_seat_nick(nick)
+        or bobreport.parse_cloud_seat_nick(nick)
     )
     if seat and bobreport.fold_machine_id(seat[0]) != mid:
         return None

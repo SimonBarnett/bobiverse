@@ -73,6 +73,108 @@ def test_reader_sample_2_rejoins():
     assert "reconnects=1" in out
 
 
+def test_irc_plan_names_the_fleet_socket_without_opening_one():
+    src = (ROOT / "Jeeves.Host" / "IrcLink.cs").read_text(encoding="utf-8")
+    assert "ClientWebSocket" in src
+    assert "wss://wsirc.ntsa.uk:443/" in src
+    assert "Jeeves_" not in src
+    assert "pass-rejected" in src
+    assert "BOB_IRC_PASSWORD" in src
+    assert "config\\nickserv.password" in src or "config/nickserv.password" in src
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("irc-plan")
+    assert "wss://wsirc.ntsa.uk:443/" in out
+    assert "url-ok" in out
+    assert "NICK Jeeves" in out
+    assert "PONG :x" in out
+    assert "nick-taken" in out
+    assert "welcome" in out
+    assert "#bobiverse,#walrus" in out
+    assert "SAMODE #bobiverse +o Jeeves" in out
+    assert "SAMODE #walrus +o Jeeves" in out
+
+
+def test_self_op_skips_channel_already_held():
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("self-op")
+    assert "skip #bobiverse" in out
+    assert "SAMODE #walrus +o Jeeves" in out
+    assert "SAMODE #bobiverse +o Jeeves" not in out
+    assert "SAMODE #flamingo +o Jeeves" not in out
+    assert "again=0" in out
+    oper = (ROOT / "Jeeves.Host" / "OperCred.cs").read_text(encoding="utf-8")
+    assert "AIRC2" in oper
+    assert "CryptUnprotectData" in oper
+
+
+def test_help_reply_follows_where_it_was_asked():
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("help-reply")
+    assert "PRIVMSG #bobiverse :help - List commands or one command syntax." in out
+    assert "PRIVMSG half :help - List commands or one command syntax." in out
+    assert "PRIVMSG #bobiverse :denied (ops or halfops required)" in out
+    assert "shop=0" in out
+    assert "own=0" in out
+
+
+def test_ping_replies_in_channel_and_private():
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("ping-reply")
+    assert "PRIVMSG #bobiverse :pong" in out
+    assert "PRIVMSG op :pong" in out
+    assert "PRIVMSG #bobiverse :denied (ops or halfops required)" in out
+    assert "shop=0" in out
+
+
+def test_bored_replies_in_the_shop_channel():
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("bored-reply")
+    assert "PRIVMSG #marchhare :marchhare-cursor1: nothing queued" in out
+    assert "help-shop=0" in out
+    assert "shop-done" in out
+    assert "done-shop=0" in out
+    assert "disk=MRB SimonBarnett/bobiverse#9" in out
+    assert "noted" in out
+    assert "after=FR SimonBarnett/bobiverse#2" in out
+    assert "feed=FR SimonBarnett/bobiverse#3" in out
+    assert "again=" in out
+    assert "again=FR" not in out
+    assert "giveup-still=" in out
+    assert "giveup-still=FR" not in out
+    assert "nack-noted" in out
+    assert "nack-left=" in out
+    assert "nack-left=FR" not in out
+    assert "absent=0" in out
+
+
+def test_join_priv_ops_simon_and_ears():
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("join-priv")
+    assert "SAMODE #flamingo +o bob-flamingo" in out
+    assert "SAMODE #bobiverse +h bob-flamingo" in out
+    assert "SAMODE #wonderland +o bob-flamingo" in out
+    assert "WHOIS simon" in out
+    assert "SAMODE #bobiverse +o simon" in out
+    assert "SAMODE #walrus +o bob-walrus" in out
+    assert "flamingo_console" not in out
+    assert "bob-nope" not in out
+    assert "already-op-samode=0" in out
+
+
+def test_status_reports_version_uptime_queue_and_resync():
+    subprocess.check_call(["dotnet", "build", str(HOST), "-c", "Release", "-v", "q"])
+    out = run_host("status-facts")
+    assert "unaccepted=2 accepted=1" in out
+    assert "roster_age=90" in out
+    assert "version=1.0.8" in out
+    assert "uptime=0h 0m 4" in out
+    live = run_host("status-live")
+    version_line = next(line for line in live.splitlines() if line.startswith("version="))
+    assert version_line != "version=1.0.8"
+    assert version_line != "version=0"
+    assert "+" in version_line
+
+
 def test_transport_is_websocket_443():
     out = run_host("transport")
     assert "refuse irc://irc.example:6667/" in out

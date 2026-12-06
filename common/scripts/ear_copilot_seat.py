@@ -694,9 +694,11 @@ def dispatch_copilot_job(
                 return {"status": "done", "url": done_url, "task_id": task_id}
             if state in FAIL_STATES:
                 quota = cd.session_quota_error(info)
-                why = quota or str(info.get("message") or info.get("error") or state or "failed")
                 if quota:
                     zero_copilot_target_for_tokens(install_root, home)
+                    why = "reason=copilot-exhausted"
+                else:
+                    why = str(info.get("message") or info.get("error") or state or "failed")
                 _emit(nack_with_reason(task, repo, num, why))
                 write(log_line("fail", nick, task=task, job=job, state=state, reason=why[:160]))
                 return {"status": "failed", "state": state}

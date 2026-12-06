@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""FR #4115: ACK status=missing records a seat hold so the seat is not treated as free.
+"""FR #4115 / FIX #12339: ACK status=missing records a seat hold so the seat is not treated as free.
 
 When a seat ACKs a job Jeeves has no queue row for (offers made before a Jeeves restart),
 record seat-holds.json for that nick. Accepted/ok ACK still clears the offer hold
-(accepted row takes over).
+(accepted row takes over). Rowless FR/FIX ack-missing holds remain busy in
+``seat_open_job``; MRB ack-missing clears (#11572 / #12561).
 """
 from __future__ import annotations
 
@@ -96,6 +97,18 @@ def test_shop_listen_ack_missing_notes_seat_hold(tmp_path: Path, monkeypatch):
     assert result.get("verb") == "ACK"
     why = gitclaim.seat_open_job(tmp_path, ME)
     assert "held" in why and "4115" in why
+
+
+def test_fix12339_module_doc_pins_fr_vs_mrb_rowless_ack_missing():
+    """Hostile pin: FIX #12339 regression doc stays contiguous in module docstring."""
+    import inspect
+
+    mod = inspect.getmodule(test_fix12339_module_doc_pins_fr_vs_mrb_rowless_ack_missing)
+    doc = inspect.getdoc(mod) or ""
+    assert "FIX #12339" in doc
+    assert "Rowless FR/FIX ack-missing holds remain busy" in doc
+    assert "MRB ack-missing clears" in doc
+    assert "#11572" in doc and "#12561" in doc
 
 
 def test_irc_agent_ack_missing_records_hold_not_clear(tmp_path: Path):

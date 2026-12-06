@@ -37,4 +37,4 @@ def test_fr11967_command_not_found_is_launch_failed(tmp_path):
         "FullyQualifiedErrorId : CommandNotFoundException\n",
         encoding="utf-8",
     )
-    assert ecw.agent_exit_detail(1, [], log, tmp_path / "launch-cursor.ps1") == "launch_failed"
+    assert ecw.agent_exit_detail(1, [], log, tmp_path / "launch-cursor.ps1") == "CommandNotFoundException"
