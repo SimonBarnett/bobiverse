@@ -8,7 +8,7 @@ WIRE = Path(__file__).resolve().parents[2] / "BobEar.Host" / "SeatWire.cs"
 def test_terminal_wire_scans_flat_blob_for_privmsg_done():
     wire = WIRE.read_text(encoding="utf-8")
     fn = wire.split("public static string? TerminalWireInBlob", 1)[1].split("}\n}", 1)[0]
-    assert "AnsiControl.Replace" in fn
+    assert "FlattenAgentLogBlob(blob)" in fn
     assert "Regex.Match" in fn
     assert "PRIVMSG" in fn
 
