@@ -421,4 +421,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - When held fr-digest children are all closed, archive_digest_gate_children_done plus fr_is_superseded blocks implement re-offer while GitHub issue stays on hold.
 <!-- harvest-tip:intake-in_ens_e646f6bd2734 -->
 - **Cloud MRB prime_cloud_seat_config (FR #13841 / MRB #13844 / intake in_ens_e646f6bd2734 MOVED from harvest PR #13848):** `prime_cloud_seat_config` must call `ensure_cloud_seat_job_worktree_base` before `prime_bobiverse_repo_clone_env`; on install `FETCH_HEAD` contention use `rebind_clone_after_install_fetch_failure`. Pin: `common/tests/test_fr13841_cloud_mrb_install_fetch.py`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_ens_43c20f7f535b MOVED from harvest PR #13910 -->
+- **MRB roster CoreUnregisterChannels (MRB #13904 / intake in_ens_43c20f7f535b):** pin `RosterEngine.cs` `CoreUnregisterChannels` against Python `is_core_unregister_refused` parity before PASS on roster engine FRs (product merge PR #13904). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-lessons-eof -->
