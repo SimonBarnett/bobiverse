@@ -32,16 +32,14 @@ def test_fr14016_next_from_work_skips_pins_only_after_offered_to_gate():
     )
     assert "pinKeys.Contains(key)" not in body
     assert "PinKeys()" in body
-    assert "IsBoredDigestTitle" in body
-    assert "IsBoredHeldLabels" in body
+    assert "BoredDigestHeld(row)" in body
 
 
 def test_fr14016_pickbest_skips_digest_and_hold_not_stale_handed():
     src = STATUS_FACTS.read_text(encoding="utf-8")
     pick = _pick_best_body(src)
     assert 'BoredText(row, "offered_to")' in pick
-    assert "IsBoredDigestTitle" in pick
-    assert "IsBoredHeldLabels" in pick
+    assert "BoredDigestHeld(row)" in pick
     assert "Handed.Contains(handedKey)" not in pick
     assert "static bool IsBoredDigestTitle" in src
     assert "static bool IsBoredHeldLabels" in src

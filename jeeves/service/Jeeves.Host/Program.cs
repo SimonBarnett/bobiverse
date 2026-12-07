@@ -282,6 +282,35 @@ public static class Program
                 var fresh = diskQ.OfferBored(new SeatView("flamingo-cursor3", "flamingo", "idle", true, false, ""));
                 Console.WriteLine("fresh=" + (fresh.Row is null ? "" : fresh.Row.Kind + "#" + fresh.Row.Number));
                 return 0;
+            case "bored-stale-pin":
+                var pinDir = Path.Combine(Path.GetTempPath(), "jeeves-stale-pin-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(pinDir);
+                File.WriteAllText(
+                    Path.Combine(pinDir, "queue.json"),
+                    "{\"unaccepted\":["
+                    + "{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#13763\",\"title\":\"Digest: gated\",\"labels\":[\"fr-digest\",\"hold\"]},"
+                    + "{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"MRB\",\"id\":\"#14010\",\"mergeable_state\":\"clean\"}"
+                    + "],\"done\":[]}");
+                File.WriteAllText(
+                    Path.Combine(pinDir, "offer-pins.json"),
+                    "[\"SimonBarnett/bobiverse|MRB|14010\"]");
+                File.WriteAllText(Path.Combine(pinDir, "work.json"), "{\"work\":[]}");
+                File.WriteAllText(Path.Combine(pinDir, "focus.json"), "{\"strict\":false,\"repos\":{}}");
+                Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", Path.Combine(pinDir, "queue.json"));
+                Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(pinDir, "work.json"));
+                Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(pinDir, "focus.json"));
+                var staleQ = StatusFacts.WithDiskCounts(new StubQueue());
+                var stale = staleQ.OfferBored(new SeatView("marchhare-cursor1", "marchhare", "idle", true, false, ""));
+                Console.WriteLine("stale-mrb=" + (stale.Row is null ? "" : stale.Row.Kind + "#" + stale.Row.Number));
+                File.WriteAllText(
+                    Path.Combine(pinDir, "queue.json"),
+                    "{\"unaccepted\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#99\"}],\"done\":[]}");
+                StatusFacts.HoldOffer("SimonBarnett/bobiverse", "FR", 99, "marchhare-cursor1");
+                StatusFacts.NoteDone("FR", "SimonBarnett/bobiverse", 99);
+                StatusFacts.KeepIssued("SimonBarnett/bobiverse", "FR", 99, "marchhare-cursor1");
+                var pinAfter = File.ReadAllText(Path.Combine(pinDir, "offer-pins.json"));
+                Console.WriteLine("done-pin=" + (pinAfter.Contains("|99", StringComparison.Ordinal) ? "held" : "clear"));
+                return 0;
             case "note-done":
                 if (!int.TryParse(args.ElementAtOrDefault(3), out var doneNumber))
                 {

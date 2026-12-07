@@ -42,5 +42,5 @@ def test_mrb13713_pickbest_skips_offered_to():
     src = STATUS_FACTS.read_text(encoding="utf-8")
     pick = src.split("static JobRow? PickBest", 1)[1].split("static int BoredCompare", 1)[0]
     assert 'BoredText(row, "offered_to")' in pick
-    # FR #14016: stale Handed with empty offered_to must not black-hole PickBest.
+    assert "InFlightOffer(handedKey, pinKeys)" in pick
     assert "Handed.Contains(handedKey)" not in pick
