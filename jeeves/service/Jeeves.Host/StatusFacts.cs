@@ -960,8 +960,8 @@ public static class StatusFacts
         if (task.Equals("MRB", StringComparison.OrdinalIgnoreCase)
             || kind.Equals("MRB", StringComparison.OrdinalIgnoreCase))
         {
-            // FR #9885 / #14048: open pulls stay offerable until MERGED (python chair owns PASS in done[]).
-            return state is "closed" or "merged" || res is "MERGED" or "CLOSED";
+            // FR #9885 / #14048: open pulls stay offerable until the queue row is terminal (python chair owns PASS in done[]).
+            return state is "closed" or "merged";
         }
         if (task.Equals("FR", StringComparison.OrdinalIgnoreCase)
             || kind.Equals("FR", StringComparison.OrdinalIgnoreCase))
