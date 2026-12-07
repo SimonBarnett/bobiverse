@@ -1273,8 +1273,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - A chair that says nothing queued while /gitlocal/work is non-empty is a stuck Handed set plus offer-pins.json left after ACK then QUIT. Clearing the pin file does nothing until the chair process restarts.
 <!-- harvest-tip:intake-in_ens_d11dc2939a9b -->
 - When intake files an offer-gap after merge, twin-check #13811 class PR #13816 on main before opening a second implement tip.
-<!-- harvest-tip:intake-in_ens_e646f6bd2734 -->
-- Cloud MRB: prime_cloud_seat_config must pin BOB_JOB_WORKTREE_BASE before repo clone env; MRB fetch uses rebind_clone_after_install_fetch_failure on install FETCH_HEAD contention
 <!-- harvest-tip:intake-in_ens_17c67b43e67d -->
 - When Handed blocks NextFromWork after QUIT, pin HandedOwner per nick and release via DropPending/ReleaseHandedForDepartedNick skipping done keys.
 <!-- harvest-lessons-eof -->
