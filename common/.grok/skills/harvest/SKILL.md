@@ -1303,6 +1303,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Triage: bucket reap/GIVEUP/cloud receipts vs real FRs; roll reap to oldest keeper; file Digest+#closing FRs then close receipts as not-planned pointing at those FRs.
 <!-- harvest-tip:intake-in_ens_95e6574ca53a -->
 - When intake keyword routing fixes a wrong-book harvest twin class, mirror hints in both _SKILL_BOOK_KEYWORD_HINTS and _SOFT_HARVEST_OVERRIDE_HINTS like FR #13922/#14021; file_submission test proves lesson PR title/path.
+<!-- harvest-tip:intake-in_ens_7d54de4c87d6 -->
+- MajorUpgrade: NOT Installed alone fires FindAircInstallDir; pack needs NOT WIX_UPGRADE_DETECTED to keep fleet INSTALLDIR
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
