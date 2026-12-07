@@ -994,7 +994,11 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"CoreUnregisterChannels|"
     r"\bmrb\s+roster\b|"
     r"is_core_unregister_refused.{0,100}\bparity\b|"
-    r"\bparity\b.{0,100}is_core_unregister_refused"
+    r"\bparity\b.{0,100}is_core_unregister_refused|"
+    # FR #13949: intake.py merge-base / intake_gitjobs MRB hostile-review playbooks.
+    r"intake_gitjobs|"
+    r"before\s+pass\s+on\s+intake\.py|"
+    r"merge-base.{0,160}\bmain\b.*intake"
     r")"
 )
 
