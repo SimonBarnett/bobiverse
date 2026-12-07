@@ -16,6 +16,7 @@ def test_roster_ops_and_unregister():
     assert "kept" in out
     assert "cleared-by-names" in out
     assert "cleared-by-mode" in out
-    assert "refused core" in out
+    assert "unregister: refused core #bobiverse" in out
+    assert "unregister: refused core #wonderland" in out
     assert "dry-run" in out
     assert "sent-unreg" in out
