@@ -4,14 +4,21 @@ When intake files ``reap: silent``, ``seat GIVEUP`` / ``seat NACK`` wire receipt
 or bare ``cloud seat GIVEUP`` / ``giveup_no_reason`` / ``exit_1`` / ``agent_exit`` titles, comment the body on the oldest open issue in
 that class and close the new issue as a duplicate. Product FIX/FR titles that merely
 contain ``GIVEUP`` stay ordinary filings.
+
+FR #14006: ``report_agent_error`` ``cloud seat <nick> <why>`` titles roll per
+machine+fingerprint (one open keeper per class), not per job crash.
 """
 from __future__ import annotations
 
 import re
 from typing import Any, Callable
 
+import bobreport
 import gitclaim
 from reap_silent_receipt import REAP_SILENT_TITLE_RE
+
+CLOUD_SEAT_AGENT_TITLE_RE = re.compile(r"(?i)^cloud seat\s+(\S+)\s+(.+)$")
+CLOUD_SEAT_AGENT_CLASS_PREFIX = "cloud_seat_agent:"
 
 GITHUB_RATE_LIMIT_RECEIPT_TITLE_RE = gitclaim.GITHUB_RATE_LIMIT_RECEIPT_TITLE_RE
 
@@ -34,6 +41,29 @@ _CLASS_PREDICATES: tuple[tuple[str, Any], ...] = (
 )
 
 
+def cloud_seat_agent_fingerprint(title: str) -> str | None:
+    """``machine:why`` for ``cloud seat <nick> <why>`` intake titles (FR #14006)."""
+    m = CLOUD_SEAT_AGENT_TITLE_RE.match((title or "").strip())
+    if not m:
+        return None
+    nick = m.group(1).strip()
+    why = m.group(2).strip()
+    if not nick or not why:
+        return None
+    seat = bobreport.parse_shop_seat_nick(nick)
+    if not seat:
+        return None
+    machine = seat[0]
+    return f"{machine}:{why}"
+
+
+def cloud_seat_agent_receipt_class(title: str) -> str | None:
+    fp = cloud_seat_agent_fingerprint(title)
+    if not fp:
+        return None
+    return f"{CLOUD_SEAT_AGENT_CLASS_PREFIX}{fp}"
+
+
 def receipt_class_for_title(title: str) -> str | None:
     """Return the receipt-roll class id for an intake title, or None."""
     t = (title or "").strip()
@@ -43,6 +73,9 @@ def receipt_class_for_title(title: str) -> str | None:
         return None
     if re.match(r"(?i)^(?:FR|FIX|MRB|UAT)\s*#?\d+", t) and not CLOUD_SEAT_GIVEUP_TITLE_RE.match(t):
         return None
+    agent_class = cloud_seat_agent_receipt_class(t)
+    if agent_class:
+        return agent_class
     for class_id, pred in _CLASS_PREDICATES:
         if pred(t):
             return class_id
@@ -50,7 +83,11 @@ def receipt_class_for_title(title: str) -> str | None:
 
 
 def title_in_receipt_class(title: str, class_id: str) -> bool:
-    return receipt_class_for_title(title) == str(class_id or "").strip()
+    cid = str(class_id or "").strip()
+    if cid.startswith(CLOUD_SEAT_AGENT_CLASS_PREFIX):
+        want = cid[len(CLOUD_SEAT_AGENT_CLASS_PREFIX) :]
+        return cloud_seat_agent_fingerprint(title) == want
+    return receipt_class_for_title(title) == cid
 
 
 def keeper_duplicate_close_comment(keeper_number: int) -> str:

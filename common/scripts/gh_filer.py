@@ -545,11 +545,19 @@ class GhCliFiler:
         ensure_gh_token_env()
         if not shutil.which(self.gh_bin) and self.gh_bin == "gh":
             raise GitHubDown("gh not found")
+        cid = str(class_id or "").strip()
         q = {
             "reap_silent": "reap: silent in:title",
             "seat_wire": "seat GIVEUP in:title",
             "cloud_seat_giveup": "cloud seat in:title",
-        }.get(str(class_id or "").strip(), "")
+        }.get(cid, "")
+        if not q and cid.startswith("cloud_seat_agent:"):
+            _fp = cid.split(":", 2)
+            if len(_fp) >= 3:
+                _machine, _why = _fp[1], _fp[2]
+                q = f'cloud seat {_machine} {_why} in:title'
+            else:
+                q = "cloud seat in:title"
         if not q:
             return None
         try:

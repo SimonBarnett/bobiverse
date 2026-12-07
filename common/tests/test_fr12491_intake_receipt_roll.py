@@ -25,10 +25,10 @@ def test_fr12491_receipt_class_helpers():
     assert intake_receipt_roll.receipt_class_for_title("seat GIVEUP marchhare-1 FR x#1") == "seat_wire"
     assert intake_receipt_roll.receipt_class_for_title(
         "cloud seat redqueen-cloud2 giveup_no_reason"
-    ) == "cloud_seat_giveup"
+    ) == "cloud_seat_agent:redqueen:giveup_no_reason"
     assert (
         intake_receipt_roll.receipt_class_for_title("cloud seat redqueen-cloud2 exit_1")
-        == "cloud_seat_exit"
+        == "cloud_seat_agent:redqueen:exit_1"
     )
     assert (
         intake_receipt_roll.receipt_class_for_title(
@@ -142,10 +142,10 @@ def test_fr12491_cloud_seat_rolls_to_keeper(tmp_path: Path):
     assert any(c["number"] == 11968 for c in filer.comments)
 
 
-def test_fr12491_cloud_connection_error_not_receipt_class():
+def test_fr12491_cloud_connection_error_fingerprint_receipt_class():
     assert (
         intake_receipt_roll.receipt_class_for_title("cloud seat marchhare-cloud2 ConnectionError")
-        is None
+        == "cloud_seat_agent:marchhare:ConnectionError"
     )
 
 

@@ -931,6 +931,18 @@ def _maybe_reconcile_ear_cloud_giveup_receipts() -> list[dict[str, Any]]:
         return []
 
 
+def _maybe_reconcile_cloud_seat_agent_receipts() -> list[dict[str, Any]]:
+    """FR #14006: collapse and auto-close cloud-seat agent-error intake receipts."""
+    try:
+        _ensure_common_scripts_path()
+        import cloud_seat_receipt as csr
+
+        return csr.reconcile_cloud_seat_agent_receipts()
+    except Exception as exc:  # noqa: BLE001
+        _log(f"WARN cloud-seat-receipt reconcile: {type(exc).__name__}")
+        return []
+
+
 def ingest_github_webhook(
     home: Path | str,
     event: str,
@@ -1126,6 +1138,7 @@ def check(args):
     giveup_via_intake_close_results: list[dict[str, Any]] = []
     rate_limit_receipt_close_results: list[dict[str, Any]] = []
     ear_cloud_giveup_close_results: list[dict[str, Any]] = []
+    cloud_seat_agent_close_results: list[dict[str, Any]] = []
     for ev in events:
         if _already_handled(seen, pending, ev):
             continue
@@ -1157,6 +1170,9 @@ def check(args):
         )
         ear_cloud_giveup_close_results.extend(
             _maybe_reconcile_ear_cloud_giveup_receipts()
+        )
+        cloud_seat_agent_close_results.extend(
+            _maybe_reconcile_cloud_seat_agent_receipts()
         )
     last_wake_at = state.get("last_wake_at")
     woke_n, skip_n, last_wake_at = _drain_pending_wakes(
@@ -1232,6 +1248,8 @@ def check(args):
         )
     if ear_cloud_giveup_close_results:
         payload["ear_cloud_giveup_receipt_auto_close"] = ear_cloud_giveup_close_results
+    if cloud_seat_agent_close_results:
+        payload["cloud_seat_agent_receipt_auto_close"] = cloud_seat_agent_close_results
     return (
         payload,
         EXIT_OK if ok else EXIT_FINDING,
