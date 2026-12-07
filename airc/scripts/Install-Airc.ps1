@@ -357,14 +357,19 @@ if (-not $ConsoleHome) {
 }
 # Migrate from .airc-console / Default bake if needed (never when prior ConsoleHome exists).
 # FR #4388: include LocalSystem SystemProfile homes (DC / quiet MSI often parks GUID there).
+# FR #13966: parity with airc_console_service._legacy_console_password_paths (NEWVER upgrade).
+$programData = if ($env:ProgramData) { $env:ProgramData } else { Join-Path $env:SystemDrive 'ProgramData' }
 $legacyCandidates = @(
+    (Join-Path $env:USERPROFILE '.airc'),
     (Join-Path $env:USERPROFILE '.airc-console'),
     (Join-Path $env:SystemDrive 'Users\Administrator\.airc'),
     (Join-Path $env:SystemDrive 'Users\Administrator\.airc-console'),
     (Join-Path $env:SystemDrive 'Users\Default\.airc'),
     (Join-Path $env:SystemDrive 'Users\Default\.airc-console'),
     (Join-Path $env:SystemRoot 'System32\config\systemprofile\.airc'),
-    (Join-Path $env:SystemRoot 'System32\config\systemprofile\.airc-console')
+    (Join-Path $env:SystemRoot 'System32\config\systemprofile\.airc-console'),
+    (Join-Path $programData 'Bobiverse\airc\home'),
+    (Join-Path $programData 'Airc\home')
 )
 if (-not (Test-Path -LiteralPath $ConsoleHome)) {
     foreach ($legacy in $legacyCandidates) {
@@ -590,10 +595,6 @@ elseif ($prof -eq 'client') { $resolvedUpdate = 'on' }  # FR #3401 ops-gated UPD
 elseif ($priorId -and $priorId.PSObject.Properties['UpdateCap'] -and $priorId.UpdateCap) {
     $resolvedUpdate = ([string]$priorId.UpdateCap).Trim().ToLowerInvariant()
     if ($resolvedUpdate -notin @('off', 'on')) { $resolvedUpdate = 'on' }
-} elseif ($priorCap -and $priorCap.PSObject.Properties['update'] -and ([string]$priorCap.update).Trim().ToLowerInvariant() -in @('off', 'on')) {
-    # FR #11785: fleet default "on" wrote --update on into ImagePath. The host
-    # then did not report SERVICE_RUNNING (sc start 1053). Honor airc.json.
-    $resolvedUpdate = ([string]$priorCap.update).Trim().ToLowerInvariant()
 } else { $resolvedUpdate = 'on' }
 
 # FR #5295: EXTENSION cap - client and workstation default off (GPO blast radius).
