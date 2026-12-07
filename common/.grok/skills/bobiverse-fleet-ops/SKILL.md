@@ -255,4 +255,6 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - A bare ping in the ear shop, or ping addressed to the ear nick or machine, gets pong in that shop. A ping in #bobiverse or in a private message stays silent.
 <!-- harvest-tip:intake-in_ens_b4ca1b97a51f -->
 - GHA PowerShell CI calling Build-BobEarNet.ps1 with probe args must splat a hashtable (@BuildArgs), not a string array (@Argv), or params bind positionally to Version.
+<!-- harvest-tip:intake-in_ens_0c3da75e9205 -->
+- build-webhooks-exe pin tests must not glob test_*webhook* (pulls monitor heal); freeze gitcust into webhooks.exe; gitcust _save_sql upserts under Hours FK
 <!-- harvest-lessons-eof -->
