@@ -846,6 +846,12 @@ Closed harvest bundle PR #11188 cited nonexistent `WssAgpkSessionTests` for IRC 
 
 Books: bobiverse-airc. Refs: SimonBarnett/bobiverse#11193
 
+## 2026-12-07 harvest #13849 intake offer-gap + HandedOwner lessons
+
+Intake in_ens_17c67b43e67d: twin-check merged #13811-class fixes before filing post-merge offer-gap FRs; HandedOwner QUIT release via ReleaseHandedForDepartedNick. Cloud MRB prime_cloud_seat_config lesson MOVED to bobiverse-bob-job-mrb (FR #13841), not harvest.
+
+Books: harvest. Refs: SimonBarnett/bobiverse#13849 SimonBarnett/bobiverse#13811 SimonBarnett/bobiverse#13843
+
 ## 2026-12-06 harvest #13571 net8 ear LocalSystem xAI weekly auth
 
 Flamingo digest stayed `online=false` while seat workers were listed because net8 `bob-ear.exe` could not read grok auth under LocalSystem; align with python `xai_weekly_auth_path`, false Exists + BackupRead, weekly POST 204.
