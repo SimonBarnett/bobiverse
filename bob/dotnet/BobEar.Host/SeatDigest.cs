@@ -18,6 +18,12 @@ public static class SeatDigest
     static string _liveMachine = "";
     static int? _liveRemaining;
     static DateTime _liveExpiresUtc = DateTime.MinValue;
+    static string _carryMachine = "";
+    static int? _carryRemaining;
+    static int _carryUsed;
+    static string _carryPeriod = "";
+    static string _carrySource = "";
+    static DateTime _carryUntilUtc = DateTime.MinValue;
 
     static SeatDigest()
     {
@@ -186,6 +192,13 @@ public static class SeatDigest
             {
                 return true;
             }
+            if (Environment.GetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE") != "1"
+                && TryCarryWeekly(machine, clock, out var carriedRemain, out var carriedUsed, out var carriedPeriod, out var carriedSource))
+            {
+                note("pool xai-weekly carried remaining=" + carriedRemain.ToString(CultureInfo.InvariantCulture));
+                PublishFreshWeekly(machine, clock, carriedRemain, carriedUsed, carriedPeriod, carriedSource, note, remember: false, " carried");
+                return true;
+            }
             lock (Gate)
             {
                 ClearLiveBillingLocked();
@@ -198,6 +211,7 @@ public static class SeatDigest
         lock (Gate)
         {
             StoreLiveBillingLocked(mid, remaining.Value, clock);
+            RememberCarryLocked(mid, remaining.Value, 100 - remaining.Value, period ?? "", XaiBillingSource, clock);
         }
         var fetched = clock.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
         var meter = new Dictionary<string, object>
@@ -251,20 +265,30 @@ public static class SeatDigest
         {
             remaining = 100;
         }
+        PublishFreshWeekly(machine, clock, remaining, 100 - remaining, resetsAt ?? "", XaiGrokUsageSource, note, remember: true, " grok-usage");
+        return true;
+    }
+
+    static void PublishFreshWeekly(string machine, DateTime clock, int remaining, int used, string period, string source, Action<string> note, bool remember, string logSuffix)
+    {
         var mid = machine.Trim().ToLowerInvariant();
         lock (Gate)
         {
             StoreLiveBillingLocked(mid, remaining, clock);
+            if (remember)
+            {
+                RememberCarryLocked(mid, remaining, used, period, source, clock);
+            }
         }
         var fetched = clock.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
         var meter = new Dictionary<string, object>
         {
             ["remaining_pct"] = remaining,
-            ["used_pct"] = 100 - remaining,
+            ["used_pct"] = used,
             ["weekly_known"] = true,
-            ["period_end"] = resetsAt ?? "",
+            ["period_end"] = period ?? "",
             ["fetched_at"] = fetched,
-            ["source"] = XaiGrokUsageSource,
+            ["source"] = source,
             ["fresh"] = true,
             ["provider"] = "xai",
             ["window"] = "weekly",
@@ -281,8 +305,7 @@ public static class SeatDigest
             ["xai_weekly"] = meter,
             ["xai"] = meter,
             ["lastSeen"] = fetched,
-        }, "pool " + mid + " remaining=" + remaining.ToString(CultureInfo.InvariantCulture) + " grok-usage", note);
-        return true;
+        }, "pool " + mid + " remaining=" + remaining.ToString(CultureInfo.InvariantCulture) + logSuffix, note);
     }
 
     static bool TryReadGrokUsageJson(out double usedPercent, out string? resetsAt, out string? error)
@@ -417,11 +440,48 @@ public static class SeatDigest
         _liveExpiresUtc = clock.ToUniversalTime().Add(TimeSpan.FromTicks(Gap().Ticks * 2));
     }
 
+    static void RememberCarryLocked(string machine, int remaining, int used, string period, string source, DateTime clock)
+    {
+        _carryMachine = machine;
+        _carryRemaining = remaining;
+        _carryUsed = used;
+        _carryPeriod = period ?? "";
+        _carrySource = source ?? "";
+        _carryUntilUtc = clock.ToUniversalTime().AddMinutes(20);
+    }
+
+    static bool TryCarryWeekly(string machine, DateTime clock, out int remaining, out int used, out string period, out string source)
+    {
+        remaining = 0;
+        used = 0;
+        period = "";
+        source = "";
+        var id = (machine ?? "").Trim().ToLowerInvariant();
+        lock (Gate)
+        {
+            if (_carryMachine != id || _carryRemaining is null || clock.ToUniversalTime() >= _carryUntilUtc)
+            {
+                return false;
+            }
+            remaining = _carryRemaining.Value;
+            used = _carryUsed;
+            period = _carryPeriod;
+            source = _carrySource;
+            return source.Length > 0;
+        }
+    }
+
     static void ClearLiveBillingLocked()
     {
         _liveMachine = "";
         _liveRemaining = null;
         _liveExpiresUtc = DateTime.MinValue;
+        _carryMachine = "";
+        _carryRemaining = null;
+        _carryUsed = 0;
+        _carryPeriod = "";
+        _carrySource = "";
+        _carryUntilUtc = DateTime.MinValue;
     }
 
     static TimeSpan Gap()

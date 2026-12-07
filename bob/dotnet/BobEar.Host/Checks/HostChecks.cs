@@ -416,6 +416,24 @@ public static class HostChecks
         {
             published = SeatDigest.PublishPool("marchhare", poolAt, _ => { });
             merge = SeatDigest.CapturedMerges.LastOrDefault();
+            Environment.SetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE", usageFixture + ".missing");
+            var carried = SeatDigest.PublishPool("marchhare", poolAt.AddMinutes(2), _ => { });
+            var carryMerge = SeatDigest.CapturedMerges.LastOrDefault();
+            Dictionary<string, object>? carryMeter = null;
+            if (carryMerge != null && carryMerge.TryGetValue("xai_weekly", out var cObj) && cObj is Dictionary<string, object> cd)
+            {
+                carryMeter = cd;
+            }
+            var carryOk = carried
+                && carryMeter != null
+                && carryMeter.TryGetValue("remaining_pct", out var cr) && cr is int cri && cri == 68
+                && carryMeter.TryGetValue("fresh", out var cf) && cf is bool cfb && cfb
+                && carryMeter.TryGetValue("source", out var csrc) && csrc is string css && css == "grok:usage --json"
+                && !carryMeter.ContainsKey("error");
+            if (!carryOk)
+            {
+                published = false;
+            }
         }
         finally
         {
