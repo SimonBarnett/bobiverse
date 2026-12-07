@@ -65,6 +65,8 @@ public static class HostChecks
                 return DialChecks.Run();
             case "reconcile-reupsert":
                 return ReconcileReupsert();
+            case "pool-weekly-error":
+                return PoolWeeklyError();
             default:
                 Console.Error.WriteLine("unknown host check");
                 return 1;
@@ -308,6 +310,63 @@ public static class HostChecks
         var kept = SeatOrphans.Matching(rows, "marchhare-cursor1", 10);
         var ok = hit.Count == 1 && hit[0] == 10 && kept.Count == 0;
         Console.WriteLine(ok ? "ok" : "bad");
+        return ok ? 0 : 1;
+    }
+
+    static int PoolWeeklyError()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-weekly-error-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var auth = Path.Combine(root, "auth.json");
+        File.WriteAllText(
+            auth,
+            "{\"https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828\":{\"expires_at\":\"2020-01-01T00:00:00Z\",\"key\":\"tok\",\"access_token\":\"tok\"}}"
+                + Environment.NewLine);
+        var savedAuth = Environment.GetEnvironmentVariable("BOB_GROK_AUTH_PATH");
+        var savedBill = Environment.GetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE");
+        var savedCapture = Environment.GetEnvironmentVariable("BOB_DIGEST_CAPTURE");
+        var savedNoAgent = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT");
+        Environment.SetEnvironmentVariable("BOB_GROK_AUTH_PATH", auth);
+        Environment.SetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE", null);
+        Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", "1");
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
+        SeatDigest.ResetPool();
+        SeatDigest.Captured.Clear();
+        SeatDigest.CapturedMerges.Clear();
+        var poolAt = DateTime.UnixEpoch.AddSeconds(1_700_000_000);
+        var published = false;
+        Dictionary<string, object>? merge = null;
+        try
+        {
+            published = SeatDigest.PublishPool("marchhare", poolAt, _ => { });
+            merge = SeatDigest.CapturedMerges.LastOrDefault();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BOB_GROK_AUTH_PATH", savedAuth);
+            Environment.SetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE", savedBill);
+            Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", savedCapture);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", savedNoAgent);
+        }
+        var online = merge != null && merge.TryGetValue("online", out var on) && on is bool ob && ob;
+        var weeklyKnown = merge != null && merge.TryGetValue("weekly_known", out var wk) && wk is bool wkb && !wkb;
+        Dictionary<string, object>? meter = null;
+        if (merge != null && merge.TryGetValue("xai_weekly", out var mObj) && mObj is Dictionary<string, object> md)
+        {
+            meter = md;
+        }
+        var errOk = meter != null
+            && meter.TryGetValue("error", out var err) && err is string es && es == "grok-login-expired";
+        var actionOk = meter != null
+            && meter.TryGetValue("error_action", out var act)
+            && act is string acs
+            && acs.Contains("sign in once on marchhare", StringComparison.Ordinal);
+        var ok = published && online && weeklyKnown && errOk && actionOk;
+        Console.WriteLine(ok ? "pool-error-merge=yes" : "pool-error-merge=no");
+        Console.WriteLine(published ? "pool-error-published=yes" : "pool-error-published=no");
+        Console.WriteLine(online ? "pool-error-online=yes" : "pool-error-online=no");
+        Console.WriteLine(errOk ? "pool-error-class=yes" : "pool-error-class=no");
+        Console.WriteLine(actionOk ? "pool-error-action=yes" : "pool-error-action=no");
         return ok ? 0 : 1;
     }
 
