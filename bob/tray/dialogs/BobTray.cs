@@ -2742,10 +2742,148 @@ namespace BobDialogs
             return JeevesJDrive.Present(driveRoot);
         }
 
-        // FR #8699 / BOB-50: Agents > Priority starts vendor\priority\PriorityAgent.exe.
+        // FR #8699 / BOB-50 + FR #13928: Agents > Priority resolves newest PriorityAgent.exe.
+        static string ResolvePriorityAgentExe(string installRoot)
+        {
+            string rootFull = Path.GetFullPath(installRoot ?? "");
+            string vendor = Path.Combine(rootFull, "vendor", "priority", "PriorityAgent.exe");
+            string ov = Environment.GetEnvironmentVariable("PRIORITY_AGENT_EXE");
+            if (!string.IsNullOrWhiteSpace(ov) && File.Exists(ov.Trim()))
+                return Path.GetFullPath(ov.Trim());
+            string[] candidates = CollectPriorityAgentInstallCandidates(rootFull);
+            string probe = "";
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                if (File.Exists(candidates[i])) { probe = candidates[i]; break; }
+            }
+            if (probe.Length > 0)
+            {
+                string fromCli = TryPriorityPrintNewestInstall(probe);
+                if (fromCli != null) return fromCli;
+            }
+            string picked = PickNewestPriorityAgentExe(candidates);
+            if (picked != null) return picked;
+            return File.Exists(vendor) ? vendor : vendor;
+        }
+
+        static string[] CollectPriorityAgentInstallCandidates(string installRoot)
+        {
+            List<string> list = new List<string>();
+            Action<string> add = delegate(string path)
+            {
+                if (string.IsNullOrWhiteSpace(path)) return;
+                string full = "";
+                try { full = Path.GetFullPath(path.Trim()); } catch { return; }
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i].Equals(full, StringComparison.OrdinalIgnoreCase)) return;
+                }
+                list.Add(full);
+            };
+            add(Environment.GetEnvironmentVariable("PRIORITY_AGENT_EXE"));
+            string toolsRoot = Environment.GetEnvironmentVariable("PRIORITY_AGENT_TOOLS_ROOT");
+            if (string.IsNullOrWhiteSpace(toolsRoot)) toolsRoot = @"D:\tools";
+            toolsRoot = toolsRoot.Trim();
+            add(Path.Combine(toolsRoot, "PriorityAgent", "PriorityAgent.exe"));
+            try
+            {
+                if (Directory.Exists(toolsRoot))
+                {
+                    foreach (string dir in Directory.EnumerateDirectories(toolsRoot, "PriorityAgent*", SearchOption.TopDirectoryOnly))
+                        add(Path.Combine(dir, "PriorityAgent.exe"));
+                }
+            }
+            catch { }
+            add(Path.Combine(@"C:\tools", "PriorityAgent", "PriorityAgent.exe"));
+            try
+            {
+                string cTools = @"C:\tools";
+                if (Directory.Exists(cTools))
+                {
+                    foreach (string dir in Directory.EnumerateDirectories(cTools, "PriorityAgent*", SearchOption.TopDirectoryOnly))
+                        add(Path.Combine(dir, "PriorityAgent.exe"));
+                }
+            }
+            catch { }
+            add(Path.Combine(installRoot, "vendor", "priority", "PriorityAgent.exe"));
+            return list.ToArray();
+        }
+
+        static Version TryReadPriorityProductVersion(string exePath)
+        {
+            if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath)) return null;
+            try
+            {
+                FileVersionInfo fvi = FileVersionInfo.GetVersionInfo(exePath);
+                string raw = (fvi.ProductVersion ?? fvi.FileVersion ?? "").Trim();
+                if (raw.Length == 0) return null;
+                raw = raw.Split('+')[0].Trim();
+                string[] parts = raw.Split(new char[] { '.' }, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 2) return null;
+                int major = int.Parse(parts[0]);
+                int minor = int.Parse(parts[1]);
+                int build = parts.Length > 2 && int.TryParse(parts[2], out int b) ? b : 0;
+                int rev = parts.Length > 3 && int.TryParse(parts[3], out int r) ? r : 0;
+                return new Version(major, minor, build, rev);
+            }
+            catch { return null; }
+        }
+
+        static string PickNewestPriorityAgentExe(string[] candidates)
+        {
+            string bestPath = null;
+            Version bestVer = null;
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                string path = candidates[i];
+                if (!File.Exists(path)) continue;
+                Version ver = TryReadPriorityProductVersion(path);
+                if (ver == null)
+                {
+                    if (bestPath == null) bestPath = path;
+                    continue;
+                }
+                if (bestVer == null || ver > bestVer)
+                {
+                    bestVer = ver;
+                    bestPath = path;
+                }
+            }
+            return bestPath;
+        }
+
+        static string TryPriorityPrintNewestInstall(string probeExe)
+        {
+            if (string.IsNullOrWhiteSpace(probeExe) || !File.Exists(probeExe)) return null;
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = probeExe;
+                psi.Arguments = "--print-newest-install";
+                psi.UseShellExecute = false;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.CreateNoWindow = true;
+                using (Process p = Process.Start(psi))
+                {
+                    if (p == null) return null;
+                    string stdout = p.StandardOutput.ReadToEnd();
+                    if (!p.WaitForExit(15000)) { try { p.Kill(); } catch { } return null; }
+                    if (p.ExitCode != 0) return null;
+                    string line = (stdout ?? "").Trim();
+                    if (line.Length == 0) return null;
+                    int nl = line.IndexOfAny(new char[] { '\r', '\n' });
+                    if (nl >= 0) line = line.Substring(0, nl).Trim();
+                    if (!File.Exists(line)) return null;
+                    return Path.GetFullPath(line);
+                }
+            }
+            catch { return null; }
+        }
+
         void StartPriorityExe()
         {
-            string exe = Path.Combine(root, "vendor\\priority\\PriorityAgent.exe");
+            string exe = ResolvePriorityAgentExe(root);
             string model = WeightsLaunchField("Priority", "model");
             string context = WeightsLaunchField("Priority", "context");
             string effort = WeightsLaunchField("Priority", "effort");
