@@ -102,9 +102,12 @@ def test_fr6282_gitclaim_not_in_frozen_script_overlay():
     src = Path(irc_agent.__file__).read_text(encoding="utf-8")
     assert "def _call_handler" in src
     assert "assert_ear_gitclaim_contract" in src
-    # PRIVMSG dispatch must go through _call_handler (never bare handle_privmsg)
+    # PRIVMSG dispatch must go through _call_handler (never bare handle_privmsg).
+    # Chair !bored coalesce sits between the anchor and _call_handler; span the block.
     i = src.index("if cmd == \"PRIVMSG\" and \" :\" in wire:")
-    window = src[i : i + 280]
+    end = src.find("\n        except OSError", i)
+    assert end > i
+    window = src[i:end]
     assert "_call_handler" in window
     assert "self.handle_privmsg(" not in window.replace(
         "_call_handler(\"handle_privmsg\", self.handle_privmsg", ""
