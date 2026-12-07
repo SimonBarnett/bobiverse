@@ -45,6 +45,16 @@ def test_fr14038_bare_paths_include_clone_suffix(tmp_path: Path):
     assert str(base / "bobiverse" / "bobiverse-clone") in paths
 
 
+def test_fr14038_resolve_prefers_dot_git_over_clone_on_same_base(tmp_path: Path):
+    install = _init_clone(tmp_path / "bob")
+    base = tmp_path / "worktrees"
+    bare_git = _init_bare(base / "bobiverse" / "bobiverse.git")
+    _init_bare(base / "bobiverse" / "bobiverse-clone")
+    env = {"BOB_JOB_WORKTREE_BASE": str(base)}
+    found = rcs.resolve_repo_clone("SimonBarnett/bobiverse", env, install_root=str(install))
+    assert found == str(bare_git)
+
+
 def test_fr14038_resolve_prefers_legacy_bobiverse_clone(tmp_path: Path, monkeypatch):
     install = _init_clone(tmp_path / "bob")
     legacy_base = tmp_path / "agentic_irc" / "worktrees"
