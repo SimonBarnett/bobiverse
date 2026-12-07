@@ -1,0 +1,31 @@
+# FR #13946: refuse intake.py PRs that drop merge-base imports (stale full-file replace).
+name: check-intake-py-merge
+
+on:
+  pull_request:
+    paths:
+      - common/scripts/intake.py
+  push:
+    branches: [main]
+    paths:
+      - common/scripts/intake.py
+
+jobs:
+  intake-py-merge:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Guard intake.py merge-base imports (FR #13946)
+        run: |
+          $env:PYTHONPATH = "$((Get-Location).Path)\common\scripts"
+          python common\scripts\intake_py_merge_guard.py --root . --base origin/main
