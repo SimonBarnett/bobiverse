@@ -151,7 +151,7 @@ Offline pins: `bob/tests/test_fr6301_tray_fuel_agent_starts.py`, `bob/tests/test
 
 ## FR #8695 / BOB-53 Priority MCP (mcp.ntsa.uk)
 
-**FR #9269 / BOB-TRAY-UI-08:** Agents > Priority is a flat click that starts `vendor\priority\PriorityAgent.exe` (BOB-50); the Start / Configure MCP submenu is gone. Headless `bob-tray.exe --priority-mcp-configure` still registers Grok user-level server `priority-catalog` at `https://mcp.ntsa.uk/mcp` (same registration PriorityAgent adds); wrong hosts are refused.
+**FR #9269 / BOB-TRAY-UI-08:** Agents > Priority is a flat click that starts the newest `PriorityAgent.exe` (BOB-50 + FR #13928: `PriorityAgent.exe --print-newest-install` or tools discovery, then fallback `vendor\priority`); the Start / Configure MCP submenu is gone. Headless `bob-tray.exe --priority-mcp-configure` still registers Grok user-level server `priority-catalog` at `https://mcp.ntsa.uk/mcp` (same registration PriorityAgent adds); wrong hosts are refused.
 
 - Compiled default `https://mcp.ntsa.uk/mcp`. Optional shipped `tray/config/default.json` key `priorityMcpUrl` is accepted only for scheme `https` and host `mcp.ntsa.uk`. Any other value is rejected and the constant is used. There is no `%LOCALAPPDATA%` override for this key.
 - Workflow: `grok mcp list`, `grok mcp add --transport http priority-catalog <url>` only when the entry is absent, then `grok mcp doctor priority-catalog`. A different URL or a `stdio` entry sets `state=wrong` and is not overwritten. `list` failure is `state=list-failed`. A missing `grok` is `state=grok-missing`.

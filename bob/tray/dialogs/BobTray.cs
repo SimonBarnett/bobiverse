@@ -2742,7 +2742,7 @@ namespace BobDialogs
             return JeevesJDrive.Present(driveRoot);
         }
 
-        // FR #8699 / BOB-50; FR #13927: resolve PriorityAgent.exe (env, newer tools vs vendor, else vendor).
+        // FR #8699 / BOB-50; FR #13927 + FR #13928: resolve newest PriorityAgent.exe via Common.
         void StartPriorityExe()
         {
             string exe = Common.ResolvePriorityAgentExe(root);

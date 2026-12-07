@@ -2239,36 +2239,13 @@ function Test-BobTrayJeevesDrive {
 }
 
 function Get-BobTrayPriorityAgentExePath {
-    # FR #13927: PRIORITY_AGENT_EXE env, else newer of D:\tools vs vendor FileVersion, else vendor.
+    # FR #13927 + FR #13928: BobBridge resolver (env, --print-newest-install, tools scan, vendor).
     param([Parameter(Mandatory)][string]$RepoRoot)
-    $envOverride = [string]$env:PRIORITY_AGENT_EXE
-    if (-not [string]::IsNullOrWhiteSpace($envOverride)) { return $envOverride.Trim() }
-    $vendor = Join-Path $RepoRoot 'vendor\priority\PriorityAgent.exe'
-    $tools = 'D:\tools\PriorityAgent\PriorityAgent.exe'
-    $hasVendor = Test-Path -LiteralPath $vendor
-    $hasTools = Test-Path -LiteralPath $tools
-    if (-not $hasVendor -and -not $hasTools) { return $vendor }
-    if ($hasVendor -and -not $hasTools) { return $vendor }
-    if (-not $hasVendor -and $hasTools) { return $tools }
-    $vTools = Get-BobTrayPriorityAgentFileVersion -Path $tools
-    $vVendor = Get-BobTrayPriorityAgentFileVersion -Path $vendor
-    if ($vTools -ge $vVendor) { return $tools }
-    return $vendor
-}
-
-function Get-BobTrayPriorityAgentFileVersion {
-    param([Parameter(Mandatory)][string]$Path)
-    try {
-        $fv = [string]([System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path).FileVersion)
-        if ([string]::IsNullOrWhiteSpace($fv)) { return [version]'0.0.0.0' }
-        return [version]$fv
-    } catch {
-        return [version]'0.0.0.0'
-    }
+    Resolve-BobTrayPriorityAgentExe -InstallRoot $RepoRoot
 }
 
 function Start-BobTrayPriorityExe {
-    # FR #8699 / BOB-50: vendored PriorityAgent.exe (FR #13927 resolves path).
+    # FR #8699 / BOB-50 + FR #13928: newest tools PriorityAgent (priority-mcp #1026).
     # Weights row Priority from live GET /bob/v1/models (model, context, effort).
     $exe = Get-BobTrayPriorityAgentExePath -RepoRoot $RepoRoot
     $model = Get-BobTrayWeightsLaunchField -AgentName 'Priority' -Field 'model'
