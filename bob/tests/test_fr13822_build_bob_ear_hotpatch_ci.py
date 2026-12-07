@@ -85,3 +85,15 @@ def test_fr13822_hotpatch_refusal_uses_named_build_args_splat():
         "hotpatch refusal probes must splat named Build-BobEarNet args"
     )
     assert "-Argv @" not in block, "use hashtable splat for hotpatch refusal probes"
+
+
+def test_fr13822_hotpatch_success_paths_cover_fixture_and_ci_artifact():
+    """CI must smoke both a synthetic fixture exe and the staged publish artifact."""
+    text = _text()
+    hot_idx = text.index(f"- name: {HOTPATCH_STEP}")
+    upload_idx = text.index("- uses: actions/upload-artifact@v4")
+    block = text[hot_idx:upload_idx]
+    assert "-ExistingEarExe $fixtureExe" in block
+    assert "-ExistingEarExe $artifactExe" in block
+    assert "dll FileVersion mismatch on fixture hotpatch" in block
+    assert "artifact dll ProductVersion" in block
