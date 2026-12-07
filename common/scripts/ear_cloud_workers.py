@@ -467,6 +467,35 @@ def fr_assign_digest_gate_giveup_line(task: str, repo: str, num: str) -> str:
     return f"GIVEUP {task} {repo}#{num} reason=digest_go_gate_only"
 
 
+def fr_assign_elevated_fleet_install_gate_reason(
+    repo: str,
+    num: str,
+    *,
+    token: str = "",
+    install_root: Path | str | None = None,
+) -> str | None:
+    """FR #13880: cloud seats must not ACK elevated fleet install_provenance_lag FRs."""
+    tok = (token or "").strip()
+    if not tok and install_root is not None:
+        env: dict[str, str] = {}
+        apply_seat_gh(env, install_root=install_root)
+        tok = (env.get("GH_TOKEN") or "").strip()
+    if not tok:
+        return None
+    issue = fr_assign_fetch_issue(repo, num, token=tok)
+    if not issue:
+        return None
+    import gitclaim
+
+    row = fr_assign_issue_to_gate_row(issue)
+    return gitclaim.row_elevated_fleet_install_ops_reason(row)
+
+
+def fr_assign_elevated_fleet_install_giveup_line(task: str, repo: str, num: str) -> str:
+    """Shop wire for provenance-lag fleet install ops (FR #13880)."""
+    return f"GIVEUP {task} {repo}#{num} reason=elevated_fleet_install_ops"
+
+
 def _github_origin_url(repo: str) -> str:
     full = (repo or "").replace("\\", "/").strip().strip("/")
     if "/" not in full:
@@ -3485,6 +3514,28 @@ def run_one_seat(
                                 task=parsed["task"],
                                 job=job,
                                 reason=gate,
+                            )
+                        )
+                        continue
+                    ops_gate = fr_assign_elevated_fleet_install_gate_reason(
+                        parsed["repo"],
+                        parsed["num"],
+                        token=preflight_env.get("GH_TOKEN", ""),
+                        install_root=install_root,
+                    )
+                    if ops_gate:
+                        wire = fr_assign_elevated_fleet_install_giveup_line(
+                            parsed["task"], parsed["repo"], parsed["num"]
+                        )
+                        _receipt(wire, "outbox")
+                        _publish_cloud_seat_work(install_root, nick, wire, log)
+                        log(
+                            log_line(
+                                "GIVEUP",
+                                nick,
+                                task=parsed["task"],
+                                job=job,
+                                reason=ops_gate,
                             )
                         )
                         continue
