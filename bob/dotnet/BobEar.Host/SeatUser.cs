@@ -7,8 +7,109 @@ namespace BobEar.Host;
 
 public readonly record struct SeatUserStart(Process? Process, Stream? Output, Stream? Error, string ErrorText);
 
+public readonly record struct SeatUserCapture(int ExitCode, string Output, string ErrorText);
+
 public static class SeatUser
 {
+    public static SeatUserCapture Capture(string exe, string arguments, string cwd, int timeoutMs = 15000)
+    {
+        var forced = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_USER_ERROR");
+        if (!string.IsNullOrEmpty(forced))
+        {
+            return new SeatUserCapture(1, "", forced);
+        }
+        var session = SeatUserSession.SelectLoggedOnLive();
+        if (session == 0xFFFFFFFF)
+        {
+            return new SeatUserCapture(1, "", "no interactive user is logged on");
+        }
+        if (!WTSQueryUserToken(session, out var token))
+        {
+            return new SeatUserCapture(1, "", "no interactive user is logged on");
+        }
+        try
+        {
+            if (!DuplicateTokenEx(token, 0xF01FF, IntPtr.Zero, 2, 1, out var primary))
+            {
+                return new SeatUserCapture(1, "", new Win32Exception(Marshal.GetLastWin32Error()).Message);
+            }
+            try
+            {
+                if (!CreateEnvironmentBlock(out var block, primary, false))
+                {
+                    return new SeatUserCapture(1, "", new Win32Exception(Marshal.GetLastWin32Error()).Message);
+                }
+                try
+                {
+                    return SpawnCapture(primary, exe, arguments, cwd, block, timeoutMs);
+                }
+                finally
+                {
+                    DestroyEnvironmentBlock(block);
+                }
+            }
+            finally
+            {
+                CloseHandle(primary);
+            }
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
+    static SeatUserCapture SpawnCapture(IntPtr token, string exe, string arguments, string cwd, IntPtr env, int timeoutMs)
+    {
+        if (!CreatePipe(out var outRead, out var outWrite, childReads: false) || !CreatePipe(out var errRead, out var errWrite, childReads: false))
+        {
+            return new SeatUserCapture(1, "", new Win32Exception(Marshal.GetLastWin32Error()).Message);
+        }
+        var command = Quote(exe) + (string.IsNullOrEmpty(arguments) ? "" : " " + arguments);
+        var info = new StartupInfo
+        {
+            cb = Marshal.SizeOf<StartupInfo>(),
+            dwFlags = 0x00000100,
+            hStdOutput = outWrite,
+            hStdError = errWrite,
+        };
+        if (!CreateProcessAsUser(token, null, command, IntPtr.Zero, IntPtr.Zero, true, 0x00000400 | 0x08000000, env, cwd, ref info, out var process))
+        {
+            CloseHandle(outRead);
+            CloseHandle(outWrite);
+            CloseHandle(errRead);
+            CloseHandle(errWrite);
+            return new SeatUserCapture(1, "", new Win32Exception(Marshal.GetLastWin32Error()).Message);
+        }
+        CloseHandle(outWrite);
+        CloseHandle(errWrite);
+        CloseHandle(process.hThread);
+        string stdout;
+        string stderr;
+        using (var output = new StreamReader(new FileStream(new SafeFileHandle(outRead, true), FileAccess.Read, 4096, false)))
+        using (var error = new StreamReader(new FileStream(new SafeFileHandle(errRead, true), FileAccess.Read, 4096, false)))
+        {
+            var handle = process.hProcess;
+            if (WaitForSingleObject(handle, (uint)Math.Max(1, timeoutMs)) != 0)
+            {
+                try
+                {
+                    Process.GetProcessById(process.dwProcessId).Kill(entireProcessTree: true);
+                }
+                catch (Exception)
+                {
+                }
+                CloseHandle(handle);
+                return new SeatUserCapture(1, "", "grok usage timed out");
+            }
+            stdout = output.ReadToEnd();
+            stderr = error.ReadToEnd();
+            GetExitCodeProcess(handle, out var code);
+            CloseHandle(handle);
+            return new SeatUserCapture((int)code, stdout, stderr.Trim());
+        }
+    }
+
     public static string StartProgram(string exe, string arguments, string cwd)
     {
         var session = SeatUserSession.SelectLoggedOnLive();
@@ -272,4 +373,10 @@ public static class SeatUser
 
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetExitCodeProcess(IntPtr process, out uint exitCode);
 }
