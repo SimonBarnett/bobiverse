@@ -286,6 +286,16 @@ public static class StatusFacts
 
     public static void NoteAck(string nick)
     {
+        // Keep the claim. ACK used to forget it, so a later QUIT left the pin
+        // and the job still in the work list. The next !bored then said nothing queued.
+        if (string.IsNullOrWhiteSpace(nick))
+        {
+            return;
+        }
+    }
+
+    public static void ClosePending(string nick)
+    {
         if (string.IsNullOrWhiteSpace(nick))
         {
             return;
@@ -939,7 +949,7 @@ public static class StatusFacts
         }
         public string Finish(SeatView seat, string verb, string kind, string repo, int number, string detail)
         {
-            NoteAck(seat.Nick);
+            ClosePending(seat.Nick);
             var nack = verb.Equals("NACK", StringComparison.OrdinalIgnoreCase);
             if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
                 || detail.Contains("already finished", StringComparison.OrdinalIgnoreCase)
