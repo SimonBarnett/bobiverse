@@ -38,4 +38,26 @@ public sealed class ChannelMemberMapTests
         map.MarkSynced();
         Assert.False(map.HasChanPriv("voiced"));
     }
+
+    [Fact]
+    public void Halfop_on_shop_without_op_anywhere_denies()
+    {
+        var map = new ChannelMemberMap();
+        map.SetChannel("#shop");
+        map.ApplyNames("#shop", "%halfonly");
+        map.ApplyNames("#other", "halfonly");
+        map.MarkSynced();
+        Assert.False(map.HasChanPriv("halfonly"));
+    }
+
+    [Fact]
+    public void Admin_and_owner_without_op_denies()
+    {
+        var map = new ChannelMemberMap();
+        map.SetChannel("#shop");
+        map.ApplyNames("#shop", "&admin ~owner");
+        map.MarkSynced();
+        Assert.False(map.HasChanPriv("admin"));
+        Assert.False(map.HasChanPriv("owner"));
+    }
 }

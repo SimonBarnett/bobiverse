@@ -30,5 +30,5 @@ def test_mrb13939_unsynced_denies_even_when_other_channel_has_op():
 
 def test_mrb13939_vision_s3_any_joined_channel_contiguous():
     vision = (ROOT / "airc" / "VISION.md").read_text(encoding="utf-8")
-    assert "ops/half-ops auth from any joined channel" in vision
+    assert "channel +o (@) auth from any joined channel" in vision
     assert "#13936" in vision
