@@ -8,7 +8,7 @@ contain ``GIVEUP`` stay ordinary filings.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Callable
 
 import gitclaim
 from reap_silent_receipt import REAP_SILENT_TITLE_RE
@@ -59,6 +59,64 @@ def keeper_duplicate_close_comment(keeper_number: int) -> str:
         f"Duplicate receipt (FR #12491); evidence rolled to keeper #{n}. "
         f"https://github.com/SimonBarnett/bobiverse/issues/{n}"
     )
+
+
+CloseDuplicate = Callable[[str, int, str], None]
+
+
+def reconcile_open_class_receipts(
+    repo: str,
+    class_id: str,
+    issues: list[dict[str, Any]],
+    *,
+    close_issue: CloseDuplicate,
+) -> list[dict[str, Any]]:
+    """FR #14007: at most one open keeper; close newer duplicates in the same class."""
+    cid = str(class_id or "").strip()
+    if not cid:
+        return []
+    keeper = find_oldest_open_keeper(issues, repo, cid)
+    if not keeper or not keeper.get("number"):
+        return []
+    keeper_num = int(keeper["number"])
+    out: list[dict[str, Any]] = []
+    for row in issues or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("repo") or repo) != str(repo or ""):
+            continue
+        st = str(row.get("state") or "open").strip().lower()
+        if st not in ("open", "opened"):
+            continue
+        title = str(row.get("title") or "").strip()
+        if not title_in_receipt_class(title, cid):
+            continue
+        try:
+            num = int(row.get("number") or 0)
+        except (TypeError, ValueError):
+            continue
+        if num < 1:
+            continue
+        if num == keeper_num:
+            out.append(
+                {
+                    "number": num,
+                    "action": "skipped_keeper",
+                    "keeper": keeper_num,
+                    "class": cid,
+                }
+            )
+            continue
+        close_issue(repo, num, keeper_duplicate_close_comment(keeper_num))
+        out.append(
+            {
+                "number": num,
+                "action": "closed_duplicate",
+                "keeper": keeper_num,
+                "class": cid,
+            }
+        )
+    return out
 
 
 def find_oldest_open_keeper(

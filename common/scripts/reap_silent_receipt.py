@@ -153,39 +153,10 @@ def _is_reap_receipt(issue: dict[str, Any]) -> bool:
     return bool(REAP_SILENT_TITLE_RE.match(title))
 
 
-def maybe_close_reap_receipt(
-    issue: dict[str, Any],
-    *,
-    close_issue: CloseIssue,
-) -> dict[str, Any]:
-    """Close one open reap receipt; no-op when not open / not a reap receipt."""
-    import intake_receipt_roll
-
-    title = str(issue.get("title") or "").strip()
-    if intake_receipt_roll.receipt_class_for_title(title) == "reap_silent":
-        return {
-            "number": issue.get("number"),
-            "action": "skipped_receipt_keeper",
-        }
-    if not _is_reap_receipt(issue):
-        return {"number": issue.get("number"), "action": "skipped_not_reap"}
-    st = str(issue.get("state") or "open").strip().lower()
-    if st not in ("open", "opened"):
-        return {"number": issue.get("number"), "action": "skipped_not_open"}
-    try:
-        num = int(issue.get("number"))
-    except (TypeError, ValueError):
-        return {"number": issue.get("number"), "action": "skipped_bad_number"}
-    if num < 1:
-        return {"number": num, "action": "skipped_bad_number"}
-    close_issue(REAP_SILENT_REPO, num, CLOSE_COMMENT)
-    return {"number": num, "action": "closed"}
-
-
-def default_list_open_reap_issues(repo: str) -> list[dict[str, Any]]:
+def default_list_open_issues(repo: str) -> list[dict[str, Any]]:
     import fr_digest_auto_close as fac
 
-    return [i for i in fac.default_list_open_issues(repo) if _is_reap_receipt(i)]
+    return list(fac.default_list_open_issues(repo))
 
 
 def default_close_issue(repo: str, number: int, comment: str) -> None:
@@ -196,24 +167,25 @@ def default_close_issue(repo: str, number: int, comment: str) -> None:
 
 def reconcile_open_reap_receipts(
     *,
-    list_open: ListOpenIssues = default_list_open_reap_issues,
+    list_open: ListOpenIssues = default_list_open_issues,
     close_issue: CloseIssue = default_close_issue,
 ) -> list[dict[str, Any]]:
-    """Walk open reap receipts and close them (never raises)."""
+    """Roll open ``reap: silent`` receipts onto the oldest keeper (FR #14007 / #12491)."""
+    import intake_receipt_roll
+
     try:
         issues = list_open(REAP_SILENT_REPO)
     except Exception as exc:  # noqa: BLE001
         return [{"action": "error", "reason": f"list:{type(exc).__name__}"}]
-    out: list[dict[str, Any]] = []
-    for issue in issues:
-        try:
-            out.append(maybe_close_reap_receipt(issue, close_issue=close_issue))
-        except Exception as exc:  # noqa: BLE001
-            out.append(
-                {
-                    "number": issue.get("number"),
-                    "action": "error",
-                    "reason": type(exc).__name__,
-                }
-            )
-    return out
+    for row in issues:
+        if isinstance(row, dict) and not row.get("repo"):
+            row["repo"] = REAP_SILENT_REPO
+    try:
+        return intake_receipt_roll.reconcile_open_class_receipts(
+            REAP_SILENT_REPO,
+            "reap_silent",
+            issues,
+            close_issue=close_issue,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return [{"action": "error", "reason": type(exc).__name__}]
