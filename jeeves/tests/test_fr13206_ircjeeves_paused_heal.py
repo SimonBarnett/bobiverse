@@ -93,6 +93,11 @@ def test_fr13206_paused_intended_up_is_finding(tmp_path, monkeypatch):
         "probe_public_report",
         lambda *a, **k: (True, 200, "status=200"),
     )
+    monkeypatch.setattr(
+        health,
+        "probe_public_digest",
+        lambda *a, **k: (True, 200, "status=200"),
+    )
 
     payload, code = health.check(_args(tmp_path))
     assert code == health.EXIT_FINDING
