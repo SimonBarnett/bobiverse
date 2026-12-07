@@ -1,9 +1,10 @@
 namespace Bobiverse.AircServiceNet.Irc;
 
-/// <summary>Live NAMES/MODE/JOIN/PART map per joined channel (FR #3401 / #11054 / #13936).</summary>
+/// <summary>Live NAMES/MODE/JOIN/PART map per joined channel (FR #3401 / #11054 / #13936 / #13942).</summary>
 public sealed class ChannelMemberMap
 {
     private static readonly HashSet<char> ChanPrivPrefixes = new() { '@', '%', '&', '~' };
+    private const char OpPrefix = '@';
 
     private readonly Dictionary<string, Dictionary<string, string>> _byChannel =
         new(StringComparer.OrdinalIgnoreCase);
@@ -57,6 +58,7 @@ public sealed class ChannelMemberMap
 
     public void MarkSynced() => Synced = true;
 
+    /// <summary>True when <paramref name="nick"/> has +o (@) on any tracked channel (FR #13942).</summary>
     public bool HasChanPriv(string nick)
     {
         var key = (nick ?? "").Trim().ToLowerInvariant();
@@ -68,7 +70,7 @@ public sealed class ChannelMemberMap
         foreach (var members in _byChannel.Values)
         {
             var p = members.GetValueOrDefault(key, "");
-            if (p.Any(c => ChanPrivPrefixes.Contains(c)))
+            if (p.Contains(OpPrefix))
             {
                 return true;
             }

@@ -29,4 +29,16 @@ public sealed class IrcOpsAuthAnyChannelTests
         Assert.False(auth.Allow("plain"));
         Assert.Equal("not-op", auth.DenyReason("plain"));
     }
+
+    [Fact]
+    public void Deny_halfop_on_shop_without_op_anywhere()
+    {
+        var map = new ChannelMemberMap();
+        map.SetChannel("#marchhare");
+        map.ApplyNames("#marchhare", "%helper");
+        map.MarkSynced();
+        var auth = new IrcOpsAuth(map, new[] { "marchhare_console" });
+        Assert.False(auth.Allow("helper"));
+        Assert.Equal("not-op", auth.DenyReason("helper"));
+    }
 }
