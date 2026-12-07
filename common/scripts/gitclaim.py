@@ -22557,6 +22557,19 @@ def assign_row(
                         acc_idx = i
                         break
                 if acc_idx is None:
+                    # FR #11201: purge may drop a stale-open CLOSED FR before we find idx;
+                    # refuse assign without GitHub fetch when the closed ledger says shut.
+                    if task_u == "FR":
+                        _closed_stub = {
+                            "repo": repo,
+                            "task": task_u,
+                            "id": f"#{num}",
+                        }
+                        if issue_closed_in_ledger(home, _closed_stub):
+                            return (
+                                "refused",
+                                f"{repo}#{num} FR: CLOSED (issue closed ledger)",
+                            )
                     # FR #4422 / #4652: open issue/PR missing from queue -> enqueue from GitHub, then offer.
                     if task_u in ("FR", "MRB", "FIX"):
                         enq_st, enq_detail = enqueue_open_github_item(
