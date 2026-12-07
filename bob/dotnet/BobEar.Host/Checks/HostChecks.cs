@@ -327,6 +327,7 @@ public static class HostChecks
         SeatDigest.Captured.Clear();
         var doing = false;
         var idle = false;
+        var unknownIdle = false;
         var invented = false;
         try
         {
@@ -342,8 +343,11 @@ public static class HostChecks
             ShopRoster.Reset();
             ShopRoster.Note("marchhare", ":irc 353 Bob-marchhare = #marchhare :Bob-marchhare @marchhare-cursor3");
             ShopRoster.Note("marchhare", ":irc 366 Bob-marchhare #marchhare :End of /NAMES list");
-            SeatDigest.Reconcile("marchhare", _ => { });
-            invented = SeatDigest.Captured.Any(line => line.StartsWith("re-upsert", StringComparison.Ordinal));
+            SeatDigest.Reconcile("marchhare", lines.Add);
+            unknownIdle = SeatDigest.Captured.Any(line => line == "re-upsert marchhare-cursor3 idle");
+            invented = SeatDigest.Captured.Any(line =>
+                line.Contains(" doing ", StringComparison.Ordinal)
+                && !line.EndsWith(" idle", StringComparison.Ordinal));
             SeatDigest.ResetReconcileForTests();
             SeatDigest.Captured.Clear();
             ShopRoster.Reset();
@@ -360,11 +364,12 @@ public static class HostChecks
             Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", savedCapture);
             Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", savedNoAgent);
         }
-        Console.WriteLine(doing && idle && !invented ? "reconcile-reupsert=yes" : "reconcile-reupsert=no");
+        Console.WriteLine(doing && idle && unknownIdle && !invented ? "reconcile-reupsert=yes" : "reconcile-reupsert=no");
         Console.WriteLine(doing ? "doing-reupsert=yes" : "doing-reupsert=no");
         Console.WriteLine(idle ? "idle-reupsert=yes" : "idle-reupsert=no");
+        Console.WriteLine(unknownIdle ? "unknown-idle-upsert=yes" : "unknown-idle-upsert=no");
         Console.WriteLine(invented ? "invented-job=yes" : "invented-job=no");
-        return doing && idle && !invented ? 0 : 1;
+        return doing && idle && unknownIdle && !invented ? 0 : 1;
     }
 
     static int SeatLink()

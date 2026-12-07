@@ -1274,6 +1274,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_ens_d11dc2939a9b -->
 - When intake files an offer-gap after merge, twin-check #13811 class PR #13816 on main before opening a second implement tip.
 <!-- harvest-tip:intake-in_ens_17c67b43e67d -->
+<!-- harvest-tip:intake-in_ens_8efdfc9bb89f -->
 - When Handed blocks NextFromWork after QUIT, pin HandedOwner per nick and release via DropPending/ReleaseHandedForDepartedNick skipping done keys.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.

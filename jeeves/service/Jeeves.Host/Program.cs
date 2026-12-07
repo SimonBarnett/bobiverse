@@ -239,6 +239,14 @@ public static class Program
                 }
                 var still = StatusFacts.NextFromWork();
                 Console.WriteLine("giveup-still=" + (still is null ? "" : still.Kind + " " + still.Repo + "#" + still.Number));
+                StatusFacts.ReleaseOffer("SimonBarnett/bobiverse", "FR", 3);
+                StatusFacts.HoldOffer("SimonBarnett/bobiverse", "FR", 3, "marchhare-cursor1");
+                StatusFacts.NotePending("marchhare-cursor1", "SimonBarnett/bobiverse", "FR", 3);
+                var quitPinned = StatusFacts.NextFromWork();
+                Console.WriteLine("quit-pinned=" + (quitPinned is null ? "" : quitPinned.Kind + " " + quitPinned.Repo + "#" + quitPinned.Number));
+                Console.WriteLine("quit-release=" + (StatusFacts.DropPending("marchhare-cursor1") ? "true" : "false"));
+                var quitAfterRelease = StatusFacts.NextFromWork();
+                Console.WriteLine("quit-after-release=" + (quitAfterRelease is null ? "" : quitAfterRelease.Kind + " " + quitAfterRelease.Repo + "#" + quitAfterRelease.Number));
                 var members = new ShopMembers();
                 members.Apply(":marchhare-cursor1!a@b JOIN #marchhare");
                 members.Apply(":marchhare-cursor1!a@b QUIT :connection closed");

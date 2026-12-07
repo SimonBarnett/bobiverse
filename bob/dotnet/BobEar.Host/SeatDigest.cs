@@ -314,17 +314,21 @@ public static class SeatDigest
                 {
                     continue;
                 }
-                if (!TryLastWorkerPost(mid, nick, out var last))
+                note("digest reconcile missing " + nick);
+                if (TryLastWorkerPost(mid, nick, out var last))
                 {
+                    var state = last.TryGetValue("state", out var st) ? st?.ToString() ?? "" : "";
+                    var work = last.TryGetValue("work", out var w) ? w?.ToString() ?? "" : "";
+                    var caption = state.Equals("doing", StringComparison.OrdinalIgnoreCase)
+                        ? "re-upsert " + nick + " doing " + work
+                        : "re-upsert " + nick + " " + state;
+                    Send(new Dictionary<string, object>(last), caption, note);
+                    Track(mid, nick);
                     continue;
                 }
-                note("digest reconcile missing " + nick);
-                var state = last.TryGetValue("state", out var st) ? st?.ToString() ?? "" : "";
-                var work = last.TryGetValue("work", out var w) ? w?.ToString() ?? "" : "";
-                var caption = state.Equals("doing", StringComparison.OrdinalIgnoreCase)
-                    ? "re-upsert " + nick + " doing " + work
-                    : "re-upsert " + nick + " " + state;
-                Send(new Dictionary<string, object>(last), caption, note);
+                var kind = Kind(nick);
+                Send(Worker("worker-upsert", mid, nick, "idle", "", "", kind), "re-upsert " + nick + " idle", note);
+                Track(mid, nick);
             }
         }
         catch (Exception ex)
