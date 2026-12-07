@@ -425,4 +425,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **MRB roster CoreUnregisterChannels (MRB #13904 / intake in_ens_43c20f7f535b):** pin `RosterEngine.cs` `CoreUnregisterChannels` against Python `is_core_unregister_refused` parity before PASS on roster engine FRs (product merge PR #13904). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_5199e7f1774f MOVED from harvest PR #13932 -->
 - **Priority tray parallel FR fold (MRB #13931 / intake in_ens_5199e7f1774f):** when main lands FR #13927 Common helper before FR #13928 MRB, fold keep-both: full discovery in BobDialogsCommon.ps1 parallel in Resolve-BobTrayPriorityAgentExe; Watch Get-BobTrayPriorityAgentExePath delegates. Do not park under common/.grok/skills/harvest (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_ens_241418cb4a40 MOVED from harvest PR #13945 -->
+- **intake.py stale rewrite (MRB #13941 / intake in_ens_241418cb4a40):** before PASS on `common/scripts/intake.py` FRs diff tip `intake.py` against merge-base `main` and FAIL when net deletions include `intake_gitjobs` or other main-only imports. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-lessons-eof -->
