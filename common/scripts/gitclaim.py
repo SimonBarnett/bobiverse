@@ -7115,6 +7115,8 @@ def _stamp_require_machine(row: dict, claim: GitClaim | None = None) -> None:
     ident = str((claim.id if claim else "") or row.get("id") or "")
     repo_l = repo.strip().lower()
     id_l = f"#{str(ident or '').strip().lstrip('#')}"
+    # FR #13880: stamp before bobiverse early returns in this helper.
+    _stamp_elevated_fleet_install_needs_human(row, claim)
     hard = _REQUIRE_MACHINE_ISSUE_PINS.get((repo_l, id_l), "")
     # FR #4422: hard unpin wins over stamped ionos and title/body re-infer.
     if (repo_l, id_l) in _REQUIRE_MACHINE_ISSUE_UNPINS:
@@ -7177,7 +7179,6 @@ def _stamp_require_machine(row: dict, claim: GitClaim | None = None) -> None:
             return
     if req:
         row["require_machine"] = req
-    _stamp_elevated_fleet_install_needs_human(row, claim)
 
 
 def _stamp_elevated_fleet_install_needs_human(

@@ -68,6 +68,19 @@ def test_stamp_needs_human_on_enqueue():
     assert row.get("needs_human") is True
 
 
+def test_stamp_require_machine_bobiverse_enqueue_stamps_needs_human():
+    row = {
+        "task": "FR",
+        "repo": "SimonBarnett/bobiverse",
+        "id": "#12193",
+        "title": ISSUE_12193["title"],
+        "body": ISSUE_12193["body"],
+        "labels": [x["name"] for x in ISSUE_12193["labels"]],
+    }
+    gc._stamp_require_machine(row, None)
+    assert row.get("needs_human") is True
+
+
 def test_elevated_fleet_install_giveup_line():
     line = ecw.fr_assign_elevated_fleet_install_giveup_line(
         "FR", "SimonBarnett/bobiverse", "12193"
