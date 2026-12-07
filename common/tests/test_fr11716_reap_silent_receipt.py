@@ -71,7 +71,7 @@ def test_reap_silent_close_comment_cites_start_bob_fix():
     assert "FR #12798" in rsr.CLOSE_COMMENT
 
 
-def test_reconcile_closes_open_reap_receipts():
+def test_reconcile_keeps_single_open_reap_keeper():
     closed: list[tuple[str, int, str]] = []
 
     def close_issue(repo: str, number: int, comment: str) -> None:
@@ -79,12 +79,19 @@ def test_reconcile_closes_open_reap_receipts():
 
     issues = [
         {
+            "repo": rsr.REAP_SILENT_REPO,
             "number": 11716,
             "title": "reap: silent 17368 (marchhare)",
             "state": "open",
             "body": "_via-intake FR=#10487 silent-process-watchdog_",
         },
-        {"number": 99, "title": "FR: real work", "state": "open", "body": ""},
+        {
+            "repo": rsr.REAP_SILENT_REPO,
+            "number": 99,
+            "title": "FR: real work",
+            "state": "open",
+            "body": "",
+        },
     ]
 
     out = rsr.reconcile_open_reap_receipts(
@@ -92,6 +99,4 @@ def test_reconcile_closes_open_reap_receipts():
         close_issue=close_issue,
     )
     assert closed == []
-    assert any(
-        r.get("action") == "skipped_receipt_keeper" and r.get("number") == 11716 for r in out
-    )
+    assert any(r.get("action") == "skipped_keeper" and r.get("number") == 11716 for r in out)
