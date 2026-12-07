@@ -905,6 +905,8 @@ def main(argv=None) -> int:
                     "ear-relay only (set BOB_CHAIR_OUTBOX for live walrus outbox)"
                 )
                 payload["notes"] = notes_pre
+            qpath = resolve_queue_path(chair, digest)
+            qhome = qpath.parent if qpath.is_file() else ops_home(chair, digest)
             inter = ia.intervene_from_report(
                 report,
                 outbox=outbox,
@@ -918,6 +920,7 @@ def main(argv=None) -> int:
                 prefer_shop_wire_on_mute=prefer_shop,
                 force_shop_wire=force_shop,
                 cmd_trace_mute_s=mute_s if mute_s > 0 else None,
+                queue_home=qhome,
             )
             payload["intervene"] = inter
             notes = list(payload.get("notes") or [])

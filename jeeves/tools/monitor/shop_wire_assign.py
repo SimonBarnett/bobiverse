@@ -195,6 +195,7 @@ def intervene_shop_wire_from_report(
     truncate: bool = False,
     sleeper: Callable[[float], None] | None = None,
     offerable_fn: Callable[[dict, str], bool] | None = None,
+    queue_home: Path | None = None,
 ) -> dict[str, Any]:
     """Plan idle+offerable assigns and write shop-wire to Jeeves outbox (FR #9878)."""
     import intervene_assign as ia
@@ -210,8 +211,13 @@ def intervene_shop_wire_from_report(
     )
     planned = enrich_plan_urls(planned, rows_index(rows))
     lines = plan_to_shop_wire_lines(planned)
-    written = ia.append_outbox_lines(
-        outbox, lines, dry_run=dry_run, pace_s=pace_s, sleeper=sleeper
+    written, skipped = ia.append_outbox_lines(
+        outbox,
+        lines,
+        dry_run=dry_run,
+        pace_s=pace_s,
+        sleeper=sleeper,
+        queue_home=queue_home,
     )
     payload: dict[str, Any] = {
         "ok": True,
@@ -220,6 +226,7 @@ def intervene_shop_wire_from_report(
         "planned": planned,
         "written": written,
         "written_count": len(written),
+        "skipped_assigns": skipped,
         "outbox": str(outbox),
         "idle_count": len(idle),
         "row_count": len(rows),
@@ -267,12 +274,18 @@ def check(args: argparse.Namespace):
     truncate = bool(getattr(args, "truncate_outbox", False))
 
     offerable_fn = None
+    queue_home = None
     if not fixture:
         try:
+            from _common import ops_home, resolve_queue_path
+
             chair, digest = resolve_homes(args)
             offerable_fn = ia.resolve_intervene_offerable_fn(chair, digest, report)
+            qpath = resolve_queue_path(chair, digest)
+            queue_home = qpath.parent if qpath.is_file() else ops_home(chair, digest)
         except Exception:
             offerable_fn = None
+            queue_home = None
     if fixture and offerable_fn is None:
 
         def offerable_fn(row: dict, nick: str) -> bool:  # noqa: F811
@@ -287,6 +300,7 @@ def check(args: argparse.Namespace):
         max_assigns=max_a,
         truncate=truncate,
         offerable_fn=offerable_fn,
+        queue_home=queue_home,
     )
     payload["findings"] = findings
     payload["ok"] = not findings
