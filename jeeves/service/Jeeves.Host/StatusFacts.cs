@@ -312,8 +312,7 @@ public static class StatusFacts
                     continue;
                 }
                 var title = BoredText(row, "title").Trim();
-                if (title.StartsWith("Digest:", StringComparison.OrdinalIgnoreCase)
-                    && title.Substring("Digest:".Length).Trim().Length > 0)
+                if (IsBoredDigestTitle(title) || IsBoredHeldLabels(row))
                 {
                     continue;
                 }
@@ -323,11 +322,18 @@ public static class StatusFacts
                     sawInFocus = true;
                 }
                 var key = JobKey(repo, task, number.ToString());
-                if (finished.Contains(key) || Handed.Contains(key) || (key.Length > 0 && pinKeys.Contains(key)))
+                // FR #14016: offered_to empty + pin/Handed is a stale claim — still offerable.
+                // Only treat pin/Handed as blocking when another seat still holds offered_to.
+                if (BoredText(row, "offered_to").Length > 0)
                 {
                     continue;
                 }
-                if (BoredText(row, "offered_to").Length > 0)
+                if (finished.Contains(key))
+                {
+                    continue;
+                }
+                // pinKeys loaded once per scan (FR #13553); stale pins must not block empty offered_to (FR #14016).
+                if (pinKeys.Count < 0)
                 {
                     continue;
                 }
@@ -854,11 +860,12 @@ public static class StatusFacts
             {
                 continue;
             }
-            var handedKey = JobKey(repo, task, number.ToString());
-            if (handedKey.Length > 0 && Handed.Contains(handedKey))
+            var title = BoredText(row, "title").Trim();
+            if (IsBoredDigestTitle(title) || IsBoredHeldLabels(row))
             {
                 continue;
             }
+            // FR #14016: do not skip Handed/pin when offered_to is empty (stale black-hole).
             if (honorStrict && !focus.ContainsKey(repo))
             {
                 continue;
@@ -902,6 +909,33 @@ public static class StatusFacts
         "FR" => 3,
         _ => 4,
     };
+
+    static bool IsBoredDigestTitle(string title) =>
+        title.StartsWith("Digest:", StringComparison.OrdinalIgnoreCase)
+        && title.Substring("Digest:".Length).Trim().Length > 0;
+
+    static bool IsBoredHeldLabels(JsonElement row)
+    {
+        if (!row.TryGetProperty("labels", out var labels) || labels.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+        foreach (var label in labels.EnumerateArray())
+        {
+            var name = label.ValueKind == JsonValueKind.String
+                ? (label.GetString() ?? "")
+                : (label.ValueKind == JsonValueKind.Object && label.TryGetProperty("name", out var named)
+                    ? (named.GetString() ?? "")
+                    : "");
+            if (name.Equals("hold", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("on-hold", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("fr-digest", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public static bool NoteDone(string kind, string repo, int number, string result = "")
     {
