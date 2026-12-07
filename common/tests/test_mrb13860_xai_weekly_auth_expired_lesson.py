@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TROUBLE = ROOT / "bob" / ".grok" / "skills" / "bobiverse-bob-troubleshooting" / "SKILL.md"
 HARVEST = ROOT / "common" / ".grok" / "skills" / "harvest" / "SKILL.md"
 TIP = "<!-- harvest-tip:intake-in_ens_f1944255ba06"
-NEEDLE = "auth.json login is expired is a dead xAI refresh token"
+NEEDLE = "xai_weekly.error=grok-login-expired"
 
 
 def test_mrb13860_lesson_contiguous_in_bob_troubleshooting():
@@ -17,7 +17,7 @@ def test_mrb13860_lesson_contiguous_in_bob_troubleshooting():
     start = text.index(TIP)
     window = text[start : start + max(400, len(NEEDLE) + 80)]
     assert NEEDLE in window
-    assert "digest_xai_weekly null" in window
+    assert "FR #13866" in window
     eof = text.index("<!-- harvest-lessons-eof -->")
     assert start < eof
 

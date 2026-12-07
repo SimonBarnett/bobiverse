@@ -67,6 +67,10 @@ public static class HostChecks
                 return ReconcileReupsert();
             case "pool-weekly-error":
                 return PoolWeeklyError();
+            case "remove-roster":
+                return RemoveRosterGuard();
+            case "seat-reconnect-remove":
+                return SeatReconnectRemove();
             default:
                 Console.Error.WriteLine("unknown host check");
                 return 1;
@@ -361,13 +365,61 @@ public static class HostChecks
             && meter.TryGetValue("error_action", out var act)
             && act is string acs
             && acs.Contains("sign in once on marchhare", StringComparison.Ordinal);
-        var ok = published && online && weeklyKnown && errOk && actionOk;
+        var noRemaining = meter == null || !meter.ContainsKey("remaining_pct");
+        var ok = published && online && weeklyKnown && errOk && actionOk && noRemaining;
         Console.WriteLine(ok ? "pool-error-merge=yes" : "pool-error-merge=no");
         Console.WriteLine(published ? "pool-error-published=yes" : "pool-error-published=no");
         Console.WriteLine(online ? "pool-error-online=yes" : "pool-error-online=no");
         Console.WriteLine(errOk ? "pool-error-class=yes" : "pool-error-class=no");
         Console.WriteLine(actionOk ? "pool-error-action=yes" : "pool-error-action=no");
+        Console.WriteLine(noRemaining ? "pool-error-no-remaining-pct=yes" : "pool-error-no-remaining-pct=no");
         return ok ? 0 : 1;
+    }
+
+    static int RemoveRosterGuard()
+    {
+        var savedCapture = Environment.GetEnvironmentVariable("BOB_DIGEST_CAPTURE");
+        var savedNoAgent = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT");
+        Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", "1");
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
+        SeatDigest.Captured.Clear();
+        var logs = new List<string>();
+        var skipped = false;
+        var removed = false;
+        try
+        {
+            ShopRoster.Reset();
+            SeatDigest.Start("marchhare", "marchhare-cursor1", "composer-2.5", "cursor", _ => { });
+            SeatDigest.Captured.Clear();
+            ShopRoster.Note("marchhare", ":irc 353 Bob-marchhare = #marchhare :Bob-marchhare @marchhare-cursor1");
+            ShopRoster.Note("marchhare", ":irc 366 Bob-marchhare #marchhare :End of /NAMES list");
+            SeatDigest.Remove("marchhare", "marchhare-cursor1", logs.Add);
+            skipped = SeatDigest.Captured.Count == 0 && logs.Any(line => line.Contains("remove skipped", StringComparison.Ordinal));
+            ShopRoster.Reset();
+            SeatDigest.Start("marchhare", "marchhare-cursor2", "composer-2.5", "cursor", _ => { });
+            SeatDigest.Captured.Clear();
+            SeatDigest.Remove("marchhare", "marchhare-cursor2", logs.Add);
+            removed = SeatDigest.Captured.Any(line => line == "remove marchhare-cursor2");
+        }
+        finally
+        {
+            ShopRoster.Reset();
+            Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", savedCapture);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", savedNoAgent);
+        }
+        var ok = skipped && removed;
+        Console.WriteLine(ok ? "remove-roster-guard=yes" : "remove-roster-guard=no");
+        Console.WriteLine(skipped ? "remove-skipped-in-names=yes" : "remove-skipped-in-names=no");
+        Console.WriteLine(removed ? "remove-when-gone=yes" : "remove-when-gone=no");
+        return ok ? 0 : 1;
+    }
+
+    static int SeatReconnectRemove()
+    {
+        var src = File.ReadAllText(FindSource("SeatSession.cs"));
+        var defer = src.Contains("!owned || Volatile.Read(ref _running) == 0", StringComparison.Ordinal);
+        Console.WriteLine(defer ? "seat-reconnect-remove=yes" : "seat-reconnect-remove=no");
+        return defer ? 0 : 1;
     }
 
     static int ReconcileReupsert()
