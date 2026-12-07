@@ -324,12 +324,12 @@ public static class StatusFacts
                     sawInFocus = true;
                 }
                 var key = JobKey(repo, task, number.ToString());
-                if (finished.Contains(key))
+                var offeredTo = BoredText(row, "offered_to");
+                if (offeredTo.Length > 0)
                 {
                     continue;
                 }
-                var offeredTo = BoredText(row, "offered_to");
-                if (offeredTo.Length > 0)
+                if (finished.Contains(key))
                 {
                     continue;
                 }
