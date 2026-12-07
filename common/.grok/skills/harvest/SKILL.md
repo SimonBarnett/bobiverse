@@ -1287,6 +1287,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After new priority-customer repo: refresh chair priority-customer-topics.json from topic search AND clone under AI root so PriorityAgent list shows a path; gitcust SQL upsert alone is not enough for topics consumers
 <!-- harvest-tip:intake-in_ens_66db5f2decbd -->
 - When grok usage --json times out, republish the last good weekly meter. Do not post grok-login-expired over a reading that is still inside the carry window, or the tray paints [stale].
+<!-- harvest-tip:intake-in_ens_22366e119be0 -->
+- Before opening a PA launcher diagnostics PR, check tip for FR #1022/#1023; Desktop install path is D:\tools\PriorityAgent --- vendor under C:\ai\bob\vendor\priority is SYSTEM-owned and needs elevated/SYSTEM copy.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
