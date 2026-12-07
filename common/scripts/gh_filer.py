@@ -902,6 +902,47 @@ class GhCliFiler:
             )
         return out
 
+    def get_pull_commit_shas(self, repo: str, number: int) -> list[str] | None:
+        """Commits on a pull (FR #13854 landed-on-PR intake gate)."""
+        repo = str(repo or "").strip()
+        num = int(number)
+        if not repo or "/" not in repo or num < 1:
+            return None
+        try:
+            rows = self._api(
+                "GET", f"repos/{repo}/pulls/{num}/commits?per_page=100"
+            )
+        except GitHubDown:
+            raise
+        if not isinstance(rows, list):
+            return None
+        out: list[str] = []
+        for row in rows:
+            if isinstance(row, dict):
+                sha = str(row.get("sha") or "").strip()
+                if sha:
+                    out.append(sha)
+        return out
+
+    def get_pull_changed_paths(self, repo: str, number: int) -> list[str]:
+        repo = str(repo or "").strip()
+        num = int(number)
+        if not repo or "/" not in repo or num < 1:
+            return []
+        try:
+            rows = self._api("GET", f"repos/{repo}/pulls/{num}/files?per_page=100")
+        except GitHubDown:
+            raise
+        if not isinstance(rows, list):
+            return []
+        out: list[str] = []
+        for row in rows:
+            if isinstance(row, dict):
+                p = str(row.get("filename") or row.get("path") or "").strip()
+                if p:
+                    out.append(p)
+        return out
+
 
 def default_filer() -> GitHubFiler:
     return GhCliFiler()

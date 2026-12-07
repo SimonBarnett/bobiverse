@@ -151,6 +151,8 @@ Full steps: skill `harvest-agent-skills` section **Worker: consolidate open skil
 
 When intake `kind: skill|harvest` (or a harvest summary) already names a GitHub **pull** URL in the title/body, the intake host must **`linked_existing_pr`** --- comment on / attach that PR --- and must **not** open a second fallback `label:skill` issue. Log `draft_pr_error` when draft-PR creation fails. `Invoke-BobiverseHarvest` / `issue_skip_fr_reason` should treat via-intake+skill "PR opened" receipts as `harvest_pr_summary` (skip re-offer as product FR). Product code: PR #2012.
 
+**FR #13854:** via-intake `kind: issue|fr` bodies with a **`Landed on PR`** line must cite a commit on that pull (prefix match) or name a `Where:` path the pull files touch. Intake returns **`landed_pr_unverified`** (400, permanent outbox drop) instead of filing a false landing claim (class of #13840 citing #13776 for the quit-after-ACK fix).
+
 Payload fields: `kind` (`issue` | `fr` | `skill` | `harvest`), **`repo`
 (required `owner/name` --- never omit; no default)**, `title`, `body`, optional
 `files[]` (`path` + `content`, small), `source` (machine, agent/tool, skill
