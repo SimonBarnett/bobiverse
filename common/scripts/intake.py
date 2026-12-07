@@ -1008,7 +1008,12 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     # FR #13949: intake.py merge-base / intake_gitjobs MRB hostile-review playbooks.
     r"intake_gitjobs|"
     r"before\s+pass\s+on\s+intake\.py|"
-    r"merge-base.{0,160}\bmain\b.*intake"
+    r"merge-base.{0,160}\bmain\b.*intake|"
+    # FR #14002: held-fr-digest MRB closeout (class PR #13999 / in_ens_3e61469553e0).
+    r"held-not-merged|"
+    r"merge_gate\s+--merge|"
+    r"hostile-review.{0,40}\btip\b|"
+    r"held\s+fr-digest.{0,120}(?:hostile-review|held-not-merged|merge_gate|DONE\s+PASS)"
     r")"
 )
 
