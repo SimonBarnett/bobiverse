@@ -144,12 +144,43 @@ public static class SeatWire
         return "";
     }
 
+    /// <summary>FR #13881: TUI lines (0;grok…) hide session-start cues; scan flattened log.</summary>
+    public static string SessionAbortReason(string? blob)
+    {
+        var flat = FlattenAgentLogBlob(blob);
+        if (flat.Length == 0)
+        {
+            return "";
+        }
+        if (flat.Contains("Choose a sign-in method", StringComparison.OrdinalIgnoreCase)
+            || flat.Contains("Sign in with ", StringComparison.OrdinalIgnoreCase))
+        {
+            return "";
+        }
+        if (flat.Contains("Thinking", StringComparison.OrdinalIgnoreCase))
+        {
+            return "agent exited while still thinking";
+        }
+        if (flat.Contains("Starting session", StringComparison.OrdinalIgnoreCase)
+            || flat.Contains("Welcome to the new Grok Build", StringComparison.OrdinalIgnoreCase)
+            || Regex.IsMatch(flat, @"Queued\s+\d+", RegexOptions.CultureInvariant))
+        {
+            return "agent exited during session start";
+        }
+        return "";
+    }
+
     public static string ExitReason(string? blob, string code)
     {
         var stuck = NotStarted(blob);
         if (stuck.Length > 0)
         {
             return stuck;
+        }
+        var sessionAbort = SessionAbortReason(blob);
+        if (sessionAbort.Length > 0)
+        {
+            return sessionAbort;
         }
         var sentence = FailureSentence(blob);
         if (sentence.Contains("Thinking", StringComparison.OrdinalIgnoreCase)
@@ -162,6 +193,10 @@ public static class SeatWire
         if (sentence.Length > 0)
         {
             return sentence;
+        }
+        if (code.Equals("unknown", StringComparison.OrdinalIgnoreCase))
+        {
+            return "agent exited before exit code was recorded (agent.exit missing)";
         }
         return "agent exited " + code + " and the log did not say why";
     }

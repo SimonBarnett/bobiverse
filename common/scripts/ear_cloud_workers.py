@@ -1036,6 +1036,35 @@ def prepare_cloud_seat_run_dir(run_dir: Path) -> None:
             pass
 
 
+_ORPHAN_SGR_RE = re.compile(r"(?<!\x1b)\d{1,3}(?:;\d{1,3})*m")
+_QUEUED_TURN_RE = re.compile(r"Queued\s+\d+", re.IGNORECASE)
+
+
+def _flatten_agent_log_blob(blob: str) -> str:
+    """Match SeatWire.FlattenAgentLogBlob (ansi + orphan SGR)."""
+    text = (blob or "").replace("\r", " ")
+    text = re.sub(r"\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z]|\x1b.", "", text)
+    return _ORPHAN_SGR_RE.sub("", text)
+
+
+def agent_session_abort_reason(blob: str) -> str:
+    """FR #13881: Grok Build TUI lines hide session-start cues from line scanners."""
+    flat = _flatten_agent_log_blob(blob)
+    if not flat.strip():
+        return ""
+    if "choose a sign-in method" in flat.lower() or "sign in with " in flat.lower():
+        return ""
+    if "thinking" in flat.lower():
+        return "agent exited while still thinking"
+    if (
+        "starting session" in flat.lower()
+        or "welcome to the new grok build" in flat.lower()
+        or _QUEUED_TURN_RE.search(flat)
+    ):
+        return "agent exited during session start"
+    return ""
+
+
 def agent_failure_sentence(blob: str) -> str:
     """The error the program printed. Empty when the log has no sentence."""
     text = blob or ""
@@ -1112,7 +1141,7 @@ def agent_exit_detail(
     launcher: Path,
 ) -> str:
     """The error sentence from the agent log. A bare exit code is not a reason."""
-    if code in (None, 0):
+    if code == 0:
         return ""
     blob = "\n".join(collected or [])
     try:
@@ -1120,6 +1149,9 @@ def agent_exit_detail(
             blob += "\n" + agent_log.read_text(encoding="utf-8", errors="replace")
     except OSError:
         pass
+    session_abort = agent_session_abort_reason(blob)
+    if session_abort:
+        return session_abort
     sentence = agent_failure_sentence(blob)
     if sentence:
         return sentence
@@ -1127,6 +1159,8 @@ def agent_exit_detail(
         return "launch_failed"
     if launcher and not launcher.is_file():
         return f"{launcher.name} missing"
+    if code is None:
+        return "agent exited before exit code was recorded (agent.exit missing)"
     return f"agent exited {code} and the log did not say why"
 
 
