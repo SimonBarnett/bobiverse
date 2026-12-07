@@ -35,6 +35,7 @@ public static class SeatDigest
 
     const string XaiGrokLoginExpired = "grok-login-expired";
     const string XaiBillingSource = "cli-chat-proxy:/v1/billing?format=credits";
+    const string XaiGrokUsageSource = "grok:usage --json";
 
     public static string Kind(string nick) =>
         nick.Contains("copilot", StringComparison.OrdinalIgnoreCase) ? "copilot" : "cursor";
@@ -181,6 +182,10 @@ public static class SeatDigest
         }
         if (error != null || remaining is null)
         {
+            if (TryPublishGrokUsageMerge(machine, clock, note))
+            {
+                return true;
+            }
             lock (Gate)
             {
                 ClearLiveBillingLocked();
@@ -221,6 +226,150 @@ public static class SeatDigest
             ["lastSeen"] = fetched,
         }, "pool " + mid + " remaining=" + remaining.Value.ToString(CultureInfo.InvariantCulture), note);
         return true;
+    }
+
+    static bool TryPublishGrokUsageMerge(string machine, DateTime clock, Action<string> note)
+    {
+        if (Environment.GetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE") == "1")
+        {
+            return false;
+        }
+        if (!TryReadGrokUsageJson(out var usedPercent, out var resetsAt, out var readErr))
+        {
+            if (!string.IsNullOrWhiteSpace(readErr))
+            {
+                note("pool grok-usage skip=" + readErr);
+            }
+            return false;
+        }
+        var remaining = 100 - (int)Math.Round(usedPercent, MidpointRounding.AwayFromZero);
+        if (remaining < 0)
+        {
+            remaining = 0;
+        }
+        if (remaining > 100)
+        {
+            remaining = 100;
+        }
+        var mid = machine.Trim().ToLowerInvariant();
+        lock (Gate)
+        {
+            StoreLiveBillingLocked(mid, remaining, clock);
+        }
+        var fetched = clock.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+        var meter = new Dictionary<string, object>
+        {
+            ["remaining_pct"] = remaining,
+            ["used_pct"] = 100 - remaining,
+            ["weekly_known"] = true,
+            ["period_end"] = resetsAt ?? "",
+            ["fetched_at"] = fetched,
+            ["source"] = XaiGrokUsageSource,
+            ["fresh"] = true,
+            ["provider"] = "xai",
+            ["window"] = "weekly",
+            ["direction"] = "remaining",
+        };
+        Send(new Dictionary<string, object>
+        {
+            ["op"] = "merge",
+            ["machine"] = mid,
+            ["id"] = mid,
+            ["online"] = true,
+            ["weekly"] = remaining,
+            ["weekly_known"] = true,
+            ["xai_weekly"] = meter,
+            ["xai"] = meter,
+            ["lastSeen"] = fetched,
+        }, "pool " + mid + " remaining=" + remaining.ToString(CultureInfo.InvariantCulture) + " grok-usage", note);
+        return true;
+    }
+
+    static bool TryReadGrokUsageJson(out double usedPercent, out string? resetsAt, out string? error)
+    {
+        usedPercent = 0;
+        resetsAt = null;
+        error = null;
+        var fixture = Environment.GetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE");
+        string json;
+        if (!string.IsNullOrWhiteSpace(fixture))
+        {
+            try
+            {
+                json = File.ReadAllText(fixture.Trim());
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+        else
+        {
+            var exe = GrokUsageExe();
+            if (string.IsNullOrWhiteSpace(exe))
+            {
+                error = "grok.exe missing";
+                return false;
+            }
+            var cwd = Path.GetDirectoryName(exe) ?? "";
+            var capture = SeatUser.Capture(exe, "usage --json", cwd);
+            if (capture.ExitCode != 0)
+            {
+                error = capture.ErrorText.Length > 0 ? capture.ErrorText : "grok usage exit " + capture.ExitCode.ToString(CultureInfo.InvariantCulture);
+                return false;
+            }
+            json = capture.Output;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("usedPercent", out var used) || used.ValueKind != JsonValueKind.Number)
+            {
+                error = "grok usage has no usedPercent";
+                return false;
+            }
+            usedPercent = used.GetDouble();
+            if (root.TryGetProperty("resetsAt", out var reset) && reset.ValueKind == JsonValueKind.String)
+            {
+                resetsAt = reset.GetString();
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    static string? GrokUsageExe()
+    {
+        var forced = Environment.GetEnvironmentVariable("BOB_GROK_USAGE_EXE");
+        if (!string.IsNullOrWhiteSpace(forced))
+        {
+            return forced.Trim();
+        }
+        var authPath = SeatAuth.MachinePath();
+        if (!string.IsNullOrWhiteSpace(authPath))
+        {
+            var grokBin = Path.Combine(Path.GetDirectoryName(authPath) ?? "", "bin", "grok.exe");
+            if (File.Exists(grokBin))
+            {
+                return grokBin;
+            }
+        }
+        var weeklyHome = Environment.GetEnvironmentVariable("BOB_GROK_WEEKLY_USER_HOME");
+        if (!string.IsNullOrWhiteSpace(weeklyHome))
+        {
+            var fromHome = Path.Combine(weeklyHome.Trim().TrimEnd('\\', '/'), ".grok", "bin", "grok.exe");
+            if (File.Exists(fromHome))
+            {
+                return fromHome;
+            }
+        }
+        return null;
     }
 
     static void PublishWeeklyFailureMerge(string machine, DateTime clock, string? error, Action<string> note)

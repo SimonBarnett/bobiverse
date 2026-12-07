@@ -67,6 +67,8 @@ public static class HostChecks
                 return ReconcileReupsert();
             case "pool-weekly-error":
                 return PoolWeeklyError();
+            case "pool-grok-usage":
+                return PoolGrokUsage();
             case "remove-roster":
                 return RemoveRosterGuard();
             case "seat-reconnect-remove":
@@ -330,10 +332,12 @@ public static class HostChecks
         var savedBill = Environment.GetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE");
         var savedCapture = Environment.GetEnvironmentVariable("BOB_DIGEST_CAPTURE");
         var savedNoAgent = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT");
+        var savedSkipGrok = Environment.GetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE");
         Environment.SetEnvironmentVariable("BOB_GROK_AUTH_PATH", auth);
         Environment.SetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE", null);
         Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", "1");
         Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
+        Environment.SetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE", "1");
         SeatDigest.ResetPool();
         SeatDigest.Captured.Clear();
         SeatDigest.CapturedMerges.Clear();
@@ -351,6 +355,7 @@ public static class HostChecks
             Environment.SetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE", savedBill);
             Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", savedCapture);
             Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", savedNoAgent);
+            Environment.SetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE", savedSkipGrok);
         }
         var online = merge != null && merge.TryGetValue("online", out var on) && on is bool ob && ob;
         var weeklyKnown = merge != null && merge.TryGetValue("weekly_known", out var wk) && wk is bool wkb && !wkb;
@@ -373,6 +378,77 @@ public static class HostChecks
         Console.WriteLine(errOk ? "pool-error-class=yes" : "pool-error-class=no");
         Console.WriteLine(actionOk ? "pool-error-action=yes" : "pool-error-action=no");
         Console.WriteLine(noRemaining ? "pool-error-no-remaining-pct=yes" : "pool-error-no-remaining-pct=no");
+        return ok ? 0 : 1;
+    }
+
+    static int PoolGrokUsage()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-grok-usage-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var auth = Path.Combine(root, "auth.json");
+        File.WriteAllText(
+            auth,
+            "{\"https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828\":{\"expires_at\":\"2020-01-01T00:00:00Z\",\"key\":\"tok\",\"access_token\":\"tok\"}}"
+                + Environment.NewLine);
+        var usageFixture = Path.Combine(root, "usage.json");
+        File.WriteAllText(
+            usageFixture,
+            "{\"usedPercent\":32.233956,\"resetsAt\":\"2026-12-12T12:58:59.000Z\"}" + Environment.NewLine);
+        var savedAuth = Environment.GetEnvironmentVariable("BOB_GROK_AUTH_PATH");
+        var savedBill = Environment.GetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE");
+        var savedCapture = Environment.GetEnvironmentVariable("BOB_DIGEST_CAPTURE");
+        var savedNoAgent = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT");
+        var savedUsageFixture = Environment.GetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE");
+        var savedSkipGrok = Environment.GetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE");
+        Environment.SetEnvironmentVariable("BOB_GROK_AUTH_PATH", auth);
+        Environment.SetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE", null);
+        Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", "1");
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
+        Environment.SetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE", usageFixture);
+        Environment.SetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE", null);
+        SeatDigest.ResetPool();
+        SeatDigest.Captured.Clear();
+        SeatDigest.CapturedMerges.Clear();
+        var poolAt = DateTime.UnixEpoch.AddSeconds(1_700_000_000);
+        var published = false;
+        Dictionary<string, object>? merge = null;
+        try
+        {
+            published = SeatDigest.PublishPool("marchhare", poolAt, _ => { });
+            merge = SeatDigest.CapturedMerges.LastOrDefault();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BOB_GROK_AUTH_PATH", savedAuth);
+            Environment.SetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE", savedBill);
+            Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", savedCapture);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", savedNoAgent);
+            Environment.SetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE", savedUsageFixture);
+            Environment.SetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE", savedSkipGrok);
+        }
+        Dictionary<string, object>? meter = null;
+        if (merge != null && merge.TryGetValue("xai_weekly", out var mObj) && mObj is Dictionary<string, object> md)
+        {
+            meter = md;
+        }
+        var known = merge != null && merge.TryGetValue("weekly_known", out var wk) && wk is bool wkb && wkb;
+        var remainOk = meter != null
+            && meter.TryGetValue("remaining_pct", out var rem)
+            && rem is int ri
+            && ri == 68;
+        var sourceOk = meter != null
+            && meter.TryGetValue("source", out var src)
+            && src is string ss
+            && ss == "grok:usage --json";
+        var freshOk = meter != null
+            && meter.TryGetValue("fresh", out var fr)
+            && fr is bool fb
+            && fb;
+        var noErr = meter == null || !meter.ContainsKey("error");
+        var ok = published && known && remainOk && sourceOk && freshOk && noErr;
+        Console.WriteLine(ok ? "pool-grok-usage=yes" : "pool-grok-usage=no");
+        Console.WriteLine(remainOk ? "pool-grok-remaining=68" : "pool-grok-remaining=no");
+        Console.WriteLine(sourceOk ? "pool-grok-source=yes" : "pool-grok-source=no");
         return ok ? 0 : 1;
     }
 
