@@ -71,16 +71,16 @@ public static class SeatUserSession
         public int State;
     }
 
-    [DllImport("kernel32.dll")]
+    [DllImport("kernel32.dll", EntryPoint = "WTSGetActiveConsoleSessionId")]
     static extern uint WTSGetActiveConsoleSessionId();
 
-    [DllImport("wtsapi32.dll", SetLastError = true)]
+    [DllImport("wtsapi32.dll", SetLastError = true, EntryPoint = "WTSEnumerateSessions")]
     static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr sessions, out int count);
 
-    [DllImport("wtsapi32.dll")]
+    [DllImport("wtsapi32.dll", EntryPoint = "WTSFreeMemory")]
     static extern void WTSFreeMemory(IntPtr memory);
 
-    [DllImport("wtsapi32.dll", SetLastError = true)]
+    [DllImport("wtsapi32.dll", SetLastError = true, EntryPoint = "WTSQueryUserToken")]
     static extern bool WTSQueryUserToken(uint sessionId, out IntPtr token);
 
     [DllImport("kernel32.dll", SetLastError = true)]

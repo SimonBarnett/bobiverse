@@ -11,6 +11,7 @@ public static class SeatUserChecks
         {
             "select" => SelectCases(),
             "wire" => WireGiveUp(),
+            "exports" => ExportCases(),
             "wts-exports" => WtsExports(),
             _ => Unknown(name),
         };
@@ -20,6 +21,38 @@ public static class SeatUserChecks
     {
         Console.Error.WriteLine("unknown seat-user check " + name);
         return 1;
+    }
+
+    static int ExportCases()
+    {
+        var src = File.ReadAllText(HostChecks.FindSource("SeatUserSession.cs"));
+        var ok = src.Contains("EntryPoint = \"WTSGetActiveConsoleSessionId\"", StringComparison.Ordinal)
+            && src.Contains("EntryPoint = \"WTSEnumerateSessions\"", StringComparison.Ordinal)
+            && src.Contains("EntryPoint = \"WTSFreeMemory\"", StringComparison.Ordinal)
+            && src.Contains("EntryPoint = \"WTSQueryUserToken\"", StringComparison.Ordinal);
+        Console.WriteLine(ok ? "wts-entrypoints=yes" : "wts-entrypoints=no");
+        if (!ok)
+        {
+            return 1;
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                _ = SeatUserSession.SelectLoggedOnLive();
+                Console.WriteLine("wts-load-live=yes");
+            }
+            catch (EntryPointNotFoundException)
+            {
+                Console.WriteLine("wts-load-live=no");
+                return 1;
+            }
+        }
+        else
+        {
+            Console.WriteLine("wts-load-live=skip");
+        }
+        return 0;
     }
 
     static int SelectCases()
