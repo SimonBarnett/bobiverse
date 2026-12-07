@@ -644,7 +644,7 @@ function Ensure-ServiceRunning {
         Write-UpdLog "ensure-running-skip missing=$ServiceName why=$Why"
         # FR #7877: a missing service after a failed start is restored from the updater backup.
         if (Get-Command Restore-BobiverseServiceAfterFailedInstall -ErrorAction SilentlyContinue) {
-            [void](Restore-BobiverseServiceAfterFailedInstall -ServiceName $ServiceName -Product $Product -Why $Why -InstallRoot $InstallRoot)
+            [void](Restore-BobiverseServiceAfterFailedInstall -ServiceName $ServiceName -Product $Product -Why $Why -InstallRoot $InstallRoot -StateDir $StateDir)
         }
         return
     }
@@ -1114,7 +1114,7 @@ function Invoke-Rollback {
         }
         $ok = Test-ProductServiceRunning
         if (-not $ok -and (Get-Command Restore-BobiverseServiceAfterFailedInstall -ErrorAction SilentlyContinue)) {
-            $ok = [bool](Restore-BobiverseServiceAfterFailedInstall -ServiceName $ServiceName -Product $Product -Why $Why -InstallRoot $InstallRoot -BackupDir $BackupDir -StartError $detail)
+            $ok = [bool](Restore-BobiverseServiceAfterFailedInstall -ServiceName $ServiceName -Product $Product -Why $Why -InstallRoot $InstallRoot -BackupDir $BackupDir -StateDir $StateDir -StartError $detail)
         }
         Write-UpdLog "rollback-done service_running=$ok"
     } catch {
