@@ -116,6 +116,8 @@ Generalised from 149 harvested lessons that never reached this book (audit for F
 - net8 DiskQueue.OfferBored tries GET /gitlocal/work first; when that feed is empty or unreachable fall back to queue.json via NextUnaccepted (FR #13670 / PR #13673). Digest offerable_count is not the per-seat hand-out list.
 <!-- harvest-tip:intake-in_ens_bb97e1487199 -->
 - When !bored says nothing queued, read digest offerable_count and idle nicks; if open focus issues are missing from queue.unaccepted, !resync then !assign and file the chair FR the same turn.
+<!-- harvest-tip:intake-in_ens_81e21ac3f43b -->
+- !bored nothing-queued with unaccepted MERGEABLE: check offer-pins/Handed vs empty offered_to; pin only blocks in-flight offered_to; PickBest must skip Digest/hold (FR #14016).
 - Maintenance: when heal reports no LISTEN :7700 and ircJeeves is Stopped/Disabled, Set-Service Automatic then Start-Service ircJeeves only (never BobIrcd); FR #1993 in-process HTTP restores report/health 200.
 - Maintenance: IRC reg 464 with bob/airc healthy --- compare ergo.password SHA256 to sibling bob/airc (never log values); if jeeves differs, seed from bob (FR #3904), refresh NSSM BOB_IRC_PASSWORD, backup, Restart-Service ircJeeves only.
 - Heal sole FINDING BobIrcd=Stopped on a host with BobIrcd Disabled and remote IRC is report-only; do not start BobIrcd; product should soft-note via PR+MRB so heal exit stays 0.

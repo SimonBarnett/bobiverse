@@ -921,6 +921,33 @@ public static class StatusFacts
         _ => 4,
     };
 
+    static bool IsBoredDigestTitle(string title) =>
+        title.StartsWith("Digest:", StringComparison.OrdinalIgnoreCase)
+        && title.Substring("Digest:".Length).Trim().Length > 0;
+
+    static bool IsBoredHeldLabels(JsonElement row)
+    {
+        if (!row.TryGetProperty("labels", out var labels) || labels.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+        foreach (var label in labels.EnumerateArray())
+        {
+            var name = label.ValueKind == JsonValueKind.String
+                ? (label.GetString() ?? "")
+                : (label.ValueKind == JsonValueKind.Object && label.TryGetProperty("name", out var named)
+                    ? (named.GetString() ?? "")
+                    : "");
+            if (name.Equals("hold", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("on-hold", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("fr-digest", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static bool NoteDone(string kind, string repo, int number, string result = "")
     {
         foreach (var path in BoredQueuePaths())
@@ -1081,10 +1108,6 @@ public static class StatusFacts
         return "";
     }
 
-    static bool BoredDigestTitle(string title) =>
-        title.StartsWith("Digest:", StringComparison.OrdinalIgnoreCase)
-        && title.Substring("Digest:".Length).Trim().Length > 0;
-
     static HashSet<string> BoredLabelSet(JsonElement row)
     {
         var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1109,7 +1132,7 @@ public static class StatusFacts
     static bool BoredDigestHeld(JsonElement row)
     {
         var title = BoredText(row, "title").Trim();
-        if (BoredDigestTitle(title))
+        if (IsBoredDigestTitle(title))
         {
             return true;
         }
@@ -1127,7 +1150,7 @@ public static class StatusFacts
         {
             task = BoredText(row, "kind");
         }
-        return task.Equals("FR", StringComparison.OrdinalIgnoreCase) && BoredDigestTitle(title);
+        return task.Equals("FR", StringComparison.OrdinalIgnoreCase) && IsBoredDigestTitle(title);
     }
 
     static IEnumerable<string> BoredQueuePaths()
