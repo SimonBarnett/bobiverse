@@ -948,6 +948,30 @@ public static class StatusFacts
         return false;
     }
 
+    static bool RowAllowsNoteDone(JsonObject row, string kind, string result)
+    {
+        var task = NodeText(row["task"]);
+        if (task.Length == 0)
+        {
+            task = NodeText(row["kind"]);
+        }
+        var state = NodeText(row["state"]).Trim().ToLowerInvariant();
+        var res = (result ?? "").Trim().ToUpperInvariant();
+        if (task.Equals("MRB", StringComparison.OrdinalIgnoreCase)
+            || kind.Equals("MRB", StringComparison.OrdinalIgnoreCase))
+        {
+            // FR #9885 / #14048: open pulls stay offerable until MERGED (python chair owns PASS in done[]).
+            return state is "closed" or "merged" || res is "MERGED" or "CLOSED";
+        }
+        if (task.Equals("FR", StringComparison.OrdinalIgnoreCase)
+            || kind.Equals("FR", StringComparison.OrdinalIgnoreCase))
+        {
+            // FR #14048: FR leaves the offer queue only when the GitHub issue is CLOSED.
+            return state == "closed" || res is "MERGED" or "CLOSED";
+        }
+        return state is "closed" or "merged" or "done" || res.Length > 0;
+    }
+
     public static bool NoteDone(string kind, string repo, int number, string result = "")
     {
         foreach (var path in BoredQueuePaths())
@@ -977,6 +1001,10 @@ public static class StatusFacts
                     for (var i = rows.Count - 1; i >= 0; i--)
                     {
                         if (rows[i] is not JsonObject row || !SameJob(row, kind, repo, number))
+                        {
+                            continue;
+                        }
+                        if (!RowAllowsNoteDone(row, kind, result))
                         {
                             continue;
                         }
@@ -1255,11 +1283,10 @@ public static class StatusFacts
         {
             ClearPending(seat.Nick);
             var nack = verb.Equals("NACK", StringComparison.OrdinalIgnoreCase);
-            if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
-                || detail.Contains("already finished", StringComparison.OrdinalIgnoreCase)
-                || nack)
+            // FR #14048: never move open MRB/FR rows to done[] from NACK / already-finished / DONE alone.
+            if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase))
             {
-                NoteDone(kind, repo, number, nack ? "NACK" : "");
+                NoteDone(kind, repo, number, "");
             }
             if (nack)
             {

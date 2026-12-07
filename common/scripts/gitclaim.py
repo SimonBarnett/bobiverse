@@ -9439,6 +9439,167 @@ def heal_open_prs_missing_mrb(
         }
 
 
+_TERMINAL_DONE_RESULTS = frozenset({"PASS", "FAIL", "MERGED", "CLOSED", "DONE"})
+
+
+def _row_premature_done_stamp(row: dict) -> bool:
+    """True when a live queue row is stamped ``state=done`` but still offerable (FR #14048)."""
+    if not isinstance(row, dict):
+        return False
+    state = str(row.get("state") or "").strip().lower()
+    return state == "done"
+
+
+def _done_row_premature_for_open_pr(row: dict) -> bool:
+    """True when ``done[]`` holds a non-terminal row that should return to unaccepted."""
+    if not isinstance(row, dict):
+        return False
+    task = str(row.get("task") or "").upper()
+    if task not in ("MRB", "FR"):
+        return False
+    state = str(row.get("state") or "").strip().lower()
+    if state == "closed" or row.get("merged") in (True, "true", "1", 1):
+        return False
+    res = str(row.get("result") or "").strip().upper()
+    if task == "MRB":
+        if res in _TERMINAL_DONE_RESULTS:
+            return False
+        if state in ("merged", "closed"):
+            return False
+        return True
+    if task == "FR":
+        if state == "closed":
+            return False
+        if res in ("MERGED", "CLOSED"):
+            return False
+        return _row_premature_done_stamp(row) or res in ("NACK", "")
+    return _row_premature_done_stamp(row)
+
+
+def list_premature_done_open_pr(
+    doc: dict | None,
+    *,
+    pr_open=None,
+    issue_open=None,
+) -> list[dict]:
+    """Rows that falsely look done while GitHub still has an open pull/issue (FR #14048)."""
+    if not isinstance(doc, dict):
+        return []
+    out: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def _emit(row: dict, *, bucket: str) -> None:
+        repo = str(row.get("repo") or "").strip()
+        task = str(row.get("task") or "").upper()
+        ident = _norm_row_id(str(row.get("id") or ""))
+        if not repo or not task or not ident:
+            return
+        key = (_repo_key(repo), task, ident)
+        if key in seen:
+            return
+        if task == "MRB":
+            num = ident.lstrip("#")
+            if pr_open is not None:
+                try:
+                    if not bool(pr_open(repo, num)):
+                        return
+                except Exception:
+                    return
+        elif task == "FR":
+            num = ident.lstrip("#")
+            if issue_open is not None:
+                try:
+                    if not bool(issue_open(repo, num)):
+                        return
+                except Exception:
+                    return
+        seen.add(key)
+        out.append(
+            {
+                "repo": repo,
+                "task": task,
+                "id": ident,
+                "bucket": bucket,
+            }
+        )
+
+    for bucket in ("unaccepted", "accepted"):
+        for row in doc.get(bucket) or []:
+            if isinstance(row, dict) and _row_premature_done_stamp(row):
+                _emit(row, bucket=bucket)
+    for row in doc.get("done") or []:
+        if isinstance(row, dict) and _done_row_premature_for_open_pr(row):
+            _emit(row, bucket="done")
+    return out
+
+
+def heal_premature_done_open_pr(
+    home: Path,
+    *,
+    pr_open=None,
+    issue_open=None,
+    dry_run: bool = False,
+) -> list[str]:
+    """Restore ``state=open`` / re-queue rows while the GitHub pull is still OPEN (FR #14048)."""
+    healed: list[str] = []
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            hits = list_premature_done_open_pr(
+                doc, pr_open=pr_open, issue_open=issue_open
+            )
+            if not hits:
+                return []
+            if dry_run:
+                return [
+                    f"premature_done_open_pr::{h['repo']}::{h['id'].lstrip('#')}"
+                    for h in hits
+                ]
+            for h in hits:
+                repo = str(h.get("repo") or "")
+                task = str(h.get("task") or "")
+                ident = str(h.get("id") or "")
+                bucket = str(h.get("bucket") or "")
+                fp = f"premature_done_open_pr::{repo}::{ident.lstrip('#')}"
+                if bucket == "done":
+                    removed = pop_done_mrb_rows(doc, repo, ident) if task == "MRB" else pop_done_fr_rows(doc, repo, ident)
+                    if not removed:
+                        kept: list = []
+                        for row in doc.get("done") or []:
+                            if isinstance(row, dict) and _same(row, repo, task, ident):
+                                removed = [row]
+                                continue
+                            if isinstance(row, dict):
+                                kept.append(row)
+                        if removed:
+                            doc["done"] = kept
+                    for row in removed:
+                        revive = dict(row)
+                        revive["state"] = "open"
+                        revive.pop("result", None)
+                        revive.pop("done_ts", None)
+                        revive.pop("done_by", None)
+                        doc.setdefault("unaccepted", []).append(revive)
+                    if task == "MRB":
+                        clear_mrb_done(home, repo, ident)
+                else:
+                    for row in doc.get(bucket) or []:
+                        if not isinstance(row, dict) or not _same(row, repo, task, ident):
+                            continue
+                        row["state"] = "open"
+                        if str(row.get("result") or "").strip().upper() in ("NACK",):
+                            row.pop("result", None)
+                    if task == "MRB":
+                        clear_mrb_done(home, repo, ident)
+                    if task == "FR":
+                        clear_fr_done_stamp(home, repo, ident)
+                healed.append(fp)
+            _write_queue(queue_path(home), doc)
+    except (TimeoutError, OSError, json.JSONDecodeError, ValueError):
+        return []
+    return healed
+
+
 def _read_legacy_unaccepted(path: Path) -> list[dict]:
     if not path.exists():
         return []
