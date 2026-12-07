@@ -32,19 +32,27 @@ _TASKS = frozenset({"FR", "MRB", "UAT", "FIX", "PR", "BUILD"})
 
 
 def default_ear_outbox() -> Path:
-    """Prefer bob install home outbox, then digest-home outbox (FR #9461 / #8827)."""
+    """FR #9461 / #14047: LocalSystem ircBob drains InstallRoot\\home\\outbox.txt only."""
     for key in ("BOB_EAR_OUTBOX", "BOB_OUTBOX_EAR"):
         raw = (os.environ.get(key) or "").strip()
         if raw:
             return Path(raw)
+    try:
+        import bobreport
+
+        root = bobreport.resolve_bob_install_root()
+        service = root / "home" / "outbox.txt"
+        if service.parent.is_dir():
+            return service
+    except Exception:
+        pass
     for cand in (
         Path(r"C:\ai\bob\home\outbox.txt"),
         Path(r"D:\ai\bob\home\outbox.txt"),
-        Path.home() / ".bobiverse" / "outbox.txt",
     ):
         if cand.parent.is_dir():
             return cand
-    return Path.home() / ".bobiverse" / "outbox.txt"
+    return Path(r"C:\ai\bob\home\outbox.txt")
 
 
 def row_num(row: dict) -> str:
@@ -221,6 +229,15 @@ def plan_assigns(
     return planned
 
 
+def _assign_dedupe_module():
+    from _common import ensure_script_dir_on_path
+
+    ensure_script_dir_on_path("assign_outbox_dedupe.py", "gitclaim.py")
+    import assign_outbox_dedupe as mod  # noqa: WPS433
+
+    return mod
+
+
 def append_outbox_lines(
     outbox: Path,
     lines: list[str],
@@ -228,21 +245,26 @@ def append_outbox_lines(
     dry_run: bool = False,
     pace_s: float = 3.0,
     sleeper: Callable[[float], None] | None = None,
-) -> list[str]:
-    """Append UTF-8 no-BOM PRIVMSG lines; pace between writes when not dry-run."""
+    queue_home: Path | None = None,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Append UTF-8 no-BOM PRIVMSG lines; skip duplicate assigns (FR #14047)."""
     sleep = sleeper or time.sleep
+    dedupe = _assign_dedupe_module()
+    to_write, skipped = dedupe.filter_assign_lines_for_append(
+        outbox, lines, queue_home=queue_home
+    )
     written: list[str] = []
     if dry_run:
-        return list(lines)
+        return list(to_write), skipped
     outbox.parent.mkdir(parents=True, exist_ok=True)
-    for i, line in enumerate(lines):
+    for i, line in enumerate(to_write):
         text = line if line.endswith("\n") else line + "\n"
         with outbox.open("ab") as fh:
             fh.write(text.encode("utf-8"))
         written.append(line.rstrip("\n"))
-        if pace_s > 0 and i + 1 < len(lines):
+        if pace_s > 0 and i + 1 < len(to_write):
             sleep(float(pace_s))
-    return written
+    return written, skipped
 
 
 def truncate_drained_outbox(outbox: Path, pos_path: Path | None = None) -> dict[str, Any]:
@@ -323,6 +345,7 @@ def intervene_from_report(
     force_shop_wire: bool = False,
     cmd_trace_mute_s: float | None = None,
     skip_opencode_seats: bool = False,
+    queue_home: Path | None = None,
 ) -> dict[str, Any]:
     """Ear-relay !assign, or FR #9878 shop-wire when cmd-trace mute / forced."""
     use_shop = bool(force_shop_wire)
@@ -355,6 +378,7 @@ def intervene_from_report(
             truncate=truncate,
             sleeper=sleeper,
             offerable_fn=offerable_fn,
+            queue_home=queue_home,
         )
         if mute_snap is not None:
             payload["cmd_trace_mute"] = mute_snap
@@ -373,8 +397,13 @@ def intervene_from_report(
         offerable_fn=offerable_fn,
     )
     lines = [p["line"] for p in planned]
-    written = append_outbox_lines(
-        outbox, lines, dry_run=dry_run, pace_s=pace_s, sleeper=sleeper
+    written, skipped = append_outbox_lines(
+        outbox,
+        lines,
+        dry_run=dry_run,
+        pace_s=pace_s,
+        sleeper=sleeper,
+        queue_home=queue_home,
     )
     payload: dict[str, Any] = {
         "ok": True,
@@ -383,6 +412,7 @@ def intervene_from_report(
         "planned": planned,
         "written": written,
         "written_count": len(written),
+        "skipped_assigns": skipped,
         "outbox": str(outbox),
         "idle_count": len(idle),
         "row_count": len(rows),
@@ -565,10 +595,16 @@ def check(args: argparse.Namespace):
             return True
 
     chair_for_mute = None
+    queue_home = None
     try:
-        chair_for_mute, _digest = resolve_homes(args)
+        from _common import ops_home, resolve_queue_path
+
+        chair_for_mute, digest = resolve_homes(args)
+        qpath = resolve_queue_path(chair_for_mute, digest)
+        queue_home = qpath.parent if qpath.is_file() else ops_home(chair_for_mute, digest)
     except Exception:
         chair_for_mute = None
+        queue_home = None
     mute_s = float(getattr(args, "cmd_trace_mute_s", 0.0) or 0.0)
     chair_out_raw = getattr(args, "chair_outbox", "") or ""
     payload = intervene_from_report(
@@ -586,6 +622,7 @@ def check(args: argparse.Namespace):
         force_shop_wire=bool(getattr(args, "shop_wire", False)),
         cmd_trace_mute_s=mute_s if mute_s > 0 else None,
         skip_opencode_seats=False,
+        queue_home=queue_home,
     )
     idle_n = len(idle_from_report(report))
     try:
