@@ -1092,6 +1092,50 @@ def partition_harvest_and_mrb_lessons(
     return harvest_lines, mrb_lines, fr_lines
 
 
+def partition_harvest_lessons_by_skill_book(
+    repo: str,
+    lessons: list[str],
+    *,
+    summary: str = "",
+) -> list[tuple[str, str, str, list[str]]]:
+    """FR #13858: group lesson lines by owning (tip_repo, book, skill_path)."""
+    repo_s = str(repo or "").strip()
+    summary_s = str(summary or "").strip()
+    title_stub = f"harvest: {summary_s}" if summary_s else "harvest"
+    kept, mrb_lines, fr_lines = partition_harvest_and_mrb_lessons(lessons)
+    groups: dict[tuple[str, str, str], list[str]] = {}
+    order: list[tuple[str, str, str]] = []
+
+    def _add(tip_repo: str, book: str, path: str, line: str) -> None:
+        key = (tip_repo, book, _norm_repo_rel_path(path))
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(line)
+
+    def _route_process_book(book_key: str, line: str) -> None:
+        path = SKILL_BOOK_PATHS[book_key]
+        tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book_key)
+        _add(tip_repo, book_key, path, line)
+
+    for line in mrb_lines:
+        _route_process_book("bobiverse-bob-job-mrb", line)
+    for line in fr_lines:
+        _route_process_book("bobiverse-bob-job-fr", line)
+
+    for line in kept:
+        book, path = resolve_skill_book(
+            skill_book="harvest",
+            title=title_stub,
+            body=f"Lessons:\n- {line}\n",
+            repo=repo_s,
+        )
+        tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book)
+        _add(tip_repo, book, path, line)
+
+    return [(tr, b, p, groups[(tr, b, p)]) for tr, b, p in order]
+
+
 def cited_bobiverse_fr_numbers(text: str) -> list[int]:
     """Return cited FR issue numbers from lesson text (deduped, stable order)."""
     seen: set[int] = set()
@@ -5718,6 +5762,53 @@ def report_should_use_intake(*, gh_available: bool, gh_authenticated: bool) -> b
     )
 
 
+def _ensure_harvest_skill_pr_one_book(
+    home: Path,
+    *,
+    tip_repo: str,
+    book_name: str,
+    path: str,
+    lessons: list[str],
+    summary: str,
+    files: list[dict] | None,
+    seat: str,
+    filer: GitHubFiler,
+    intake_id: str,
+    ensure_split_book_child: bool = False,
+) -> dict[str, Any]:
+    """Single-book slice of ensure_bobiverse_harvest_skill_pr (FR #13858)."""
+    title_stem = (summary or lessons[0]).strip()
+    title = "harvest: " + title_stem[:80]
+    lesson_block = "\n".join(f"- {x}" for x in lessons)
+    body = f"Session summary:\n{summary or title_stem}\n\nLessons:\n{lesson_block}\n"
+    src: dict[str, Any] = {
+        "skill_book": book_name,
+        "skill_book_path": path,
+        "agent": "Ensure-BobiverseHarvestSkillPr",
+        "seat": str(seat or "")[:64],
+    }
+    if ensure_split_book_child:
+        src["ensure_split_book_child"] = True
+    payload: dict[str, Any] = {
+        "kind": "harvest",
+        "repo": tip_repo,
+        "title": title,
+        "body": body,
+        "source": src,
+        "files": list(files or []),
+    }
+    err, norm = validate_payload(payload)
+    if err:
+        return {
+            "state": "error",
+            "error": err,
+            "url": None,
+            "queued": False,
+            "skill_book": book_name,
+        }
+    return file_submission(home, norm, filer, intake_id=intake_id)
+
+
 def ensure_bobiverse_harvest_skill_pr(
     home: Path,
     *,
@@ -5737,6 +5828,7 @@ def ensure_bobiverse_harvest_skill_pr(
     merged skill content. Twin / ExistingPrUrl / already-covered paths reuse
     ``file_submission`` (linked_existing_pr / lesson_already_covered / filed).
     Empty lessons -> ``state=noop`` (receipt-only stays receipt-only).
+    FR #13858: when lesson lines resolve to different skill books, file one PR per book.
     """
     cleaned = [str(x).strip() for x in (lessons or []) if str(x).strip()]
     cleaned = [
@@ -5752,44 +5844,6 @@ def ensure_bobiverse_harvest_skill_pr(
             "skill_book": str(book or "").strip() or "harvest",
             "lesson_count": 0,
         }
-    book_name = str(book or "").strip() or "harvest"
-    path = _norm_repo_rel_path(skill_path)
-    if not path:
-        _b, path = resolve_skill_book(
-            skill_book=book_name,
-            title=f"harvest: {summary}",
-            body="Lessons:\n- " + cleaned[0],
-            repo=str(repo or ""),
-        )
-        book_name = _b or book_name
-    tip_repo = rewrite_harvest_repo_for_skill_book(str(repo or ""), book_name)
-    title_stem = (summary or cleaned[0]).strip()
-    title = "harvest: " + title_stem[:80]
-    lesson_block = "\n".join(f"- {x}" for x in cleaned)
-    body = f"Session summary:\n{summary or title_stem}\n\nLessons:\n{lesson_block}\n"
-    src = {
-        "skill_book": book_name,
-        "skill_book_path": path,
-        "agent": "Ensure-BobiverseHarvestSkillPr",
-        "seat": str(seat or "")[:64],
-    }
-    payload: dict[str, Any] = {
-        "kind": "harvest",
-        "repo": tip_repo,
-        "title": title,
-        "body": body,
-        "source": src,
-        "files": list(files or []),
-    }
-    err, norm = validate_payload(payload)
-    if err:
-        return {
-            "state": "error",
-            "error": err,
-            "url": None,
-            "queued": False,
-            "skill_book": book_name,
-        }
     active = filer
     if active is None:
         try:
@@ -5797,8 +5851,72 @@ def ensure_bobiverse_harvest_skill_pr(
         except Exception:
             _default_filer = None  # type: ignore[assignment]
         active = _default_filer() if _default_filer else FakeGitHubFiler()
-    iid = intake_id or f"in_ens_{uuid.uuid4().hex[:12]}"
-    return file_submission(home, norm, active, intake_id=iid)
+    base_iid = intake_id or f"in_ens_{uuid.uuid4().hex[:12]}"
+    caller_path = _norm_repo_rel_path(skill_path)
+    book_groups = partition_harvest_lessons_by_skill_book(
+        str(repo or ""), cleaned, summary=summary
+    )
+    if len(book_groups) <= 1:
+        tip_repo, book_name, path, group_lessons = (
+            book_groups[0]
+            if book_groups
+            else (
+                rewrite_harvest_repo_for_skill_book(str(repo or ""), str(book or "harvest")),
+                str(book or "").strip() or "harvest",
+                caller_path,
+                cleaned,
+            )
+        )
+        if not path:
+            _b, path = resolve_skill_book(
+                skill_book=book_name,
+                title=f"harvest: {summary}",
+                body="Lessons:\n- " + group_lessons[0],
+                repo=str(repo or ""),
+            )
+            book_name = _b or book_name
+        group_files = list(files or []) if (not caller_path or path == caller_path) else []
+        return _ensure_harvest_skill_pr_one_book(
+            home,
+            tip_repo=tip_repo,
+            book_name=book_name,
+            path=path,
+            lessons=group_lessons,
+            summary=summary,
+            files=group_files,
+            seat=seat,
+            filer=active,
+            intake_id=base_iid,
+        )
+    split_urls: list[str] = []
+    primary: dict[str, Any] | None = None
+    for idx, (tip_repo, book_name, path, group_lessons) in enumerate(book_groups):
+        group_files: list[dict] = []
+        if caller_path and path == caller_path:
+            group_files = list(files or [])
+        elif not caller_path and idx == 0:
+            group_files = list(files or [])
+        child_iid = base_iid if idx == 0 else f"{base_iid}_bk{idx + 1}"
+        rec = _ensure_harvest_skill_pr_one_book(
+            home,
+            tip_repo=tip_repo,
+            book_name=book_name,
+            path=path,
+            lessons=group_lessons,
+            summary=summary,
+            files=group_files,
+            seat=seat,
+            filer=active,
+            intake_id=child_iid,
+            ensure_split_book_child=(idx > 0),
+        )
+        if idx == 0:
+            primary = rec
+        elif rec.get("url"):
+            split_urls.append(str(rec["url"]))
+    if primary and split_urls:
+        primary["split_book_urls"] = split_urls
+    return primary or rec
 
 
 def _cli_ensure_skill_pr(argv: list[str] | None = None) -> int:

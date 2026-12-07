@@ -1078,6 +1078,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When a cloud seat is offered a job it already closed, send NACK and reason=not-run. Do not resend the old DONE line.
 <!-- harvest-tip:intake-fr11705_stale_close -->
 - github-resync runs harvest_lesson_stale_auto_close.reconcile_repo; Ensure-BobiverseHarvestSkillPr skips tips whose SKILL head vs main is only duplicate or wrong-book harvest bullets (FR #11705).
+- FR #13858: Ensure-BobiverseHarvestSkillPr partitions multi-lesson harvest by per-line skill_book (jeeves vs bob vs harvest); never bundle unlike books into one lesson(harvest) tip.
 <!-- harvest-tip:intake-in_ens_5fa617bb8360 -->
 - Conflict-FIX when PR already merged: confirm main + tests, DONE FIX with PR URL---no extra fold.
 <!-- harvest-tip:intake-in_ens_3e2af827cbd5 -->
