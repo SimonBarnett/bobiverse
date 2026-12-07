@@ -220,7 +220,7 @@ public static class Program
                 Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(boredDir, "focus.json"));
                 var picked = StatusFacts.NextUnaccepted();
                 Console.WriteLine("disk=" + (picked is null ? "" : picked.Kind + " " + picked.Repo + "#" + picked.Number));
-                Console.WriteLine(StatusFacts.NoteDone("MRB", "SimonBarnett/bobiverse", 9) ? "noted" : "miss");
+                Console.WriteLine(StatusFacts.NoteDone("MRB", "SimonBarnett/bobiverse", 9, "MERGED") ? "noted" : "miss");
                 var after = StatusFacts.NextUnaccepted();
                 Console.WriteLine("after=" + (after is null ? "" : after.Kind + " " + after.Repo + "#" + after.Number));
                 File.WriteAllText(Path.Combine(boredDir, "work.json"), "{\"work\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"issue_id\":\"#13160\",\"title\":\"Digest: live digest websocket\"},{\"repo\":\"SimonBarnett/priority-mcp\",\"task\":\"FR\",\"issue_id\":\"#875\"},{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"issue_id\":\"#3\"}]}");
@@ -325,7 +325,7 @@ public static class Program
                     Path.Combine(pinDir, "queue.json"),
                     "{\"unaccepted\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#99\"}],\"done\":[]}");
                 StatusFacts.HoldOffer("SimonBarnett/bobiverse", "FR", 99, "marchhare-cursor1");
-                StatusFacts.NoteDone("FR", "SimonBarnett/bobiverse", 99);
+                StatusFacts.NoteDone("FR", "SimonBarnett/bobiverse", 99, "CLOSED");
                 StatusFacts.KeepIssued("SimonBarnett/bobiverse", "FR", 99, "marchhare-cursor1");
                 var pinAfter = File.ReadAllText(Path.Combine(pinDir, "offer-pins.json"));
                 Console.WriteLine("done-pin=" + (pinAfter.Contains("|99", StringComparison.Ordinal) ? "held" : "clear"));
