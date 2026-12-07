@@ -11,8 +11,6 @@ import re
 import threading
 
 import harvest_lesson_tip
-import intake_gitjobs
-import intake_receipt_roll
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -132,16 +130,8 @@ def is_noop_harvest_lesson(line: str) -> bool:
     return bool(_LESSON_PLACEHOLDER_RE.match(text))
 
 HARVESTED_LESSONS_HEADING = "## Harvested lessons (intake)"
-HARVESTED_LESSONS_PLAIN_HEADING = "## Harvested lessons"
-JOB_MRB_SKILL_BOOK = "bobiverse-bob-job-mrb"
 # FR #9915: stable EOF marker so parallel tip appends share one context line.
 HARVEST_LESSONS_EOF_MARKER = "<!-- harvest-lessons-eof -->"
-_HARVEST_LESSONS_HEADING_INTAKE_RE = re.compile(
-    r"(?m)^## Harvested lessons \(intake\)\s*$"
-)
-_HARVEST_LESSONS_HEADING_PLAIN_RE = re.compile(
-    r"(?m)^## Harvested lessons\s*$"
-)
 # FR #8310: archive beside harvest/SKILL.md so skill-dag stays under 64KiB.
 HARVEST_LESSONS_ARCHIVE = "common/.grok/skills/harvest/lessons.md"
 # OpenCode drops a tool result over 50 KiB. Worker intake bullets live in lessons.md
@@ -283,9 +273,6 @@ def lesson_owner_repo(
         return LessonOwner("SimonBarnett/agentic_fomprep", missing=False)
     if re.search(r"(?i)priority-mcp|priority\s+catalog|cat-t\d+", low):
         return LessonOwner("SimonBarnett/priority-mcp", missing=False)
-    # FR #13789: explicit harvest-priority-skills book stamps own priority-mcp.
-    if re.search(r"(?i)harvest-priority-skills", low):
-        return LessonOwner("SimonBarnett/priority-mcp", missing=False)
 
     # Bob fleet tooling stays in bobiverse.
     if re.search(
@@ -366,12 +353,6 @@ def harvest_priority_customer_repos(*, home=None, topic_repos=None, fetch_json=N
             return frozenset()
     return frozenset()
 
-# FR #13789: product-owned harvest books tip in their home repo (never bobiverse common/).
-SKILL_BOOK_OWNER_REPO: dict[str, str] = {
-    "harvest-priority-skills": "SimonBarnett/priority-mcp",
-}
-
-
 def rewrite_harvest_repo_for_skill_book(repo: str, skill_book: str) -> str:
     """FR #3959: bobiverse-* books never tip into product repos (a-search stubs).
 
@@ -379,15 +360,11 @@ def rewrite_harvest_repo_for_skill_book(repo: str, skill_book: str) -> str:
     payload still carries -Repo SimonBarnett/a-search, rewrite the tip home to
     SimonBarnett/bobiverse so we never ADD bob/.grok/skills/... into the product.
     Product honesty-box books (harvest-agent-skills, etc.) stay on the product.
-    FR #13789: harvest-priority-skills always tips SimonBarnett/priority-mcp.
     """
     repo_l = str(repo or "").strip().lower()
     book = str(skill_book or "").strip().lower()
     if not repo_l or not book:
         return str(repo or "").strip()
-    owner = SKILL_BOOK_OWNER_REPO.get(book)
-    if owner:
-        return owner
     if repo_l not in PRODUCT_DEFAULT_SKILL_BOOK:
         return str(repo or "").strip()
     if book.startswith("bobiverse-"):
@@ -398,8 +375,6 @@ def rewrite_harvest_repo_for_skill_book(repo: str, skill_book: str) -> str:
 SKILL_BOOK_PATHS: dict[str, str] = {
     "harvest": "common/.grok/skills/harvest/SKILL.md",
     "harvest-agent-skills": "common/.grok/skills/harvest-agent-skills/SKILL.md",
-    # FR #13789: canonical home is priority-mcp repo root (not common/ on bobiverse).
-    "harvest-priority-skills": ".grok/skills/harvest-priority-skills/SKILL.md",
     # FR #4830: ce-priority unlocked park (not common invent-harvest).
     "dayworks-launcher": "dayworks/.grok/skills/dayworks-launcher/SKILL.md",
     "bobiverse-fleet-ops": "common/.grok/skills/bobiverse-fleet-ops/SKILL.md",
@@ -437,13 +412,6 @@ _SKILL_BOOK_KEYWORD_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("watch-bobtray",), "bobiverse-bob-troubleshooting"),
     (("tray-engine",), "bobiverse-bob-troubleshooting"),
     (("tray-status",), "bobiverse-bob-troubleshooting"),
-    # FR #13906: xAI weekly / tray pool playbooks belong in bob-troubleshooting, not harvest.
-    (("digest_xai_weekly",), "bobiverse-bob-troubleshooting"),
-    (("grok-login-expired",), "bobiverse-bob-troubleshooting"),
-    (("grok", "usage", "--json"), "bobiverse-bob-troubleshooting"),
-    (("carry", "window"), "bobiverse-bob-troubleshooting"),
-    (("pool", "xai-weekly"), "bobiverse-bob-troubleshooting"),
-    (("xai_weekly",), "bobiverse-bob-troubleshooting"),
     (("worker", "seat"), "bobiverse-worker-seat"),
     (("outbox", "privmsg"), "bobiverse-worker-seat"),
     (("fleet-ops",), "bobiverse-fleet-ops"),
@@ -451,9 +419,6 @@ _SKILL_BOOK_KEYWORD_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("mrb", "hostile"), "bobiverse-bob-job-mrb"),
     (("mrb",), "bobiverse-bob-job-mrb"),
     (("uat",), "bobiverse-bob-job-uat"),
-    # FR #13922: chair queue-gap !bored / digest vs queue.unaccepted playbooks.
-    (("offerable_count", "queue.unaccepted"), "bobiverse-jeeves-troubleshooting"),
-    (("!bored", "offerable_count"), "bobiverse-jeeves-troubleshooting"),
     (("jeeves", "monitor"), "bobiverse-jeeves-monitor"),
     (("jeeves",), "bobiverse-jeeves"),
     (("airc",), "bobiverse-airc"),
@@ -478,16 +443,6 @@ _SOFT_HARVEST_OVERRIDE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("watch-bobtray",), "bobiverse-bob-troubleshooting"),
     (("tray-engine",), "bobiverse-bob-troubleshooting"),
     (("tray-status",), "bobiverse-bob-troubleshooting"),
-    # FR #13906: same xAI weekly / tray pool cues as _SKILL_BOOK_KEYWORD_HINTS.
-    (("digest_xai_weekly",), "bobiverse-bob-troubleshooting"),
-    (("grok-login-expired",), "bobiverse-bob-troubleshooting"),
-    (("grok", "usage", "--json"), "bobiverse-bob-troubleshooting"),
-    (("carry", "window"), "bobiverse-bob-troubleshooting"),
-    (("pool", "xai-weekly"), "bobiverse-bob-troubleshooting"),
-    (("xai_weekly",), "bobiverse-bob-troubleshooting"),
-    # FR #13922: same chair queue-gap cues as _SKILL_BOOK_KEYWORD_HINTS.
-    (("offerable_count", "queue.unaccepted"), "bobiverse-jeeves-troubleshooting"),
-    (("!bored", "offerable_count"), "bobiverse-jeeves-troubleshooting"),
 )
 
 
@@ -860,11 +815,7 @@ def is_lesson_review_meta_loop(text: str) -> bool:
     if not t.strip():
         return False
     # FR #2970 / #2991 own these; do not short-circuit their re-route / covered paths.
-    if (
-        is_fail_supersede_thin_twin_lesson(t)
-        or is_mrb_process_routing_lesson(t)
-        or is_fr_process_routing_lesson(t)
-    ):
+    if is_fail_supersede_thin_twin_lesson(t) or is_mrb_process_routing_lesson(t):
         return False
     is_meta_subject = bool(
         _re.search(
@@ -985,27 +936,7 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"bored_reader_try_lock|"
     r"\bbored_reader\b|"
     r"re-offered\s+or\s+already[- ]merged\s+mrb|"
-    r"already[- ]merged\s+mrb|"
-    r"\bcloud\s+mrb\b|"
-    r"prime_cloud_seat_config|"
-    r"rebind_clone_after_install_fetch_failure|"
-    # FR #13914 / intake in_ens_43c20f7f535b: roster engine MRB parity pins, not harvest.
-    r"RosterEngine\.cs|"
-    r"CoreUnregisterChannels|"
-    r"\bmrb\s+roster\b|"
-    r"is_core_unregister_refused.{0,100}\bparity\b|"
-    r"\bparity\b.{0,100}is_core_unregister_refused"
-    r")"
-)
-
-# FR #13831: intake-FR twin / just-merged-MRB playbooks (class #13826 / in_ens_315df22e82b5).
-_MRB_INTAKE_FR_TWIN_LESSON_RE = re.compile(
-    r"(?i)(?:"
-    r"intake\s+fr\s+restates[\s\S]{0,240}just-merged\s+mrb\s+tip|"
-    r"just-merged\s+mrb\s+tip[\s\S]{0,240}(?:done\s+with\s+the\s+existing\s+merged\s+pr|"
-    r"merged\s+pr\s+url)|"
-    r"mrb\s+follow[- ]?up\s+pr\s+fixes\s+an\s+fr\s+nit|"
-    r"close\s+the\s+intake\s+fr\s+against\s+the\s+fixing\s+pr"
+    r"already[- ]merged\s+mrb"
     r")"
 )
 
@@ -1027,142 +958,24 @@ def is_mrb_skill_playbook_lesson(text: str) -> bool:
         return False
     if is_mrb_process_routing_lesson(t):
         return True
-    if _MRB_INTAKE_FR_TWIN_LESSON_RE.search(t):
-        return True
     return bool(_MRB_SKILL_PLAYBOOK_RE.search(t))
-
-
-_FR_PROCESS_CUE_RE = re.compile(
-    r"(?i)(?:"
-    r"\bintake\s+fr\b|"
-    r"fr\s+twin|"
-    r"already[- ]fixed\s+fr|"
-    r"twin\s*/\s*already[- ]fixed|"
-    r"merged\s+without\s+closes|"
-    r"re[- ]offered\s+or\s+already[- ]covered\s+fr|"
-    r"bob[- ]ear\s+seat\s+work"
-    r")"
-)
-
-
-def is_fr_process_routing_lesson(text: str) -> bool:
-    """True when the lesson is FR-seat twin/dedupe routing (not a product playbook).
-
-    FR #13821: bob-ear FR-twin / merged-without-Closes playbooks belong in
-    bobiverse-bob-job-fr, not lesson(harvest).
-    """
-    t = str(text or "")
-    if not t.strip():
-        return False
-    if not _FR_PROCESS_CUE_RE.search(t):
-        return False
-    if re.search(r"(?i)belong(?:s)? in\s+`?bobiverse-bob-job-fr", t):
-        return True
-    if re.search(r"(?i)(?:stay|durable)\s+in\s+`?bobiverse-bob-job-fr", t):
-        return True
-    if re.search(r"(?i)durable\s+home\s+is\s+`?bobiverse-bob-job-fr", t):
-        return True
-    if re.search(r"(?i)merged\s+without\s+closes", t):
-        return True
-    if re.search(
-        r"(?i)done\s+with\s+(?:that\s+)?(?:the\s+)?(?:merged|existing)\s+pr\s+url",
-        t,
-    ):
-        return True
-    if re.search(r"(?i)verify\s+main\b", t) and re.search(
-        r"(?i)(?:hostchecks|pytest\s+pins?)", t
-    ):
-        return True
-    if re.search(r"(?i)restate(?:s|ing)?\s+(?:bob[- ]ear|intake)\b", t):
-        return True
-    if re.search(r"(?i)park(?:ed|s)?\s+under\s+harvest", t) and re.search(
-        r"(?i)bobiverse-bob-job-fr|twin\s*/\s*already", t
-    ):
-        return True
-    if re.search(
-        r"(?i)(?:do not|never)\s+park\b[\s\S]{0,120}?under\s+(?:`?harvest|harvest/SKILL)",
-        t,
-    ) and re.search(r"(?i)job-fr|already[- ]fixed\s+fr", t):
-        return True
-    return False
-
-
-def fr_process_routing_already_covered(filer: Any, repo: str) -> bool:
-    """True when bobiverse-bob-job-fr already carries twin / already-fixed FR gates."""
-    fr_md = _filer_get_file(
-        filer, repo, SKILL_BOOK_PATHS["bobiverse-bob-job-fr"]
-    ).lower()
-    twin_ok = ("twin / already-fixed" in fr_md) or (
-        "twin / already-fixed frs" in fr_md
-    )
-    done_ok = ("existing merged pr url" in fr_md) or (
-        "restate a defect already fixed" in fr_md
-    )
-    return bool(twin_ok and done_ok)
 
 
 def partition_harvest_and_mrb_lessons(
     lessons: list[str],
-) -> tuple[list[str], list[str], list[str]]:
-    """Split harvest, MRB, and FR process playbooks (FR #11446 / FR #13821)."""
+) -> tuple[list[str], list[str]]:
+    """Split product/harvest lessons from per-line MRB playbooks (FR #11446)."""
     harvest_lines: list[str] = []
     mrb_lines: list[str] = []
-    fr_lines: list[str] = []
     for raw in lessons or []:
         line = str(raw or "").strip()
         if not line:
             continue
         if is_mrb_skill_playbook_lesson(line):
             mrb_lines.append(line)
-        elif is_fr_process_routing_lesson(line):
-            fr_lines.append(line)
         else:
             harvest_lines.append(line)
-    return harvest_lines, mrb_lines, fr_lines
-
-
-def partition_harvest_lessons_by_skill_book(
-    repo: str,
-    lessons: list[str],
-    *,
-    summary: str = "",
-) -> list[tuple[str, str, str, list[str]]]:
-    """FR #13858: group lesson lines by owning (tip_repo, book, skill_path)."""
-    repo_s = str(repo or "").strip()
-    summary_s = str(summary or "").strip()
-    title_stub = f"harvest: {summary_s}" if summary_s else "harvest"
-    kept, mrb_lines, fr_lines = partition_harvest_and_mrb_lessons(lessons)
-    groups: dict[tuple[str, str, str], list[str]] = {}
-    order: list[tuple[str, str, str]] = []
-
-    def _add(tip_repo: str, book: str, path: str, line: str) -> None:
-        key = (tip_repo, book, _norm_repo_rel_path(path))
-        if key not in groups:
-            groups[key] = []
-            order.append(key)
-        groups[key].append(line)
-
-    def _route_process_book(book_key: str, line: str) -> None:
-        path = SKILL_BOOK_PATHS[book_key]
-        tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book_key)
-        _add(tip_repo, book_key, path, line)
-
-    for line in mrb_lines:
-        _route_process_book("bobiverse-bob-job-mrb", line)
-    for line in fr_lines:
-        _route_process_book("bobiverse-bob-job-fr", line)
-
-    for line in kept:
-        book, path = resolve_skill_book(
-            skill_book="harvest",
-            title=title_stub,
-            body=f"Lessons:\n- {line}\n",
-            repo=repo_s,
-        )
-        tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book)
-        _add(tip_repo, book, path, line)
-
-    return [(tr, b, p, groups[(tr, b, p)]) for tr, b, p in order]
+    return harvest_lines, mrb_lines
 
 
 def cited_bobiverse_fr_numbers(text: str) -> list[int]:
@@ -1247,152 +1060,6 @@ def harvest_promote_pending_missing_main_path(
     return None
 
 
-# FR #13644: harvest lessons that only restate merged product FR acceptance.
-_PRODUCT_LESSON_INFER_PATHS: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("load_catalog_file", "builds-catalog"), "common/scripts/builds_catalog.py"),
-    (("handle_builds_get",), "common/scripts/builds_catalog.py"),
-    (("/bob/v1/builds", "catalog"), "common/scripts/builds_catalog.py"),
-)
-
-
-def _infer_product_script_paths_from_lesson(lesson: str, paths: list[str]) -> list[str]:
-    out: list[str] = list(paths)
-    seen = {p.replace("\\", "/") for p in out}
-    blob = str(lesson or "").lower()
-    for keys, path in _PRODUCT_LESSON_INFER_PATHS:
-        if all(k in blob for k in keys):
-            if path not in seen:
-                seen.add(path)
-                out.append(path)
-    return out
-
-
-def _find_fr_test_path_on_main(filer: Any, repo: str, fr_num: int) -> str:
-    prefix = f"common/tests/test_fr{int(fr_num)}_"
-    repo_files = getattr(filer, "repo_files", None)
-    if isinstance(repo_files, dict):
-        for key in repo_files:
-            kn = str(key).replace("\\", "/").lstrip("/")
-            if kn.startswith(prefix):
-                return kn
-        return ""
-    api = getattr(filer, "_api", None)
-    if not callable(api):
-        return ""
-    from urllib.parse import quote
-
-    try:
-        q = quote(f"repo:{repo} test_fr{int(fr_num)}_ path:common/tests", safe="")
-        data = api("GET", f"search/code?q={q}&per_page=1", timeout=60)
-    except Exception:
-        return ""
-    if not isinstance(data, dict):
-        return ""
-    items = data.get("items") or []
-    if not items or not isinstance(items[0], dict):
-        return ""
-    return str(items[0].get("path") or "").replace("\\", "/")
-
-
-def _lesson_overlaps_product_acceptance(lesson: str, product_blob: str) -> bool:
-    lesson_l = str(lesson or "").lower()
-    product_l = str(product_blob or "").lower()
-    if not lesson_l.strip() or not product_l.strip():
-        return False
-    for path in lesson_cited_product_script_paths(lesson):
-        stem = Path(path).stem.lower()
-        if stem and stem in product_l:
-            return True
-    for token in (
-        "load_catalog_file",
-        "builds-catalog.json",
-        "builds-catalog",
-        "handle_builds_get",
-        "/bob/v1/builds",
-    ):
-        if token in lesson_l and token.replace("-", "") in product_l.replace("-", ""):
-            return True
-    return False
-
-
-def _closed_fr_product_acceptance_on_main(
-    filer: Any,
-    repo: str,
-    fr_num: int,
-    lesson: str,
-    cite_blob: str,
-) -> bool:
-    marker = f"fr #{int(fr_num)}"
-    paths = _infer_product_script_paths_from_lesson(
-        lesson, lesson_cited_product_script_paths(f"{lesson}\n{cite_blob}")
-    )
-    for path in paths:
-        body = _filer_get_file(filer, repo, path)
-        if marker in body.lower() and _lesson_overlaps_product_acceptance(lesson, body):
-            return True
-    test_path = _find_fr_test_path_on_main(filer, repo, fr_num)
-    if test_path:
-        test_body = _filer_get_file(filer, repo, test_path)
-        if marker in test_body.lower() and _lesson_overlaps_product_acceptance(
-            lesson, test_body
-        ):
-            return True
-    return False
-
-
-def harvest_lesson_restates_merged_product_fr(
-    filer: Any, repo: str, lesson: str, cite_blob: str
-) -> bool:
-    """True when a closed cited product FR is already on main (FR #13644)."""
-    getter = getattr(filer, "get_issue_state", None)
-    if not callable(getter):
-        return False
-    target = str(repo or "").strip()
-    if not target:
-        return False
-    blob = f"{lesson}\n{cite_blob}"
-    fr_nums = cited_bobiverse_fr_numbers(blob)
-    if not fr_nums:
-        return False
-    for num in fr_nums:
-        try:
-            st = getter(target, num)
-        except GitHubDown:
-            continue
-        if str(st or "").lower() != "closed":
-            continue
-        if _closed_fr_product_acceptance_on_main(filer, target, num, lesson, cite_blob):
-            return True
-    return False
-
-
-def filter_harvest_merged_product_fr_lessons(
-    filer: Any, repo: str, lessons: list[str], cite_blob: str
-) -> list[str]:
-    """Drop lessons that only document merged product FR acceptance (FR #13644)."""
-    out: list[str] = []
-    for raw in lessons or []:
-        line = str(raw or "").strip()
-        if not line:
-            continue
-        if harvest_lesson_restates_merged_product_fr(filer, repo, line, cite_blob):
-            continue
-        out.append(line)
-    return out
-
-
-def harvest_all_lessons_restate_merged_product_fr(
-    filer: Any, repo: str, lessons: list[str], cite_blob: str
-) -> bool:
-    rows = [str(x or "").strip() for x in (lessons or []) if str(x or "").strip()]
-    if not rows:
-        return False
-    return all(
-        harvest_lesson_restates_merged_product_fr(filer, repo, row, cite_blob)
-        for row in rows
-    )
-
-
 def thin_twin_fail_supersede_already_covered(filer: Any, repo: str) -> bool:
     """True when fleet-ops / harvest / job-mrb already carry twin-close or MSI SkipCopy gates.
 
@@ -1405,8 +1072,6 @@ def thin_twin_fail_supersede_already_covered(filer: Any, repo: str) -> bool:
     )
     fleet = _filer_get_file(filer, repo, fleet_path).lower()
     if mrb_process_routing_already_covered(filer, repo):
-        return True
-    if fr_process_routing_already_covered(filer, repo):
         return True
     harvest_ok = ("do not land a second copy" in harvest) or (
         "fail-supersede" in harvest and "twin" in harvest
@@ -1612,6 +1277,83 @@ _MSI_COPY_VERSION_WRONG_HARVEST_RE = re.compile(
     r"(?i)copy-bobiverseversion.{0,160}msiproductversion"
 )
 
+# FR #13938: harvest airc-auth tips must match airc/VISION.md (S3 wins over stale arch lines).
+_AIRC_AUTH_LESSON_AIRIRC_RE = re.compile(
+    r"(?i)\bairc\b|console auth|channelmembermap|ircopsauth|irc_ops|\+o/\+h"
+)
+_AIRC_AUTH_LESSON_ANY_JOINED_RE = re.compile(
+    r"(?i)\bany joined channel\b|\bjoined channel as enough\b"
+)
+_AIRC_AUTH_LESSON_CONTROL_ONLY_RE = re.compile(
+    r"(?i)control[- ]channel only|control-channel scoped|"
+    r"shop-only channelmembermap|channelmembermap.{0,40}control[- ]channel only"
+)
+
+
+def _default_airc_vision_md() -> str:
+    try:
+        import repo_layout
+
+        path = repo_layout.ROOT / "airc" / "VISION.md"
+        return path.read_text(encoding="utf-8")
+    except Exception:
+        return ""
+
+
+def airc_vision_auth_mode_from_md(vision_md: str) -> str:
+    """Return any_joined | control_only | unknown from airc/VISION.md (FR #13938)."""
+    low = str(vision_md or "").lower()
+    any_joined = "auth from any joined channel" in low or (
+        "any joined channel" in low and "ops/half-ops auth" in low
+    )
+    if any_joined:
+        return "any_joined"
+    if "+o/+h/+a/+q on control only" in low or "auth on control channel" in low:
+        return "control_only"
+    return "unknown"
+
+
+def lesson_airc_auth_stance(lesson: str) -> str | None:
+    """Return any_joined | control_only when the lesson asserts airc auth policy."""
+    t = str(lesson or "").strip()
+    if not t or not _AIRC_AUTH_LESSON_AIRIRC_RE.search(t):
+        return None
+    if _AIRC_AUTH_LESSON_ANY_JOINED_RE.search(t):
+        return "any_joined"
+    if _AIRC_AUTH_LESSON_CONTROL_ONLY_RE.search(t):
+        return "control_only"
+    return None
+
+
+def is_airc_auth_contradicts_vision_lesson(
+    lesson: str, *, vision_md: str | None = None
+) -> bool:
+    """True when an airc auth harvest tip disagrees with airc/VISION.md (FR #13938)."""
+    stance = lesson_airc_auth_stance(lesson)
+    if not stance:
+        return False
+    md = _default_airc_vision_md() if vision_md is None else str(vision_md or "")
+    mode = airc_vision_auth_mode_from_md(md)
+    if mode == "unknown":
+        return False
+    return stance != mode
+
+
+def filter_vision_contradicting_lessons(
+    lessons: list[str], *, vision_md: str = ""
+) -> list[str]:
+    """Drop lessons that contradict locked product vision (FR #13938)."""
+    md = str(vision_md or "") or _default_airc_vision_md()
+    out: list[str] = []
+    for raw in lessons or []:
+        line = str(raw or "").strip()
+        if not line:
+            continue
+        if is_airc_auth_contradicts_vision_lesson(line, vision_md=md):
+            continue
+        out.append(line)
+    return out
+
 
 def is_msi_copy_version_wrong_harvest_lesson(lesson: str) -> bool:
     """True when the lesson is the FR #2948 MSI playbook that belongs in fleet-ops."""
@@ -1653,13 +1395,6 @@ def filter_harvest_wrong_book_lessons(
         # FR #11446: operational MRB playbooks never append under harvest/SKILL.md.
         if is_mrb_skill_playbook_lesson(line):
             continue
-        # FR #13906: tray / xAI weekly pool playbooks must not append under harvest/SKILL.md.
-        if _harvest_tip_bullet_wrong_book(line, harvest_path):
-            continue
-        # FR #13821: FR twin/dedupe playbooks belong in bobiverse-bob-job-fr.
-        if is_fr_process_routing_lesson(line):
-            if fr_process_routing_already_covered(filer, repo):
-                continue
         if is_msi_copy_version_wrong_harvest_lesson(line):
             fleet_md = harvest_book_text_for_dedupe(filer, repo, fleet_path, "")
             fleet_key = _normalize_lesson_key(fleet_md)
@@ -1710,7 +1445,6 @@ def _filer_list_open_pulls(filer: Any, repo: str) -> list[dict[str, Any]]:
 
 
 _LESSON_TITLE_PREFIX_RE = re.compile(r"(?i)^lesson\([^)]+\):\s*")
-_LESSON_BOOK_FROM_TITLE_RE = re.compile(r"(?i)^lesson\(([^)]+)\)\s*:")
 _HARVEST_GENERIC_TOKENS = frozenset(
     {
         "selftest",
@@ -1822,33 +1556,6 @@ _HARVEST_GENERIC_TOKENS = frozenset(
 )
 
 
-def lesson_book_from_pr_title(title: str) -> str:
-    """Book slug from ``lesson(<book>):`` tip title (FR #11705 / #13674)."""
-    m = _LESSON_BOOK_FROM_TITLE_RE.match(str(title or "").strip())
-    if m:
-        return str(m.group(1) or "").strip()
-    return ""
-
-
-def skill_book_for_repo_path(skill_path: str) -> str:
-    path_n = _norm_repo_rel_path(skill_path)
-    if not path_n:
-        return ""
-    for book, want in SKILL_BOOK_PATHS.items():
-        if _norm_repo_rel_path(want) == path_n:
-            return str(book)
-    return ""
-
-
-def harvest_lesson_pr_matches_book(book: str, pr: dict[str, Any]) -> bool:
-    """FR #13674: never link an open/recent lesson PR for a different skill book."""
-    want = str(book or "").strip().lower()
-    if not want:
-        return True
-    got = lesson_book_from_pr_title(str(pr.get("title") or "")).strip().lower()
-    return bool(got) and got == want
-
-
 def harvest_lesson_title_stem(title: str) -> str:
     """FR #4953: lesson(<book>): body, truncated ellipsis stripped, first 56 chars."""
     raw = _normalize_lesson_key(title)
@@ -1875,102 +1582,6 @@ def _lesson_distinctive_tokens(text: str) -> set[str]:
         for t in _lesson_sig_tokens(text)
         if t not in _HARVEST_GENERIC_TOKENS
     }
-
-
-def _harvest_lesson_distinctive_token_seq(text: str) -> list[str]:
-    """Ordered distinctive tokens (FR #6741 / FR #13621 parity with harvest.ps1)."""
-    return [t for t in _lesson_sig_tokens(text) if t not in _HARVEST_GENERIC_TOKENS]
-
-
-def _harvest_lesson_sentences_from_pr(pr: dict[str, Any]) -> list[str]:
-    """Lesson bullets + title body (FR #7903 / FR #13621; ignore session summary)."""
-    title = re.sub(
-        r"(?i)^lesson\([^)]+\):\s*",
-        "",
-        str(pr.get("title") or "").strip(),
-    )
-    out: list[str] = []
-    if title:
-        out.append(title)
-    in_lessons = False
-    for raw_line in str(pr.get("body") or "").splitlines():
-        line = raw_line.strip()
-        if re.match(r"(?i)^Lessons:\s*$", line):
-            in_lessons = True
-            continue
-        if not in_lessons:
-            continue
-        if re.match(r"(?i)^(Session summary:|Existing PR:|---)", line):
-            break
-        m = re.match(r"^[-*]\s+(.+)$", line)
-        if m:
-            sentence = m.group(1).strip()
-            if sentence and sentence.lower() != "(no new playbook line)":
-                out.append(sentence)
-            continue
-        if line:
-            break
-    return out
-
-
-def _harvest_open_lesson_false_twin(
-    pr: dict[str, Any], lessons: list[str], *, new_title: str = ""
-) -> bool:
-    """True when an open harvest tip is the wrong playbook (FR #13621 class)."""
-    rows = [str(x or "").strip() for x in (lessons or []) if str(x or "").strip()]
-    if not rows:
-        return False
-    existing = _harvest_lesson_sentences_from_pr(pr)
-    for new_l in rows:
-        nw = _normalize_lesson_key(new_l + " " + new_title)
-        new_helo = "helo" in nw or "productversion" in nw
-        new_grok = "grok" in nw and "auth" in nw
-        if not (new_helo or new_grok):
-            continue
-        for exist_l in existing:
-            ew = _normalize_lesson_key(exist_l)
-            if new_helo and ("grok" in ew and "auth" in ew) and "helo" not in ew:
-                return True
-            if new_grok and ("helo" in ew or "productversion" in ew) and "grok" not in ew:
-                return True
-    return False
-
-
-def _harvest_weak_distinctive_twin(
-    shared: set[str], exist_l: str, new_l: str
-) -> bool:
-    """Block two-token glue pairs across unrelated harvest topics (FR #13621)."""
-    if len(shared) != 2:
-        return False
-    glue = frozenset({"connect", "mssql", "inject"})
-    if shared != glue and shared != frozenset({"connect", "mssql"}):
-        return False
-    nw = _normalize_lesson_key(new_l)
-    ew = _normalize_lesson_key(exist_l)
-    topics = (
-        ("helo", "productversion"),
-        ("grok", "auth"),
-        ("digest", "weekly"),
-    )
-    new_tags = {name for names in topics for name in names if name in nw}
-    exist_tags = {name for names in topics for name in names if name in ew}
-    return bool(new_tags and exist_tags and new_tags != exist_tags)
-
-
-def _harvest_lesson_distinctive_overlap(existing_blob: str, new_lesson: str) -> bool:
-    """True when texts share a 3-token distinctive phrase or >=5 distinctive tokens."""
-    a_seq = _harvest_lesson_distinctive_token_seq(existing_blob)
-    b_seq = _harvest_lesson_distinctive_token_seq(new_lesson)
-    if len(b_seq) >= 3 and len(a_seq) >= 3:
-        hay = " ".join(a_seq)
-        for i in range(len(b_seq) - 2):
-            phrase = " ".join(b_seq[i : i + 3])
-            if phrase in hay:
-                return True
-    shared = len(
-        _lesson_distinctive_tokens(existing_blob) & _lesson_distinctive_tokens(new_lesson)
-    )
-    return shared >= 5
 
 
 def harvest_pr_covers_new_lesson(
@@ -2005,9 +1616,7 @@ def harvest_pr_covers_new_lesson(
     shared = da & db
     # Two distinctive tokens (never a single shared word: provenance
     # "bobiverse" / "secrets" must not collapse unrelated playbooks).
-    if len(shared) >= 2 and not _harvest_weak_distinctive_twin(shared, exist_l, new_l):
-        return True
-    return _harvest_lesson_distinctive_overlap(exist_l, new_l)
+    return len(shared) >= 2
 
 
 def _pr_lesson_blob(pr: dict[str, Any]) -> str:
@@ -2064,7 +1673,6 @@ def find_open_harvest_lesson_twin(
     *,
     seat: str = "",
     new_title: str = "",
-    book: str = "",
 ) -> dict[str, Any] | None:
     """Return an open harvest-lesson PR that already covers this lesson.
 
@@ -2072,7 +1680,6 @@ def find_open_harvest_lesson_twin(
     FR #4953: any seat; title stem or distinctive-token reword also matches
     (a-search #4866-#4877 flood). ``seat`` is kept for callers; it no longer
     excludes a covering tip from another seat.
-    FR #13674: ``book`` must match ``lesson(<book>):`` on the open tip title.
     """
     _ = seat
     lesson_rows = [str(x or "").strip() for x in (lessons or []) if str(x or "").strip()]
@@ -2084,8 +1691,6 @@ def find_open_harvest_lesson_twin(
         # FR #5569: live list_open_pulls is every open PR. Never treat a
         # product FR tip as an open harvest-lesson twin.
         if not _is_harvest_lesson_pr(pr):
-            continue
-        if not harvest_lesson_pr_matches_book(book, pr):
             continue
         if _harvest_pr_matches_lessons(pr, lesson_rows, new_title=new_title):
             return pr
@@ -2135,7 +1740,6 @@ def find_recent_harvest_lesson_twin(
     *,
     new_title: str = "",
     hours: float = 24.0,
-    book: str = "",
 ) -> dict[str, Any] | None:
     """FR #4953: open or recently closed harvest-lesson PR covering this lesson."""
     lesson_rows = [str(x or "").strip() for x in (lessons or []) if str(x or "").strip()]
@@ -2145,8 +1749,6 @@ def find_recent_harvest_lesson_twin(
         return None
     for pr in _filer_list_harvest_lesson_pulls(filer, repo):
         if not _pr_created_recent(pr, hours=hours):
-            continue
-        if not harvest_lesson_pr_matches_book(book, pr):
             continue
         if _harvest_pr_matches_lessons(pr, lesson_rows, new_title=new_title):
             return pr
@@ -2539,30 +2141,14 @@ def _harvest_tip_bullet_wrong_book(bullet: str, skill_path: str) -> bool:
     )
     if path_n != harvest_path or not str(bullet or "").strip():
         return False
-    if is_mrb_skill_playbook_lesson(bullet):
+    if is_airc_auth_contradicts_vision_lesson(bullet):
         return True
-    if is_fr_process_routing_lesson(bullet):
+    if is_mrb_skill_playbook_lesson(bullet):
         return True
     low = str(bullet).lower()
     if "mrb follow-up pr fixes an fr nit" in low:
         return True
     if "close the intake fr against the fixing pr" in low:
-        return True
-    if "load_catalog_file" in low and "builds-catalog" in low:
-        return True
-    if "/bob/v1/builds" in low and "catalog" in low:
-        return True
-    # FR #13906: tray / ear xAI weekly pool playbooks must not append under harvest/SKILL.md.
-    if "digest_xai_weekly" in low:
-        return True
-    if "pool xai-weekly" in low or "xai-weekly error" in low:
-        return True
-    if "grok-login-expired" in low and ("carry window" in low or "weekly meter" in low):
-        return True
-    if "grok usage --json" in low and "carry window" in low:
-        return True
-    # FR #13922: chair monitor queue-gap playbooks (MRB #13920 MOVED).
-    if "!bored" in low and "offerable_count" in low and "queue.unaccepted" in low:
         return True
     return False
 
@@ -2646,12 +2232,7 @@ def harvest_lessons_added_by_tip_anchors(
 
 
 def merge_missing_harvest_tip_blocks(
-    base: str,
-    overlay: str,
-    *,
-    main_md: str = "",
-    skill_book: str = "",
-    skill_path: str = "",
+    base: str, overlay: str, *, main_md: str = ""
 ) -> str:
     """Insert harvest-tip blocks present in overlay but missing from base (FR #10791).
 
@@ -2686,13 +2267,9 @@ def merge_missing_harvest_tip_blocks(
     if not missing:
         return str(base or "")
     insert = "".join(missing).rstrip() + "\n"
-    book = _resolve_harvest_skill_book(skill_book, skill_path)
-    head = _harvest_lessons_heading_at(text, skill_book=book)
-    if head is not None:
-        text = _strip_premature_harvest_eof_markers(text, head.start())
-    idx = _canonical_harvest_eof_index(text, skill_book=book)
     eof = HARVEST_LESSONS_EOF_MARKER
-    if idx is not None:
+    if eof in text:
+        idx = text.index(eof)
         return text[:idx].rstrip() + "\n" + insert + text[idx:]
     return text.rstrip() + "\n" + insert
 
@@ -2747,71 +2324,15 @@ def overlay_open_harvest_lesson_skill_md(
         if main_md is not None
         else str(_filer_get_file(filer, repo, path) or "")
     )
-    want_book = skill_book_for_repo_path(path)
     for pr in _filer_list_open_pulls(filer, repo):
         if not _is_harvest_lesson_pr(pr):
-            continue
-        if want_book and not harvest_lesson_pr_matches_book(want_book, pr):
             continue
         overlay = _filer_pr_skill_md_content(filer, repo, path, pr)
         if overlay:
             merged = merge_missing_harvest_tip_blocks(
-                merged,
-                overlay,
-                main_md=main_ref,
-                skill_book=want_book,
-                skill_path=path,
+                merged, overlay, main_md=main_ref
             )
     return merged
-
-
-def _resolve_harvest_skill_book(skill_book: str, skill_path: str = "") -> str:
-    """Infer owning book from path when the caller omits ``skill_book`` (FR #13728)."""
-    book = str(skill_book or "").strip()
-    if book:
-        return book
-    return skill_book_for_repo_path(skill_path)
-
-
-def _harvest_lessons_heading_at(base: str, *, skill_book: str = "") -> re.Match[str] | None:
-    """Line-anchored harvested-lessons heading (FR #13565 / #13728: not prose mentions)."""
-    plain_only = skill_book == JOB_MRB_SKILL_BOOK
-    if not plain_only:
-        m = _HARVEST_LESSONS_HEADING_INTAKE_RE.search(base)
-        if m:
-            return m
-    last: re.Match[str] | None = None
-    for m in _HARVEST_LESSONS_HEADING_PLAIN_RE.finditer(str(base or "")):
-        last = m
-    return last
-
-
-def _harvest_lessons_use_eof_marker(skill_book: str) -> bool:
-    return skill_book != JOB_MRB_SKILL_BOOK
-
-
-def _strip_premature_harvest_eof_markers(text: str, section_start: int) -> str:
-    """Remove eof markers parked above the real harvested-lessons section (FR #13728)."""
-    marker = HARVEST_LESSONS_EOF_MARKER
-    body = str(text or "")
-    if section_start <= 0 or marker not in body[:section_start]:
-        return body
-    prefix = body[:section_start].replace(marker + "\n", "").replace(marker, "")
-    return prefix + body[section_start:]
-
-
-def _canonical_harvest_eof_index(text: str, *, skill_book: str = "") -> int | None:
-    """Last eof marker at or after the harvested-lessons section (FR #13728 / #9915)."""
-    body = str(text or "")
-    marker = HARVEST_LESSONS_EOF_MARKER
-    if marker not in body:
-        return None
-    head = _harvest_lessons_heading_at(body, skill_book=skill_book)
-    if head is None:
-        return body.rfind(marker)
-    if marker in body[head.start() :]:
-        return body.rfind(marker)
-    return None
 
 
 def apply_lessons_to_skill_md(
@@ -2820,8 +2341,6 @@ def apply_lessons_to_skill_md(
     *,
     covered_md: str = "",
     tip_anchor: str = "",
-    skill_book: str = "",
-    skill_path: str = "",
 ) -> str:
     """Append lessons under ``## Harvested lessons (intake)`` (FR #2705 / #9915).
 
@@ -2833,12 +2352,7 @@ def apply_lessons_to_skill_md(
     comment before new bullets. Pair with ``merge=union`` in ``.gitattributes``
     so sibling harvest-lesson tips that append different bullets do not land
     CONFLICTING/DIRTY on the shared trailing hunk.
-
-    FR #13565 / #13728: ``bobiverse-bob-job-mrb`` appends under line-start
-    ``## Harvested lessons`` (not prose ``(intake)`` cites); do not add new eof
-    markers for that book; keep a single trailing eof when one already exists.
     """
-    book = _resolve_harvest_skill_book(skill_book, skill_path)
     cleaned = [unescape_harvest_lesson_text(x) for x in (lessons or [])]
     fresh = filter_new_lessons(covered_md or existing, cleaned)
     base = str(existing or "").rstrip() + "\n"
@@ -2850,62 +2364,50 @@ def apply_lessons_to_skill_md(
         s = str(x).strip()
         if s:
             lines.append(f"- {s}")
-    use_eof = _harvest_lessons_use_eof_marker(book)
-    eof = HARVEST_LESSONS_EOF_MARKER
-    heading_match = _harvest_lessons_heading_at(base, skill_book=book)
-    if heading_match is not None:
-        base = _strip_premature_harvest_eof_markers(base, heading_match.start())
-        heading_match = _harvest_lessons_heading_at(base, skill_book=book)
     if not lines:
-        if (
-            use_eof
-            and eof not in base
-            and _HARVEST_LESSONS_HEADING_INTAKE_RE.search(base)
-        ):
-            return base.rstrip() + "\n" + eof + "\n"
+        if HARVEST_LESSONS_EOF_MARKER not in base and HARVESTED_LESSONS_HEADING in base:
+            return base.rstrip() + "\n" + HARVEST_LESSONS_EOF_MARKER + "\n"
         return base
     bullets = "\n".join(lines)
-    if heading_match is None:
-        new_heading = (
-            HARVESTED_LESSONS_PLAIN_HEADING
-            if book == JOB_MRB_SKILL_BOOK
-            else HARVESTED_LESSONS_HEADING
-        )
-        out = (
+    heading = HARVESTED_LESSONS_HEADING
+    eof = HARVEST_LESSONS_EOF_MARKER
+    if heading not in base:
+        return (
             base.rstrip()
             + "\n\n"
-            + new_heading
+            + heading
             + "\n\n"
             + bullets
             + "\n"
+            + eof
+            + "\n"
         )
-        if use_eof:
-            out += eof + "\n"
-        return out
-    eof_idx = _canonical_harvest_eof_index(base, skill_book=book)
-    if eof_idx is not None:
+    if eof in base:
+        idx = base.index(eof)
         return (
-            base[:eof_idx].rstrip()
+            base[:idx].rstrip()
             + "\n"
             + bullets
             + "\n"
             + eof
             + "\n"
-            + base[eof_idx + len(eof) :].lstrip("\n")
+            + base[idx + len(eof) :].lstrip("\n")
         )
-    heading_end = heading_match.end()
-    after = base[heading_end:]
+    idx = base.index(heading)
+    after = base[idx + len(heading) :]
     next_h = re.search(r"\n##\s+", after)
     if next_h:
-        insert_at = heading_end + next_h.start()
-        head = base[:insert_at].rstrip() + "\n" + bullets + "\n"
-        tail = base[insert_at:]
-        if use_eof:
-            return head + eof + "\n" + tail.lstrip("\n")
-        return head + tail
-    if use_eof:
-        return base.rstrip() + "\n" + bullets + "\n" + eof + "\n"
-    return base.rstrip() + "\n" + bullets + "\n"
+        insert_at = idx + len(heading) + next_h.start()
+        return (
+            base[:insert_at].rstrip()
+            + "\n"
+            + bullets
+            + "\n"
+            + eof
+            + "\n"
+            + base[insert_at:]
+        )
+    return base.rstrip() + "\n" + bullets + "\n" + eof + "\n"
 
 
 
@@ -3426,117 +2928,6 @@ def extract_existing_pr_ref(repo: str, title: str, body: str) -> tuple[int, str]
     return num, f"https://github.com/{use_repo}/pull/{num}"
 
 
-_LANDED_ON_PR_RE = re.compile(
-    r"(?i)\bLanded on PR\s+"
-    r"(?P<url>https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\d+)"
-    r"(?:\s+commit\s+(?P<sha>[0-9a-f]{7,40}))?"
-)
-_WHERE_SECTION_RE = re.compile(
-    r"(?is)\bWhere:\s*(?P<section>.+?)(?:\n\s*\n|\nEvidence:|\nFix:|\nWhat:|\n---|\Z)"
-)
-_WHERE_PATH_RE = re.compile(
-    r"`([^`]+)`|(?:\b)([A-Za-z0-9_.-]+/[A-Za-z0-9_./\\-]+\.[A-Za-z0-9]+)"
-)
-
-
-def extract_intake_where_paths(body: str) -> list[str]:
-    """Repo-relative paths named in a via-intake ``Where:`` section (FR #13854)."""
-    m = _WHERE_SECTION_RE.search(str(body or ""))
-    if not m:
-        return []
-    section = str(m.group("section") or "")
-    out: list[str] = []
-    seen: set[str] = set()
-    for pm in _WHERE_PATH_RE.finditer(section):
-        raw = (pm.group(1) or pm.group(2) or "").strip()
-        if not raw or "/" not in raw:
-            continue
-        path = _norm_repo_rel_path(raw.replace("\\", "/"))
-        if path and path not in seen:
-            seen.add(path)
-            out.append(path)
-    return out
-
-
-def _sha_prefix_matches(claim: str, commit_sha: str) -> bool:
-    want = str(claim or "").strip().lower()
-    have = str(commit_sha or "").strip().lower()
-    if not want or not have:
-        return False
-    n = min(len(want), len(have))
-    return have[:n] == want[:n]
-
-
-def _filer_pull_commit_shas(filer: Any, repo: str, number: int) -> list[str] | None:
-    getter = getattr(filer, "get_pull_commit_shas", None)
-    if not callable(getter):
-        return None
-    try:
-        rows = getter(repo, int(number))
-    except GitHubDown:
-        raise
-    if rows is None:
-        return None
-    return [str(x or "").strip().lower() for x in rows if str(x or "").strip()]
-
-
-def _filer_pull_changed_paths(filer: Any, repo: str, number: int) -> list[str]:
-    getter = getattr(filer, "get_pull_changed_paths", None)
-    if not callable(getter):
-        return []
-    try:
-        rows = getter(repo, int(number))
-    except GitHubDown:
-        raise
-    if not rows:
-        return []
-    out: list[str] = []
-    for raw in rows:
-        p = _norm_repo_rel_path(str(raw or "").replace("\\", "/"))
-        if p:
-            out.append(p)
-    return out
-
-
-def _paths_overlap_where(changed: list[str], where_paths: list[str]) -> bool:
-    if not changed or not where_paths:
-        return False
-    for wp in where_paths:
-        for cp in changed:
-            if wp == cp or wp in cp or cp.endswith("/" + wp) or cp.endswith(wp):
-                return True
-    return False
-
-
-def verify_landed_on_pr_claims(body: str, filer: Any) -> str | None:
-    """FR #13854: reject ``Landed on PR`` lines when the cited commit/paths are not on that PR."""
-    blob = str(body or "")
-    if not _LANDED_ON_PR_RE.search(blob):
-        return None
-    where_paths = extract_intake_where_paths(blob)
-    for match in _LANDED_ON_PR_RE.finditer(blob):
-        url = str(match.group("url") or "").strip()
-        claim_sha = str(match.group("sha") or "").strip().lower()
-        m = _PR_URL_RE.search(url)
-        if not m:
-            return "landed_pr_unverified"
-        pr_repo = f"{m.group('owner')}/{m.group('name')}"
-        pr_num = int(m.group("num"))
-        commit_shas = _filer_pull_commit_shas(filer, pr_repo, pr_num)
-        if commit_shas is None:
-            return "landed_pr_unverified"
-        if claim_sha:
-            if not any(_sha_prefix_matches(claim_sha, s) for s in commit_shas):
-                return "landed_pr_unverified"
-            continue
-        if where_paths:
-            changed = _filer_pull_changed_paths(filer, pr_repo, pr_num)
-            if not _paths_overlap_where(changed, where_paths):
-                return "landed_pr_unverified"
-            continue
-        return "landed_pr_unverified"
-    return None
-
 
 class GitHubFiler(Protocol):
     """Service credential surface (fake in tests)."""
@@ -3736,16 +3127,6 @@ class FakeGitHubFiler:
                 }
         return best
 
-    def search_oldest_open_receipt_keeper(
-        self, repo: str, class_id: str
-    ) -> dict[str, Any] | None:
-        """FR #12491: lowest-number open intake receipt in ``class_id``."""
-        if self.down:
-            raise GitHubDown("github unreachable")
-        return intake_receipt_roll.find_oldest_open_keeper(
-            self.issues, repo, class_id
-        )
-
     def get_file_content(self, repo: str, path: str) -> str:
         _ = repo
         key = str(path or "").replace("\\", "/").lstrip("/")
@@ -3851,41 +3232,6 @@ class FakeGitHubFiler:
                 continue
             out.append(row)
         return out
-
-    def get_pull_commit_shas(self, repo: str, number: int) -> list[str] | None:
-        """Commit OIDs on a pull (FR #13854 landed-on-PR verification)."""
-        for row in self.prs:
-            if str(row.get("repo") or "") != str(repo or ""):
-                continue
-            if int(row.get("number") or 0) != int(number):
-                continue
-            out: list[str] = []
-            for item in row.get("commits") or []:
-                if isinstance(item, dict):
-                    sha = str(item.get("oid") or item.get("sha") or "").strip()
-                else:
-                    sha = str(item or "").strip()
-                if sha:
-                    out.append(sha)
-            return out
-        return None
-
-    def get_pull_changed_paths(self, repo: str, number: int) -> list[str]:
-        for row in self.prs:
-            if str(row.get("repo") or "") != str(repo or ""):
-                continue
-            if int(row.get("number") or 0) != int(number):
-                continue
-            paths: list[str] = []
-            for item in row.get("files") or []:
-                if isinstance(item, dict):
-                    p = str(item.get("path") or "").strip()
-                else:
-                    p = str(item or "").strip()
-                if p:
-                    paths.append(p)
-            return paths
-        return []
 
 
 @dataclass
@@ -4076,7 +3422,6 @@ PERMANENT_INTAKE_ERRORS = frozenset(
         "bad_dedupe_key",
         "unauthorized",
         "worker_receipt_not_issue",
-        "landed_pr_unverified",
     }
 )
 
@@ -4224,13 +3569,6 @@ def normalize_message_for_dedupe(title: str, body: str) -> str:
     other numbers. Exact match only - no fuzzy merge.
     """
     text = f"{title or ''}\n{body or ''}"
-    # Seat GIVEUP/NACK log tails differ per job. The class is the header.
-    text = re.sub(
-        r"----\s*log tail\s*----.*?(?=\n---|\n_via-intake|\Z)",
-        " ",
-        text,
-        flags=re.IGNORECASE | re.DOTALL,
-    )
     # HTML / intake markers (ids inside are volatile)
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.DOTALL)
     # ISO-8601 / common Z timestamps
@@ -4279,13 +3617,6 @@ def normalize_message_for_dedupe(title: str, body: str) -> str:
     text = re.sub(
         r"\b(nick|seat)\b(\s*[:=]\s*)([`'\"]?)([a-z][a-z0-9_.]*)-(\d+)\3",
         r"\1\2\3\4\3",
-        text,
-        flags=re.IGNORECASE,
-    )
-    # Shop seats: redqueen-cloud1 and redqueen-cloud2 are the same machine class.
-    text = re.sub(
-        r"\b([a-z][a-z0-9_.]*)-(?:cloud|cursor|copilot|grok)(\d+)\b",
-        r"\1-seat",
         text,
         flags=re.IGNORECASE,
     )
@@ -4464,9 +3795,8 @@ def _save_issue_dedupe_keys(
     caller_key: str,
     title: str,
     body: str,
-    machine: str = "",
 ) -> None:
-    """Index the caller key, the message fingerprint, and the title key."""
+    """Index both the caller key and the message fingerprint (FR #4963 / #8019)."""
     keys: list[str] = []
     ck = str(caller_key or "").strip()
     if ck:
@@ -4474,9 +3804,6 @@ def _save_issue_dedupe_keys(
     msgfp = derive_message_dedupe_key(title, body)
     if msgfp and msgfp not in keys:
         keys.append(msgfp)
-    tkey = intake_gitjobs.title_dedupe_key(title, machine)
-    if tkey not in keys:
-        keys.append(tkey)
     kind = receipt_class(title)
     if kind:
         class_key = f"receipt-class:{kind}"
@@ -4551,45 +3878,6 @@ def _lookup_open_receipt_class(
     }
 
 
-def _apply_receipt_roll(
-    home: Path,
-    norm: dict,
-    filer: GitHubFiler,
-    rec: dict[str, Any],
-    keeper: dict,
-    *,
-    quarantine: bool,
-) -> dict[str, Any]:
-    """FR #12491: comment keeper, file+close duplicate receipt issue."""
-    repo = str(norm["repo"])
-    keeper_num = int(keeper["number"])
-    iid = str(rec["intake_id"])
-    labels = _labels_for(norm, quarantine=quarantine)
-    body = _redact(str(norm.get("body") or ""))
-    body = body + _provenance_footer(norm, iid, quarantine=quarantine)
-    title = str(norm["title"])
-    if not _issue_already_commented(filer, repo, keeper_num, iid):
-        filer.comment_issue(repo, keeper_num, _comment_payload(norm, iid, quarantine=quarantine))
-    out = filer.create_issue(repo, title, body, labels)
-    dup_num = int(out["number"])
-    dup_url = str(out.get("url") or f"https://github.com/{repo}/issues/{dup_num}")
-    close = getattr(filer, "close_issue", None)
-    if callable(close):
-        close(
-            repo,
-            dup_num,
-            intake_receipt_roll.keeper_duplicate_close_comment(keeper_num),
-        )
-    rec["url"] = dup_url
-    rec["number"] = dup_num
-    rec["keeper"] = keeper_num
-    rec["state"] = "filed"
-    rec["action"] = "duplicate_closed"
-    rec["queued"] = False
-    _save_record(home, rec)
-    return rec
-
-
 def _apply_dedupe_match(
     home: Path,
     norm: dict,
@@ -4629,7 +3917,6 @@ def _apply_dedupe_match(
         caller_key=key,
         title=str(norm.get("title") or ""),
         body=str(norm.get("body") or ""),
-        machine=str(rec.get("machine") or ""),
     )
     _save_record(home, rec)
     return rec
@@ -4643,8 +3930,6 @@ def _intake_public_fields(rec: dict) -> dict[str, Any]:
     }
     if rec.get("action"):
         out["action"] = rec.get("action")
-    if rec.get("keeper") is not None:
-        out["keeper"] = rec.get("keeper")
     if rec.get("number") is not None:
         out["number"] = rec.get("number")
     if rec.get("state"):
@@ -4671,12 +3956,6 @@ def _save_record(home: Path, rec: dict) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
     tmp.replace(path)
-    intake_gitjobs.upsert_record(rec)
-    link = intake_gitjobs.link_digest(home, rec)
-    if link and rec.get("digest") != link:
-        rec["digest"] = link
-        tmp.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(path)
     idem = str(rec.get("idempotency_key") or "")
     if idem:
         ip = _idem_path(home, idem)
@@ -4704,45 +3983,6 @@ def _safe_log(norm: dict, intake_id: str, msg: str) -> str:
     )
 
 
-def _machine_of(norm: dict) -> str:
-    source = norm.get("source")
-    if isinstance(source, dict):
-        return str(source.get("machine") or "")
-    return ""
-
-
-def store_pending_issue(
-    home: Path,
-    norm: dict,
-    *,
-    intake_id: str | None = None,
-    quarantine: bool = False,
-) -> dict[str, Any]:
-    """Store an issue/FR row and return. Does not call GitHub."""
-    iid = intake_id or f"in_{uuid.uuid4().hex[:16]}"
-    title = str(norm["title"])
-    repo = str(norm["repo"])
-    machine = _machine_of(norm)
-    rec: dict[str, Any] = {
-        "intake_id": iid,
-        "kind": norm["kind"],
-        "repo": repo,
-        "title": title,
-        "body": _redact(str(norm.get("body") or "")),
-        "title_key": intake_gitjobs.intake_title_key(title, machine),
-        "machine": machine,
-        "idempotency_key": norm.get("idempotency_key") or "",
-        "dedupe_key": norm.get("dedupe_key") or "",
-        "quarantine": quarantine,
-        "ts": _utc(),
-        "state": "pending",
-        "url": None,
-        "queued": False,
-    }
-    _save_record(home, rec)
-    return rec
-
-
 def file_submission(
     home: Path,
     norm: dict,
@@ -4764,17 +4004,6 @@ def file_submission(
         "kind": kind,
         "repo": repo,
         "title": title,
-        "title_key": intake_gitjobs.intake_title_key(
-            title,
-            str((norm.get("source") or {}).get("machine") or "")
-            if isinstance(norm.get("source"), dict)
-            else "",
-        ),
-        "machine": (
-            str((norm.get("source") or {}).get("machine") or "")
-            if isinstance(norm.get("source"), dict)
-            else ""
-        ),
         "idempotency_key": norm.get("idempotency_key") or "",
         "dedupe_key": norm.get("dedupe_key") or "",
         "quarantine": quarantine,
@@ -4813,17 +4042,6 @@ def file_submission(
                         return _apply_dedupe_match(
                             home, norm, filer, rec, hit, quarantine=quarantine
                         )
-                machine = str(rec.get("machine") or "")
-                tkey = intake_gitjobs.title_dedupe_key(title, machine)
-                hit_title = _find_dedupe(home, repo, tkey)
-                if not (hit_title and hit_title.get("number")):
-                    hit_title = intake_gitjobs.lookup_original(
-                        repo, intake_gitjobs.intake_title_key(title, machine)
-                    )
-                if hit_title and hit_title.get("number"):
-                    return _apply_dedupe_match(
-                        home, norm, filer, rec, hit_title, quarantine=quarantine
-                    )
                 # FR #8019: explicit key missed (or absent). Same title+signature
                 # against an existing issue comments instead of filing a twin.
                 hit_sig = _lookup_message_signature_hit(
@@ -4833,36 +4051,12 @@ def file_submission(
                     return _apply_dedupe_match(
                         home, norm, filer, rec, hit_sig, quarantine=quarantine
                     )
-                roll_class = intake_receipt_roll.receipt_class_for_title(title)
-                if roll_class:
-                    search_keeper = getattr(
-                        filer, "search_oldest_open_receipt_keeper", None
-                    )
-                    keeper = (
-                        search_keeper(repo, roll_class)
-                        if callable(search_keeper)
-                        else None
-                    )
-                    if keeper and keeper.get("number"):
-                        return _apply_receipt_roll(
-                            home,
-                            norm,
-                            filer,
-                            rec,
-                            keeper,
-                            quarantine=quarantine,
-                        )
+                # Same receipt class (another pid, another job) notes the open issue.
                 hit_class = _lookup_open_receipt_class(home, filer, repo, title)
                 if hit_class:
                     return _apply_dedupe_match(
                         home, norm, filer, rec, hit_class, quarantine=quarantine
                     )
-                landed_err = verify_landed_on_pr_claims(raw_body, filer)
-                if landed_err:
-                    rec["state"] = landed_err
-                    rec["queued"] = False
-                    _save_record(home, rec)
-                    return rec
                 out = filer.create_issue(repo, title, body, labels)
                 rec["url"] = out["url"]
                 rec["number"] = out["number"]
@@ -4877,7 +4071,6 @@ def file_submission(
                     caller_key=dkey,
                     title=title,
                     body=raw_for_sig,
-                    machine=str(rec.get("machine") or ""),
                 )
             finally:
                 if dedupe_lock is not None and dedupe_lock.locked():
@@ -4958,35 +4151,17 @@ def file_submission(
                     repo = tip_repo
                 harvest_book = str(book or "").strip().lower() == "harvest"
                 mrb_reroute_lessons: list[str] = []
-                fr_reroute_lessons: list[str] = []
                 if harvest_book:
-                    kept, mrb_reroute_lessons, fr_reroute_lessons = (
-                        partition_harvest_and_mrb_lessons(lessons)
+                    kept, mrb_reroute_lessons = partition_harvest_and_mrb_lessons(
+                        lessons
                     )
-                    if (
-                        fr_reroute_lessons
-                        and not kept
-                        and not mrb_reroute_lessons
-                    ):
-                        book = "bobiverse-bob-job-fr"
-                        skill_path = SKILL_BOOK_PATHS[book]
-                        lessons = fr_reroute_lessons
-                        fr_reroute_lessons = []
-                        harvest_book = False
-                    elif fr_reroute_lessons and not kept and mrb_reroute_lessons:
-                        book = "bobiverse-bob-job-mrb"
-                        skill_path = SKILL_BOOK_PATHS[book]
-                        lessons = mrb_reroute_lessons
-                        harvest_book = False
-                    elif mrb_reroute_lessons and not kept:
+                    if mrb_reroute_lessons and not kept:
                         book = "bobiverse-bob-job-mrb"
                         skill_path = SKILL_BOOK_PATHS[book]
                         lessons = mrb_reroute_lessons
                         mrb_reroute_lessons = []
                         harvest_book = False
                     elif mrb_reroute_lessons:
-                        lessons = kept
-                    elif fr_reroute_lessons:
                         lessons = kept
                 lesson_blob = "\n".join(lessons) + "\n" + raw_body + "\n" + title
                 if harvest_chair_mrb_lesson_product_on_main(filer, repo, lesson_blob):
@@ -5017,16 +4192,6 @@ def file_submission(
                     rec["queued"] = False
                     _save_record(home, rec)
                     return rec
-                if harvest_all_lessons_restate_merged_product_fr(
-                    filer, repo, lessons, lesson_blob
-                ):
-                    rec["state"] = "lesson_already_covered"
-                    rec["skill_book"] = book
-                    rec["lesson_count"] = 0
-                    rec["queued"] = False
-                    rec["product_fr_on_main"] = True
-                    _save_record(home, rec)
-                    return rec
                 # FR #2991: thin FAIL-supersede already-covered twins never open lesson(harvest).
                 # Meta restatements ("already cover / close thin twins") are not product tips.
                 if is_fail_supersede_thin_twin_lesson(lesson_blob):
@@ -5038,19 +4203,6 @@ def file_submission(
                         rec["thin_twin_coverage"] = True
                     _save_record(home, rec)
                     return rec
-                # FR #13821: FR twin/dedupe playbooks never open lesson(harvest).
-                if is_fr_process_routing_lesson(lesson_blob):
-                    if not (harvest_book and lessons):
-                        book = "bobiverse-bob-job-fr"
-                        skill_path = SKILL_BOOK_PATHS[book]
-                    if fr_process_routing_already_covered(filer, repo):
-                        rec["state"] = "lesson_already_covered"
-                        rec["skill_book"] = book
-                        rec["lesson_count"] = 0
-                        rec["queued"] = False
-                        rec["fr_process_on_main"] = True
-                        _save_record(home, rec)
-                        return rec
                 # FR #2970 / #11074 / #11446: MRB playbooks never open lesson(harvest).
                 if is_mrb_skill_playbook_lesson(lesson_blob):
                     if not (harvest_book and lessons):
@@ -5082,23 +4234,12 @@ def file_submission(
                 if not src_seat:
                     src_seat = extract_seat_from_text(raw_body, title)
                 twin = None
-                if (
-                    not bool((src or {}).get("mrb_reroute"))
-                    and not bool((src or {}).get("fr_reroute"))
-                    and not bool((src or {}).get("promote_split_child"))
+                if not bool((src or {}).get("mrb_reroute")) and not bool(
+                    (src or {}).get("promote_split_child")
                 ):
                     twin = find_open_harvest_lesson_twin(
-                        filer,
-                        repo,
-                        lessons,
-                        seat=src_seat,
-                        new_title=title,
-                        book=book,
+                        filer, repo, lessons, seat=src_seat, new_title=title
                     )
-                if twin and twin.get("url") and _harvest_open_lesson_false_twin(
-                    twin, lessons, new_title=title
-                ):
-                    twin = None
                 if twin and twin.get("url"):
                     rec["url"] = twin.get("url")
                     rec["number"] = twin.get("number")
@@ -5112,18 +4253,12 @@ def file_submission(
                 # FR #4953: recently closed harvest-lesson PR (any seat) covering
                 # this title stem / distinctive lesson -> lesson_already_covered.
                 recent = None
-                if (
-                    not bool((src or {}).get("mrb_reroute"))
-                    and not bool((src or {}).get("fr_reroute"))
-                    and not bool((src or {}).get("promote_split_child"))
+                if not bool((src or {}).get("mrb_reroute")) and not bool(
+                    (src or {}).get("promote_split_child")
                 ):
                     recent = find_recent_harvest_lesson_twin(
-                        filer, repo, lessons, new_title=title, book=book
+                        filer, repo, lessons, new_title=title
                     )
-                if recent and recent.get("url") and _harvest_open_lesson_false_twin(
-                    recent, lessons, new_title=title
-                ):
-                    recent = None
                 if recent and recent.get("url"):
                     rec["url"] = recent.get("url")
                     rec["number"] = recent.get("number")
@@ -5149,9 +4284,7 @@ def file_submission(
                 if skill_file_base is not None:
                     # FR #11072: seat SkillFile can lag main; backfill on-main harvest-tip blocks.
                     existing_md = merge_missing_harvest_tip_blocks(
-                        skill_file_base,
-                        main_branch_md,
-                        skill_path=str(skill_path or ""),
+                        skill_file_base, main_branch_md
                     )
                 # FR #10791: default-branch SKILL.md lags open harvest-lesson tips.
                 if not skip_sibling_overlay:
@@ -5182,8 +4315,11 @@ def file_submission(
                 new_lessons = filter_harvest_wrong_book_lessons(
                     filer, repo, book, skill_path, new_lessons
                 )
-                new_lessons = filter_harvest_merged_product_fr_lessons(
-                    filer, repo, new_lessons, lesson_blob
+                airc_vision_md = ""
+                if str(repo or "").strip().lower() == "simonbarnett/bobiverse":
+                    airc_vision_md = _filer_get_file(filer, repo, "airc/VISION.md")
+                new_lessons = filter_vision_contradicting_lessons(
+                    new_lessons, vision_md=airc_vision_md
                 )
                 covered_markers: list[str] = []
                 if harvest_book and _norm_repo_rel_path(skill_path) == (
@@ -5236,8 +4372,6 @@ def file_submission(
                     new_lessons,
                     covered_md=covered_md,
                     tip_anchor=str(branch or rec.get("id") or ""),
-                    skill_book=str(book or ""),
-                    skill_path=str(skill_path or ""),
                 )
                 if harvest_book and _norm_repo_rel_path(skill_path) == (
                     SKILL_BOOK_PATHS.get("harvest")
@@ -5337,39 +4471,6 @@ def file_submission(
                             reroute_url = reroute_rec.get("url")
                             if reroute_url:
                                 rec["mrb_reroute_url"] = reroute_url
-                    if fr_reroute_lessons:
-                        reroute_src = (
-                            dict(src)
-                            if isinstance(src, dict)
-                            else {"skill_book": "bobiverse-bob-job-fr"}
-                        )
-                        reroute_src["skill_book"] = "bobiverse-bob-job-fr"
-                        reroute_src["fr_reroute"] = True
-                        reroute_lesson_block = "\n".join(
-                            f"- {x}" for x in fr_reroute_lessons
-                        )
-                        reroute_norm = dict(norm)
-                        reroute_norm["body"] = (
-                            "Session summary:\nFR #13821 FR twin dedupe reroute\n\n"
-                            f"Lessons:\n{reroute_lesson_block}\n"
-                        )
-                        reroute_norm["title"] = (
-                            "harvest: FR twin dedupe reroute (FR #13821)"
-                        )[:200]
-                        reroute_norm["source"] = reroute_src
-                        reroute_norm["files"] = []
-                        reroute_rec = file_submission(
-                            home,
-                            reroute_norm,
-                            filer,
-                            intake_id=f"{iid}_fr",
-                        )
-                        if reroute_rec.get("state") == "filed" and reroute_rec.get(
-                            "skill_book"
-                        ) == "bobiverse-bob-job-fr":
-                            reroute_url = reroute_rec.get("url")
-                            if reroute_url:
-                                rec["fr_reroute_url"] = reroute_url
                     if split_tail_lessons:
                         split_src = dict(src) if isinstance(src, dict) else {}
                         split_src["promote_split_child"] = True
@@ -5631,20 +4732,23 @@ def process_intake(
     intake_key_header: str = "",
     rate: RateLimiter | None = None,
     now: float | None = None,
-    defer_github: bool = False,
 ) -> IntakeResult:
-    """Full POST handler logic. Returns HTTP status + JSON body.
-
-    Intake is not rate limited. ``rate`` is ignored. There is no 429 on this path.
-    ``defer_github`` stores issue/FR rows and returns before ``create_issue``.
-    """
+    """Full POST handler logic. Returns HTTP status + JSON body."""
     cfg = cfg or IntakeConfig()
-    del rate, now
+    rate = rate or RateLimiter(cfg.rate_per_min)
     key_ok = False
     if cfg.fleet_key:
         key_ok = (intake_key_header or "") == cfg.fleet_key
     if cfg.require_key and not key_ok:
         return IntakeResult(401, {"error": "unauthorized"}, log_safe="intake unauthorized")
+
+    # rate limit by IP + source machine
+    src_machine = ""
+    if isinstance(payload, dict) and isinstance(payload.get("source"), dict):
+        src_machine = str(payload["source"].get("machine") or "")
+    rk = f"{client_ip}|{src_machine or '-'}"
+    if not rate.allow(rk, now=now):
+        return IntakeResult(429, {"error": "rate_limited"}, log_safe=f"intake rate_limited ip={client_ip}")
 
     err, norm = validate_payload(payload, cfg=cfg, keyed=key_ok)
     if err:
@@ -5675,7 +4779,6 @@ def process_intake(
         "linked_existing_pr",
         "filed_issue_fallback",
         "filing",
-        "pending",
         "open_lesson_twin",
         "held_owner_missing",
     ):
@@ -5699,15 +4802,6 @@ def process_intake(
         quarantine = False  # open lab mode still labels via-intake only
 
     iid = f"in_{uuid.uuid4().hex[:16]}"
-    if defer_github and str(norm.get("kind") or "") in ("issue", "fr"):
-        rec = store_pending_issue(home, norm, intake_id=iid, quarantine=quarantine)
-        pub = _intake_public_fields(rec)
-        pub["queued"] = False
-        return IntakeResult(
-            202,
-            pub,
-            log_safe=_safe_log(norm, rec["intake_id"], "pending"),
-        )
     try:
         rec = file_submission(home, norm, filer, intake_id=iid, quarantine=quarantine)
     except GitHubDown as exc:
@@ -5731,13 +4825,6 @@ def process_intake(
 
     pub = _intake_public_fields(rec)
     pub["queued"] = False
-    state = str(rec.get("state") or "")
-    if state == "landed_pr_unverified":
-        return IntakeResult(
-            400,
-            {"error": "landed_pr_unverified"},
-            log_safe=_safe_log(norm, rec["intake_id"], "landed_pr_unverified"),
-        )
     return IntakeResult(
         202,
         pub,
@@ -5966,53 +5053,6 @@ def report_should_use_intake(*, gh_available: bool, gh_authenticated: bool) -> b
     )
 
 
-def _ensure_harvest_skill_pr_one_book(
-    home: Path,
-    *,
-    tip_repo: str,
-    book_name: str,
-    path: str,
-    lessons: list[str],
-    summary: str,
-    files: list[dict] | None,
-    seat: str,
-    filer: GitHubFiler,
-    intake_id: str,
-    ensure_split_book_child: bool = False,
-) -> dict[str, Any]:
-    """Single-book slice of ensure_bobiverse_harvest_skill_pr (FR #13858)."""
-    title_stem = (summary or lessons[0]).strip()
-    title = "harvest: " + title_stem[:80]
-    lesson_block = "\n".join(f"- {x}" for x in lessons)
-    body = f"Session summary:\n{summary or title_stem}\n\nLessons:\n{lesson_block}\n"
-    src: dict[str, Any] = {
-        "skill_book": book_name,
-        "skill_book_path": path,
-        "agent": "Ensure-BobiverseHarvestSkillPr",
-        "seat": str(seat or "")[:64],
-    }
-    if ensure_split_book_child:
-        src["ensure_split_book_child"] = True
-    payload: dict[str, Any] = {
-        "kind": "harvest",
-        "repo": tip_repo,
-        "title": title,
-        "body": body,
-        "source": src,
-        "files": list(files or []),
-    }
-    err, norm = validate_payload(payload)
-    if err:
-        return {
-            "state": "error",
-            "error": err,
-            "url": None,
-            "queued": False,
-            "skill_book": book_name,
-        }
-    return file_submission(home, norm, filer, intake_id=intake_id)
-
-
 def ensure_bobiverse_harvest_skill_pr(
     home: Path,
     *,
@@ -6032,7 +5072,6 @@ def ensure_bobiverse_harvest_skill_pr(
     merged skill content. Twin / ExistingPrUrl / already-covered paths reuse
     ``file_submission`` (linked_existing_pr / lesson_already_covered / filed).
     Empty lessons -> ``state=noop`` (receipt-only stays receipt-only).
-    FR #13858: when lesson lines resolve to different skill books, file one PR per book.
     """
     cleaned = [str(x).strip() for x in (lessons or []) if str(x).strip()]
     cleaned = [
@@ -6048,6 +5087,44 @@ def ensure_bobiverse_harvest_skill_pr(
             "skill_book": str(book or "").strip() or "harvest",
             "lesson_count": 0,
         }
+    book_name = str(book or "").strip() or "harvest"
+    path = _norm_repo_rel_path(skill_path)
+    if not path:
+        _b, path = resolve_skill_book(
+            skill_book=book_name,
+            title=f"harvest: {summary}",
+            body="Lessons:\n- " + cleaned[0],
+            repo=str(repo or ""),
+        )
+        book_name = _b or book_name
+    tip_repo = rewrite_harvest_repo_for_skill_book(str(repo or ""), book_name)
+    title_stem = (summary or cleaned[0]).strip()
+    title = "harvest: " + title_stem[:80]
+    lesson_block = "\n".join(f"- {x}" for x in cleaned)
+    body = f"Session summary:\n{summary or title_stem}\n\nLessons:\n{lesson_block}\n"
+    src = {
+        "skill_book": book_name,
+        "skill_book_path": path,
+        "agent": "Ensure-BobiverseHarvestSkillPr",
+        "seat": str(seat or "")[:64],
+    }
+    payload: dict[str, Any] = {
+        "kind": "harvest",
+        "repo": tip_repo,
+        "title": title,
+        "body": body,
+        "source": src,
+        "files": list(files or []),
+    }
+    err, norm = validate_payload(payload)
+    if err:
+        return {
+            "state": "error",
+            "error": err,
+            "url": None,
+            "queued": False,
+            "skill_book": book_name,
+        }
     active = filer
     if active is None:
         try:
@@ -6055,72 +5132,8 @@ def ensure_bobiverse_harvest_skill_pr(
         except Exception:
             _default_filer = None  # type: ignore[assignment]
         active = _default_filer() if _default_filer else FakeGitHubFiler()
-    base_iid = intake_id or f"in_ens_{uuid.uuid4().hex[:12]}"
-    caller_path = _norm_repo_rel_path(skill_path)
-    book_groups = partition_harvest_lessons_by_skill_book(
-        str(repo or ""), cleaned, summary=summary
-    )
-    if len(book_groups) <= 1:
-        tip_repo, book_name, path, group_lessons = (
-            book_groups[0]
-            if book_groups
-            else (
-                rewrite_harvest_repo_for_skill_book(str(repo or ""), str(book or "harvest")),
-                str(book or "").strip() or "harvest",
-                caller_path,
-                cleaned,
-            )
-        )
-        if not path:
-            _b, path = resolve_skill_book(
-                skill_book=book_name,
-                title=f"harvest: {summary}",
-                body="Lessons:\n- " + group_lessons[0],
-                repo=str(repo or ""),
-            )
-            book_name = _b or book_name
-        group_files = list(files or []) if (not caller_path or path == caller_path) else []
-        return _ensure_harvest_skill_pr_one_book(
-            home,
-            tip_repo=tip_repo,
-            book_name=book_name,
-            path=path,
-            lessons=group_lessons,
-            summary=summary,
-            files=group_files,
-            seat=seat,
-            filer=active,
-            intake_id=base_iid,
-        )
-    split_urls: list[str] = []
-    primary: dict[str, Any] | None = None
-    for idx, (tip_repo, book_name, path, group_lessons) in enumerate(book_groups):
-        group_files: list[dict] = []
-        if caller_path and path == caller_path:
-            group_files = list(files or [])
-        elif not caller_path and idx == 0:
-            group_files = list(files or [])
-        child_iid = base_iid if idx == 0 else f"{base_iid}_bk{idx + 1}"
-        rec = _ensure_harvest_skill_pr_one_book(
-            home,
-            tip_repo=tip_repo,
-            book_name=book_name,
-            path=path,
-            lessons=group_lessons,
-            summary=summary,
-            files=group_files,
-            seat=seat,
-            filer=active,
-            intake_id=child_iid,
-            ensure_split_book_child=(idx > 0),
-        )
-        if idx == 0:
-            primary = rec
-        elif rec.get("url"):
-            split_urls.append(str(rec["url"]))
-    if primary and split_urls:
-        primary["split_book_urls"] = split_urls
-    return primary or rec
+    iid = intake_id or f"in_ens_{uuid.uuid4().hex[:12]}"
+    return file_submission(home, norm, active, intake_id=iid)
 
 
 def _cli_ensure_skill_pr(argv: list[str] | None = None) -> int:
