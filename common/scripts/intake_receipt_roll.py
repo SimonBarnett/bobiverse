@@ -50,8 +50,10 @@ def cloud_seat_agent_fingerprint(title: str) -> str | None:
     why = m.group(2).strip()
     if not nick or not why:
         return None
-    parsed = bobreport.parse_cloud_seat_nick(nick)
-    machine = parsed[0] if parsed else nick.split("-")[0].lower()
+    seat = bobreport.parse_shop_seat_nick(nick)
+    if not seat:
+        return None
+    machine = seat[0]
     return f"{machine}:{why}"
 
 

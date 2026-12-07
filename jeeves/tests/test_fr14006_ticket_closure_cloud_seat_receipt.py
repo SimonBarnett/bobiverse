@@ -47,6 +47,13 @@ def test_poll_pass_runs_cloud_seat_agent_reconcile(homes, monkeypatch):
         return [{"action": "closed", "number": 14006}]
 
     monkeypatch.setattr(csr, "reconcile_cloud_seat_agent_receipts", fake_reconcile)
+    noop = lambda *_a, **_k: []
+    monkeypatch.setattr(tc, "_maybe_reconcile_fr_digests", noop)
+    monkeypatch.setattr(tc, "_maybe_reconcile_stall_receipts", noop)
+    monkeypatch.setattr(tc, "_maybe_reconcile_reap_silent_receipts", noop)
+    monkeypatch.setattr(tc, "_maybe_reconcile_ear_nack_receipts", noop)
+    monkeypatch.setattr(tc, "_maybe_reconcile_github_rate_limit_receipts", noop)
+    monkeypatch.setattr(tc, "_maybe_reconcile_ear_cloud_giveup_receipts", noop)
 
     args = argparse.Namespace(chair_home=str(chair), digest_home=str(digest))
     payload, code = tc.check(args)

@@ -3179,8 +3179,8 @@ def report_agent_error(
         log(log_line("model-stdout", nick, job=job, text=model_out[:500]))
     import bobreport
 
-    parsed = bobreport.parse_cloud_seat_nick(nick)
-    machine = parsed[0] if parsed else (nick or "").split("-")[0].lower()
+    seat = bobreport.parse_shop_seat_nick(nick)
+    machine = seat[0] if seat else (nick or "").split("-")[0].lower()
     dedupe_key = f"cloud-agent:{machine}:{why}"[:128]
     idem_key = f"cloud-agent:{nick}:{job}:{why}"[:128]
     payload = {
