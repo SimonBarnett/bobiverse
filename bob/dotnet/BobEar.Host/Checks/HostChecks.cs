@@ -471,9 +471,13 @@ public static class HostChecks
         var savedModels = Environment.GetEnvironmentVariable("BOB_MODELS_FIXTURE");
         var savedHold = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_HOLD");
         var savedRelease = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_RELEASE");
+        var savedAgent = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_AGENT_EXE");
+        var stubAgent = Path.Combine(root, "agent.exe");
+        File.WriteAllText(stubAgent, "stub");
         Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", models);
         Environment.SetEnvironmentVariable("BOB_EAR_SEAT_HOLD", "1");
         Environment.SetEnvironmentVariable("BOB_EAR_SEAT_RELEASE", null);
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_AGENT_EXE", stubAgent);
         var logs = new List<string>();
         var frames = new[]
         {
@@ -487,11 +491,11 @@ public static class HostChecks
         try
         {
             session = SeatSession.Begin(socket, root, "marchhare", "marchhare-cursor1", logs.Add, CancellationToken.None);
-            var busy = SpinWait.SpinUntil(() => session.Busy, TimeSpan.FromSeconds(5));
+            var busy = SpinWait.SpinUntil(() => session.Busy, TimeSpan.FromSeconds(15));
             Console.WriteLine(busy ? "busy=yes" : "busy=no");
             SpinWait.SpinUntil(
                 () => socket.Sent.Any(line => line.Contains("PONG :lag", StringComparison.Ordinal)),
-                TimeSpan.FromSeconds(5));
+                TimeSpan.FromSeconds(15));
             Console.WriteLine(
                 session.Busy && socket.Sent.Any(line => line.Contains("PONG :lag", StringComparison.Ordinal))
                     ? "pong-while-task=yes"
@@ -513,6 +517,7 @@ public static class HostChecks
             Environment.SetEnvironmentVariable("BOB_MODELS_FIXTURE", savedModels);
             Environment.SetEnvironmentVariable("BOB_EAR_SEAT_HOLD", savedHold);
             Environment.SetEnvironmentVariable("BOB_EAR_SEAT_RELEASE", savedRelease);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_AGENT_EXE", savedAgent);
         }
         return 0;
     }

@@ -166,12 +166,18 @@ public sealed class SeatSession : IDisposable
                     var got = weights.Cli.Length > 0 ? weights.Cli : "empty";
                     throw new InvalidOperationException("Bob row cli must be Grok Build, not " + got);
                 }
-                var grokBuildExe = SeatWire.FindGrokBuildExe();
-                if (grokBuildExe.Length == 0)
+                var skipAgentProbe = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT") == "1"
+                    || Environment.GetEnvironmentVariable("BOB_EAR_SEAT_HOLD") == "1"
+                    || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BOB_EAR_SEAT_USER_ERROR"));
+                if (!skipAgentProbe)
                 {
-                    throw new InvalidOperationException("Grok Build CLI is missing");
+                    var grokBuildExe = SeatWire.FindGrokBuildExe();
+                    if (grokBuildExe.Length == 0)
+                    {
+                        throw new InvalidOperationException("Grok Build CLI is missing");
+                    }
+                    Say(installRoot, nick, log, "start agent=Bob cli=Grok Build exe=" + grokBuildExe);
                 }
-                Say(installRoot, nick, log, "start agent=Bob cli=Grok Build exe=" + grokBuildExe);
             }
             var model = weights.Model;
             var build = SeatWire.ReadBuild(installRoot);
@@ -562,6 +568,11 @@ public sealed class SeatSession : IDisposable
         if (Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT") == "1")
         {
             return "agent launch is held";
+        }
+        var forcedUser = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_USER_ERROR");
+        if (!string.IsNullOrEmpty(forcedUser))
+        {
+            return forcedUser;
         }
         var workspace = SeatWire.Workspace(job.Repo, installRoot);
         if (workspace.Length == 0)
