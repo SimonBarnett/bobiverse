@@ -1283,8 +1283,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When xAI oauth refresh fails, publish the weekly pool by running grok usage --json as the interactive user (LocalSystem cannot see the leader). remaining_pct is 100 minus round(usedPercent). Do not invent a percent and do not copy another shop.
 <!-- harvest-tip:intake-in_ens_96e28c8d2258 -->
 - gitcust _save_sql must upsert Customer/Task/Repo links --- never DELETE ALL when Hours/JiraTicket FK Customer; JSON fallback leaves GET on SQL stale
-<!-- harvest-tip:intake-in_ens_73db31064830 -->
-- When an FR issue is CLOSED with a merged Closes PR, verify gh pr view closingIssuesReferences and DONE with that URL --- do not re-implement.
 <!-- harvest-tip:intake-in_ens_637931ad8ca1 -->
 - After new priority-customer repo: refresh chair priority-customer-topics.json from topic search AND clone under AI root so PriorityAgent list shows a path; gitcust SQL upsert alone is not enough for topics consumers
 <!-- harvest-lessons-eof -->
