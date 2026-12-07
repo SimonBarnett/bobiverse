@@ -367,15 +367,14 @@ def classify_empty_online_machines(
     """
     if int(ungated_count or 0) <= 0 or not isinstance(machines, dict):
         return []
+    import bobreport
+
     out: list[dict] = []
     for mid, ent in sorted(machines.items(), key=lambda kv: str(kv[0])):
         if not isinstance(ent, dict) or not ent.get("online"):
             continue
-        workers = ent.get("worker_list")
-        if workers is None:
-            workers = ent.get("workers") or []
-        count = len(workers) if isinstance(workers, (list, dict)) else 0
-        if count > 0:
+        count = bobreport.machine_digest_worker_count(ent)
+        if count is None or count > 0:
             continue
         mid_s = str(mid)
         out.append({
@@ -1527,6 +1526,7 @@ def run_stuck_sweep(
     fuel_ok: bool | None = None,
 ) -> dict:
     """Classify, optionally act, persist report, announce on fingerprint change."""
+    import bobreport
     import gitclaim
 
     home = Path(home)
@@ -1746,7 +1746,24 @@ def run_stuck_sweep(
     # MRB #8445: keep online_zero_workers machine findings visible during the
     # no-seats pause (that finding is the capacity fault the pause describes).
     paused = None
-    if not live_set:
+    seat_capacity = set(live_set) | set(idle_set)
+    if not seat_capacity:
+        # FR #13978: digest-idle shop seats count for pause even when
+        # live_seat_nicks was empty (stale NAMES / workers_stale export).
+        try:
+            dig = bobreport.load_digest(gitclaim._root(home))
+            for _mid, ent in (dig.get("machines") or {}).items():
+                if not isinstance(ent, dict):
+                    continue
+                for row in bobreport._coerce_worker_list(ent.get("worker_list")):
+                    nick = str(row.get("nick") or "").strip()
+                    if nick and bobreport.is_shop_starve_nick(nick):
+                        seat_capacity.add(
+                            (gitclaim.canonical_worker_nick(nick) or nick).strip()
+                        )
+        except Exception:
+            pass
+    if not seat_capacity:
         paused = "no seats"
     elif fuel_ok is False:
         paused = "no fuel"

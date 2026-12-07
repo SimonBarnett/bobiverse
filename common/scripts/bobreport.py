@@ -1003,6 +1003,32 @@ def is_shop_starve_nick(nick: str) -> bool:
     return bool(_SHOP_STARVE_PID_RE.match(n))
 
 
+def machine_digest_worker_count(ent: dict) -> int | None:
+    """Workers painted on a digest/report machine row (FR #8429 / #13978).
+
+    Prefer a non-empty ``worker_list``. When it is empty, fall back to ``workers``
+    (export often serves last-good into ``workers`` while live ``worker_list`` is
+    still empty). Returns ``None`` when neither field is present (unknown shape).
+    """
+    if not isinstance(ent, dict):
+        return None
+    has_wl = "worker_list" in ent and ent.get("worker_list") is not None
+    has_w = "workers" in ent
+    if not has_wl and not has_w:
+        return None
+    wl = ent.get("worker_list")
+    if isinstance(wl, list) and wl:
+        return len(wl)
+    if isinstance(wl, dict) and wl:
+        return len(wl)
+    raw = ent.get("workers")
+    if isinstance(raw, dict):
+        return len(raw)
+    if isinstance(raw, list):
+        return len(raw)
+    return 0
+
+
 def parse_seat_nick(nick: str) -> tuple[str, str] | None:
     """(machine_id, pid) for a legacy ``w-<short>-<pid>`` worker or a real
     ``<machine>-<pid>`` seat nick. None for bob-*, Jeeves, anything else."""

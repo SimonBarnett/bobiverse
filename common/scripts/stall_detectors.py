@@ -839,17 +839,12 @@ def detect_stale_digest(snap: dict[str, Any]) -> list[dict[str, Any]]:
 def _machine_worker_count(ent: dict) -> int | None:
     if not isinstance(ent, dict):
         return None
-    if "worker_list" in ent and ent.get("worker_list") is not None:
-        wl = ent.get("worker_list")
-        if isinstance(wl, (list, dict)):
-            return len(wl)
-        return 0
-    if "workers" not in ent:
+    try:
+        import bobreport
+
+        return bobreport.machine_digest_worker_count(ent)
+    except Exception:
         return None
-    raw = ent.get("workers")
-    if isinstance(raw, (list, dict)):
-        return len(raw)
-    return 0
 
 
 def detect_online_zero_workers(snap: dict[str, Any]) -> list[dict[str, Any]]:

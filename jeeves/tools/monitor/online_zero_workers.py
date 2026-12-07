@@ -51,19 +51,13 @@ def _worker_count(ent: dict) -> int | None:
     """Return live worker count when the digest/report shape is known."""
     if not isinstance(ent, dict):
         return None
-    if "worker_list" in ent and ent.get("worker_list") is not None:
-        wl = ent.get("worker_list")
-        if isinstance(wl, (list, dict)):
-            return len(wl)
-        return 0
-    if "workers" not in ent:
+    try:
+        import bobreport
+
+        n = bobreport.machine_digest_worker_count(ent)
+        return int(n)
+    except Exception:
         return None
-    raw = ent.get("workers")
-    if isinstance(raw, dict):
-        return len(raw)
-    if isinstance(raw, list):
-        return len(raw)
-    return 0
 
 
 def machine_auto_seat_start_suppressed(ent: dict) -> bool:
