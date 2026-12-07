@@ -17,5 +17,6 @@ def test_mrb13454_ear_400_lesson_before_eof():
     window = text[block_start:eof]
     assert "PublishSingleFile false" in window
     assert "MarchHare unelevated Administrator" in window
-    assert "EarWorker only waits and never opens WSS" in window
-    assert "FR #13450" in window
+    assert "EarDial.RunForever" in window
+    assert "PR #13974" in window
+    assert "EarWorker only waits and never opens WSS" not in window
