@@ -907,6 +907,18 @@ def _maybe_reconcile_github_rate_limit_receipts() -> list[dict[str, Any]]:
         return []
 
 
+def _maybe_reconcile_ear_cloud_giveup_receipts() -> list[dict[str, Any]]:
+    """FR #13708: close open BobEar ReportGiveUp cloud-seat intake receipts."""
+    try:
+        _ensure_common_scripts_path()
+        import ear_cloud_giveup_receipt as ecg
+
+        return ecg.reconcile_open_ear_cloud_giveup_receipts()
+    except Exception as exc:  # noqa: BLE001
+        _log(f"WARN ear-cloud-giveup-receipt reconcile: {type(exc).__name__}")
+        return []
+
+
 def ingest_github_webhook(
     home: Path | str,
     event: str,
@@ -1100,6 +1112,7 @@ def check(args):
     reap_close_results: list[dict[str, Any]] = []
     ear_nack_close_results: list[dict[str, Any]] = []
     rate_limit_receipt_close_results: list[dict[str, Any]] = []
+    ear_cloud_giveup_close_results: list[dict[str, Any]] = []
     for ev in events:
         if _already_handled(seen, pending, ev):
             continue
@@ -1125,6 +1138,9 @@ def check(args):
         ear_nack_close_results.extend(_maybe_reconcile_ear_nack_receipts())
         rate_limit_receipt_close_results.extend(
             _maybe_reconcile_github_rate_limit_receipts()
+        )
+        ear_cloud_giveup_close_results.extend(
+            _maybe_reconcile_ear_cloud_giveup_receipts()
         )
     last_wake_at = state.get("last_wake_at")
     woke_n, skip_n, last_wake_at = _drain_pending_wakes(
@@ -1194,6 +1210,8 @@ def check(args):
         payload["github_rate_limit_receipt_auto_close"] = (
             rate_limit_receipt_close_results
         )
+    if ear_cloud_giveup_close_results:
+        payload["ear_cloud_giveup_receipt_auto_close"] = ear_cloud_giveup_close_results
     return (
         payload,
         EXIT_OK if ok else EXIT_FINDING,
