@@ -113,6 +113,25 @@ def test_fr13919_heal_backfills_missing_after_stranded_queue(tmp_path, monkeypat
     assert any(r.get("id") == "#42" for r in rows)
 
 
+def test_fr13919_non_focus_dual_304_stays_unchanged(tmp_path, monkeypatch):
+    """FR #3212 unchanged short-circuit must remain for repos outside focus.json."""
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    other = "SimonBarnett/other-repo"
+    gitclaim._write_queue(
+        gitclaim.queue_path(tmp_path),
+        {"v": 1, "unaccepted": [], "accepted": [], "done": []},
+    )
+
+    def fetch(url: str, force_refresh: bool = False):
+        del force_refresh
+        raise gab.NotModified(url)
+
+    res = gitclaim.resync_from_github(tmp_path, [other], fetch_json=fetch, token="t")
+    assert res["ok"] is True
+    assert other in (res.get("unchanged") or [])
+    assert other not in (res.get("repos") or [])
+
+
 def test_fr13919_offer_focus_top_offers_enqueued_focus_fr(tmp_path, monkeypatch):
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     import bobreport
