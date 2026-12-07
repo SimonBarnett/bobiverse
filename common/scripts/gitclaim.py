@@ -4550,6 +4550,8 @@ _REQUIRE_MACHINE_ISSUE_PINS: dict[tuple[str, str], str] = {
     # FR #9543 / #9526: host-heal TipForm on marchhare - body pin added after enqueue;
     # hard pin until living residual closes (issues.edited refresh is the durable path).
     ("simonbarnett/bobiverse", "#9526"): "marchhare",
+    # FR #13981 / #12193: live bob install_provenance_lag on marchhare (not redqueen monitor).
+    ("simonbarnett/bobiverse", "#12193"): "marchhare",
     # FR #4599: do NOT hard-pin bobiverse #4340 to ionos (Simon: bobiverse work never
     # pinned to ionos). See _REQUIRE_MACHINE_ISSUE_UNPINS.
 }
@@ -4582,6 +4584,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#4343"),
     ("simonbarnett/bobiverse", "#4340"),
     ("simonbarnett/bobiverse", "#4427"),
+    # FR #13981 offer-gap: chair-routing meta about #12193; not live install work.
+    ("simonbarnett/bobiverse", "#13981"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
@@ -4716,6 +4720,50 @@ def _body_for_queue(body: str, *, limit: int | None = None) -> str:
     return head + "\n" + "\n".join(missing)
 
 
+_INSTALL_PROVENANCE_LAG_MACHINE_RE = re.compile(
+    r"(?im)install_provenance_lag\s*\(FR\s*#\d+\)\.\s*Machine\s+(\w+)\b"
+)
+_INSTALL_PROVENANCE_FINGERPRINT_RE = re.compile(
+    r"(?i)install_sha_behind_tip:(\w+):\d+"
+)
+_INSTALL_PROVENANCE_MONITOR_BODY_RE = re.compile(
+    r"(?i)do not install from this non-chair monitor"
+)
+_BOBIVERSE_INSTALL_PROVENANCE_META_TITLE_RE = re.compile(
+    r"(?i)(?:\boffer[- ]gap\s*:|offered to \w+ monitor\b|chair offered FR\b)"
+)
+
+
+def infer_bobiverse_install_provenance_machine(
+    *, title: str = "", body: str = ""
+) -> str:
+    """FR #13981: pin live install_provenance_lag FRs to the named install host."""
+    title_s = str(title or "")
+    if _BOBIVERSE_INSTALL_PROVENANCE_META_TITLE_RE.search(title_s):
+        return ""
+    blob = str(body or "")
+    if not re.search(r"(?i)install_provenance_lag", blob):
+        return ""
+    if not _INSTALL_PROVENANCE_MONITOR_BODY_RE.search(blob):
+        return ""
+    m = _INSTALL_PROVENANCE_LAG_MACHINE_RE.search(blob)
+    if not m:
+        m = _INSTALL_PROVENANCE_FINGERPRINT_RE.search(blob)
+    if not m:
+        m = re.search(r"(?im)^Machine\s+(\w+)\s*\.", blob)
+    if not m:
+        return ""
+    mid = fold_chair_host(
+        bobreport.fold_machine_id(
+            bobreport.normalize_machine_id(m.group(1)) or m.group(1).strip().lower()
+        )
+    )
+    mid = str(mid or "").strip().lower()
+    if not mid or mid in _REQUIRE_MACHINE_NON_MACHINE or _is_retired_require_machine(mid):
+        return ""
+    return mid
+
+
 def infer_require_machine(
     *,
     title: str = "",
@@ -4790,6 +4838,11 @@ def infer_require_machine(
                     if _is_retired_require_machine(mid):
                         return ""
                     return fold_chair_host(mid)
+        prov_mid = infer_bobiverse_install_provenance_machine(
+            title=str(title or ""), body=body_blob
+        )
+        if prov_mid:
+            return prov_mid
         return ""
     # Title + labels + assign line: bare machine / require_machine= cues (FR #1508).
     for rx, mid in _REQUIRE_MACHINE_TITLE_CUES:
