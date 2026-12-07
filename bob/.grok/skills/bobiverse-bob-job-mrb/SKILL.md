@@ -433,4 +433,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **intake.py whole-file regression stat (MRB #13993 / intake in_ens_5fdbfac37859):** before PASS intake.py FRs, `git diff --stat origin/main...HEAD` must not show whole-file regressions on `common/scripts/intake.py` --- restore that file from `origin/main` then apply a minimal patch (class of fix #13944 after MRB #13941). Complements merge-base import check above. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_ee6a2ce9bbce MOVED from harvest PR #13954 -->
 - **AircServiceNet irc_ops MRB (MRB #13950 / FR #13942 / intake in_ens_ee6a2ce9bbce MOVED from harvest PR #13954):** legacy Python +o/+h docs are ACCEPTABLE drift when FR scopes AircServiceNet .NET only --- pin +o `OnMode` in `ChannelMemberMapTests`, not full `ChanPrivPrefixes` half-op coverage, when reviewing `HasChanPriv` / `IrcOpsAuth`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_ens_b01554b14762 -->
+- fr-digest hold: PASS board + DONE PASS without mrb_merge_gate until operator removes hold from digest parent.
 <!-- harvest-lessons-eof -->
