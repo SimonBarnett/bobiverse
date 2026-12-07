@@ -1047,8 +1047,9 @@ def return_job_to_unaccepted(
                 )
             if host_heal_pinned:
                 job.pop("needs_human", None)
-            elif (not seat_not_job_giveup) and count >= int(
-                gitclaim.GIVEUP_NEEDS_HUMAN_COUNT
+            elif (not seat_not_job_giveup) and (
+                gitclaim.is_elevated_fleet_install_ops_reason(reason or "")
+                or count >= int(gitclaim.GIVEUP_NEEDS_HUMAN_COUNT)
             ):
                 job["needs_human"] = True
             if (
