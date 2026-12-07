@@ -3341,6 +3341,117 @@ def extract_existing_pr_ref(repo: str, title: str, body: str) -> tuple[int, str]
     return num, f"https://github.com/{use_repo}/pull/{num}"
 
 
+_LANDED_ON_PR_RE = re.compile(
+    r"(?i)\bLanded on PR\s+"
+    r"(?P<url>https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\d+)"
+    r"(?:\s+commit\s+(?P<sha>[0-9a-f]{7,40}))?"
+)
+_WHERE_SECTION_RE = re.compile(
+    r"(?is)\bWhere:\s*(?P<section>.+?)(?:\n\s*\n|\nEvidence:|\nFix:|\nWhat:|\n---|\Z)"
+)
+_WHERE_PATH_RE = re.compile(
+    r"`([^`]+)`|(?:\b)([A-Za-z0-9_.-]+/[A-Za-z0-9_./\\-]+\.[A-Za-z0-9]+)"
+)
+
+
+def extract_intake_where_paths(body: str) -> list[str]:
+    """Repo-relative paths named in a via-intake ``Where:`` section (FR #13854)."""
+    m = _WHERE_SECTION_RE.search(str(body or ""))
+    if not m:
+        return []
+    section = str(m.group("section") or "")
+    out: list[str] = []
+    seen: set[str] = set()
+    for pm in _WHERE_PATH_RE.finditer(section):
+        raw = (pm.group(1) or pm.group(2) or "").strip()
+        if not raw or "/" not in raw:
+            continue
+        path = _norm_repo_rel_path(raw.replace("\\", "/"))
+        if path and path not in seen:
+            seen.add(path)
+            out.append(path)
+    return out
+
+
+def _sha_prefix_matches(claim: str, commit_sha: str) -> bool:
+    want = str(claim or "").strip().lower()
+    have = str(commit_sha or "").strip().lower()
+    if not want or not have:
+        return False
+    n = min(len(want), len(have))
+    return have[:n] == want[:n]
+
+
+def _filer_pull_commit_shas(filer: Any, repo: str, number: int) -> list[str] | None:
+    getter = getattr(filer, "get_pull_commit_shas", None)
+    if not callable(getter):
+        return None
+    try:
+        rows = getter(repo, int(number))
+    except GitHubDown:
+        raise
+    if rows is None:
+        return None
+    return [str(x or "").strip().lower() for x in rows if str(x or "").strip()]
+
+
+def _filer_pull_changed_paths(filer: Any, repo: str, number: int) -> list[str]:
+    getter = getattr(filer, "get_pull_changed_paths", None)
+    if not callable(getter):
+        return []
+    try:
+        rows = getter(repo, int(number))
+    except GitHubDown:
+        raise
+    if not rows:
+        return []
+    out: list[str] = []
+    for raw in rows:
+        p = _norm_repo_rel_path(str(raw or "").replace("\\", "/"))
+        if p:
+            out.append(p)
+    return out
+
+
+def _paths_overlap_where(changed: list[str], where_paths: list[str]) -> bool:
+    if not changed or not where_paths:
+        return False
+    for wp in where_paths:
+        for cp in changed:
+            if wp == cp or wp in cp or cp.endswith("/" + wp) or cp.endswith(wp):
+                return True
+    return False
+
+
+def verify_landed_on_pr_claims(body: str, filer: Any) -> str | None:
+    """FR #13854: reject ``Landed on PR`` lines when the cited commit/paths are not on that PR."""
+    blob = str(body or "")
+    if not _LANDED_ON_PR_RE.search(blob):
+        return None
+    where_paths = extract_intake_where_paths(blob)
+    for match in _LANDED_ON_PR_RE.finditer(blob):
+        url = str(match.group("url") or "").strip()
+        claim_sha = str(match.group("sha") or "").strip().lower()
+        m = _PR_URL_RE.search(url)
+        if not m:
+            return "landed_pr_unverified"
+        pr_repo = f"{m.group('owner')}/{m.group('name')}"
+        pr_num = int(m.group("num"))
+        commit_shas = _filer_pull_commit_shas(filer, pr_repo, pr_num)
+        if commit_shas is None:
+            return "landed_pr_unverified"
+        if claim_sha:
+            if not any(_sha_prefix_matches(claim_sha, s) for s in commit_shas):
+                return "landed_pr_unverified"
+            continue
+        if where_paths:
+            changed = _filer_pull_changed_paths(filer, pr_repo, pr_num)
+            if not _paths_overlap_where(changed, where_paths):
+                return "landed_pr_unverified"
+            continue
+        return "landed_pr_unverified"
+    return None
+
 
 class GitHubFiler(Protocol):
     """Service credential surface (fake in tests)."""
@@ -3656,6 +3767,41 @@ class FakeGitHubFiler:
             out.append(row)
         return out
 
+    def get_pull_commit_shas(self, repo: str, number: int) -> list[str] | None:
+        """Commit OIDs on a pull (FR #13854 landed-on-PR verification)."""
+        for row in self.prs:
+            if str(row.get("repo") or "") != str(repo or ""):
+                continue
+            if int(row.get("number") or 0) != int(number):
+                continue
+            out: list[str] = []
+            for item in row.get("commits") or []:
+                if isinstance(item, dict):
+                    sha = str(item.get("oid") or item.get("sha") or "").strip()
+                else:
+                    sha = str(item or "").strip()
+                if sha:
+                    out.append(sha)
+            return out
+        return None
+
+    def get_pull_changed_paths(self, repo: str, number: int) -> list[str]:
+        for row in self.prs:
+            if str(row.get("repo") or "") != str(repo or ""):
+                continue
+            if int(row.get("number") or 0) != int(number):
+                continue
+            paths: list[str] = []
+            for item in row.get("files") or []:
+                if isinstance(item, dict):
+                    p = str(item.get("path") or "").strip()
+                else:
+                    p = str(item or "").strip()
+                if p:
+                    paths.append(p)
+            return paths
+        return []
+
 
 @dataclass
 class DrainResult:
@@ -3845,6 +3991,7 @@ PERMANENT_INTAKE_ERRORS = frozenset(
         "bad_dedupe_key",
         "unauthorized",
         "worker_receipt_not_issue",
+        "landed_pr_unverified",
     }
 )
 
@@ -4625,6 +4772,12 @@ def file_submission(
                     return _apply_dedupe_match(
                         home, norm, filer, rec, hit_class, quarantine=quarantine
                     )
+                landed_err = verify_landed_on_pr_claims(raw_body, filer)
+                if landed_err:
+                    rec["state"] = landed_err
+                    rec["queued"] = False
+                    _save_record(home, rec)
+                    return rec
                 out = filer.create_issue(repo, title, body, labels)
                 rec["url"] = out["url"]
                 rec["number"] = out["number"]
@@ -5493,6 +5646,13 @@ def process_intake(
 
     pub = _intake_public_fields(rec)
     pub["queued"] = False
+    state = str(rec.get("state") or "")
+    if state == "landed_pr_unverified":
+        return IntakeResult(
+            400,
+            {"error": "landed_pr_unverified"},
+            log_safe=_safe_log(norm, rec["intake_id"], "landed_pr_unverified"),
+        )
     return IntakeResult(
         202,
         pub,
