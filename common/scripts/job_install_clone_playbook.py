@@ -48,6 +48,9 @@ def seat_clone_playbook_lines(install_root: str, job_worktree_base: str) -> list
         f"2. Prefer bare mirror: git clone --bare https://github.com/SimonBarnett/bobiverse.git {bare}",
         f"   Or full store: gh repo clone SimonBarnett/bobiverse {store}",
         "3. Set BOB_REPO_CLONE_bobiverse to the bare or full clone path.",
+        "   Legacy operator mirror (FR #14038): "
+        r"D:\ai\agentic_irc\worktrees\bobiverse\bobiverse-clone "
+        "is auto-resolved when present (cloud MRB/FR fetches).",
         "4. git -C <clone> fetch origin main (MRB: refs/pull/<n>/head); git worktree add from <clone>.",
         "Never git fetch -C the install sparse tree while ircBob is Running.",
         "See: python common/scripts/job_install_clone_playbook.py",
