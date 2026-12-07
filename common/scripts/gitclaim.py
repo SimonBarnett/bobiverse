@@ -14208,8 +14208,20 @@ def _legacy_worker_live_nick(
     return nick
 
 
+def _auto_offer_seat_nick(nick: str) -> bool:
+    """Cloud / cursor / copilot shop seats (not legacy pid ghosts)."""
+    return bool(
+        bobreport.parse_cloud_seat_nick(nick)
+        or bobreport.parse_copilot_seat_nick(nick)
+        or bobreport.parse_cursor_seat_nick(nick)
+    )
+
+
 def _irc_shop_allows(home: Path, machine: str, nick: str) -> bool:
     """False when this process has a NAMES set for the shop and nick is not in it."""
+    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
+    if not me:
+        return False
     try:
         import chan_workers
 
@@ -14218,8 +14230,21 @@ def _irc_shop_allows(home: Path, machine: str, nick: str) -> bool:
         return True
     if remembered is None:
         return True
-    me = (canonical_worker_nick(nick) or nick or "").strip().lower()
-    return bool(me) and me in remembered
+    if me in remembered:
+        return True
+    # FR #13978: digest-exported NAMES can include *-cursorN while in-process
+    # cache still lists stale pid ghosts (class of flamingo-17068 vs cursor2).
+    try:
+        dig = bobreport.load_digest(_root(home))
+        ent = (dig.get("machines") or {}).get(machine) or {}
+        irc = ent.get("shop_irc_nicks")
+        if isinstance(irc, list):
+            export = {str(x).strip().lower() for x in irc if str(x).strip()}
+            if export:
+                return me in export
+    except Exception:
+        pass
+    return False
 
 
 def fleet_shops_block_offer(home: Path) -> bool:
@@ -14265,23 +14290,32 @@ def live_seat_nicks(home: Path, *, now: float | None = None) -> set[str]:
             continue
         # FR #9310: last-good paint / restore is TipForm-only - not offerable.
         if ent.get("workers_stale"):
-            # FR #11709: Cursor cloud / copilot shop nicks in worker_list are live
-            # agents, not last-good pid ghosts — still auto-offer when idle.
-            for r in bobreport._coerce_worker_list(ent.get("worker_list")):
+            # FR #11709 / #13978: cloud/cursor/copilot in worker_list are live agents,
+            # not last-good pid ghosts — still auto-offer when idle.
+            def _stale_live_row(r: dict) -> None:
                 nick = str(r.get("nick") or "").strip()
-                if not nick:
-                    continue
-                if not (
-                    bobreport.parse_cursor_seat_nick(nick)
-                    or bobreport.parse_cloud_seat_nick(nick)
-                    or bobreport.parse_copilot_seat_nick(nick)
-                ):
-                    continue
+                if not nick or not _auto_offer_seat_nick(nick):
+                    return
                 state = str(r.get("state") or "").strip().lower()
-                if state in ("idle", "ready", ""):
-                    if not _irc_shop_allows(home, str(mid), nick):
-                        continue
-                    out.add(canonical_worker_nick(nick) or nick)
+                if state not in ("idle", "ready", ""):
+                    return
+                if not _irc_shop_allows(home, str(mid), nick):
+                    return
+                out.add(canonical_worker_nick(nick) or nick)
+
+            wl_rows = bobreport._coerce_worker_list(ent.get("worker_list"))
+            for r in wl_rows:
+                if isinstance(r, dict):
+                    _stale_live_row(r)
+            if not wl_rows:
+                for src in (
+                    ent.get("workers"),
+                    ent.get("workers_last_good"),
+                    bobreport.worker_list_for_export(ent),
+                ):
+                    for r in bobreport._coerce_worker_list(src):
+                        if isinstance(r, dict):
+                            _stale_live_row(r)
             continue
         rows = bobreport._coerce_worker_list(ent.get("worker_list"))
         if rows:

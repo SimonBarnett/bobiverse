@@ -311,11 +311,59 @@ def estimate_offerable_from_report(
     return n
 
 
+def _workers_stale_auto_offer_rows(ent: dict) -> list[dict]:
+    """Live auto-offer rows kept under workers_stale (FR #11709 / #13978)."""
+    import bobreport
+
+    out: list[dict] = []
+    for src in (
+        ent.get("worker_list"),
+        ent.get("workers"),
+        ent.get("workers_last_good"),
+        bobreport.worker_list_for_export(ent),
+    ):
+        for r in bobreport._coerce_worker_list(src):
+            if not isinstance(r, dict):
+                continue
+            nick = str(r.get("nick") or "").strip()
+            if not nick:
+                continue
+            if not (
+                bobreport.parse_cloud_seat_nick(nick)
+                or bobreport.parse_copilot_seat_nick(nick)
+                or bobreport.parse_cursor_seat_nick(nick)
+            ):
+                continue
+            state = str(r.get("state") or "idle").strip().lower()
+            if state not in ("idle", "ready", ""):
+                continue
+            out.append(dict(r))
+    # Dedupe by nick (same seat may appear in worker_list + export).
+    seen: set[str] = set()
+    deduped: list[dict] = []
+    for r in out:
+        key = str(r.get("nick") or "").strip().lower()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        deduped.append(r)
+    return deduped
+
+
 def _drop_stale_worker_machines(machines: dict) -> tuple[dict, list[str]]:
     kept = {}
     dropped = []
     for mid, m in machines.items():
-        if isinstance(m, dict) and m.get("workers_stale"):
+        if not isinstance(m, dict):
+            continue
+        if m.get("workers_stale"):
+            live_rows = _workers_stale_auto_offer_rows(m)
+            if live_rows:
+                trimmed = dict(m)
+                trimmed["worker_list"] = live_rows
+                trimmed.pop("workers", None)
+                kept[mid] = trimmed
+                continue
             dropped.append(str(mid))
             continue
         kept[mid] = m
