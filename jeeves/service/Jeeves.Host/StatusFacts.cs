@@ -290,7 +290,7 @@ public static class StatusFacts
 
     static readonly Dictionary<string, (string Repo, string Kind, int Number)> Pending = new(StringComparer.OrdinalIgnoreCase);
 
-    public static void NoteAck(string nick)
+    public static void ClearPending(string nick)
     {
         if (string.IsNullOrWhiteSpace(nick))
         {
@@ -996,12 +996,11 @@ public static class StatusFacts
         }
         public string Accept(SeatView seat, string kind, string repo, int number)
         {
-            NoteAck(seat.Nick);
             return _inner.Accept(seat, kind, repo, number);
         }
         public string Finish(SeatView seat, string verb, string kind, string repo, int number, string detail)
         {
-            NoteAck(seat.Nick);
+            ClearPending(seat.Nick);
             var nack = verb.Equals("NACK", StringComparison.OrdinalIgnoreCase);
             if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
                 || detail.Contains("already finished", StringComparison.OrdinalIgnoreCase)
