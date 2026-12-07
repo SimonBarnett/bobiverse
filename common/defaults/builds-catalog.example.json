@@ -1,15 +1,15 @@
 [
   {
-    "name": "Bobiverse Airc MSI",
+    "name": "Airc MSI",
     "yml": "SimonBarnett/bobiverse:.bobiverse/build.yml",
     "output": "D:\\Temp\\bobiverse-build-airc",
-    "install": "fleet",
+    "install": "walrus",
     "dep": ["airc"],
     "version": "0.1.40",
     "ref": "main"
   },
   {
-    "name": "Bobiverse Bob MSI",
+    "name": "Bob MSI",
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob.yml",
     "output": "D:\\Temp\\bobiverse-build-bob",
     "install": "fleet",
@@ -18,7 +18,25 @@
     "ref": "main"
   },
   {
-    "name": "Bobiverse Jeeves MSI",
+    "name": "Bob systray",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-tray.yml",
+    "output": "D:\\Temp\\bobiverse-build-bob-tray",
+    "install": "fleet",
+    "dep": ["bob-tray"],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Bob pool dialog",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-status.yml",
+    "output": "D:\\Temp\\bobiverse-build-bob-status",
+    "install": "fleet",
+    "dep": ["bob-status"],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves",
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-msi.yml",
     "output": "D:\\Temp\\bobiverse-build-jeeves",
     "install": "fleet",
@@ -27,29 +45,20 @@
     "ref": "main"
   },
   {
-    "name": "Bobiverse (flamingo only)",
-    "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob.yml",
-    "output": "D:\\Temp\\bobiverse-build-flamingo",
-    "install": "flamingo",
-    "dep": ["bob-ear", "bob-tray", "bob-worker"],
-    "version": "0.1.40",
-    "ref": "main"
-  },
-  {
-    "name": "Bobiverse webhooks site kit",
-    "yml": "SimonBarnett/bobiverse:.bobiverse/build-webhooks.yml",
-    "output": "D:\\Temp\\bobiverse-webhooks",
-    "install": "flamingo",
-    "dep": ["webhooks"],
-    "version": "0.1.40",
-    "ref": "main"
-  },
-  {
-    "name": "Bobiverse Jeeves IRCD",
+    "name": "Jeeves IRC",
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-ircd.yml",
     "output": "D:\\Temp\\bobiverse-jeeves-ircd",
     "install": "flamingo",
     "dep": ["ircd"],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves webhooks",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-webhooks.yml",
+    "output": "D:\\Temp\\bobiverse-webhooks",
+    "install": "flamingo",
+    "dep": ["webhooks"],
     "version": "0.1.40",
     "ref": "main"
   }

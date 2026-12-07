@@ -40,20 +40,17 @@ def test_fleet_catalog_has_per_product_msi_recipes_not_omnibus():
     rows = json.loads(CATALOG.read_text(encoding="utf-8"))
     fleet = [r for r in rows if r.get("install") == "fleet"]
     ymls = {str(r.get("yml") or "") for r in fleet}
-    assert "SimonBarnett/bobiverse:.bobiverse/build.yml" in ymls
+    assert "SimonBarnett/bobiverse:.bobiverse/build.yml" not in ymls
     assert "SimonBarnett/bobiverse:.bobiverse/build-bob.yml" in ymls
     assert "SimonBarnett/bobiverse:.bobiverse/build-jeeves-msi.yml" in ymls
     assert not (BOBIVERSE / "build-jeeves.yml").exists()
 
 
-def test_flamingo_bob_row_uses_bob_recipe_not_airc():
+def test_airc_catalog_row_uses_airc_recipe_on_walrus_not_fleet():
     rows = json.loads(CATALOG.read_text(encoding="utf-8"))
-    flamingo = [
-        r
-        for r in rows
-        if r.get("install") == "flamingo" and "flamingo only" in (r.get("name") or "")
-    ]
-    assert len(flamingo) == 1
-    row = flamingo[0]
-    assert row["yml"] == "SimonBarnett/bobiverse:.bobiverse/build-bob.yml"
-    assert row["dep"] == ["bob-ear", "bob-tray", "bob-worker"]
+    airc = [r for r in rows if r.get("name") == "Airc MSI"]
+    assert len(airc) == 1
+    row = airc[0]
+    assert row["yml"] == "SimonBarnett/bobiverse:.bobiverse/build.yml"
+    assert row["install"] == "walrus"
+    assert row["dep"] == ["airc"]
