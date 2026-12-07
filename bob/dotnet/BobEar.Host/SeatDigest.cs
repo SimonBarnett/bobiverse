@@ -18,6 +18,10 @@ public static class SeatDigest
     static string _liveMachine = "";
     static int? _liveRemaining;
     static DateTime _liveExpiresUtc = DateTime.MinValue;
+    static string _lastGoodWeeklyMachine = "";
+    static int? _lastGoodWeeklyRemaining;
+    static Dictionary<string, object>? _lastGoodWeeklyMeter;
+    static DateTime _lastGoodWeeklyUntilUtc = DateTime.MinValue;
 
     static SeatDigest()
     {
@@ -61,6 +65,7 @@ public static class SeatDigest
         {
             _nextPool = DateTime.MinValue;
             ClearLiveBillingLocked();
+            ClearLastGoodWeeklyLocked();
         }
     }
 
@@ -186,6 +191,11 @@ public static class SeatDigest
             {
                 return true;
             }
+            if (Environment.GetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE") != "1"
+                && TryPublishLastGoodWeeklyMerge(machine, clock, note))
+            {
+                return true;
+            }
             lock (Gate)
             {
                 ClearLiveBillingLocked();
@@ -225,6 +235,10 @@ public static class SeatDigest
             ["xai"] = meter,
             ["lastSeen"] = fetched,
         }, "pool " + mid + " remaining=" + remaining.Value.ToString(CultureInfo.InvariantCulture), note);
+        lock (Gate)
+        {
+            RememberLastGoodWeeklyLocked(mid, remaining.Value, meter, clock);
+        }
         return true;
     }
 
@@ -282,6 +296,54 @@ public static class SeatDigest
             ["xai"] = meter,
             ["lastSeen"] = fetched,
         }, "pool " + mid + " remaining=" + remaining.ToString(CultureInfo.InvariantCulture) + " grok-usage", note);
+        lock (Gate)
+        {
+            RememberLastGoodWeeklyLocked(mid, remaining, meter, clock);
+        }
+        return true;
+    }
+
+    static bool TryPublishLastGoodWeeklyMerge(string machine, DateTime clock, Action<string> note)
+    {
+        var mid = machine.Trim().ToLowerInvariant();
+        var utc = clock.ToUniversalTime();
+        int? remaining;
+        Dictionary<string, object> meter;
+        lock (Gate)
+        {
+            if (_lastGoodWeeklyMachine != mid
+                || _lastGoodWeeklyRemaining is null
+                || _lastGoodWeeklyMeter is null
+                || utc >= _lastGoodWeeklyUntilUtc)
+            {
+                return false;
+            }
+            remaining = _lastGoodWeeklyRemaining;
+            meter = CloneMeter(_lastGoodWeeklyMeter);
+        }
+        var fetched = utc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+        meter["fetched_at"] = fetched;
+        meter["fresh"] = true;
+        meter.Remove("error");
+        meter.Remove("error_action");
+        meter.Remove("error_source");
+        meter.Remove("last_attempt_at");
+        lock (Gate)
+        {
+            StoreLiveBillingLocked(mid, remaining.Value, clock);
+        }
+        Send(new Dictionary<string, object>
+        {
+            ["op"] = "merge",
+            ["machine"] = mid,
+            ["id"] = mid,
+            ["online"] = true,
+            ["weekly"] = remaining.Value,
+            ["weekly_known"] = true,
+            ["xai_weekly"] = meter,
+            ["xai"] = meter,
+            ["lastSeen"] = fetched,
+        }, "pool " + mid + " remaining=" + remaining.Value.ToString(CultureInfo.InvariantCulture) + " grok-usage carry", note);
         return true;
     }
 
@@ -423,6 +485,35 @@ public static class SeatDigest
         _liveRemaining = null;
         _liveExpiresUtc = DateTime.MinValue;
     }
+
+    static void RememberLastGoodWeeklyLocked(string machine, int remaining, Dictionary<string, object> meter, DateTime clock)
+    {
+        _lastGoodWeeklyMachine = machine;
+        _lastGoodWeeklyRemaining = remaining;
+        _lastGoodWeeklyMeter = CloneMeter(meter);
+        _lastGoodWeeklyUntilUtc = clock.ToUniversalTime().Add(LastGoodWeeklyCarryTtl());
+    }
+
+    static void ClearLastGoodWeeklyLocked()
+    {
+        _lastGoodWeeklyMachine = "";
+        _lastGoodWeeklyRemaining = null;
+        _lastGoodWeeklyMeter = null;
+        _lastGoodWeeklyUntilUtc = DateTime.MinValue;
+    }
+
+    static TimeSpan LastGoodWeeklyCarryTtl()
+    {
+        var raw = Environment.GetEnvironmentVariable("BOB_EAR_LAST_GOOD_WEEKLY_MIN");
+        if (int.TryParse(raw, out var minutes) && minutes >= 1 && minutes <= 1440)
+        {
+            return TimeSpan.FromMinutes(minutes);
+        }
+        return TimeSpan.FromMinutes(20);
+    }
+
+    static Dictionary<string, object> CloneMeter(Dictionary<string, object> meter) =>
+        meter.ToDictionary(static kv => kv.Key, static kv => kv.Value);
 
     static TimeSpan Gap()
     {
