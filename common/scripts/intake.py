@@ -437,6 +437,13 @@ _SKILL_BOOK_KEYWORD_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("watch-bobtray",), "bobiverse-bob-troubleshooting"),
     (("tray-engine",), "bobiverse-bob-troubleshooting"),
     (("tray-status",), "bobiverse-bob-troubleshooting"),
+    # FR #13906: xAI weekly / tray pool playbooks belong in bob-troubleshooting, not harvest.
+    (("digest_xai_weekly",), "bobiverse-bob-troubleshooting"),
+    (("grok-login-expired",), "bobiverse-bob-troubleshooting"),
+    (("grok", "usage", "--json"), "bobiverse-bob-troubleshooting"),
+    (("carry", "window"), "bobiverse-bob-troubleshooting"),
+    (("pool", "xai-weekly"), "bobiverse-bob-troubleshooting"),
+    (("xai_weekly",), "bobiverse-bob-troubleshooting"),
     (("worker", "seat"), "bobiverse-worker-seat"),
     (("outbox", "privmsg"), "bobiverse-worker-seat"),
     (("fleet-ops",), "bobiverse-fleet-ops"),
@@ -468,6 +475,13 @@ _SOFT_HARVEST_OVERRIDE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("watch-bobtray",), "bobiverse-bob-troubleshooting"),
     (("tray-engine",), "bobiverse-bob-troubleshooting"),
     (("tray-status",), "bobiverse-bob-troubleshooting"),
+    # FR #13906: same xAI weekly / tray pool cues as _SKILL_BOOK_KEYWORD_HINTS.
+    (("digest_xai_weekly",), "bobiverse-bob-troubleshooting"),
+    (("grok-login-expired",), "bobiverse-bob-troubleshooting"),
+    (("grok", "usage", "--json"), "bobiverse-bob-troubleshooting"),
+    (("carry", "window"), "bobiverse-bob-troubleshooting"),
+    (("pool", "xai-weekly"), "bobiverse-bob-troubleshooting"),
+    (("xai_weekly",), "bobiverse-bob-troubleshooting"),
 )
 
 
@@ -1627,6 +1641,9 @@ def filter_harvest_wrong_book_lessons(
         # FR #11446: operational MRB playbooks never append under harvest/SKILL.md.
         if is_mrb_skill_playbook_lesson(line):
             continue
+        # FR #13906: tray / xAI weekly pool playbooks must not append under harvest/SKILL.md.
+        if _harvest_tip_bullet_wrong_book(line, harvest_path):
+            continue
         # FR #13821: FR twin/dedupe playbooks belong in bobiverse-bob-job-fr.
         if is_fr_process_routing_lesson(line):
             if fr_process_routing_already_covered(filer, repo):
@@ -2522,6 +2539,15 @@ def _harvest_tip_bullet_wrong_book(bullet: str, skill_path: str) -> bool:
     if "load_catalog_file" in low and "builds-catalog" in low:
         return True
     if "/bob/v1/builds" in low and "catalog" in low:
+        return True
+    # FR #13906: tray / ear xAI weekly pool playbooks must not append under harvest/SKILL.md.
+    if "digest_xai_weekly" in low:
+        return True
+    if "pool xai-weekly" in low or "xai-weekly error" in low:
+        return True
+    if "grok-login-expired" in low and ("carry window" in low or "weekly meter" in low):
+        return True
+    if "grok usage --json" in low and "carry window" in low:
         return True
     return False
 
