@@ -5354,8 +5354,20 @@ function Get-BobiverseShortcutSpec {
         $planExe = Join-Path $InstallRoot 'vendor\plan\PlanAgent.exe'
         $planRoot = Join-Path $InstallRoot 'plan'
         Add-Spec 'Plan' $planExe "--root `"$planRoot`"" $planRoot 'Agents > Plan (same PlanAgent.exe as the systray)' $ico
+        # Priority Agent: embedded exe icon (never bob-systray.ico). Prefer newest tools install when present.
         $priExe = Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
-        Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (same PriorityAgent.exe as the systray)' $ico
+        $priTools = Join-Path 'D:\tools\PriorityAgent' 'PriorityAgent.exe'
+        if (Test-Path -LiteralPath $priTools -PathType Leaf) {
+            try {
+                $toolsVer = [version]((Get-Item -LiteralPath $priTools).VersionInfo.FileVersion)
+                $vendorVer = if (Test-Path -LiteralPath $priExe -PathType Leaf) {
+                    [version]((Get-Item -LiteralPath $priExe).VersionInfo.FileVersion)
+                } else { [version]'0.0.0.0' }
+                if ($toolsVer -ge $vendorVer) { $priExe = $priTools }
+            } catch { $priExe = $priTools }
+        }
+        $priIcoLoc = if (Test-Path -LiteralPath $priExe -PathType Leaf) { ($priExe + ',0') } else { $ico }
+        Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (PriorityAgent.exe embedded icon)' $priIcoLoc
         $jeevesExe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
         $jeevesRoot = 'J:\'
         $jeevesIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot
