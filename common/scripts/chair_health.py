@@ -983,6 +983,24 @@ class ChairJobs:
                             f"wait={out.get('wait', 0)} hold={out.get('skipped_hold', 0)} "
                             f"dropped={out.get('dropped', 0)} err={out.get('errors', 0)}"
                         )
+                    # FR #14054: same tick, feed digest-idle seats the next tip MRB.
+                    if (
+                        int(out.get("merged") or 0)
+                        or int(out.get("dropped") or 0)
+                        or int(out.get("fix_offered") or 0)
+                    ):
+                        with contextlib.suppress(Exception):
+                            import gitclaim
+
+                            n_idle = gitclaim.push_idle_offers_via_chair_outbox(
+                                self.digest_home,
+                                now=self.clock(),
+                                log=self.log,
+                            )
+                            if n_idle:
+                                self.log(
+                                    f"INFO idle-offer-after-merge sent={n_idle} (FR #14054)"
+                                )
                 except Exception as exc:  # noqa: BLE001
                     self._warn_job_failure("merge-on-green", exc)
         now = self.clock()

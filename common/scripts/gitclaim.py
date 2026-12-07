@@ -14085,13 +14085,32 @@ def push_idle_offers_via_chair_outbox(
     FR #2899 / MRB #2900: when ``log`` is omitted, default to stdout ``INFO git-claim idle
     offered …`` so enqueue/webhook idle pushes match bored-offer logging without each
     caller wiring a callback.
+
+    FR #14054: clear FR #9783 / #9855 sticky via=offer holds (including post-merge ghosts)
+    on every idle-offer tick so tip MRBs reach digest-idle seats without waiting for the
+    10-minute stuck sweep or a monitor ``!assign`` bridge.
     """
+    import time as _time
 
     def _say(channel: str, text: str) -> bool:
         return bool(bobreport.enqueue_chair_fleet_privmsg(home, text, channel))
 
     def _default_log(msg: str) -> None:
         print(str(msg), flush=True)
+
+    _log = _default_log if log is None else log
+    now_f = _time.time() if now is None else float(now)
+    live_set = live_seat_nicks(home, now=now_f)
+    idle_for_heal: set[str] = set(free_seat_nicks(home, live_set))
+    for ent in digest_idle_ready_seats(home, now=now_f, live=live_set):
+        nick_h = str(ent.get("nick") or "").strip()
+        if nick_h:
+            idle_for_heal.add(nick_h)
+    with contextlib.suppress(Exception):
+        n_hold = release_stale_via_offer_holds(home, now=now_f, idle=idle_for_heal)
+        if n_hold:
+            with contextlib.suppress(Exception):
+                _log(f"INFO git-claim idle-offer cleared sticky holds={n_hold} (FR #14054)")
 
     return offer_to_idle_seats(
         home,
