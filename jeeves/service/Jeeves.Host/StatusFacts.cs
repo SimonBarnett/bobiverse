@@ -229,9 +229,7 @@ public static class StatusFacts
                 {
                     continue;
                 }
-                var title = BoredText(row, "title").Trim();
-                if (title.StartsWith("Digest:", StringComparison.OrdinalIgnoreCase)
-                    && title.Substring("Digest:".Length).Trim().Length > 0)
+                if (BoredDigestHeld(row))
                 {
                     continue;
                 }
@@ -267,6 +265,11 @@ public static class StatusFacts
                 }
                 if (!TryParseJobKey(pair.Key, out var repo, out var kind, out var number))
                 {
+                    continue;
+                }
+                if (QueueOfferedTo(repo, kind, number).Length == 0)
+                {
+                    ReleaseOffer(repo, kind, number);
                     continue;
                 }
                 return new JobRow(repo, kind, number, "", "unaccepted", "", "any", false, false, false, "", false, false, "", 0, false, 0, 0, Array.Empty<string>());
@@ -311,9 +314,7 @@ public static class StatusFacts
                 {
                     continue;
                 }
-                var title = BoredText(row, "title").Trim();
-                if (title.StartsWith("Digest:", StringComparison.OrdinalIgnoreCase)
-                    && title.Substring("Digest:".Length).Trim().Length > 0)
+                if (BoredDigestHeld(row))
                 {
                     continue;
                 }
@@ -323,13 +324,18 @@ public static class StatusFacts
                     sawInFocus = true;
                 }
                 var key = JobKey(repo, task, number.ToString());
-                if (finished.Contains(key) || Handed.Contains(key) || (key.Length > 0 && pinKeys.Contains(key)))
+                var offeredTo = BoredText(row, "offered_to");
+                if (offeredTo.Length > 0)
                 {
                     continue;
                 }
-                if (BoredText(row, "offered_to").Length > 0)
+                if (finished.Contains(key))
                 {
                     continue;
+                }
+                if (InFlightOffer(key, pinKeys))
+                {
+                    ReleaseOffer(repo, task, number);
                 }
                 var hit = new JobRow(repo, task.ToUpperInvariant(), number, "", "unaccepted", "", "any", false, false, false, "", false, false, "", focus.TryGetValue(repo, out var pri) ? pri : 0, false, 0, 0, Array.Empty<string>());
                 if (inFocus)
@@ -464,6 +470,12 @@ public static class StatusFacts
 
     public static void KeepIssued(string repo, string kind, int number, string nick)
     {
+        var key = JobKey(repo, kind, number.ToString());
+        if (key.Length > 0 && DoneKeys().Contains(key))
+        {
+            ReleaseOffer(repo, kind, number);
+            return;
+        }
         HoldOffer(repo, kind, number, nick);
     }
 
@@ -820,15 +832,16 @@ public static class StatusFacts
                 }
             }
         }
-        var picked = PickBest(rows, finished, focus, strict);
+        var pinKeys = PinKeys();
+        var picked = PickBest(rows, finished, focus, strict, pinKeys);
         if (picked is null && strict)
         {
-            picked = PickBest(rows, finished, focus, false);
+            picked = PickBest(rows, finished, focus, false, pinKeys);
         }
         return picked;
     }
 
-    static JobRow? PickBest(JsonElement rows, HashSet<string> finished, Dictionary<string, int> focus, bool honorStrict)
+    static JobRow? PickBest(JsonElement rows, HashSet<string> finished, Dictionary<string, int> focus, bool honorStrict, HashSet<string> pinKeys)
     {
         string? bestRepo = null;
         string? bestTask = null;
@@ -846,18 +859,23 @@ public static class StatusFacts
             {
                 continue;
             }
-            if (finished.Contains(JobKey(repo, task, number.ToString())))
-            {
-                continue;
-            }
-            if (BoredText(row, "offered_to").Length > 0)
+            if (BoredDigestHeld(row))
             {
                 continue;
             }
             var handedKey = JobKey(repo, task, number.ToString());
-            if (handedKey.Length > 0 && Handed.Contains(handedKey))
+            if (finished.Contains(handedKey))
             {
                 continue;
+            }
+            var offeredTo = BoredText(row, "offered_to");
+            if (offeredTo.Length > 0)
+            {
+                continue;
+            }
+            if (InFlightOffer(handedKey, pinKeys))
+            {
+                ReleaseOffer(repo, task, number);
             }
             if (honorStrict && !focus.ContainsKey(repo))
             {
@@ -902,6 +920,33 @@ public static class StatusFacts
         "FR" => 3,
         _ => 4,
     };
+
+    static bool IsBoredDigestTitle(string title) =>
+        title.StartsWith("Digest:", StringComparison.OrdinalIgnoreCase)
+        && title.Substring("Digest:".Length).Trim().Length > 0;
+
+    static bool IsBoredHeldLabels(JsonElement row)
+    {
+        if (!row.TryGetProperty("labels", out var labels) || labels.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+        foreach (var label in labels.EnumerateArray())
+        {
+            var name = label.ValueKind == JsonValueKind.String
+                ? (label.GetString() ?? "")
+                : (label.ValueKind == JsonValueKind.Object && label.TryGetProperty("name", out var named)
+                    ? (named.GetString() ?? "")
+                    : "");
+            if (name.Equals("hold", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("on-hold", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("fr-digest", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public static bool NoteDone(string kind, string repo, int number, string result = "")
     {
@@ -1007,6 +1052,106 @@ public static class StatusFacts
 
     static string BoredText(JsonElement row, string name) =>
         row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+
+    static bool InFlightOffer(string key, HashSet<string> pinKeys) =>
+        key.Length > 0 && (Handed.Contains(key) || pinKeys.Contains(key));
+
+    static string QueueOfferedTo(string repo, string kind, int number)
+    {
+        string? queue = null;
+        foreach (var path in BoredQueuePaths())
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    queue = File.ReadAllText(path);
+                    break;
+                }
+            }
+            catch (IOException)
+            {
+            }
+        }
+        if (queue is null)
+        {
+            return "";
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(queue);
+            if (!doc.RootElement.TryGetProperty("unaccepted", out var rows) || rows.ValueKind != JsonValueKind.Array)
+            {
+                return "";
+            }
+            foreach (var row in rows.EnumerateArray())
+            {
+                var rowRepo = BoredText(row, "repo");
+                var rowTask = BoredText(row, "task");
+                if (rowTask.Length == 0)
+                {
+                    rowTask = BoredText(row, "kind");
+                }
+                if (!rowRepo.Equals(repo, StringComparison.OrdinalIgnoreCase)
+                    || !rowTask.Equals(kind, StringComparison.OrdinalIgnoreCase)
+                    || !int.TryParse(BoredText(row, "id").Trim().TrimStart('#'), out var id)
+                    || id != number)
+                {
+                    continue;
+                }
+                return BoredText(row, "offered_to");
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return "";
+    }
+
+    static HashSet<string> BoredLabelSet(JsonElement row)
+    {
+        var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!row.TryGetProperty("labels", out var raw) || raw.ValueKind != JsonValueKind.Array)
+        {
+            return labels;
+        }
+        foreach (var item in raw.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String)
+            {
+                var text = item.GetString();
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    labels.Add(text.Trim());
+                }
+            }
+        }
+        return labels;
+    }
+
+    static bool BoredDigestHeld(JsonElement row)
+    {
+        var title = BoredText(row, "title").Trim();
+        if (IsBoredDigestTitle(title))
+        {
+            return true;
+        }
+        var labels = BoredLabelSet(row);
+        if (!labels.Contains("hold") && !labels.Contains("on-hold"))
+        {
+            return false;
+        }
+        if (labels.Contains("fr-digest") || labels.Contains("digest"))
+        {
+            return true;
+        }
+        var task = BoredText(row, "task");
+        if (task.Length == 0)
+        {
+            task = BoredText(row, "kind");
+        }
+        return task.Equals("FR", StringComparison.OrdinalIgnoreCase) && IsBoredDigestTitle(title);
+    }
 
     static IEnumerable<string> BoredQueuePaths()
     {

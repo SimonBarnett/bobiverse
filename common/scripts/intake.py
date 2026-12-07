@@ -460,6 +460,14 @@ _SKILL_BOOK_KEYWORD_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("offerable_count", "queue.unaccepted"), "bobiverse-jeeves-troubleshooting"),
     (("!bored", "offerable_count"), "bobiverse-jeeves-troubleshooting"),
     (("jeeves", "monitor"), "bobiverse-jeeves-monitor"),
+    # FR #14021: Jeeves chair offer-pins / OfferBored / PickBest playbooks -> troubleshooting.
+    (("offer-pins",), "bobiverse-jeeves-troubleshooting"),
+    (("offerpins",), "bobiverse-jeeves-troubleshooting"),
+    (("offerbored",), "bobiverse-jeeves-troubleshooting"),
+    (("diskqueue", "offerbored"), "bobiverse-jeeves-troubleshooting"),
+    (("pickbest",), "bobiverse-jeeves-troubleshooting"),
+    (("nothing-queued", "unaccepted"), "bobiverse-jeeves-troubleshooting"),
+    (("handed", "offer-pins"), "bobiverse-jeeves-troubleshooting"),
     (("jeeves",), "bobiverse-jeeves"),
     (("airc",), "bobiverse-airc"),
 )
@@ -498,6 +506,14 @@ _SOFT_HARVEST_OVERRIDE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     # FR #13922: same chair queue-gap cues as _SKILL_BOOK_KEYWORD_HINTS.
     (("offerable_count", "queue.unaccepted"), "bobiverse-jeeves-troubleshooting"),
     (("!bored", "offerable_count"), "bobiverse-jeeves-troubleshooting"),
+    # FR #14021: same chair offer-pins cues as _SKILL_BOOK_KEYWORD_HINTS.
+    (("offer-pins",), "bobiverse-jeeves-troubleshooting"),
+    (("offerpins",), "bobiverse-jeeves-troubleshooting"),
+    (("offerbored",), "bobiverse-jeeves-troubleshooting"),
+    (("diskqueue", "offerbored"), "bobiverse-jeeves-troubleshooting"),
+    (("pickbest",), "bobiverse-jeeves-troubleshooting"),
+    (("nothing-queued", "unaccepted"), "bobiverse-jeeves-troubleshooting"),
+    (("handed", "offer-pins"), "bobiverse-jeeves-troubleshooting"),
 )
 
 
@@ -1009,10 +1025,13 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"intake_gitjobs|"
     r"before\s+pass\s+on\s+intake\.py|"
     r"merge-base.{0,160}\bmain\b.*intake|"
-    # FR #14002: held-fr-digest MRB closeout (class PR #13999 / in_ens_3e61469553e0).
+    # FR #14000 / #14002: held-fr-digest MRB closeout (class PR #13999 / in_ens_3e61469553e0).
     r"held-not-merged|"
     r"merge_gate\s+--merge|"
+    r"\bmerge_gate\b|"
     r"hostile-review.{0,40}\btip\b|"
+    r"(?:held|fr-digest).{0,80}hostile[- ]review|"
+    r"hostile[- ]review.{0,120}DONE\s+PASS|"
     r"held\s+fr-digest.{0,120}(?:hostile-review|held-not-merged|merge_gate|DONE\s+PASS)"
     r")"
 )

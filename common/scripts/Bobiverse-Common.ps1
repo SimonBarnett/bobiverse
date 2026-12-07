@@ -2343,6 +2343,66 @@ function Get-BobiverseJobWorktreeBase {
     return $full.TrimEnd('\')
 }
 
+function Get-BobiverseJobBareClonePath {
+    <#
+      FR #14025 / #13752: seat-owned bare mirror for fetch/worktree when install .git is
+      SYSTEM-locked. Path: <base>\<repo-leaf>\<repo-leaf>.git
+      e.g. D:\ai\worktrees\bobiverse\bobiverse.git
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Repo,
+        [string]$Base = '',
+        [switch]$Create
+    )
+    if (-not $Base) { $Base = Get-BobiverseJobWorktreeBase }
+    if (Test-BobiverseIsDriveRoot $Base) {
+        throw "FR #14025: -Base must not be a drive root ($Base)"
+    }
+    $repoLeaf = ($Repo -replace '\\', '/').Trim().TrimEnd('/')
+    if ($repoLeaf -match '/') { $repoLeaf = ($repoLeaf -split '/')[-1] }
+    $repoLeaf = ($repoLeaf -replace '[^A-Za-z0-9._-]+', '-').Trim('-')
+    if (-not $repoLeaf) { $repoLeaf = 'job' }
+    $path = [IO.Path]::Combine($Base.TrimEnd('\'), $repoLeaf, ($repoLeaf + '.git'))
+    $full = [IO.Path]::GetFullPath($path)
+    if (Test-BobiverseIsDriveRoot $full) {
+        throw "FR #14025: bare clone path must not be a drive root ($full)"
+    }
+    if ($Create -and -not (Test-Path -LiteralPath $full)) {
+        New-Item -ItemType Directory -Force -Path $full | Out-Null
+    }
+    return $full.TrimEnd('\')
+}
+
+function Get-BobiverseJobRepoClonePath {
+    <#
+      FR #14025 / #13581: seat-owned full clone store when install fetch is blocked.
+      Path: <base>\_repo-clones\<repo-leaf> (same layout as repo_clone_store.py).
+      Export BOB_REPO_CLONE_<leaf> after gh repo clone into this folder.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Repo,
+        [string]$Base = '',
+        [switch]$Create
+    )
+    if (-not $Base) { $Base = Get-BobiverseJobWorktreeBase }
+    if (Test-BobiverseIsDriveRoot $Base) {
+        throw "FR #14025: -Base must not be a drive root ($Base)"
+    }
+    $repoLeaf = ($Repo -replace '\\', '/').Trim().TrimEnd('/')
+    if ($repoLeaf -match '/') { $repoLeaf = ($repoLeaf -split '/')[-1] }
+    $repoLeaf = ($repoLeaf -replace '[^A-Za-z0-9._-]+', '-').Trim('-')
+    if (-not $repoLeaf) { $repoLeaf = 'job' }
+    $path = [IO.Path]::Combine($Base.TrimEnd('\'), '_repo-clones', $repoLeaf)
+    $full = [IO.Path]::GetFullPath($path)
+    if (Test-BobiverseIsDriveRoot $full) {
+        throw "FR #14025: repo clone path must not be a drive root ($full)"
+    }
+    if ($Create -and -not (Test-Path -LiteralPath $full)) {
+        New-Item -ItemType Directory -Force -Path $full | Out-Null
+    }
+    return $full.TrimEnd('\')
+}
+
 function Get-BobiverseJobWorktreePath {
     <#
       FR #4988: <base>\<repo-leaf>\<job> e.g. D:\ai\worktrees\bobiverse\fr-4988.
