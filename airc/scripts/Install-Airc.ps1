@@ -833,6 +833,12 @@ if (-not $NoStart) {
     } finally {
         $ErrorActionPreference = $prevEa
     }
+    # FR #13966 / APIDEV: post-hide status uses Get-Service on Airc; do not run hide while STARTPENDING.
+    if (Get-Command Wait-BobiverseAircFleetServiceState -ErrorAction SilentlyContinue) {
+        if (-not (Wait-BobiverseAircFleetServiceState -Want RUNNING -Seconds 90)) {
+            throw 'FR #13966: Airc fleet service did not reach RUNNING within 90s after start (post-hide FR #11051 guard)'
+        }
+    }
     # FR #7878: a missing exe or a service that did not start, with a third-party AV, names that AV.
     $aircExe = Join-Path $InstallRoot 'airc\airc.exe'
     $svcErr = ''

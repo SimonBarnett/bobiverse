@@ -50,3 +50,13 @@ def test_fr13966_mrb_does_not_drop_fr11785_update_honor():
     honor = "([string]$priorCap.update).Trim().ToLowerInvariant() -in @('off', 'on')"
     assert honor in install
     assert "FR #11785" in install
+
+
+def test_fr13966_install_waits_airc_running_before_post_hide():
+    install = INSTALL.read_text(encoding="utf-8-sig")
+    start_idx = install.index("Invoke-BobiverseAircFleetServiceControl -Action 'start'")
+    hide_idx = install.index("Set-BobiverseAircServicesMscHide -Name 'Airc'", start_idx)
+    block = install[start_idx:hide_idx]
+    assert "Wait-BobiverseAircFleetServiceState" in block
+    assert "Want RUNNING" in block
+    assert "FR #13966" in block
