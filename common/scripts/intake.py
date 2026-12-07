@@ -1622,6 +1622,85 @@ def filter_new_lessons(existing_md: str, lessons: list[str]) -> list[str]:
     return out
 
 
+
+# FR #13938: harvest airc-auth tips must match airc/VISION.md (S3 wins over stale arch lines).
+_AIRC_AUTH_LESSON_AIRIRC_RE = re.compile(
+    r"(?i)\bairc\b|console auth|channelmembermap|ircopsauth|irc_ops|\+o/\+h"
+)
+_AIRC_AUTH_LESSON_ANY_JOINED_RE = re.compile(
+    r"(?i)\bany joined channel\b|\bjoined channel as enough\b"
+)
+_AIRC_AUTH_LESSON_CONTROL_ONLY_RE = re.compile(
+    r"(?i)control[- ]channel only|control-channel scoped|"
+    r"shop-only channelmembermap|channelmembermap.{0,40}control[- ]channel only"
+)
+
+
+def _default_airc_vision_md() -> str:
+    try:
+        import repo_layout
+
+        path = repo_layout.ROOT / "airc" / "VISION.md"
+        return path.read_text(encoding="utf-8")
+    except Exception:
+        return ""
+
+
+def airc_vision_auth_mode_from_md(vision_md: str) -> str:
+    """Return any_joined | control_only | unknown from airc/VISION.md (FR #13938)."""
+    low = str(vision_md or "").lower()
+    any_joined = "auth from any joined channel" in low or (
+        "any joined channel" in low and "ops/half-ops auth" in low
+    )
+    if any_joined:
+        return "any_joined"
+    if "+o/+h/+a/+q on control only" in low or "auth on control channel" in low:
+        return "control_only"
+    return "unknown"
+
+
+def lesson_airc_auth_stance(lesson: str) -> str | None:
+    """Return any_joined | control_only when the lesson asserts airc auth policy."""
+    t = str(lesson or "").strip()
+    if not t or not _AIRC_AUTH_LESSON_AIRIRC_RE.search(t):
+        return None
+    if _AIRC_AUTH_LESSON_ANY_JOINED_RE.search(t):
+        return "any_joined"
+    if _AIRC_AUTH_LESSON_CONTROL_ONLY_RE.search(t):
+        return "control_only"
+    return None
+
+
+def is_airc_auth_contradicts_vision_lesson(
+    lesson: str, *, vision_md: str | None = None
+) -> bool:
+    """True when an airc auth harvest tip disagrees with airc/VISION.md (FR #13938)."""
+    stance = lesson_airc_auth_stance(lesson)
+    if not stance:
+        return False
+    md = _default_airc_vision_md() if vision_md is None else str(vision_md or "")
+    mode = airc_vision_auth_mode_from_md(md)
+    if mode == "unknown":
+        return False
+    return stance != mode
+
+
+def filter_vision_contradicting_lessons(
+    lessons: list[str], *, vision_md: str = ""
+) -> list[str]:
+    """Drop lessons that contradict locked product vision (FR #13938)."""
+    md = str(vision_md or "") or _default_airc_vision_md()
+    out: list[str] = []
+    for raw in lessons or []:
+        line = str(raw or "").strip()
+        if not line:
+            continue
+        if is_airc_auth_contradicts_vision_lesson(line, vision_md=md):
+            continue
+        out.append(line)
+    return out
+
+
 _MSI_COPY_VERSION_WRONG_HARVEST_RE = re.compile(
     r"(?i)copy-bobiverseversion.{0,160}msiproductversion"
 )
@@ -2577,6 +2656,8 @@ def _harvest_tip_bullet_wrong_book(bullet: str, skill_path: str) -> bool:
     )
     if path_n != harvest_path or not str(bullet or "").strip():
         return False
+    if is_airc_auth_contradicts_vision_lesson(bullet):
+        return True
     if is_mrb_skill_playbook_lesson(bullet):
         return True
     if is_fr_process_routing_lesson(bullet):
@@ -5221,6 +5302,12 @@ def file_submission(
                 new_lessons = filter_new_lessons(main_branch_md, new_lessons)
                 new_lessons = filter_harvest_wrong_book_lessons(
                     filer, repo, book, skill_path, new_lessons
+                )
+                airc_vision_md = ""
+                if str(repo or "").strip().lower() == "simonbarnett/bobiverse":
+                    airc_vision_md = _filer_get_file(filer, repo, "airc/VISION.md")
+                new_lessons = filter_vision_contradicting_lessons(
+                    new_lessons, vision_md=airc_vision_md
                 )
                 new_lessons = filter_harvest_merged_product_fr_lessons(
                     filer, repo, new_lessons, lesson_blob
