@@ -118,6 +118,47 @@ def _link_priority_repos(conn, backend: str) -> None:
         )
 
 
+def _customer_id(conn, customer: str, name: str, path: str) -> int:
+    cur = conn.execute(
+        f"SELECT CustomerId FROM {customer} WHERE Name=?",
+        (name,),
+    )
+    row = cur.fetchone()
+    if row is not None:
+        cid = int(row[0])
+        conn.execute(
+            f"UPDATE {customer} SET Path=? WHERE CustomerId=?",
+            (path, cid),
+        )
+        return cid
+    conn.execute(
+        f"INSERT INTO {customer} (Name, Path) VALUES (?, ?)",
+        (name, path),
+    )
+    cur = conn.execute(
+        f"SELECT CustomerId FROM {customer} WHERE Name=?",
+        (name,),
+    )
+    return int(cur.fetchone()[0])
+
+
+def _upsert_task(conn, task: str, cid: int, kind: str, title: str, path: str) -> None:
+    cur = conn.execute(
+        f"SELECT 1 FROM {task} WHERE CustomerId=? AND Kind=? AND Path=?",
+        (cid, kind, path),
+    )
+    if cur.fetchone():
+        conn.execute(
+            f"UPDATE {task} SET Title=? WHERE CustomerId=? AND Kind=? AND Path=?",
+            (title, cid, kind, path),
+        )
+        return
+    conn.execute(
+        f"INSERT INTO {task} (CustomerId, Kind, Title, Path) VALUES (?, ?, ?, ?)",
+        (cid, kind, title, path),
+    )
+
+
 def _save_sql(doc: dict) -> bool:
     """Upsert customers/tasks/repos. Never wipe-delete: Hours/JiraTicket FK Customer."""
     import gitjobs_store
@@ -130,48 +171,16 @@ def _save_sql(doc: dict) -> bool:
         customer, task, link, _repo = _names(backend)
         try:
             for node in normalized["customers"]:
-                name = node["name"]
-                path = node.get("path") or name
-                cur = conn.execute(
-                    f"SELECT CustomerId FROM {customer} WHERE Name=?",
-                    (name,),
+                cid = _customer_id(
+                    conn,
+                    customer,
+                    node["name"],
+                    node.get("path") or node["name"],
                 )
-                row = cur.fetchone()
-                if row is None:
-                    conn.execute(
-                        f"INSERT INTO {customer} (Name, Path) VALUES (?, ?)",
-                        (name, path),
+                for row in node["tasks"]:
+                    _upsert_task(
+                        conn, task, cid, row["kind"], row["title"], row["path"]
                     )
-                    cur = conn.execute(
-                        f"SELECT CustomerId FROM {customer} WHERE Name=?",
-                        (name,),
-                    )
-                    row = cur.fetchone()
-                    if row is None:
-                        return False
-                else:
-                    conn.execute(
-                        f"UPDATE {customer} SET Path=? WHERE CustomerId=?",
-                        (path, int(row[0])),
-                    )
-                cid = int(row[0])
-                for trow in node["tasks"]:
-                    existing = conn.execute(
-                        f"SELECT 1 FROM {task} WHERE CustomerId=? AND Kind=? AND Path=?",
-                        (cid, trow["kind"], trow["path"]),
-                    ).fetchone()
-                    if existing is None:
-                        conn.execute(
-                            f"INSERT INTO {task} (CustomerId, Kind, Title, Path) "
-                            f"VALUES (?, ?, ?, ?)",
-                            (cid, trow["kind"], trow["title"], trow["path"]),
-                        )
-                    else:
-                        conn.execute(
-                            f"UPDATE {task} SET Title=? "
-                            f"WHERE CustomerId=? AND Kind=? AND Path=?",
-                            (trow["title"], cid, trow["kind"], trow["path"]),
-                        )
                 for full in node.get("repos") or []:
                     rid = _repo_id(conn, backend, str(full))
                     if rid is None:

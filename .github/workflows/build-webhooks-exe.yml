@@ -63,7 +63,7 @@ jobs:
           # API freeze pins only (avoid monitor heal / roster fixtures that match *webhook*).
           $pins = @(
             "$root\common\tests\test_github_db_webhook.py",
-            "$root\common\tests\test_gitcust_sql_upsert_hours_fk.py",
+            "$root\common\tests\test_fr13884_gitcust_save_sql_upsert.py",
             "$root\common\tests\test_fr9982_gitcust_webhook.py"
           )
           python -m pytest @pins -q --tb=short -p no:cacheprovider --timeout=180 --timeout-method=thread
