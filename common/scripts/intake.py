@@ -1032,7 +1032,10 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"hostile-review.{0,40}\btip\b|"
     r"(?:held|fr-digest).{0,80}hostile[- ]review|"
     r"hostile[- ]review.{0,120}DONE\s+PASS|"
-    r"held\s+fr-digest.{0,120}(?:hostile-review|held-not-merged|merge_gate|DONE\s+PASS)"
+    r"held\s+fr-digest.{0,120}(?:hostile-review|held-not-merged|merge_gate|DONE\s+PASS)|"
+    # FR #14029: digest-hold PASS closeout shorthand (harvest tip PR #14028 / MRB #13742).
+    r"digest\s+hold.{0,200}headRefOid.{0,80}before\s+DONE|"
+    r"digest\s+hold.{0,160}blocks\s+merge.{0,160}headRefOid"
     r")"
 )
 
