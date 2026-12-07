@@ -460,6 +460,14 @@ _SKILL_BOOK_KEYWORD_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("offerable_count", "queue.unaccepted"), "bobiverse-jeeves-troubleshooting"),
     (("!bored", "offerable_count"), "bobiverse-jeeves-troubleshooting"),
     (("jeeves", "monitor"), "bobiverse-jeeves-monitor"),
+    # FR #14021: Jeeves chair offer-pins / OfferBored / PickBest playbooks -> troubleshooting.
+    (("offer-pins",), "bobiverse-jeeves-troubleshooting"),
+    (("offerpins",), "bobiverse-jeeves-troubleshooting"),
+    (("offerbored",), "bobiverse-jeeves-troubleshooting"),
+    (("diskqueue", "offerbored"), "bobiverse-jeeves-troubleshooting"),
+    (("pickbest",), "bobiverse-jeeves-troubleshooting"),
+    (("nothing-queued", "unaccepted"), "bobiverse-jeeves-troubleshooting"),
+    (("handed", "offer-pins"), "bobiverse-jeeves-troubleshooting"),
     (("jeeves",), "bobiverse-jeeves"),
     (("airc",), "bobiverse-airc"),
 )
@@ -498,6 +506,14 @@ _SOFT_HARVEST_OVERRIDE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     # FR #13922: same chair queue-gap cues as _SKILL_BOOK_KEYWORD_HINTS.
     (("offerable_count", "queue.unaccepted"), "bobiverse-jeeves-troubleshooting"),
     (("!bored", "offerable_count"), "bobiverse-jeeves-troubleshooting"),
+    # FR #14021: same chair offer-pins cues as _SKILL_BOOK_KEYWORD_HINTS.
+    (("offer-pins",), "bobiverse-jeeves-troubleshooting"),
+    (("offerpins",), "bobiverse-jeeves-troubleshooting"),
+    (("offerbored",), "bobiverse-jeeves-troubleshooting"),
+    (("diskqueue", "offerbored"), "bobiverse-jeeves-troubleshooting"),
+    (("pickbest",), "bobiverse-jeeves-troubleshooting"),
+    (("nothing-queued", "unaccepted"), "bobiverse-jeeves-troubleshooting"),
+    (("handed", "offer-pins"), "bobiverse-jeeves-troubleshooting"),
 )
 
 
