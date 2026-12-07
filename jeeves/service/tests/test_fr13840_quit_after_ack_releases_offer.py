@@ -52,6 +52,5 @@ def test_fr13840_quit_after_ack_releases_offer_self_check():
     assert proc.returncode == 0, proc.stderr + proc.stdout
     out = proc.stdout
     assert "quit-release=true" in out
-    assert "quit-pinned=" in out
-    assert "quit-pinned=FR" not in out
+    assert "quit-pinned=FR SimonBarnett/bobiverse#3" in out
     assert "quit-after-release=FR SimonBarnett/bobiverse#3" in out

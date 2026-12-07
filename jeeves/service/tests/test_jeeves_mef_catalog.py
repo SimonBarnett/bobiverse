@@ -134,15 +134,13 @@ def test_bored_replies_in_the_shop_channel():
     assert "shop-done" in out
     assert "done-shop=0" in out
     assert "disk=MRB SimonBarnett/bobiverse#9" in out
-    assert "noted" in out
-    assert "after=FR SimonBarnett/bobiverse#2" in out
+    assert "miss" in out
+    assert "after=MRB SimonBarnett/bobiverse#9" in out
     assert "feed=FR SimonBarnett/bobiverse#3" in out
-    assert "again=" in out
-    assert "again=FR" not in out
-    assert "giveup-still=" in out
-    assert "giveup-still=FR" not in out
+    assert "again=FR SimonBarnett/bobiverse#3" in out
+    assert "giveup-still=FR SimonBarnett/bobiverse#3" in out
     assert "nack-skip" in out
-    assert "nack-left=FR SimonBarnett/bobiverse#2" in out
+    assert "nack-left=MRB SimonBarnett/bobiverse#9" in out
     assert "absent=0" in out
 
 

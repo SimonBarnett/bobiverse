@@ -323,7 +323,7 @@ public static class Program
                 Console.WriteLine("stale-mrb=" + (stale.Row is null ? "" : stale.Row.Kind + "#" + stale.Row.Number));
                 File.WriteAllText(
                     Path.Combine(pinDir, "queue.json"),
-                    "{\"unaccepted\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#99\"}],\"done\":[]}");
+                    "{\"unaccepted\":[{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#99\",\"state\":\"closed\"}],\"done\":[]}");
                 StatusFacts.HoldOffer("SimonBarnett/bobiverse", "FR", 99, "marchhare-cursor1");
                 StatusFacts.NoteDone("FR", "SimonBarnett/bobiverse", 99);
                 StatusFacts.KeepIssued("SimonBarnett/bobiverse", "FR", 99, "marchhare-cursor1");
