@@ -5127,6 +5127,19 @@ function Resolve-BobiverseJeevesVendorIconLocation {
     return ''
 }
 
+# FR #13958: Start Menu Priority target/icon match tray Agents > Priority (FR #13928 resolver).
+function Resolve-BobiverseShortcutPriorityAgentExe {
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    $resolvePs1 = Join-Path $InstallRoot 'tray\src\Public\Resolve-BobTrayPriorityAgentExe.ps1'
+    if (-not (Test-Path -LiteralPath $resolvePs1 -PathType Leaf)) {
+        return Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
+    }
+    if (-not (Get-Command Resolve-BobTrayPriorityAgentExe -ErrorAction SilentlyContinue)) {
+        . $resolvePs1
+    }
+    return Resolve-BobTrayPriorityAgentExe -InstallRoot $InstallRoot
+}
+
 function Get-BobiverseIconPixelBytesFromFile {
     param(
         [Parameter(Mandatory)][string]$Path,
@@ -5354,18 +5367,8 @@ function Get-BobiverseShortcutSpec {
         $planExe = Join-Path $InstallRoot 'vendor\plan\PlanAgent.exe'
         $planRoot = Join-Path $InstallRoot 'plan'
         Add-Spec 'Plan' $planExe "--root `"$planRoot`"" $planRoot 'Agents > Plan (same PlanAgent.exe as the systray)' $ico
-        # Priority Agent: embedded exe icon (never bob-systray.ico). Prefer newest tools install when present.
-        $priExe = Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
-        $priTools = Join-Path 'D:\tools\PriorityAgent' 'PriorityAgent.exe'
-        if (Test-Path -LiteralPath $priTools -PathType Leaf) {
-            try {
-                $toolsVer = [version]((Get-Item -LiteralPath $priTools).VersionInfo.FileVersion)
-                $vendorVer = if (Test-Path -LiteralPath $priExe -PathType Leaf) {
-                    [version]((Get-Item -LiteralPath $priExe).VersionInfo.FileVersion)
-                } else { [version]'0.0.0.0' }
-                if ($toolsVer -ge $vendorVer) { $priExe = $priTools }
-            } catch { $priExe = $priTools }
-        }
+        # Priority Agent: embedded exe icon (never bob-systray.ico). FR #13958: tray resolver picks exe.
+        $priExe = Resolve-BobiverseShortcutPriorityAgentExe -InstallRoot $InstallRoot
         $priIcoLoc = if (Test-Path -LiteralPath $priExe -PathType Leaf) { ($priExe + ',0') } else { $ico }
         Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (PriorityAgent.exe embedded icon)' $priIcoLoc
         $jeevesExe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
