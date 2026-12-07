@@ -3652,6 +3652,48 @@ def ops_monitor_tracker_reason(
     return None
 
 
+# FR #13880: monitor install_provenance_lag intakes are elevated host install ops.
+_ELEVATED_FLEET_INSTALL_TITLE_RE = re.compile(
+    r"(?i)^(bob|jeeves)\s+install\s+on\s+\S+\s+is\s+\d+\s+commits\s+behind\b"
+)
+
+
+def issue_elevated_fleet_install_ops_reason(
+    *,
+    title: str = "",
+    body: str = "",
+    labels: tuple[str, ...] | list[str] = (),
+) -> str | None:
+    """FR #13880: provenance-lag fleet install FRs are not cloud/shop implement jobs."""
+    labs = {str(x).strip().lower() for x in (labels or []) if str(x).strip()}
+    if "needs-human" in labs:
+        return None
+    title_s = (title or "").strip()
+    body_s = body or ""
+    if _ELEVATED_FLEET_INSTALL_TITLE_RE.match(title_s):
+        return "elevated_fleet_install_ops"
+    if re.search(r"(?i)install_provenance_lag\s+EXIT", body_s):
+        if re.search(
+            r"(?i)Fleet install/update|install_sha_behind_tip:",
+            body_s,
+        ):
+            return "elevated_fleet_install_ops"
+    if re.search(r"(?i)Check install_provenance_lag \(FR #10551\)", body_s):
+        if re.search(r"(?i)Do not install from this non-chair monitor", body_s):
+            return "elevated_fleet_install_ops"
+    return None
+
+
+def row_elevated_fleet_install_ops_reason(row: dict) -> str | None:
+    labels = row.get("labels") or ()
+    if isinstance(labels, str):
+        labels = [labels]
+    return issue_elevated_fleet_install_ops_reason(
+        title=str(row.get("title") or ""),
+        body=str(row.get("body") or ""),
+        labels=labels,
+    )
+
 
 def tipform_restore_escalate_reason(
     *,
@@ -7135,6 +7177,18 @@ def _stamp_require_machine(row: dict, claim: GitClaim | None = None) -> None:
             return
     if req:
         row["require_machine"] = req
+    _stamp_elevated_fleet_install_needs_human(row, claim)
+
+
+def _stamp_elevated_fleet_install_needs_human(
+    row: dict, claim: GitClaim | None = None
+) -> None:
+    """FR #13880: stamp needs_human on install_provenance_lag ops intakes."""
+    task = str((claim.task if claim else "") or row.get("task") or "").upper()
+    if task != "FR":
+        return
+    if row_elevated_fleet_install_ops_reason(row):
+        row["needs_human"] = True
 
 
 def _apply_label_mutation(doc: dict, claim: GitClaim, home: Path | None = None) -> str:
