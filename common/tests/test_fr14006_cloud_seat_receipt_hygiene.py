@@ -117,6 +117,30 @@ def test_fr14006_intake_rolls_second_post_to_keeper(tmp_path: Path):
     assert r.body.get("keeper") == 14006
 
 
+def test_fr14006_gh_filer_search_query_uses_machine_and_why(monkeypatch):
+    """Hostile: live gh search must target machine+why, not only cloud1 vs cloud2 nick."""
+    from types import SimpleNamespace
+
+    import gh_filer
+
+    queries: list[str] = []
+
+    def _fake_run(*args, **_kwargs):
+        idx = args.index("--search")
+        queries.append(str(args[idx + 1]))
+        return SimpleNamespace(returncode=0, stdout="[]", stderr="")
+
+    monkeypatch.setattr(gh_filer, "ensure_gh_token_env", lambda: "env:GH_TOKEN")
+    monkeypatch.setattr("shutil.which", lambda _bin: "gh")
+    filer = gh_filer.GhCliFiler(gh_bin="gh")
+    monkeypatch.setattr(filer, "_run_issue", _fake_run)
+    filer.search_oldest_open_receipt_keeper(
+        REPO,
+        "cloud_seat_agent:marchhare:agent_stall",
+    )
+    assert queries == ["cloud seat marchhare agent_stall in:title"]
+
+
 def test_fr14006_reconcile_closes_duplicates_then_keepers():
     closed: list[tuple[str, int, str]] = []
     issues = [
