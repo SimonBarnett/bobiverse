@@ -5728,6 +5728,72 @@ def _drop_resync_open_pull(doc: dict, repo: str, ident: str) -> bool:
     return changed
 
 
+def _resync_open_issue_sets(
+    doc: dict | None,
+) -> tuple[dict[str, set[str]], set[str]] | None:
+    """Last resync open-issue snapshot persisted on queue.json (FR #13901)."""
+    if not isinstance(doc, dict):
+        return None
+    snap = doc.get("resync_open_issues")
+    fetched = doc.get("resync_fetched_repos")
+    if not isinstance(snap, dict) or not isinstance(fetched, (list, tuple, set)):
+        return None
+    out: dict[str, set[str]] = {}
+    for k, v in snap.items():
+        if isinstance(v, (list, tuple, set)):
+            out[str(k)] = {_norm_row_id(x) for x in v}
+    return out, {str(x) for x in fetched}
+
+
+def _fr_absent_from_resync_open_set(
+    doc: dict | None, repo: str, ident: str
+) -> bool:
+    """True when the queue snapshot says this issue is no longer open (fetched repo)."""
+    parsed = _resync_open_issue_sets(doc)
+    if not parsed:
+        return False
+    open_map, fetched = parsed
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    if repo_c not in fetched and str(repo or "").strip() not in fetched:
+        return False
+    want = _norm_row_id(ident)
+    nums = open_map.get(repo_c) or open_map.get(str(repo or "").strip()) or set()
+    return want not in nums
+
+
+def _drop_resync_open_issue(doc: dict, repo: str, ident: str) -> bool:
+    """Remove one issue id from ``resync_open_issues`` (FR #13901).
+
+    Budget-zero ``!bored`` / ``!assign`` must not offer a CLOSED FR that still has
+    ``state=open`` until the next hourly resync; patch the snapshot on ``issues`` closed.
+    """
+    if not isinstance(doc, dict):
+        return False
+    snap = doc.get("resync_open_issues")
+    fetched = doc.get("resync_fetched_repos")
+    if not isinstance(snap, dict) or not isinstance(fetched, (list, tuple, set)):
+        return False
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    fetched_keys = {_repo_key(x) for x in fetched}
+    if _repo_key(repo_c) not in fetched_keys and _repo_key(str(repo or "").strip()) not in (
+        fetched_keys
+    ):
+        return False
+    want = _norm_row_id(ident)
+    changed = False
+    for key in (repo_c, str(repo or "").strip()):
+        if key not in snap:
+            continue
+        raw = snap.get(key)
+        if not isinstance(raw, (list, tuple)):
+            continue
+        kept = [_norm_row_id(x) for x in raw if _norm_row_id(x) != want]
+        if len(kept) != len(raw):
+            snap[key] = sorted({x for x in kept if x})
+            changed = True
+    return changed
+
+
 def _finalize_mrb_when_pull_gone(
     doc: dict,
     home: Path | None,
@@ -7342,9 +7408,10 @@ def _apply_claim_to_doc(doc: dict, claim: GitClaim, home: Path | None = None) ->
                     with contextlib.suppress(Exception):
                         enqueue_seat_cancel(home, row, actor=actor)
             stamped += 1
+        snap_patched = _drop_resync_open_issue(doc, claim.repo, claim.id)
         if n:
             changed = "removed"
-        elif stamped:
+        elif stamped or snap_patched:
             changed = "updated"
         else:
             changed = "noop"
@@ -9161,6 +9228,9 @@ def _read_queue_file(path: Path) -> dict:
     snap = doc.get("resync_open_pulls")
     if isinstance(snap, dict):
         out["resync_open_pulls"] = snap
+    snap_issues = doc.get("resync_open_issues")
+    if isinstance(snap_issues, dict):
+        out["resync_open_issues"] = snap_issues
     fetched = doc.get("resync_fetched_repos")
     if isinstance(fetched, (list, tuple)):
         out["resync_fetched_repos"] = list(fetched)
@@ -10660,6 +10730,7 @@ def fr_row_offerable(
     issue_open=None,
     merged_twin=None,
     home: Path | None = None,
+    doc: dict | None = None,
 ) -> bool:
     """True when an FR row may be offered (FR #846 / #1313 / #2340 / #4257).
 
@@ -10710,6 +10781,8 @@ def fr_row_offerable(
     checker = is_pull if is_pull is not None else pr_exists
     repo = str(row.get("repo") or "").strip()
     num = str(row.get("id") or "").strip().lstrip("#")
+    if doc is not None and repo and num and _fr_absent_from_resync_open_set(doc, repo, num):
+        return False
     if checker is not None and repo and num:
         try:
             if bool(checker(repo, num)):
@@ -11605,7 +11678,13 @@ def _purge_fr_that_are_pulls(doc: dict, *, is_pull=None, issue_open=None) -> int
     return before - len(kept)
 
 
-def _fr_issue_is_closed(row: dict, *, issue_open=None, home: Path | None = None) -> bool:
+def _fr_issue_is_closed(
+    row: dict,
+    *,
+    issue_open=None,
+    home: Path | None = None,
+    doc: dict | None = None,
+) -> bool:
     """True when an FR row's GitHub issue is CLOSED (stamped and/or live check)."""
     if _canon_task(row) != "FR":
         return False
@@ -11615,10 +11694,12 @@ def _fr_issue_is_closed(row: dict, *, issue_open=None, home: Path | None = None)
         return True
     if issue_closed_in_ledger(home, row):
         return True
-    if issue_open is None:
-        return False
     repo = str(row.get("repo") or "").strip()
     num = str(row.get("id") or "").strip().lstrip("#")
+    if doc is not None and repo and num and _fr_absent_from_resync_open_set(doc, repo, num):
+        return True
+    if issue_open is None:
+        return False
     if not repo or not num:
         return False
     try:
@@ -11650,6 +11731,9 @@ def _purge_closed_fr_unaccepted(
     FR #3188: ``issue_open`` raising / unknown must not purge (see ``_fr_issue_is_closed``).
     Every drop is logged with a reason so a wipe cannot happen silently.
 
+    FR #13901: when ``issue_open`` is not passed (budget-zero ``!bored`` / ``!assign``),
+    use ``resync_open_issues`` on ``queue.json`` (same class as FR #11701 open pulls).
+
     FR #9835: when ``home`` is set, also clear FR/PR/UAT seat-holds for the dropped
     id so a residual ``via=offer`` pin cannot busy the seat after the row is gone.
     """
@@ -11658,7 +11742,7 @@ def _purge_closed_fr_unaccepted(
     for row in doc.get("unaccepted") or []:
         if not isinstance(row, dict):
             continue
-        if _fr_issue_is_closed(row, issue_open=issue_open, home=home):
+        if _fr_issue_is_closed(row, issue_open=issue_open, home=home, doc=doc):
             repo = str(row.get("repo") or "").strip()
             ident = str(row.get("id") or "").strip()
             stamped = str(row.get("state") or "").strip().lower() == "closed"
@@ -11668,6 +11752,8 @@ def _purge_closed_fr_unaccepted(
                 why = "issue_open_cached=False"
             elif issue_closed_in_ledger(home, row):
                 why = "issue_closed-ledger"
+            elif repo and ident and _fr_absent_from_resync_open_set(doc, repo, ident):
+                why = "not_in_open_issues"
             else:
                 why = "issue_open=False"
             _log_queue_purge(
@@ -11854,7 +11940,7 @@ def _purge_closed_fr_accepted(doc: dict, *, issue_open=None, home: Path | None =
     for row in doc.get("accepted") or []:
         if not isinstance(row, dict):
             continue
-        if _fr_issue_is_closed(row, issue_open=issue_open, home=home):
+        if _fr_issue_is_closed(row, issue_open=issue_open, home=home, doc=doc):
             seat = _seat_holder_nick(row)
             if seat:
                 row["state"] = "closed"
@@ -17679,7 +17765,7 @@ def offer_focus_top(
                 # FR #9411 / #2340: unbudgeted live open-check; definitive closed -> purge.
                 # (Budgeted issue_open is a no-op when BORED_GITHUB_CALL_BUDGET=0.)
                 if _canon_task(cand) == "FR" and _fr_issue_is_closed(
-                    cand, issue_open=fr_closed_issue_open, home=home
+                    cand, issue_open=fr_closed_issue_open, home=home, doc=doc
                 ):
                     repo = str(cand.get("repo") or "").strip()
                     num = str(cand.get("id") or "").strip().lstrip("#")
@@ -18179,7 +18265,7 @@ def offer_top(
                     continue  # FR #254
                 # FR #9411: unbudgeted CLOSED check (see offer_focus_top).
                 if _canon_task(row) == "FR" and _fr_issue_is_closed(
-                    row, issue_open=fr_closed_issue_open, home=home
+                    row, issue_open=fr_closed_issue_open, home=home, doc=doc
                 ):
                     repo = str(row.get("repo") or "").strip()
                     num = str(row.get("id") or "").strip().lstrip("#")
@@ -22261,6 +22347,7 @@ def assign_row(
             assign_purged = bool(
                 _purge_dead_mrb_accepted(doc, pr_exists=None, home=home)
             ) or assign_purged
+            assign_purged = bool(_purge_closed_fr_unaccepted(doc, home=home)) or assign_purged
             if assign_purged:
                 try:
                     _write_queue(queue_path(home), doc)
@@ -22440,6 +22527,7 @@ def assign_row(
                 pr_exists=pr_exists,
                 issue_open=_fr_open,
                 home=home,
+                doc=doc,
             ):
                 return "refused", "row is a pull or CLOSED issue (not an offerable FR; #846/#838/#2340)"
             # FR #818 / t853u: refuse manual assign of legacy per-PR / non-#0 UAT.
@@ -24378,6 +24466,10 @@ def resync_from_github(
                 dropped_detail.append(f"finalize_merged_mrb x{fin_n}")
             doc["resync_open_pulls"] = {
                 repo: sorted(open_pulls_map.get(repo) or ())
+                for repo in fetched
+            }
+            doc["resync_open_issues"] = {
+                repo: sorted(open_issue_ids.get(repo) or ())
                 for repo in fetched
             }
             doc["resync_fetched_repos"] = sorted(fetched)
