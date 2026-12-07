@@ -8928,6 +8928,189 @@ def _queue_rows_cover_mrb_fix(
     return False
 
 
+def _resync_focus_repo_keys(home: Path) -> set[str]:
+    """Repos in chair focus.json that must always reconcile on resync (FR #13919)."""
+    try:
+        import chair_health as _ch
+
+        owners = {"simonbarnett"}
+        return {_repo_key(r) for r in _ch.focus_repos(home, owners)}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def list_open_issues_missing_fr(
+    issues,
+    queue_doc=None,
+    *,
+    repo: str = "",
+    open_pulls: dict[str, set[str]] | None = None,
+    open_closes: dict[str, set[str]] | None = None,
+) -> list[dict]:
+    """Open issues with no FR queue row on a focus repo (FR #13919).
+
+    Skips receipts/holds/digest parents the same way resync does; never hides
+    other open issues on the repo.
+    """
+    out: list[dict] = []
+    if not isinstance(issues, list):
+        return out
+    rows: list[dict] = []
+    if isinstance(queue_doc, dict):
+        for bucket in ("unaccepted", "accepted"):
+            v = queue_doc.get(bucket)
+            if isinstance(v, list):
+                rows.extend(r for r in v if isinstance(r, dict))
+    covered = {
+        (_repo_key(str(r.get("repo") or "")), _norm_row_id(r.get("id")))
+        for r in rows
+        if isinstance(r, dict) and str(r.get("task") or "").upper() == "FR"
+    }
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    for iss in issues:
+        if not isinstance(iss, dict) or iss.get("pull_request"):
+            continue
+        num = iss.get("number")
+        if not isinstance(num, int):
+            continue
+        ident = f"#{num}"
+        key = (_repo_key(repo_c), ident)
+        if key in covered:
+            continue
+        title = str(iss.get("title") or "")
+        body = str(iss.get("body") or "")
+        labels = _label_names(iss.get("labels"))
+        state = str(iss.get("state") or "open")
+        probe = {"task": "FR", "title": title, "body": body, "labels": list(labels)}
+        if issue_skip_fr_reason(
+            title=title, body=body, labels=labels, state=state
+        ) and not digest_issue_reason(probe):
+            continue
+        if (_repo_key(repo_c), _norm_row_id(ident)) in _SKIP_FR_ISSUE_PINS:
+            continue
+        if (_repo_key(repo_c), _norm_row_id(ident)) in _NEEDS_HUMAN_ISSUE_PINS:
+            continue
+        if fr_is_superseded(
+            queue_doc if isinstance(queue_doc, dict) else {"unaccepted": [], "accepted": []},
+            repo_c,
+            ident,
+            open_pulls=open_pulls,
+            open_closes=open_closes,
+        ):
+            continue
+        out.append(
+            {
+                "repo": repo_c,
+                "number": num,
+                "id": ident,
+                "title": title[:160],
+            }
+        )
+    return out
+
+
+def heal_open_issues_missing_fr(
+    home: Path,
+    issues,
+    *,
+    repo: str = "",
+    dry_run: bool = False,
+    open_pulls: dict[str, set[str]] | None = None,
+    open_closes: dict[str, set[str]] | None = None,
+) -> dict:
+    """Enqueue open FR issues missing from the queue on a focus repo (FR #13919)."""
+    issues_l = [i for i in (issues if isinstance(issues, list) else []) if isinstance(i, dict)]
+    by_num: dict[int, dict] = {
+        int(i["number"]): i for i in issues_l if isinstance(i.get("number"), int)
+    }
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            missing = list_open_issues_missing_fr(
+                issues_l,
+                doc,
+                repo=repo,
+                open_pulls=open_pulls,
+                open_closes=open_closes,
+            )
+            details: list[dict] = []
+            added = duplicate = skipped = refused = 0
+            if dry_run:
+                return {
+                    "ok": True,
+                    "added": 0,
+                    "duplicate": 0,
+                    "skipped": 0,
+                    "refused": 0,
+                    "missing_before": len(missing),
+                    "missing_after": len(missing),
+                    "details": [
+                        {"repo": m.get("repo"), "number": m.get("number"), "planned": "enqueue_fr"}
+                        for m in missing
+                    ],
+                    "dry_run": True,
+                }
+            for m in missing:
+                repo_c = canonical_queue_repo(str(m.get("repo") or repo or "")) or ""
+                num = m.get("number")
+                if not repo_c or not isinstance(num, int):
+                    refused += 1
+                    continue
+                blob = dict(by_num.get(int(num)) or {})
+                blob.setdefault("number", num)
+                blob.setdefault("state", "open")
+                claim = claim_from_github_issue(repo_c, blob)
+                if claim is None or claim.task != "FR":
+                    skipped += 1
+                    details.append(
+                        {"repo": repo_c, "number": num, "result": "skipped:not_fr_claim"}
+                    )
+                    continue
+                result = _append_unaccepted(doc, claim, home=home)
+                if result == "added":
+                    added += 1
+                elif result == "duplicate":
+                    duplicate += 1
+                elif result == "skipped":
+                    skipped += 1
+                else:
+                    refused += 1
+                details.append({"repo": repo_c, "number": num, "result": result or "refused"})
+            if added or duplicate:
+                _write_queue(queue_path(home), doc)
+            missing_after = list_open_issues_missing_fr(
+                issues_l,
+                doc,
+                repo=repo,
+                open_pulls=open_pulls,
+                open_closes=open_closes,
+            )
+            return {
+                "ok": True,
+                "added": added,
+                "duplicate": duplicate,
+                "skipped": skipped,
+                "refused": refused,
+                "missing_before": len(missing),
+                "missing_after": len(missing_after),
+                "details": details,
+                "dry_run": False,
+            }
+    except (TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
+        return {
+            "ok": False,
+            "error": f"{type(exc).__name__}:{exc}",
+            "added": 0,
+            "duplicate": 0,
+            "skipped": 0,
+            "refused": 0,
+            "missing_before": 0,
+            "missing_after": -1,
+            "details": [],
+            "dry_run": bool(dry_run),
+        }
+
+
 def list_open_prs_missing_mrb(
     prs, queue_doc=None, *, repo: str = ""
 ) -> list[dict]:
@@ -23227,6 +23410,8 @@ def resync_from_github(
         return out
 
     skip = {str(x).strip().lower() for x in (ignored or ()) if str(x).strip()}
+    focus_repo_keys = _resync_focus_repo_keys(home)
+    focus_issue_heal: dict[str, list] = {}
     desired: list[GitClaim] = []
     fetched: list[str] = []
     failed: list[str] = []
@@ -23292,8 +23477,31 @@ def resync_from_github(
             continue
         if issues_nm and pulls_nm:
             # FR #3212 / #4959: both lists unchanged - keep prior rows; surface as unchanged.
-            unchanged.append(repo)
-            continue
+            # FR #13919: focused repos always reconcile so open issues are not stranded
+            # behind dual ETag 304 while webhook delivery was missed.
+            if _repo_key(repo) not in focus_repo_keys:
+                unchanged.append(repo)
+                continue
+            try:
+                issues = _fetch_all_pages(issues_url, force=True)
+                issues_nm = False
+            except gab.NotModified:
+                issues = []
+            except Exception as e:  # noqa: BLE001
+                if _github_http_status(e) == 404:
+                    missing_repos.add(repo)
+                    note_repo_github_missing(repo)
+                failed.append(repo)
+                continue
+            try:
+                prs = _fetch_all_pages(pulls_url, force=True)
+                pulls_nm = False
+            except Exception as e:  # noqa: BLE001
+                if _github_http_status(e) == 404:
+                    missing_repos.add(repo)
+                    note_repo_github_missing(repo)
+                failed.append(repo)
+                continue
         # FR #13786: auto-close fr-digest parents before enqueue when children are all closed.
         if not issues_nm:
             with contextlib.suppress(Exception):
@@ -24255,6 +24463,8 @@ def resync_from_github(
                     state=state,
                 )
             )
+        if _repo_key(repo) in focus_repo_keys and isinstance(issues, list):
+            focus_issue_heal[repo] = list(issues)
 
     try:
         with _lock(home):
@@ -24875,7 +25085,21 @@ def resync_from_github(
                     )
             if harvest_stale_closed:
                 result["harvest_lesson_stale_auto_close"] = harvest_stale_closed
-            return result
+        fr_heal_added = 0
+        for frepo, issue_snap in focus_issue_heal.items():
+            heal_out = heal_open_issues_missing_fr(
+                home,
+                issue_snap,
+                repo=frepo,
+                open_pulls=open_pulls_map,
+                open_closes=open_closes_map,
+            )
+            if heal_out.get("ok"):
+                fr_heal_added += int(heal_out.get("added") or 0)
+        if fr_heal_added:
+            result["fr_heal_added"] = fr_heal_added
+            result["unaccepted"] = len(load_unaccepted(home))
+        return result
     except (TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
         return {"ok": False, "error": str(exc)}
 
