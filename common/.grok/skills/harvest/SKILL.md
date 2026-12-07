@@ -1293,6 +1293,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Tray Agents>Priority uses SYSTEM-owned vendor\priority; after PA rebuild install D:\tools and Desktop shortcut --- file bob FR to prefer tools FileVersion until elevated vendor sync exists.
 <!-- harvest-tip:intake-in_ens_683a8b7a1f66 -->
 - PA --install must set IconLocation to exe,0 for Desktop and Start Menu; never point Start Menu at sidecar priority.ico.
+<!-- harvest-tip:intake-in_ens_ee6a2ce9bbce -->
+- airc MRB: legacy Python +o/+h docs are ACCEPTABLE drift when FR scopes AircServiceNet .NET only --- pin OpPrefix not ChanPrivPrefixes in HasChanPriv
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
