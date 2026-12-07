@@ -33,6 +33,28 @@ def test_fr13938_vision_mode_from_md():
     assert intake.airc_vision_auth_mode_from_md(VISION_ANY_JOINED) == "any_joined"
 
 
+def test_fr13938_s3_any_joined_wins_over_stale_arch_line():
+    combined = (
+        "| S3 | Remote shell wire | ops/half-ops auth from any joined channel |\n"
+        "  auth: live +o/+h/+a/+q on control only (no operators.txt roster)\n"
+    )
+    assert intake.airc_vision_auth_mode_from_md(combined) == "any_joined"
+
+
+def test_fr13938_wrong_book_harvest_when_lesson_contradicts_live_vision():
+    mode = intake.airc_vision_auth_mode_from_md(intake._default_airc_vision_md())
+    wrong = intake._harvest_tip_bullet_wrong_book(
+        CONTROL_CHANNEL_LESSON, HARVEST_SKILL
+    )
+    if mode == "any_joined":
+        assert wrong is True
+    elif mode == "control_only":
+        assert (
+            intake._harvest_tip_bullet_wrong_book(CONTRADICTS_VISION, HARVEST_SKILL)
+            is True
+        )
+
+
 def test_fr13938_detects_off_vision_per_canonical_mode():
     assert intake.is_airc_auth_contradicts_vision_lesson(
         CONTRADICTS_VISION, vision_md=VISION_CONTROL_ONLY
