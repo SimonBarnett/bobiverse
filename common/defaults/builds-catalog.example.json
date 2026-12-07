@@ -61,5 +61,23 @@
     "dep": ["webhooks"],
     "version": "0.1.40",
     "ref": "main"
+  },
+  {
+    "name": "Priority Agent",
+    "yml": "SimonBarnett/priority-mcp:.bobiverse/build.yml",
+    "output": "D:\\Temp\\priority-agent-build",
+    "install": "flamingo",
+    "dep": ["priority-agent"],
+    "version": "",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves Agent",
+    "yml": "SimonBarnett/jeeves-mcp:.bobiverse/build.yml",
+    "output": "D:\\Temp\\jeeves-agent-build",
+    "install": "flamingo",
+    "dep": ["jeeves-agent"],
+    "version": "",
+    "ref": "main"
   }
 ]

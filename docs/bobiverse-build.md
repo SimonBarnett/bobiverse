@@ -50,6 +50,8 @@ build: !build preflight|status|cancel <n> | !build status | !build help  (versio
 
 Ops only (simon / bob-* ears). Catalog load is local-first (digest-home `builds-catalog.json`, then chair home; HTTP GET `/bob/v1/builds` only when both empty). List rows stay <= 400 UTF-8 bytes (`yml`/`dep`/`output` appear in dry-run only). `!build n` uses the catalog `yml` path as the recipe (optional `recipe=` on BUILD v1 for non-default paths). Blank version → next patch of latest numeric `vX.Y.Z[.W]` tag; no tags / lookup failure refuse with an explicit version required. `dep` is documentation only. Old `!build owner/repo …` is refused. No recipe → refuse. Same repo already building → refuse with running id.
 
+**Vendored tray agents (FR #13449):** `common/defaults/builds-catalog.example.json` may list `SimonBarnett/priority-mcp`, `SimonBarnett/jeeves-mcp`, and `SimonBarnett/skills-visionary` only after each repo ships `.bobiverse/build.yml` on `main` and an operator copies verified rows into digest-home `builds-catalog.json` (or SQL). Do not seed Plan Agent until `skills-visionary` lands its recipe (tracked in `SimonBarnett/skills-visionary#305`). Re-list the catalog after add/remove so `!build n` indices stay accurate.
+
 ## Work packages
 
 - **WP1:** recipe, classify, lock, `!build` CommandSpec/help, dry-run decide, docs
