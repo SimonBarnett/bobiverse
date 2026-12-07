@@ -10,7 +10,7 @@
    msiexec /i bob-0.1.24.msi /l*v "%ProgramData%\Bobiverse\logs\msi-bob-0124.log"
    ```
 
-   **airc drop-folder (FR #10030):** copy `airc-*.msi` into a folder; that folder becomes the install root (not `<ai root>\airc`). Default verbose log beside the MSI:
+   **airc drop-folder (FR #10030):** copy `airc-*.msi` into a folder; that folder becomes the install root on a **true** fresh install (not `<ai root>\airc`). **MajorUpgrade** skips `FindAircInstallDir` when `WIX_UPGRADE_DETECTED` is set so fleet upgrades keep the registered `INSTALLDIR` (e.g. `<ai root>\airc`; FR #14040). Default verbose log beside the MSI:
 
    ```text
    msiexec /i D:\drop\airc-0.1.24.msi /qn /l*v "D:\drop\airc-install.log"

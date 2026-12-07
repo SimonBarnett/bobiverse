@@ -1202,7 +1202,8 @@ function Build-Msi([string]$Name, [string]$Stage) {
 "@
     }
     $installDirUiSeq = if ($Name -eq 'airc') {
-        '      <Custom Action="FindAircInstallDir" Before="CostFinalize">NOT Installed</Custom>'
+        # FR #14040: NOT Installed is true on MajorUpgrade (new ProductCode); skip CA when upgrading so INSTALLDIR stays registered.
+        '      <Custom Action="FindAircInstallDir" Before="CostFinalize">NOT Installed AND NOT WIX_UPGRADE_DETECTED</Custom>'
     } else {
         @"
       <Custom Action="FindAiRoot" Before="CostInitialize">NOT AIROOT</Custom>
@@ -1210,7 +1211,7 @@ function Build-Msi([string]$Name, [string]$Stage) {
 "@
     }
     $installDirExecSeq = if ($Name -eq 'airc') {
-        '      <Custom Action="FindAircInstallDir" Before="CostFinalize">NOT Installed</Custom>'
+        '      <Custom Action="FindAircInstallDir" Before="CostFinalize">NOT Installed AND NOT WIX_UPGRADE_DETECTED</Custom>'
     } else {
         @"
       <Custom Action="FindAiRoot" Before="CostInitialize">NOT AIROOT</Custom>
