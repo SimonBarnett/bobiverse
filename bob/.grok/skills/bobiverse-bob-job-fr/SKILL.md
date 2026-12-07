@@ -109,6 +109,7 @@ Fleet installs (`C:\ai\bob`, etc.) are sparse git work trees. `.git/info/exclude
 ## Job worktree cleanup (FR #877 / FR #2727 / FR #3641 / FR #8023)
 
 * **FR #8023 fetch-before-add:** before `git worktree add`, `git -C <clone> fetch origin main` where `<clone>` is `$env:BOB_REPO_CLONE_bobiverse` when set, else the fleet install only when `git_refs_heads_writable` passes (FR #13581 / #13697: sync + seats serialize install fetch; on FETCH_HEAD Permission denied rebound to bridge/`_repo-clones` clone). FIX/MRB use PR head fetch (FR #8022). If fetch fails, stop and GIVEUP / NACK `worktree-create-failed:fetch`. New FR/UAT branches base only on `origin/main` after a successful fetch --- never a stale local `main`/`HEAD` fallback.
+* **FR #14025 operator playbook:** when install fetch returns FETCH_HEAD or index.lock Permission denied, run `python common/scripts/job_install_clone_playbook.py`; use `Get-BobiverseJobBareClonePath` or `Get-BobiverseJobRepoClonePath` under `BOB_JOB_WORKTREE_BASE` (complements FR #13752 bare-before-install resolve).
 * **FR #8023 low disk:** if free space on the job-worktree base volume is below MinFreeGB (default 2 / `BOB_JOB_WORKTREE_MIN_FREE_GB`), NACK `worktree-create-failed:disk` or GIVEUP and file a disk intake. Run `Clear-BobiverseJobWorktrees.ps1`; never hand-delete trees (FR #2727). Dirty, unpushed, or unknown trees are kept and reported --- never deleted.
 
 
