@@ -5626,6 +5626,10 @@ function Get-BobiverseBobTrayAgentsVendorTable {
             EnvReleaseTag = 'BOB_PRIORITY_AGENT_RELEASE_TAG'
             CsStartFn    = 'StartPriorityExe'
             WatchStartFn = 'Start-BobTrayPriorityExe'
+            # FR #13958 / FR #13962: tray + Start Menu resolve newest PriorityAgent; vendor path stays staged + fallback.
+            CsLaunchAlt    = 'Common.ResolvePriorityAgentExe'
+            WatchLaunchAlt = 'Get-BobTrayPriorityAgentExePath'
+            ShortcutAlt    = 'Resolve-BobiverseShortcutPriorityAgentExe'
         }
         [pscustomobject]@{
             Id           = 'jeeves'
@@ -5786,7 +5790,8 @@ function Get-BobiverseBobTrayAgentsMenuLabelsFromSources {
 function Assert-BobiverseBobTrayAgentsVendorGate {
     <#
       FR #11433: Agents submenu, staged vendor\ exes, and Get-BobiverseShortcutSpec must match
-      Get-BobiverseBobTrayAgentsVendorTable. Release MSI path refuses non-release manifest tags.
+      Get-BobiverseBobTrayAgentsVendorTable. FR #13962: Priority may resolve newest exe when vendor\ fallback stays pinned.
+      Release MSI path refuses non-release manifest tags.
     #>
     param(
         [Parameter(Mandatory)][string]$RepoRoot,
@@ -5828,6 +5833,9 @@ function Assert-BobiverseBobTrayAgentsVendorGate {
             $csSlash = $row.VendorRel.Replace('\', '\\')
             $fnVendorOk = $fnBody -match [regex]::Escape($csSlash)
         }
+        if (-not $fnVendorOk -and $row.CsLaunchAlt) {
+            $fnVendorOk = $fnBody -match [regex]::Escape([string]$row.CsLaunchAlt)
+        }
         if (-not $fnVendorOk) {
             throw ("FR #11433: {0} must launch {1}" -f $fn, $row.VendorRel)
         }
@@ -5841,6 +5849,9 @@ function Assert-BobiverseBobTrayAgentsVendorGate {
             $wqParts = @(($row.VendorRel -split '\\') | ForEach-Object { [regex]::Escape([char]39 + $_ + [char]39) })
             if ($wqParts.Count -gt 0) { $watchVendorOk = $wBody -match ($wqParts -join '.*') }
         }
+        if (-not $watchVendorOk -and $row.WatchLaunchAlt) {
+            $watchVendorOk = $wBody -match [regex]::Escape([string]$row.WatchLaunchAlt)
+        }
         if (-not $watchVendorOk) {
             throw ("FR #11433: {0} must launch {1}" -f $wFn, $row.VendorRel)
         }
@@ -5851,6 +5862,12 @@ function Assert-BobiverseBobTrayAgentsVendorGate {
         if (-not $specOk) {
             $sq = @(($row.VendorRel -split '\\') | ForEach-Object { [regex]::Escape([char]39 + $_ + [char]39) })
             if ($sq.Count -gt 0) { $specOk = $common -match ("Join-Path `$InstallRoot " + ($sq -join '.*')) }
+        }
+        if (-not $specOk -and $row.ShortcutAlt) {
+            $specOk = $common -match [regex]::Escape([string]$row.ShortcutAlt)
+            if ($specOk) {
+                $specOk = $common -match [regex]::Escape($row.VendorRel)
+            }
         }
         if (-not $specOk) {
             throw ("FR #11433: Start Menu shortcut for {0} must target {1}" -f $row.MenuLabel, $row.VendorRel)
