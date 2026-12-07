@@ -299,8 +299,45 @@ def bridge_clone_candidates(bridge: str, leaf: str) -> list[str]:
     ]
 
 
+def bare_mirror_dir_names(leaf: str) -> list[str]:
+    """Bare repo folder names under ``<base>/<leaf>/`` (FR #13752, #14038)."""
+    name = str(leaf or "").strip()
+    if not name:
+        return []
+    out: list[str] = []
+    for cand in (f"{name}.git", f"{name}-clone"):
+        if cand not in out:
+            out.append(cand)
+    return out
+
+
+def _legacy_operator_worktree_bases(env: dict) -> list[str]:
+    """Existing operator mirrors (e.g. agentic_irc worktrees) before bobiverse layout (FR #14038)."""
+    bases: list[str] = []
+    seen: set[str] = set()
+
+    def add_dir(path: Path) -> None:
+        try:
+            if not path.is_dir():
+                return
+        except OSError:
+            return
+        key = str(path)
+        if key in seen:
+            return
+        seen.add(key)
+        bases.append(key)
+
+    ai_root = str(env.get("BOB_AI_ROOT") or "").strip().strip('"')
+    if ai_root:
+        add_dir(Path(ai_root) / "worktrees")
+    for raw in (r"D:\ai\agentic_irc\worktrees", r"C:\ai\agentic_irc\worktrees"):
+        add_dir(Path(raw))
+    return bases
+
+
 def _job_worktree_base_hints(env: dict) -> list[str]:
-    """Bases to probe for ``<base>/<leaf>/<leaf>.git`` bare mirrors (FR #13752)."""
+    """Bases to probe for bare mirrors under ``<base>/<leaf>/`` (FR #13752 / #14038)."""
     hints: list[str] = []
     seen: set[str] = set()
 
@@ -318,22 +355,25 @@ def _job_worktree_base_hints(env: dict) -> list[str]:
     bridge = str(env.get("BOB_BRIDGE_HOME") or "").strip()
     if bridge:
         add(str(Path(bridge) / "worktrees"))
+    for legacy in _legacy_operator_worktree_bases(env):
+        add(legacy)
     return hints
 
 
 def job_worktree_bare_clone_paths(env: dict, leaf: str) -> list[str]:
-    """``<job-worktree-base>/<leaf>/<leaf>.git`` candidates (never invented)."""
+    """Bare mirror paths under job-worktree bases (never invented)."""
     if not leaf:
         return []
     out: list[str] = []
     seen: set[str] = set()
     for base in _job_worktree_base_hints(env):
-        cand = Path(base) / leaf / f"{leaf}.git"
-        key = str(cand)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(key)
+        for dir_name in bare_mirror_dir_names(leaf):
+            cand = Path(base) / leaf / dir_name
+            key = str(cand)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(key)
     return out
 
 
@@ -345,7 +385,8 @@ def resolve_repo_clone(
     """Locate the machine clone for *repo*. Never invents a path; never clones.
 
     Order: ``BOB_REPO_CLONE_<leaf>``, job-worktree bare ``<base>/<leaf>/<leaf>.git``
-    (FR #13752), bob-bridge stores, ``BOB_AI_ROOT\\<leaf>``,
+    or legacy ``<leaf>-clone`` (FR #13752 / #14038), bob-bridge stores,
+    ``BOB_AI_ROOT\\<leaf>``,
     ``BOB_JOB_WORKTREE_BASE\\_repo-clones\\<leaf>``, then bobiverse install_root only
     when git metadata is writable (FR #13581). Bare ``BOB_REPO_CLONE`` is ignored.
     """

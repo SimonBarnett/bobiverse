@@ -173,6 +173,7 @@ A PyInstaller onefile `bob-worker.exe` (or hashed `bob-worker-<hash>.exe`) is **
 * At agent start, bob-worker **atomically rewrites** <ai root>\bob\worker\.bobiverse-seat with the live nick and pid (replaces any stale file from an older session).
 * Every agent child inherits **$env:BOB_JOB_WORKTREE_BASE** (resolved like Get-BobiverseJobWorktreeBase / FR #4988; directory created if missing). When OpenCode has prepared a job tree, **$env:BOB_JOB_WORKTREE** is the exact path. Seats must use these env vars and **never search drives** for ai\worktrees.
 * **FR #14025:** when install-root `git fetch` hits FETCH_HEAD/index.lock Permission denied (ircBob/SYSTEM), run **`python common/scripts/job_install_clone_playbook.py`**; use **`Get-BobiverseJobBareClonePath`** (`<base>\<leaf>\<leaf>.git`, FR #13752) or **`Get-BobiverseJobRepoClonePath`** (`<base>\_repo-clones\<leaf>`) and set **`BOB_REPO_CLONE_<leaf>`**; fetch and worktree-add from that clone, never `<ai root>\bob`.
+* **FR #14038 legacy bare `bobiverse-clone`:** `repo_clone_store.resolve_repo_clone` also probes `D:\ai\agentic_irc\worktrees\bobiverse\bobiverse-clone` (and `C:\…`) when the marchhare-class operator mirror already exists; cloud MRB/FR seats pin `BOB_REPO_CLONE_bobiverse` off the install without fetching the fleet sparse tree.
 * Seats run **Windows PowerShell 5.1**: use Get-ChildItem -Depth, not -MaxDepth (that parameter is PowerShell 7+).
 * Outbox path rules from FR #6333 are unchanged (BOB_OUTBOX run-dir vs OpenCode <worktree>\.bob\outbox.txt).
 
