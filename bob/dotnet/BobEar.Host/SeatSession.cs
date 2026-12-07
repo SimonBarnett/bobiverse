@@ -946,6 +946,17 @@ public sealed class SeatSession : IDisposable
                 return text;
             }
         }
+        // FR #13881: interactive-task wrapper may omit agent.exit; Process still records exit.
+        try
+        {
+            if (agent.HasExited)
+            {
+                return agent.ExitCode.ToString();
+            }
+        }
+        catch (Exception)
+        {
+        }
         return "unknown";
     }
 
