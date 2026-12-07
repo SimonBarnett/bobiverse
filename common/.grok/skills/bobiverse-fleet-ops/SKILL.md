@@ -257,4 +257,6 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - GHA PowerShell CI calling Build-BobEarNet.ps1 with probe args must splat a hashtable (@BuildArgs), not a string array (@Argv), or params bind positionally to Version.
 <!-- harvest-tip:intake-in_ens_0c3da75e9205 -->
 - build-webhooks-exe pin tests must not glob test_*webhook* (pulls monitor heal); freeze gitcust into webhooks.exe; gitcust _save_sql upserts under Hours FK
+<!-- harvest-tip:intake-in_ens_fa2ea47cd97f -->
+- When heal reports service absent and no updater backup, pass StateDir into Restore-BobiverseServiceAfterFailedInstall and reregister from InstallRoot before intake. Same home as FR #13967 / install recovery (FR #2948 class: fleet-ops, never harvest).
 <!-- harvest-lessons-eof -->
