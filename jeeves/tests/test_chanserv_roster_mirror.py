@@ -86,6 +86,7 @@ def test_ttl_due(tmp_path):
     assert rm.registry_age_s(tmp_path, now=5100.0) == 100.0
 
 
+@pytest.mark.jeeves_empty_registry
 def test_no_hardcoded_fleet_fallback(tmp_path):
     assert not hasattr(bobreport, "FLEET_MACHINE_IDS")
     assert bobreport.roster_machine_ids(tmp_path) == ()

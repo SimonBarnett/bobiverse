@@ -141,6 +141,20 @@ def test_fr13206_heal_resumes_paused_then_ok(tmp_path, monkeypatch):
         if state["ircJeeves"] == "Running"
         else (False, 502, "http=502"),
     )
+    monkeypatch.setattr(
+        health,
+        "probe_local_digest",
+        lambda *a, **k: (True, 200, "status=200")
+        if state["ircJeeves"] == "Running"
+        else (False, 0, "refused"),
+    )
+    monkeypatch.setattr(
+        health,
+        "probe_public_digest",
+        lambda *a, **k: (True, 200, "status=200")
+        if state["ircJeeves"] == "Running"
+        else (False, 502, "http=502"),
+    )
     monkeypatch.setattr(health, "heal_start_ircjeeves", _heal_start)
     monkeypatch.setattr(
         health,
