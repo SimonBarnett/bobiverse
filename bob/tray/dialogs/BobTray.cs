@@ -2742,10 +2742,10 @@ namespace BobDialogs
             return JeevesJDrive.Present(driveRoot);
         }
 
-        // FR #8699 / BOB-50: Agents > Priority starts vendor\priority\PriorityAgent.exe.
+        // FR #8699 / BOB-50; FR #13927: resolve PriorityAgent.exe (env, newer tools vs vendor, else vendor).
         void StartPriorityExe()
         {
-            string exe = Path.Combine(root, "vendor\\priority\\PriorityAgent.exe");
+            string exe = Common.ResolvePriorityAgentExe(root);
             string model = WeightsLaunchField("Priority", "model");
             string context = WeightsLaunchField("Priority", "context");
             string effort = WeightsLaunchField("Priority", "effort");

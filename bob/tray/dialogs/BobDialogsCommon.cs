@@ -162,6 +162,37 @@ namespace BobDialogs
             return "unknown";
         }
 
+        // FR #13927: tray start prefers newer tools build when vendor is stale/SYSTEM-owned.
+        public static string ResolvePriorityAgentExe(string root)
+        {
+            string env = (Environment.GetEnvironmentVariable("PRIORITY_AGENT_EXE") ?? "").Trim();
+            if (env.Length > 0) return env;
+            string vendor = Path.Combine(root ?? "", "vendor", "priority", "PriorityAgent.exe");
+            string tools = @"D:\tools\PriorityAgent\PriorityAgent.exe";
+            bool hasVendor = File.Exists(vendor);
+            bool hasTools = File.Exists(tools);
+            if (!hasVendor && !hasTools) return vendor;
+            if (hasVendor && !hasTools) return vendor;
+            if (!hasVendor && hasTools) return tools;
+            return ComparePriorityAgentFileVersion(tools, vendor) >= 0 ? tools : vendor;
+        }
+
+        static int ComparePriorityAgentFileVersion(string pathA, string pathB)
+        {
+            return PriorityAgentFileVersion(pathA).CompareTo(PriorityAgentFileVersion(pathB));
+        }
+
+        static Version PriorityAgentFileVersion(string path)
+        {
+            try
+            {
+                string fv = (FileVersionInfo.GetVersionInfo(path).FileVersion ?? "").Trim();
+                if (fv.Length == 0) return new Version(0, 0, 0, 0);
+                return new Version(fv);
+            }
+            catch { return new Version(0, 0, 0, 0); }
+        }
+
         public static string PriorityVersion(string root)
         {
             foreach (string dir in PriorityCandidateDirs(root))
