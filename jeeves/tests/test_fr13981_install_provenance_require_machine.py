@@ -84,3 +84,25 @@ def test_fr13981_stamp_persists_on_12193_row():
     gitclaim._stamp_require_machine(row)
     assert row["require_machine"] == "marchhare"
     assert gitclaim.row_require_machine(row) == "marchhare"
+
+
+def test_fr13981_install_provenance_without_monitor_line_unpinned():
+    body = _ISSUE_12193_BODY.replace(
+        "Do not install from this non-chair monitor.", "Operator installs from shop only."
+    )
+    assert (
+        gitclaim.infer_bobiverse_install_provenance_machine(
+            title="bob install lag", body=body
+        )
+        == ""
+    )
+
+
+def test_fr13981_offer_gap_title_blocks_inference_without_hard_unpin():
+    assert (
+        gitclaim.infer_bobiverse_install_provenance_machine(
+            title="offer-gap: FR #12193 offered to redqueen monitor",
+            body=_ISSUE_12193_BODY,
+        )
+        == ""
+    )
