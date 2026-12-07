@@ -16,6 +16,10 @@ on:
       - common/scripts/bobreport.py
       - jeeves/scripts/Build-Webhooks.ps1
       - common/tests/test_fr13654_pool_merge_keeps_worker_row.py
+      - common/tests/test_fr13884_gitcust_save_sql_upsert.py
+      - common/tests/test_fr9982_gitcust_webhook.py
+      - jeeves/tests/test_fr13896_webhooks_exe_ci_pins.py
+      - jeeves/tests/webhooks_exe_ci_pins.py
       - common/requirements-freeze.txt
   push:
     branches: [main]
@@ -28,6 +32,10 @@ on:
       - common/scripts/bobreport.py
       - jeeves/scripts/Build-Webhooks.ps1
       - common/tests/test_fr13654_pool_merge_keeps_worker_row.py
+      - common/tests/test_fr13884_gitcust_save_sql_upsert.py
+      - common/tests/test_fr9982_gitcust_webhook.py
+      - jeeves/tests/test_fr13896_webhooks_exe_ci_pins.py
+      - jeeves/tests/webhooks_exe_ci_pins.py
 
 concurrency:
   group: build-webhooks-exe-${{ github.event.pull_request.number || github.ref }}
@@ -59,13 +67,9 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/jeeves/scripts;${{ github.workspace }}/common/scripts;${{ github.workspace }}/common/tests;${{ github.workspace }}/jeeves/tests
         run: |
-          $root = (Get-Location).Path
-          # API freeze pins only (avoid monitor heal / roster fixtures that match *webhook*).
-          $pins = @(
-            "$root\common\tests\test_github_db_webhook.py",
-            "$root\common\tests\test_fr13884_gitcust_save_sql_upsert.py",
-            "$root\common\tests\test_fr9982_gitcust_webhook.py"
-          )
+          $pinJson = python -c "from webhooks_exe_ci_pins import pytest_argv; import json; print(json.dumps(pytest_argv()))"
+          if ($LASTEXITCODE -ne 0) { throw "webhooks_exe_ci_pins.py exit $LASTEXITCODE" }
+          $pins = @($pinJson | ConvertFrom-Json)
           python -m pytest @pins -q --tb=short -p no:cacheprovider --timeout=180 --timeout-method=thread
           if ($LASTEXITCODE -ne 0) { throw "webhooks pytest exit $LASTEXITCODE" }
 
