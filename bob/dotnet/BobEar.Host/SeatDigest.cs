@@ -27,6 +27,9 @@ public static class SeatDigest
 
     public static List<string> Captured { get; } = new();
 
+    /// <summary>Last merge payload (for host self-checks).</summary>
+    public static Dictionary<string, object>? LastMergePayloadForTests { get; private set; }
+
     /// <summary>Last merge payloads when <see cref="Capture"/> is active (offline checks).</summary>
     public static List<Dictionary<string, object>> CapturedMerges { get; } = new();
 
@@ -108,12 +111,18 @@ public static class SeatDigest
         Send(Worker("worker-work", machine, nick, "doing", shown, model, kind, typed), "doing " + nick + " " + shown, log);
     }
 
-    public static void Remove(string machine, string nick, Action<string> log)
+    public static void Remove(string machine, string nick, Action<string> log, bool force = false)
     {
+        var mid = machine.Trim().ToLowerInvariant();
+        if (!force && ShopRoster.TryMembers(mid, out var present) && present.Contains(nick))
+        {
+            log("digest remove skipped " + nick + " still in " + ShopRoster.Channel(mid));
+            return;
+        }
         Send(new Dictionary<string, object>
         {
             ["op"] = "worker-remove",
-            ["machine"] = machine.Trim().ToLowerInvariant(),
+            ["machine"] = mid,
             ["nick"] = nick,
         }, "remove " + nick, log);
         Untrack(nick);
@@ -219,14 +228,14 @@ public static class SeatDigest
         var mid = machine.Trim().ToLowerInvariant();
         var fetched = clock.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
         var err = error ?? "xai weekly billing is not reachable";
-        var meterErr = err.Contains("auth.json login is expired", StringComparison.Ordinal) ? XaiGrokLoginExpired : err;
+        var meterErr = err.Contains("auth.json", StringComparison.Ordinal) || err.Contains("login is expired", StringComparison.Ordinal)
+            ? XaiGrokLoginExpired
+            : err;
         var meter = new Dictionary<string, object>
         {
             ["provider"] = "xai",
             ["window"] = "weekly",
             ["direction"] = "remaining",
-            ["remaining_pct"] = null!,
-            ["used_pct"] = null!,
             ["weekly_known"] = false,
             ["source"] = XaiBillingSource,
             ["fetched_at"] = fetched,
@@ -245,7 +254,6 @@ public static class SeatDigest
             ["machine"] = mid,
             ["id"] = mid,
             ["online"] = true,
-            ["weekly"] = null!,
             ["weekly_known"] = false,
             ["xai_weekly"] = meter,
             ["xai"] = meter,
@@ -444,13 +452,17 @@ public static class SeatDigest
 
     static void Send(Dictionary<string, object> payload, string caption, Action<string> log)
     {
+        if (payload.TryGetValue("op", out var opObj) && opObj is string op && op == "merge")
+        {
+            LastMergePayloadForTests = new Dictionary<string, object>(payload);
+        }
         RememberWorkerPost(payload);
         if (Capture())
         {
             lock (Gate)
             {
                 Captured.Add(caption);
-                if (payload.TryGetValue("op", out var opObj) && opObj is string op && op == "merge")
+                if (payload.TryGetValue("op", out var capOp) && capOp is string capOpName && capOpName == "merge")
                 {
                     CapturedMerges.Add(new Dictionary<string, object>(payload));
                 }
@@ -757,7 +769,7 @@ public static class SeatDigest
             }
             try
             {
-                Remove(row[..cut], row[(cut + 1)..], _ => { });
+                Remove(row[..cut], row[(cut + 1)..], _ => { }, force: true);
             }
             catch (Exception)
             {

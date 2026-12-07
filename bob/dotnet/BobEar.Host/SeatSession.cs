@@ -478,7 +478,10 @@ public sealed class SeatSession : IDisposable
         {
             try
             {
-                SeatDigest.Remove(machine, nick, line => Say(installRoot, nick, log, line));
+                if (!owned || Volatile.Read(ref _running) == 0)
+                {
+                    SeatDigest.Remove(machine, nick, line => Say(installRoot, nick, log, line));
+                }
             }
             catch (Exception)
             {
