@@ -965,7 +965,10 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"bored_reader_try_lock|"
     r"\bbored_reader\b|"
     r"re-offered\s+or\s+already[- ]merged\s+mrb|"
-    r"already[- ]merged\s+mrb"
+    r"already[- ]merged\s+mrb|"
+    r"\bcloud\s+mrb\b|"
+    r"prime_cloud_seat_config|"
+    r"rebind_clone_after_install_fetch_failure"
     r")"
 )
 
