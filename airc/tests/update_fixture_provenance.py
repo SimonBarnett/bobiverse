@@ -48,6 +48,8 @@ def fixture_update_env(extra: dict | None = None) -> dict:
     }
     e["BOB_CRASH_REPORT"] = "local-only"
     e["BOBIVERSE_CRASH_REPORT"] = "local-only"
+    # FR #13797: bypass Machine-scope BOBIVERSE_NO_UPDATE on cloud seats (Get-OptOutReason).
+    e["BOBIVERSE_UPDATE_TEST_HOOK"] = "1"
     # Fixture InstallRoot has stamped BUILD.json; treat candidate as containing it.
     e["BOBIVERSE_SELF_UPDATE_COMPARE_STATUS"] = "ahead"
     if extra:
