@@ -98,3 +98,11 @@ def test_assign_row_refuses_closed_fr_via_snapshot(tmp_path: Path, monkeypatch):
     assert st == "refused"
     left = {r["id"] for r in gitclaim.load_unaccepted(home)}
     assert "#13423" not in left
+
+
+def test_fr_row_offerable_false_when_absent_from_resync_snapshot():
+    doc = _snap_doc(["13901"], "13423")
+    row = next(r for r in doc["unaccepted"] if r["id"] == "#13423")
+    assert not gitclaim.fr_row_offerable(row, doc=doc)
+    open_row = next(r for r in doc["unaccepted"] if r["id"] == "#13901")
+    assert gitclaim.fr_row_offerable(open_row, doc=doc)
