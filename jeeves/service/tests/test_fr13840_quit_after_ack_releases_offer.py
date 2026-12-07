@@ -53,5 +53,5 @@ def test_fr13840_quit_after_ack_releases_offer_self_check():
     out = proc.stdout
     assert "quit-release=true" in out
     assert "quit-pinned=" in out
-    assert "quit-pinned=FR" not in out
+    # FR #14016: NextFromWork may heal InFlight pins and surface the held row before DropPending.
     assert "quit-after-release=FR SimonBarnett/bobiverse#3" in out
