@@ -1316,11 +1316,16 @@ def harvest_promote_pending_missing_main_path(
     return None
 
 
-# FR #13644: harvest lessons that only restate merged product FR acceptance.
+# FR #13644 / FR #14044: harvest lessons that only restate merged product FR acceptance.
+_PRODUCT_MRB_DURABLE_DOC_PATHS: tuple[str, ...] = (
+    "common/docs/post-install.md",
+)
 _PRODUCT_LESSON_INFER_PATHS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("load_catalog_file", "builds-catalog"), "common/scripts/builds_catalog.py"),
     (("handle_builds_get",), "common/scripts/builds_catalog.py"),
     (("/bob/v1/builds", "catalog"), "common/scripts/builds_catalog.py"),
+    (("findaircinstalldir", "wix_upgrade_detected"), "common/scripts/Pack-BobiverseRelease.ps1"),
+    (("findaircinstalldir",), "common/packaging/FindAircInstallDir.js"),
 )
 
 
@@ -1378,10 +1383,13 @@ def _lesson_overlaps_product_acceptance(lesson: str, product_blob: str) -> bool:
         "builds-catalog",
         "handle_builds_get",
         "/bob/v1/builds",
+        "findaircinstalldir",
+        "wix_upgrade_detected",
+        "majorupgrade",
     ):
         if token in lesson_l and token.replace("-", "") in product_l.replace("-", ""):
             return True
-    return False
+    return lesson_covered_by_existing_md(product_blob, lesson)
 
 
 def _closed_fr_product_acceptance_on_main(
@@ -1404,6 +1412,12 @@ def _closed_fr_product_acceptance_on_main(
         test_body = _filer_get_file(filer, repo, test_path)
         if marker in test_body.lower() and _lesson_overlaps_product_acceptance(
             lesson, test_body
+        ):
+            return True
+    for doc in _PRODUCT_MRB_DURABLE_DOC_PATHS:
+        doc_body = _filer_get_file(filer, repo, doc)
+        if marker in str(doc_body or "").lower() and _lesson_overlaps_product_acceptance(
+            lesson, doc_body
         ):
             return True
     return False
@@ -1435,19 +1449,85 @@ def harvest_lesson_restates_merged_product_fr(
     return False
 
 
+def merged_product_fr_covered_tip_markers(
+    filer: Any, repo: str, lesson: str, cite_blob: str
+) -> list[str]:
+    """On-main product acceptance markers for a merged FR lesson (FR #14044)."""
+    markers: list[str] = []
+    seen: set[str] = set()
+    getter = getattr(filer, "get_issue_state", None)
+    if not callable(getter):
+        return markers
+    target = str(repo or "").strip()
+    if not target:
+        return markers
+    blob = f"{lesson}\n{cite_blob}"
+    for num in cited_bobiverse_fr_numbers(blob):
+        try:
+            st = getter(target, num)
+        except GitHubDown:
+            continue
+        if str(st or "").lower() != "closed":
+            continue
+        if not _closed_fr_product_acceptance_on_main(
+            filer, target, num, lesson, cite_blob
+        ):
+            continue
+        for mk in (f"product-fr-{int(num)}",):
+            if mk not in seen:
+                seen.add(mk)
+                markers.append(mk)
+        fr_tag = f"fr #{int(num)}"
+        test_path = _find_fr_test_path_on_main(filer, target, num)
+        if test_path:
+            mk = f"product-main:{test_path}"
+            if mk not in seen:
+                seen.add(mk)
+                markers.append(mk)
+        for doc in _PRODUCT_MRB_DURABLE_DOC_PATHS:
+            body = _filer_get_file(filer, target, doc)
+            if fr_tag in str(body or "").lower() and _lesson_overlaps_product_acceptance(
+                lesson, body
+            ):
+                mk = f"product-main:{doc}"
+                if mk not in seen:
+                    seen.add(mk)
+                    markers.append(mk)
+        for path in _infer_product_script_paths_from_lesson(
+            lesson, lesson_cited_product_script_paths(blob)
+        ):
+            body = _filer_get_file(filer, target, path)
+            if fr_tag in str(body or "").lower() and _lesson_overlaps_product_acceptance(
+                lesson, body
+            ):
+                mk = f"product-main:{path}"
+                if mk not in seen:
+                    seen.add(mk)
+                    markers.append(mk)
+    return markers
+
+
 def filter_harvest_merged_product_fr_lessons(
     filer: Any, repo: str, lessons: list[str], cite_blob: str
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
     """Drop lessons that only document merged product FR acceptance (FR #13644)."""
     out: list[str] = []
+    markers: list[str] = []
+    seen_markers: set[str] = set()
     for raw in lessons or []:
         line = str(raw or "").strip()
         if not line:
             continue
         if harvest_lesson_restates_merged_product_fr(filer, repo, line, cite_blob):
+            for mk in merged_product_fr_covered_tip_markers(
+                filer, repo, line, cite_blob
+            ):
+                if mk not in seen_markers:
+                    seen_markers.add(mk)
+                    markers.append(mk)
             continue
         out.append(line)
-    return out
+    return out, markers
 
 
 def harvest_all_lessons_restate_merged_product_fr(
@@ -5211,6 +5291,17 @@ def file_submission(
                     rec["lesson_count"] = 0
                     rec["queued"] = False
                     rec["product_fr_on_main"] = True
+                    product_markers: list[str] = []
+                    seen_pm: set[str] = set()
+                    for row in lessons:
+                        for mk in merged_product_fr_covered_tip_markers(
+                            filer, repo, str(row or ""), lesson_blob
+                        ):
+                            if mk not in seen_pm:
+                                seen_pm.add(mk)
+                                product_markers.append(mk)
+                    if product_markers:
+                        rec["covered_tip_markers"] = product_markers
                     _save_record(home, rec)
                     return rec
                 # FR #2991: thin FAIL-supersede already-covered twins never open lesson(harvest).
@@ -5374,20 +5465,23 @@ def file_submission(
                 new_lessons = filter_vision_contradicting_lessons(
                     new_lessons, vision_md=airc_vision_md
                 )
-                new_lessons = filter_harvest_merged_product_fr_lessons(
+                new_lessons, product_markers = filter_harvest_merged_product_fr_lessons(
                     filer, repo, new_lessons, lesson_blob
                 )
-                covered_markers: list[str] = []
+                covered_markers: list[str] = list(product_markers)
+                seen_markers = set(covered_markers)
                 if harvest_book and _norm_repo_rel_path(skill_path) == (
                     "common/.grok/skills/harvest/SKILL.md"
                 ):
-                    new_lessons, covered_markers = (
+                    new_lessons, foreign_markers = (
                         filter_foreign_fr_lessons_by_main_tip_incidents(
                             main_branch_md, new_lessons
                         )
                     )
-                    if covered_markers:
-                        rec["covered_tip_markers"] = covered_markers
+                    for mk in foreign_markers:
+                        if mk not in seen_markers:
+                            seen_markers.add(mk)
+                            covered_markers.append(mk)
                 new_lessons = filter_lessons_not_on_main_harvest_tip_markers(
                     main_branch_md, new_lessons
                 )
@@ -5396,6 +5490,8 @@ def file_submission(
                     rec["skill_book"] = book
                     rec["lesson_count"] = 0
                     rec["queued"] = False
+                    if product_markers:
+                        rec["product_fr_on_main"] = True
                     if covered_markers:
                         rec["covered_tip_markers"] = covered_markers
                     _save_record(home, rec)
