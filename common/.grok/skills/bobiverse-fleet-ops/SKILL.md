@@ -240,7 +240,7 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - gh pr checks exit 8 means the checks are still pending, not failed. Stacked covering PRs that contain the earlier commits must be merged with merge commits; a squash makes the next pull request replay the same tree.
 - From PowerShell, gh api graphql strips quotes around string literals. Pass owner and name as GraphQL variables.
 - MarchHare unelevated Administrator cannot write the bob install root and schtasks /Create /RU SYSTEM returns Access is denied. Removing NSSM ircBob and installing bob-ear 4.0.0 must run elevated. Do not report the service changed.
-- bob-ear 4.0.0 EarWorker only waits and never opens WSS. Do not point ircBob at that exe until the host joins (FR #13450). Install-BobEarNetService.ps1 still throws on a live SCM change (FR #13451). Both are tip-priority on Digest #13452 with no Depends-on while that digest is held.
+- bob-ear 4.0.0 EarWorker calls EarDial.RunForever so registration-timeout, socket-closed, and sasl-fail log reconnect attempt=, back off 1s-60s, and open a new WSS until the service stops (PR #13974). Install-BobEarNetService.ps1 still throws on a live SCM change (FR #13451).
 <!-- harvest-tip:intake-in_278f2349fbe64cf6 -->
 - bob-ear WSS SASL: send AUTHENTICATE PLAIN after CAP ACK, then the payload, then CAP END, and only then NICK. A probe=001 without SASL does not prove the live nick joined. If the join is not logged, recreate the previous service with sc create, reg import, and sc start. reg import after sc delete alone leaves SCM at 1060.
 <!-- harvest-tip:intake-in_ens_660393eb9e9a -->
