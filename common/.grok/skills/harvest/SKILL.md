@@ -1297,8 +1297,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Machine ProgramData Bobiverse\Priority.lnk used bob-systray.ico; fix Add-Spec to exe,0 and write per-user Bobiverse\Priority.lnk via PA --install. Console inherits tray icon unless WM_SETICON from exe.
 <!-- harvest-tip:intake-in_ens_d4febdcc6bdb -->
 - Shop nothing queued / stuck paused=no seats with open GitHub work is FAIL: check net8-irc.log (not only python stdout), Restart-Service ircJeeves when reconnect skipped, then verify idle seats ACK offerable MRBs; file regression of #13919/#9885.
-<!-- harvest-tip:intake-in_ens_3e61469553e0 -->
-- On held fr-digest children: hostile-review the tip, post PASS @ head SHA, comment held-not-merged, skip merge_gate --merge, DONE PASS.
 <!-- harvest-tip:intake-in_ens_56c1270ff355 -->
 - Order-dependent jeeves pytest: autoseeded fleet registry invalidates redqueen seat nicks; health probes need tmp_path + mocks; stuck-sweep pause capacity must snapshot before digest bookkeeping flips doing to idle.
 <!-- harvest-lessons-eof -->
