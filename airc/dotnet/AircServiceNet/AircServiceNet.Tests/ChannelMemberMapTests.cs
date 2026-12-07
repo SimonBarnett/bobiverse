@@ -9,11 +9,33 @@ public sealed class ChannelMemberMapTests
     {
         var map = new ChannelMemberMap();
         map.SetChannel("#acme");
-        map.ApplyNames("@simon plain");
+        map.ApplyNames("#acme", "@simon plain");
         map.MarkSynced();
         Assert.True(map.HasChanPriv("simon"));
         Assert.False(map.HasChanPriv("plain"));
         map.OnMode("#acme", "+o", new[] { "plain" });
         Assert.True(map.HasChanPriv("plain"));
+    }
+
+    [Fact]
+    public void Op_on_other_channel_grants_auth_when_plain_on_shop()
+    {
+        var map = new ChannelMemberMap();
+        map.SetChannel("#shop");
+        map.ApplyNames("#shop", "plainnick");
+        map.ApplyNames("#other", "@plainnick");
+        map.MarkSynced();
+        Assert.True(map.HasChanPriv("plainnick"));
+    }
+
+    [Fact]
+    public void Voice_only_on_all_joined_channels_denies()
+    {
+        var map = new ChannelMemberMap();
+        map.SetChannel("#shop");
+        map.ApplyNames("#shop", "+voiced");
+        map.ApplyNames("#other", "+voiced");
+        map.MarkSynced();
+        Assert.False(map.HasChanPriv("voiced"));
     }
 }

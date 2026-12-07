@@ -261,9 +261,9 @@ public sealed class IrcSession
                 _ = RequestNamesAsync();
             }
 
-            if (SameChannel(chan, _channel))
+            if (!string.IsNullOrEmpty(chan))
             {
-                _memberMap.OnJoin(who);
+                _memberMap.OnJoin(chan, who);
             }
 
             return;
@@ -515,18 +515,18 @@ public sealed class IrcSession
         if (cmd == "353")
         {
             var ch = NamesChannel();
-            if (!SameChannel(ch, _channel))
+            if (string.IsNullOrEmpty(ch))
             {
                 return;
             }
 
-            if (_memberMap.Synced)
+            if (SameChannel(ch, _channel) && _memberMap.Synced)
             {
                 _memberMap.SetChannel(_channel);
             }
 
             var names = msg.Args.Count > 0 ? msg.Args[^1] : "";
-            _memberMap.ApplyNames(names);
+            _memberMap.ApplyNames(ch, names);
             return;
         }
 
@@ -553,9 +553,9 @@ public sealed class IrcSession
         {
             var who = IrcMessage.NickFromPrefix(msg.Prefix);
             var ch = msg.Args.Count > 0 ? msg.Args[0] : "";
-            if (SameChannel(ch, _channel))
+            if (!string.IsNullOrEmpty(ch))
             {
-                _memberMap.OnPart(who);
+                _memberMap.OnPart(ch, who);
             }
 
             return;
@@ -571,9 +571,9 @@ public sealed class IrcSession
         {
             var ch = msg.Args.Count > 0 ? msg.Args[0] : "";
             var knick = msg.Args.Count > 1 ? msg.Args[1] : "";
-            if (SameChannel(ch, _channel) && !string.IsNullOrEmpty(knick))
+            if (!string.IsNullOrEmpty(ch) && !string.IsNullOrEmpty(knick))
             {
-                _memberMap.OnKick(knick);
+                _memberMap.OnKick(ch, knick);
             }
 
             return;
@@ -596,7 +596,7 @@ public sealed class IrcSession
             var ch = msg.Args.Count > 0 ? msg.Args[0] : "";
             var modes = msg.Args.Count > 1 ? msg.Args[1] : "";
             var modeArgs = msg.Args.Count > 2 ? msg.Args.Skip(2).ToList() : new List<string>();
-            if (SameChannel(ch, _channel))
+            if (!string.IsNullOrEmpty(ch))
             {
                 _memberMap.OnMode(ch, modes, modeArgs);
             }
