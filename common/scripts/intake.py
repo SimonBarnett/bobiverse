@@ -451,6 +451,9 @@ _SKILL_BOOK_KEYWORD_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("mrb", "hostile"), "bobiverse-bob-job-mrb"),
     (("mrb",), "bobiverse-bob-job-mrb"),
     (("uat",), "bobiverse-bob-job-uat"),
+    # FR #13922: chair queue-gap !bored / digest vs queue.unaccepted playbooks.
+    (("offerable_count", "queue.unaccepted"), "bobiverse-jeeves-troubleshooting"),
+    (("!bored", "offerable_count"), "bobiverse-jeeves-troubleshooting"),
     (("jeeves", "monitor"), "bobiverse-jeeves-monitor"),
     (("jeeves",), "bobiverse-jeeves"),
     (("airc",), "bobiverse-airc"),
@@ -482,6 +485,9 @@ _SOFT_HARVEST_OVERRIDE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("carry", "window"), "bobiverse-bob-troubleshooting"),
     (("pool", "xai-weekly"), "bobiverse-bob-troubleshooting"),
     (("xai_weekly",), "bobiverse-bob-troubleshooting"),
+    # FR #13922: same chair queue-gap cues as _SKILL_BOOK_KEYWORD_HINTS.
+    (("offerable_count", "queue.unaccepted"), "bobiverse-jeeves-troubleshooting"),
+    (("!bored", "offerable_count"), "bobiverse-jeeves-troubleshooting"),
 )
 
 
@@ -2554,6 +2560,9 @@ def _harvest_tip_bullet_wrong_book(bullet: str, skill_path: str) -> bool:
     if "grok-login-expired" in low and ("carry window" in low or "weekly meter" in low):
         return True
     if "grok usage --json" in low and "carry window" in low:
+        return True
+    # FR #13922: chair monitor queue-gap playbooks (MRB #13920 MOVED).
+    if "!bored" in low and "offerable_count" in low and "queue.unaccepted" in low:
         return True
     return False
 
