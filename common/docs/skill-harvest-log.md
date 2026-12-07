@@ -858,3 +858,9 @@ Flamingo digest stayed `online=false` while seat workers were listed because net
 
 Books: bobiverse-bob. Refs: SimonBarnett/bobiverse#13571 intake in_ens_24252b85e13b
 
+## 2026-12-07 harvest #13980 nothing queued while open work (zombie ircJeeves)
+
+Shop nothing queued with paused=no seats and open GitHub work is FAIL: read net8-irc.log (not only python stdout), Restart-Service ircJeeves when reconnect skipped, verify idle seats ACK offerable MRBs; file regression of #13919/#9885.
+
+Books: harvest. Refs: SimonBarnett/bobiverse#13980 intake in_ens_d4febdcc6bdb
+
