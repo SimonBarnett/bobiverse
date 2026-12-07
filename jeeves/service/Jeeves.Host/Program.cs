@@ -258,6 +258,30 @@ public static class Program
                 var nackLeft = StatusFacts.NextUnaccepted();
                 Console.WriteLine("nack-left=" + (nackLeft is null ? "" : nackLeft.Kind + " " + nackLeft.Repo + "#" + nackLeft.Number));
                 return 0;
+            case "bored-reoffer-own":
+                var reDir = Path.Combine(Path.GetTempPath(), "jeeves-reoffer-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(reDir);
+                File.WriteAllText(
+                    Path.Combine(reDir, "queue.json"),
+                    "{\"unaccepted\":["
+                    + "{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#12193\",\"offered_to\":\"marchhare-cursor1\"},"
+                    + "{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#2\"},"
+                    + "{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"MRB\",\"id\":\"#13742\",\"offered_to\":\"flamingo-cursor2\"},"
+                    + "{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#13411\",\"title\":\"Digest: child\"}"
+                    + "]}");
+                File.WriteAllText(Path.Combine(reDir, "work.json"), "{\"work\":[]}");
+                Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", Path.Combine(reDir, "queue.json"));
+                Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(reDir, "work.json"));
+                Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(reDir, "focus.json"));
+                File.WriteAllText(Path.Combine(reDir, "focus.json"), "{\"strict\":false,\"repos\":{}}");
+                var diskQ = StatusFacts.WithDiskCounts(new StubQueue());
+                var mh = diskQ.OfferBored(new SeatView("marchhare-cursor1", "marchhare", "idle", true, false, ""));
+                Console.WriteLine("own-mh=" + (mh.Row is null ? "" : mh.Row.Kind + "#" + mh.Row.Number));
+                var fl = diskQ.OfferBored(new SeatView("flamingo-cursor2", "flamingo", "idle", true, false, ""));
+                Console.WriteLine("own-fl=" + (fl.Row is null ? "" : fl.Row.Kind + "#" + fl.Row.Number));
+                var fresh = diskQ.OfferBored(new SeatView("flamingo-cursor3", "flamingo", "idle", true, false, ""));
+                Console.WriteLine("fresh=" + (fresh.Row is null ? "" : fresh.Row.Kind + "#" + fresh.Row.Number));
+                return 0;
             case "note-done":
                 if (!int.TryParse(args.ElementAtOrDefault(3), out var doneNumber))
                 {

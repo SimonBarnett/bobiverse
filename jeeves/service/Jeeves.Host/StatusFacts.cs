@@ -173,6 +173,108 @@ public static class StatusFacts
         return PickUnaccepted(queue, focus);
     }
 
+    public static JobRow? RowOfferedToNick(string nick)
+    {
+        if (string.IsNullOrWhiteSpace(nick))
+        {
+            return null;
+        }
+        var finished = DoneKeys();
+        var (_, focus) = ReadFocusMap();
+        string? queue = null;
+        foreach (var path in BoredQueuePaths())
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    queue = File.ReadAllText(path);
+                    break;
+                }
+            }
+            catch (IOException)
+            {
+            }
+        }
+        if (queue is null)
+        {
+            return null;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(queue);
+            if (!doc.RootElement.TryGetProperty("unaccepted", out var rows) || rows.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+            foreach (var row in rows.EnumerateArray())
+            {
+                var offered = BoredText(row, "offered_to");
+                if (!offered.Equals(nick, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                var repo = BoredText(row, "repo");
+                var task = BoredText(row, "task");
+                if (task.Length == 0)
+                {
+                    task = BoredText(row, "kind");
+                }
+                if (repo.Length == 0 || task.Length == 0 || !int.TryParse(BoredText(row, "id").Trim().TrimStart('#'), out var number))
+                {
+                    continue;
+                }
+                var key = JobKey(repo, task, number.ToString());
+                if (key.Length > 0 && finished.Contains(key))
+                {
+                    continue;
+                }
+                var title = BoredText(row, "title").Trim();
+                if (title.StartsWith("Digest:", StringComparison.OrdinalIgnoreCase)
+                    && title.Substring("Digest:".Length).Trim().Length > 0)
+                {
+                    continue;
+                }
+                var priority = focus.TryGetValue(repo, out var pri) ? pri : 10000;
+                return new JobRow(repo, task.ToUpperInvariant(), number, "", "unaccepted", "", "any", false, false, false, "", false, false, "", priority, false, 0, 0, Array.Empty<string>());
+            }
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        return null;
+    }
+
+    static JobRow? RowHeldByNick(string nick)
+    {
+        if (string.IsNullOrWhiteSpace(nick))
+        {
+            return null;
+        }
+        var finished = DoneKeys();
+        lock (OfferGate)
+        {
+            foreach (var pair in HandedOwner)
+            {
+                if (!pair.Value.Equals(nick, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (finished.Contains(pair.Key))
+                {
+                    continue;
+                }
+                if (!TryParseJobKey(pair.Key, out var repo, out var kind, out var number))
+                {
+                    continue;
+                }
+                return new JobRow(repo, kind, number, "", "unaccepted", "", "any", false, false, false, "", false, false, "", 0, false, 0, 0, Array.Empty<string>());
+            }
+        }
+        return null;
+    }
+
     public static JobRow? NextFromWork()
     {
         var json = ReadWorkJson();
@@ -977,6 +1079,12 @@ public static class StatusFacts
         {
             lock (OfferGate)
             {
+                var own = RowOfferedToNick(seat.Nick) ?? RowHeldByNick(seat.Nick);
+                if (own is not null)
+                {
+                    NotePending(seat.Nick, own.Repo, own.Kind, own.Number);
+                    return new OfferDecision(true, "queue", own);
+                }
                 var row = NextFromWork();
                 if (row is null)
                 {
