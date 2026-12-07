@@ -99,4 +99,6 @@ Finish every session with the harvest step.
 - SeatUserSession must import WTSGetActiveConsoleSessionId, WTSEnumerateSessions, WTSFreeMemory and WTSQueryUserToken. After PublishPool posts remaining, write that remaining_pct into digest.json before HasTokens runs.
 <!-- harvest-tip:intake-in_ens_4132eaa66722 MOVED from harvest PR #13766 -->
 - **Digest shop vanished after worker-work 204 (FR #13766):** frozen chair `webhooks.exe` dropping `worker_list` on ear pool merge — compare exe to bobreport FR #13654 fix before blaming `job_type`; reconcile will not re-upsert IRC-present nicks missing from digest.
+<!-- harvest-tip:intake-in_ens_f1944255ba06 MOVED from harvest PR #13860 -->
+- digest_xai_weekly null plus pool xai-weekly error=auth.json login is expired is a dead xAI refresh token. The ear skips the merge, so the shop stays offline and the tray has no pool until someone signs in on that box.
 <!-- harvest-lessons-eof -->
