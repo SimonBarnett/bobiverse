@@ -1083,6 +1083,8 @@ def agent_failure_sentence(blob: str) -> str:
         line = " ".join(raw.split())
         if not line or line.startswith(("+", "At ", "CategoryInfo")):
             continue
+        if line.startswith(("0;grok", "agent-exit")):
+            continue
         if line.lower() in {"ok", "still working"}:
             continue
         if len(line) > 160:
