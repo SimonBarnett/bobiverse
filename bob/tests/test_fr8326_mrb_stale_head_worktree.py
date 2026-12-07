@@ -111,7 +111,7 @@ def test_fr8326_head_mismatch_nack_names_both_shas():
         Proc.returncode = 1
         return Proc()
 
-    oid, err = c._fetch_pr_head_oid(
+    oid, err, _clone = c._fetch_pr_head_oid(
         run,
         "clone",
         branch="fr-8298",

@@ -213,8 +213,9 @@ def prime_cloud_seat_config(env: dict[str, str], install_root: Path | str | None
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
     if not (env.get("BOB_CONFIG_DIR") or "").strip():
         env["BOB_CONFIG_DIR"] = str(root / "config")
-    from repo_clone_store import prime_bobiverse_repo_clone_env
+    from repo_clone_store import ensure_cloud_seat_job_worktree_base, prime_bobiverse_repo_clone_env
 
+    ensure_cloud_seat_job_worktree_base(env, root)
     prime_bobiverse_repo_clone_env(env, root, provision=True)
 
 

@@ -1094,6 +1094,53 @@ def _worktree_porcelain_clean(run, cwd: str) -> bool:
     return not lines
 
 
+def _git_fetch_install_with_rebound(
+    run,
+    clone: str,
+    fetch_args: list[str],
+    *,
+    install_root: str = "",
+    repo: str = "",
+    timeout: float = WORKTREE_FETCH_TIMEOUT_S,
+) -> tuple[object | None, str]:
+    """Run ``git fetch``; use a writable clone when install metadata contends (FR #13841)."""
+    try:
+        proc = _git_run(run, fetch_args, timeout=timeout)
+    except Exception as exc:
+        if _is_timeout_exc(exc):
+            raise
+        return None, clone
+    if int(getattr(proc, "returncode", 1)) == 0:
+        return proc, clone
+    err = _proc_err_text(proc)
+    inst = (install_root or os.environ.get("BOB_INSTALL_ROOT") or "").strip()
+    if not inst:
+        return proc, clone
+    alt, rebound = _repo_clone_store.rebind_clone_after_install_fetch_failure(
+        repo or "SimonBarnett/bobiverse",
+        os.environ,
+        inst,
+        clone,
+        err,
+        run=run,
+        provision=True,
+    )
+    if not rebound or not alt:
+        return proc, clone
+    new_args = list(fetch_args)
+    for index, part in enumerate(new_args):
+        if part == "-C" and index + 1 < len(new_args):
+            new_args[index + 1] = alt
+            break
+    try:
+        proc2 = _git_run(run, new_args, timeout=timeout)
+    except Exception as exc:
+        if _is_timeout_exc(exc):
+            raise
+        return proc, clone
+    return proc2, alt
+
+
 def _fetch_pr_head_oid(
     run,
     clone: str,
@@ -1103,69 +1150,78 @@ def _fetch_pr_head_oid(
     want_oid: str,
     cross: bool,
     fatal_fetch: bool,
-) -> tuple[str, str]:
-    """Fetch PR tip and return ``(oid, error_class)`` matching *want_oid* (FR #8022)."""
+    install_root: str = "",
+    repo: str = "",
+) -> tuple[str, str, str]:
+    """Fetch PR tip and return ``(oid, error_class, clone_used)`` (FR #8022 / #13841)."""
     want = _norm_git_oid(want_oid)
     if not want:
-        return "", "pr-head"
+        return "", "pr-head", clone
+    effective = clone
+    inst = (install_root or os.environ.get("BOB_INSTALL_ROOT") or "").strip()
+    full_repo = (repo or "").strip() or "SimonBarnett/bobiverse"
     # Prefer an already-matching remote-tracking tip before any fetch. A self-remote
     # fetch can rewrite origin/<head> from a moved local branch (reuse after -B).
     if not cross:
-        got = _rev_parse_oid(run, clone, f"origin/{branch}")
+        got = _rev_parse_oid(run, effective, f"origin/{branch}")
         if got == want:
-            return want, ""
+            return want, "", effective
     branch_fetch_ok = False
     pull_fetch_ok = False
     if not cross:
         try:
-            proc = _git_run(
+            proc, effective = _git_fetch_install_with_rebound(
                 run,
-                ["git", "-C", clone, "fetch", "origin", branch],
-                timeout=WORKTREE_FETCH_TIMEOUT_S,
+                effective,
+                ["git", "-C", effective, "fetch", "origin", branch],
+                install_root=inst,
+                repo=full_repo,
             )
-            branch_fetch_ok = int(getattr(proc, "returncode", 1)) == 0
+            branch_fetch_ok = proc is not None and int(getattr(proc, "returncode", 1)) == 0
         except Exception as exc:
             if _is_timeout_exc(exc):
-                return "", "timeout"
+                return "", "timeout", effective
             branch_fetch_ok = False
-        got = _rev_parse_oid(run, clone, f"origin/{branch}")
+        got = _rev_parse_oid(run, effective, f"origin/{branch}")
         if got == want:
-            return want, ""
+            return want, "", effective
     try:
-        proc = _git_run(
+        proc, effective = _git_fetch_install_with_rebound(
             run,
-            ["git", "-C", clone, "fetch", "origin", f"refs/pull/{number}/head"],
-            timeout=WORKTREE_FETCH_TIMEOUT_S,
+            effective,
+            ["git", "-C", effective, "fetch", "origin", f"refs/pull/{number}/head"],
+            install_root=inst,
+            repo=full_repo,
         )
-        pull_fetch_ok = int(getattr(proc, "returncode", 1)) == 0
+        pull_fetch_ok = proc is not None and int(getattr(proc, "returncode", 1)) == 0
     except Exception as exc:
         if _is_timeout_exc(exc):
-            return "", "timeout"
+            return "", "timeout", effective
         pull_fetch_ok = False
     if pull_fetch_ok:
-        got = _rev_parse_oid(run, clone, "FETCH_HEAD")
+        got = _rev_parse_oid(run, effective, "FETCH_HEAD")
         if got == want:
-            return want, ""
-    got2 = _rev_parse_oid(run, clone, f"origin/{branch}")
+            return want, "", effective
+    got2 = _rev_parse_oid(run, effective, f"origin/{branch}")
     if got2 == want:
-        return want, ""
+        return want, "", effective
     # Object may still sit in the local odb after origin/<head> was rewritten
     # by a self-remote fetch (reuse path). Require a real commit object.
     try:
         proc = _git_run(
             run,
-            ["git", "-C", clone, "cat-file", "-e", f"{want}^{{commit}}"],
+            ["git", "-C", effective, "cat-file", "-e", f"{want}^{{commit}}"],
             timeout=WORKTREE_REV_TIMEOUT_S,
         )
         if int(getattr(proc, "returncode", 1)) == 0:
-            return want, ""
+            return want, "", effective
     except Exception:
         pass
-    have = got2 or _rev_parse_oid(run, clone, "FETCH_HEAD") or "none"
+    have = got2 or _rev_parse_oid(run, effective, "FETCH_HEAD") or "none"
     detail = f"head-mismatch want={want} have={have}"
     if not branch_fetch_ok and not pull_fetch_ok and not got2:
-        return "", "fetch" if fatal_fetch else "pr-head"
-    return "", detail
+        return "", "fetch" if fatal_fetch else "pr-head", effective
+    return "", detail, effective
 
 
 
@@ -1540,7 +1596,7 @@ def _verify_or_refresh_mrb_worktree(
     head, want_oid, cross, err = _pr_head_info(run, repo, number)
     if not head or not want_oid:
         return False, err or "pr-head"
-    resolved, ferr = _fetch_pr_head_oid(
+    resolved, ferr, clone_eff = _fetch_pr_head_oid(
         run,
         clone,
         branch=head,
@@ -1548,9 +1604,12 @@ def _verify_or_refresh_mrb_worktree(
         want_oid=want_oid,
         cross=cross,
         fatal_fetch=True,
+        install_root=os.environ.get("BOB_INSTALL_ROOT") or "",
+        repo=repo,
     )
     if not resolved:
         return False, ferr or _head_mismatch_reason(want_oid, None)
+    clone = clone_eff
     common_job = _git_common_dir(run, str(folder))
     common_clone = _git_common_dir(run, clone)
     if not common_job or not common_clone or common_job != common_clone:
@@ -1890,8 +1949,9 @@ def create_job_worktree(
         return bool(_rev_parse_oid(run, clone, ref))
 
     def _add_once():
+        nonlocal clone
         if pr_head:
-            resolved, ferr = _fetch_pr_head_oid(
+            resolved, ferr, clone = _fetch_pr_head_oid(
                 run,
                 clone,
                 branch=branch,
@@ -1899,6 +1959,8 @@ def create_job_worktree(
                 want_oid=want_oid,
                 cross=cross,
                 fatal_fetch=True,
+                install_root=install_ref or "",
+                repo=repo or "SimonBarnett/bobiverse",
             )
             if not resolved:
                 return None, ferr or "head-mismatch", ""
