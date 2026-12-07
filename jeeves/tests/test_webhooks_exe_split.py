@@ -29,6 +29,10 @@ def test_freeze_lists_pyodbc_for_webhooks():
     build_hooks = (ROOT / "jeeves" / "scripts" / "Build-Webhooks.ps1").read_text(encoding="utf-8")
     assert "pyodbc>=" in freeze
     assert "'pyodbc'" in build_hooks or '"pyodbc"' in build_hooks
+    assert "'gitcust'" in build_hooks or '"gitcust"' in build_hooks
+    assert "common/scripts/gitcust.py" in (
+        ROOT / ".github" / "workflows" / "build-webhooks-exe.yml"
+    ).read_text(encoding="utf-8")
     assert "assert_jeeves_pyodbc_embed" in build_hooks
     assert "Get-BobiverseFileSha256" in build_hooks
 

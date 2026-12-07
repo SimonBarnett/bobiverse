@@ -160,6 +160,7 @@ def _upsert_task(conn, task: str, cid: int, kind: str, title: str, path: str) ->
 
 
 def _save_sql(doc: dict) -> bool:
+    """Upsert customers/tasks/repos. Never wipe-delete: Hours/JiraTicket FK Customer."""
     import gitjobs_store
 
     normalized = _normalize(doc)
