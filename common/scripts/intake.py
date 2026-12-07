@@ -5,6 +5,7 @@ Service credential files on GitHub; zero AI tokens. Scripts only.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -4459,6 +4460,22 @@ def _labels_for(norm: dict, *, quarantine: bool) -> list[str]:
             )
         except Exception:
             pass
+    # FR #14056: install_provenance_lag install FRs must carry needs-<machine> at create.
+    try:
+        import install_provenance_lag_chair_file as _iplc
+
+        title_s = str(norm.get("title") or "")
+        body_s = str(norm.get("body") or "")
+        if _iplc.is_install_provenance_lag_install_fr(
+            title=title_s, body=body_s, labels=labels
+        ):
+            mid = _iplc.infer_machine(title=title_s, body=body_s)
+            if mid:
+                need = _iplc.needs_machine_label(mid)
+                if need.lower() not in {str(x).strip().lower() for x in labels}:
+                    labels.append(need)
+    except Exception:
+        pass
     return labels
 
 
@@ -4874,6 +4891,18 @@ def _apply_dedupe_match(
         action = "reopened"
     if not _issue_already_commented(filer, repo, number, iid):
         filer.comment_issue(repo, number, _comment_payload(norm, iid, quarantine=quarantine))
+    # FR #14056: reopened/filed install provenance lag FR must gain needs-<machine> same turn.
+    with contextlib.suppress(Exception):
+        import install_provenance_lag_chair_file as _iplc
+
+        _iplc.maybe_pin_intake_issue(
+            filer,
+            repo,
+            number,
+            title=str(norm.get("title") or ""),
+            body=str(norm.get("body") or ""),
+            labels=_labels_for(norm, quarantine=quarantine),
+        )
     rec["url"] = url
     rec["number"] = number
     rec["state"] = "filed"
@@ -5127,6 +5156,17 @@ def file_submission(
                 rec["number"] = out["number"]
                 rec["state"] = "filed"
                 rec["action"] = "filed"
+                with contextlib.suppress(Exception):
+                    import install_provenance_lag_chair_file as _iplc
+
+                    _iplc.maybe_pin_intake_issue(
+                        filer,
+                        repo,
+                        int(out["number"]),
+                        title=title,
+                        body=raw_for_sig,
+                        labels=labels,
+                    )
                 _save_issue_dedupe_keys(
                     home,
                     repo,

@@ -6163,6 +6163,8 @@ def prepare_reopened_fr_row(
         row,
         f"reopened via={via_s} by={who} at={when}",
     )
+    # FR #14056: host install FR must re-pin after reopen cleared require_machine.
+    _maybe_pin_install_provenance_lag_row(row)
 
 
 def clear_fr_done_stamp(home: Path, repo: str, ident) -> bool:
@@ -7103,6 +7105,7 @@ def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **e
                     row["docs_mrb_orphan"] = "1"
                 if claim.mrb_fix_offer:
                     row["mrb_fix_offer"] = "1"
+                _maybe_pin_install_provenance_lag_row(row)
                 _stamp_require_machine(row, claim)
                 return "duplicate"
         return "duplicate"
@@ -7145,9 +7148,20 @@ def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **e
             row["refs"] = normalize_row_refs(v)
             continue
         row[k] = v
+    _maybe_pin_install_provenance_lag_row(row)
     _stamp_require_machine(row, claim)
     doc["unaccepted"].append(row)
     return "added"
+
+
+def _maybe_pin_install_provenance_lag_row(row: dict) -> None:
+    """FR #14056: queue row pin for install provenance lag install FRs."""
+    try:
+        import install_provenance_lag_chair_file as iplc
+
+        iplc.ensure_row_pin(row)
+    except Exception:
+        pass
 
 
 def _stamp_require_machine(row: dict, claim: GitClaim | None = None) -> None:

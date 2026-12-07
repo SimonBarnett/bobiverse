@@ -21,16 +21,164 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
-from _common import EXIT_ERROR, EXIT_FINDING, EXIT_OK, run_check
+from _common import EXIT_ERROR, EXIT_FINDING, EXIT_OK, find_upward_file, run_check
 
 DEFAULT_BOB_INSTALL = Path(r"C:\ai\bob")
 DEFAULT_JEEVES_INSTALL = Path(r"C:\ai\jeeves")
 DEFAULT_THRESHOLD = 50
 DEFAULT_BRANCH = "main"
 _SHA_RE = re.compile(r"^[0-9a-f]{7,40}$", re.I)
+REPO = "SimonBarnett/bobiverse"
+
+
+def file_intake_enabled(env: Optional[dict] = None) -> bool:
+    env = os.environ if env is None else env
+    raw = (env.get("BOB_INSTALL_PROVENANCE_LAG_FILE") or "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def _intake_stamp_path(machine: str) -> Path:
+    root = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Bobiverse" / "monitor"
+    root.mkdir(parents=True, exist_ok=True)
+    return root / f"install_provenance_lag-{machine}.json"
+
+
+def intake_cooldown_ok(machine: str, *, hours: float = 6.0) -> bool:
+    path = _intake_stamp_path(machine)
+    if not path.is_file():
+        return True
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        ts = float(doc.get("ts") or 0)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return True
+    return (time.time() - ts) >= hours * 3600.0
+
+
+def mark_intake_filed(machine: str, hint: str = "") -> None:
+    path = _intake_stamp_path(machine)
+    path.write_text(
+        json.dumps({"ts": time.time(), "machine": machine, "hint": hint}, separators=(",", ":")),
+        encoding="utf-8",
+    )
+
+
+def resolve_report_script() -> Path | None:
+    found = find_upward_file(
+        Path(__file__).resolve().parent,
+        "common",
+        "scripts",
+        "Report-BobiverseIntakeIssue.ps1",
+        max_levels=8,
+    )
+    if found:
+        return found
+    for cand in (
+        Path(r"C:\ai\bob\common\scripts\Report-BobiverseIntakeIssue.ps1"),
+        Path(r"D:\ai\bob\common\scripts\Report-BobiverseIntakeIssue.ps1"),
+    ):
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _import_chair_file():
+    repo = Path(__file__).resolve().parents[2].parent
+    scripts = repo / "common" / "scripts"
+    if scripts.is_dir() and str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import install_provenance_lag_chair_file as iplc  # noqa: WPS433
+
+    return iplc
+
+
+def file_install_provenance_lag_issue(
+    machine: str,
+    *,
+    product: str,
+    behind_n: int,
+    threshold: int,
+    fingerprint: str,
+    driver: str = "",
+    sources: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """File or dedupe-comment one machine-pinned install FR (FR #14056)."""
+    mid = (machine or "").strip().lower()
+    if not mid or mid == "unknown":
+        return {"ok": True, "skipped": "invalid_machine", "machine": mid}
+    if not file_intake_enabled():
+        return {"ok": True, "skipped": "file_disabled", "machine": mid}
+    if not intake_cooldown_ok(mid):
+        return {"ok": True, "skipped": "cooldown", "machine": mid}
+    script = resolve_report_script()
+    if script is None:
+        return {"ok": False, "error": "Report-BobiverseIntakeIssue.ps1 missing", "machine": mid}
+    try:
+        iplc = _import_chair_file()
+    except Exception as exc:
+        return {"ok": False, "error": f"chair_file import: {type(exc).__name__}", "machine": mid}
+    root = ""
+    if sources:
+        for src in sources:
+            if str(src.get("product") or "").lower() == product:
+                root = str(src.get("root") or "")
+                break
+    title = iplc.issue_title(machine=mid, product=product, behind_n=behind_n)
+    body = iplc.issue_body(
+        machine=mid,
+        product=product,
+        behind_n=behind_n,
+        threshold=threshold,
+        fingerprint=fingerprint,
+        driver=driver,
+        root=root,
+    )
+    cmd = [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(script),
+        "-Repo",
+        REPO,
+        "-Kind",
+        "fr",
+        "-Title",
+        title,
+        "-Body",
+        body,
+        "-Machine",
+        mid,
+        "-Agent",
+        "install_provenance_lag-monitor",
+        "-DedupeKey",
+        fingerprint,
+    ]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}", "machine": mid}
+    out = ((p.stdout or "") + "\n" + (p.stderr or "")).strip()
+    ok = p.returncode == 0
+    if ok:
+        mark_intake_filed(mid, out[-200:])
+    return {"ok": ok, "exit_code": p.returncode, "output_tail": out[-400:], "machine": mid}
+
+
+def _primary_product(sources: list[dict[str, Any]]) -> str:
+    for src in sources:
+        if str(src.get("product") or "").lower() == "bob":
+            return "bob"
+    for src in sources:
+        p = str(src.get("product") or "").strip().lower()
+        if p:
+            return p
+    return "bob"
 
 
 def fingerprint_for(machine: str, behind_n: int) -> str:
@@ -258,7 +406,12 @@ def max_behind(sources: list[dict[str, Any]]) -> tuple[int, str]:
     return best, label
 
 
-def evaluate_fixture(doc: dict[str, Any], machine: str, threshold: int) -> tuple[dict[str, Any], int]:
+def evaluate_fixture(
+    doc: dict[str, Any],
+    machine: str,
+    threshold: int,
+    args: Any = None,
+) -> tuple[dict[str, Any], int]:
     behind = doc.get("behind_n")
     if behind is None:
         behind = doc.get("behind")
@@ -281,6 +434,18 @@ def evaluate_fixture(doc: dict[str, Any], machine: str, threshold: int) -> tuple
         findings = [
             f"install provenance lag behind={behind_n} threshold={thr} ({fp})"
         ]
+        filing: dict[str, Any] = {}
+        dry = bool(getattr(args, "dry_run", False)) if args is not None else False
+        if not dry:
+            filing = file_install_provenance_lag_issue(
+                fix_mid,
+                product="bob",
+                behind_n=behind_n,
+                threshold=thr,
+                fingerprint=fp,
+                driver="fixture",
+                sources=[{"product": "bob", "root": ""}],
+            )
         return (
             {
                 "ok": False,
@@ -292,6 +457,7 @@ def evaluate_fixture(doc: dict[str, Any], machine: str, threshold: int) -> tuple
                 "fingerprint": fp,
                 "fingerprints": [fp],
                 "findings": findings,
+                "filing": filing,
             },
             EXIT_FINDING,
         )
@@ -326,7 +492,7 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
                 },
                 EXIT_ERROR,
             )
-        return evaluate_fixture(doc, machine, threshold)
+        return evaluate_fixture(doc, machine, threshold, args)
 
     bob_root = resolve_bob_install()
     jeeves_root = resolve_jeeves_install()
@@ -365,6 +531,21 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
                         f"root_prov={drift_doc.get('root_provenance_commit')} ({fp_drift})"
                     )
                 ]
+                filing: dict[str, Any] = {}
+                if not getattr(args, "dry_run", False):
+                    filing = file_install_provenance_lag_issue(
+                        machine,
+                        product="bob",
+                        behind_n=max(
+                            int(sources[0].get("manifest_behind") or 0) if sources else 0,
+                            int(sources[0].get("ear_behind") or 0) if sources else 0,
+                            1,
+                        ),
+                        threshold=threshold,
+                        fingerprint=fp_drift,
+                        driver="bob:manifest_ear_drift",
+                        sources=sources,
+                    )
                 return (
                     {
                         "ok": False,
@@ -375,6 +556,7 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
                         "fingerprint": fp_drift,
                         "fingerprints": [fp_drift],
                         "findings": findings,
+                        "filing": filing,
                     },
                     EXIT_FINDING,
                 )
@@ -415,6 +597,19 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
                 f"driver={driver} ({fp})"
             )
         ]
+        filing: dict[str, Any] = {}
+        if not getattr(args, "dry_run", False):
+            filing = file_install_provenance_lag_issue(
+                machine,
+                product=_primary_product(sources),
+                behind_n=behind_n,
+                threshold=threshold,
+                fingerprint=fp,
+                driver=driver,
+                sources=sources,
+            )
+            if filing.get("ok") is False and filing.get("error"):
+                findings.append(f"intake file failed: {filing.get('error')}")
         return (
             {
                 "ok": False,
@@ -427,6 +622,7 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
                 "fingerprint": fp,
                 "fingerprints": [fp],
                 "findings": findings,
+                "filing": filing,
             },
             EXIT_FINDING,
         )
