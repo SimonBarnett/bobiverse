@@ -3177,7 +3177,12 @@ def report_agent_error(
     model_out = (stdout or "").strip()
     if model_out:
         log(log_line("model-stdout", nick, job=job, text=model_out[:500]))
-    intake_key = f"cloud-agent:{nick}:{job}:{why}"[:128]
+    import bobreport
+
+    parsed = bobreport.parse_cloud_seat_nick(nick)
+    machine = parsed[0] if parsed else (nick or "").split("-")[0].lower()
+    dedupe_key = f"cloud-agent:{machine}:{why}"[:128]
+    idem_key = f"cloud-agent:{nick}:{job}:{why}"[:128]
     payload = {
         "kind": "issue",
         "repo": "SimonBarnett/bobiverse",
@@ -3191,8 +3196,8 @@ def report_agent_error(
             f"---\n"
             f"fix: the ear raises {why} with POST /bob/v1/intake"
         ),
-        "idempotency_key": intake_key,
-        "dedupe_key": intake_key,
+        "idempotency_key": idem_key,
+        "dedupe_key": dedupe_key,
         "source": {"machine": nick.split("-")[0], "agent": "ear-cloud", "skill_book": "bobiverse-bob"},
     }
     url = "https://bob.ntsa.uk/bob/v1/intake"

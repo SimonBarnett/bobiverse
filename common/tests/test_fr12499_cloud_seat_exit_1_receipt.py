@@ -21,18 +21,18 @@ BODY_12499 = (
 def test_fr12499_title_rolls_as_cloud_seat_exit_class():
     assert (
         intake_receipt_roll.receipt_class_for_title("cloud seat redqueen-cloud2 exit_1")
-        == "cloud_seat_exit"
+        == "cloud_seat_agent:redqueen:exit_1"
     )
     assert (
         intake_receipt_roll.receipt_class_for_title("cloud seat flamingo-cloud2 agent_exit")
-        == "cloud_seat_exit"
+        == "cloud_seat_agent:flamingo:agent_exit"
     )
 
 
-def test_fr12499_connection_error_stays_non_roll():
+def test_fr12499_connection_error_rolls_per_fingerprint():
     assert (
         intake_receipt_roll.receipt_class_for_title("cloud seat marchhare-cloud2 ConnectionError")
-        is None
+        == "cloud_seat_agent:marchhare:ConnectionError"
     )
 
 

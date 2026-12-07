@@ -4431,6 +4431,9 @@ def receipt_class(title: str) -> str | None:
         return "reap-silent"
     if re.match(r"(?i)^seat\s+(?:GIVEUP|NACK)\b", t):
         return "seat-wire"
+    agent_class = intake_receipt_roll.cloud_seat_agent_receipt_class(t)
+    if agent_class:
+        return agent_class
     if re.match(r"(?i)^cloud\s+seat\b", t) and re.search(r"(?i)\bGIVEUP\b", t):
         return "seat-wire"
     return None
