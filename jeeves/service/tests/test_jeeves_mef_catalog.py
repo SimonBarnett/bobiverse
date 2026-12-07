@@ -141,9 +141,8 @@ def test_bored_replies_in_the_shop_channel():
     assert "again=FR" not in out
     assert "giveup-still=" in out
     assert "giveup-still=FR" not in out
-    assert "nack-noted" in out
-    assert "nack-left=" in out
-    assert "nack-left=FR" not in out
+    assert "nack-skip" in out
+    assert "nack-left=FR SimonBarnett/bobiverse#2" in out
     assert "absent=0" in out
 
 

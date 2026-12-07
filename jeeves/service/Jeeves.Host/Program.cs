@@ -254,9 +254,28 @@ public static class Program
                 var absent = IrcLink.Whisper(boredApi, ":marchhare-cursor1!a@b PRIVMSG #marchhare :!bored", "Jeeves", _ => false);
                 Console.WriteLine("absent=" + absent.Count);
                 IrcLink.Shop = null;
-                Console.WriteLine(StatusFacts.NoteDone("FR", "SimonBarnett/bobiverse", 2, "NACK") ? "nack-noted" : "nack-miss");
+                Console.WriteLine(StatusFacts.NoteDone("FR", "SimonBarnett/bobiverse", 2, "NACK") ? "nack-noted" : "nack-skip");
                 var nackLeft = StatusFacts.NextUnaccepted();
                 Console.WriteLine("nack-left=" + (nackLeft is null ? "" : nackLeft.Kind + " " + nackLeft.Repo + "#" + nackLeft.Number));
+                return 0;
+            case "premature-done-open-pr":
+                var pdDir = Path.Combine(Path.GetTempPath(), "jeeves-pdop-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(pdDir);
+                File.WriteAllText(
+                    Path.Combine(pdDir, "queue.json"),
+                    "{\"unaccepted\":["
+                    + "{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"MRB\",\"id\":\"#14013\",\"state\":\"open\",\"url\":\"https://github.com/SimonBarnett/bobiverse/pull/14013\"}"
+                    + "],\"done\":[]}");
+                Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", Path.Combine(pdDir, "queue.json"));
+                File.WriteAllText(Path.Combine(pdDir, "work.json"), "{\"work\":[]}");
+                Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(pdDir, "work.json"));
+                File.WriteAllText(Path.Combine(pdDir, "focus.json"), "{\"strict\":false,\"repos\":{}}");
+                Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(pdDir, "focus.json"));
+                var openMrb = StatusFacts.NextUnaccepted();
+                Console.WriteLine("open-mrb=" + (openMrb is null ? "" : openMrb.Kind + "#" + openMrb.Number));
+                Console.WriteLine(StatusFacts.NoteDone("MRB", "SimonBarnett/bobiverse", 14013) ? "premature-noted" : "premature-blocked");
+                var stillOpen = StatusFacts.NextUnaccepted();
+                Console.WriteLine("still-open=" + (stillOpen is null ? "" : stillOpen.Kind + "#" + stillOpen.Number));
                 return 0;
             case "bored-reoffer-own":
                 var reDir = Path.Combine(Path.GetTempPath(), "jeeves-reoffer-" + Guid.NewGuid().ToString("N"));
