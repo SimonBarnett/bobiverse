@@ -1511,6 +1511,38 @@ def enqueue_untracked(
     return added
 
 
+def _seat_capacity_for_pause(
+    home: Path, live_set: set[str], idle_set: set[str]
+) -> set[str]:
+    """Seats that could take work for FR #5510 pause (before sweep bookkeeping mutates digest)."""
+    import bobreport
+    import gitclaim
+
+    seat_capacity = set(live_set) | set(idle_set)
+    if seat_capacity:
+        return seat_capacity
+    try:
+        dig = bobreport.load_digest(gitclaim._root(home))
+        for _mid, ent in (dig.get("machines") or {}).items():
+            if not isinstance(ent, dict):
+                continue
+            for row in bobreport._coerce_worker_list(ent.get("worker_list")):
+                if not isinstance(row, dict):
+                    continue
+                nick = str(row.get("nick") or "").strip()
+                if not nick or not bobreport.is_shop_starve_nick(nick):
+                    continue
+                state = str(row.get("state") or "").strip().lower()
+                if state not in ("idle", "ready", ""):
+                    continue
+                seat_capacity.add(
+                    (gitclaim.canonical_worker_nick(nick) or nick).strip()
+                )
+    except Exception:
+        pass
+    return seat_capacity
+
+
 def run_stuck_sweep(
     home: Path,
     *,
@@ -1643,6 +1675,7 @@ def run_stuck_sweep(
         "sticky_holds": 0,
     }
     cleared_doing: list[dict] = []
+    seat_capacity_for_pause = _seat_capacity_for_pause(home, live_set, idle_set)
     if act:
         # FR #9558: drop offer holds when ACC/offered_to moved to another nick.
         with contextlib_suppress():
@@ -1746,24 +1779,7 @@ def run_stuck_sweep(
     # MRB #8445: keep online_zero_workers machine findings visible during the
     # no-seats pause (that finding is the capacity fault the pause describes).
     paused = None
-    seat_capacity = set(live_set) | set(idle_set)
-    if not seat_capacity:
-        # FR #13978: digest-idle shop seats count for pause even when
-        # live_seat_nicks was empty (stale NAMES / workers_stale export).
-        try:
-            dig = bobreport.load_digest(gitclaim._root(home))
-            for _mid, ent in (dig.get("machines") or {}).items():
-                if not isinstance(ent, dict):
-                    continue
-                for row in bobreport._coerce_worker_list(ent.get("worker_list")):
-                    nick = str(row.get("nick") or "").strip()
-                    if nick and bobreport.is_shop_starve_nick(nick):
-                        seat_capacity.add(
-                            (gitclaim.canonical_worker_nick(nick) or nick).strip()
-                        )
-        except Exception:
-            pass
-    if not seat_capacity:
+    if not seat_capacity_for_pause:
         paused = "no seats"
     elif fuel_ok is False:
         paused = "no fuel"

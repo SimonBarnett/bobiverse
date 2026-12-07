@@ -134,8 +134,12 @@ def test_auto_focus_strict_empty_dict_still_finds(tmp_path):
     assert payload["repo_count"] == 0
 
 
-def test_health_bobcallback_accepts_scheduled_task(monkeypatch):
+def test_health_bobcallback_accepts_scheduled_task(tmp_path, monkeypatch):
     calls = []
+    chair = tmp_path / "chair"
+    digest = tmp_path / "digest"
+    chair.mkdir()
+    digest.mkdir()
 
     def fake_service(name: str) -> str:
         calls.append(("svc", name))
@@ -154,7 +158,32 @@ def test_health_bobcallback_accepts_scheduled_task(monkeypatch):
     monkeypatch.setattr(health, "_service_state", fake_service)
     monkeypatch.setattr(health, "_scheduled_task_state", fake_task)
     monkeypatch.setattr(health, "_port_listening", fake_port)
-    args = type("A", (), {"chair_home": str(Path.cwd()), "digest_home": str(Path.cwd())})()
+    monkeypatch.setattr(
+        health,
+        "probe_local_report",
+        lambda *a, **k: (True, 200, "status=200"),
+    )
+    monkeypatch.setattr(
+        health,
+        "probe_public_report",
+        lambda *a, **k: (True, 200, "status=200"),
+    )
+    monkeypatch.setattr(
+        health,
+        "probe_public_digest",
+        lambda *a, **k: (True, 200, "status=200"),
+    )
+    monkeypatch.setattr(
+        health,
+        "probe_local_digest",
+        lambda *a, **k: (True, 200, "status=200"),
+    )
+    monkeypatch.setattr(health, "non_chair_overlay", lambda *a, **k: None)
+    args = type(
+        "A",
+        (),
+        {"chair_home": str(chair), "digest_home": str(digest)},
+    )()
     payload, code = health.check(args)
     assert code == 0
     assert payload["ok"] is True

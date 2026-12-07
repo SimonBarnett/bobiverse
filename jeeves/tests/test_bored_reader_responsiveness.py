@@ -15,7 +15,9 @@ import jeeves_locks
 import registered_machines as rm
 
 REPO = "SimonBarnett/bobiverse"
-SEAT = "redqueen-11620"
+# FR #13430 autoseeds fleet machines on tmp_path; use a roster id (not redqueen).
+SEAT = "marchhare-11620"
+SHOP = "#marchhare"
 
 
 class FakeChair:
@@ -23,7 +25,7 @@ class FakeChair:
         self.args = SimpleNamespace(chair=True)
         self.home = home
         self.live_nick = "Jeeves"
-        self.channels = ["#bobiverse", "#redqueen"]
+        self.channels = ["#bobiverse", SHOP]
         self.said: list[tuple[str, str]] = []
         self.logs: list[str] = []
         self.joined = SimpleNamespace(is_set=lambda: True)
@@ -54,7 +56,7 @@ def _inproc_locks(monkeypatch, tmp_path):
 
 @pytest.fixture
 def chair(tmp_path, monkeypatch):
-    rm.sync_from_chanserv(tmp_path, ["#bobiverse", "#redqueen"])
+    rm.sync_from_chanserv(tmp_path, ["#bobiverse", SHOP])
     bobreport._SEAT_ROSTER_CACHE["key"] = None
     c = FakeChair(tmp_path)
 
@@ -115,7 +117,7 @@ def test_fr11620_offer_focus_top_lock_busy_under_contention(tmp_path):
     t.start()
     assert held.wait(2.0)
     with gitclaim.bored_reader_try_lock():
-        outcome.append(gitclaim.offer_focus_top(home, SEAT, "#redqueen"))
+        outcome.append(gitclaim.offer_focus_top(home, SEAT, SHOP))
     release.set()
     t.join(timeout=3.0)
     status, job = outcome[0]
@@ -138,7 +140,7 @@ def test_fr11620_bored_replies_while_inproc_lock_held(chair, tmp_path):
     _queue(chair.home, [_fr(1)])
     t0 = time.time()
     with gitclaim.bored_reader_try_lock():
-        chair._git_bored_chair(SEAT, "#redqueen", time.time())
+        chair._git_bored_chair(SEAT, SHOP, time.time())
     elapsed = time.time() - t0
     release.set()
     t.join(timeout=3.0)
@@ -150,7 +152,7 @@ def test_fr11620_bored_replies_while_inproc_lock_held(chair, tmp_path):
 
 def test_fr11620_bored_still_offers_when_lock_free(chair):
     _queue(chair.home, [_fr(2)])
-    chair._git_bored_chair(SEAT, "#redqueen", time.time())
+    chair._git_bored_chair(SEAT, SHOP, time.time())
     assert len(chair.said) == 1
     assert "FR" in chair.said[0][1]
     assert "nothing queued" not in chair.said[0][1]
