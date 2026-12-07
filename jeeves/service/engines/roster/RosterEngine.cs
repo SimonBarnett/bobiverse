@@ -4,6 +4,12 @@ namespace Jeeves.Engine.Roster;
 
 public sealed class RosterEngine : IRosterEngine
 {
+    static readonly HashSet<string> CoreUnregisterChannels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "#bobiverse",
+        "#wonderland",
+    };
+
     readonly HashSet<string> _opped = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> _registered = new(StringComparer.OrdinalIgnoreCase) { "#bobiverse" };
     readonly HashSet<string> _tombstone = new(StringComparer.OrdinalIgnoreCase);
@@ -60,7 +66,7 @@ public sealed class RosterEngine : IRosterEngine
     public string Unregister(string target, bool confirm, bool dryRun, DateTime utc)
     {
         var chan = Chan(target);
-        if (chan.Equals("#bobiverse", StringComparison.OrdinalIgnoreCase))
+        if (CoreUnregisterChannels.Contains(chan))
         {
             return "unregister: refused core " + chan;
         }

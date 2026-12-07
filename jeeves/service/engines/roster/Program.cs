@@ -18,6 +18,7 @@ public static class Program
         roster.OnMode("#walrus", "-o", "Jeeves");
         Console.WriteLine(roster.IsOpped("#walrus") ? "still" : "cleared-by-mode");
         Console.WriteLine(roster.Unregister("#bobiverse", true, false, DateTime.UtcNow));
+        Console.WriteLine(roster.Unregister("wonderland", true, false, DateTime.UtcNow));
         Console.WriteLine(roster.Unregister("shop", false, true, DateTime.UtcNow));
         var t = DateTime.UtcNow;
         Console.WriteLine(roster.Unregister("shop", false, false, t));
