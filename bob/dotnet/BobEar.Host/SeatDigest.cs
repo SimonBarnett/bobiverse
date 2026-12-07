@@ -27,6 +27,12 @@ public static class SeatDigest
 
     public static List<string> Captured { get; } = new();
 
+    /// <summary>Last merge payloads when <see cref="Capture"/> is active (offline checks).</summary>
+    public static List<Dictionary<string, object>> CapturedMerges { get; } = new();
+
+    const string XaiGrokLoginExpired = "grok-login-expired";
+    const string XaiBillingSource = "cli-chat-proxy:/v1/billing?format=credits";
+
     public static string Kind(string nick) =>
         nick.Contains("copilot", StringComparison.OrdinalIgnoreCase) ? "copilot" : "cursor";
 
@@ -171,7 +177,8 @@ public static class SeatDigest
                 ClearLiveBillingLocked();
             }
             note("pool xai-weekly error=" + (error ?? "xai weekly billing is not reachable"));
-            return false;
+            PublishWeeklyFailureMerge(machine, clock, error, note);
+            return true;
         }
         var mid = machine.Trim().ToLowerInvariant();
         lock (Gate)
@@ -205,6 +212,45 @@ public static class SeatDigest
             ["lastSeen"] = fetched,
         }, "pool " + mid + " remaining=" + remaining.Value.ToString(CultureInfo.InvariantCulture), note);
         return true;
+    }
+
+    static void PublishWeeklyFailureMerge(string machine, DateTime clock, string? error, Action<string> note)
+    {
+        var mid = machine.Trim().ToLowerInvariant();
+        var fetched = clock.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+        var err = error ?? "xai weekly billing is not reachable";
+        var meterErr = err.Contains("auth.json login is expired", StringComparison.Ordinal) ? XaiGrokLoginExpired : err;
+        var meter = new Dictionary<string, object>
+        {
+            ["provider"] = "xai",
+            ["window"] = "weekly",
+            ["direction"] = "remaining",
+            ["remaining_pct"] = null!,
+            ["used_pct"] = null!,
+            ["weekly_known"] = false,
+            ["source"] = XaiBillingSource,
+            ["fetched_at"] = fetched,
+            ["fresh"] = false,
+            ["error"] = meterErr,
+            ["error_source"] = XaiBillingSource,
+            ["last_attempt_at"] = fetched,
+        };
+        if (meterErr == XaiGrokLoginExpired)
+        {
+            meter["error_action"] = "sign in once on " + mid;
+        }
+        Send(new Dictionary<string, object>
+        {
+            ["op"] = "merge",
+            ["machine"] = mid,
+            ["id"] = mid,
+            ["online"] = true,
+            ["weekly"] = null!,
+            ["weekly_known"] = false,
+            ["xai_weekly"] = meter,
+            ["xai"] = meter,
+            ["lastSeen"] = fetched,
+        }, "pool " + mid + " error=" + meterErr, note);
     }
 
     static void StoreLiveBillingLocked(string machine, int remaining, DateTime clock)
@@ -404,6 +450,10 @@ public static class SeatDigest
             lock (Gate)
             {
                 Captured.Add(caption);
+                if (payload.TryGetValue("op", out var opObj) && opObj is string op && op == "merge")
+                {
+                    CapturedMerges.Add(new Dictionary<string, object>(payload));
+                }
             }
             log("digest " + caption);
             return;
