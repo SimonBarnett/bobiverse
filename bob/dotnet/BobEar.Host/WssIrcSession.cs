@@ -169,6 +169,77 @@ public static class EarWire
 
 public static class EarDial
 {
+    public static async Task RunForever(
+        EarDialRequest req,
+        Func<IEarSocket> openSocket,
+        Action<string> log,
+        CancellationToken cancellationToken,
+        TimeSpan? retryDelay = null,
+        int maxAttempts = 0)
+    {
+        var backoff = retryDelay ?? TimeSpan.FromSeconds(1);
+        var attempt = 0;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            attempt++;
+            if (maxAttempts > 0 && attempt > maxAttempts)
+            {
+                log("reconnect stopped");
+                return;
+            }
+            var socket = openSocket();
+            try
+            {
+                await RunAsync(req, socket, log, cancellationToken).ConfigureAwait(false);
+                if (retryDelay is null)
+                {
+                    backoff = TimeSpan.FromSeconds(1);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                var detail = ex.Message.Replace("\r", " ").Replace("\n", " ");
+                if (detail.Length > 160)
+                {
+                    detail = detail.Substring(0, 160);
+                }
+                log("connect-fail cause=" + ex.GetType().Name + " detail=" + detail);
+            }
+            finally
+            {
+                await socket.DisposeAsync().ConfigureAwait(false);
+            }
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            if (maxAttempts > 0 && attempt >= maxAttempts)
+            {
+                log("reconnect stopped");
+                return;
+            }
+            var seconds = (int)Math.Max(0, backoff.TotalSeconds);
+            log("reconnect attempt=" + attempt + " in " + seconds + "s");
+            try
+            {
+                await Task.Delay(backoff, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (retryDelay is null)
+            {
+                var next = backoff + backoff;
+                backoff = next > TimeSpan.FromSeconds(60) ? TimeSpan.FromSeconds(60) : next;
+            }
+        }
+    }
+
     public static async Task RunAsync(EarDialRequest req, IEarSocket socket, Action<string> log, CancellationToken cancellationToken)
     {
         var why = TransportPolicy.Refuse(req.Url);

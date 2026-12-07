@@ -141,8 +141,7 @@ public sealed class EarWorker : BackgroundService
             SeatCount = catalog.Seats.Count,
             OnCommand = live.Dispatch,
         };
-        await using var socket = new ClientEarSocket();
-        await EarDial.RunAsync(req, socket, Log, stoppingToken).ConfigureAwait(false);
+        await EarDial.RunForever(req, () => new ClientEarSocket(), Log, stoppingToken).ConfigureAwait(false);
     }
 
     static void Log(string line)
