@@ -119,6 +119,8 @@ Self-update on start uses **`Update-BobiverseService.ps1`** (detached Apply - ne
 - airc-service-net remote control from the bob ear accepts STATUS, VERSION, and the allowlisted shell line Write-Output ping. Any other shell text returns code=usage shell Write-Output ping and exit 2. Full PowerShell is not on this host.
 <!-- harvest-tip:intake-in_ens_767178a1dc59 -->
 - On airc-service-net, PRIVMSG to {machine}_console runs PowerShell by default, or cmd.exe when the body starts with cmd: (FR #11799). Authenticated +o/+h PRIVMSG on the shop control channel uses the same shell runner; the Write-Output ping-only tip above was pre-cutover AIRC-CS-04 smoke, not current shell behavior.
+<!-- harvest-tip:intake-in_ens_84a80abd65a5 -->
+- Airc install post-hide flake: poll fleet RUNNING up to 90s after start before Set-BobiverseAircServicesMscHide and -QueryName Airc status guard (FR #13966 / PR #13984 Wait-BobiverseAircFleetServiceState).
 <!-- harvest-lessons-eof -->
 ## Do not
 
