@@ -982,7 +982,13 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"already[- ]merged\s+mrb|"
     r"\bcloud\s+mrb\b|"
     r"prime_cloud_seat_config|"
-    r"rebind_clone_after_install_fetch_failure"
+    r"rebind_clone_after_install_fetch_failure|"
+    # FR #13914 / intake in_ens_43c20f7f535b: roster engine MRB parity pins, not harvest.
+    r"RosterEngine\.cs|"
+    r"CoreUnregisterChannels|"
+    r"\bmrb\s+roster\b|"
+    r"is_core_unregister_refused.{0,100}\bparity\b|"
+    r"\bparity\b.{0,100}is_core_unregister_refused"
     r")"
 )
 
