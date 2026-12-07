@@ -118,6 +118,47 @@ def _link_priority_repos(conn, backend: str) -> None:
         )
 
 
+def _customer_id(conn, customer: str, name: str, path: str) -> int:
+    cur = conn.execute(
+        f"SELECT CustomerId FROM {customer} WHERE Name=?",
+        (name,),
+    )
+    row = cur.fetchone()
+    if row is not None:
+        cid = int(row[0])
+        conn.execute(
+            f"UPDATE {customer} SET Path=? WHERE CustomerId=?",
+            (path, cid),
+        )
+        return cid
+    conn.execute(
+        f"INSERT INTO {customer} (Name, Path) VALUES (?, ?)",
+        (name, path),
+    )
+    cur = conn.execute(
+        f"SELECT CustomerId FROM {customer} WHERE Name=?",
+        (name,),
+    )
+    return int(cur.fetchone()[0])
+
+
+def _upsert_task(conn, task: str, cid: int, kind: str, title: str, path: str) -> None:
+    cur = conn.execute(
+        f"SELECT 1 FROM {task} WHERE CustomerId=? AND Kind=? AND Path=?",
+        (cid, kind, path),
+    )
+    if cur.fetchone():
+        conn.execute(
+            f"UPDATE {task} SET Title=? WHERE CustomerId=? AND Kind=? AND Path=?",
+            (title, cid, kind, path),
+        )
+        return
+    conn.execute(
+        f"INSERT INTO {task} (CustomerId, Kind, Title, Path) VALUES (?, ?, ?, ?)",
+        (cid, kind, title, path),
+    )
+
+
 def _save_sql(doc: dict) -> bool:
     import gitjobs_store
 
@@ -128,36 +169,31 @@ def _save_sql(doc: dict) -> bool:
         conn, backend = gj.raw, gj.backend
         customer, task, link, _repo = _names(backend)
         try:
-            conn.execute(f"DELETE FROM {task}")
-            conn.execute(f"DELETE FROM {link}")
-            conn.execute(f"DELETE FROM {customer}")
+            for node in normalized["customers"]:
+                cid = _customer_id(
+                    conn,
+                    customer,
+                    node["name"],
+                    node.get("path") or node["name"],
+                )
+                for row in node["tasks"]:
+                    _upsert_task(
+                        conn, task, cid, row["kind"], row["title"], row["path"]
+                    )
+                for full in node.get("repos") or []:
+                    rid = _repo_id(conn, backend, str(full))
+                    if rid is None:
+                        continue
+                    conn.execute(
+                        f"INSERT INTO {link} (CustomerId, RepoId) "
+                        f"SELECT ?, ? WHERE NOT EXISTS ("
+                        f"SELECT 1 FROM {link} WHERE CustomerId=? AND RepoId=?)",
+                        (cid, rid, cid, rid),
+                    )
+            _link_priority_repos(conn, backend)
+            return True
         except Exception:
             return False
-        for node in normalized["customers"]:
-            conn.execute(
-                f"INSERT INTO {customer} (Name, Path) VALUES (?, ?)",
-                (node["name"], node.get("path") or node["name"]),
-            )
-            cur = conn.execute(
-                f"SELECT CustomerId FROM {customer} WHERE Name=?",
-                (node["name"],),
-            )
-            cid = int(cur.fetchone()[0])
-            for row in node["tasks"]:
-                conn.execute(
-                    f"INSERT INTO {task} (CustomerId, Kind, Title, Path) VALUES (?, ?, ?, ?)",
-                    (cid, row["kind"], row["title"], row["path"]),
-                )
-            for full in node.get("repos") or []:
-                rid = _repo_id(conn, backend, str(full))
-                if rid is None:
-                    continue
-                conn.execute(
-                    f"INSERT INTO {link} (CustomerId, RepoId) VALUES (?, ?)",
-                    (cid, rid),
-                )
-        _link_priority_repos(conn, backend)
-        return True
 
 
 def _repo_id(conn, backend: str, name: str) -> int | None:
