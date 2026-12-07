@@ -895,6 +895,18 @@ def _maybe_reconcile_ear_nack_receipts() -> list[dict[str, Any]]:
         return []
 
 
+def _maybe_reconcile_giveup_via_intake_receipts() -> list[dict[str, Any]]:
+    """FR #14005: close open GIVEUP via-intake receipt issues."""
+    try:
+        _ensure_common_scripts_path()
+        import giveup_via_intake_receipt as gvir
+
+        return gvir.reconcile_open_giveup_via_intake_receipts()
+    except Exception as exc:  # noqa: BLE001
+        _log(f"WARN giveup-via-intake-receipt reconcile: {type(exc).__name__}")
+        return []
+
+
 def _maybe_reconcile_github_rate_limit_receipts() -> list[dict[str, Any]]:
     """FR #12206: close open github_rate_limit monitor intake receipts when recovered."""
     try:
@@ -1111,6 +1123,7 @@ def check(args):
     stall_close_results: list[dict[str, Any]] = []
     reap_close_results: list[dict[str, Any]] = []
     ear_nack_close_results: list[dict[str, Any]] = []
+    giveup_via_intake_close_results: list[dict[str, Any]] = []
     rate_limit_receipt_close_results: list[dict[str, Any]] = []
     ear_cloud_giveup_close_results: list[dict[str, Any]] = []
     for ev in events:
@@ -1136,6 +1149,9 @@ def check(args):
         stall_close_results.extend(_maybe_reconcile_stall_receipts())
         reap_close_results.extend(_maybe_reconcile_reap_silent_receipts())
         ear_nack_close_results.extend(_maybe_reconcile_ear_nack_receipts())
+        giveup_via_intake_close_results.extend(
+            _maybe_reconcile_giveup_via_intake_receipts()
+        )
         rate_limit_receipt_close_results.extend(
             _maybe_reconcile_github_rate_limit_receipts()
         )
@@ -1206,6 +1222,10 @@ def check(args):
         payload["reap_silent_receipt_auto_close"] = reap_close_results
     if ear_nack_close_results:
         payload["ear_nack_receipt_auto_close"] = ear_nack_close_results
+    if giveup_via_intake_close_results:
+        payload["giveup_via_intake_receipt_auto_close"] = (
+            giveup_via_intake_close_results
+        )
     if rate_limit_receipt_close_results:
         payload["github_rate_limit_receipt_auto_close"] = (
             rate_limit_receipt_close_results
