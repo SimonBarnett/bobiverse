@@ -44,3 +44,9 @@ def test_fr13966_legacy_path_parity_with_console_service():
 def test_fr13966_skill_mentions_install_prefer_prior_programdata():
     skill = SKILL.read_text(encoding="utf-8")
     assert "FR #13966" in skill
+
+def test_fr13966_mrb_does_not_drop_fr11785_update_honor():
+    install = INSTALL.read_text(encoding="utf-8-sig")
+    honor = "([string]$priorCap.update).Trim().ToLowerInvariant() -in @('off', 'on')"
+    assert honor in install
+    assert "FR #11785" in install
