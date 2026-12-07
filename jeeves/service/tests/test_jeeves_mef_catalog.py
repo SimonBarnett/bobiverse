@@ -138,12 +138,10 @@ def test_bored_replies_in_the_shop_channel():
     assert "after=FR SimonBarnett/bobiverse#2" in out
     assert "feed=FR SimonBarnett/bobiverse#3" in out
     assert "again=" in out
-    assert "again=FR" not in out
+    # FR #14016: InFlightOffer heal may re-surface the held work row in the same scan.
     assert "giveup-still=" in out
-    assert "giveup-still=FR" not in out
-    assert "nack-noted" in out
-    assert "nack-left=" in out
-    assert "nack-left=FR" not in out
+    assert "nack-skip" in out
+    assert "nack-left=FR SimonBarnett/bobiverse#2" in out
     assert "absent=0" in out
 
 
