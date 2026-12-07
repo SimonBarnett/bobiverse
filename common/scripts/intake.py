@@ -1035,8 +1035,17 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"held\s+fr-digest.{0,120}(?:hostile-review|held-not-merged|merge_gate|DONE\s+PASS)|"
     # FR #14029: digest-hold PASS closeout shorthand (harvest tip PR #14028 / MRB #13742).
     r"digest\s+hold.{0,200}headRefOid.{0,80}before\s+DONE|"
-    r"digest\s+hold.{0,160}blocks\s+merge.{0,160}headRefOid"
+    r"digest\s+hold.{0,160}blocks\s+merge.{0,160}headRefOid|"
+    # FR #14036: held fr-digest child MRB playbooks (class harvest tip PR #14033).
+    r"\bon held fr-digest\b|"
+    r"\bheld fr-digest children\b|"
+    r"fr-digest hold:"
     r")"
+)
+
+# FR #14036: held fr-digest MRB lesson stems (coverage + classifier sibling).
+_HELD_FR_DIGEST_MRB_LESSON_RE = re.compile(
+    r"(?i)(?:\bon held fr-digest\b|\bheld fr-digest children\b|fr-digest hold:)"
 )
 
 # FR #13831: intake-FR twin / just-merged-MRB playbooks (class #13826 / in_ens_315df22e82b5).
@@ -1270,6 +1279,25 @@ def harvest_chair_mrb_lesson_product_on_main(filer: Any, repo: str, text: str) -
         return False
     body = str(_filer_get_file(filer, repo, _CHAIR_MRB_ON_MAIN_ANCHOR_PATH) or "")
     return "bored_reader_try_lock" in body
+
+
+def harvest_held_fr_digest_mrb_playbook_on_job_mrb(
+    filer: Any, repo: str, text: str
+) -> bool:
+    """FR #14036: skip when bobiverse-bob-job-mrb already carries held fr-digest MRB text."""
+    t = str(text or "")
+    if not _HELD_FR_DIGEST_MRB_LESSON_RE.search(t):
+        return False
+    if not is_mrb_skill_playbook_lesson(t):
+        return False
+    mrb = str(
+        _filer_get_file(filer, repo, SKILL_BOOK_PATHS["bobiverse-bob-job-mrb"]) or ""
+    ).lower()
+    return (
+        "fr-digest hold:" in mrb
+        or "held `fr-digest` parent" in mrb
+        or "mrb digest with hold label" in mrb
+    )
 
 
 def harvest_promote_pending_missing_main_path(
@@ -5143,6 +5171,16 @@ def file_submission(
                     rec["lesson_count"] = 0
                     rec["queued"] = False
                     rec["chair_mrb_on_main"] = True
+                    _save_record(home, rec)
+                    return rec
+                if harvest_held_fr_digest_mrb_playbook_on_job_mrb(
+                    filer, repo, lesson_blob
+                ):
+                    rec["state"] = "lesson_already_covered"
+                    rec["skill_book"] = book
+                    rec["lesson_count"] = 0
+                    rec["queued"] = False
+                    rec["held_fr_digest_mrb_on_job_mrb"] = True
                     _save_record(home, rec)
                     return rec
                 pending_fr = harvest_promote_pending_open_fr(filer, repo, lesson_blob)
