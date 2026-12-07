@@ -1025,11 +1025,14 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"intake_gitjobs|"
     r"before\s+pass\s+on\s+intake\.py|"
     r"merge-base.{0,160}\bmain\b.*intake|"
-    # FR #14000: held fr-digest child MRB closeout (held-not-merged / merge_gate / DONE PASS).
+    # FR #14000 / #14002: held-fr-digest MRB closeout (class PR #13999 / in_ens_3e61469553e0).
     r"held-not-merged|"
+    r"merge_gate\s+--merge|"
     r"\bmerge_gate\b|"
+    r"hostile-review.{0,40}\btip\b|"
     r"(?:held|fr-digest).{0,80}hostile[- ]review|"
-    r"hostile[- ]review.{0,120}DONE\s+PASS"
+    r"hostile[- ]review.{0,120}DONE\s+PASS|"
+    r"held\s+fr-digest.{0,120}(?:hostile-review|held-not-merged|merge_gate|DONE\s+PASS)"
     r")"
 )
 
