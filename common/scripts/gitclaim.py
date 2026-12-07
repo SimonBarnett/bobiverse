@@ -15521,6 +15521,30 @@ def is_skill_dag_down_reason(reason: str) -> bool:
     )
 
 
+def is_elevated_fleet_install_ops_reason(reason: str) -> bool:
+    """True when a seat cannot run live fleet install / tip-catchup (FR #14031).
+
+    Medium-IL cloud seats GIVEUP ``reason=elevated_fleet_install_ops`` after
+    ``Install-*TipCatchUp -Install`` or ``_hotpatch_*`` access denied. That is
+    operator acceptance, not another auto-offer to a sibling seat.
+    """
+    text = (reason or "").strip().lower()
+    if not text:
+        return False
+    norm = text.replace("_", "-")
+    for raw in norm.replace(",", " ").split():
+        token = raw.strip()
+        if not token:
+            continue
+        if token.startswith("reason="):
+            token = token.split("=", 1)[1].strip()
+        if token == "elevated-fleet-install-ops" or token.startswith(
+            "elevated-fleet-install-ops"
+        ):
+            return True
+    return False
+
+
 def is_console_closed_reason(reason: str) -> bool:
     """True when a GIVEUP reason is console-close / Ctrl (FR #8154).
 
