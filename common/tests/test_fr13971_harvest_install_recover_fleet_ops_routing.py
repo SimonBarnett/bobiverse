@@ -110,6 +110,22 @@ def test_fr13971_ensure_skill_pr_splits_install_recover_to_fleet_ops(tmp_path: P
     assert LESSON in (fleet_prs[0].get("body") or "")
 
 
+def test_fr13971_harvest_tip_wrong_book_flags_install_recover_for_harvest_path():
+    assert intake._harvest_tip_bullet_wrong_book(LESSON, HARVEST_SKILL)
+    assert not intake._harvest_tip_bullet_wrong_book(LESSON, FLEET_SKILL)
+
+
+def test_fr13971_filter_skips_install_recover_when_fleet_has_fr13967_marker():
+    filer = intake.FakeGitHubFiler()
+    filer.repo_files[FLEET_SKILL] = (
+        "# Fleet-ops\nRestore-BobiverseServiceAfterFailedInstall noted FR #13967\n"
+    )
+    kept = intake.filter_harvest_wrong_book_lessons(
+        filer, REPO, "harvest", HARVEST_SKILL, [LESSON]
+    )
+    assert kept == []
+
+
 def test_fr13971_invoke_harvest_dryrun_infers_fleet_ops_book():
     proc = subprocess.run(
         [
