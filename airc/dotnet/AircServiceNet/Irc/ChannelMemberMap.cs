@@ -1,29 +1,40 @@
 namespace Bobiverse.AircServiceNet.Irc;
 
-/// <summary>Live NAMES/MODE/JOIN/PART map for the control channel (FR #3401 / #11054).</summary>
+/// <summary>Live NAMES/MODE/JOIN/PART map per joined channel (FR #3401 / #11054 / #13936 / #13942).</summary>
 public sealed class ChannelMemberMap
 {
     private static readonly HashSet<char> ChanPrivPrefixes = new() { '@', '%', '&', '~' };
+    private const char OpPrefix = '@';
 
-    private readonly Dictionary<string, string> _members = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<string, string>> _byChannel =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public string Channel { get; private set; } = "";
+
+    /// <summary>True after NAMES/366 completed for the control channel.</summary>
     public bool Synced { get; private set; }
 
     public void SetChannel(string channel)
     {
-        Clear();
         Channel = (channel ?? "").Trim();
+        var key = NormalizeChan(Channel);
+        if (!string.IsNullOrEmpty(key))
+        {
+            _byChannel[key] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        Synced = false;
     }
 
     public void Clear()
     {
-        _members.Clear();
+        _byChannel.Clear();
         Synced = false;
     }
 
-    public void ApplyNames(string namesBlob)
+    public void ApplyNames(string channel, string namesBlob)
     {
+        var members = MembersFor(channel);
         foreach (var tok in (namesBlob ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries))
         {
             var prefixes = "";
@@ -40,20 +51,35 @@ public sealed class ChannelMemberMap
 
             if (!string.IsNullOrEmpty(nick))
             {
-                _members[nick.ToLowerInvariant()] = prefixes;
+                members[nick.ToLowerInvariant()] = prefixes;
             }
         }
     }
 
     public void MarkSynced() => Synced = true;
 
+    /// <summary>True when <paramref name="nick"/> has +o (@) on any tracked channel (FR #13942).</summary>
     public bool HasChanPriv(string nick)
     {
-        var p = _members.GetValueOrDefault((nick ?? "").Trim().ToLowerInvariant(), "");
-        return p.Any(c => ChanPrivPrefixes.Contains(c));
+        var key = (nick ?? "").Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(key))
+        {
+            return false;
+        }
+
+        foreach (var members in _byChannel.Values)
+        {
+            var p = members.GetValueOrDefault(key, "");
+            if (p.Contains(OpPrefix))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    public void OnJoin(string nick, string prefixes = "")
+    public void OnJoin(string channel, string nick, string prefixes = "")
     {
         var n = (nick ?? "").Trim();
         if (string.IsNullOrEmpty(n))
@@ -62,14 +88,22 @@ public sealed class ChannelMemberMap
         }
 
         var cleaned = new string((prefixes ?? "").Where(c => ChanPrivPrefixes.Contains(c)).ToArray());
-        _members[n.ToLowerInvariant()] = cleaned;
+        MembersFor(channel)[n.ToLowerInvariant()] = cleaned;
     }
 
-    public void OnPart(string nick) => _members.Remove((nick ?? "").Trim().ToLowerInvariant());
+    public void OnPart(string channel, string nick) =>
+        MembersFor(channel).Remove((nick ?? "").Trim().ToLowerInvariant());
 
-    public void OnKick(string nick) => OnPart(nick);
+    public void OnKick(string channel, string nick) => OnPart(channel, nick);
 
-    public void OnQuit(string nick) => OnPart(nick);
+    public void OnQuit(string nick)
+    {
+        var key = (nick ?? "").Trim().ToLowerInvariant();
+        foreach (var members in _byChannel.Values)
+        {
+            members.Remove(key);
+        }
+    }
 
     public void OnNick(string oldNick, string newNick)
     {
@@ -80,21 +114,18 @@ public sealed class ChannelMemberMap
             return;
         }
 
-        if (_members.Remove(o, out var prefs))
+        foreach (var members in _byChannel.Values)
         {
-            _members[n.ToLowerInvariant()] = prefs;
+            if (members.Remove(o, out var prefs))
+            {
+                members[n.ToLowerInvariant()] = prefs;
+            }
         }
     }
 
     public void OnMode(string channel, string modes, IReadOnlyList<string> modeArgs)
     {
-        var mine = NormalizeChan(Channel);
-        var ch = NormalizeChan(channel);
-        if (!string.IsNullOrEmpty(mine) && !string.IsNullOrEmpty(ch) && ch != mine)
-        {
-            return;
-        }
-
+        var members = MembersFor(channel);
         var args = modeArgs.ToList();
         var argI = 0;
         var sign = '+';
@@ -123,8 +154,8 @@ public sealed class ChannelMemberMap
                 continue;
             }
 
-            var key = nick.ToLowerInvariant();
-            _members.TryGetValue(key, out var cur);
+            var nickKey = nick.ToLowerInvariant();
+            members.TryGetValue(nickKey, out var cur);
             cur ??= "";
             var opChar = char.ToLowerInvariant(chM) switch
             {
@@ -153,8 +184,25 @@ public sealed class ChannelMemberMap
                 cur = cur.Replace(opChar.ToString(), "");
             }
 
-            _members[key] = cur;
+            members[nickKey] = cur;
         }
+    }
+
+    private Dictionary<string, string> MembersFor(string channel)
+    {
+        var key = NormalizeChan(channel);
+        if (string.IsNullOrEmpty(key))
+        {
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        if (!_byChannel.TryGetValue(key, out var members))
+        {
+            members = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            _byChannel[key] = members;
+        }
+
+        return members;
     }
 
     private static string NormalizeChan(string? ch) =>

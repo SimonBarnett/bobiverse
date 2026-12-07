@@ -357,14 +357,19 @@ if (-not $ConsoleHome) {
 }
 # Migrate from .airc-console / Default bake if needed (never when prior ConsoleHome exists).
 # FR #4388: include LocalSystem SystemProfile homes (DC / quiet MSI often parks GUID there).
+# FR #13966: parity with airc_console_service._legacy_console_password_paths (NEWVER upgrade).
+$programData = if ($env:ProgramData) { $env:ProgramData } else { Join-Path $env:SystemDrive 'ProgramData' }
 $legacyCandidates = @(
+    (Join-Path $env:USERPROFILE '.airc'),
     (Join-Path $env:USERPROFILE '.airc-console'),
     (Join-Path $env:SystemDrive 'Users\Administrator\.airc'),
     (Join-Path $env:SystemDrive 'Users\Administrator\.airc-console'),
     (Join-Path $env:SystemDrive 'Users\Default\.airc'),
     (Join-Path $env:SystemDrive 'Users\Default\.airc-console'),
     (Join-Path $env:SystemRoot 'System32\config\systemprofile\.airc'),
-    (Join-Path $env:SystemRoot 'System32\config\systemprofile\.airc-console')
+    (Join-Path $env:SystemRoot 'System32\config\systemprofile\.airc-console'),
+    (Join-Path $programData 'Bobiverse\airc\home'),
+    (Join-Path $programData 'Airc\home')
 )
 if (-not (Test-Path -LiteralPath $ConsoleHome)) {
     foreach ($legacy in $legacyCandidates) {

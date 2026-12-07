@@ -1,6 +1,6 @@
 namespace Bobiverse.AircServiceNet.Irc;
 
-/// <summary>irc_ops: control-channel +o/+h or higher (FR #3401 / #11054).</summary>
+/// <summary>irc_ops: +o (@) on any joined channel map; half-op/admin/owner do not count (FR #3401 / #11054 / #13936 / #13942).</summary>
 public sealed class IrcOpsAuth
 {
     private readonly ChannelMemberMap _members;

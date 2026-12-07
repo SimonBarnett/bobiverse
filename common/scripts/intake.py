@@ -446,11 +446,19 @@ _SKILL_BOOK_KEYWORD_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("xai_weekly",), "bobiverse-bob-troubleshooting"),
     (("worker", "seat"), "bobiverse-worker-seat"),
     (("outbox", "privmsg"), "bobiverse-worker-seat"),
+    # FR #13971: install recover / MSI heal playbooks belong in fleet-ops (FR #2948 class).
+    (("restore-bobiverseserviceafterfailedinstall",), "bobiverse-fleet-ops"),
+    (("recover-bobiverseservice",), "bobiverse-fleet-ops"),
+    (("update-bobiverseservice", "statedir"), "bobiverse-fleet-ops"),
+    (("msi", "recover"), "bobiverse-fleet-ops"),
     (("fleet-ops",), "bobiverse-fleet-ops"),
     (("hotpatch",), "bobiverse-fleet-ops"),
     (("mrb", "hostile"), "bobiverse-bob-job-mrb"),
     (("mrb",), "bobiverse-bob-job-mrb"),
     (("uat",), "bobiverse-bob-job-uat"),
+    # FR #13922: chair queue-gap !bored / digest vs queue.unaccepted playbooks.
+    (("offerable_count", "queue.unaccepted"), "bobiverse-jeeves-troubleshooting"),
+    (("!bored", "offerable_count"), "bobiverse-jeeves-troubleshooting"),
     (("jeeves", "monitor"), "bobiverse-jeeves-monitor"),
     (("jeeves",), "bobiverse-jeeves"),
     (("airc",), "bobiverse-airc"),
@@ -464,6 +472,11 @@ _SOFT_HARVEST_OVERRIDE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("release_gen",), "bobiverse-bob-worker"),
     (("done-miss",), "bobiverse-bob-worker"),
     (("boredemitter",), "bobiverse-bob-worker"),
+    # FR #13971: install recover cues (same as _SKILL_BOOK_KEYWORD_HINTS).
+    (("restore-bobiverseserviceafterfailedinstall",), "bobiverse-fleet-ops"),
+    (("recover-bobiverseservice",), "bobiverse-fleet-ops"),
+    (("update-bobiverseservice", "statedir"), "bobiverse-fleet-ops"),
+    (("msi", "recover"), "bobiverse-fleet-ops"),
     (("fleet-ops",), "bobiverse-fleet-ops"),
     (("hotpatch",), "bobiverse-fleet-ops"),
     # FR #10475: same strong tray/engine cues as _SKILL_BOOK_KEYWORD_HINTS (not bare mrb/uat).
@@ -482,6 +495,9 @@ _SOFT_HARVEST_OVERRIDE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("carry", "window"), "bobiverse-bob-troubleshooting"),
     (("pool", "xai-weekly"), "bobiverse-bob-troubleshooting"),
     (("xai_weekly",), "bobiverse-bob-troubleshooting"),
+    # FR #13922: same chair queue-gap cues as _SKILL_BOOK_KEYWORD_HINTS.
+    (("offerable_count", "queue.unaccepted"), "bobiverse-jeeves-troubleshooting"),
+    (("!bored", "offerable_count"), "bobiverse-jeeves-troubleshooting"),
 )
 
 
@@ -988,7 +1004,11 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"CoreUnregisterChannels|"
     r"\bmrb\s+roster\b|"
     r"is_core_unregister_refused.{0,100}\bparity\b|"
-    r"\bparity\b.{0,100}is_core_unregister_refused"
+    r"\bparity\b.{0,100}is_core_unregister_refused|"
+    # FR #13949: intake.py merge-base / intake_gitjobs MRB hostile-review playbooks.
+    r"intake_gitjobs|"
+    r"before\s+pass\s+on\s+intake\.py|"
+    r"merge-base.{0,160}\bmain\b.*intake"
     r")"
 )
 
@@ -1617,6 +1637,20 @@ def is_msi_copy_version_wrong_harvest_lesson(lesson: str) -> bool:
     return "copy-bobiverseversion" in key and "msiproductversion" in key
 
 
+def is_fleet_ops_install_recover_harvest_lesson(lesson: str) -> bool:
+    """True when the lesson is install-recover playbook for fleet-ops (FR #13971)."""
+    key = _normalize_lesson_key(lesson)
+    if not key:
+        return False
+    if "restore-bobiverseserviceafterfailedinstall" in key:
+        return True
+    if "recover-bobiverseservice" in key:
+        return True
+    if "update-bobiverseservice" in key and "statedir" in key:
+        return True
+    return "msi" in key and "recover" in key
+
+
 def lesson_covered_on_skill_book_path(
     filer: Any, repo: str, skill_path: str, lesson: str
 ) -> bool:
@@ -1660,6 +1694,16 @@ def filter_harvest_wrong_book_lessons(
             if lesson_covered_on_skill_book_path(filer, repo, fleet_path, line):
                 continue
             if "copy-bobiverseversion" in fleet_key and "fr #2948" in fleet_key:
+                continue
+        if is_fleet_ops_install_recover_harvest_lesson(line):
+            fleet_md = harvest_book_text_for_dedupe(filer, repo, fleet_path, "")
+            fleet_key = _normalize_lesson_key(fleet_md)
+            if lesson_covered_on_skill_book_path(filer, repo, fleet_path, line):
+                continue
+            if (
+                "restore-bobiverseserviceafterfailedinstall" in fleet_key
+                and "fr #13967" in fleet_key
+            ):
                 continue
         alt_book, alt_path = resolve_skill_book(
             skill_book="harvest",
@@ -2554,6 +2598,11 @@ def _harvest_tip_bullet_wrong_book(bullet: str, skill_path: str) -> bool:
     if "grok-login-expired" in low and ("carry window" in low or "weekly meter" in low):
         return True
     if "grok usage --json" in low and "carry window" in low:
+        return True
+    # FR #13922: chair monitor queue-gap playbooks (MRB #13920 MOVED).
+    if "!bored" in low and "offerable_count" in low and "queue.unaccepted" in low:
+        return True
+    if is_fleet_ops_install_recover_harvest_lesson(bullet):
         return True
     return False
 

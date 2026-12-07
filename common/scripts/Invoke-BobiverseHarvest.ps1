@@ -1110,6 +1110,9 @@ if (-not $namedBook -and $bookName -eq 'harvest') {
     } elseif ($inferBlob -match 'healengine|heal engine|tray watchdog|engine\.alive|engine_stale|watch-bobtray|tray-engine|tray-status|digest_xai_weekly|grok-login-expired|grok usage --json|carry window|pool xai-weekly|xai_weekly') {
         $bookName = 'bobiverse-bob-troubleshooting'
         Write-Host "INFO FR #10475/#13906 inferred skill_book=bobiverse-bob-troubleshooting from tray/xAI pool cues"
+    } elseif ($inferBlob -match 'restore-bobiverseserviceafterfailedinstall|recover-bobiverseservice|update-bobiverseservice.{0,120}statedir|msi.{0,80}recover') {
+        $bookName = 'bobiverse-fleet-ops'
+        Write-Host "INFO FR #13971 inferred skill_book=bobiverse-fleet-ops from install-recover cues"
     } elseif ($inferBlob -match 'fleet-ops|hotpatch') {
         $bookName = 'bobiverse-fleet-ops'
         Write-Host "INFO FR #3004 inferred skill_book=bobiverse-fleet-ops from Summary/Lesson cues"
@@ -1119,7 +1122,7 @@ if (-not $namedBook -and $bookName -eq 'harvest') {
 # even when the seat's job row is a product repo. Product playbooks keep the job repo.
 $bobTooling = (
     ($bookName -match '^bobiverse-') -or
-    ($inferBlob -match 'bob-worker|_release_gen|release_gen|done-miss|boredemitter|fleet-ops|hotpatch') -or
+    ($inferBlob -match 'bob-worker|_release_gen|release_gen|done-miss|boredemitter|restore-bobiverseserviceafterfailedinstall|recover-bobiverseservice|fleet-ops|hotpatch') -or
     ($inferBlob -match '(?i)\b(jeeves|ircjeeves|bob-tray|tipform|chair outbox|intake allowlist)\b')
 )
 # FR #3959: always route Bob tooling to bobiverse even when seats pass explicit

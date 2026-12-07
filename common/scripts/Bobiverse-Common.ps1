@@ -4523,6 +4523,38 @@ function Format-BobiverseServiceStartError {
     return $text
 }
 
+function Get-BobiverseUpdateStateDir {
+    <# ProgramData state dir shared with Update-BobiverseService.ps1 (-StateDir default). #>
+    param([ValidateSet('bob', 'jeeves', 'airc')][string]$Product = 'airc')
+    $pd = if ($env:ProgramData) { $env:ProgramData } else { 'C:\ProgramData' }
+    return (Join-Path $pd ("bobiverse\update\{0}" -f $Product))
+}
+
+function Invoke-BobiverseReregisterServiceFromInstallRoot {
+  param(
+    [Parameter(Mandatory)][string]$ServiceName,
+    [ValidateSet('bob', 'jeeves', 'airc')][string]$Product,
+    [Parameter(Mandatory)][string]$InstallRoot,
+    [scriptblock]$ServiceProbe,
+    [scriptblock]$RegisterFromBackup
+  )
+  $verPath = Join-Path $InstallRoot 'VERSION'
+  if (-not (Test-Path -LiteralPath $verPath)) { return $false }
+  if (-not $ServiceProbe) { $ServiceProbe = { param($Name) Get-Service -Name $Name -ErrorAction SilentlyContinue } }
+  $again = & $ServiceProbe $ServiceName
+  if ($again) { return $true }
+  if ($RegisterFromBackup) {
+    & $RegisterFromBackup $InstallRoot $InstallRoot
+  } else {
+    $title = (Get-Culture).TextInfo.ToTitleCase($Product)
+    $inst = Join-Path $InstallRoot ("scripts\Install-{0}.ps1" -f $title)
+    if (-not (Test-Path -LiteralPath $inst)) { return $false }
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $inst -NoStart -SkipCopy -InstallRoot $InstallRoot
+  }
+  $again = & $ServiceProbe $ServiceName
+  return [bool]$again
+}
+
 function Find-BobiverseLatestUpdateBackup {
     <# Newest updater backup dir that contains tree\VERSION (FR #7877). #>
     param(
@@ -4531,9 +4563,7 @@ function Find-BobiverseLatestUpdateBackup {
     )
     $root = $BackupRoot
     if (-not $root) {
-        $pd = $env:ProgramData
-        if (-not $pd) { $pd = 'C:\ProgramData' }
-        $root = Join-Path $pd ("Bobiverse\update\{0}\backup" -f $Product)
+        $root = Join-Path (Get-BobiverseUpdateStateDir -Product $Product) 'backup'
     }
     if (-not (Test-Path -LiteralPath $root)) { return $null }
     $dirs = @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
@@ -4596,6 +4626,7 @@ function Restore-BobiverseServiceAfterFailedInstall {
         [string]$Why = 'install-failed',
         [string]$InstallRoot = '',
         [string]$BackupDir = '',
+        [string]$StateDir = '',
         [string]$StartError = '',
         [string]$ShopOutbox = '',
         [string]$ShopChannel = '',
@@ -4645,10 +4676,36 @@ function Restore-BobiverseServiceAfterFailedInstall {
         }
     }
     $backup = $BackupDir
-    if (-not $backup) { $backup = Find-BobiverseLatestUpdateBackup -Product $Product }
+    if (-not $backup) {
+        $backupRoot = ''
+        if ($StateDir) { $backupRoot = Join-Path $StateDir 'backup' }
+        $backup = Find-BobiverseLatestUpdateBackup -Product $Product -BackupRoot $backupRoot
+    }
     $tree = ''
     if ($backup) { $tree = Join-Path $backup 'tree' }
     if (-not $tree -or -not (Test-Path -LiteralPath (Join-Path $tree 'VERSION'))) {
+        # FR #13967: only when the updater/installer passed InstallRoot (never discover C:\ai\airc here).
+        $reregistered = $false
+        if ($InstallRoot -and (Test-Path -LiteralPath (Join-Path $InstallRoot 'VERSION'))) {
+            $reregistered = Invoke-BobiverseReregisterServiceFromInstallRoot -ServiceName $ServiceName -Product $Product `
+                -InstallRoot $InstallRoot -ServiceProbe $ServiceProbe -RegisterFromBackup $RegisterFromBackup
+        }
+        if ($reregistered) {
+            $ver = ''
+            try { $ver = (Get-Content -LiteralPath (Join-Path $InstallRoot 'VERSION') -TotalCount 1).Trim() } catch { }
+            Write-BobiverseMsiInstallLog -Product $Product -Message ("recover-install-tree service=$ServiceName version=$ver why=$Why (FR #13967)") -Leaf $leaf
+            try {
+                if ($StartService) { & $StartService $ServiceName }
+                else { Start-Service -Name $ServiceName -ErrorAction Stop }
+                $running = & $ServiceProbe $ServiceName
+                $ok = ($running -and [string]$running.Status -eq 'Running') -or [bool]$StartService
+                Write-BobiverseMsiInstallLog -Product $Product -Message ("recover-install-tree-start service=$ServiceName version=$ver ok=$ok why=$Why") -Leaf $leaf
+                return [bool]$ok
+            } catch {
+                $startErr = Format-BobiverseServiceStartError -ServiceName $ServiceName -ErrorMessage $_.Exception.Message -Extra $StartError
+                Write-BobiverseMsiInstallLog -Product $Product -Message ("recover-install-tree-fail service=$ServiceName err=$startErr why=$Why") -Leaf $leaf
+            }
+        }
         $detail = Format-BobiverseServiceStartError -ServiceName $ServiceName -ErrorMessage $(if ($startErr) { $startErr } else { 'service absent and no updater backup' }) -Extra $StartError
         Write-BobiverseMsiInstallLog -Product $Product -Message ("recover-skip service=$ServiceName absent why=$Why err=$detail") -Leaf $leaf
         Write-Host "WARN recover: service $ServiceName absent and no backup ($Why)"
@@ -4678,12 +4735,9 @@ function Restore-BobiverseServiceAfterFailedInstall {
     $again = & $ServiceProbe $ServiceName
     if (-not $again) {
         if ($RegisterFromBackup) { & $RegisterFromBackup $tree $InstallRoot }
-        elseif ($InstallRoot) {
-            $title = (Get-Culture).TextInfo.ToTitleCase($Product)
-            $inst = Join-Path $InstallRoot ("scripts\Install-{0}.ps1" -f $title)
-            if (Test-Path -LiteralPath $inst) {
-                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $inst -NoStart -SkipCopy -InstallRoot $InstallRoot
-            }
+        else {
+            [void](Invoke-BobiverseReregisterServiceFromInstallRoot -ServiceName $ServiceName -Product $Product `
+                -InstallRoot $InstallRoot -ServiceProbe $ServiceProbe)
         }
         $again = & $ServiceProbe $ServiceName
     }
@@ -5127,6 +5181,19 @@ function Resolve-BobiverseJeevesVendorIconLocation {
     return ''
 }
 
+# FR #13958: Start Menu Priority target/icon match tray Agents > Priority (FR #13928 resolver).
+function Resolve-BobiverseShortcutPriorityAgentExe {
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    $resolvePs1 = Join-Path $InstallRoot 'tray\src\Public\Resolve-BobTrayPriorityAgentExe.ps1'
+    if (-not (Test-Path -LiteralPath $resolvePs1 -PathType Leaf)) {
+        return Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
+    }
+    if (-not (Get-Command Resolve-BobTrayPriorityAgentExe -ErrorAction SilentlyContinue)) {
+        . $resolvePs1
+    }
+    return Resolve-BobTrayPriorityAgentExe -InstallRoot $InstallRoot
+}
+
 function Get-BobiverseIconPixelBytesFromFile {
     param(
         [Parameter(Mandatory)][string]$Path,
@@ -5354,8 +5421,10 @@ function Get-BobiverseShortcutSpec {
         $planExe = Join-Path $InstallRoot 'vendor\plan\PlanAgent.exe'
         $planRoot = Join-Path $InstallRoot 'plan'
         Add-Spec 'Plan' $planExe "--root `"$planRoot`"" $planRoot 'Agents > Plan (same PlanAgent.exe as the systray)' $ico
-        $priExe = Join-Path $InstallRoot 'vendor\priority\PriorityAgent.exe'
-        Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (same PriorityAgent.exe as the systray)' $ico
+        # Priority Agent: embedded exe icon (never bob-systray.ico). FR #13958: tray resolver picks exe.
+        $priExe = Resolve-BobiverseShortcutPriorityAgentExe -InstallRoot $InstallRoot
+        $priIcoLoc = if (Test-Path -LiteralPath $priExe -PathType Leaf) { ($priExe + ',0') } else { $ico }
+        Add-Spec 'Priority' $priExe '' (Split-Path -Parent $priExe) 'Agents > Priority (PriorityAgent.exe embedded icon)' $priIcoLoc
         $jeevesExe = Join-Path $InstallRoot 'vendor\jeeves\JeevesAgent.exe'
         $jeevesRoot = 'J:\'
         $jeevesIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot
@@ -5611,6 +5680,10 @@ function Get-BobiverseBobTrayAgentsVendorTable {
             EnvReleaseTag = 'BOB_PRIORITY_AGENT_RELEASE_TAG'
             CsStartFn    = 'StartPriorityExe'
             WatchStartFn = 'Start-BobTrayPriorityExe'
+            # FR #13958 / FR #13962: tray + Start Menu resolve newest PriorityAgent; vendor path stays staged + fallback.
+            CsLaunchAlt    = 'Common.ResolvePriorityAgentExe'
+            WatchLaunchAlt = 'Get-BobTrayPriorityAgentExePath'
+            ShortcutAlt    = 'Resolve-BobiverseShortcutPriorityAgentExe'
         }
         [pscustomobject]@{
             Id           = 'jeeves'
@@ -5771,7 +5844,8 @@ function Get-BobiverseBobTrayAgentsMenuLabelsFromSources {
 function Assert-BobiverseBobTrayAgentsVendorGate {
     <#
       FR #11433: Agents submenu, staged vendor\ exes, and Get-BobiverseShortcutSpec must match
-      Get-BobiverseBobTrayAgentsVendorTable. Release MSI path refuses non-release manifest tags.
+      Get-BobiverseBobTrayAgentsVendorTable. FR #13962: Priority may resolve newest exe when vendor\ fallback stays pinned.
+      Release MSI path refuses non-release manifest tags.
     #>
     param(
         [Parameter(Mandatory)][string]$RepoRoot,
@@ -5813,6 +5887,9 @@ function Assert-BobiverseBobTrayAgentsVendorGate {
             $csSlash = $row.VendorRel.Replace('\', '\\')
             $fnVendorOk = $fnBody -match [regex]::Escape($csSlash)
         }
+        if (-not $fnVendorOk -and $row.CsLaunchAlt) {
+            $fnVendorOk = $fnBody -match [regex]::Escape([string]$row.CsLaunchAlt)
+        }
         if (-not $fnVendorOk) {
             throw ("FR #11433: {0} must launch {1}" -f $fn, $row.VendorRel)
         }
@@ -5826,6 +5903,9 @@ function Assert-BobiverseBobTrayAgentsVendorGate {
             $wqParts = @(($row.VendorRel -split '\\') | ForEach-Object { [regex]::Escape([char]39 + $_ + [char]39) })
             if ($wqParts.Count -gt 0) { $watchVendorOk = $wBody -match ($wqParts -join '.*') }
         }
+        if (-not $watchVendorOk -and $row.WatchLaunchAlt) {
+            $watchVendorOk = $wBody -match [regex]::Escape([string]$row.WatchLaunchAlt)
+        }
         if (-not $watchVendorOk) {
             throw ("FR #11433: {0} must launch {1}" -f $wFn, $row.VendorRel)
         }
@@ -5836,6 +5916,12 @@ function Assert-BobiverseBobTrayAgentsVendorGate {
         if (-not $specOk) {
             $sq = @(($row.VendorRel -split '\\') | ForEach-Object { [regex]::Escape([char]39 + $_ + [char]39) })
             if ($sq.Count -gt 0) { $specOk = $common -match ("Join-Path `$InstallRoot " + ($sq -join '.*')) }
+        }
+        if (-not $specOk -and $row.ShortcutAlt) {
+            $specOk = $common -match [regex]::Escape([string]$row.ShortcutAlt)
+            if ($specOk) {
+                $specOk = $common -match [regex]::Escape($row.VendorRel)
+            }
         }
         if (-not $specOk) {
             throw ("FR #11433: Start Menu shortcut for {0} must target {1}" -f $row.MenuLabel, $row.VendorRel)

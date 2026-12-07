@@ -896,7 +896,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_b9e0dfc3dc9f439f -->
 - A !bored seat is a new idle process. Clear offered_to inside the ACK window and offer the job again. Do not NAK !BORED busy for that pin.
 <!-- harvest-tip:intake-in_c7bec17de0974daf -->
-- Ensure-BobiverseHarvestSkillPr: is_mrb_skill_playbook_lesson routes to bobiverse-bob-job-mrb (includes chair bored_reader_try_lock / git-claim.lock !bored reader playbooks, FR #11642); late harvest when `bored_reader_try_lock` is already on main `common/scripts/gitclaim.py` skips as lesson_already_covered; harvest_promote_pending_fr waits for cited FR close; harvest_promote_pending_main_path waits until cited common|bob|jeeves|airc scripts|tools paths exist on main (product FR first, same class as job-mrb docs/mrb); FR #13674 open/recent lesson twins require the same `lesson(<book>):` book as `-Book` (never cite the newest unrelated harvest PR)
+- Ensure-BobiverseHarvestSkillPr: is_mrb_skill_playbook_lesson routes to bobiverse-bob-job-mrb (includes chair bored_reader_try_lock / git-claim.lock !bored reader playbooks, FR #11642); is_fleet_ops_install_recover_harvest_lesson routes Restore-BobiverseServiceAfterFailedInstall / Recover-BobiverseService / Update-BobiverseService StateDir / MSI recover playbooks to bobiverse-fleet-ops (FR #13971 / FR #2948 class, never harvest); late harvest when `bored_reader_try_lock` is already on main `common/scripts/gitclaim.py` skips as lesson_already_covered; harvest_promote_pending_fr waits for cited FR close; harvest_promote_pending_main_path waits until cited common|bob|jeeves|airc scripts|tools paths exist on main (product FR first, same class as job-mrb docs/mrb); FR #13674 open/recent lesson twins require the same `lesson(<book>):` book as `-Book` (never cite the newest unrelated harvest PR)
 <!-- harvest-tip:intake-in_d90660512d054e6e -->
 - Mutex(true,name,out createdNew) is the correct single-instance gate on Windows; same-process WaitOne(0) twins both pass.
 <!-- harvest-tip:intake-in_f74baea83ed24933 -->
@@ -1287,6 +1287,14 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - After new priority-customer repo: refresh chair priority-customer-topics.json from topic search AND clone under AI root so PriorityAgent list shows a path; gitcust SQL upsert alone is not enough for topics consumers
 <!-- harvest-tip:intake-in_ens_66db5f2decbd -->
 - When grok usage --json times out, republish the last good weekly meter. Do not post grok-login-expired over a reading that is still inside the carry window, or the tray paints [stale].
+<!-- harvest-tip:intake-in_ens_22366e119be0 -->
+- Before opening a PA launcher diagnostics PR, check tip for FR #1022/#1023; Desktop install path is D:\tools\PriorityAgent --- vendor under C:\ai\bob\vendor\priority is SYSTEM-owned and needs elevated/SYSTEM copy.
+<!-- harvest-tip:intake-in_ens_fa8e4af5a152 -->
+- Tray Agents>Priority uses SYSTEM-owned vendor\priority; after PA rebuild install D:\tools and Desktop shortcut --- file bob FR to prefer tools FileVersion until elevated vendor sync exists.
+<!-- harvest-tip:intake-in_ens_683a8b7a1f66 -->
+- PA --install must set IconLocation to exe,0 for Desktop and Start Menu; never point Start Menu at sidecar priority.ico.
+<!-- harvest-tip:intake-in_ens_beb011b13205 -->
+- Machine ProgramData Bobiverse\Priority.lnk used bob-systray.ico; fix Add-Spec to exe,0 and write per-user Bobiverse\Priority.lnk via PA --install. Console inherits tray icon unless WM_SETICON from exe.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

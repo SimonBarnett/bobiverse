@@ -66,6 +66,7 @@
         'Format-BobTrayXaiWeeklyRow',
         'Select-BobTrayXaiWeeklyFromDigestNode',
         'Resolve-BobCursorXaiSharedPools',
+        'Resolve-BobTrayPriorityAgentExe',
         'Get-BobSharedCursorXaiAggregateRemaining',
         'Format-BobCursorXaiSharedPoolTitle',
         'Get-BobSharedCursorXaiRemainingFromCapacity',

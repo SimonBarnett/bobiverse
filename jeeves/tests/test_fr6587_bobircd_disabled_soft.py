@@ -35,6 +35,8 @@ def test_fr6587_bobircd_stopped_disabled_ok(tmp_path, monkeypatch):
     monkeypatch.setattr(health, "_scheduled_task_state", lambda *_: "missing")
     monkeypatch.setattr(health, "probe_local_report", lambda *a, **k: (True, 200, "status=200"))
     monkeypatch.setattr(health, "probe_public_report", lambda *a, **k: (True, 200, "status=200"))
+    monkeypatch.setattr(health, "probe_local_digest", lambda *a, **k: (True, 200, "status=200"))
+    monkeypatch.setattr(health, "probe_public_digest", lambda *a, **k: (True, 200, "status=200"))
     monkeypatch.setenv("BOB_HEALTH_AUTO", "0")
 
     payload, code = health.check(_args(tmp_path))

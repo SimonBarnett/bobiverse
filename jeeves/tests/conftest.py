@@ -43,12 +43,21 @@ _FR9382_SYNTHETIC_UAT_REPOS = (
 )
 
 
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "jeeves_empty_registry: skip FR #13430 fleet roster autoseed on tmp_path",
+    )
+
+
 @pytest.fixture(autouse=True)
 def _fr13387_fleet_gate_synthetic_digest_bypass(monkeypatch):
     """FR #13387: synthetic digests default online=false; dedicated pins own the gate."""
+    import bobreport
     import gitclaim
 
     monkeypatch.setattr(gitclaim, "fleet_shops_block_offer", lambda *_a, **_k: False)
+    monkeypatch.setattr(bobreport, "fleet_shops_offline_for_offer", lambda *_a, **_k: False)
 
 
 @pytest.fixture(autouse=True)
@@ -81,7 +90,6 @@ def _fr9382_allow_synthetic_uat_repos(monkeypatch):
 _JEEVES_TEST_FLEET_MACHINES = frozenset(
     {
         "marchhare",
-        "redqueen",
         "flamingo",
         "walrus",
         "ionos",
@@ -92,7 +100,7 @@ _JEEVES_TEST_FLEET_MACHINES = frozenset(
 
 
 @pytest.fixture(autouse=True)
-def _fr13430_jeeves_pid_seat_roster(tmp_path):
+def _fr13430_jeeves_pid_seat_roster(tmp_path, request):
     """FR #13430: legacy ``<machine>-<pid>`` offer tests need registry ids in the digest home.
 
     Seed only pytest's ``tmp_path`` (most suite tests set ``BOB_DIGEST_HOME`` there).
@@ -100,6 +108,10 @@ def _fr13430_jeeves_pid_seat_roster(tmp_path):
     """
     import bobreport
     import registered_machines as rm
+
+    if request.node.get_closest_marker("jeeves_empty_registry"):
+        bobreport._SEAT_ROSTER_CACHE["key"] = None
+        return
 
     cur = rm.load_registered(tmp_path)
     merged = set(cur) | set(_JEEVES_TEST_FLEET_MACHINES)

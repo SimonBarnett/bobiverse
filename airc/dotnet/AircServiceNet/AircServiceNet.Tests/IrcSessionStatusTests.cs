@@ -73,6 +73,25 @@ public sealed class IrcSessionStatusTests
     }
 
     [Fact]
+    public async Task Status_accepted_for_op_on_other_channel_plain_on_shop()
+    {
+        var (options, creds, log, fake) = MakeSession();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var target = new IrcTransportTarget(IrcTransportKind.Tls, options.Host, options.PreferredPort);
+        var session = new IrcSession(options, creds, log, fake, target, cts.Token);
+        await BootstrapJoinedAsync(session, fake, cts.Token);
+
+        fake.EnqueueServerLine(":ergo MODE #wonderland +o remoteop");
+        fake.EnqueueServerLine(":remoteop!u@h PRIVMSG testbox_console :id=cafebabe STATUS");
+        await Task.Delay(500, cts.Token);
+
+        var sent = fake.Sent.Where(l => l.StartsWith("PRIVMSG remoteop", StringComparison.Ordinal)).ToList();
+        Assert.Contains(sent, l => l.Contains("out id=cafebabe", StringComparison.Ordinal));
+        Assert.Contains(sent, l => l.Contains("DONE id=cafebabe exit=0", StringComparison.Ordinal));
+        await cts.CancelAsync();
+    }
+
+    [Fact]
     public async Task Status_accepted_for_op_with_out_and_done()
     {
         var (options, creds, log, fake) = MakeSession();

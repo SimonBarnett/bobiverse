@@ -2238,10 +2238,16 @@ function Test-BobTrayJeevesDrive {
     return $false
 }
 
+function Get-BobTrayPriorityAgentExePath {
+    # FR #13927 + FR #13928: BobBridge resolver (env, --print-newest-install, tools scan, vendor).
+    param([Parameter(Mandatory)][string]$RepoRoot)
+    Resolve-BobTrayPriorityAgentExe -InstallRoot $RepoRoot
+}
+
 function Start-BobTrayPriorityExe {
-    # FR #8699 / BOB-50: vendored PriorityAgent.exe.
+    # FR #8699 / BOB-50 + FR #13928: newest tools PriorityAgent (priority-mcp #1026).
     # Weights row Priority from live GET /bob/v1/models (model, context, effort).
-    $exe = Join-Path $RepoRoot 'vendor\priority\PriorityAgent.exe'
+    $exe = Get-BobTrayPriorityAgentExePath -RepoRoot $RepoRoot
     $model = Get-BobTrayWeightsLaunchField -AgentName 'Priority' -Field 'model'
     $context = Get-BobTrayWeightsLaunchField -AgentName 'Priority' -Field 'context'
     $effort = Get-BobTrayWeightsLaunchField -AgentName 'Priority' -Field 'effort'

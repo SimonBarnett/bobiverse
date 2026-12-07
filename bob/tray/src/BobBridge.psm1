@@ -99,6 +99,7 @@ Export-ModuleMember -Function @(
     'Select-BobTrayXaiWeeklyFromDigestNode',
     'Format-BobPeerPoolHeading',
         'Resolve-BobCursorXaiSharedPools',
+        'Resolve-BobTrayPriorityAgentExe',
         'Get-BobSharedCursorXaiAggregateRemaining',
         'Format-BobCursorXaiSharedPoolTitle',
         'Get-BobSharedCursorXaiRemainingFromCapacity',

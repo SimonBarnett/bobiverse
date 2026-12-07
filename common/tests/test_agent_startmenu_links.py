@@ -64,8 +64,14 @@ def test_plan_priority_startmenu_stages_vendor_exe_vars():
     block = COMMON.read_text(encoding="utf-8")
     anchor = block.find("# CI: common/tests/test_agent_startmenu_links.py")
     assert anchor >= 0, "Agents Start Menu block missing"
-    chunk = block[anchor : anchor + 1200]
+    chunk = block[anchor : anchor + 2200]
     assert r"vendor\plan\PlanAgent.exe" in chunk
-    assert r"vendor\priority\PriorityAgent.exe" in chunk
+    assert "Resolve-BobiverseShortcutPriorityAgentExe" in chunk
     assert "$planExe" in _add_spec_line(chunk, "Plan")
-    assert "$priExe" in _add_spec_line(chunk, "Priority")
+    pri_line = _add_spec_line(chunk, "Priority")
+    assert "$priExe" in pri_line
+    assert "Resolve-BobiverseShortcutPriorityAgentExe" in chunk
+    # Priority must use embedded exe icon, never the bob systray ico default.
+    assert "$priIcoLoc" in pri_line
+    assert "bob-systray" not in pri_line
+    assert "$priIcoLoc" in chunk and "PriorityAgent.exe" in chunk
