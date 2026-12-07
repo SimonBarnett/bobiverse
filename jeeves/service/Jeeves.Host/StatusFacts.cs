@@ -252,6 +252,8 @@ public static class StatusFacts
 
     static readonly HashSet<string> Handed = new(StringComparer.OrdinalIgnoreCase);
 
+    static readonly Dictionary<string, string> HandedOwner = new(StringComparer.OrdinalIgnoreCase);
+
     static readonly object OfferGate = new();
 
     public static void HoldOffer(string repo, string kind, int number, string nick)
@@ -264,6 +266,10 @@ public static class StatusFacts
         lock (OfferGate)
         {
             Handed.Add(key);
+            if (!string.IsNullOrWhiteSpace(nick))
+            {
+                HandedOwner[key] = nick.Trim();
+            }
             WritePin(key, true);
             StampQueueOffer(kind, repo, number, nick);
             PostOfferPin(kind, repo, number, nick);
@@ -302,15 +308,55 @@ public static class StatusFacts
         {
             return false;
         }
+        var dropped = false;
         (string Repo, string Kind, int Number) row;
         lock (Pending)
         {
-            if (!Pending.Remove(nick, out row))
+            if (Pending.Remove(nick, out row))
             {
-                return false;
+                dropped = true;
+                ReleaseOffer(row.Repo, row.Kind, row.Number);
             }
         }
-        ReleaseOffer(row.Repo, row.Kind, row.Number);
+        if (ReleaseHandedForDepartedNick(nick))
+        {
+            dropped = true;
+        }
+        return dropped;
+    }
+
+    static bool ReleaseHandedForDepartedNick(string nick)
+    {
+        var finished = DoneKeys();
+        List<(string Repo, string Kind, int Number)> release;
+        lock (OfferGate)
+        {
+            release = new List<(string Repo, string Kind, int Number)>();
+            foreach (var pair in HandedOwner)
+            {
+                if (!pair.Value.Equals(nick, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (!TryParseJobKey(pair.Key, out var repo, out var kind, out var number))
+                {
+                    continue;
+                }
+                if (finished.Contains(pair.Key))
+                {
+                    continue;
+                }
+                release.Add((repo, kind, number));
+            }
+        }
+        if (release.Count == 0)
+        {
+            return false;
+        }
+        foreach (var row in release)
+        {
+            ReleaseOffer(row.Repo, row.Kind, row.Number);
+        }
         return true;
     }
 
@@ -325,6 +371,7 @@ public static class StatusFacts
         lock (OfferGate)
         {
             Handed.Remove(key);
+            HandedOwner.Remove(key);
             WritePin(key, false);
             StampQueueOffer(kind, repo, number, "");
             PostOfferPin(kind, repo, number, "");
@@ -839,6 +886,21 @@ public static class StatusFacts
             return "";
         }
         return repo + "|" + task.ToUpperInvariant() + "|" + number;
+    }
+
+    static bool TryParseJobKey(string key, out string repo, out string kind, out int number)
+    {
+        repo = "";
+        kind = "";
+        number = 0;
+        var parts = key.Split('|');
+        if (parts.Length != 3 || parts[0].Length == 0 || parts[1].Length == 0 || !int.TryParse(parts[2], out number))
+        {
+            return false;
+        }
+        repo = parts[0];
+        kind = parts[1];
+        return true;
     }
 
     static string BoredText(JsonElement row, string name) =>
