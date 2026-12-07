@@ -179,3 +179,32 @@ def test_fr14006_reconcile_closes_duplicates_then_keepers():
     assert 99 not in closed_nums
     assert any(r.get("action") == "closed_duplicate" for r in out)
     assert any(r.get("action") == "closed" for r in out)
+
+
+def test_fr14006_product_intake_title_not_receipt():
+    """Hostile: prose titles must not roll or auto-close as agent receipts (MRB #14013)."""
+    title = "cloud seat launch fails on Windows"
+    assert intake_receipt_roll.cloud_seat_agent_fingerprint(title) is None
+    assert intake_receipt_roll.receipt_class_for_title(title) is None
+    issue = {
+        "title": title,
+        "state": "open",
+        "labels": ["via-intake"],
+        "body": "feature-request body",
+    }
+    assert csr.is_cloud_seat_agent_receipt(issue) is False
+
+
+def test_fr14006_hyphenated_cursor_machines_distinct_fingerprints():
+    assert (
+        intake_receipt_roll.cloud_seat_agent_fingerprint(
+            "cloud seat win-alpha-cursor1 agent_stall"
+        )
+        == "win-alpha:agent_stall"
+    )
+    assert (
+        intake_receipt_roll.cloud_seat_agent_fingerprint(
+            "cloud seat win-beta-cursor1 agent_stall"
+        )
+        == "win-beta:agent_stall"
+    )
