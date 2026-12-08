@@ -439,4 +439,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - fr-digest hold: MRB PASS @ head SHA, mrb_merge_gate exit 2 on linked hold label, DONE PASS without auto-merge until digest unhold.
 <!-- harvest-tip:intake-in_ens_65a15181c80a MOVED from harvest PR #14070 -->
 - **DIRTY MRB shared front-door test module (MRB #14068 / intake in_ens_65a15181c80a):** when folding main into jeeves/tests/test_fr_front_door_downloads.py, keep both origin/main pins and the tip `test_webhook_leads` (and siblings) in one folded file before push. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
+<!-- harvest-tip:intake-in_ens_59c9e5585594 MOVED from harvest PR #14125 -->
+- **DIRTY FIX front-door digest child (MRB #14068 FIX / intake in_ens_59c9e5585594):** on CONFLICTING/DIRTY FIX, merge the origin/main test module wholesale into `jeeves/tests/test_fr_front_door_downloads.py` and keep main's `WEBHOOKS_INDEX` path when downloads `INDEX` already exists on the tip. Complements `in_ens_65a15181c80a` above. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-lessons-eof -->
