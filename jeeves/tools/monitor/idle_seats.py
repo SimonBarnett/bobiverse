@@ -135,6 +135,17 @@ def _row_offerable_to_nick(gc, doc, ledger, live: set[str], row: dict, nick: str
     # FR #1625: row already offered to a seat awaiting ACK — not starve offerable.
     if row_offer_pending(row, now=now):
         return False
+    # FR #14087: offered_to holder already doing this id (live digest).
+    if home is not None:
+        try:
+            import bobreport as br
+
+            dig = br.load_digest(br.fleet_digest_home(home))
+            mach = dig.get("machines") if isinstance(dig, dict) else None
+            if row_blocked_by_offered_doing_seat(mach, row, gc=gc):
+                return False
+        except Exception:
+            pass
     if gc.row_needs_human(row, me) or gc.row_on_cooldown(row, now, me):
         return False
     # row_awaits_mrb1 is always False (needs-mrb1 hallucination; keep call for API parity)
@@ -255,6 +266,51 @@ def _explicit_pin(row: dict) -> str:
     return str(row.get("require_machine") or "").strip()
 
 
+def _canonical_nick(gc, nick: str) -> str:
+    n = str(nick or "").strip()
+    if not n:
+        return ""
+    if gc is not None:
+        try:
+            return (gc.canonical_worker_nick(n) or n).strip().lower()
+        except Exception:
+            pass
+    return n.lower()
+
+
+def _worker_busy_on_row(w: dict, row: dict, *, gc=None) -> bool:
+    state = str(w.get("state") or "").strip().lower()
+    if state not in ("doing", "busy", "accepted", "offered", "running"):
+        return False
+    work = str(w.get("working_on") or w.get("work") or "").strip()
+    if not work:
+        return False
+    if gc is not None and hasattr(gc, "row_matches_digest_work"):
+        return bool(gc.row_matches_digest_work(row, work))
+    num = str(row.get("id") or "").strip().lstrip("#")
+    task = str(row.get("task") or "").strip().upper()
+    if not num or num not in work:
+        return False
+    return not task or task in work.upper()
+
+
+def row_blocked_by_offered_doing_seat(machines: object, row: dict, *, gc=None) -> bool:
+    """FR #14087: ``offered_to`` nick is already doing this queue row on the report."""
+    offered = str(row.get("offered_to") or "").strip()
+    if not offered:
+        return False
+    offered_key = _canonical_nick(gc, offered)
+    if not offered_key:
+        return False
+    for w in iter_worker_entries(machines):
+        nick = str(w.get("nick") or w.get("name") or "").strip()
+        if _canonical_nick(gc, nick) != offered_key:
+            continue
+        if _worker_busy_on_row(w, row, gc=gc):
+            return True
+    return False
+
+
 def _fr_row_blocked_for_monitor_offer(gc, row: dict) -> bool:
     """Mirror gitclaim FR offer gates for monitor starve / intervene.
 
@@ -278,6 +334,7 @@ def row_offerable_from_report_fields(
     *,
     now: float | None = None,
     gc=None,
+    machines: object = None,
 ) -> bool:
     """Per-row eligibility using only fields present on /bob/v1/report (FR #11741)."""
     if not isinstance(row, dict):
@@ -286,6 +343,8 @@ def row_offerable_from_report_fields(
     if row_offer_pending(row, now=now_f):
         return False
     task = str(row.get("task") or "").upper()
+    if machines is not None and row_blocked_by_offered_doing_seat(machines, row, gc=gc):
+        return False
     if gc is not None:
         if gc.row_needs_human(row, nick) or gc.row_on_cooldown(row, now_f, nick):
             return False
@@ -320,6 +379,7 @@ def estimate_offerable_from_report(
     rows: list,
     idle_seats: list[dict],
     now: float,
+    machines: object = None,
 ) -> int | None:
     """Rows a live idle seat could take using only fields on the public report.
 
@@ -339,7 +399,9 @@ def estimate_offerable_from_report(
         if not isinstance(row, dict):
             continue
         if any(
-            row_offerable_from_report_fields(row, nick, idle_seats, now=now, gc=gc)
+            row_offerable_from_report_fields(
+                row, nick, idle_seats, now=now, gc=gc, machines=machines
+            )
             for nick in nicks
         ):
             n += 1
@@ -483,7 +545,7 @@ def _check_live_report(chair, digest, qpath, *, require_missing_queue: bool = Tr
         notes.append(
             f"{pending_offers} unaccepted row(s) offered_to awaiting ACK (not starve offerable; FR #1625)"
         )
-    offerable = estimate_offerable_from_report(rows, idle, now)
+    offerable = estimate_offerable_from_report(rows, idle, now, machines=machines)
     if offerable is None:
         offerable = 0
     if idle and offerable > 0:
@@ -512,6 +574,7 @@ def _check_live_report(chair, digest, qpath, *, require_missing_queue: bool = Tr
     payload = {
         "ok": ok,
         "idle_seats": idle,
+        "machines": machines,
         "unaccepted": rows,
         "unaccepted_count": len(rows),
         "offerable_for_live_seats": int(offerable),
