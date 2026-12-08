@@ -28,27 +28,39 @@
     return null;
   }
 
-  function clearAssets(el) {
-    if (!el) return;
-    while (el.firstChild) el.removeChild(el.firstChild);
+  function actionsEl(card) {
+    return card.querySelector('[data-role="card-actions"]') ||
+      card.querySelector('.card-actions');
   }
 
-  function addLink(el, href, label, className) {
+  function clearActionLinks(actions) {
+    if (!actions) return;
+    var kids = actions.children || [];
+    var i;
+    for (i = kids.length - 1; i >= 0; i--) {
+      var node = kids[i];
+      var role = node.getAttribute && node.getAttribute('data-role');
+      if (role === 'msi' || role === 'sha256' || role === 'installer') {
+        actions.removeChild(node);
+      }
+    }
+  }
+
+  function addLink(actions, href, label, className, role) {
     var a = document.createElement('a');
     a.className = className;
     a.href = href;
     a.textContent = label;
-    if (label === 'Download Plan Agent') a.setAttribute('data-role', 'msi');
-    if (label === 'sha256') a.setAttribute('data-role', 'sha256');
-    el.appendChild(a);
+    a.setAttribute('data-role', role);
+    actions.insertBefore(a, actions.firstChild);
   }
 
   function showEmpty(card) {
     var versionEl = card.querySelector('[data-role="version"]');
     if (versionEl) versionEl.textContent = EMPTY;
-    clearAssets(card.querySelector('[data-role="assets"]'));
+    clearActionLinks(actionsEl(card));
     var notes = card.querySelector('[data-role="release-notes"]');
-    if (notes && notes.parentNode) notes.parentNode.removeChild(notes);
+    if (notes) notes.href = NOTES_HREF;
   }
 
   function showRelease(card, rel) {
@@ -59,21 +71,14 @@
     var line = tag;
     if (day) line = tag + ' - ' + day;
     if (versionEl) versionEl.textContent = line;
-    var assetsEl = card.querySelector('[data-role="assets"]');
-    clearAssets(assetsEl);
-    if (assetsEl) {
-      addLink(assetsEl, MSI_HREF, 'Download Plan Agent', 'btn btn-gold');
-      addLink(assetsEl, SHA_HREF, 'sha256', 'btn btn-ghost');
+    var actions = actionsEl(card);
+    clearActionLinks(actions);
+    if (actions) {
+      addLink(actions, MSI_HREF, 'Download Plan Agent', 'btn btn-gold', 'msi');
+      addLink(actions, SHA_HREF, 'sha256', 'btn btn-ghost', 'sha256');
     }
     var notes = card.querySelector('[data-role="release-notes"]');
-    if (!notes) {
-      notes = document.createElement('a');
-      notes.className = 'btn btn-ghost';
-      notes.setAttribute('data-role', 'release-notes');
-      notes.textContent = 'Release notes';
-      card.appendChild(notes);
-    }
-    notes.href = NOTES_HREF;
+    if (notes) notes.href = NOTES_HREF;
   }
 
   function refresh(card, fetchImpl) {

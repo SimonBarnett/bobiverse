@@ -15,7 +15,8 @@ param(
     # Issue #4: bob/jeeves public GitHub Release MSIs must NOT embed the live Ergo PASS
     # unless -EmbedErgoPassword (private/offline). FR #4216: airc MSI ALWAYS embeds
     # config\ergo.password (required for first-start connect); -EmbedErgoPassword is
-    # redundant for airc but still accepted.
+    # redundant for airc but still accepted. FR #14091: airc MSI also embeds
+    # config\console.password (stable NickServ GUID; install seeds ConsoleHome).
     [switch]$EmbedErgoPassword,
     # Tests only (needs -SkipMsi): stage the worker/plan folders without compiling bob-worker.exe (PyInstaller, ~40 s).
     [switch]$SkipWorkerExe,
@@ -741,6 +742,57 @@ function Stage-Product([string]$Name) {
         } else {
             Write-Host "INFO $Name skipping Ergo PASS embed (issue #4; pass -EmbedErgoPassword for private packs)"
         }
+    }
+    # FR #14091: airc MSI MUST ship config\console.password (stable NickServ GUID).
+    $stageConsole = Join-Path $stage 'config\console.password'
+    $wantEmbedConsole = ($Name -eq 'airc')
+    if ($SkipMsi) { $wantEmbedConsole = $false }
+    if ($wantEmbedConsole) {
+        $consoleSecret = $null
+        $consoleSource = $null
+        foreach ($key in @('AIRC_PACK_CONSOLE_PASSWORD')) {
+            $v = [Environment]::GetEnvironmentVariable($key)
+            if ($v -and $v.Trim()) {
+                $consoleSecret = $v.Trim()
+                $consoleSource = "env:$key"
+                break
+            }
+        }
+        if (-not $consoleSecret) {
+            $aiRoot = $null
+            try { $aiRoot = Get-BobiverseAiRoot } catch { $aiRoot = $null }
+            $cand = @(
+                (Join-Path $RepoRoot 'config\console.password')
+            )
+            if ($aiRoot) {
+                $cand += (Join-Path $aiRoot 'airc\config\console.password')
+                $cand += (Join-Path $aiRoot 'airc\home\console.password')
+            }
+            $cand += @(
+                (Join-Path $env:USERPROFILE '.airc\console.password'),
+                (Join-Path $env:USERPROFILE '.airc-console\console.password')
+            )
+            foreach ($c in $cand) {
+                if ($c -and (Test-Path -LiteralPath $c)) {
+                    $raw = (Get-Content -LiteralPath $c -Raw -ErrorAction SilentlyContinue)
+                    if ($raw -and $raw.Trim()) {
+                        $consoleSecret = $raw.Trim()
+                        $consoleSource = $c
+                        break
+                    }
+                }
+            }
+        }
+        if (-not $consoleSecret) {
+            throw 'airc pack requires NickServ GUID for config/console.password (FR #14091): set AIRC_PACK_CONSOLE_PASSWORD, or pack on a box with config\console.password or <ai root>\airc\config|home\console.password'
+        }
+        [IO.File]::WriteAllText($stageConsole, $consoleSecret + "`n", [Text.UTF8Encoding]::new($false))
+        Write-Host ("INFO {0} embedded config/console.password from {1} (len={2}; value not printed) FR #14091" -f $Name, $consoleSource, $consoleSecret.Length)
+    } elseif ($Name -eq 'airc' -and $SkipMsi) {
+        if (Test-Path -LiteralPath $stageConsole) {
+            Remove-Item -LiteralPath $stageConsole -Force
+        }
+        Write-Host "INFO $Name -SkipMsi: not embedding config/console.password (FR #14091)"
     }
     if ($Name -eq 'jeeves') {
         $ergoStage = Join-Path $stage 'ergo'

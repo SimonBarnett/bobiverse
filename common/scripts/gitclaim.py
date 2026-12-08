@@ -26848,10 +26848,12 @@ def _digest_seat_explicit_idle(home: Path, nick: str) -> bool:
     Missing digest, empty state, or doing/offered is not idle. An explicit idle
     row plus !bored means the accepted job is no longer on the seat.
     """
-    parsed = bobreport.parse_seat_nick(nick)
-    if not parsed:
+    # FR #14088: cursor/cloud/copilot nicks are not parse_seat_nick(pid) seats.
+    shop = bobreport.parse_shop_seat_nick(nick)
+    if not shop:
         return False
-    mid, pid = parsed
+    mid = bobreport.fold_machine_id(shop[0])
+    pid_seat = bobreport.parse_seat_nick(nick)
     try:
         doc = bobreport.load_digest(_root(home))
     except Exception:  # noqa: BLE001
@@ -26867,8 +26869,10 @@ def _digest_seat_explicit_idle(home: Path, nick: str) -> bool:
         if str(row.get("nick") or "").strip().lower() != want:
             continue
         return str(row.get("state") or "").strip().lower() == "idle"
+    if not pid_seat:
+        return False
     workers = ent.get("workers") if isinstance(ent.get("workers"), dict) else {}
-    wrow = workers.get(str(pid))
+    wrow = workers.get(str(pid_seat[1]))
     if isinstance(wrow, dict):
         return str(wrow.get("state") or "").strip().lower() == "idle"
     return False

@@ -91,15 +91,19 @@ $versionRx = [regex]'(?s)(<article class="card" data-product="priority-agent">.*
 if (-not $versionRx.IsMatch($html)) { throw 'FR #7643: version element missing on priority-agent card' }
 $html = $versionRx.Replace($html, { param($m) $m.Groups[1].Value + $title + $m.Groups[3].Value }, 1)
 
-$assetsRx = [regex]'(?s)(<div data-role="assets">)(.*?)(</div>)'
-# Only the first assets div after priority-agent - page has one priority-agent card.
+$actionsRx = [regex]'(?s)(<div class="card-actions" data-role="card-actions">)(.*?)(</div>)'
+# Only the first card-actions div on the priority-agent card (FR #14067: no data-role=assets).
 $paStart = $html.IndexOf('data-product="priority-agent"')
 if ($paStart -lt 0) { throw 'FR #7643: priority-agent card missing' }
 $before = $html.Substring(0, $paStart)
 $after = $html.Substring($paStart)
-$mAssets = $assetsRx.Match($after)
-if (-not $mAssets.Success) { throw 'FR #7643: assets div missing on priority-agent card' }
-$after2 = $assetsRx.Replace($after, { param($m) $m.Groups[1].Value + "`r`n" + $assetInner + "`r`n      " + $m.Groups[3].Value }, 1)
+$mActions = $actionsRx.Match($after)
+if (-not $mActions.Success) { throw 'FR #7643: card-actions missing on priority-agent card' }
+$after2 = $actionsRx.Replace(
+    $after,
+    { param($m) $m.Groups[1].Value + "`r`n" + $assetInner + "`r`n      " + $m.Groups[2].Value + $m.Groups[3].Value },
+    1
+)
 $html = $before + $after2
 
 $notesRx = [regex]'(data-role="release-notes" href=")([^"]*)(")'

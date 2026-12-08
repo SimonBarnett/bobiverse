@@ -114,7 +114,7 @@ Chair note for the three gates (digest go-gate vs hold vs Depends-on CLOSED): [f
 |---|---|---|
 | `BLOCK_DIGEST_CI` | 1 | Any recorded child open/unknown, empty digests cohort, or empty children list for a digest |
 | `ALLOW_DIGEST_CI` | 0 | Every recorded child CLOSED (digest itself may still be open; #9552 auto-close may lag) |
-| `AUTH_MISSING` | 2 | FR #12039: only `state_unknown` from HTTP 401/403 with `auth=none` — fingerprint `digest_ci_auth_missing`; not a CI block. Prefer `GH_TOKEN` on the monitor host. |
+| `AUTH_MISSING` | 2 | FR #12039 / #14078: only `state_unknown` from HTTP 401/403 with `auth=none` (including partial cohort reads) — fingerprint `digest_ci_auth_missing`; not a CI block. Prefer `GH_TOKEN` on the monitor host. |
 
 Fixture: `JEEVES_MONITOR_DIGEST_CI_GATE_FIXTURE` JSON `{issues:{N:{state}}}`. Overrides: `JEEVES_MONITOR_DIGEST_CI_GATE_DIGESTS`, `JEEVES_MONITOR_DIGEST_CI_GATE_CHILDREN` (`9830:9831|9832;9148:8775`), `JEEVES_MONITOR_DIGEST_CI_GATE_REPO`. Expected `BLOCK_DIGEST_CI` mid-batch: comment on the digest / one dedup tracker; intake for `state_unknown` / `cohort_undefined` / `children_undefined`. Chair note: [fr-digest-vs-hold-vs-depends-on.md](fr-digest-vs-hold-vs-depends-on.md) §4.
 
@@ -192,6 +192,8 @@ When seats hear `nothing queued` while `queue.json` still has unaccepted rows:
 `Test-JeevesMonitorIdleSeats.ps1` / `tools/monitor/idle_seats.py` finds idle digest seats only when at least one unaccepted row is **offerable** to a live idle seat (same gates as `offer_focus_top`: needs_human, cooldown, skip labels, machine pin, ledger, UAT/MRB rules).
 
 **FR #9644 CAST IRON:** idle seats + ungated open work is FAIL. `idle_seats` EXIT 1 emits fingerprint `idle_with_open_work` and chair-heals via `push_idle_offers_via_chair_outbox` / `offer_to_idle` (default on; `--no-chair-heal` + `--no-intervene` for report-only). Reaffirms #9628 / #9460. Same-turn MONITORING bridge still owes #9627.
+
+**FR #14075 (non-chair chair-heal):** when a monitor host has no local `queue.json` and no `JEEVES_MONITOR_DIGEST_HOME`, live-report starve stages queue+digest under `%TEMP%\\bobiverse-live-heal\\` and runs `offer_to_idle_seats` against that snapshot. Delivery requires a remote chair fleet outbox: set `BOB_CHAIR_FLEET_OUTBOX`, or `BOB_CHAIR_OUTBOX` pointing at the walrus Jeeves `outbox.txt` (sibling `chair-outbox.txt` is used). Without a remote path the heal marks `skipped=no_chair_fleet_outbox` after staging (no silent `non_chair_no_fleet_home` pushed=0).
 
 **FR #10557:** Cursor cloud shop nicks ``<machine>-cloud1`` / ``cloud2`` count as real idle seats (``bobreport.is_shop_starve_nick``) so starve math, ``intervene_assign``, and chair ``offer_to_idle`` cover them without monitor soft-OK.
 
