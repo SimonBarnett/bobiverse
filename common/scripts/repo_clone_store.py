@@ -119,16 +119,43 @@ def git_refs_heads_writable(root: str | Path) -> bool:
     return True
 
 
+def install_git_metadata_contention(stderr: str) -> bool:
+    """True when git failed because another writer holds fleet install metadata (FR #13697 / #14139)."""
+    blob = (stderr or "").lower()
+    if not blob.strip():
+        return False
+    lock_cue = (
+        "permission denied" in blob
+        or "cannot open" in blob
+        or ("unable to create" in blob and ".lock" in blob)
+        or "unable to append" in blob
+        or "failed to write" in blob
+    )
+    if not lock_cue:
+        return False
+    return (
+        "fetch_head" in blob
+        or "refs/heads" in blob
+        or "index.lock" in blob
+        or "/.git/" in blob.replace("\\", "/")
+        or blob.strip().startswith(".git/")
+        or "refs/" in blob
+    )
+
+
 def install_fetch_metadata_contention(stderr: str) -> bool:
     """True when fetch failed because another writer holds install git metadata (FR #13697)."""
-    blob = (stderr or "").lower()
-    if "fetch_head" not in blob:
-        return False
-    if "permission denied" in blob or "cannot open" in blob:
-        return True
-    if "unable to create" in blob and ".lock" in blob:
-        return True
-    return False
+    return install_git_metadata_contention(stderr)
+
+
+def pin_repo_clone_env(env: dict | None, repo: str, clone_path: str) -> None:
+    """Record ``BOB_REPO_CLONE_<leaf>`` after rebounding off the fleet install (FR #14139)."""
+    leaf = repo_leaf(repo)
+    raw = str(clone_path or "").strip()
+    if not leaf or not raw:
+        return
+    target = os.environ if env is None else env
+    target[f"BOB_REPO_CLONE_{leaf}"] = raw
 
 
 def rebind_clone_after_install_fetch_failure(
@@ -141,8 +168,8 @@ def rebind_clone_after_install_fetch_failure(
     run=None,
     provision: bool = True,
 ) -> tuple[str, bool]:
-    """When fetch on the fleet install failed with contention, use a writable clone."""
-    if not install_fetch_metadata_contention(stderr):
+    """When git on the fleet install failed with metadata contention, use a writable clone."""
+    if not install_git_metadata_contention(stderr):
         return current_clone, False
     if install_root is None or not str(install_root).strip():
         return current_clone, False
@@ -166,6 +193,7 @@ def rebind_clone_after_install_fetch_failure(
             return current_clone, False
     except OSError:
         return current_clone, False
+    pin_repo_clone_env(env, repo, alt)
     return alt, True
 
 
@@ -307,6 +335,24 @@ def prime_bobiverse_repo_clone_env(
         if is_git_repo(cand):
             env[env_key] = cand
             return
+    # FR #14139: cloud seats must not rely on the install writability probe; ircBob can still lock refs.
+    job_base = str(env.get("BOB_JOB_WORKTREE_BASE") or "").strip()
+    if job_base and provision:
+        clone, _err, _detail = ensure_repo_clone(
+            "SimonBarnett/bobiverse",
+            env,
+            install_root=root,
+            run=run,
+            provision=True,
+        )
+        if clone:
+            try:
+                if Path(clone).resolve() != root.resolve():
+                    env[env_key] = clone
+                    return
+            except OSError:
+                env[env_key] = clone
+                return
     if git_refs_heads_writable(root):
         return
     clone, _err, _detail = ensure_repo_clone(
@@ -490,6 +536,9 @@ def resolve_repo_clone(
         return store
     if leaf.lower() == "bobiverse" and install_root:
         root = Path(str(install_root))
+        # FR #14139: when a job base exists (cloud shop seats), never use the fleet install.
+        if str(env.get("BOB_JOB_WORKTREE_BASE") or "").strip():
+            return ""
         if is_git_repo(root) and git_refs_heads_writable(root):
             return str(root)
     return ""
@@ -549,6 +598,66 @@ def _proc_err_text(proc) -> str:
     if isinstance(out, bytes):
         out = out.decode("utf-8", errors="replace")
     return f"{err}\n{out}".strip()
+
+
+def provision_job_worktree_bare_clone(
+    repo: str,
+    env: dict | None = None,
+    *,
+    run=None,
+    timeout: float = CLONE_TIMEOUT_S,
+) -> tuple[str, str, str]:
+    """Bare clone under ``<BOB_JOB_WORKTREE_BASE>/<leaf>/<leaf>.git`` (FR #14139)."""
+    import subprocess as _sp
+
+    run = run or _sp.run
+    env = os.environ if env is None else env
+    leaf = repo_leaf(repo)
+    full = owner_repo(repo)
+    if not leaf or not full:
+        return "", "no-clone", ""
+    paths = job_worktree_bare_clone_paths(env, leaf)
+    if not paths:
+        return "", "no-clone", ""
+    dest = Path(paths[0])
+    if is_git_repo(dest):
+        return str(dest), "", ""
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return "", "clone-failed:disk", redact_git_detail(str(exc))
+    if dest.exists() and not is_git_repo(dest):
+        return "", "clone-failed:path-exists", redact_git_detail(str(dest))
+    attempts: list[list[str]] = [
+        ["gh", "repo", "clone", full, str(dest), "--", "--bare"],
+        ["git", "clone", "--bare", f"https://github.com/{full}.git", str(dest)],
+    ]
+    last_class = "git-clone"
+    last_detail = ""
+    for args in attempts:
+        try:
+            proc = run(
+                args,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
+        except Exception as exc:
+            if _is_timeout_exc(exc):
+                return "", "clone-failed:timeout", ""
+            last_class = "git-clone"
+            last_detail = redact_git_detail(str(exc))
+            continue
+        if int(getattr(proc, "returncode", 1)) == 0 and is_git_repo(dest):
+            return str(dest), "", ""
+        err_text = _proc_err_text(proc)
+        last_class = classify_clone_stderr(err_text)
+        last_detail = redact_git_detail(err_text)
+        if last_class == "auth":
+            break
+    return "", f"clone-failed:{last_class}", last_detail
 
 
 def provision_repo_clone(
@@ -653,4 +762,15 @@ def ensure_repo_clone(
         return found, "", ""
     if not provision:
         return "", "", ""
+    if (
+        install_root
+        and str(env.get("BOB_JOB_WORKTREE_BASE") or "").strip()
+    ):
+        bare, bare_err, bare_detail = provision_job_worktree_bare_clone(
+            repo, env, run=run, timeout=timeout
+        )
+        if bare:
+            return bare, "", ""
+        if bare_err:
+            return "", bare_err, bare_detail
     return provision_repo_clone(repo, env, run=run, timeout=timeout)
