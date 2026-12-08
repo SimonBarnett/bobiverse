@@ -31,6 +31,8 @@ a.brand:focus{outline:2px solid #0645ad;outline-offset:2px}
 <h1>GitHub git webhook</h1>
 </header>
 <p class="nav"><a href="index.html">Webhooks &amp; API index</a></p>
+<p data-lead="1">GitHub tells the queue about pushes, issues, and pull requests. The chair turns those events into work. Workflow runs that are not check runs are ignored.</p>
+
 <section id="git">
 <h2>GitHub git webhook <span class="badge">POST /bob/v1/git</span></h2>
 <p><strong>Direction:</strong> in · <strong>Purpose:</strong> GitHub delivery into the digest job queue. Handled: ping, push, issues, issue_comment, pull_request, pull_request_review, check_run, check_suite. Ignored with 204 (no enqueue): workflow_run and other unhandled events (CI state comes from check_run + resync).</p>

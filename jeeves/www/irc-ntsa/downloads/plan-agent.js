@@ -71,7 +71,8 @@
       notes.className = 'btn btn-ghost';
       notes.setAttribute('data-role', 'release-notes');
       notes.textContent = 'Release notes';
-      card.appendChild(notes);
+      if (assetsEl) assetsEl.appendChild(notes);
+      else card.appendChild(notes);
     }
     notes.href = NOTES_HREF;
   }

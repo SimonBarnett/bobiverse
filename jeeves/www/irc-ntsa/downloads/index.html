@@ -31,43 +31,55 @@
         <div class="grid" id="download-grid">
 <article class="card" data-product="bob">
         <span class="pill">Bob ear</span>
-        <h3>Bob ear</h3>
-        <p>The Windows installer for Bob, the service that runs on each fleet worker machine. It reports usage pools and worker status to the digest, and includes the system-tray app that shows those figures. Install it on every worker machine.</p>
+        <h3><img class="agent-mark" src="/assets/agents/bob-systray.ico" alt="" width="32" height="32"/> Bob ear</h3>
+        <p>Bob is the program that sits on each work machine. It joins the shop, reports how busy that machine is, and puts a small tray icon on the desktop so you can see status without opening a console.</p>
+        <div class="card-actions" data-role="assets">
         <a class="btn btn-gold" data-role="msi" href="#">Download Bob ear</a>
         <a class="btn btn-ghost" data-role="sha256" href="#">sha256</a>
         <a class="btn btn-ghost" href="https://github.com/SimonBarnett/bobiverse/releases/latest">Release notes</a>
+        </div>
       </article>
 <article class="card" data-product="jeeves">
         <span class="pill">Jeeves</span>
-        <h3>Jeeves</h3>
-        <p>The Windows installer for Jeeves, the central service that runs the work queue, webhooks, and the web console at /jeeves. Install it on the hub machine that serves this site, not on the worker machines.</p>
+        <h3><img class="agent-mark" src="/assets/agents/jeeves-butler.ico" alt="" width="32" height="32"/> Jeeves</h3>
+        <p>Jeeves is the service that runs in one place and hands work out. It keeps the queue, takes the webhooks from Git, and serves the command pages on this site. Install it on the machine that hosts bob.ntsa.uk, not on every desk.</p>
+        <div class="card-actions" data-role="assets">
         <a class="btn btn-gold" data-role="msi" href="#">Download Jeeves</a>
         <a class="btn btn-ghost" data-role="sha256" href="#">sha256</a>
         <a class="btn btn-ghost" href="https://github.com/SimonBarnett/bobiverse/releases/latest">Release notes</a>
+        </div>
       </article>
 <article class="card" data-product="priority-agent">
         <span class="pill">Priority Agent</span>
-        <h3>Priority Agent</h3>
-        <p>The Windows program used to work with Priority (forms, reports, and related tools). Download the latest build and run it on the PC where you do that work.</p>
+        <h3><img class="agent-mark" src="/assets/agents/priority.ico" alt="" width="32" height="32"/> Priority Agent</h3>
+        <p>Priority Agent is the desktop program for Priority. You use it to open forms, run reports, and do the day-to-day work in Priority on the PC where that work happens.</p>
         <p data-role="version">Resolving latest release...</p>
-        <div data-role="assets"></div>
-        <a class="btn btn-ghost" data-role="release-notes" href="https://github.com/SimonBarnett/priority-mcp/releases">Release notes</a>
+        <div class="card-actions" data-role="assets"></div>
       </article>
 <article class="card" data-product="plan-agent">
         <span class="pill">Plan Agent</span>
-        <h3>Plan Agent</h3>
-        <p>The Windows installer for Plan Agent. The download appears when a plan-v release is published.</p>
+        <h3><img class="agent-mark" src="/assets/agents/plan-gantt.png" alt="" width="32" height="32"/> Plan Agent</h3>
+        <p>Plan Agent is the desktop program you open when you are deciding what to build. It turns a short brief into a product shape, success measures, and a set of small feature requests before anyone starts coding.</p>
         <p data-role="version">not yet released</p>
-        <div data-role="assets"></div>
+        <div class="card-actions" data-role="assets"></div>
+      </article>
+<article class="card" data-product="jeeves-agent">
+        <span class="pill">Jeeves Agent</span>
+        <h3><img class="agent-mark" src="/assets/agents/jeeves-butler.ico" alt="" width="32" height="32"/> Jeeves Agent</h3>
+        <p>Jeeves Agent is the desktop program that works with the Jeeves queue. You run it on a machine where you want an agent watching the chair, not the Windows service that is Jeeves itself.</p>
+        <p data-role="version">not yet released</p>
+        <div class="card-actions" data-role="assets"></div>
       </article>
       <!-- airc must stay the last card; insert new cards above this line. -->
 <article class="card" data-product="airc">
         <span class="pill">airc</span>
         <h3>airc</h3>
-        <p>The Windows installer for airc, a remote console for operating fleet machines over the network. Install it on the machines that need that console.</p>
+        <p>airc is a remote console. Install it on a machine you need to operate from somewhere else, then use it to run allowed commands on that machine over the fleet network.</p>
+        <div class="card-actions" data-role="assets">
         <a class="btn btn-gold" data-role="msi" href="#">Download airc</a>
         <a class="btn btn-ghost" data-role="sha256" href="#">sha256</a>
         <a class="btn btn-ghost" href="https://github.com/SimonBarnett/bobiverse/releases/latest">Release notes</a>
+        </div>
         <!-- FR #7456: copy-paste PowerShell install (elevated); MSI URL tracks data-role=msi. -->
         <div class="install-block" data-role="airc-install">
           <div class="install-block-head">
@@ -87,7 +99,7 @@ Get-Service Airc</code></pre>
     </div>
 
     <p style="margin-top:1.25rem;color:var(--ink-soft);font-size:0.92rem">
-      For Bob, Jeeves, and airc, each download button gets the current Windows installer from the latest GitHub release, and a checksum file when one is published. Plan Agent uses its own release and stays on this card as not yet released until a plan-v release exists.
+      For Bob, Jeeves, and airc, each download button gets the current Windows installer from the latest GitHub release, and a checksum file when one is published. Plan Agent uses its own release and stays on this card as not yet released until a plan-v release exists. Jeeves Agent stays not yet released until a jeeves-mcp release includes JeevesAgent.exe.
     </p>
 
     <footer class="site-footer">
@@ -144,7 +156,7 @@ Get-Service Airc</code></pre>
       if (a) {
         a.href = RELEASES;
         a.textContent = 'Open GitHub Releases';
-        a.className = 'btn btn-primary';
+        a.className = 'btn btn-gold';
       }
       var sha = card.querySelector('[data-role="sha256"]');
       if (sha) {
@@ -224,5 +236,6 @@ Get-Service Airc</code></pre>
   </script>
   <script src="/downloads/priority-agent.js"></script>
   <script src="/downloads/plan-agent.js"></script>
+  <script src="/downloads/jeeves-agent.js"></script>
 </body>
 </html>

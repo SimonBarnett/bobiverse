@@ -41,13 +41,12 @@
           <a class="btn btn-ghost" href="https://mcp.ntsa.uk">Priority MCP</a>
         </div>
       </div>
-      <aside class="hero-panel" aria-label="Quick links">
-        <h2>On this host</h2>
-        <div class="stat"><span>Digest / report</span><code>/bob/v1/report</code></div>
-        <div class="stat"><span>Intake</span><code>/bob/v1/intake</code></div>
-        <div class="stat"><span>Git webhook</span><code>/bob/v1/git</code></div>
-        <div class="stat"><span>Appliance</span><code>/jeeves</code></div>
-        <a class="btn btn-gold" href="https://github.com/SimonBarnett/bobiverse">GitHub repository</a>
+      <aside class="hero-panel" aria-label="Agent MCPs">
+        <h2>Agent MCPs</h2>
+        <div class="stat mcp-row"><a href="https://bob-agent.ntsa.uk"><img class="agent-mark" src="/assets/agents/bob-systray.ico" alt="" width="32" height="32"/> bob-agent.ntsa.uk</a><a class="git-mark" href="https://github.com/SimonBarnett/bob-agent" aria-label="Git repository"><svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.2 9.1 4.6 12.6 4.7 9.8 6.8 10.8 10.2 8 8.2 5.2 10.2 6.2 6.8 3.4 4.7 6.9 4.6z"/></svg></a></div>
+        <div class="stat mcp-row"><a href="https://jeeves.ntsa.uk"><img class="agent-mark" src="/assets/agents/jeeves-butler.ico" alt="" width="32" height="32"/> jeeves.ntsa.uk</a><a class="git-mark" href="https://github.com/SimonBarnett/jeeves-mcp" aria-label="Git repository"><svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.2 9.1 4.6 12.6 4.7 9.8 6.8 10.8 10.2 8 8.2 5.2 10.2 6.2 6.8 3.4 4.7 6.9 4.6z"/></svg></a></div>
+        <div class="stat mcp-row"><a href="https://mcp.ntsa.uk"><img class="agent-mark" src="/assets/agents/priority.ico" alt="" width="32" height="32"/> Priority</a><a class="git-mark" href="https://github.com/SimonBarnett/priority-mcp" aria-label="Git repository"><svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.2 9.1 4.6 12.6 4.7 9.8 6.8 10.8 10.2 8 8.2 5.2 10.2 6.2 6.8 3.4 4.7 6.9 4.6z"/></svg></a></div>
+        <div class="stat mcp-row"><a href="https://plan.ntsa.uk"><img class="agent-mark" src="/assets/agents/plan-gantt.png" alt="" width="32" height="32"/> plan.ntsa.uk</a><a class="git-mark" href="https://github.com/SimonBarnett/skills-visionary" aria-label="Git repository"><svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.2 9.1 4.6 12.6 4.7 9.8 6.8 10.8 10.2 8 8.2 5.2 10.2 6.2 6.8 3.4 4.7 6.9 4.6z"/></svg></a></div>
       </aside>
     </section>
 
@@ -58,36 +57,49 @@
     <div class="grid">
       <article class="card">
         <span class="pill">Downloads</span>
-        <h3>Bob ear · Jeeves · airc</h3>
-        <p>One page of <strong>$latest</strong> MSI links from the bobiverse GitHub release.</p>
-        <a class="btn btn-primary" href="/downloads">Open downloads</a>
+        <h3>Downloads</h3>
+        <p>Windows installers for Bob, Jeeves, Priority Agent, Plan Agent, Jeeves Agent, and airc. Each card says what the program does.</p>
+        <div class="card-actions"><a class="btn btn-gold" href="/downloads">Open downloads</a></div>
+      </article>
+      <article class="card">
+        <span class="pill">Bob</span>
+        <h3><img class="agent-mark" src="/assets/agents/bob-systray.ico" alt="" width="32" height="32"/> Bob</h3>
+        <p>The program on each work machine. It joins the shop, reports status, and shows the tray.</p>
+        <div class="card-actions"><a class="btn btn-gold" href="docs/bob/index.html">Bob docs</a></div>
       </article>
       <article class="card">
         <span class="pill">Jeeves</span>
-        <h3>Commands &amp; settings</h3>
-        <p>Human command reference at <code>/jeeves/commands</code>. Settings login at <code>/jeeves</code>.</p>
-        <a class="btn btn-primary" href="/jeeves/commands">Open commands</a>
-        <a class="btn btn-ghost" href="/jeeves">Settings login</a>
-      </article>
-      <article class="card">
-        <span class="pill">Priority MCP</span>
-        <h3>Priority MCP</h3>
-        <p>Grab skills from Priority MCP, then run them on instances you allowlist.</p>
-        <a class="btn btn-primary" href="https://mcp.ntsa.uk">Priority MCP</a>
-      </article>
-      <article class="card">
-        <span class="pill">Bob DAG</span>
-        <h3>Bob skill catalog</h3>
-        <p>Bob worker skills over <code>POST /mcp</code>. No token. Tools: list_catalog, get_skill.</p>
-        <a class="btn btn-primary" href="https://bob-mcp.ntsa.uk/mcp">Priority MCP</a>
-      </article>
-      <article class="card">
-        <span class="pill">Tray</span>
-        <h3>Agents / Workers menu</h3>
-        <p>Bob ear systray tree: Status, Agents (Plan, Priority, Jeeves), Workers (Grok, Cursor, Open Code), Weights, About, Exit.</p>
-        <a class="btn btn-primary" href="docs/tray/index.html">Tray menu docs</a>
+        <h3><img class="agent-mark" src="/assets/agents/jeeves-butler.ico" alt="" width="32" height="32"/> Jeeves</h3>
+        <p>The service that keeps the queue, takes Git webhooks, and serves this site.</p>
+        <div class="card-actions"><a class="btn btn-gold" href="docs/jeeves/index.html">Jeeves docs</a></div>
       </article>
     </div>
+
+    <section class="story" style="margin-top:2rem">
+      <div class="section-title">
+        <h2>What Bobiverse is</h2>
+      </div>
+      <p>6GL for software: say what you want in plain English. Git does the work. IRC runs the shop.</p>
+      <p>Bobiverse turns feature intent into shipped code with a closed loop. <strong>Plan</strong> writes feature-request digests with Gantt-style dependencies. <strong>Jeeves</strong> is the deterministic Windows service that queues, assigns, and chairs the fleet. <strong>Bob</strong> is the machine agent that opens pull requests, runs merge-review boards, and fixes CI.</p>
+      <figure>
+        <img src="/assets/readme/01-bob-fleet-tray.png" alt="Bob Fleet tray: Agents and Plan" width="720"/>
+        <figcaption>Bob Fleet tray. Start Plan or a worker seat.</figcaption>
+      </figure>
+      <figure>
+        <img src="/assets/readme/02-halloy-shop-wire.png" alt="Halloy shop: Jeeves assign and worker ACK" width="720"/>
+        <figcaption>Shop wire. Jeeves assigns work and the Bob worker acknowledges it.</figcaption>
+      </figure>
+      <figure>
+        <img src="/assets/readme/03-fleet-irc-presence.png" alt="Live fleet presence on IRC" width="720"/>
+        <figcaption>Live fleet presence. Ears, shops, and the chair on the wire.</figcaption>
+      </figure>
+      <ul>
+        <li>Plain English in, Git out. Intent is planned as digests. Code lands as pull requests with review boards and CI fixes.</li>
+        <li>Deterministic chair. Jeeves is a service, not a model. Assign, acknowledge, and done are an exact contract.</li>
+        <li>Several agents can do the work. Swap the coding tool without rewriting the shop.</li>
+        <li>Every job leaves a structured Git and IRC history, with secrets kept off the wire.</li>
+      </ul>
+    </section>
 
     <div class="section-title" style="margin-top:2rem">
       <h2>Webhooks &amp; API</h2>
@@ -97,73 +109,73 @@
       <article class="card">
         <span class="pill">Docs</span>
         <h3>Webhook index</h3>
-        <p>Inbound and outbound webhook documentation for the fleet HTTP front door.</p>
+        <p>The list of every HTTP route on this site: what it is for, who calls it, and the page that documents it.</p>
         <a class="btn btn-primary" href="docs/webhooks/index.html">Webhooks &amp; API index</a>
       </article>
       <article class="card">
         <span class="pill">Report</span>
         <h3>Digest / report</h3>
-        <p><code>GET|POST /bob/v1/report</code> — live digest JSON (same webhook as <code>/bob/v1/digest</code>, which 301s here).</p>
+        <p>The live picture of the fleet. Machines post how busy they are, and anyone can read the latest digest as JSON. The old /bob/v1/digest address redirects here.</p>
         <a class="btn btn-primary" href="docs/webhooks/report.html">Digest / report docs</a>
       </article>
       <article class="card">
         <span class="pill">Intake</span>
         <h3>Intake / harvest</h3>
-        <p><code>GET|POST /bob/v1/intake</code> — file issues, FRs, and harvest lessons (GET by intake id).</p>
+        <p>Where an agent files a bug, a feature request, or a lesson learned, without a GitHub login. A filing can be read back by its id.</p>
         <a class="btn btn-primary" href="docs/webhooks/intake.html">Intake docs</a>
       </article>
       <article class="card">
         <span class="pill">Jira</span>
         <h3>Jira</h3>
-        <p><code>GET|POST /bob/v1/jira</code> — customer Jira webhooks into fleet intake.</p>
+        <p>Customer Jira events land here and become fleet intake. A GET on the same path is only a health check.</p>
         <a class="btn btn-primary" href="docs/webhooks/jira.html">Jira docs</a>
       </article>
       <article class="card">
         <span class="pill">Hours</span>
         <h3>Hours</h3>
-        <p><code>GET|POST /bob/v1/hours</code> — hours create, list, summary, and export.</p>
+        <p>Time records for work. Open an entry, list or export them, and send a heartbeat, a close, or a withdraw.</p>
         <a class="btn btn-primary" href="docs/webhooks/hours.html">Hours docs</a>
       </article>
       <article class="card">
         <span class="pill">Models</span>
         <h3>Models</h3>
-        <p><code>GET /bob/v1/models</code> — Weights selections + per-CLI model/context/effort catalog (form dropdowns validate).</p>
+        <p>The catalog of model choices the fleet forms use: which CLI, which model, and the context and effort those forms are allowed to offer.</p>
         <a class="btn btn-primary" href="docs/webhooks/models.html">Models docs</a>
       </article>
       <article class="card">
         <span class="pill">Git</span>
         <h3>GitHub git</h3>
-        <p><code>POST /bob/v1/git</code> — GitHub webhook into Jeeves queue.</p>
+        <p>GitHub tells the queue about pushes, issues, and pull requests. The chair turns those events into work. Workflow runs that are not check runs are ignored.</p>
         <a class="btn btn-primary" href="docs/webhooks/git.html">Git docs</a>
       </article>
       <article class="card">
         <span class="pill">Gitlocal</span>
         <h3>Gitjobs</h3>
-        <p><code>GET|PUT|PATCH|POST|DELETE /gitlocal</code> — gitjobs rows, sorted work, and notes.</p>
+        <p>The job rows themselves. Read the sorted work, update a row, and keep notes on it.</p>
         <a class="btn btn-primary" href="docs/webhooks/gitlocal.html">Gitlocal docs</a>
       </article>
       <article class="card">
         <span class="pill">Customers</span>
         <h3>Customer catalog</h3>
-        <p><code>GET|POST /bob/v1/gitcust</code> — Priority customers and SC/SO/WBS task folders.</p>
+        <p>The Priority customer list, and the SC, SO, and WBS task folders that hang off each customer.</p>
         <a class="btn btn-primary" href="docs/webhooks/gitcust.html">Customer catalog docs</a>
       </article>
       <article class="card">
         <span class="pill">Builds</span>
         <h3>Builds</h3>
-        <p><code>GET /bob/v1/builds</code> — published build catalogue.</p>
+        <p>The catalogue of builds that have been published, so a machine can see what is available to install.</p>
         <a class="btn btn-primary" href="docs/webhooks/builds.html">Builds docs</a>
       </article>
       <article class="card">
         <span class="pill">Outbound</span>
         <h3>Stall / wake</h3>
-        <p>Outbound HTTPS wake callbacks (stall / ticket-closure).</p>
+        <p>Jeeves calls out when a seat has stalled or a ticket has closed, to a wake address the operator configured. This site does not receive that call.</p>
         <a class="btn btn-primary" href="docs/webhooks/outbound-stall-wake.html">Outbound docs</a>
       </article>
       <article class="card">
         <span class="pill">Health</span>
         <h3>Health</h3>
-        <p><code>GET /health</code> — BobCallback liveness (local; not on the public front door).</p>
+        <p>A local liveness check for the callback process. It is not served on the public front door.</p>
         <a class="btn btn-primary" href="docs/webhooks/health-local.html">Health docs</a>
       </article>
     </div>

@@ -54,6 +54,7 @@ a:focus-visible, button:focus-visible {
   backdrop-filter: blur(8px);
 }
 .brand { display: flex; align-items: center; gap: 0.75rem; text-decoration: none; color: inherit; }
+.brand:hover, .brand:hover strong, .brand:hover span { color: #f4efe6; }
 .brand-logo {
   display: block; width: 36px; height: 36px; border-radius: 8px;
   object-fit: contain; flex: 0 0 auto;
@@ -162,8 +163,17 @@ a:focus-visible, button:focus-visible {
   display: flex; flex-direction: column; gap: 0.65rem;
   min-height: 11rem;
 }
-.card h3 { margin: 0; font-size: 1.15rem; }
-.card p { margin: 0; color: var(--ink-soft); flex: 1; }
+.card h3 { margin: 0; font-size: 1.15rem; display: flex; align-items: center; gap: 0.55rem; }
+.card p { margin: 0; color: var(--ink-soft); }
+.agent-mark { width: 32px; height: 32px; object-fit: contain; flex: 0 0 auto; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: center; }
+.card-actions .btn { width: auto; align-self: center; }
+.mcp-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.mcp-row a.git-mark { display: inline-flex; color: inherit; }
+.story figure { margin: 0 0 1.25rem; }
+.story img { width: 100%; max-width: 720px; height: auto; display: block; }
+.story figcaption { color: var(--ink-soft); font-size: 0.92rem; margin-top: 0.35rem; }
+.hero-panel h2, .hero-panel h2:hover { color: var(--gold); }
 .pill {
   align-self: flex-start; font-size: 0.72rem; letter-spacing: 0.06em;
   text-transform: uppercase; font-weight: 700; color: var(--ok);

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Jeeves — bob.ntsa.uk</title>
+  <link rel="icon" href="/favicon.ico" type="image/x-icon"/>
+  <link rel="stylesheet" href="/site.css"/>
+</head>
+<body>
+  <div class="shell">
+    <header class="site-header">
+      <a class="brand" href="/">
+        <img class="brand-logo" src="/jeeves/assets/ntsa-gut-logo.png" alt="NTSA" width="36" height="36"/>
+        <span class="brand-text"><strong>bob.ntsa.uk</strong><span>Jeeves</span></span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="/">Home</a>
+        <a href="/downloads">Downloads</a>
+        <a href="/docs/jeeves/index.html" aria-current="page">Jeeves</a>
+      </nav>
+    </header>
+    <h1><img class="agent-mark" src="/assets/agents/jeeves-butler.ico" alt="" width="32" height="32"/> Jeeves</h1>
+    <p>Jeeves is the service that runs in one place and hands work out. It keeps the queue, takes the webhooks from Git, and serves the command pages on this site. Install it on the machine that hosts bob.ntsa.uk, not on every desk.</p>
+    <p class="card-actions">
+      <a class="btn btn-gold" href="/jeeves/commands">Command reference</a>
+      <a class="btn btn-ghost" href="/jeeves">Settings login</a>
+    </p>
+    <h2>Webhooks Jeeves uses</h2>
+    <ul>
+      <li><a href="../webhooks/git.html">Git</a>. GitHub events become queue rows.</li>
+      <li><a href="../webhooks/gitlocal.html">Gitlocal</a>. The chair reads and updates those rows and their notes.</li>
+      <li><a href="../webhooks/hours.html">Hours</a>. Time on a job.</li>
+      <li><a href="../webhooks/builds.html">Builds</a>. What has been published.</li>
+      <li><a href="../webhooks/jira.html">Jira</a> and <a href="../webhooks/gitcust.html">customers</a>. Customer work entering the queue.</li>
+      <li><a href="../webhooks/outbound-stall-wake.html">Stall / wake</a>. Jeeves calls out when a seat stalls or a ticket closes.</li>
+    </ul>
+  </div>
+</body>
+</html>
