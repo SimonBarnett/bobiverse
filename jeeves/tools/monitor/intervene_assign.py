@@ -266,23 +266,33 @@ def append_outbox_lines(
     sleeper: Callable[[float], None] | None = None,
     queue_home: Path | None = None,
 ) -> tuple[list[str], list[dict[str, Any]]]:
-    """Append UTF-8 no-BOM PRIVMSG lines; skip duplicate assigns (FR #14047)."""
+    """Append UTF-8 no-BOM PRIVMSG lines; skip duplicate assigns (FR #14047).
+
+    FR #14135: one locked batch append with retry on Errno 13 — never a partial batch.
+    """
+    from _common import ensure_script_dir_on_path
+
+    ensure_script_dir_on_path("outbox_io.py", "gitclaim.py")
+    import outbox_io
+
     sleep = sleeper or time.sleep
     dedupe = _assign_dedupe_module()
     to_write, skipped = dedupe.filter_assign_lines_for_append(
         outbox, lines, queue_home=queue_home
     )
-    written: list[str] = []
     if dry_run:
         return list(to_write), skipped
-    outbox.parent.mkdir(parents=True, exist_ok=True)
+    if not to_write:
+        return [], skipped
+    chunks: list[str] = []
     for i, line in enumerate(to_write):
-        text = line if line.endswith("\n") else line + "\n"
-        with outbox.open("ab") as fh:
-            fh.write(text.encode("utf-8"))
-        written.append(line.rstrip("\n"))
-        if pace_s > 0 and i + 1 < len(to_write):
+        if pace_s > 0 and i > 0:
             sleep(float(pace_s))
+        text = line if line.endswith("\n") else line + "\n"
+        chunks.append(text)
+    payload = "".join(chunks).encode("utf-8")
+    outbox_io.append_outbox_payload(outbox, payload)
+    written = [ln.rstrip("\n") for ln in to_write]
     return written, skipped
 
 
