@@ -142,14 +142,29 @@ def _webhook_tail(html: str) -> str:
     return html[html.index(marker) :]
 
 
+def _index_html_from_git(revisions: tuple[str, ...] = ("origin/main", "main", "HEAD")) -> str:
+    """Read committed home index.html; shallow CI checkouts often lack origin/main."""
+    git_path = "jeeves/www/irc-ntsa/index.html"
+    last_err: subprocess.CalledProcessError | None = None
+    for rev in revisions:
+        try:
+            return subprocess.check_output(
+                ["git", "show", f"{rev}:{git_path}"],
+                cwd=ROOT,
+                encoding="utf-8",
+                stderr=subprocess.PIPE,
+            )
+        except subprocess.CalledProcessError as exc:
+            last_err = exc
+    raise AssertionError(
+        f"could not git show {git_path} at {revisions!r}: exit {last_err.returncode if last_err else '?'}"
+    )
+
+
 def test_mrb14066_webhook_cards_locked_and_mcp_paths():
     """MRB #14066: webhook card copy unchanged; MCP hosts use /mcp where required."""
     html = HOME.read_text(encoding="utf-8")
-    main_html = subprocess.check_output(
-        ["git", "show", "origin/main:jeeves/www/irc-ntsa/index.html"],
-        cwd=ROOT,
-        encoding="utf-8",
-    ).replace("\r\n", "\n")
+    main_html = _index_html_from_git().replace("\r\n", "\n")
     assert _webhook_tail(html.replace("\r\n", "\n")) == _webhook_tail(main_html)
 
     assert 'href="https://bob-agent.ntsa.uk/mcp"' in html
