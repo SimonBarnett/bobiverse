@@ -34,3 +34,5 @@ Canonical playbook: jeeves/.grok/skills/bobiverse-build/SKILL.md and docs/bobive
 - Ear BUILD progress relay (FR #6654): `BuildProgressRelay` tails `progress.jsonl` with durable `.pos` offset (restart-safe), flood-paced posts, logged relay/skip reasons; no secrets or full paths on channel.
 - Same-VERSION `!build` when `vX.Y.Z` already exists: upload `--clobber` onto the existing pre-release; do not file `step:release` for "tag already exists". Full/Latest releases still fail closed. FR #7086.
 - An MSI custom-action command inside an expandable PowerShell here-string loses dollar variables at pack time. Use a literal here-string so the installed CA still contains the CIM query. (moved from harvest tip #7901; product fix #7900.)
+<!-- harvest-tip:intake-in_ens_4b4f23d4ac29 -->
+- When the packaged chair has no local build.yml, pin `load_recipe_for_build_v1_route` on the BUILD v1 accept path (`ref=` / `recipe=` remote fetch via `gh`), not `load_recipe_from_candidates` local-only. Hostile pins: `test_fr14092_build_v1_route_recipe_remote.py` (`_maybe_start_build_runner` block). FR #14092 / PR #14100.
