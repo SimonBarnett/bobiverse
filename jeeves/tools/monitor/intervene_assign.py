@@ -11,6 +11,8 @@ LLM monitoring is interim; this script is the token-free durable path.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import errno
 import json
 import os
 import sys
@@ -248,6 +250,95 @@ def plan_assigns(
     return planned
 
 
+
+
+def _outbox_append_lock_path(outbox: Path) -> Path:
+    return outbox.parent / (outbox.name + ".append.lock")
+
+
+def _try_outbox_advisory_lock(fh, timeout_s: float) -> bool:
+    deadline = time.monotonic() + max(0.05, float(timeout_s))
+    while True:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.02)
+
+
+def _unlock_outbox_advisory(fh) -> None:
+    with contextlib.suppress(OSError):
+        if os.name == "nt":
+            import msvcrt
+
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _retryable_outbox_oserr(exc: BaseException) -> bool:
+    if isinstance(exc, PermissionError):
+        return True
+    if isinstance(exc, OSError) and exc.errno in (errno.EACCES, 13):
+        return True
+    return False
+
+
+def _append_outbox_bytes_locked(
+    outbox: Path,
+    payload: bytes,
+    *,
+    retries: int = 8,
+    delay_s: float = 0.05,
+    lock_timeout_s: float = 2.0,
+    sleeper: Callable[[float], None] | None = None,
+) -> None:
+    """Single append under advisory lock; retry errno 13 / EACCES (FR #14136)."""
+    if not payload:
+        return
+    sleep = sleeper or time.sleep
+    lock_path = _outbox_append_lock_path(outbox)
+    outbox.parent.mkdir(parents=True, exist_ok=True)
+    last: BaseException | None = None
+    for attempt in range(max(1, int(retries))):
+        lock_fh = None
+        try:
+            lock_fh = lock_path.open("a+b")
+            if not _try_outbox_advisory_lock(lock_fh, lock_timeout_s):
+                raise PermissionError(13, "outbox append lock busy", str(lock_path))
+            with outbox.open("ab") as out_fh:
+                out_fh.write(payload)
+                out_fh.flush()
+            return
+        except BaseException as e:
+            last = e
+            if not _retryable_outbox_oserr(e):
+                raise
+            if attempt + 1 >= retries:
+                break
+            sleep(float(delay_s) * (attempt + 1))
+        finally:
+            if lock_fh is not None:
+                _unlock_outbox_advisory(lock_fh)
+                with contextlib.suppress(Exception):
+                    lock_fh.close()
+    if last is not None:
+        raise last
+    raise OSError("outbox append failed")
+
 def _assign_dedupe_module():
     from _common import ensure_script_dir_on_path
 
@@ -265,8 +356,15 @@ def append_outbox_lines(
     pace_s: float = 3.0,
     sleeper: Callable[[float], None] | None = None,
     queue_home: Path | None = None,
+    retries: int = 8,
+    append_delay_s: float = 0.05,
+    lock_timeout_s: float = 2.0,
 ) -> tuple[list[str], list[dict[str, Any]]]:
-    """Append UTF-8 no-BOM PRIVMSG lines; skip duplicate assigns (FR #14047)."""
+    """Append UTF-8 no-BOM PRIVMSG lines; skip duplicate assigns (FR #14047).
+
+    Batch is all-or-nothing: retryable append failure rolls back to batch start
+    (FR #14136).
+    """
     sleep = sleeper or time.sleep
     dedupe = _assign_dedupe_module()
     to_write, skipped = dedupe.filter_assign_lines_for_append(
@@ -276,13 +374,27 @@ def append_outbox_lines(
     if dry_run:
         return list(to_write), skipped
     outbox.parent.mkdir(parents=True, exist_ok=True)
-    for i, line in enumerate(to_write):
-        text = line if line.endswith("\n") else line + "\n"
-        with outbox.open("ab") as fh:
-            fh.write(text.encode("utf-8"))
-        written.append(line.rstrip("\n"))
-        if pace_s > 0 and i + 1 < len(to_write):
-            sleep(float(pace_s))
+    start_size = outbox.stat().st_size if outbox.is_file() else 0
+    try:
+        for i, line in enumerate(to_write):
+            text = line if line.endswith("\n") else line + "\n"
+            _append_outbox_bytes_locked(
+                outbox,
+                text.encode("utf-8"),
+                retries=retries,
+                delay_s=append_delay_s,
+                lock_timeout_s=lock_timeout_s,
+                sleeper=sleep,
+            )
+            written.append(line.rstrip("\n"))
+            if pace_s > 0 and i + 1 < len(to_write):
+                sleep(float(pace_s))
+    except BaseException:
+        with contextlib.suppress(OSError):
+            if outbox.is_file() and outbox.stat().st_size > start_size:
+                with outbox.open("r+b") as fh:
+                    fh.truncate(start_size)
+        return [], skipped
     return written, skipped
 
 
