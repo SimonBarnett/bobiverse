@@ -230,7 +230,13 @@ function Resolve-BobiverseGhReleaseTag {
         [string]$Tag = ''
     )
     $tagNorm = ([string]$Tag).Trim()
-    if ($tagNorm) { return $tagNorm }
+    if ($tagNorm) {
+        # FR #14092: bare semver tags (4.0.0) must become v-prefixed download paths.
+        if ($tagNorm -match '^\d+\.\d+\.\d' -and $tagNorm -notmatch '^[vV]') {
+            $tagNorm = 'v' + $tagNorm
+        }
+        return $tagNorm
+    }
     $json = & gh release view --repo $Repo --json tagName 2>&1
     if ($LASTEXITCODE -ne 0) {
         throw "Resolve-BobiverseGhReleaseTag: gh release view failed for ${Repo}: $json"

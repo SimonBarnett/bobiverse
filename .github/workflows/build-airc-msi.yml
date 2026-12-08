@@ -7,6 +7,13 @@ name: build-airc-msi
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: >-
+          Optional numeric pack version (e.g. 4.0.0). Leave blank for CI auto-bump on
+          the latest published major.minor line. Never replaces a hand-packed release.
+        required: false
+        type: string
   pull_request:
     paths:
       - .github/workflows/build-airc-msi.yml
@@ -106,18 +113,43 @@ jobs:
 
           . "$root\common\scripts\Bobiverse-Common.ps1"
 
-          # Three-part MSI ProductVersion that rises per CI run and stays >= latest
-          # published release (FR #4389 / #6423; MSI build field max 65535).
+          # FR #14092: optional workflow_dispatch version (e.g. 4.0.0) or !build catalog 5;
+          # push/PR auto-bump stays on latest published major.minor (3.0.x after a 3.x ship)
+          # and never publishes to GitHub Releases (artifact-only). When v4.0.0 was packed
+          # by hand for release, auto CI must not pretend to replace that tag asset.
+          $dispatchVer = [string]'${{ github.event.inputs.version }}'.Trim()
           $latest = Get-BobiverseLatestPublishedVersion -Repo 'SimonBarnett/bobiverse'
           if (-not $latest) { throw "FR #7426 cannot resolve latest published version for CI bump" }
           $lv = [version]$latest
-          $run = [int]$env:GITHUB_RUN_NUMBER
-          if ($run -lt 1) { $run = 1 }
-          $build = [int]$lv.Build + $run
-          if ($build -gt 65535) { $build = 65535 }
-          $msiVersion = "{0}.{1}.{2}" -f $lv.Major, $lv.Minor, $build
-          $msiVersion = ConvertTo-BobiverseMsiProductVersion -Version $msiVersion
-          Write-Host "INFO FR #7426 CI MSI version=$msiVersion (latestPublished=$latest run=$($env:GITHUB_RUN_NUMBER))"
+          $evt = [string]$env:GITHUB_EVENT_NAME
+          if ($dispatchVer) {
+            if ($dispatchVer -notmatch '^\d+\.\d+\.\d') {
+              throw "FR #14092 workflow_dispatch version must be numeric x.y.z (got '$dispatchVer')"
+            }
+            $msiVersion = ConvertTo-BobiverseMsiProductVersion -Version $dispatchVer
+            Write-Host "INFO FR #14092 dispatch MSI version=$msiVersion (input=$dispatchVer latestPublished=$latest)"
+          } elseif ($evt -ne 'workflow_dispatch' -and $lv.Major -ge 4 -and $lv.Build -eq 0 -and $lv.Revision -eq 0) {
+            Write-Host "WARN FR #14092 soft-skip: latest published=$latest looks hand-packed; CI artifact must not replace release MSI (use !build 5 <ver> or workflow_dispatch version)"
+            $skip = [ordered]@{
+              skipped       = $true
+              reason        = "hand-packed-major-release"
+              event_name    = $evt
+              latest_published = $latest
+              source_commit = $env:WORKFLOW_COMMIT
+              fr            = "14092"
+              note          = "pack v4+ at release with Pack-BobiverseRelease or !build catalog 5"
+            }
+            ($skip | ConvertTo-Json -Depth 4) | Set-Content -Encoding utf8 (Join-Path $artifact "SKIP.json")
+            exit 0
+          } else {
+            $run = [int]$env:GITHUB_RUN_NUMBER
+            if ($run -lt 1) { $run = 1 }
+            $build = [int]$lv.Build + $run
+            if ($build -gt 65535) { $build = 65535 }
+            $msiVersion = "{0}.{1}.{2}" -f $lv.Major, $lv.Minor, $build
+            $msiVersion = ConvertTo-BobiverseMsiProductVersion -Version $msiVersion
+            Write-Host "INFO FR #7426 CI MSI version=$msiVersion (latestPublished=$latest run=$($env:GITHUB_RUN_NUMBER))"
+          }
 
           $out = Join-Path $env:RUNNER_TEMP "airc-msi-out"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
@@ -189,6 +221,8 @@ jobs:
             workflow_run_id = [string]$env:GITHUB_RUN_ID
             builder         = "Pack-BobiverseRelease.ps1 -Product airc"
             fr              = "7426"
+            ci_artifact_only = $true
+            not_github_release = $true
             airc_service_net_embedded = $true
             airc_service_net_sha256   = $embedded[$svcRel]
           }
