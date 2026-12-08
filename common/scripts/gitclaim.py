@@ -4836,7 +4836,11 @@ _INSTALL_PROVENANCE_FINGERPRINT_RE = re.compile(
     r"(?i)install_sha_behind_tip:(\w+):\d+"
 )
 _INSTALL_PROVENANCE_MONITOR_BODY_RE = re.compile(
-    r"(?i)do not install from this non-chair monitor"
+    r"(?i)(?:"
+    r"do not install from this non-chair monitor"
+    r"|do not install from a non-target cloud seat"
+    r"|bob_fr14056_install_provenance_lag_chair"
+    r")"
 )
 _BOBIVERSE_INSTALL_PROVENANCE_META_TITLE_RE = re.compile(
     r"(?i)(?:\boffer[- ]gap\s*:|offered to \w+ monitor\b|chair offered FR\b)"
