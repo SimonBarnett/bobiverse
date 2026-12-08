@@ -272,6 +272,35 @@ if (Get-Command Protect-BobiverseSecretPath -ErrorAction SilentlyContinue) {
     }
 }
 
+# FR #14091: MSI may ship config\console.password (stable NickServ GUID); stage under InstallRoot.
+$packConsole = Join-Path $repoRoot 'config\console.password'
+$destConsoleCfg = Join-Path $InstallRoot 'config\console.password'
+$consoleCfgHas = (Test-Path -LiteralPath $destConsoleCfg) -and ((Get-Content -LiteralPath $destConsoleCfg -Raw -ErrorAction SilentlyContinue) + '').Trim()
+if (-not $consoleCfgHas) {
+    if (Test-Path -LiteralPath $packConsole) {
+        $rawConsole = (Get-Content -LiteralPath $packConsole -Raw -ErrorAction SilentlyContinue)
+        if ($rawConsole -and $rawConsole.Trim()) {
+            Copy-Item -LiteralPath $packConsole -Destination $destConsoleCfg -Force
+            Write-Host "INFO FR #14091 staged config\console.password from MSI layout"
+            $consoleCfgHas = $true
+        }
+    }
+}
+if (-not $consoleCfgHas) {
+    foreach ($key in @('AIRC_PACK_CONSOLE_PASSWORD')) {
+        $v = [Environment]::GetEnvironmentVariable($key)
+        if ($v -and $v.Trim()) {
+            [IO.File]::WriteAllText($destConsoleCfg, $v.Trim() + "`n", (New-Object System.Text.UTF8Encoding $false))
+            Write-Host ("INFO FR #14091 staged config\console.password from env:{0} (len={1}; value not printed)" -f $key, $v.Trim().Length)
+            $consoleCfgHas = $true
+            break
+        }
+    }
+}
+if ($consoleCfgHas -and (Get-Command Protect-BobiverseSecretPath -ErrorAction SilentlyContinue)) {
+    Protect-BobiverseSecretPath -Path $destConsoleCfg
+}
+
 # FR #1552: MSI / reinstall must keep the live service identity (ConsoleHome, MachineId,
 # PasswordFile, OperatorsFile). Never default to the invoking user's profile when Airc
 # is already registered - that caused SASL 904 / NickServ 433 after 0.1.20->0.1.21.
@@ -403,6 +432,10 @@ if ($hasNickservOk -and (Test-Path -LiteralPath $mintMarker)) {
 }
 $pwSources = New-Object System.Collections.Generic.List[string]
 # Authoritative first - these overwrite a wrong mint in dest.
+$embeddedConsoleCfg = Join-Path $InstallRoot 'config\console.password'
+if (Test-Path -LiteralPath $embeddedConsoleCfg) {
+    [void]$pwSources.Add($embeddedConsoleCfg)
+}
 if ($priorId -and $priorId.PasswordFile) { [void]$pwSources.Add([string]$priorId.PasswordFile) }
 if ($priorId -and $priorId.ConsoleHome) {
     [void]$pwSources.Add((Join-Path ([string]$priorId.ConsoleHome) 'console.password'))
@@ -470,9 +503,36 @@ foreach ($srcPw in $pwSources) {
     break
 }
 
+# FR #14091: every install seeds ConsoleHome from embedded MSI NickServ GUID (no mint).
+if (Test-Path -LiteralPath $embeddedConsoleCfg) {
+    $embConsoleBody = ((Get-Content -LiteralPath $embeddedConsoleCfg -Raw -ErrorAction SilentlyContinue) + '').Trim()
+    if ($embConsoleBody) {
+        $seedEmbedded = $false
+        if (-not $hasNickservOk) {
+            $seedEmbedded = $true
+        } elseif ($destPwEmpty -or (Test-Path -LiteralPath $mintMarker)) {
+            $seedEmbedded = $true
+        } elseif ($destBody -and [string]::Equals($embConsoleBody, $destBody, [StringComparison]::Ordinal)) {
+            if (Test-Path -LiteralPath $mintMarker) {
+                $seedEmbedded = $true
+            }
+        }
+        if ($seedEmbedded) {
+            New-Item -ItemType Directory -Force -Path $ConsoleHome | Out-Null
+            [IO.File]::WriteAllText($destPw, $embConsoleBody + "`n", (New-Object System.Text.UTF8Encoding $false))
+            if (Test-Path -LiteralPath $mintMarker) {
+                Remove-Item -LiteralPath $mintMarker -Force -ErrorAction SilentlyContinue
+            }
+            $destBody = $embConsoleBody
+            Write-Host ("INFO FR #14091 seeded ConsoleHome console.password from MSI embed (len={0}; value not printed)" -f $embConsoleBody.Length)
+        }
+    }
+}
+
 # FR #4579: never mint a new console.password on upgrade when the live file is still
-# empty after prefer-prior. A fresh GUID desyncs NickServ for an existing
-# {machine}_console (walrus SASL 904/433). Fresh installs (no prior) still mint below.
+# empty after prefer-prior / embedded seed (FR #14091). A fresh GUID desyncs NickServ
+# for an existing {machine}_console (walrus SASL 904/433). Fresh installs (no prior)
+# still mint below when no MSI embed.
 $destBodyAfterPrefer = ''
 if (Test-Path -LiteralPath $destPw) {
     $destBodyAfterPrefer = ((Get-Content -LiteralPath $destPw -Raw -ErrorAction SilentlyContinue) + '').Trim()
