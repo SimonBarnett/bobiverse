@@ -23,6 +23,8 @@ def test_fr9435_invoke_has_skip_tip_fresh_and_tree_kill():
     assert "BOB_MONITOR_SKIP_SYNC" in text
     assert "Test-BobMonitorTipFresh" in text
     assert "tools\\monitor already tip-fresh" in text or "tip-fresh" in text
+    assert "14128" in text or "origin/main" in text
+    assert "hash-object" in text
     assert "taskkill" in text.lower()
     assert "/T" in text
     # Keep FR #9350 bound Sync path.

@@ -97,41 +97,48 @@ if ($env:BOB_MONITOR_SYNC_MIN_INTERVAL_SEC -match '^\d+$') {
 if ($env:BOB_MONITOR_SKIP_SYNC -match '^(1|true|yes)$') { $SkipSync = $true }
 if ($SyncTimeoutSec -lt 5) { $SyncTimeoutSec = 5 }
 if ($SyncTimeoutSec -gt 120) { $SyncTimeoutSec = 120 }
-# FR #9435: tip-fresh = local tools\monitor probe is same age or newer than tip sibling copy.
-function Test-BobMonitorTipFresh([string]$InstallHere, [string]$BobRoot, [string]$CheckName) {
-    # stale_digest.py alone is not the tree. A newer worktree copy of the check
-    # being run must sync (flat idle_seats.py lagged the #11963 ear-relay fix).
-    $names = @('stale_digest.py')
-    if ($CheckName) { $names += ($CheckName + '.py') }
-    $any = $false
-    foreach ($name in $names) {
-        $local = Join-Path $InstallHere ('tools\monitor\' + $name)
-        if (-not (Test-Path -LiteralPath $local)) { continue }
-        $cands = @()
-        if ($BobRoot) {
-            $ai = Split-Path -Parent $BobRoot
-            if ($ai) { $cands += (Join-Path $ai ('jeeves\tools\monitor\' + $name)) }
-            $cands += (Join-Path $BobRoot ('jeeves\tools\monitor\' + $name))
-        }
-        $tip = ''
-        foreach ($c in $cands) {
-            if ($c -and (Test-Path -LiteralPath $c)) {
-                try {
-                    $a = [string](Resolve-Path -LiteralPath $c).Path
-                    $b = [string](Resolve-Path -LiteralPath $local).Path
-                    if (-not [string]::Equals($a, $b, [StringComparison]::OrdinalIgnoreCase)) { $tip = $c; break }
-                } catch { $tip = $c; break }
-            }
-        }
-        if (-not $tip) { continue }
-        $any = $true
-        try {
-            $lt = (Get-Item -LiteralPath $local).LastWriteTimeUtc
-            $tt = (Get-Item -LiteralPath $tip).LastWriteTimeUtc
-            if ($lt -lt $tt) { return $false }
-        } catch { return $false }
+# FR #9435 / FR #14128: tip-fresh = tools\monitor blobs match origin/main (not sibling mtime).
+function Resolve-BobiverseGitRepo([string]$BobRoot) {
+    foreach ($c in @($env:BOBIVERSE_REPO, $BobRoot, 'C:\ai\bob', 'D:\ai\bob')) {
+        if ([string]::IsNullOrWhiteSpace($c)) { continue }
+        if (Test-Path -LiteralPath (Join-Path $c '.git')) { return $c }
     }
-    return $any
+    return ''
+}
+function Test-BobMonitorProbeBlobMatch([string]$Repo, [string]$LocalFile, [string]$OriginGitPath) {
+    try {
+        $gh = & git -C $Repo hash-object $LocalFile 2>$null
+        $th = & git -C $Repo rev-parse ("origin/main:" + $OriginGitPath) 2>$null
+    } catch { return $false }
+    if (-not $gh -or -not $th) { return $false }
+    return ($gh.Trim().ToLowerInvariant() -eq $th.Trim().ToLowerInvariant())
+}
+function Test-BobMonitorTipFresh([string]$InstallHere, [string]$BobRoot, [string]$CheckName) {
+    $repo = Resolve-BobiverseGitRepo $BobRoot
+    if (-not $repo) { return $false }
+    if ($env:BOB_MONITOR_TIP_FRESH_SKIP_FETCH -notmatch '^(1|true|yes)$') {
+        try { & git -C $repo fetch --quiet origin main 2>$null | Out-Null } catch { }
+    }
+    $probes = @(
+        @{ Name = 'idle_seats.py'; Origin = 'jeeves/tools/monitor/idle_seats.py' },
+        @{ Name = 'intervene_assign.py'; Origin = 'jeeves/tools/monitor/intervene_assign.py' },
+        @{ Name = 'stale_digest.py'; Origin = 'jeeves/tools/monitor/stale_digest.py' }
+    )
+    if ($CheckName) {
+        $checkPy = $CheckName + '.py'
+        $known = @($probes | ForEach-Object { $_.Name })
+        if ($known -notcontains $checkPy) {
+            $probes += @{ Name = $checkPy; Origin = ('jeeves/tools/monitor/' + $checkPy) }
+        }
+    }
+    foreach ($p in $probes) {
+        $local = Join-Path $InstallHere ('tools\monitor\' + $p.Name)
+        if (-not (Test-Path -LiteralPath $local)) { return $false }
+        if (-not (Test-BobMonitorProbeBlobMatch -Repo $repo -LocalFile $local -OriginGitPath $p.Origin)) {
+            return $false
+        }
+    }
+    return $true
 }
 if ($syncMon) {
     $doSync = $true
@@ -210,7 +217,17 @@ $argv = @($py)
 if ($DryRun) { $argv += '--dry-run' }
 if ($ChairHome) { $argv += @('--chair-home', $ChairHome) }
 if ($DigestHome) { $argv += @('--digest-home', $DigestHome) }
-& $python @argv
+$prevJeevesRoot = $env:JEEVES_INSTALL_ROOT
+$env:JEEVES_INSTALL_ROOT = $here
+try {
+    & $python @argv
+} finally {
+    if ([string]::IsNullOrWhiteSpace($prevJeevesRoot)) {
+        Remove-Item -Path env:JEEVES_INSTALL_ROOT -ErrorAction SilentlyContinue
+    } else {
+        $env:JEEVES_INSTALL_ROOT = $prevJeevesRoot
+    }
+}
 $code = 0
 if ($null -ne $LASTEXITCODE) { $code = [int]$LASTEXITCODE }
 Complete-JeevesMonitorCheck -Code $code
