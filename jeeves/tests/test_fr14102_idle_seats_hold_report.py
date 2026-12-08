@@ -102,5 +102,8 @@ def test_fr14102_row_offerable_from_report_fields_wires_hold_gate():
     start = src.index("def row_offerable_from_report_fields")
     end = src.find("\ndef ", start + 1)
     chunk = src[start:end] if end != -1 else src[start:]
-    assert "row_fr_skip_offer_reason" in chunk
-    assert "FR #14102" in chunk
+    assert "_fr_row_blocked_for_monitor_offer" in chunk
+    helper_start = src.index("def _fr_row_blocked_for_monitor_offer")
+    helper_end = src.find("\ndef ", helper_start + 1)
+    helper = src[helper_start:helper_end] if helper_end != -1 else src[helper_start:]
+    assert "row_fr_skip_offer_reason" in helper
