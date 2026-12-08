@@ -88,3 +88,26 @@ def test_home_agent_mcps_and_start_here():
         assert path in jeeves
     assert 'class="agent-mark"' in bob
     assert 'class="agent-mark"' in jeeves
+
+
+def _webhook_tail(html: str) -> str:
+    marker = 'margin-top:2rem'
+    return html[html.index(marker) :]
+
+
+def test_mrb14066_webhook_cards_locked_and_mcp_paths():
+    """MRB #14066: webhook card copy unchanged; MCP hosts use /mcp where required."""
+    import subprocess
+
+    html = HOME.read_text(encoding="utf-8")
+    main_html = subprocess.check_output(
+        ["git", "show", "origin/main:jeeves/www/irc-ntsa/index.html"],
+        cwd=ROOT,
+        encoding="utf-8",
+    ).replace("\r\n", "\n")
+    assert _webhook_tail(html.replace("\r\n", "\n")) == _webhook_tail(main_html)
+
+    assert 'href="https://bob-agent.ntsa.uk/mcp"' in html
+    assert 'href="https://jeeves.ntsa.uk/mcp"' in html
+    assert 'href="https://mcp.ntsa.uk"' in html
+    assert 'href="https://plan.ntsa.uk"' in html
