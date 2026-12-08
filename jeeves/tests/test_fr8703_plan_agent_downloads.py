@@ -25,7 +25,7 @@ def test_fr8703_card_before_airc_and_no_static_msi():
     assert plan_at < airc_at
     # No broken installer link until a plan-v* release exists.
     assert "PlanAgent.msi" not in html
-    assert "skills-visionary" not in html
+    assert "releases/latest/download/PlanAgent.msi" not in html
 
 
 def test_fr8703_script_pins_exact_latest_msi():
@@ -48,20 +48,29 @@ const path = process.argv[2];
 const payload = JSON.parse(process.argv[3]);
 const js = fs.readFileSync(path, 'utf8');
 const versionEl = { textContent: 'not yet released' };
-const assetsEl = {
+const actionsEl = {
   children: [], firstChild: null,
   appendChild(c) { this.children.push(c); this.firstChild = this.children[0]; return c; },
+  insertBefore(c, ref) {
+    if (!ref || ref === this.firstChild) { this.children.unshift(c); this.firstChild = c; return c; }
+    var i = this.children.indexOf(ref);
+    if (i < 0) return this.appendChild(c);
+    this.children.splice(i, 0, c);
+    return c;
+  },
   removeChild(c) {
     this.children = this.children.filter(function (x) { return x !== c; });
     this.firstChild = this.children[0] || null;
     return c;
   }
 };
+const notes = { href: '', className: '', textContent: '', attrs: { 'data-role': 'release-notes' } };
 const card = {
   nodes: [],
   querySelector(sel) {
     if (sel.indexOf('version') !== -1) return versionEl;
-    if (sel.indexOf('assets') !== -1) return assetsEl;
+    if (sel.indexOf('card-actions') !== -1 || sel.indexOf('.card-actions') !== -1) return actionsEl;
+    if (sel.indexOf('release-notes') !== -1) return notes;
     return null;
   },
   appendChild(c) { this.nodes.push(c); return c; }
@@ -87,14 +96,11 @@ vm.runInContext(js, ctx);
 const api = ctx.BobiversePlanAgentDownloads;
 if (!api) { console.error('missing export'); process.exit(2); }
 api.refresh(card, ctx.fetch).then(function () {
-  const notes = card.nodes.filter(function (n) {
-    return n.attrs && n.attrs['data-role'] === 'release-notes';
-  })[0];
   process.stdout.write(JSON.stringify({
     version: versionEl.textContent,
-    hrefs: assetsEl.children.map(function (c) { return c.href; }),
-    labels: assetsEl.children.map(function (c) { return c.textContent; }),
-    notes: notes ? notes.href : ''
+    hrefs: actionsEl.children.map(function (c) { return c.href; }),
+    labels: actionsEl.children.map(function (c) { return c.textContent; }),
+    notes: notes.href
   }));
 }).catch(function (e) { console.error(e); process.exit(1); });
 """,
@@ -162,4 +168,4 @@ def test_fr8703_no_plan_release_has_no_link(tmp_path: Path):
     out = _run(node, tmp_path, payload, "run_plan_empty.js")
     assert out["version"] == "not yet released"
     assert out["hrefs"] == []
-    assert out["notes"] == ""
+    assert out["notes"].endswith("/releases/latest")

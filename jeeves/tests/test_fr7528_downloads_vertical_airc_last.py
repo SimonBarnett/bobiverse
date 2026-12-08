@@ -136,7 +136,7 @@ def test_fr7528_index_cards_keep_controls():
             # FR #7530: sha256 href filled at runtime; static pin is data-role.
             assert 'data-role="sha256"' in card or ".sha256" in card
         else:
-            assert 'data-role="assets"' in card
+            assert 'data-role="card-actions"' in card or 'class="card-actions"' in card
             assert 'data-role="release-notes"' in card
             assert "priority-mcp/releases" in card
     airc = re.search(

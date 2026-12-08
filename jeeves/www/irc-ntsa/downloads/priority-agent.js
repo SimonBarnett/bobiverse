@@ -96,23 +96,39 @@
     } catch (e2) { /* ignore */ }
   }
 
+  function actionsEl(card) {
+    return card.querySelector('[data-role="card-actions"]') ||
+      card.querySelector('.card-actions');
+  }
+
+  function clearActionLinks(actions) {
+    if (!actions) return;
+    var kids = actions.children || [];
+    var i;
+    for (i = kids.length - 1; i >= 0; i--) {
+      var node = kids[i];
+      var role = node.getAttribute && node.getAttribute('data-role');
+      if (role === 'installer' || role === 'sha256') {
+        actions.removeChild(node);
+      }
+    }
+  }
+
   function render(card, rel) {
     var versionEl = card.querySelector('[data-role="version"]');
-    var assetsEl = card.querySelector('[data-role="assets"]');
+    var actions = actionsEl(card);
     if (!rel) {
       if (versionEl) versionEl.textContent = 'No matching Priority Agent release';
       setNotes(card, '');
-      if (assetsEl) {
-        while (assetsEl.firstChild) assetsEl.removeChild(assetsEl.firstChild);
-      }
+      clearActionLinks(actions);
       return;
     }
     var title = String(rel.name || rel.tag_name || 'Priority Agent');
     if (versionEl) versionEl.textContent = title;
     var tag = String(rel.tag_name || '');
     setNotes(card, tag);
-    if (!assetsEl) return;
-    while (assetsEl.firstChild) assetsEl.removeChild(assetsEl.firstChild);
+    if (!actions) return;
+    clearActionLinks(actions);
     var assets = rel.assets || [];
     assets.forEach(function (a) {
       var name = a && a.name ? String(a.name) : '';
@@ -124,7 +140,7 @@
       link.className = isSha ? 'btn btn-ghost' : 'btn btn-gold';
       link.setAttribute('data-role', isSha ? 'sha256' : 'installer');
       link.textContent = isSha ? 'sha256' : name;
-      assetsEl.appendChild(link);
+      actions.insertBefore(link, actions.firstChild);
     });
   }
 

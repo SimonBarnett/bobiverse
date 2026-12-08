@@ -30,44 +30,77 @@
 
         <div class="grid" id="download-grid">
 <article class="card" data-product="bob">
-        <span class="pill">Bob ear</span>
+        <div class="card-head">
+          <img class="card-mark" src="/downloads/assets/bob-ear.ico" alt="" width="28" height="28"/>
+          <span class="pill">Bob ear</span>
+        </div>
         <h3>Bob ear</h3>
-        <p>The Windows installer for Bob, the service that runs on each fleet worker machine. It reports usage pools and worker status to the digest, and includes the system-tray app that shows those figures. Install it on every worker machine.</p>
-        <a class="btn btn-gold" data-role="msi" href="#">Download Bob ear</a>
-        <a class="btn btn-ghost" data-role="sha256" href="#">sha256</a>
-        <a class="btn btn-ghost" href="https://github.com/SimonBarnett/bobiverse/releases/latest">Release notes</a>
+        <p>The Windows installer for Bob ear, the service that runs on each fleet worker machine. It reports usage pools and worker status to the digest, and includes the system-tray app that shows those figures. Install it on every worker machine.</p>
+        <div class="card-actions" data-role="card-actions">
+          <a class="btn btn-gold" data-role="msi" href="#">Download Bob ear</a>
+          <a class="btn btn-ghost" data-role="sha256" href="#">sha256</a>
+          <a class="btn btn-ghost" data-role="release-notes" href="https://github.com/SimonBarnett/bobiverse/releases/latest">Release notes</a>
+        </div>
       </article>
 <article class="card" data-product="jeeves">
-        <span class="pill">Jeeves</span>
+        <div class="card-head">
+          <img class="card-mark" src="/downloads/assets/jeeves-butler.ico" alt="" width="28" height="28"/>
+          <span class="pill">Jeeves</span>
+        </div>
         <h3>Jeeves</h3>
         <p>The Windows installer for Jeeves, the central service that runs the work queue, webhooks, and the web console at /jeeves. Install it on the hub machine that serves this site, not on the worker machines.</p>
-        <a class="btn btn-gold" data-role="msi" href="#">Download Jeeves</a>
-        <a class="btn btn-ghost" data-role="sha256" href="#">sha256</a>
-        <a class="btn btn-ghost" href="https://github.com/SimonBarnett/bobiverse/releases/latest">Release notes</a>
+        <div class="card-actions" data-role="card-actions">
+          <a class="btn btn-gold" data-role="msi" href="#">Download Jeeves</a>
+          <a class="btn btn-ghost" data-role="sha256" href="#">sha256</a>
+          <a class="btn btn-ghost" data-role="release-notes" href="https://github.com/SimonBarnett/bobiverse/releases/latest">Release notes</a>
+        </div>
       </article>
 <article class="card" data-product="priority-agent">
-        <span class="pill">Priority Agent</span>
+        <div class="card-head">
+          <img class="card-mark" src="/downloads/assets/priority-agent.ico" alt="" width="28" height="28"/>
+          <span class="pill">Priority Agent</span>
+        </div>
         <h3>Priority Agent</h3>
-        <p>The Windows program used to work with Priority (forms, reports, and related tools). Download the latest build and run it on the PC where you do that work.</p>
+        <p>The Windows program for Priority Agent. Download the latest build and run it on the PC where you do that work with Priority forms, reports, and related tools.</p>
         <p data-role="version">Resolving latest release...</p>
-        <div data-role="assets"></div>
-        <a class="btn btn-ghost" data-role="release-notes" href="https://github.com/SimonBarnett/priority-mcp/releases">Release notes</a>
+        <div class="card-actions" data-role="card-actions">
+          <a class="btn btn-ghost" data-role="release-notes" href="https://github.com/SimonBarnett/priority-mcp/releases">Release notes</a>
+        </div>
       </article>
 <article class="card" data-product="plan-agent">
-        <span class="pill">Plan Agent</span>
+        <div class="card-head">
+          <img class="card-mark" src="/downloads/assets/plan-gantt.png" alt="" width="28" height="28"/>
+          <span class="pill">Plan Agent</span>
+        </div>
         <h3>Plan Agent</h3>
-        <p>The Windows installer for Plan Agent. The download appears when a plan-v release is published.</p>
+        <p>The Windows installer for Plan Agent from skills-visionary. The download appears when a non-draft plan-v release is published.</p>
         <p data-role="version">not yet released</p>
-        <div data-role="assets"></div>
+        <div class="card-actions" data-role="card-actions">
+          <a class="btn btn-ghost" data-role="release-notes" href="https://github.com/SimonBarnett/skills-visionary/releases">Release notes</a>
+        </div>
+      </article>
+<article class="card" data-product="jeeves-agent">
+        <div class="card-head">
+          <img class="card-mark" src="/downloads/assets/jeeves-agent.ico" alt="" width="28" height="28"/>
+          <span class="pill">Jeeves Agent</span>
+        </div>
+        <h3>Jeeves Agent</h3>
+        <p>The Windows desktop program for the Jeeves Agent MCP host. Download JeevesAgent.exe from jeeves-mcp when a release publishes it, and run it on the PC where you operate Jeeves.</p>
+        <p data-role="version">not yet released</p>
+        <div class="card-actions" data-role="card-actions">
+          <a class="btn btn-ghost" data-role="release-notes" href="https://github.com/SimonBarnett/jeeves-mcp/releases">Release notes</a>
+        </div>
       </article>
       <!-- airc must stay the last card; insert new cards above this line. -->
 <article class="card" data-product="airc">
         <span class="pill">airc</span>
         <h3>airc</h3>
         <p>The Windows installer for airc, a remote console for operating fleet machines over the network. Install it on the machines that need that console.</p>
-        <a class="btn btn-gold" data-role="msi" href="#">Download airc</a>
-        <a class="btn btn-ghost" data-role="sha256" href="#">sha256</a>
-        <a class="btn btn-ghost" href="https://github.com/SimonBarnett/bobiverse/releases/latest">Release notes</a>
+        <div class="card-actions" data-role="card-actions">
+          <a class="btn btn-gold" data-role="msi" href="#">Download airc</a>
+          <a class="btn btn-ghost" data-role="sha256" href="#">sha256</a>
+          <a class="btn btn-ghost" data-role="release-notes" href="https://github.com/SimonBarnett/bobiverse/releases/latest">Release notes</a>
+        </div>
         <!-- FR #7456: copy-paste PowerShell install (elevated); MSI URL tracks data-role=msi. -->
         <div class="install-block" data-role="airc-install">
           <div class="install-block-head">
@@ -87,7 +120,7 @@ Get-Service Airc</code></pre>
     </div>
 
     <p style="margin-top:1.25rem;color:var(--ink-soft);font-size:0.92rem">
-      For Bob, Jeeves, and airc, each download button gets the current Windows installer from the latest GitHub release, and a checksum file when one is published. Plan Agent uses its own release and stays on this card as not yet released until a plan-v release exists.
+      For Bob, Jeeves, and airc, each download button gets the current Windows installer from the latest GitHub release, and a checksum file when one is published. Plan Agent, Jeeves Agent, and Priority Agent use their own GitHub releases and fill in when an installer is published.
     </p>
 
     <footer class="site-footer">
@@ -144,7 +177,7 @@ Get-Service Airc</code></pre>
       if (a) {
         a.href = RELEASES;
         a.textContent = 'Open GitHub Releases';
-        a.className = 'btn btn-primary';
+        a.className = 'btn btn-gold';
       }
       var sha = card.querySelector('[data-role="sha256"]');
       if (sha) {
@@ -224,5 +257,6 @@ Get-Service Airc</code></pre>
   </script>
   <script src="/downloads/priority-agent.js"></script>
   <script src="/downloads/plan-agent.js"></script>
+  <script src="/downloads/jeeves-agent.js"></script>
 </body>
 </html>
