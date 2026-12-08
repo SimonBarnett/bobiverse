@@ -151,3 +151,9 @@ When the **install** git tip (`<ai root>\bob` / jeeves) is dirty with local prod
 4. Open the promote PR from the worktree tip; do not `git add` the install-tree dirty scripts into the harvest PR.
 
 Sibling example: `harvest/maint-skills-nothing-queued` (#2317) for monitor/troubleshooting nothing-queued playbooks.
+
+## Harvested lessons (intake)
+
+<!-- harvest-tip:intake-in_ens_045ad3730e05 -->
+- When gitlocal_mcp_forward EXIT 1 is public GET /mcp HTTP 502 and #13199 is CLOSED COMPLETED with no BobDagMcp heal in the jeeves tree, file one regression FR on SimonBarnett/bobiverse (idempotency gitlocal-mcp-502-regression-13199-20261208). The chair host starts scheduled task BobDagMcp and re-probes. A non-chair overlay only reports. Do not re-run Install-BobWebhooks from the monitor host. Never touch Ergo or BobIrcd.
+<!-- harvest-lessons-eof -->
