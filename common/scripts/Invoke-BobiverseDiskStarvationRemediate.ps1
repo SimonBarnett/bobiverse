@@ -28,7 +28,8 @@
   Refuse WinRM; only run when this host is -Machine.
 
 .OUTPUTS
-  One JSON object on stdout: machine, free_gb_before, free_gb_after, actions[], ok, error.
+  One JSON object on stdout: machine, free_gb_before, free_gb_after, actions[], ok, target_met, error.
+  ok=true when the remediator finished (FR #14112); target_met when free space reached -MinFreeGB.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
@@ -99,8 +100,30 @@ function Resolve-ClearScripts {
 function Get-RemediationActionArray {
     param([System.Collections.Generic.List[object]]$Steps)
     if ($null -eq $Steps) { return @() }
-    # FR #11964: Generic.List in @($list) breaks StrictMode hashtable literals.
-    return ,@($Steps.ToArray())
+    # FR #11964 / #14112: never embed a Generic.List in a hashtable literal under StrictMode.
+    return [object[]]$Steps.ToArray()
+}
+
+function New-RemediationResult {
+    param(
+        [bool]$DryRun,
+        [bool]$ReclaimRan,
+        $FreeGbBefore,
+        $FreeGbAfter,
+        [System.Collections.Generic.List[object]]$Steps,
+        [double]$MinFreeGB
+    )
+  $targetMet = ($null -ne $FreeGbAfter) -and ($FreeGbAfter -ge $MinFreeGB)
+  $h = @{}
+  $h['dry_run'] = [bool]$DryRun
+  $h['reclaim_ran'] = [bool]$ReclaimRan
+  $h['free_gb_before'] = $FreeGbBefore
+  $h['free_gb_after'] = $FreeGbAfter
+  $h['actions'] = (Get-RemediationActionArray -Steps $Steps)
+  $h['min_free_gb'] = $MinFreeGB
+  $h['target_met'] = [bool]$targetMet
+  $h['ok'] = if ($DryRun) { $true } else { [bool]$ReclaimRan }
+  return $h
 }
 
 function ConvertTo-RemediationResultHashtable {
@@ -131,14 +154,7 @@ function Invoke-LocalRemediate {
 
     if ($DryRun) {
         $actions.Add(@{ step = 'dry_run'; free_gb = $before; repos = @($repoRoots); clear = $scripts.Clear; seat = $scripts.Seat })
-        return @{
-            ok              = $true
-            dry_run         = $true
-            free_gb_before  = $before
-            free_gb_after   = $before
-            actions         = (Get-RemediationActionArray -Steps $actions)
-            min_free_gb     = $MinFreeGB
-        }
+        return (New-RemediationResult -DryRun:$true -ReclaimRan:$false -FreeGbBefore $before -FreeGbAfter $before -Steps $actions -MinFreeGB $MinFreeGB)
     }
 
     foreach ($root in $repoRoots) {
@@ -203,16 +219,7 @@ function Invoke-LocalRemediate {
         })
 
     $after = Get-CFreeGB
-    $ok = ($null -ne $after) -and ($after -ge $MinFreeGB)
-    return @{
-        ok             = [bool]$ok
-        dry_run        = $false
-        free_gb_before = $before
-        free_gb_after  = $after
-        actions        = (Get-RemediationActionArray -Steps $actions)
-        min_free_gb    = $MinFreeGB
-        target_met     = [bool]$ok
-    }
+    return (New-RemediationResult -DryRun:$false -ReclaimRan:$true -FreeGbBefore $before -FreeGbAfter $after -Steps $actions -MinFreeGB $MinFreeGB)
 }
 
 $mach = (($Machine + '') -replace '[^A-Za-z0-9]+', '').ToLowerInvariant()
@@ -222,9 +229,27 @@ $local = Get-BobMachineId
 $result = $null
 
 if ($local -eq $mach) {
-    $result = Invoke-LocalRemediate -MinFreeGB $MinFreeGB -DryRun:$DryRun
-    $result['machine'] = $mach
-    $result['via'] = 'local'
+    try {
+        $result = Invoke-LocalRemediate -MinFreeGB $MinFreeGB -DryRun:$DryRun
+        if ($null -eq $result) { throw 'Invoke-LocalRemediate returned null' }
+        $result['machine'] = $mach
+        $result['via'] = 'local'
+    } catch {
+        $snap = Get-CFreeGB
+        $result = @{
+            ok             = $false
+            dry_run        = [bool]$DryRun
+            reclaim_ran    = $false
+            machine        = $mach
+            via            = 'local'
+            error          = $_.Exception.Message
+            free_gb_before = $snap
+            free_gb_after  = $snap
+            target_met     = $false
+            min_free_gb    = $MinFreeGB
+            actions        = @()
+        }
+    }
 } elseif ($LocalOnly) {
     $result = @{
         ok      = $false
@@ -302,14 +327,16 @@ if ($local -eq $mach) {
             $actions += @{ step = 'orphan_bob_bridge_worktrees'; removed = $bridgeRemoved }
             $after = $null
             try { $after = [math]::Round(((Get-PSDrive C).Free) / 1GB, 3) } catch { }
+            $targetMet = ($null -ne $after -and $after -ge $MinFreeGB)
             return @{
-                ok             = ($null -ne $after -and $after -ge $MinFreeGB)
+                ok             = $true
                 dry_run        = $false
+                reclaim_ran    = $true
                 free_gb_before = $before
                 free_gb_after  = $after
                 actions        = $actions
                 min_free_gb    = $MinFreeGB
-                target_met     = ($null -ne $after -and $after -ge $MinFreeGB)
+                target_met     = [bool]$targetMet
             }
         }
         $remote = Invoke-Command -ComputerName $mach -ScriptBlock $sb -ArgumentList @($MinFreeGB, [bool]$DryRun, $AiRoot, '') -ErrorAction Stop
@@ -339,14 +366,28 @@ if ($local -eq $mach) {
     }
 }
 
+if ($null -eq $result) {
+    $result = @{
+        ok      = $false
+        machine = $mach
+        via     = 'local'
+        error   = 'remediator produced no result'
+    }
+}
+
 $result = ConvertTo-RemediationResultHashtable -Result $result
 # Prefer pscustomobject so ConvertTo-Json emits a JSON object (not Keys/Values).
 $outObj = New-Object psobject
 foreach ($k in @($result.Keys)) {
     Add-Member -InputObject $outObj -MemberType NoteProperty -Name $k -Value $result[$k] -Force
 }
-$outObj | ConvertTo-Json -Depth 6 -Compress
-$okFlag = $false
-if ($result.ContainsKey('ok')) { $okFlag = [bool]$result['ok'] }
-if (-not $okFlag) { exit 1 }
+try {
+    $outObj | ConvertTo-Json -Depth 6 -Compress
+} catch {
+    Write-Output ('{"ok":false,"machine":"' + $mach + '","error":"json-serialize-failed"}')
+}
+$exitFail = $false
+if ($result.ContainsKey('error') -and $result['error']) { $exitFail = $true }
+elseif ($result.ContainsKey('ok') -and -not [bool]$result['ok']) { $exitFail = $true }
+if ($exitFail) { exit 1 }
 exit 0
