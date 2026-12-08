@@ -142,6 +142,12 @@ def _row_offerable_to_nick(gc, doc, ledger, live: set[str], row: dict, nick: str
         return False
     if gc.row_skip_fr_reason(row):
         return False
+    if str(row.get("task") or "").upper() == "FR":
+        # FR #14095 / #14102: mirror assign_row / offer_focus_top on report estimates.
+        if gc.row_is_digest_gate(row):
+            return False
+        if gc.row_fr_skip_offer_reason(row):
+            return False
     if gc.repo_archived_for_queue(str(row.get("repo") or "")):
         return False
     if gc.row_machine_mismatch(row, me) or gc.row_gave_up_by(row, me):
@@ -268,12 +274,15 @@ def row_offerable_from_report_fields(
     if gc is not None:
         if gc.row_needs_human(row, nick) or gc.row_on_cooldown(row, now_f, nick):
             return False
-        # FR #14095: non-chair intervene uses live report rows without queue.json;
-        # mirror gitclaim digest / SKIP_FR gates so fr-digest parents are never !assign.
+        # FR #14095 / #14102: non-chair intervene uses live report rows without queue.json;
+        # mirror gitclaim digest / SKIP_FR / hold gates so held rows are never !assign.
         if task == "FR":
             if gc.row_is_digest_gate(row):
                 return False
             if gc.row_skip_fr_reason(row):
+                return False
+            # FR #14102: hold / park-only must not count as live-report offerable.
+            if gc.row_fr_skip_offer_reason(row):
                 return False
     elif row.get("needs_human"):
         return False
@@ -281,7 +290,11 @@ def row_offerable_from_report_fields(
         try:
             gc_fb = _ensure_gitclaim()
 
-            if gc_fb.row_is_digest_gate(row) or gc_fb.row_skip_fr_reason(row):
+            if (
+                gc_fb.row_is_digest_gate(row)
+                or gc_fb.row_skip_fr_reason(row)
+                or gc_fb.row_fr_skip_offer_reason(row)
+            ):
                 return False
         except Exception:
             pass
