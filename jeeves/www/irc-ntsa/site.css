@@ -162,6 +162,18 @@ a:focus-visible, button:focus-visible {
   display: flex; flex-direction: column; gap: 0.65rem;
   min-height: 11rem;
 }
+.card-head {
+  display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;
+}
+.card-mark {
+  display: block; width: 28px; height: 28px; border-radius: 8px;
+  object-fit: contain; flex: 0 0 auto;
+  border: 1px solid var(--line); background: #fff;
+}
+.card-actions {
+  display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;
+  margin-top: 0.15rem;
+}
 .card h3 { margin: 0; font-size: 1.15rem; }
 .card p { margin: 0; color: var(--ink-soft); flex: 1; }
 .pill {

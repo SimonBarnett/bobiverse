@@ -111,13 +111,20 @@ const payload = JSON.parse(process.argv[3]);
 const js = fs.readFileSync(path, 'utf8');
 const versionEl = { textContent: '' };
 const notesEl = { href: 'https://github.com/SimonBarnett/priority-mcp/releases' };
-const assetsEl = {
+const actionsEl = {
   children: [],
   firstChild: null,
   textContent: '',
   appendChild(c) {
     this.children.push(c);
     this.firstChild = this.children[0];
+    return c;
+  },
+  insertBefore(c, ref) {
+    if (!ref || ref === this.firstChild) { this.children.unshift(c); this.firstChild = c; return c; }
+    var i = this.children.indexOf(ref);
+    if (i < 0) return this.appendChild(c);
+    this.children.splice(i, 0, c);
     return c;
   },
   removeChild(c) {
@@ -129,7 +136,7 @@ const assetsEl = {
 const card = {
   querySelector(sel) {
     if (sel.indexOf('version') !== -1) return versionEl;
-    if (sel.indexOf('assets') !== -1) return assetsEl;
+    if (sel.indexOf('card-actions') !== -1 || sel.indexOf('.card-actions') !== -1) return actionsEl;
     if (sel.indexOf('release-notes') !== -1) return notesEl;
     return null;
   }
@@ -154,9 +161,9 @@ api.refresh(card, ctx.fetch).then(function () {
   const out = {
     version: versionEl.textContent,
     notesHref: notesEl.href,
-    hrefs: assetsEl.children.map(function (c) { return c.href; }),
-    labels: assetsEl.children.map(function (c) { return c.textContent; }),
-    classes: assetsEl.children.map(function (c) { return c.className; })
+    hrefs: actionsEl.children.map(function (c) { return c.href; }),
+    labels: actionsEl.children.map(function (c) { return c.textContent; }),
+    classes: actionsEl.children.map(function (c) { return c.className; })
   };
   process.stdout.write(JSON.stringify(out));
 }).catch(function (e) { console.error(e); process.exit(1); });
@@ -199,15 +206,22 @@ const mode = process.argv[3];
 const js = fs.readFileSync(path, 'utf8');
 const versionEl = { textContent: '' };
 const notesEl = { href: 'stale-should-reset' };
-const assetsEl = {
+const actionsEl = {
   children: [], firstChild: null,
   appendChild(c) { this.children.push(c); this.firstChild = this.children[0]; return c; },
+  insertBefore(c, ref) {
+    if (!ref || ref === this.firstChild) { this.children.unshift(c); this.firstChild = c; return c; }
+    var i = this.children.indexOf(ref);
+    if (i < 0) return this.appendChild(c);
+    this.children.splice(i, 0, c);
+    return c;
+  },
   removeChild(c) { this.children = this.children.filter(function (x) { return x !== c; }); this.firstChild = this.children[0] || null; return c; }
 };
 const card = {
   querySelector(sel) {
     if (sel.indexOf('version') !== -1) return versionEl;
-    if (sel.indexOf('assets') !== -1) return assetsEl;
+    if (sel.indexOf('card-actions') !== -1 || sel.indexOf('.card-actions') !== -1) return actionsEl;
     if (sel.indexOf('release-notes') !== -1) return notesEl;
     return null;
   }
