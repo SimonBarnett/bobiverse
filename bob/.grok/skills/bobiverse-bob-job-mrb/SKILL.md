@@ -437,4 +437,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **AircServiceNet irc_ops MRB (MRB #13950 / FR #13942 / intake in_ens_ee6a2ce9bbce MOVED from harvest PR #13954):** legacy Python +o/+h docs are ACCEPTABLE drift when FR scopes AircServiceNet .NET only --- pin +o `OnMode` in `ChannelMemberMapTests`, not full `ChanPrivPrefixes` half-op coverage, when reviewing `HasChanPriv` / `IrcOpsAuth`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_975c99362fb9 -->
 - fr-digest hold: MRB PASS @ head SHA, mrb_merge_gate exit 2 on linked hold label, DONE PASS without auto-merge until digest unhold.
+<!-- harvest-tip:intake-in_ens_65a15181c80a MOVED from harvest PR #14070 -->
+- **DIRTY MRB shared front-door test module (MRB #14068 / intake in_ens_65a15181c80a):** when folding main into jeeves/tests/test_fr_front_door_downloads.py, keep both origin/main pins and the tip 	est_webhook_leads (and siblings) in one folded file before push. Do not park under common/.grok/skills/harvest (CAST IRON line 267).
 <!-- harvest-lessons-eof -->
