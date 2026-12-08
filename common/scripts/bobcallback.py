@@ -562,6 +562,11 @@ def _ticket_closure_from_git(
         if mon.is_dir() and str(mon) not in sys.path:
             sys.path.insert(0, str(mon))
         import ticket_closure as tc  # noqa: E402
+    action = str(payload.get("action") or "").strip().lower()
+    if str(event or "").strip().lower() == "issues" and action == "reopened":
+        tc.ingest_github_issue_reopen_webhook(
+            home, event, payload, delivery_id=delivery_id
+        )
     tc.ingest_github_webhook(home, event, payload, delivery_id=delivery_id)
 
 
