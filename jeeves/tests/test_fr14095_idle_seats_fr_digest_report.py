@@ -77,3 +77,15 @@ def test_fr14095_intervene_plans_child_only_from_live_report(tmp_path):
     nums = {p["id"] for p in planned}
     assert "14062" not in nums
     assert "14063" in nums
+
+
+def test_fr14095_row_offerable_from_report_fields_wires_gitclaim_fr_gates():
+    """Hostile: FR gates must live inside row_offerable_from_report_fields (not only intervene)."""
+    src_path = Path(__file__).resolve().parents[1] / "tools" / "monitor" / "idle_seats.py"
+    src = src_path.read_text(encoding="utf-8")
+    start = src.index("def row_offerable_from_report_fields")
+    end = src.find("\ndef ", start + 1)
+    chunk = src[start:end] if end != -1 else src[start:]
+    assert "row_is_digest_gate" in chunk
+    assert "row_skip_fr_reason" in chunk
+    assert "FR #14095" in chunk
