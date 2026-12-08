@@ -86,6 +86,6 @@ def test_fr14095_row_offerable_from_report_fields_wires_gitclaim_fr_gates():
     start = src.index("def row_offerable_from_report_fields")
     end = src.find("\ndef ", start + 1)
     chunk = src[start:end] if end != -1 else src[start:]
-    assert "row_is_digest_gate" in chunk
-    assert "row_skip_fr_reason" in chunk
-    assert "FR #14095" in chunk
+    assert "row_is_digest_gate" in chunk or "_fr_row_blocked_for_monitor_offer" in chunk
+    assert "row_skip_fr_reason" in chunk or "_fr_row_blocked_for_monitor_offer" in chunk
+    assert "FR #14095" in chunk or "FR #14104" in chunk

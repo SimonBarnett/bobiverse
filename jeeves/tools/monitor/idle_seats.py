@@ -142,6 +142,11 @@ def _row_offerable_to_nick(gc, doc, ledger, live: set[str], row: dict, nick: str
         return False
     if gc.row_skip_fr_reason(row):
         return False
+    if str(row.get("task") or "").upper() == "FR":
+        if gc.row_is_digest_gate(row):
+            return False
+        if gc.row_fr_skip_offer_reason(row):
+            return False
     if gc.repo_archived_for_queue(str(row.get("repo") or "")):
         return False
     if gc.row_machine_mismatch(row, me) or gc.row_gave_up_by(row, me):
@@ -250,6 +255,22 @@ def _explicit_pin(row: dict) -> str:
     return str(row.get("require_machine") or "").strip()
 
 
+def _fr_row_blocked_for_monitor_offer(gc, row: dict) -> bool:
+    """Mirror gitclaim FR offer gates for monitor starve / intervene.
+
+    FR #14095 fr-digest parents; FR #14104 hold-labeled rows (live #14074).
+    """
+    if str(row.get("task") or "").upper() != "FR":
+        return False
+    if gc.row_is_digest_gate(row):
+        return True
+    if gc.row_skip_fr_reason(row):
+        return True
+    if gc.row_fr_skip_offer_reason(row):
+        return True
+    return False
+
+
 def row_offerable_from_report_fields(
     row: dict,
     nick: str,
@@ -268,20 +289,17 @@ def row_offerable_from_report_fields(
     if gc is not None:
         if gc.row_needs_human(row, nick) or gc.row_on_cooldown(row, now_f, nick):
             return False
-        # FR #14095: non-chair intervene uses live report rows without queue.json;
-        # mirror gitclaim digest / SKIP_FR gates so fr-digest parents are never !assign.
-        if task == "FR":
-            if gc.row_is_digest_gate(row):
-                return False
-            if gc.row_skip_fr_reason(row):
-                return False
+        # FR #14095 / FR #14104: live-report intervene has no queue.json; mirror
+        # gitclaim digest, SKIP_FR, and hold gates so held rows are never !assign.
+        if task == "FR" and _fr_row_blocked_for_monitor_offer(gc, row):
+            return False
     elif row.get("needs_human"):
         return False
     elif task == "FR":
         try:
             gc_fb = _ensure_gitclaim()
 
-            if gc_fb.row_is_digest_gate(row) or gc_fb.row_skip_fr_reason(row):
+            if _fr_row_blocked_for_monitor_offer(gc_fb, row):
                 return False
         except Exception:
             pass
