@@ -152,7 +152,7 @@ def test_main_chair_heal_calls_push_idle(tmp_path, monkeypatch):
         return 1
 
     # Patch the heal helper so check() still uses real gitclaim for offerable math.
-    def _fake_heal(home):
+    def _fake_heal(home, *, chair_fleet_outbox=None):
         return _fake_push(home)
 
     monkeypatch.setattr(idle_seats, "_chair_heal_idle_offers", _fake_heal)
