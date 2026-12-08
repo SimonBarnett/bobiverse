@@ -3274,6 +3274,9 @@ class Client:
 
     def _maybe_start_build_runner(self, route_line: str, *, src_hint: str = "") -> bool:
         """FR #4025 WP2: accept BUILD v1 when local machine matches recipe.machine; enqueue only."""
+        route = bobiverse_build.parse_build_v1_route(route_line)
+        if not route:
+            return False
         local = ""
         try:
             local = self._local_machine_id() or ""
@@ -3288,10 +3291,18 @@ class Client:
                 local = ""
         # FR #6487: never quietly fall back to ionos when a recipe file fails to load.
         recipe_machine = ""
+        roots = [Path(self._install_root()), Path(self._install_root()).parent]
+
+        def _ensure_gh_token() -> None:
+            import gh_filer
+
+            gh_filer.ensure_gh_token_env()
+
         try:
-            recipe = bobiverse_build.load_recipe_from_candidates(
-                [Path(self._install_root()), Path(self._install_root()).parent],
-                repo="SimonBarnett/bobiverse",
+            recipe = bobiverse_build.load_recipe_for_build_v1_route(
+                roots,
+                route,
+                ensure_token=_ensure_gh_token,
             )
             recipe_machine = str(recipe.machine or "").strip()
         except Exception as exc:

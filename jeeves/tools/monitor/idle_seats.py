@@ -153,6 +153,11 @@ def _row_offerable_to_nick(gc, doc, ledger, live: set[str], row: dict, nick: str
         return False
     if gc.row_skip_fr_reason(row):
         return False
+    if str(row.get("task") or "").upper() == "FR":
+        if gc.row_is_digest_gate(row):
+            return False
+        if gc.row_fr_skip_offer_reason(row):
+            return False
     if gc.repo_archived_for_queue(str(row.get("repo") or "")):
         return False
     if gc.row_machine_mismatch(row, me) or gc.row_gave_up_by(row, me):
@@ -306,6 +311,22 @@ def row_blocked_by_offered_doing_seat(machines: object, row: dict, *, gc=None) -
     return False
 
 
+def _fr_row_blocked_for_monitor_offer(gc, row: dict) -> bool:
+    """Mirror gitclaim FR offer gates for monitor starve / intervene.
+
+    FR #14095 / #14119 fr-digest parents; FR #14104 hold-labeled rows (live #14074).
+    """
+    if str(row.get("task") or "").upper() != "FR":
+        return False
+    if gc.row_is_digest_gate(row):
+        return True
+    if gc.row_skip_fr_reason(row):
+        return True
+    if gc.row_fr_skip_offer_reason(row):
+        return True
+    return False
+
+
 def row_offerable_from_report_fields(
     row: dict,
     nick: str,
@@ -321,13 +342,26 @@ def row_offerable_from_report_fields(
     now_f = time.time() if now is None else float(now)
     if row_offer_pending(row, now=now_f):
         return False
+    task = str(row.get("task") or "").upper()
     if machines is not None and row_blocked_by_offered_doing_seat(machines, row, gc=gc):
         return False
     if gc is not None:
         if gc.row_needs_human(row, nick) or gc.row_on_cooldown(row, now_f, nick):
             return False
+        # FR #14095 / FR #14104: live-report intervene has no queue.json; mirror
+        # gitclaim digest, SKIP_FR, and hold gates so held rows are never !assign.
+        if task == "FR" and _fr_row_blocked_for_monitor_offer(gc, row):
+            return False
     elif row.get("needs_human"):
         return False
+    elif task == "FR":
+        try:
+            gc_fb = _ensure_gitclaim()
+
+            if _fr_row_blocked_for_monitor_offer(gc_fb, row):
+                return False
+        except Exception:
+            pass
     pin = _explicit_pin(row)
     if pin:
         machines = {

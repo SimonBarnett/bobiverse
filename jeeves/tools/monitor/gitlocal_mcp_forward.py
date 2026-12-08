@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""FR #11814 / #13199: public GET /gitlocal and /mcp must reach the walrus backends.
+"""FR #11814 / #13199 / #14115: public GET /gitlocal and /mcp must reach walrus backends.
 
 Live 2026-12-02: GET https://bob.ntsa.uk/gitlocal -> IIS 404; GET /mcp -> 502
-(IIS rule miss). Live 2026-12-04: GET /mcp -> 502 while BobDagMcp task was Ready
-(not Running) — seats GIVEUP skill-dag-mcp-down. Remediation: Start-ScheduledTask
-BobDagMcp (auto heal, FR #13199), then Install-BobWebhooks.ps1 only for IIS rule
-gaps (Si go / FR #11814).
+(IIS rule miss). Live 2026-12-04/08: GET /mcp -> 502 while BobDagMcp task was Ready
+(not Running) — seats GIVEUP skill-dag-mcp-down. On the live chair host only,
+Start-ScheduledTask BobDagMcp (FR #13199); non-chair monitor overlay reports
+bob_dag_mcp_down without WinRM heal (FR #14115). IIS rule gaps still use
+Install-BobWebhooks.ps1 (FR #11814).
 
 EXIT 0: both routes reach the backend (200/403 JSON on gitlocal; 200 discovery JSON on mcp).
 EXIT 1: IIS miss (HTML 404) or persistent 502 on /mcp without backend JSON.
@@ -27,7 +28,14 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from _common import EXIT_ERROR, EXIT_FINDING, EXIT_OK, run_check
+from _common import (
+    EXIT_ERROR,
+    EXIT_FINDING,
+    EXIT_OK,
+    non_chair_overlay,
+    resolve_homes,
+    run_check,
+)
 
 DEFAULT_GITLOCAL_URL = "https://bob.ntsa.uk/gitlocal"
 DEFAULT_MCP_URL = "https://bob.ntsa.uk/mcp"
@@ -254,8 +262,11 @@ def probe_get(
 
 
 def check(args: Any, opener: Optional[Callable[..., Any]] = None) -> tuple[dict[str, Any], int]:
-    _ = args
     fixture = (os.environ.get("JEEVES_GITLOCAL_MCP_FORWARD_FIXTURE") or "").strip()
+    overlay_meta: dict[str, Any] | None = None
+    if not fixture:
+        chair, digest = resolve_homes(args)
+        overlay_meta = non_chair_overlay(chair, digest, require_missing_queue=False)
 
     if fixture:
         path = Path(fixture)
@@ -364,19 +375,22 @@ def check(args: Any, opener: Optional[Callable[..., Any]] = None) -> tuple[dict[
             )
 
     heal: dict[str, Any] = {}
+    notes: list[str] = []
     mcp_down = any(
         p.get("route") == "mcp" and (p.get("bad_gateway") or not p.get("reached_backend"))
         for p in probes
     )
-    # FR #13199: when /mcp is 502, Start BobDagMcp before blaming IIS rules.
+    # FR #13199 / #14115: chair host only — Start BobDagMcp locally; overlay reports only.
     if (
         mcp_down
         and auto_heal_bob_dag_mcp_enabled()
         and not fixture
         and not getattr(args, "dry_run", False)
+        and not overlay_meta
     ):
-        heal = heal_bob_dag_mcp()
+        heal = heal_bob_dag_mcp_local()
         if heal.get("ok"):
+            heal["mode"] = "local"
             time.sleep(1.5)
             mcp_row = probe_get(mcp_url(), opener=opener)
             if not mcp_row.get("probe_error"):
@@ -405,6 +419,11 @@ def check(args: Any, opener: Optional[Callable[..., Any]] = None) -> tuple[dict[
                         findings.append(
                             f"GET {row['url']} status={row.get('http_status')} — {row.get('detail')}"
                         )
+    elif mcp_down and overlay_meta:
+        notes.append(
+            "FR #14115 non-chair overlay: report bob_dag_mcp_down; chair host "
+            "Start-ScheduledTask BobDagMcp heals public GET /mcp"
+        )
 
     remediation = ""
     if findings:
@@ -415,8 +434,9 @@ def check(args: Any, opener: Optional[Callable[..., Any]] = None) -> tuple[dict[
         bits = []
         if mcp_still:
             bits.append(
-                "FR #13199: Start-ScheduledTask BobDagMcp on walrus "
-                "(or jeeves/scripts/Start-BobDagMcpWalrusWinRm.ps1); re-probe GET /mcp 200."
+                "FR #13199/#14115: on the chair host Start-ScheduledTask BobDagMcp; "
+                "operator WinRM helper jeeves/scripts/Start-BobDagMcpWalrusWinRm.ps1; "
+                "re-probe GET /mcp 200 discovery JSON."
             )
         if gitlocal_still or (mcp_still and not heal.get("ok")):
             bits.append(
@@ -434,7 +454,6 @@ def check(args: Any, opener: Optional[Callable[..., Any]] = None) -> tuple[dict[
         fingerprints.append("gitlocal_iis_404")
 
     ok = not findings and all(p.get("reached_backend") for p in probes)
-    notes: list[str] = []
     if heal.get("ok") and ok:
         notes.append("FR #13199 BobDagMcp heal restored public GET /mcp HTTP 200")
     return (
@@ -446,6 +465,7 @@ def check(args: Any, opener: Optional[Callable[..., Any]] = None) -> tuple[dict[
             "heal": heal,
             "fingerprints": fingerprints,
             "notes": notes,
+            "overlay": overlay_meta or {},
         },
         EXIT_OK if ok else EXIT_FINDING,
     )
@@ -454,7 +474,7 @@ def check(args: Any, opener: Optional[Callable[..., Any]] = None) -> tuple[dict[
 def main(argv=None) -> int:
     return run_check(
         "gitlocal_mcp_forward",
-        "GET /gitlocal and /mcp reach backends; heal BobDagMcp on 502 (FR #11814/#13199)",
+        "GET /gitlocal and /mcp reach backends; chair heals BobDagMcp on 502 (FR #11814/#13199/#14115)",
         check,
         argv,
     )

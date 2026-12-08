@@ -1,6 +1,22 @@
 # Skill harvest log
 
 
+## 2026-12-08 - BUILD v1 remote recipe when chair has no local build.yml
+
+| Field | Value |
+|-------|-------|
+| Lesson | Packaged chair without local build.yml: BUILD v1 accept must call load_recipe_for_build_v1_route (route ref=/recipe=) not load_recipe_from_candidates only. |
+| Evidence | MRB #14100 / FR #14092; intake in_ens_4b4f23d4ac29 |
+| Refs | Closes SimonBarnett/bobiverse#14101 |
+
+## 2026-12-08 - Airc MSI 1603 custom-action log + gitjobs sqlcmd DC
+
+| Field | Value |
+|-------|-------|
+| Lesson | Airc MSI 1603 rollback: read custom-action log before AV blame; embedded console secret once per install; build-airc-msi 3.0.x; release URL tag needs v; Node 22 npm-cli.js not PATH npm 5 npm ci; gitjobs watcher sqlcmd dies on unreachable DC with ErrorAction Stop. |
+| Evidence | FR #14094 intake in_ens_0516aa1ec12a; session airc 4.0.0 MSI rollback + gitjobs watcher |
+| Refs | Closes SimonBarnett/bobiverse#14094 |
+
 ## 2026-11-28 - GHA pwsh quote Build-BobDialogs -Targets
 
 | Field | Value |

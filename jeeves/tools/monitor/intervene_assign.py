@@ -97,6 +97,23 @@ def assign_line(nick: str, repo: str, task: str, num: str) -> str:
     return f"PRIVMSG #bobiverse :!assign {nick} {repo} {task} {num}"
 
 
+def intervene_blocked_fr_row(row: dict) -> bool:
+    """True when monitor intervene must never !assign this FR row (FR #14119).
+
+    Mirrors idle_seats digest / hold / SKIP_FR gates even when ``offerable_fn`` is
+    missing (regression class of #14095 / live #14062).
+    """
+    if row_task(row) != "FR":
+        return False
+    try:
+        import idle_seats as _is
+
+        gc = _is._ensure_gitclaim()
+        return _is._fr_row_blocked_for_monitor_offer(gc, row)
+    except Exception:
+        return False
+
+
 def plan_assigns(
     idle_seats: list[dict],
     rows: list[dict],
@@ -124,6 +141,8 @@ def plan_assigns(
         if not repo or not num or not num.isdigit():
             continue
         if not force_needs_human and is_needs_human_row(row):
+            continue
+        if intervene_blocked_fr_row(row):
             continue
         candidates.append(row)
 
@@ -476,11 +495,18 @@ def resolve_intervene_offerable_fn(
 ) -> Callable[[dict, str], bool] | None:
     """Prefer gitclaim-backed gates; fall back to live-report row fields."""
     fn = _offerable_fn_from_homes(chair, digest)
+    report_fn = _offerable_fn_from_report(report) if isinstance(report, dict) else None
+    if fn is not None and report_fn is not None:
+
+        def _fn(row: dict, nick: str) -> bool:
+            if intervene_blocked_fr_row(row):
+                return False
+            return fn(row, nick) and report_fn(row, nick)
+
+        return _fn
     if fn is not None:
         return fn
-    if isinstance(report, dict):
-        return _offerable_fn_from_report(report)
-    return None
+    return report_fn
 
 
 def _offerable_fn_from_homes(chair: Path, digest: Path):

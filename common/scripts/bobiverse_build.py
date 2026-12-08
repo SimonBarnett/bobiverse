@@ -4949,6 +4949,35 @@ def fetch_remote_recipe(
         return load_recipe(td_path, recipe_rel)
 
 
+def load_recipe_for_build_v1_route(
+    candidates: list[Path] | tuple[Path, ...],
+    route: dict,
+    *,
+    repo: str = "SimonBarnett/bobiverse",
+    ensure_token: Callable[[], None] | None = None,
+    gh_runner: Callable | None = None,
+) -> BuildRecipe:
+    """Load the catalog recipe for a BUILD v1 route (ref + optional recipe= path).
+
+    FR #14092: the chair ``decide_build`` path already uses
+    ``load_bobiverse_recipe_local_or_remote`` with the catalog ref/yml. The recipe
+    machine gate in ``_maybe_start_build_runner`` must use the same route metadata,
+    not only a local default ``.bobiverse/build.yml`` (packaged Jeeves often has no
+    local recipe tree).
+    """
+    ref = str(route.get("ref") or "HEAD").strip() or "HEAD"
+    rel = str(route.get("recipe_rel") or "").strip()
+    repo_s = str(repo or "SimonBarnett/bobiverse").strip() or "SimonBarnett/bobiverse"
+    return load_bobiverse_recipe_local_or_remote(
+        candidates,
+        repo_s,
+        ref=ref,
+        rel=rel,
+        gh_runner=gh_runner,
+        ensure_token=ensure_token,
+    )
+
+
 def load_bobiverse_recipe_local_or_remote(
     candidates: list[Path] | tuple[Path, ...],
     repo: str,
