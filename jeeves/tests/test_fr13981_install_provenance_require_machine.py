@@ -106,3 +106,45 @@ def test_fr13981_offer_gap_title_blocks_inference_without_hard_unpin():
         )
         == ""
     )
+
+
+_ISSUE_14131_BODY = (
+    "require_machine: marchhare\n\n"
+    "<!-- bob_fr14056_install_provenance_lag_chair -->\n\n"
+    "## What\n"
+    "install_provenance_lag EXIT 1. jeeves on marchhare is behind origin/main.\n\n"
+    "## Where\n"
+    "Check install_provenance_lag (FR #10551). Machine marchhare. Product jeeves. "
+    "Root C:\\pt\\p4152\\test\\j.\n\n"
+    "## Evidence\n"
+    "fingerprint install_sha_behind_tip:marchhare:51. behind_n=51 threshold=50 "
+    "driver=jeeves:monitor_behind.\n\n"
+    "## Fix\n"
+    "Fleet install/update of jeeves on marchhare to tip once the install gate allows. "
+    "Do not install from a non-target cloud seat.\n"
+)
+
+
+def test_fr14132_chair_auto_file_jeeves_body_pins_marchhare():
+    """FR #14132 class: FR #14056 chair body must gate offers to the install host."""
+    assert (
+        gitclaim.infer_require_machine(
+            title="jeeves install on marchhare is 51 commits behind tip",
+            body=_ISSUE_14131_BODY,
+            labels=("feature-request", "via-intake"),
+            repo="SimonBarnett/bobiverse",
+            ident="#14131",
+        )
+        == "marchhare"
+    )
+    assert gitclaim.row_require_machine(
+        {
+            "repo": "SimonBarnett/bobiverse",
+            "id": "#14131",
+            "task": "FR",
+            "title": "jeeves install on marchhare is 51 commits behind tip",
+            "body": _ISSUE_14131_BODY,
+            "labels": ["feature-request", "via-intake"],
+            "require_machine": "",
+        }
+    ) == "marchhare"
