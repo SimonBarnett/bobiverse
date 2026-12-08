@@ -704,6 +704,69 @@ def close_event_from_github_webhook(
     return None
 
 
+def _maybe_close_giveup_intake_receipt_on_reopen(
+    issue: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """FR #14060: intake reopens can surface GIVEUP receipts; close on reopened webhook."""
+    if str(issue.get("state") or "open").strip().lower() not in ("open", "opened"):
+        return []
+    try:
+        _ensure_common_scripts_path()
+        import ear_cloud_giveup_receipt as ecg
+        import giveup_via_intake_receipt as gvir
+
+        import fr_digest_auto_close as fac
+
+        for mod, fn_name in (
+            (gvir, "maybe_close_giveup_via_intake_receipt"),
+            (ecg, "maybe_close_ear_cloud_giveup_receipt"),
+        ):
+            fn = getattr(mod, fn_name, None)
+            if not callable(fn):
+                continue
+            try:
+                result = fn(
+                    issue,
+                    close_issue=lambda repo, num, comment: fac.default_close_issue(
+                        repo, int(num), comment
+                    ),
+                )
+            except Exception as exc:  # noqa: BLE001
+                return [{"action": "error", "reason": type(exc).__name__}]
+            if isinstance(result, dict) and result.get("action") == "closed":
+                return [result]
+        return []
+    except Exception as exc:  # noqa: BLE001
+        _log(f"WARN giveup-receipt reopen close: {type(exc).__name__}")
+        return []
+
+
+def ingest_github_issue_reopen_webhook(
+    home: Path | str,
+    event: str,
+    payload: dict[str, Any],
+    *,
+    delivery_id: str = "",
+) -> dict[str, Any]:
+    """FR #14060: close GIVEUP via-intake receipts when intake dedupe reopens them."""
+    del delivery_id
+    if str(event or "").strip().lower() != "issues":
+        return {"ok": True, "accepted": False, "reason": "not_issues"}
+    if not isinstance(payload, dict):
+        return {"ok": True, "accepted": False, "reason": "bad_payload"}
+    if str(payload.get("action") or "").strip().lower() != "reopened":
+        return {"ok": True, "accepted": False, "reason": "not_reopened"}
+    issue = payload.get("issue") if isinstance(payload.get("issue"), dict) else None
+    if not issue:
+        return {"ok": True, "accepted": False, "reason": "no_issue"}
+    results = _maybe_close_giveup_intake_receipt_on_reopen(issue)
+    return {
+        "ok": True,
+        "accepted": bool(results),
+        "giveup_receipt_reopen_auto_close": results,
+    }
+
+
 def _persist_state(
     state_path: Path,
     *,

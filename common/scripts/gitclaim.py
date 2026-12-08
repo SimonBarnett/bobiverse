@@ -3759,6 +3759,71 @@ SKIP_FR_PURGE_UNACCEPTED = frozenset(
     )
 )
 
+
+def skip_fr_purge_unaccepted(
+    reason: str | None,
+    *,
+    labels: tuple[str, ...] | list[str] = (),
+) -> bool:
+    """True when queue rows for this skip_fr must be dropped, not left offerable (FR #14060)."""
+    if not reason:
+        return False
+    if reason in SKIP_FR_PURGE_UNACCEPTED:
+        return True
+    if reason == "giveup_receipt":
+        labs = {str(x).strip().lower() for x in (labels or []) if str(x).strip()}
+        return "via-intake" in labs
+    return False
+
+
+def _purge_unaccepted_fr_job(
+    doc: dict,
+    home: Path | None,
+    repo: str,
+    ident: str,
+) -> bool:
+    """Drop one FR from unaccepted and clear offer pins (FR #13551 / #14060)."""
+    store_repo = canonical_queue_repo(repo)
+    before = len(doc.get("unaccepted") or [])
+    if home is not None:
+        _clear_unaccepted_offer_pins_for_job(home, doc, store_repo, "FR", ident)
+    doc["unaccepted"] = [
+        r
+        for r in (doc.get("unaccepted") or [])
+        if not (isinstance(r, dict) and _same(r, store_repo, "FR", ident))
+    ]
+    return len(doc.get("unaccepted") or []) < before
+
+
+def _row_with_open_issue_fields(
+    row: dict,
+    open_issue_fields: dict[str, dict[str, dict[str, Any]]] | None,
+) -> dict:
+    """Merge resync GitHub issue fields into a queue row copy (FR #14060)."""
+    if not open_issue_fields:
+        return row
+    repo_s = str(row.get("repo") or "")
+    ident_n = _norm_row_id(row.get("id"))
+    fields = (open_issue_fields.get(repo_s) or {}).get(ident_n) or {}
+    if not fields:
+        for rname, by_id in open_issue_fields.items():
+            if _repo_key(rname) != _repo_key(repo_s):
+                continue
+            fields = by_id.get(ident_n) or {}
+            if fields:
+                break
+    if not fields:
+        return row
+    out = dict(row)
+    if fields.get("title"):
+        out["title"] = fields["title"]
+    if fields.get("body"):
+        out["body"] = fields["body"]
+    if fields.get("labels"):
+        out["labels"] = list(fields["labels"])
+    return out
+
+
 # FR #13113: a bare "FR #N GIVEUP ..." title is a receipt. A colon after
 # GIVEUP/NACK is a shop FR (FR #10239) and stays offerable.
 _GIVEUP_RECEIPT_TITLE_RE = re.compile(
@@ -6996,19 +7061,8 @@ def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **e
             # FR #9402: ops/monitor trackers drop any twin + clear offered_to.
             # Other skip_fr reasons keep prior behaviour (return skipped; digests
             # and needs-human paths are handled by prune / label mutation).
-            if _skip_fr in SKIP_FR_PURGE_UNACCEPTED:
-                store_repo = canonical_queue_repo(claim.repo)
-                _clear_unaccepted_offer_pins_for_job(
-                    home, doc, store_repo, claim.task, claim.id
-                )
-                doc["unaccepted"] = [
-                    r
-                    for r in (doc.get("unaccepted") or [])
-                    if not (
-                        isinstance(r, dict)
-                        and _same(r, store_repo, claim.task, claim.id)
-                    )
-                ]
+            if skip_fr_purge_unaccepted(_skip_fr, labels=tuple(claim.labels or ())):
+                _purge_unaccepted_fr_job(doc, home, claim.repo, claim.id)
             return "skipped"
     if claim.task == "FR" and fr_is_superseded(doc, claim.repo, claim.id):
         return "skipped"  # FR #254: MRB / open implement PR supersedes FR
@@ -7473,10 +7527,16 @@ def _apply_claim_to_doc(doc: dict, claim: GitClaim, home: Path | None = None) ->
                 }
             )
         )
-        if issue_skip_fr_reason(
+        _opened_skip = issue_skip_fr_reason(
             title=claim.title, body=claim.body, labels=claim.labels, state=claim.state
-        ) and not _opened_digest:
-            changed = "noop"
+        )
+        if _opened_skip and not _opened_digest:
+            if skip_fr_purge_unaccepted(
+                _opened_skip, labels=tuple(claim.labels or ())
+            ) and _purge_unaccepted_fr_job(doc, home, claim.repo, claim.id):
+                changed = "removed"
+            else:
+                changed = "noop"
         elif action == "reopened":
             # FR #4373: leave done, clear pins, stamp history, re-enter unaccepted.
             # FR #4695: also clear fr_done so seats are not held until !resync.
@@ -18183,8 +18243,10 @@ def offer_focus_top(
                     return None  # legacy hook; row_awaits_mrb1 always False (op 2026-10-04)
                 skip_why = row_skip_fr_reason(cand)
                 if skip_why:
-                    # FR #9411 / #13551: receipt-class skip_fr rows leave unaccepted.
-                    if skip_why in SKIP_FR_PURGE_UNACCEPTED:
+                    # FR #9411 / #13551 / #14060: receipt-class skip_fr rows leave unaccepted.
+                    if skip_fr_purge_unaccepted(
+                        skip_why, labels=tuple(cand.get("labels") or ())
+                    ):
                         if _drop_unaccepted_row(
                             doc, cand, kind="skip-fr-receipt", reason=skip_why
                         ):
@@ -18753,7 +18815,9 @@ def offer_top(
                 # FR #9411 / #13551: receipt-class skip_fr rows leave unaccepted.
                 skip_why = row_skip_fr_reason(row)
                 if skip_why:
-                    if skip_why in SKIP_FR_PURGE_UNACCEPTED:
+                    if skip_fr_purge_unaccepted(
+                        skip_why, labels=tuple(row.get("labels") or ())
+                    ):
                         if _drop_unaccepted_row(
                             doc, row, kind="skip-fr-receipt", reason=skip_why
                         ):
@@ -23072,7 +23136,9 @@ def assign_row(
                 return "refused", "FR superseded by an open PR"
             # FR #9411 / #9827 / #13551: refuse receipt-class skip_fr even when hold cleared.
             _assign_skip = row_skip_fr_reason(cand)
-            if task_u == "FR" and _assign_skip in SKIP_FR_PURGE_UNACCEPTED:
+            if task_u == "FR" and skip_fr_purge_unaccepted(
+                _assign_skip, labels=tuple(cand.get("labels") or ())
+            ):
                 return (
                     "refused",
                     f"{_assign_skip} (not shop FR; FR #9411/#9827/#13551)",
@@ -23794,6 +23860,7 @@ def resync_from_github(
     unchanged: list[str] = []
     open_pulls_map: dict[str, set[str]] = {}
     open_issue_ids: dict[str, set[str]] = {}  # FR #5267: open issue numbers per fetched repo
+    open_issue_fields: dict[str, dict[str, dict[str, Any]]] = {}  # FR #14060 resync skip_fr
     skipped_draft = 0
     skipped_ci = 0
     fix_added = 0  # FR #4596: FIX enqueue adds counted into github-resync ok added=
@@ -23925,7 +23992,13 @@ def resync_from_github(
                 continue
             if iss.get("pull_request"):
                 continue
-            issue_ids.add(f"#{int(iss['number'])}")
+            ident_open = f"#{int(iss['number'])}"
+            issue_ids.add(ident_open)
+            open_issue_fields.setdefault(repo, {})[ident_open] = {
+                "title": str(iss.get("title") or ""),
+                "body": str(iss.get("body") or ""),
+                "labels": list(_label_names(iss.get("labels"))),
+            }
         open_issue_ids[repo] = issue_ids
         # t853u: repo-level UAT gate. Excluded issues (needs-human, boards/mrb-home, harvest/skill
         # records, CRITICAL spam, safe-to-close, needs-mrb1 - FR #1416) never hold a repo back;
@@ -24941,7 +25014,9 @@ def resync_from_github(
                     if not (_row_fetched(repo_s) and job_k not in want):
                         keep.append(row)
                         continue
-                if task_u == "FR" and row_skip_fr_reason(row):
+                if task_u == "FR" and row_skip_fr_reason(
+                    _row_with_open_issue_fields(row, open_issue_fields)
+                ):
                     dropped_detail.append(f"{_row_drop_label(row)} skip_fr")
                     continue  # FR #180 local junk
                 if task_u == "FR" and row_fr_skip_offer_reason(row):
