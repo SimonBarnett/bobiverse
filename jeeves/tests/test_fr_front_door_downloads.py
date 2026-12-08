@@ -348,3 +348,12 @@ def test_jeeves_agent_pick(tmp_path: Path):
     )
     assert empty["version"] == "not yet released"
     assert empty["hrefs"] == []
+
+
+def test_mrb14067_no_legacy_assets_role_in_downloads_html():
+    """Hostile pin: card-actions replaced data-role=assets on all download cards."""
+    html = INDEX.read_text(encoding="utf-8")
+    assert 'data-role="assets"' not in html
+    for product in DOWNLOAD_CARD_COPY:
+        card = _card_html(product, html)
+        assert 'data-role="card-actions"' in card or 'class="card-actions"' in card
