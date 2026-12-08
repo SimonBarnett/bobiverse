@@ -16,10 +16,12 @@ import idle_seats  # noqa: E402
 from _common import EXIT_FINDING, EXIT_OK  # noqa: E402
 
 
-def _args(tmp_path: Path) -> Namespace:
-    chair = tmp_path / "chair"
-    chair.mkdir()
-    return Namespace(chair_home=str(chair), digest_home=str(tmp_path / "digest"))
+def _args(tmp_path: Path, *, chair: bool = True) -> Namespace:
+    chair_dir = tmp_path / "chair"
+    chair_dir.mkdir()
+    if chair:
+        (chair_dir / "queue.json").write_text('{"unaccepted":[]}\n', encoding="utf-8")
+    return Namespace(chair_home=str(chair_dir), digest_home=str(tmp_path / "digest"))
 
 
 def test_unconfigured_stays_ok_when_no_idle_offerable(tmp_path, monkeypatch):
@@ -32,6 +34,24 @@ def test_unconfigured_stays_ok_when_no_idle_offerable(tmp_path, monkeypatch):
     assert code == EXIT_OK
     assert doc["configured"] is False
     assert doc["enabled"] is False
+    assert doc["findings"] == []
+
+
+def test_unconfigured_non_chair_soft_ok_even_when_idle_offerable(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        idle_seats,
+        "check",
+        lambda args: (
+            {
+                "idle_seats": [{"nick": "flamingo-1"}],
+                "offerable_for_live_seats": 2,
+                "findings": ["idle"],
+            },
+            EXIT_FINDING,
+        ),
+    )
+    doc, code = auto_feed.check(_args(tmp_path, chair=False))
+    assert code == EXIT_OK
     assert doc["findings"] == []
 
 
@@ -63,6 +83,7 @@ def test_unconfigured_finding_when_idle_and_offerable(tmp_path, monkeypatch):
 def test_enabled_auto_feed_does_not_alert_on_idle(tmp_path, monkeypatch):
     chair = tmp_path / "chair"
     chair.mkdir()
+    (chair / "queue.json").write_text('{"unaccepted":[]}\n', encoding="utf-8")
     (chair / "auto-feed.json").write_text('{"enabled": true}\n', encoding="utf-8")
     monkeypatch.setattr(
         idle_seats,

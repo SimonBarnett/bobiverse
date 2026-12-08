@@ -162,16 +162,15 @@ def test_local_queue_fetch_fail_falls_back_local(tmp_path, monkeypatch):
     assert payload.get("source") not in {"live_report", "live_report_stale_local"}
 
 
-def test_auto_feed_alerts_on_live_idle(tmp_path, monkeypatch):
+def test_auto_feed_soft_ok_on_non_chair_without_local_config(tmp_path, monkeypatch):
+    """FR #14079: idle+offerable on live report is idle_seats' job, not auto_feed on non-chair."""
     chair, digest = _homes(tmp_path)
     doc = _fresh_report()
-    # CI sets JEEVES_MONITOR_LIVE_REPORT_FIXTURE=none, which fetch honors
-    # before any monkeypatch of the function can matter on a reimport.
     monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(doc))
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: doc)
-    doc, code = auto_feed.check(_args(chair, digest))
-    assert code == common.EXIT_FINDING
-    text = " ".join(doc["findings"])
-    assert "auto-feed off" in text
-    assert "marchhare-7472" not in text or "idle" in text
-    assert "offerable" in text
+    out, code = auto_feed.check(_args(chair, digest))
+    assert code == common.EXIT_OK
+    assert out["ok"] is True
+    assert out["findings"] == []
+    assert out.get("non_chair_overlay") is True
+    assert out["configured"] is False
