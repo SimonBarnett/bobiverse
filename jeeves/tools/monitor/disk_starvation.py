@@ -15,6 +15,7 @@ Env:
   BOB_DISK_STARVATION_AUTO=0     detect-only (default 1 = auto remediate)
   BOB_DISK_STARVATION_FILE=0     skip intake file (default 1)
   BOB_DISK_STARVATION_MIN_FREE_GB=8
+  BOB_DISK_STARVATION_PROBE_FREEGB=1   probe open disk-intake machines (FR #14109)
   JEEVES_DISK_STARVATION_FIXTURE=/path/to.json
   BOB_REPORT_URL / BOB_MONITOR_REPORT_URL
 """
@@ -53,6 +54,7 @@ _NOT_DISK_RX = re.compile(
     re.I,
 )
 SEAT_RX = re.compile(r"^([a-z0-9][a-z0-9_.]*?)-(\d+)$", re.I)
+_REQUIRE_MACHINE_LINE = re.compile(r"(?im)^require_machine:\s*([a-z0-9][a-z0-9-]*)\s*$")
 _USER_AGENT = "BobiverseJeevesMonitor-disk_starvation/1.0"
 
 
@@ -77,6 +79,140 @@ def min_free_gb(env: Optional[dict] = None) -> float:
         return max(1.0, float(raw))
     except ValueError:
         return 8.0
+
+
+def probe_free_gb_enabled(env: Optional[dict] = None) -> bool:
+    """FR #14109: probe C: FreeGB for open disk-intake machines (default on)."""
+    env = os.environ if env is None else env
+    raw = (env.get("BOB_DISK_STARVATION_PROBE_FREEGB") or "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def _ensure_common_scripts_on_path() -> None:
+    found = find_upward_file(
+        Path(__file__).resolve().parent,
+        "common",
+        "scripts",
+        "disk_starvation_chair_file.py",
+        max_levels=8,
+    )
+    if found:
+        scripts = str(found.parent)
+        if scripts not in sys.path:
+            sys.path.insert(0, scripts)
+
+
+def machine_from_intake_issue(issue: dict[str, Any]) -> str:
+    """Parse machine id from a machine-pinned disk intake issue body/title."""
+    body = str(issue.get("body") or "")
+    title = str(issue.get("title") or "")
+    m = _REQUIRE_MACHINE_LINE.search(body)
+    if m:
+        mid = str(m.group(1) or "").strip().lower()
+        return mid if is_fleet_machine_id(mid) else ""
+    if ":" in title:
+        prefix = title.split(":", 1)[0].strip().lower()
+        blob = f"{title}\n{body}".lower()
+        if is_fleet_machine_id(prefix) and (
+            "disk low" in blob
+            or "disk starvation" in blob
+            or "worktree-create-failed:disk" in blob
+        ):
+            return prefix
+    return ""
+
+
+def list_open_disk_intake_machines(
+    list_open: Optional[Callable[[], list[dict[str, Any]]]] = None,
+) -> list[str]:
+    """Return fleet machine ids with open disk-class intake issues."""
+    issues: list[dict[str, Any]] = []
+    if list_open is not None:
+        try:
+            issues = list(list_open() or [])
+        except Exception:
+            return []
+    else:
+        try:
+            _ensure_common_scripts_on_path()
+            import disk_starvation_chair_file as dsf
+
+            lo, _, _ = dsf.default_gh_hooks()
+            issues = list(lo() or [])
+        except Exception:
+            return []
+    out: list[str] = []
+    for iss in issues:
+        if not isinstance(iss, dict):
+            continue
+        mid = machine_from_intake_issue(iss)
+        if not mid or mid in out:
+            continue
+        blob = f"{iss.get('title') or ''}\n{iss.get('body') or ''}".lower()
+        if (
+            "disk low" in blob
+            or "disk starvation" in blob
+            or "worktree-create-failed:disk" in blob
+        ):
+            out.append(mid)
+    return out
+
+
+def default_probe_free_gb(machine: str) -> Optional[float]:
+    """Local or WinRM C: FreeGB probe (best effort; None when unreachable)."""
+    mach = str(machine or "").strip().lower()
+    if not mach or not is_fleet_machine_id(mach):
+        return None
+    raw_local = (os.environ.get("BOB_MACHINE_ID") or os.environ.get("COMPUTERNAME") or "")
+    local_id = re.sub(r"[^a-z0-9]+", "", raw_local.lower())
+    ps_expr = "[math]::Round((Get-PSDrive C).Free / 1GB, 3)"
+    try:
+        if local_id == mach:
+            cmd = ["powershell.exe", "-NoProfile", "-Command", ps_expr]
+        else:
+            cmd = [
+                "powershell.exe",
+                "-NoProfile",
+                "-Command",
+                f"Invoke-Command -ComputerName {mach} -ScriptBlock {{ {ps_expr} }} -ErrorAction Stop",
+            ]
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
+        if p.returncode != 0:
+            return None
+        line = (p.stdout or "").strip().splitlines()[-1].strip()
+        return float(line)
+    except (ValueError, IndexError, OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def merge_low_freegb_hits(
+    hits: dict[str, dict[str, Any]],
+    *,
+    min_gb: float,
+    machines: list[str],
+    probe_fn: Callable[[str], Optional[float]],
+) -> dict[str, Optional[float]]:
+    """Add hit rows when probe reports FreeGB below ``min_gb`` (FR #14109)."""
+    probes: dict[str, Optional[float]] = {}
+    for mach in machines:
+        mid = str(mach or "").strip().lower()
+        if not mid or mid in hits or not is_fleet_machine_id(mid):
+            continue
+        gb = probe_fn(mid)
+        probes[mid] = gb
+        if gb is None or gb >= min_gb:
+            continue
+        hits[mid] = {
+            "machine": mid,
+            "jobs": [],
+            "seats": [],
+            "reasons": [
+                f"free_gb_probe:{gb}GB below min {min_gb}GB (open disk intake; FR #14109)"
+            ],
+            "sample_ts": "",
+            "free_gb_probe": gb,
+        }
+    return probes
 
 
 def machine_from_nick(nick: str) -> str:
@@ -498,6 +634,44 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
                 "sample_ts": str(meta.get("sample_ts") or ""),
             }
 
+    min_gb = min_free_gb()
+    freegb_probes: dict[str, Any] = {}
+    if probe_free_gb_enabled() and not getattr(args, "dry_run", False):
+        probe_machines: list[str] = []
+        if isinstance(doc, dict) and isinstance(doc.get("open_disk_intake_machines"), list):
+            probe_machines = [
+                str(x).strip().lower()
+                for x in doc["open_disk_intake_machines"]
+                if str(x).strip()
+            ]
+        elif not fix:
+            probe_machines = list_open_disk_intake_machines()
+        if probe_machines:
+            if isinstance(doc, dict) and isinstance(doc.get("probe_free_gb"), dict):
+
+                def _fixture_probe(mid: str) -> Optional[float]:
+                    raw = doc["probe_free_gb"].get(mid)
+                    if raw is None:
+                        return None
+                    try:
+                        return float(raw)
+                    except (TypeError, ValueError):
+                        return None
+
+                freegb_probes = merge_low_freegb_hits(
+                    hits,
+                    min_gb=min_gb,
+                    machines=probe_machines,
+                    probe_fn=_fixture_probe,
+                )
+            else:
+                freegb_probes = merge_low_freegb_hits(
+                    hits,
+                    min_gb=min_gb,
+                    machines=probe_machines,
+                    probe_fn=default_probe_free_gb,
+                )
+
     findings = [
         f"disk starvation on {m}: jobs={','.join(h.get('jobs') or [])[:120]} seats={','.join(h.get('seats') or [])}"
         for m, h in sorted(hits.items())
@@ -508,7 +682,6 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
     do_auto = auto_remediate_enabled() and not getattr(args, "dry_run", False)
     # build_parser dry-run already short-circuits; allow --detect-only via env only.
     remediator = resolve_remediator() if do_auto and hits else None
-    min_gb = min_free_gb()
 
     if hits and do_auto:
         if remediator is None:
@@ -518,14 +691,28 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
                 rem = run_remediator(mach, dry_run=False, min_gb=min_gb, remediator=remediator)
                 remediations[mach] = rem
                 if file_intake_enabled():
-                    filings[mach] = file_machine_pinned_issue(mach, hit, remediate=rem)
+                    if hit.get("free_gb_probe") is not None and not (hit.get("jobs")):
+                        filings[mach] = {
+                            "ok": True,
+                            "skipped": "open_intake_probe",
+                            "machine": mach,
+                        }
+                    else:
+                        filings[mach] = file_machine_pinned_issue(mach, hit, remediate=rem)
                 if not rem.get("ok"):
                     findings.append(
                         f"remediate {mach} failed: {rem.get('error') or rem.get('free_gb_after')}"
                     )
     elif hits and file_intake_enabled() and not getattr(args, "dry_run", False):
         for mach, hit in sorted(hits.items()):
-            filings[mach] = file_machine_pinned_issue(mach, hit)
+            if hit.get("free_gb_probe") is not None and not (hit.get("jobs")):
+                filings[mach] = {
+                    "ok": True,
+                    "skipped": "open_intake_probe",
+                    "machine": mach,
+                }
+            else:
+                filings[mach] = file_machine_pinned_issue(mach, hit)
 
     ok = not hits
     # Still EXIT 1 when we saw starvation (even if remediated) so the cycle records the incident.
@@ -540,6 +727,7 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
             "remediator": str(remediator) if remediator else "",
             "remediations": remediations,
             "filings": filings,
+            "freegb_probes": freegb_probes,
             "findings": findings,
             "remediation": (
                 "Invoke-BobiverseDiskStarvationRemediate.ps1 -Machine <id>; "
