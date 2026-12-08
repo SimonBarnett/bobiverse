@@ -264,11 +264,27 @@ def row_offerable_from_report_fields(
     now_f = time.time() if now is None else float(now)
     if row_offer_pending(row, now=now_f):
         return False
+    task = str(row.get("task") or "").upper()
     if gc is not None:
         if gc.row_needs_human(row, nick) or gc.row_on_cooldown(row, now_f, nick):
             return False
+        # FR #14095: non-chair intervene uses live report rows without queue.json;
+        # mirror gitclaim digest / SKIP_FR gates so fr-digest parents are never !assign.
+        if task == "FR":
+            if gc.row_is_digest_gate(row):
+                return False
+            if gc.row_skip_fr_reason(row):
+                return False
     elif row.get("needs_human"):
         return False
+    elif task == "FR":
+        try:
+            gc_fb = _ensure_gitclaim()
+
+            if gc_fb.row_is_digest_gate(row) or gc_fb.row_skip_fr_reason(row):
+                return False
+        except Exception:
+            pass
     pin = _explicit_pin(row)
     if pin:
         machines = {
