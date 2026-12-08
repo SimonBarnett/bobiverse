@@ -1320,6 +1320,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - gitlocal_mcp_forward check(): gate heal on not overlay_meta and heal_bob_dag_mcp_local only --- non-chair overlay reports bob_dag_mcp_down without WinRM
 <!-- harvest-tip:intake-in_ens_210957524144 -->
 - Mirror idle_seats FR gates in intervene_assign.plan_assigns candidate filter, not only in offerable_fn wrappers
+<!-- harvest-tip:intake-in_ens_59c9e5585594 -->
+- DIRTY FIX on front-door digest child: merge main test module wholesale, add WEBHOOKS_INDEX when INDEX is downloads index.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
