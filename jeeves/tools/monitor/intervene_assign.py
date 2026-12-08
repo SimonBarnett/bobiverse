@@ -449,6 +449,7 @@ def _offerable_fn_from_report(report: dict) -> Callable[[dict, str], bool] | Non
     idle = idle_from_report(report)
     if not rows or not idle:
         return None
+    machines = report.get("machines") if isinstance(report, dict) else None
     gc = None
     try:
         import idle_seats as _is
@@ -461,7 +462,9 @@ def _offerable_fn_from_report(report: dict) -> Callable[[dict, str], bool] | Non
     def _fn(row: dict, nick: str) -> bool:
         import idle_seats as _is
 
-        return _is.row_offerable_from_report_fields(row, nick, idle, now=now, gc=gc)
+        return _is.row_offerable_from_report_fields(
+            row, nick, idle, now=now, gc=gc, machines=machines
+        )
 
     return _fn
 
