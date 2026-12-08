@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -688,13 +689,41 @@ def check(args):
     return (payload, EXIT_OK if ok else EXIT_FINDING)
 
 
-def _chair_heal_idle_offers(home: Path) -> dict:
-    """FR #9644: deterministic chair heal via push_idle_offers_via_chair_outbox."""
+def _chair_heal_idle_offers(home: Path, *, chair_fleet_outbox: Path | None = None) -> dict:
+    """FR #9644 / #14075: chair heal via push_idle_offers_via_chair_outbox."""
     out: dict = {"attempted": True, "pushed": 0, "home": str(home), "error": None}
     try:
         gc = _ensure_gitclaim()
-        pushed = int(gc.push_idle_offers_via_chair_outbox(home) or 0)
-        out["pushed"] = pushed
+        import _common as common
+
+        staged = common.live_report_staged_home(home)
+        remote = chair_fleet_outbox or common.resolve_chair_fleet_outbox_path()
+        if staged:
+            if remote is None:
+                out["skipped"] = "no_chair_fleet_outbox"
+                out["live_report_staged"] = True
+                return out
+
+            def _say(channel: str, text: str) -> bool:
+                body = (text or "").replace("\r", " ").replace("\n", " ").strip()
+                if not body:
+                    return False
+                line = f"PRIVMSG {channel} :{body}\n"
+                try:
+                    remote.parent.mkdir(parents=True, exist_ok=True)
+                    with remote.open("a", encoding="utf-8") as fh:
+                        fh.write(line)
+                    return True
+                except OSError:
+                    return False
+
+            pushed = int(gc.offer_to_idle_seats(home, say=_say) or 0)
+            out["pushed"] = pushed
+            out["chair_outbox"] = str(remote)
+            out["live_report_staged"] = True
+        else:
+            pushed = int(gc.push_idle_offers_via_chair_outbox(home) or 0)
+            out["pushed"] = pushed
     except Exception as e:
         out["error"] = f"{type(e).__name__}: {e}"
     return out
@@ -842,7 +871,10 @@ def main(argv=None) -> int:
             import _common as common
 
             chair, digest = resolve_homes(args)
-            home, skip = common.resolve_chair_heal_home(chair, digest, payload)
+            stage_parent = Path(tempfile.gettempdir()) / "bobiverse-live-heal"
+            home, skip = common.resolve_chair_heal_home(
+                chair, digest, payload, stage_parent=stage_parent
+            )
             if skip:
                 heal = {
                     "attempted": False,
@@ -851,7 +883,15 @@ def main(argv=None) -> int:
                     "home": str(home),
                 }
             else:
-                heal = _chair_heal_idle_offers(home)
+                chair_out_raw = (
+                    getattr(args, "chair_outbox", "") or ""
+                ).strip() or (os.environ.get("BOB_CHAIR_OUTBOX") or "").strip()
+                fleet_out = (
+                    common.resolve_chair_fleet_outbox_path()
+                    if chair_out_raw or common.live_report_staged_home(home)
+                    else None
+                )
+                heal = _chair_heal_idle_offers(home, chair_fleet_outbox=fleet_out)
             payload["chair_heal"] = heal
             notes = list(payload.get("notes") or [])
             if heal.get("error"):

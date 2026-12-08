@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -275,16 +276,157 @@ def ensure_script_dir_on_path(
     return None
 
 
+LIVE_REPORT_STAGED_MARKER = ".live_report_chair_heal_staged"
+
+
+def _payload_queue_rows(payload: dict) -> list[dict]:
+    if not isinstance(payload, dict):
+        return []
+    for key in ("unaccepted", "rows", "offerable_rows"):
+        raw = payload.get(key)
+        if isinstance(raw, list):
+            return [r for r in raw if isinstance(r, dict)]
+    queue = payload.get("queue")
+    if isinstance(queue, dict) and isinstance(queue.get("unaccepted"), list):
+        return [r for r in queue["unaccepted"] if isinstance(r, dict)]
+    return []
+
+
+def _payload_idle_seats(payload: dict) -> list[dict]:
+    if not isinstance(payload, dict):
+        return []
+    raw = payload.get("idle_seats")
+    if isinstance(raw, list):
+        return [s for s in raw if isinstance(s, dict)]
+    return []
+
+
+def _machine_from_idle_seat(ent: dict) -> str:
+    mid = str(ent.get("machine") or "").strip()
+    if mid:
+        return mid.lower()
+    nick = str(ent.get("nick") or "").strip()
+    if "-" in nick:
+        return nick.rsplit("-", 1)[0].lower()
+    return nick.lower()
+
+
+def resolve_chair_fleet_outbox_path(env: Optional[dict] = None) -> Path | None:
+    """Remote ``chair-outbox.txt`` for non-chair live-report heal (FR #14075)."""
+    env = os.environ if env is None else env
+    for key in ("BOB_CHAIR_FLEET_OUTBOX", "BOB_CHAIR_HEAL_OUTBOX"):
+        raw = (env.get(key) or "").strip()
+        if raw:
+            return Path(raw)
+    raw = (env.get("BOB_CHAIR_OUTBOX") or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    if path.name.lower() == "outbox.txt":
+        return path.parent / "chair-outbox.txt"
+    return path
+
+
+def stage_live_report_ops_home(parent: Path, payload: dict) -> Path | None:
+    """Stage queue+digest from a live-report payload for ``offer_to_idle`` (FR #14075)."""
+    rows = _payload_queue_rows(payload)
+    idle = _payload_idle_seats(payload)
+    if not rows or not idle:
+        return None
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    stage = parent / f"live-heal-{os.getpid()}"
+    try:
+        if stage.exists():
+            import shutil
+
+            shutil.rmtree(stage, ignore_errors=True)
+        stage.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    norm_rows: list[dict] = []
+    for row in rows:
+        nr = dict(row)
+        rid = str(nr.get("id") or nr.get("number") or "").strip()
+        if rid and not rid.startswith("#"):
+            nr["id"] = f"#{rid}"
+        norm_rows.append(nr)
+    try:
+        (stage / "queue.json").write_text(
+            json.dumps(
+                {"v": 1, "unaccepted": norm_rows, "accepted": [], "done": []},
+                separators=(",", ":"),
+            ),
+            encoding="utf-8",
+        )
+    except OSError:
+        return None
+    machines: dict[str, dict] = {}
+    for ent in idle:
+        nick = str(ent.get("nick") or "").strip()
+        if not nick:
+            continue
+        mid = _machine_from_idle_seat(ent)
+        cell = machines.setdefault(
+            mid, {"id": mid, "online": True, "worker_list": [], "shop_irc_nicks": []}
+        )
+        cell["worker_list"].append(
+            {"nick": nick, "state": str(ent.get("state") or "idle"), "work": ""}
+        )
+        nicks = cell.setdefault("shop_irc_nicks", [])
+        if nick not in nicks:
+            nicks.append(nick)
+    focus_repos = sorted({str(r.get("repo") or "").strip() for r in norm_rows if r.get("repo")})
+    try:
+        (stage / "digest.json").write_text(
+            json.dumps({"machines": machines}, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        (stage / "focus.json").write_text(
+            json.dumps(
+                {
+                    "v": 1,
+                    "repos": {repo: {"priority": 9, "ts": 0} for repo in focus_repos},
+                    "items": {},
+                    "item_seq": 0,
+                    "strict": False,
+                    "updated": 0,
+                },
+                separators=(",", ":"),
+            ),
+            encoding="utf-8",
+        )
+        (stage / LIVE_REPORT_STAGED_MARKER).write_text("1\n", encoding="utf-8")
+    except OSError:
+        return None
+    with contextlib.suppress(Exception):
+        import registered_machines as rm
+
+        shops = {f"#{mid}" for mid in machines}
+        shops.add("#bobiverse")
+        rm.sync_from_chanserv(stage, sorted(shops))
+    return stage
+
+
+def live_report_staged_home(home: Path) -> bool:
+    return (Path(home) / LIVE_REPORT_STAGED_MARKER).is_file()
+
+
 def resolve_chair_heal_home(
     chair: Path,
     digest: Path,
     payload: dict[str, Any] | None = None,
+    *,
+    stage_parent: Path | None = None,
 ) -> tuple[Path, str | None]:
     """Digest home for ``push_idle_offers_via_chair_outbox`` after live-report starve.
 
     On non-chair monitors (no local queue), heal must target ``JEEVES_MONITOR_DIGEST_HOME``
-    / ``BOB_DIGEST_HOME`` fleet tree (FR #11709). Returns ``(home, skip_reason)`` when heal
-    cannot run (missing fleet override).
+    / ``BOB_DIGEST_HOME`` fleet tree (FR #11709). When that override is missing, stage queue
+    and digest from the live-report payload (FR #14075). Returns ``(home, skip_reason)`` when
+    heal cannot run.
     """
     payload = payload if isinstance(payload, dict) else {}
     qpath = resolve_queue_path(chair, digest)
@@ -298,6 +440,10 @@ def resolve_chair_heal_home(
     if local_thin and fleet is not None and (fleet / "queue.json").is_file():
         return Path(fleet), None
     if local_thin and not qpath.is_file():
+        if stage_parent is not None:
+            staged = stage_live_report_ops_home(stage_parent, payload)
+            if staged is not None:
+                return staged, None
         return home, "non_chair_no_fleet_home"
     return home, None
 
