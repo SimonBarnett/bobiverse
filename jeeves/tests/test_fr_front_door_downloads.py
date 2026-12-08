@@ -60,7 +60,7 @@ DOWNLOAD_CARD_COPY = {
         "where you do that work with Priority forms, reports, and related tools."
     ),
     "plan-agent": (
-        "The Windows installer for Plan Agent from skills-visionary. The download appears when "
+        "The Windows installer for Plan Agent. The download appears when "
         "a non-draft plan-v release is published."
     ),
     "jeeves-agent": (

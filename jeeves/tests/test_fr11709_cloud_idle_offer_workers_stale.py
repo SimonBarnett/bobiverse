@@ -175,7 +175,7 @@ def test_chair_heal_uses_monitor_digest_home(tmp_path, monkeypatch):
 
     pushed = {"n": 0, "home": ""}
 
-    def _heal(home: Path) -> dict:
+    def _heal(home: Path, *, chair_fleet_outbox: Path | None = None) -> dict:
         pushed["home"] = str(home)
         pushed["n"] = 1
         return {"attempted": True, "pushed": 1, "home": str(home)}
