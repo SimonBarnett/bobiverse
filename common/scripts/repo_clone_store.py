@@ -186,37 +186,104 @@ def job_worktree_clone_store(leaf: str, env: dict | None = None) -> str:
     return str(base_path / "_repo-clones" / name)
 
 
+def _try_ensure_writable_dir(path: str) -> bool:
+    """Create *path* and prove the cloud seat can write there (FR #14069)."""
+    raw = str(path or "").strip().strip('"')
+    if not raw:
+        return False
+    target = Path(raw)
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        probe = target / ".bob_cloud_wt_base_probe"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _install_scripts_dir(install_root: Path) -> Path | None:
+    for rel in ("scripts", Path("bob") / "scripts"):
+        cand = install_root / rel
+        if cand.is_dir():
+            return cand
+    return None
+
+
+def _cloud_job_worktree_base_candidates(env: dict) -> list[str]:
+    """Ordered bases to try when the default path is ACL-blocked (FR #14069)."""
+    from opencode_seat_contract import (
+        _ai_worktrees_data_drive,
+        _join_path,
+        _local_fixed_disks,
+        canonicalize_path,
+        is_drive_root,
+        job_worktree_base,
+    )
+
+    seen: set[str] = set()
+    out: list[str] = []
+
+    def add(path: str) -> None:
+        try:
+            norm = canonicalize_path(path or "").rstrip("\\/")
+        except Exception:
+            norm = str(path or "").strip().rstrip("\\/")
+        key = norm.lower()
+        if norm and key not in seen:
+            seen.add(key)
+            out.append(norm)
+
+    try:
+        add(job_worktree_base(env))
+    except Exception:
+        pass
+    sys_drive = str(env.get("SystemDrive") or os.environ.get("SystemDrive") or "C:")
+    disks = _local_fixed_disks()
+    try:
+        add(_ai_worktrees_data_drive(disks, sys_drive))
+    except Exception:
+        pass
+    bridge = str(env.get("BOB_BRIDGE_HOME") or os.environ.get("BOB_BRIDGE_HOME") or "").strip()
+    if bridge:
+        try:
+            bridge_c = canonicalize_path(bridge)
+            if not is_drive_root(bridge_c):
+                add(_join_path(bridge_c, "worktrees"))
+        except Exception:
+            pass
+    return out
+
+
 def ensure_cloud_seat_job_worktree_base(
     env: dict[str, str],
     install_root: str | Path | None,
 ) -> str:
-    """Pin ``BOB_JOB_WORKTREE_BASE`` for cloud shop seats (FR #13841).
+    """Pin ``BOB_JOB_WORKTREE_BASE`` for cloud shop seats (FR #13841 / #14069).
 
     Desktop workers export this via ``seat_env_extra``; ircBob cloud children must
     set it before ``prime_bobiverse_repo_clone_env`` so ``<base>\\bobiverse\\bobiverse.git``
     wins over the SYSTEM-owned fleet install for MRB ``refs/pull/N/head`` fetches.
+    When ``C:\\ai\\worktrees`` is not writable under the service account, try the
+    data drive and ``BOB_BRIDGE_HOME\\worktrees`` before leaving the seat unset.
     """
     existing = str(env.get("BOB_JOB_WORKTREE_BASE") or "").strip()
-    if existing:
+    if existing and _try_ensure_writable_dir(existing):
         return existing
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
-    scripts = root / "scripts"
-    if not scripts.is_dir():
+    scripts = _install_scripts_dir(root)
+    if scripts is None:
         return ""
     import sys
 
     sp = str(scripts)
     if sp not in sys.path:
         sys.path.insert(0, sp)
-    try:
-        from opencode_seat_contract import job_worktree_base
-
-        base = job_worktree_base(env)
-        Path(base).mkdir(parents=True, exist_ok=True)
-        env["BOB_JOB_WORKTREE_BASE"] = base
-        return base
-    except Exception:
-        return ""
+    for base in _cloud_job_worktree_base_candidates(env):
+        if _try_ensure_writable_dir(base):
+            env["BOB_JOB_WORKTREE_BASE"] = base
+            return base
+    return ""
 
 
 def prime_bobiverse_repo_clone_env(
