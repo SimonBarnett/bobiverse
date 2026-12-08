@@ -235,6 +235,8 @@ On **walrus** (Ergo/chair host; ionos deprecated), NSSM `ircJeeves` may use `-Ch
 - Bored-latency heal must count `!recycleseat` by **machine slot** in a rolling window; a new seat PID must not reset the recycle budget or the chair will loop forever (harvest-lesson MRB #6812; keep the product gap here, not in harvest honesty-box).
 - **FR #9344 / live D3 before BOB-G1:** unhold of an fr-digest alone leaves children with `Depends-on` OPEN blocked under live D3. Close the digest (or clear Depends-on) to release assign. Prefer outbox file-edit + HTTPS digest when the chair-host shell/WinRM hangs.
 - When the last open child of an fr-digest batch closes, close the digest issue the same turn (monitor follow-up if ticket-closure did not).
+<!-- harvest-tip:intake-in_ens_6bf6db3d928f -->
+- **Tip-fresh is not origin/main (FR #9435 / PR #14120):** `Invoke-JeevesMonitorCheck` may skip Sync when local `tools\monitor` mtime is newer than the tip sibling copy, but that skip does **not** prove the running monitor tree matches tip code. If a merged fix is missing locally (example: no `intervene_blocked_fr_row` in `intervene_assign.py` after #14120), intervene can still `!assign` held `fr-digest` rows that `idle_seats` would gate. Treat tip-fresh as stale when expected post-merge symbols are absent; run Sync (`sync-monitor-force`) or fix the composed install root before trusting intervene.
 
 ## Harvested lessons
 
