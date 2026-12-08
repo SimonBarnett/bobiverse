@@ -258,7 +258,7 @@ def _explicit_pin(row: dict) -> str:
 def _fr_row_blocked_for_monitor_offer(gc, row: dict) -> bool:
     """Mirror gitclaim FR offer gates for monitor starve / intervene.
 
-    FR #14095 fr-digest parents; FR #14104 hold-labeled rows (live #14074).
+    FR #14095 / #14119 fr-digest parents; FR #14104 hold-labeled rows (live #14074).
     """
     if str(row.get("task") or "").upper() != "FR":
         return False
