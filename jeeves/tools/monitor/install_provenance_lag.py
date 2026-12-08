@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from _common import EXIT_ERROR, EXIT_FINDING, EXIT_OK, find_upward_file, run_check
+from monitor_tip_sync import monitor_tree_behind, resolve_bobiverse_git_repo
 
 DEFAULT_BOB_INSTALL = Path(r"C:\ai\bob")
 DEFAULT_JEEVES_INSTALL = Path(r"C:\ai\jeeves")
@@ -354,6 +355,10 @@ def collect_sources(root: Path, product: str) -> dict[str, Any]:
     git_dir = root / ".git"
     if not git_dir.exists():
         out["reason"] = "no_git"
+        git_repo = resolve_bobiverse_git_repo()
+        mb = monitor_tree_behind(root, git_repo)
+        if mb is not None:
+            out["monitor_behind"] = mb
     else:
         maybe_fetch(root)
         tip = git_tip_sha(root)
@@ -398,7 +403,7 @@ def max_behind(sources: list[dict[str, Any]]) -> tuple[int, str]:
     best = 0
     label = ""
     for src in sources:
-        for key in ("worktree_behind", "manifest_behind", "ear_behind"):
+        for key in ("worktree_behind", "manifest_behind", "ear_behind", "monitor_behind"):
             val = src.get(key)
             if isinstance(val, int) and val > best:
                 best = val
@@ -572,8 +577,17 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
             )
 
     behind_n, driver = max_behind(sources)
+    monitor_stale = any(
+        isinstance(s.get("monitor_behind"), int) and int(s["monitor_behind"]) >= 1
+        for s in sources
+    )
+    if monitor_stale:
+        behind_n = max(behind_n, threshold + 1)
+        driver = driver or "jeeves:monitor_behind"
     measurable = any(
-        k in s for s in sources for k in ("worktree_behind", "manifest_behind", "ear_behind")
+        k in s
+        for s in sources
+        for k in ("worktree_behind", "manifest_behind", "ear_behind", "monitor_behind")
     )
     if not measurable:
         return (
