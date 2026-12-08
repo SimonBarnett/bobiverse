@@ -41,13 +41,36 @@
           <a class="btn btn-ghost" href="https://mcp.ntsa.uk">Priority MCP</a>
         </div>
       </div>
-      <aside class="hero-panel" aria-label="Quick links">
-        <h2>On this host</h2>
-        <div class="stat"><span>Digest / report</span><code>/bob/v1/report</code></div>
-        <div class="stat"><span>Intake</span><code>/bob/v1/intake</code></div>
-        <div class="stat"><span>Git webhook</span><code>/bob/v1/git</code></div>
-        <div class="stat"><span>Appliance</span><code>/jeeves</code></div>
-        <a class="btn btn-gold" href="https://github.com/SimonBarnett/bobiverse">GitHub repository</a>
+      <aside class="hero-panel" aria-label="Agent MCP endpoints">
+        <h2>Agent MCPs</h2>
+        <div class="mcp-row">
+          <a class="mcp-host" href="https://bob-agent.ntsa.uk/mcp">
+            <span class="agent-mark" aria-hidden="true"></span>
+            <span>bob-agent.ntsa.uk</span>
+          </a>
+          <a class="git-mark" href="https://github.com/SimonBarnett/bob-agent">SimonBarnett/bob-agent</a>
+        </div>
+        <div class="mcp-row">
+          <a class="mcp-host" href="https://jeeves.ntsa.uk/mcp">
+            <span class="agent-mark" aria-hidden="true"></span>
+            <span>jeeves.ntsa.uk</span>
+          </a>
+          <a class="git-mark" href="https://github.com/SimonBarnett/jeeves-mcp">SimonBarnett/jeeves-mcp</a>
+        </div>
+        <div class="mcp-row">
+          <a class="mcp-host" href="https://mcp.ntsa.uk">
+            <span class="agent-mark" aria-hidden="true"></span>
+            <span>Priority · mcp.ntsa.uk</span>
+          </a>
+          <a class="git-mark" href="https://github.com/SimonBarnett/priority-mcp">SimonBarnett/priority-mcp</a>
+        </div>
+        <div class="mcp-row">
+          <a class="mcp-host" href="https://plan.ntsa.uk">
+            <span class="agent-mark" aria-hidden="true"></span>
+            <span>plan.ntsa.uk</span>
+          </a>
+          <a class="git-mark" href="https://github.com/SimonBarnett/skills-visionary">SimonBarnett/skills-visionary</a>
+        </div>
       </aside>
     </section>
 
@@ -55,39 +78,56 @@
       <h2>Start here</h2>
       <span>Beautiful, readable, no secrets on the page</span>
     </div>
-    <div class="grid">
+    <div class="grid" id="start-here-grid">
       <article class="card">
         <span class="pill">Downloads</span>
-        <h3>Bob ear · Jeeves · airc</h3>
-        <p>One page of <strong>$latest</strong> MSI links from the bobiverse GitHub release.</p>
+        <h3>MSIs and agents</h3>
+        <p>Latest Bob ear, Jeeves, Priority Agent, and Plan Agent builds from GitHub Releases.</p>
         <a class="btn btn-primary" href="/downloads">Open downloads</a>
       </article>
       <article class="card">
+        <span class="pill">Bob</span>
+        <h3><span class="agent-mark" aria-hidden="true"></span> Bob on the fleet</h3>
+        <p>How each machine uses digest report, intake, and models webhooks.</p>
+        <a class="btn btn-primary" href="docs/bob/index.html">Bob docs</a>
+      </article>
+      <article class="card">
         <span class="pill">Jeeves</span>
-        <h3>Commands &amp; settings</h3>
-        <p>Human command reference at <code>/jeeves/commands</code>. Settings login at <code>/jeeves</code>.</p>
-        <a class="btn btn-primary" href="/jeeves/commands">Open commands</a>
-        <a class="btn btn-ghost" href="/jeeves">Settings login</a>
-      </article>
-      <article class="card">
-        <span class="pill">Priority MCP</span>
-        <h3>Priority MCP</h3>
-        <p>Grab skills from Priority MCP, then run them on instances you allowlist.</p>
-        <a class="btn btn-primary" href="https://mcp.ntsa.uk">Priority MCP</a>
-      </article>
-      <article class="card">
-        <span class="pill">Bob DAG</span>
-        <h3>Bob skill catalog</h3>
-        <p>Bob worker skills over <code>POST /mcp</code>. No token. Tools: list_catalog, get_skill.</p>
-        <a class="btn btn-primary" href="https://bob-mcp.ntsa.uk/mcp">Priority MCP</a>
-      </article>
-      <article class="card">
-        <span class="pill">Tray</span>
-        <h3>Agents / Workers menu</h3>
-        <p>Bob ear systray tree: Status, Agents (Plan, Priority, Jeeves), Workers (Grok, Cursor, Open Code), Weights, About, Exit.</p>
-        <a class="btn btn-primary" href="docs/tray/index.html">Tray menu docs</a>
+        <h3><span class="agent-mark" aria-hidden="true"></span> Jeeves chair</h3>
+        <p>Git, gitjobs, hours, builds, Jira, customers, and stall/wake routes Jeeves serves.</p>
+        <a class="btn btn-primary" href="docs/jeeves/index.html">Jeeves docs</a>
       </article>
     </div>
+
+    <section class="product-story" id="product-story" aria-labelledby="product-story-title">
+      <div class="section-title">
+        <h2 id="product-story-title">Bobiverse</h2>
+        <span>Plain English in, Git out</span>
+      </div>
+      <p><strong>6GL for software: say what you want in plain English. Git does the work. IRC runs the shop.</strong></p>
+      <p>Bobiverse turns feature intent into shipped code with a closed loop.</p>
+      <table class="roles">
+        <thead><tr><th scope="col">Role</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Plan</th><td>Writes feature-request digests with Gantt-style dependencies</td></tr>
+          <tr><th scope="row">Jeeves</th><td>Deterministic Windows service: queues, assigns, and chairs the fleet</td></tr>
+          <tr><th scope="row">Bob</th><td>Machine agents that open PRs, run merge-review boards (MRB), and fix CI</td></tr>
+        </tbody>
+      </table>
+      <img class="readme-shot" src="docs/assets/readme/01-bob-fleet-tray.png" alt="Bob Fleet tray: Agents and Plan" width="720" height="405"/>
+      <p class="readme-caption">Bob Fleet tray — start Plan or a worker seat (Grok / Cursor / OpenCode)</p>
+      <img class="readme-shot" src="docs/assets/readme/02-halloy-shop-wire.png" alt="Halloy shop: Jeeves assign and worker ACK" width="720" height="405"/>
+      <p class="readme-caption">Shop wire — deterministic Jeeves assign, Bob worker ACK on IRC</p>
+      <img class="readme-shot" src="docs/assets/readme/03-fleet-irc-presence.png" alt="Live fleet presence on IRC" width="720" height="405"/>
+      <p class="readme-caption">Live fleet presence — ears, shops, and chair on the wire</p>
+      <h3>Why it matters</h3>
+      <ul>
+        <li><strong>Plain English in, Git out.</strong> Intent is planned as digests; code lands as PRs with review boards and CI fixes.</li>
+        <li><strong>Deterministic chair.</strong> Jeeves is a service, not an LLM — assign / ACK / DONE is an exact wire contract.</li>
+        <li><strong>Multi-agent fuel.</strong> Swap CLIs without rewriting the shop. Codex plugs in as another Bob seat.</li>
+        <li><strong>Training-grade traces.</strong> Every job yields structured Git + IRC history (plan → assign → patch → MRB → CI) for coding-agent eval — with secrets kept out of the wire.</li>
+      </ul>
+    </section>
 
     <div class="section-title" style="margin-top:2rem">
       <h2>Webhooks &amp; API</h2>
