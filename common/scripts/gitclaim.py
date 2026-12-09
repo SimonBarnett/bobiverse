@@ -5848,6 +5848,13 @@ def _mrb_pass_absent_from_resync_open_set(
     doc: dict | None, repo: str, ident: str
 ) -> bool:
     """True when queue snapshot says this pull is no longer open for a fetched repo."""
+    return mrb_absent_from_resync_open_set(doc, repo, ident)
+
+
+def mrb_absent_from_resync_open_set(
+    doc: dict | None, repo: str, ident: str
+) -> bool:
+    """True when the last resync open-pull snapshot omits this id (FR #14202 / #11701)."""
     parsed = _resync_open_pull_sets(doc)
     if not parsed:
         return False
@@ -5858,6 +5865,99 @@ def _mrb_pass_absent_from_resync_open_set(
     want = _norm_row_id(ident)
     nums = open_map.get(repo_c) or open_map.get(str(repo or "").strip()) or set()
     return want not in nums
+
+
+def mrb_row_has_pr_state_hold(row: dict) -> bool:
+    """FR #14202: MRB held until resync confirms pull still open after checkout GIVEUP."""
+    if not isinstance(row, dict):
+        return False
+    flag = row.get("mrb_pr_state_hold")
+    if flag in (True, "true", "1", 1):
+        return True
+    return str(flag or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def finalize_mrb_when_absent_from_open_set(
+    doc: dict,
+    home: Path | None,
+    repo: str,
+    ident: str,
+    *,
+    url: str = "",
+    merged: bool = True,
+) -> bool:
+    """Terminal MERGED/CLOSED when snapshot says the pull is gone (no PASS required)."""
+    if not mrb_absent_from_resync_open_set(doc, repo, ident):
+        return False
+    want = _norm_row_id(ident)
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    url_u = str(url or "").strip()
+    if not url_u:
+        num = want.lstrip("#")
+        if num.isdigit() and repo_c:
+            url_u = f"https://github.com/{repo_c}/pull/{num}"
+    changed = finalize_mrb_merged_done(
+        doc, repo_c, want, url=url_u, merged=bool(merged)
+    )
+    if not changed:
+        # FR #14202: checkout GIVEUP may finalize before any PASS/FAIL exists.
+        fin = {
+            "repo": repo_c,
+            "task": "MRB",
+            "id": want,
+            "result": "MERGED" if merged else "CLOSED",
+            "merged": bool(merged),
+            "done_ts": _utc_now(),
+            "state": "closed",
+        }
+        if url_u:
+            fin["url"] = url_u
+        doc.setdefault("done", []).append(fin)
+        if len(doc["done"]) > DONE_CAP:
+            doc["done"] = doc["done"][-DONE_CAP:]
+        _remove_unaccepted(doc, repo_c, "MRB", want)
+        _remove_unaccepted(doc, repo_c, "FIX", want)
+        changed = True
+    if changed and home is not None:
+        with contextlib.suppress(Exception):
+            stamp_mrb_done(home, repo_c, want)
+    return changed
+
+
+def heal_mrb_pr_state_hold_rows(doc: dict, *, home: Path | None = None) -> int:
+    """Reconcile MRB rows held after missing-checkout GIVEUP (FR #14202)."""
+    if not isinstance(doc, dict):
+        return 0
+    n = 0
+    for row in list(doc.get("unaccepted") or []):
+        if not isinstance(row, dict) or _canon_task(row) != "MRB":
+            continue
+        if not mrb_row_has_pr_state_hold(row):
+            continue
+        repo = str(row.get("repo") or "").strip()
+        ident = _norm_row_id(str(row.get("id") or ""))
+        if repo and ident and mrb_absent_from_resync_open_set(doc, repo, ident):
+            if finalize_mrb_when_absent_from_open_set(
+                doc,
+                home,
+                repo,
+                ident,
+                url=str(row.get("url") or ""),
+            ):
+                n += 1
+            continue
+        parsed = _resync_open_pull_sets(doc)
+        if not parsed or not repo or not ident:
+            continue
+        open_map, fetched = parsed
+        repo_c = canonical_queue_repo(repo) or repo
+        if repo_c not in fetched and repo not in fetched:
+            continue
+        nums = open_map.get(repo_c) or open_map.get(repo) or set()
+        if ident in nums:
+            row.pop("mrb_pr_state_hold", None)
+            n += 1
+    return n
 
 
 def _drop_resync_open_pull(doc: dict, repo: str, ident: str) -> bool:
@@ -8788,6 +8888,9 @@ def _coerce_row(row: dict) -> dict | None:
     # drop it on reload or the infra-soft heal cannot see it.
     if _needs_human_flag(row):
         out["needs_human"] = True
+    # FR #14202: missing-checkout MRB hold survives reload until resync reconciles.
+    if mrb_row_has_pr_state_hold(row):
+        out["mrb_pr_state_hold"] = True
     # FR #6592: operator !pin/!unpin flag must survive queue reload.
     if _is_operator_require_machine(row):
         out["require_machine_operator"] = "1"
@@ -11054,6 +11157,8 @@ def mrb_row_not_offerable_reason(
     """
     if _canon_task(row) != "MRB":
         return None
+    if mrb_row_has_pr_state_hold(row):
+        return "checkout_hold"
     if row.get("merged") in (True, "true", "1", 1):
         return "merged"
     if str(row.get("state") or "").strip().lower() == "closed":
@@ -15941,6 +16046,17 @@ def is_no_clone_nack_reason(reason: str) -> bool:
     return token.startswith("worktree-create-failed:no-clone")
 
 
+def is_no_local_git_checkout_reason(reason: str) -> bool:
+    """True when the seat has no local product git checkout (cloud ear row) (FR #14202)."""
+    text = (reason or "").strip().lower()
+    return text.startswith("no local git checkout for ")
+
+
+def is_seat_missing_repo_clone_reason(reason: str) -> bool:
+    """Seat cannot run jobs for that repo clone (FR #8153 / #14202)."""
+    return is_no_clone_nack_reason(reason) or is_no_local_git_checkout_reason(reason)
+
+
 def seat_on_deterministic_nack_cooldown(
     row: dict, nick: str, now: float
 ) -> bool:
@@ -17977,6 +18093,17 @@ def offer_focus_top(
     # !bored reads. Heal runs before the queue lock (the lock is not re-entrant).
     with contextlib.suppress(Exception):
         heal_false_needs_human_for_infra_soft(home)
+    with contextlib.suppress(Exception):
+        with _lock(home):
+            try:
+                _hold_doc = _load_queue_unlocked(home)
+            except (OSError, json.JSONDecodeError, ValueError):
+                _hold_doc = None
+            if isinstance(_hold_doc, dict) and heal_mrb_pr_state_hold_rows(
+                _hold_doc, home=home
+            ):
+                with contextlib.suppress(OSError):
+                    _write_queue(queue_path(home), _hold_doc)
     # FR #4181: never stamp an offer onto a seat still marked out-of-fuel.
     if seat_is_out_of_fuel(home, nick, now_f):
         note_offer_empty_skip(home, nick, "out-of-fuel")
@@ -25128,6 +25255,9 @@ def resync_from_github(
             )
             if fin_n:
                 dropped_detail.append(f"finalize_merged_mrb x{fin_n}")
+            hold_n = heal_mrb_pr_state_hold_rows(doc, home=home)
+            if hold_n:
+                dropped_detail.append(f"heal_mrb_checkout_hold x{hold_n}")
             doc["resync_open_pulls"] = {
                 repo: sorted(open_pulls_map.get(repo) or ())
                 for repo in fetched
