@@ -27,7 +27,7 @@ INDEX = DOWNLOADS / "index.html"
 JEEVES_AGENT_JS = DOWNLOADS / "jeeves-agent.js"
 
 MCP_ROWS = (
-    ("bob-agent.ntsa.uk", "SimonBarnett/bob-agent"),
+    ("bob-mcp.ntsa.uk", "SimonBarnett/bob-mcp"),
     ("jeeves.ntsa.uk", "SimonBarnett/jeeves-mcp"),
     ("mcp.ntsa.uk", "SimonBarnett/priority-mcp"),
     ("plan.ntsa.uk", "SimonBarnett/skills-visionary"),
@@ -179,7 +179,7 @@ def test_mrb14066_webhook_cards_locked_and_mcp_paths():
     main_html = _index_html_from_git().replace("\r\n", "\n")
     assert _webhook_tail(html.replace("\r\n", "\n")) == _webhook_tail(main_html)
 
-    assert 'href="https://bob-agent.ntsa.uk/mcp"' in html
+    assert 'href="https://bob-mcp.ntsa.uk/mcp"' in html
     assert 'href="https://jeeves.ntsa.uk/mcp"' in html
     assert 'href="https://mcp.ntsa.uk"' in html
     assert 'href="https://plan.ntsa.uk"' in html
