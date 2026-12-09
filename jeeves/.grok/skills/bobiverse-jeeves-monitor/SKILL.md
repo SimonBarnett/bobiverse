@@ -208,6 +208,9 @@ On **walrus** (Ergo/chair host; ionos deprecated), NSSM `ircJeeves` may use `-Ch
 - Session reliability backlog for token-less chair: shared offerable predicate (list=assign=stuck), G1 assign when fr-digest not queued (#9548), auto-close fr-digest on last child, auto-pin tipform host-local after repeated GIVEUPs, stuck refresh, tray_session_missing rule, monitor ops_home on non-walrus, seat-hold clear on ACC nick move.
 - CAST IRON FR #9669: needs-walrus NACK → Jeeves agent does walrus (split code FR + walrus FR under Digest; stop wrong-machine re-offer).
 - CAST IRON FR #9708: implement-anywhere ⇒ remove every `needs-*` **and** `!unpin` same turn; host-action ⇒ keep label+pin; never `needs-*` + `rm=any`.
+<!-- harvest-tip:intake-in_ens_950fc411f9a8 -->
+- On a non-chair host, a missing queue.json may soft-pass the file probe only. If the live report has unaccepted rows and idle seats, queue_flow must exit 1. Saying nothing is queued while tasks are waiting is a bug. Intake in_queue_flow_soft_ok_20261209.
+<!-- harvest-lessons-eof -->
 
 ## Harvested monitor playbook (skill records #1215-#1456)
 
