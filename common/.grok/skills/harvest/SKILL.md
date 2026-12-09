@@ -1326,6 +1326,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When idle_seats intervene hits Errno 13, batch under outbox_io.append_outbox_payload + .append.lock --- hostile pin single append_outbox_payload call from intervene_from_report.
 <!-- harvest-tip:intake-in_ens_7e7af427bb64 -->
 - DIRTY FIX on intervene_assign: keep main outbox_io.append_outbox_payload batch path; do not reintroduce duplicate per-line lock helpers.
+<!-- harvest-tip:intake-in_ens_f0af03eaffe6 -->
+- JeevesAgent AgentLog must never CreateDirectory under systemprofile LocalAppData (LocalSystem/MARCHHARE$); resolve interactive LocalAppData or ProgramData and FATAL cleanly; start from Agents > Jeeves as interactive user
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
