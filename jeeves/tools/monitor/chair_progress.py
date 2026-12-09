@@ -122,10 +122,50 @@ def probe_local_health(
         return False, {"progress_reason": f"probe_error:{type(exc).__name__}:{exc}"}
 
 
+def _soft_payload_non_chair(
+    *,
+    overlay: dict[str, Any] | None,
+    svc: str,
+    listen: bool,
+    health_http_ok: bool,
+    health_ok: bool,
+    progress_ok: bool,
+    reason: str,
+    stdout_age: Any,
+    cmd_age: Any,
+    max_age: Any,
+    notes: list[str],
+    skipped: str = "chair_not_local",
+    snap: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "ok": True,
+        "skipped": skipped,
+        "services": {"ircJeeves": svc},
+        "health_http_ok": health_http_ok,
+        "health_ok": health_ok,
+        "progress_ok": progress_ok,
+        "progress_reason": reason,
+        "stdout_age_s": stdout_age,
+        "cmd_trace_age_s": cmd_age,
+        "progress_max_age_s": max_age,
+        "findings": [],
+        "notes": notes,
+        "marker": "fr9900_chair_progress",
+    }
+    if snap is not None:
+        payload["stdout_path"] = snap.get("stdout_path")
+        payload["cmd_trace_path"] = snap.get("cmd_trace_path")
+    if overlay:
+        payload.update(overlay)
+    return payload
+
+
 def check(args):
     chair, digest = resolve_homes(args)
     findings: list[str] = []
     notes: list[str] = []
+    overlay = non_chair_overlay(chair, digest, require_missing_queue=False)
     svc = _service_state("ircJeeves")
     listen = _port_listening(BOBCALLBACK_PORT)
     health_http_ok, health_doc = probe_local_health()
@@ -140,28 +180,50 @@ def check(args):
                 f"health_http={health_http_ok}); FR #8579"
             )
             notes.append(CHAIR_LOG_FRESHNESS_MISSING)
-            overlay = non_chair_overlay(chair, digest, require_missing_queue=False)
-            payload = {
-                "ok": True,
-                "skipped": "chair_not_local",
-                "services": {"ircJeeves": svc},
-                "health_http_ok": health_http_ok,
-                "health_ok": health_ok,
-                "progress_ok": True,
-                "progress_reason": "chair_not_local",
-                "stdout_age_s": None,
-                "cmd_trace_age_s": None,
-                "progress_max_age_s": None,
-                "findings": [],
-                "notes": notes,
-                "marker": "fr9900_chair_progress",
-            }
-            if overlay:
-                payload.update(overlay)
-            return payload, EXIT_OK
+            return (
+                _soft_payload_non_chair(
+                    overlay=overlay,
+                    svc=svc,
+                    listen=listen,
+                    health_http_ok=health_http_ok,
+                    health_ok=health_ok,
+                    progress_ok=True,
+                    reason="chair_not_local",
+                    stdout_age=None,
+                    cmd_age=None,
+                    max_age=None,
+                    notes=notes,
+                ),
+                EXIT_OK,
+            )
         raise FileNotFoundError(CHAIR_LOG_FRESHNESS_MISSING)
 
-    snap = clf.progress_snapshot(chair)
+    try:
+        snap = clf.progress_snapshot(chair)
+    except IndexError as exc:
+        if overlay is not None:
+            notes.append(
+                "soft-ok non_chair_overlay after progress_snapshot IndexError "
+                f"(FR #14157 class); {type(exc).__name__}: {exc}"
+            )
+            return (
+                _soft_payload_non_chair(
+                    overlay=overlay,
+                    svc=svc,
+                    listen=listen,
+                    health_http_ok=health_http_ok,
+                    health_ok=health_ok,
+                    progress_ok=True,
+                    reason="non_chair_local_logs",
+                    stdout_age=None,
+                    cmd_age=None,
+                    max_age=None,
+                    notes=notes,
+                    skipped="non_chair_overlay",
+                ),
+                EXIT_OK,
+            )
+        raise
 
     # Prefer /health progress fields when present; else local snapshot.
     if health_doc.get("progress_ok") is not None:
@@ -182,25 +244,47 @@ def check(args):
             f"soft-ok chair not local (ircJeeves={svc} listen:{BOBCALLBACK_PORT}={listen} "
             f"health_http={health_http_ok}); FR #8579"
         )
-        overlay = non_chair_overlay(chair, digest, require_missing_queue=False)
-        payload = {
-            "ok": True,
-            "skipped": "chair_not_local",
-            "services": {"ircJeeves": svc},
-            "health_http_ok": health_http_ok,
-            "health_ok": health_ok,
-            "progress_ok": progress_ok,
-            "progress_reason": reason,
-            "stdout_age_s": stdout_age,
-            "cmd_trace_age_s": cmd_age,
-            "progress_max_age_s": max_age,
-            "findings": [],
-            "notes": notes,
-            "marker": "fr9900_chair_progress",
-        }
-        if overlay:
-            payload.update(overlay)
-        return payload, EXIT_OK
+        return (
+            _soft_payload_non_chair(
+                overlay=overlay,
+                svc=svc,
+                listen=listen,
+                health_http_ok=health_http_ok,
+                health_ok=health_ok,
+                progress_ok=progress_ok,
+                reason=reason,
+                stdout_age=stdout_age,
+                cmd_age=cmd_age,
+                max_age=max_age,
+                notes=notes,
+                snap=snap,
+            ),
+            EXIT_OK,
+        )
+
+    if overlay is not None:
+        notes.append(
+            "soft-ok non_chair_overlay with fresh live report; "
+            "local stdout/cmd-trace not chair truth (FR #14157)"
+        )
+        return (
+            _soft_payload_non_chair(
+                overlay=overlay,
+                svc=svc,
+                listen=listen,
+                health_http_ok=health_http_ok,
+                health_ok=health_ok,
+                progress_ok=progress_ok,
+                reason=reason,
+                stdout_age=stdout_age,
+                cmd_age=cmd_age,
+                max_age=max_age,
+                notes=notes,
+                skipped="non_chair_overlay",
+                snap=snap,
+            ),
+            EXIT_OK,
+        )
 
     # Fail-when: health green + stale logs (FR #8781 / #9900 class).
     if health_ok and not progress_ok and reason == "stale_logs":
