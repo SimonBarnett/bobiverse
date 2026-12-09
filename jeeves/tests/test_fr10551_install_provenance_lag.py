@@ -185,6 +185,7 @@ def test_fr10552_manifest_ear_drift_check(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("BOB_INSTALL_ROOT", str(install))
     monkeypatch.setenv("JEEVES_INSTALL_ROOT", str(tmp_path / "nojeeves"))
     monkeypatch.setenv("BOB_INSTALL_PROVENANCE_SKIP_FETCH", "1")
+    monkeypatch.setenv("BOB_INSTALL_PROVENANCE_ALLOW_EPHEMERAL", "1")
     payload, code = ipl.check(None)
     assert code == 1
     assert payload.get("fr") == 10552
