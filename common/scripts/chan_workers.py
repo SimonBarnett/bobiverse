@@ -192,7 +192,28 @@ class WorkerTracker:
 
             gitclaim.clear_seat_no_clone_repos(self.home, nick)
         code = self.post(payload_for("worker-upsert", mid, nick))
-        self._stamp_shop_members(mid)
+        # A seat JOIN is NAMES evidence for that nick. Idle-push refuses every
+        # offer while shop_irc_nicks is missing, and the chair only sends NAMES
+        # on !assign / !sweep, so a joined cursor seat never becomes offerable.
+        prior = remembered_shop_irc_nicks(self.home, mid)
+        merged = set(prior or [])
+        if prior is None:
+            try:
+                doc = bobreport.load_digest(self.home)
+                ent = (doc.get("machines") or {}).get(mid) or {}
+                irc = ent.get("shop_irc_nicks")
+                if isinstance(irc, list):
+                    for raw in irc:
+                        item = str(raw or "").lstrip("@+%&~").strip().lower()
+                        if item and bobreport.is_worker_nick(item):
+                            merged.add(item)
+            except Exception:
+                pass
+        join_nick = str(nick or "").lstrip("@+%&~").strip().lower()
+        if join_nick and bobreport.is_worker_nick(join_nick):
+            merged.add(join_nick)
+        remember_shop_irc_nicks(self.home, mid, merged)
+        self._stamp_shop_members(mid, sorted(merged))
         return code
 
     def on_bored(self, nick: str, channel: str) -> int | None:
