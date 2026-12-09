@@ -6190,7 +6190,8 @@ def ensure_mrb_requeued_after_head_move(
     invent a default network fetch here - callers under the queue lock must pass
     a prefetched lookup or omit it (omit = no linked check, lock-safe). Lookup
     failures inside ``linked_issue_hold_reason`` continue per-issue (fail-open).
-    An accepted MRB row is left alone; only the unaccepted twin is purged.
+    FR #14215: releases accepted MRB before append so head-move requeue is not
+    blocked as ``duplicate``.
     """
     repo_c = canonical_queue_repo(repo)
     num = str(pr or "").strip().lstrip("#")
@@ -6200,6 +6201,13 @@ def ensure_mrb_requeued_after_head_move(
     pull = str(url or "").strip()
     if not PULL_URL_RE.search(pull):
         pull = f"https://github.com/{repo_c}/pull/{num}"
+    # FR #14215: accepted MRB blocks _append_unaccepted as duplicate until released.
+    release_accepted_mrb_for_head_move(
+        doc,
+        repo_c,
+        ident,
+        reason=str(reason or "head-move").strip() or "head-move",
+    )
     if home is not None:
         with contextlib.suppress(Exception):
             clear_mrb_done(home, repo_c, ident)
@@ -23685,6 +23693,77 @@ def done_mrb_pass_sha_for_ci_wait(
             continue
         return sha
     return ""
+
+
+def accepted_mrb_row(doc: dict | None, repo: str, ident: str) -> dict | None:
+    """First accepted MRB row for ``repo#ident``, or None (FR #14215)."""
+    if not isinstance(doc, dict):
+        return None
+    repo_c = canonical_queue_repo(repo)
+    want = ident if str(ident).startswith("#") else f"#{str(ident).lstrip('#')}"
+    for row in doc.get("accepted") or []:
+        if isinstance(row, dict) and _same(row, repo_c, "MRB", want):
+            return row
+    return None
+
+
+def accepted_mrb_merge_defer_reason(
+    doc: dict | None,
+    *,
+    repo: str,
+    pr: str,
+    current_sha: str,
+    comments: list[dict] | None,
+) -> str | None:
+    """FR #14215: block merge-on-green while a seat holds accepted MRB without PASS @ tip."""
+    if accepted_mrb_row(doc, repo, pr) is None:
+        return None
+    import mrb_merge_on_green as mog
+
+    head = mog._norm_sha(str(current_sha or ""))
+    if not head:
+        return "accepted_mrb_in_progress"
+    board = mog.newest_mrb_board(comments)
+    if (
+        board
+        and board[0] == "PASS"
+        and mog.shas_match(str(board[1] or ""), head)
+    ):
+        return None
+    return "accepted_mrb_head_lags_tip"
+
+
+def release_accepted_mrb_for_head_move(
+    doc: dict,
+    repo: str,
+    ident: str,
+    *,
+    reason: str = "synchronize",
+) -> bool:
+    """FR #14215: drop accepted MRB after head-move requeue so review re-offers.
+
+    Preserves ``docs_mrb_orphan`` on the fresh unaccepted twin when the released
+    row (or an incoming claim) carried that stamp.
+    """
+    repo_c = canonical_queue_repo(repo)
+    want = ident if str(ident).startswith("#") else f"#{str(ident).lstrip('#')}"
+    released: dict | None = None
+    kept: list[dict] = []
+    for row in doc.get("accepted") or []:
+        if isinstance(row, dict) and _same(row, repo_c, "MRB", want):
+            released = dict(row)
+            continue
+        kept.append(row)
+    if released is None:
+        return False
+    doc["accepted"] = kept
+    for row in doc.get("unaccepted") or []:
+        if not isinstance(row, dict) or not _same(row, repo_c, "MRB", want):
+            continue
+        if _row_docs_mrb_orphan_stamped(released):
+            row["docs_mrb_orphan"] = "1"
+        row["action"] = str(reason or "synchronize")
+    return True
 
 
 def open_pr_mrb_pass_sha_unchanged(pr: dict, pass_sha: str) -> bool:
