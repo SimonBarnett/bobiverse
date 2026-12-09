@@ -4661,7 +4661,7 @@ _REQUIRE_MACHINE_ISSUE_PINS: dict[tuple[str, str], str] = {
     ("simonbarnett/bobiverse", "#9526"): "marchhare",
     # FR #13981 / #12193: live bob install_provenance_lag on marchhare (not redqueen monitor).
     ("simonbarnett/bobiverse", "#12193"): "marchhare",
-    # FR #14252 / #14131: jeeves install_provenance_lag on marchhare (mis-offered to redqueen).
+    # FR #14252 / #14131 (#14241 class): jeeves install_provenance_lag on marchhare (mis-offered to redqueen).
     ("simonbarnett/bobiverse", "#14131"): "marchhare",
     # FR #4599: do NOT hard-pin bobiverse #4340 to ionos (Simon: bobiverse work never
     # pinned to ionos). See _REQUIRE_MACHINE_ISSUE_UNPINS.
@@ -4699,6 +4699,9 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#13981"),
     # FR #14034 offer-gap: flamingo cloud re-offer meta; pin landed in #13986.
     ("simonbarnett/bobiverse", "#14034"),
+    # FR #14132 / #14241: offer-gap meta for #14131 chair routing; not install work.
+    ("simonbarnett/bobiverse", "#14132"),
+    ("simonbarnett/bobiverse", "#14241"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
@@ -25633,6 +25636,8 @@ def resync_from_github(
                                 r, claim, via="resync", prior_done=prior_done
                             )
                         else:
+                            # FR #14241: heal stale install_provenance_lag rows before stamp.
+                            _maybe_pin_install_provenance_lag_row(r)
                             _stamp_require_machine(r, claim)
                     # Clear *stale* needs_human (keep-the-flow) but keep the intentional
                     # FR #180 gate after GIVEUP_NEEDS_HUMAN_COUNT giveups.
