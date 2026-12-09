@@ -532,6 +532,132 @@ def _maybe_backfill_copilot_row(rows: list[dict[str, str]]) -> list[dict[str, st
     return [by_name[a] for a, _ in _DEFAULT_ROWS if a in by_name]
 
 
+# FR #14147: Grok Build agent rows need persisted effort/context when model is set.
+_GROK_AGENT_CONTEXTS = ("256", "500")
+_GROK_AGENT_EFFORTS = ("high", "medium", "low")
+_DEFAULT_GROK_AGENT_CONTEXT = "256"
+_DEFAULT_GROK_AGENT_EFFORT = "low"
+
+
+def _agent_row_is_grok_build(cli: str) -> bool:
+    folded = str(cli or "").strip().lower().replace(" ", "-")
+    return folded in (GROK_BUILD_CATALOG_KEY, "grok", "grok-build")
+
+
+def _normalize_grok_effort(raw: str, allowed: Iterable[str]) -> str:
+    eff = str(raw or "").strip().lower()
+    allowed_l = {str(x).strip().lower() for x in allowed if str(x).strip()}
+    if eff in allowed_l:
+        return eff
+    if _DEFAULT_GROK_AGENT_EFFORT in allowed_l:
+        return _DEFAULT_GROK_AGENT_EFFORT
+    for pick in _GROK_AGENT_EFFORTS:
+        if pick in allowed_l:
+            return pick
+    return _DEFAULT_GROK_AGENT_EFFORT
+
+
+def _normalize_grok_context(raw: str, allowed: Iterable[str]) -> str:
+    ctx = str(raw or "").strip()
+    allowed_set = {str(x).strip() for x in allowed if str(x).strip()}
+    if ctx in allowed_set:
+        return ctx
+    if _DEFAULT_GROK_AGENT_CONTEXT in allowed_set:
+        return _DEFAULT_GROK_AGENT_CONTEXT
+    if allowed_set:
+        return sorted(allowed_set, key=lambda x: (x != "256", x))[0]
+    return _DEFAULT_GROK_AGENT_CONTEXT
+
+
+def _catalog_model_contexts_efforts(
+    clis: dict[str, Any], model: str
+) -> tuple[list[str], list[str]]:
+    if not model or not isinstance(clis, dict):
+        return [], []
+    entry = clis.get(GROK_BUILD_CATALOG_KEY)
+    if not isinstance(entry, dict):
+        return [], []
+    models = entry.get("models")
+    if not isinstance(models, list):
+        return [], []
+    for row in models:
+        if not isinstance(row, dict):
+            continue
+        mid = str(row.get("model") or "").strip()
+        if mid != model:
+            continue
+        contexts = [str(c).strip() for c in (row.get("contexts") or []) if str(c).strip()]
+        efforts = [
+            str(e).strip().lower() for e in (row.get("efforts") or []) if str(e).strip()
+        ]
+        return contexts, efforts
+    return [], []
+
+
+def _valid_combos_contexts_efforts(
+    home: Path | str, model: str
+) -> tuple[list[str], list[str]]:
+    if not model:
+        return [], []
+    cat = load_valid_combos(home)
+    if not cat.available:
+        return [], []
+    for cli_key in (GROK_BUILD_CATALOG_KEY, "grok"):
+        rows = (cat.clis or {}).get(cli_key) or []
+        for row in rows:
+            if str(row.model or "").strip() == model:
+                contexts = [str(c).strip() for c in (row.contexts or ()) if str(c).strip()]
+                efforts = [
+                    str(e).strip().lower() for e in (row.efforts or ()) if str(e).strip()
+                ]
+                return contexts, efforts
+    return [], []
+
+
+def apply_grok_agent_row_defaults(
+    row: dict[str, str],
+    *,
+    home: Path | str | None = None,
+    clis_doc: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """Fill missing Grok context/effort for fleet agent rows that already chose a model."""
+    out = {k: str(row.get(k) or "") for k in _ROW_KEYS}
+    out["agent"] = str(row.get("agent") or "").strip()
+    if not _agent_row_is_grok_build(out["cli"]):
+        return out
+    model = out["model"].strip()
+    if not model:
+        return out
+    clis = clis_public_from_document(clis_doc or {})
+    contexts, efforts = _catalog_model_contexts_efforts(clis, model)
+    if not contexts and not efforts and home is not None:
+        contexts, efforts = _valid_combos_contexts_efforts(home, model)
+    if not contexts:
+        contexts = list(_GROK_AGENT_CONTEXTS)
+    if not efforts:
+        efforts = list(_GROK_AGENT_EFFORTS)
+    if not out["context"].strip():
+        out["context"] = _normalize_grok_context("", contexts)
+    if not out["effort"].strip():
+        out["effort"] = _normalize_grok_effort("", efforts)
+    return out
+
+
+def apply_grok_agent_rows_defaults(
+    rows: list[dict[str, str]],
+    home: Path | str | None,
+    *,
+    clis_doc: dict[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    doc = clis_doc
+    if doc is None and home is not None:
+        try:
+            doc = load_catalog_document(home, for_write=False)
+        except CatalogUnavailable:
+            doc = empty_catalog_document()
+    return [apply_grok_agent_row_defaults(r, home=home, clis_doc=doc) for r in rows]
+
+
 def load_catalog_file(home: Path | str) -> list[dict[str, str]]:
     """Load agent rows from home file, or built-in defaults when missing/empty."""
     doc = load_catalog_document(home, for_write=False)
@@ -539,8 +665,10 @@ def load_catalog_file(home: Path | str) -> list[dict[str, str]]:
     if rows:
         names = {str(r.get("agent") or "") for r in rows}
         if names & _DROPPED_AGENTS:
-            return project_agent_rows(rows)
-        return rows
+            rows = project_agent_rows(rows)
+        else:
+            rows = list(rows)
+        return apply_grok_agent_rows_defaults(rows, home, clis_doc=doc)
     return default_agent_rows()
 
 
@@ -698,7 +826,7 @@ def handle_models_get(home: Path | str) -> tuple[int, bytes]:
     if _models_sql():
         doc = _load_models_sql()
         if doc is not None:
-            rows = _rows_from_payload(doc)
+            rows = apply_grok_agent_rows_defaults(_rows_from_payload(doc), home, clis_doc=doc)
             clis = _clis_public_from_sql_doc(doc)
             payload = json.dumps(
                 {"clis": clis, "agents": agents_public_with_stale(rows, clis)},
@@ -1180,6 +1308,11 @@ def handle_models_put(body: bytes | str, home: Path | str) -> tuple[int, bytes]:
     if rows is None:
         err = json.dumps({"error": why or "invalid"}, separators=(",", ":")).encode("utf-8")
         return 400, err
+    try:
+        doc = load_catalog_document(home, for_write=True)
+    except CatalogUnavailable:
+        doc = empty_catalog_document()
+    rows = apply_grok_agent_rows_defaults(rows, home, clis_doc=doc)
     try:
         with models_catalog_lock(home):
             changed = replace_catalog_file(home, rows)
