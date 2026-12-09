@@ -537,6 +537,7 @@ class AircConsoleService:
         self._flood_bucket = FloodTokenBucket()
         self._inflight_lock = threading.Lock()
         self._shell_inflight: dict[str, str] = {}
+        self._shell_inflight_mono: dict[str, float] = {}
         # FR #2640: once stop flush starts, enqueue-only (no send) until prepare_stop closes.
         self._stopping = False
         # FR #2649: flush at most once so finally does not re-drain after sock=None.
@@ -556,14 +557,16 @@ class AircConsoleService:
         jid = (job_id or "").strip().lower()
         if not key or not jid:
             return
+        started = time.monotonic()
         with self._inflight_lock:
             self._shell_inflight[key] = jid
+            self._shell_inflight_mono[key] = started
         try:
             import airc_watchdog_stamp as _wds
 
             home = getattr(self.args, "home", None) or getattr(self.args, "console_home", None)
             if home:
-                _wds.set_shell_inflight(home, jid)
+                _wds.set_shell_inflight(home, jid, started_ts=time.time())
         except Exception:
             pass
 
@@ -572,6 +575,7 @@ class AircConsoleService:
         empty = False
         with self._inflight_lock:
             self._shell_inflight.pop(key, None)
+            self._shell_inflight_mono.pop(key, None)
             empty = not self._shell_inflight
         if empty:
             try:
@@ -1788,6 +1792,36 @@ class AircConsoleService:
             pass
         self._force_reconnect = True
 
+    def _shell_stall_watchdog(self) -> None:
+        """FR #14231: cancel/reap shell jobs past timeout+grace so STATUS and watchdog can recover."""
+        runner = getattr(self, "shell_runner", None)
+        if runner is None:
+            return
+        grace = float(os.environ.get("AIRC_SHELL_STALL_GRACE_S", "30"))
+        limit = float(getattr(runner, "timeout_s", 120.0)) + grace
+        now = time.monotonic()
+        with self._inflight_lock:
+            rows = [
+                (nick, jid, now - float(self._shell_inflight_mono.get(nick, now)))
+                for nick, jid in self._shell_inflight.items()
+                if nick in self._shell_inflight_mono
+            ]
+        for nick, jid, age in rows:
+            if age < limit:
+                continue
+            info(
+                f"WARN FR #14231 shell-stall nick={nick} id={jid} age_s={age:.0f} "
+                f"limit_s={limit:.0f}"
+            )
+            runner.cancel(nick, jid)
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                if self.shell_inflight().get(nick) != jid:
+                    break
+                time.sleep(0.05)
+            if self.shell_inflight().get(nick) == jid:
+                runner.reap_stuck_shell(nick, jid)
+
     def _auth_wedge_watchdog(self) -> None:
         """FR #5002: prolonged unsynced auth --- exit non-zero for NSSM AppExit Restart."""
         members = getattr(self, "members", None)
@@ -1847,6 +1881,7 @@ class AircConsoleService:
             self._awaiting_pong = True
             info_keepalive("INFO keepalive PING sent")
         try:
+            self._shell_stall_watchdog()
             self._names_sync_watchdog()
             self._auth_wedge_watchdog()
         except Exception as we:

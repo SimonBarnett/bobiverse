@@ -36,17 +36,10 @@ def write_unix_ts(path: Path, ts: float | None = None) -> None:
 
 
 def shell_inflight_active(home) -> bool:
-    p = _home_path(home, SHELL_INFLIGHT_NAME)
-    if not p.is_file():
-        return False
-    try:
-        body = p.read_text(encoding="utf-8").strip()
-        return bool(body)
-    except OSError:
-        return False
+    return read_shell_inflight(home) is not None
 
 
-def set_shell_inflight(home, job_id: str) -> None:
+def set_shell_inflight(home, job_id: str, *, started_ts: float | None = None) -> None:
     jid = (job_id or "").strip().lower()
     if not jid:
         clear_shell_inflight(home)
@@ -54,9 +47,43 @@ def set_shell_inflight(home, job_id: str) -> None:
     try:
         p = _home_path(home, SHELL_INFLIGHT_NAME)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(jid + "\n", encoding="utf-8")
+        ts = started_ts if started_ts is not None else time.time()
+        p.write_text(f"{jid} {ts:.3f}\n", encoding="utf-8")
     except OSError:
         return
+
+
+def read_shell_inflight(home) -> tuple[str, float] | None:
+    """Return (job_id, started_unix_ts) or None when idle."""
+    p = _home_path(home, SHELL_INFLIGHT_NAME)
+    if not p.is_file():
+        return None
+    try:
+        parts = p.read_text(encoding="utf-8").strip().split()
+        if not parts:
+            return None
+        jid = parts[0].strip().lower()
+        if not jid:
+            return None
+        if len(parts) >= 2:
+            try:
+                return jid, float(parts[1])
+            except ValueError:
+                pass
+        try:
+            return jid, float(p.stat().st_mtime)
+        except OSError:
+            return jid, time.time()
+    except OSError:
+        return None
+
+
+def shell_inflight_age_s(home, now: float | None = None) -> float | None:
+    row = read_shell_inflight(home)
+    if row is None:
+        return None
+    base = now if now is not None else time.time()
+    return base - row[1]
 
 
 def clear_shell_inflight(home) -> None:
