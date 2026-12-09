@@ -4,11 +4,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MRB_SKILL = ROOT.parent / "bob" / ".grok" / "skills" / "bobiverse-bob-job-mrb" / "SKILL.md"
 
-ANCHOR = "<!-- harvest-tip:intake-in_ens_7b000b22a36f -->"
+ANCHOR = "<!-- harvest-tip:intake-in_ens_3e1e1202f6e9 -->"
 NEEDLE = (
-    "Late merged MRB (class of MRB #41):** when the product PR merged before the seat finishes, "
-    "pytest on `origin/main`, post PASS board @ `gh pr view` `headRefOid`, "
-    "expect `mrb_merge_gate` exit 2 (no merge path)"
+    "Late-merged MRB (MRB #13718 / intake in_ens_3e1e1202f6e9):** post PASS board at head SHA; "
+    "when the product PR is already MERGED, `mrb_merge_gate.py` exit 2 is expected (PR not OPEN)"
 )
 
 
