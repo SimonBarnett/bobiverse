@@ -746,7 +746,13 @@ if (Test-Path -LiteralPath $wwwSrc) {
         $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $commandsDst)
         Copy-Item -LiteralPath $commandsSrc -Destination $commandsDst -Recurse -Force
     }
-    Write-Host "INFO synced FR #6453/#7410/#7413/#7414/#7442 www (site.css, favicon.ico, downloads, jeeves/commands, docs) from $wwwSrc -> $PhysicalPath"
+    $siteAssetsSrc = Join-Path $wwwSrc 'assets'
+    if (Test-Path -LiteralPath $siteAssetsSrc) {
+        $siteAssetsDst = Join-Path $PhysicalPath 'assets'
+        Copy-Item -LiteralPath $siteAssetsSrc -Destination $siteAssetsDst -Recurse -Force
+        Write-Host "INFO synced www\assets (agent icons and readme images) from $siteAssetsSrc"
+    }
+    Write-Host "INFO synced FR #6453/#7410/#7413/#7414/#7442 www (site.css, favicon.ico, downloads, jeeves/commands, docs, assets) from $wwwSrc -> $PhysicalPath"
 } else {
     Write-Host "WARN FR #7414 www source missing: $wwwSrc"
 }
