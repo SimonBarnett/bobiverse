@@ -69,6 +69,34 @@ def test_fr14168_resolve_and_ensure_delegates_to_writable_base(tmp_path: Path, m
     assert got == expected
 
 
+def test_fr14168_user_temp_base_under_localappdata():
+    env = {"LOCALAPPDATA": r"C:\Users\seat\AppData\Local"}
+    got = rcs._user_temp_job_worktree_base(env)
+    norm = got.replace("/", "\\").lower()
+    assert r"\users\seat\appdata\local\bobiverse\job-worktrees" in norm
+
+
+def test_fr14168_writable_existing_base_skips_fleet_scan(tmp_path: Path):
+    install = tmp_path / "bob"
+    (install / "scripts").mkdir(parents=True)
+    existing = str(tmp_path / "preexisting-wt")
+    env = {"BOB_JOB_WORKTREE_BASE": existing}
+    scanned = {"called": False}
+
+    def fake_candidates(e: dict) -> list[str]:
+        scanned["called"] = True
+        return [r"C:\ai\worktrees"]
+
+    with (
+        patch.object(rcs, "_cloud_job_worktree_base_candidates", fake_candidates),
+        patch.object(rcs, "_try_ensure_writable_dir", side_effect=lambda p: p == existing),
+    ):
+        got = rcs.ensure_writable_job_worktree_base(env, install)
+    assert got == existing.replace("/", "\\")
+    assert env["BOB_JOB_WORKTREE_BASE"] == got
+    assert scanned["called"] is False
+
+
 def test_fr14168_worker_skill_documents_temp_fallback():
     skill = (
         Path(__file__).resolve().parents[2]
