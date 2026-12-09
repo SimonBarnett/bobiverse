@@ -165,7 +165,7 @@ def test_fixture_open_tip_finding(tmp_path, monkeypatch):
     assert payload["verdict"] == "NO_INSTALL"
     assert payload["soft_ok"] is False
     assert payload["source"] == "fixture"
-    assert payload["auth"] == "none"
+    assert payload["auth"] == "fixture"
     assert "tip_pr_open" in payload["reasons"]
 
 
