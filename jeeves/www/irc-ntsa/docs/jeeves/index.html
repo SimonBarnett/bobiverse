@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Jeeves webhooks — bob.ntsa.uk</title>
+  <title>Jeeves — bob.ntsa.uk</title>
   <link rel="icon" href="/favicon.ico" type="image/x-icon"/>
   <link rel="stylesheet" href="/site.css"/>
 </head>
@@ -12,71 +12,75 @@
     <header class="site-header">
       <a class="brand" href="/">
         <img class="brand-logo" src="/jeeves/assets/ntsa-gut-logo.png" alt="NTSA" width="36" height="36"/>
-        <span class="brand-text"><strong>bob.ntsa.uk</strong><span><span class="agent-mark" aria-hidden="true"></span> Jeeves</span></span>
+        <span class="brand-text"><strong>bob.ntsa.uk</strong><span>Jeeves</span></span>
       </a>
       <nav class="nav" aria-label="Primary">
-        <a href="/">Home</a>
-        <a href="/downloads">Downloads</a>
-        <a href="/jeeves/commands">Commands</a>
-        <a href="/jeeves" aria-current="page">Jeeves</a>
-        <a href="https://github.com/SimonBarnett/bobiverse">GitHub</a>
+        <a href="https://bob.ntsa.uk/" aria-label="Home"><img src="/assets/nav/home.svg" alt="Home" width="22" height="22"/></a>
+        <a href="https://bob.ntsa.uk/downloads" aria-label="Downloads"><img src="/assets/nav/downloads.svg" alt="Downloads" width="22" height="22"/></a>
+        <a href="https://github.com/SimonBarnett/bobiverse" aria-label="Git repository"><img src="/assets/agents/github-mark.png" alt="GitHub" width="22" height="22"/></a>
       </nav>
     </header>
+    <h1><img class="agent-mark" src="/assets/agents/jeeves-butler.ico" alt="" width="32" height="32"/> Jeeves</h1>
+    <p>Jeeves is the chair. One service holds the queue, takes GitHub and customer webhooks, and answers commands in <code>#bobiverse</code>. It does not run on every desk. Each desk runs <a href="../bob/index.html">Bob</a>, which reports fuel and runs the seat that accepts the offer.</p>
+    <p class="card-actions">
+      <a class="btn btn-gold" href="/jeeves/commands">Command reference</a>
+      <a class="btn btn-ghost" href="/jeeves">Settings login</a>
+    </p>
 
-    <div class="section-title">
-      <h2>Jeeves HTTP surface</h2>
-      <span>Chair routes and how Jeeves uses them</span>
-    </div>
-    <p>Settings and commands live at <a href="/jeeves">/jeeves</a> and <a href="/jeeves/commands">/jeeves/commands</a>. These webhooks are what Jeeves serves behind the public front door.</p>
-    <div class="grid" style="grid-template-columns:1fr">
-      <article class="card">
-        <span class="pill">Git</span>
-        <h3>GitHub git</h3>
-        <p>GitHub repository webhooks land here; Jeeves resyncs issues and PRs into the deterministic queue at <code>POST /bob/v1/git</code>.</p>
-        <a class="btn btn-primary" href="../webhooks/git.html">Git docs</a>
-      </article>
-      <article class="card">
-        <span class="pill">Gitlocal</span>
-        <h3>Gitjobs</h3>
-        <p>Operators and agents read sorted work, notes, and gitjobs rows through <code>/gitlocal</code> without opening SQL directly.</p>
-        <a class="btn btn-primary" href="../webhooks/gitlocal.html">Gitlocal docs</a>
-      </article>
-      <article class="card">
-        <span class="pill">Hours</span>
-        <h3>Hours</h3>
-        <p>Customer hours capture and export for billing; Jeeves stores create/list/summary operations at <code>/bob/v1/hours</code>.</p>
-        <a class="btn btn-primary" href="../webhooks/hours.html">Hours docs</a>
-      </article>
-      <article class="card">
-        <span class="pill">Builds</span>
-        <h3>Builds</h3>
-        <p>The published MSI catalog and deterministic <code>!build</code> metadata are exposed at <code>GET /bob/v1/builds</code> for installers and agents.</p>
-        <a class="btn btn-primary" href="../webhooks/builds.html">Builds docs</a>
-      </article>
-      <article class="card">
-        <span class="pill">Jira</span>
-        <h3>Jira</h3>
-        <p>Customer Jira sites send ticket events; Jeeves normalizes them into fleet intake at <code>/bob/v1/jira</code>.</p>
-        <a class="btn btn-primary" href="../webhooks/jira.html">Jira docs</a>
-      </article>
-      <article class="card">
-        <span class="pill">Customers</span>
-        <h3>Customer catalog</h3>
-        <p>Priority customer folders and task links for SC/SO/WBS work are served from <code>/bob/v1/gitcust</code> for shop and agent context.</p>
-        <a class="btn btn-primary" href="../webhooks/gitcust.html">Customer catalog docs</a>
-      </article>
-      <article class="card">
-        <span class="pill">Outbound</span>
-        <h3>Stall / wake</h3>
-        <p>Jeeves calls outbound HTTPS wake URLs when tickets close or stalls clear so remote agents resume without polling IRC.</p>
-        <a class="btn btn-primary" href="../webhooks/outbound-stall-wake.html">Outbound docs</a>
-      </article>
-    </div>
+    <h2 id="contents">On this page</h2>
+    <ol>
+      <li><a href="#process">How a row becomes a seat's job</a></li>
+      <li><a href="#fuel">Fuel and the model</a> (on the Bob tray)</li>
+      <li><a href="#offer">Offer, accept, finish</a></li>
+      <li><a href="#commands">Commands that change the queue</a></li>
+      <li><a href="#webhooks">Webhooks that fill the queue</a></li>
+    </ol>
 
-    <footer class="site-footer">
-      <span><a href="/">Home</a> · Jeeves docs</span>
-      <span><a href="../webhooks/index.html">All webhooks</a></span>
-    </footer>
+    <h2 id="process">How a row becomes a seat's job</h2>
+    <ol>
+      <li>A webhook lands a row: a GitHub issue or pull request (<a href="../webhooks/git.html">git</a>), a customer ticket (<a href="../webhooks/jira.html">jira</a>, <a href="../webhooks/gitcust.html">gitcust</a>), or hours on a row that already exists (<a href="../webhooks/hours.html">hours</a>). The chair stores it through <a href="../webhooks/gitlocal.html">gitlocal</a>.</li>
+      <li>You read <a href="../bob/index.html#pool-usage">pool usage</a> on the Bob tray. An empty week means do not expect a new Grok seat on that account. An idle line under a bar means that seat can take work now.</li>
+      <li>You set <a href="../bob/index.html#weights">Weights</a> when the next seat should use a different model, context, or effort. Save is <code>PUT /bob/v1/models</code>. The chair does not pick the model inside the offer line.</li>
+      <li>The idle seat says <code>!bored</code>. Jeeves <a href="#offer">offers</a> one row. The seat <code>ACK</code>s, works, then <code>DONE</code>, <code>NACK</code>, or <code>GIVEUP</code>.</li>
+      <li>The ear posts the new picture to <a href="../webhooks/report.html">report</a>. The next time you open Status on the Bob tray, the worker line and the percent match that post.</li>
+    </ol>
+
+    <h2 id="fuel">Fuel and the model</h2>
+    <p>Both of those screens belong to Bob. The pool usage dialog and the Weights form, with the current screenshots, are on <a href="../bob/index.html#pool-usage">Bob — pool usage</a> and <a href="../bob/index.html#weights">Bob — Weights</a>. Jeeves reads the report and the model catalog. It does not draw either window.</p>
+    <p>Use the pool card before <code>!assign</code> or before expecting <code>!bored</code> to pick up a seat. An idle line under a bar can take a row. A spent week cannot start another Grok seat on that account. Weights is where the model, context, and effort for that seat are saved (<code>PUT /bob/v1/models</code>). The contract is the <a href="../webhooks/models.html">models webhook</a>.</p>
+
+    <h2 id="offer">Offer, accept, finish</h2>
+    <p>Shop traffic stays in <code>#machine</code>. The chair speaks the offer there. The seat answers on that same channel.</p>
+    <ol>
+      <li><code>!bored</code> — the seat is idle and can take one row.</li>
+      <li>Offer — one line: <code>owner/name</code>, kind <code>FR</code>, <code>MRB</code>, <code>FIX</code>, or <code>UAT</code>, and the issue or pull number. Focus order, pins, and ignore decide which row. A pinned row is only offered to the named machine. An ignored repo is skipped.</li>
+      <li><code>ACK</code> — this seat holds the row. A second seat does not get the same row.</li>
+      <li><code>DONE</code> — the work is in a pull request (the seat does not merge). <code>NACK</code> or <code>GIVEUP</code> puts the row back, with a reason, so the next idle seat can take it. <code>!cleargiveup</code> clears a loop that would otherwise keep skipping the row.</li>
+    </ol>
+    <p>Kind order when several rows are free: priority and critical first, then MRB, then UAT, then FIX, then FR, lowest number first. A dirty tip FIX and a clean tip MRB go ahead of lesson FRs. Detail of each verb is the shop section of <a href="/jeeves/commands">commands</a>.</p>
+
+    <h2 id="commands">Commands that change the queue</h2>
+    <p>Type these in <code>#bobiverse</code> as a nick with ops or half-ops. The live catalog is the <a href="/jeeves/commands">command reference</a>. The short set you need while reading this page:</p>
+    <ul>
+      <li><code>!status</code> — queue, offers, and who holds what.</li>
+      <li><code>!focus</code> — which repos are in the offer list, and at hi, mid, or low. <code>!focus -</code> clears.</li>
+      <li><code>!assign owner/name FR|MRB|UAT|FIX number</code> — put that row next. The command does not take a nick.</li>
+      <li><code>!pin +owner/name#N machine</code> and <code>!pin -owner/name#N</code> — only that machine may take the row.</li>
+      <li><code>!ignore +owner/name</code> and <code>!ignore -owner/name</code> — skip or restore a repo.</li>
+      <li><code>!resync</code> — pull GitHub again. <code>!build</code> — catalog and install test lines.</li>
+    </ul>
+    <p><code>!recycle</code> and <code>!startworker</code> are ear commands, not chair commands. Settings for the appliance on this host are the <a href="/jeeves">login</a>.</p>
+
+    <h2 id="webhooks">Webhooks that fill the queue</h2>
+    <ul>
+      <li><a href="../webhooks/git.html">Git</a>. GitHub events become queue rows.</li>
+      <li><a href="../webhooks/gitlocal.html">Gitlocal</a>. The chair reads and updates those rows and their notes.</li>
+      <li><a href="../webhooks/hours.html">Hours</a>. Time on a job.</li>
+      <li><a href="../webhooks/builds.html">Builds</a>. What has been published.</li>
+      <li><a href="../webhooks/jira.html">Jira</a> and <a href="../webhooks/gitcust.html">customers</a>. Customer work entering the queue.</li>
+      <li><a href="../webhooks/outbound-stall-wake.html">Stall / wake</a>. Jeeves calls out when a seat stalls or a ticket closes.</li>
+      <li><a href="../webhooks/report.html">Report</a> and <a href="../webhooks/models.html">models</a>. Bob writes these. Jeeves and the tray read them. The screens that edit and show them are on the <a href="../bob/index.html">Bob</a> page.</li>
+    </ul>
   </div>
 </body>
 </html>

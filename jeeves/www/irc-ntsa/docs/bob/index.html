@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Bob webhooks — bob.ntsa.uk</title>
+  <title>Bob — bob.ntsa.uk</title>
   <link rel="icon" href="/favicon.ico" type="image/x-icon"/>
   <link rel="stylesheet" href="/site.css"/>
 </head>
@@ -12,46 +12,91 @@
     <header class="site-header">
       <a class="brand" href="/">
         <img class="brand-logo" src="/jeeves/assets/ntsa-gut-logo.png" alt="NTSA" width="36" height="36"/>
-        <span class="brand-text"><strong>bob.ntsa.uk</strong><span><span class="agent-mark" aria-hidden="true"></span> Bob</span></span>
+        <span class="brand-text"><strong>bob.ntsa.uk</strong><span>Bob</span></span>
       </a>
       <nav class="nav" aria-label="Primary">
-        <a href="/">Home</a>
-        <a href="/downloads">Downloads</a>
-        <a href="/jeeves/commands">Commands</a>
-        <a href="/jeeves">Jeeves</a>
-        <a href="https://github.com/SimonBarnett/bobiverse">GitHub</a>
+        <a href="https://bob.ntsa.uk/" aria-label="Home"><img src="/assets/nav/home.svg" alt="Home" width="22" height="22"/></a>
+        <a href="https://bob.ntsa.uk/downloads" aria-label="Downloads"><img src="/assets/nav/downloads.svg" alt="Downloads" width="22" height="22"/></a>
+        <a href="https://github.com/SimonBarnett/bobiverse" aria-label="Git repository"><img src="/assets/agents/github-mark.png" alt="GitHub" width="22" height="22"/></a>
       </nav>
     </header>
+    <h1><img class="agent-mark" src="/assets/agents/bob-systray.ico" alt="" width="32" height="32"/> Bob</h1>
+    <p>Bob is the program on each work machine. It joins that machine's shop, posts how busy the machine is, and keeps a tray icon so you can read fuel and set which model each agent uses. Jeeves, on the chair host, is the other half: it holds the queue and offers the next job. The two pages below are one process.</p>
+    <p><a class="btn btn-gold" href="/downloads">Download Bob</a></p>
 
-    <div class="section-title">
-      <h2>Bob HTTP surface</h2>
-      <span>What each Bob webhook is for on the fleet</span>
-    </div>
-    <div class="grid" style="grid-template-columns:1fr">
-      <article class="card">
-        <span class="pill">Report</span>
-        <h3>Digest / report</h3>
-        <p>Bob ears and the tray post the live fleet digest here. TipForm, operators, and health probes read the same JSON at <code>GET|POST /bob/v1/report</code>.</p>
-        <a class="btn btn-primary" href="../webhooks/report.html">Digest / report docs</a>
-      </article>
-      <article class="card">
-        <span class="pill">Intake</span>
-        <h3>Intake / harvest</h3>
-        <p>Workers file issues, FRs, and harvest lessons without a GitHub login. Bob forwards structured intake at <code>GET|POST /bob/v1/intake</code>.</p>
-        <a class="btn btn-primary" href="../webhooks/intake.html">Intake docs</a>
-      </article>
-      <article class="card">
-        <span class="pill">Models</span>
-        <h3>Models catalog</h3>
-        <p>Weights saves per-CLI model selections; <code>GET /bob/v1/models</code> validates dropdowns for Grok, Cursor, OpenCode, and related CLIs on each seat.</p>
-        <a class="btn btn-primary" href="../webhooks/models.html">Models docs</a>
-      </article>
-    </div>
+    <h2 id="contents">On this page</h2>
+    <ol>
+      <li><a href="#process">How a job uses fuel and a model</a></li>
+      <li><a href="#tray">Tray menu</a></li>
+      <li><a href="#pool-usage">Pool usage dialog</a></li>
+      <li><a href="#weights">Weights form</a></li>
+      <li><a href="#models">What Save and Refresh write</a></li>
+      <li><a href="#shop">What the shop does with that choice</a></li>
+    </ol>
+    <p>Chair side: <a href="../jeeves/index.html#process">Jeeves — the same process</a>, then <a href="/jeeves/commands">commands</a>.</p>
 
-    <footer class="site-footer">
-      <span><a href="/">Home</a> · Bob docs</span>
-      <span><a href="../webhooks/index.html">All webhooks</a></span>
-    </footer>
+    <h2 id="process">How a job uses fuel and a model</h2>
+    <ol>
+      <li>You open <a href="#pool-usage">Status</a> and read which account still has weekly fuel, and which seats on that machine are idle.</li>
+      <li>You open <a href="#weights">Weights</a> when the model, context, or effort for Plan, Priority, Jeeves, Bob, or Copilot should change. Save writes the grid. Close does not.</li>
+      <li>An idle seat says <code>!bored</code> in its shop. <a href="../jeeves/index.html#offer">Jeeves offers</a> the next row that focus, pin, and kind allow.</li>
+      <li>The seat answers <code>ACK</code>, does the work with the model on its Weights row, then <code>DONE</code> (or <code>NACK</code> / <code>GIVEUP</code>). The tray posts the machine's picture back on the <a href="../webhooks/report.html">report</a>, which is what the pool card reads next.</li>
+    </ol>
+
+    <h2 id="tray">Tray menu</h2>
+    <p>Right-click the Bob tray icon. The menu that matters here is <strong>Status</strong> and <strong>Weights</strong>. Status opens the pool card. Weights opens the model grid. Agents and Workers start seats; they do not edit the catalog. The full tree is on <a href="../tray/index.html">Agents / Workers</a>.</p>
+
+    <h2 id="pool-usage">Pool usage dialog</h2>
+    <p>Status opens a small read-only window. The title is <strong>Bobiverse #machine</strong> (the shot below is <strong>#MARCHHARE</strong>). Nothing on this card starts a seat or changes a model. Click the X to close it. A worker line that carries a GitHub URL opens that URL.</p>
+    <figure>
+      <img src="pool-usage.png?v=20261209-status" alt="Bobiverse status for Marchhare: xAI weekly bars, Flamingo 80 percent left, Marchhare 38 percent, Redqueen 31 percent, with idle cursor seats under Flamingo and Redqueen" style="width:100%;max-width:440px;height:auto;border:1px solid #d9cfc0;border-radius:14px"/>
+      <figcaption>Status opened from the tray. One xAI weekly bar per machine that reported, and the idle or busy seats under that bar.</figcaption>
+    </figure>
+    <h3>What the card shows</h3>
+    <ul>
+      <li><strong>xAI weekly</strong> is Grok fuel. One row per machine account that reported in: name, percent left, and days (and hours) until that week resets. Under the bar, each live seat is one line: seat name, idle or the job it holds, and age in minutes.</li>
+      <li>The footer is <code>alert:</code> plus the current alert (<code>none</code> when the shop is quiet) and the Bob version.</li>
+    </ul>
+    <p>Numbers come from the local tray status file, overlaid with <code>run/tray-digest-pools.json</code>. The tray refreshes that file from <a href="../webhooks/report.html"><code>GET /bob/v1/report</code></a> about once a minute. A note under the title appears when the digest is missing or stale. The footer is <code>alert:</code> plus the current alert (<code>none</code> when the shop is quiet) and the Bob version.</p>
+    <p>Read this card before you change <a href="#weights">Weights</a>. A model you save is useless on a pool that is already empty. Jeeves does not draw this window; the chair only offers work. See <a href="../jeeves/index.html#offer">how the offer uses an idle seat</a>.</p>
+
+    <h2 id="weights">Weights form</h2>
+    <p>Weights on the same tray menu opens <strong>Bob - Weights</strong>. One row per agent: Plan, Priority, Jeeves, Bob, and Copilot. Columns are Agent, CLI, Model, Context, and Effort.</p>
+    <figure>
+      <img src="weights-form.png" alt="Bob Weights form: Plan, Priority, Jeeves, and Bob on Grok Build, Copilot on Copilot, with Model, Context, and Effort dropdowns" style="width:100%;max-width:720px;height:auto;border:1px solid #d9cfc0;border-radius:14px"/>
+      <figcaption>Weights after a load from bob.ntsa.uk. CLI is fixed on the row. Model, and for Grok Build the context and effort, are dropdowns.</figcaption>
+    </figure>
+    <ul>
+      <li><strong>CLI</strong> is read-only. Plan, Priority, Jeeves, and Bob stay on Grok Build. Copilot stays on Copilot. Saving a different CLI for a known agent is rejected.</li>
+      <li><strong>Model</strong> is the choice for that agent. Grok Build rows use the Grok catalog (for example grok-4.7). Bob may be on a Cursor model such as composer-2.5. Copilot uses its own list (for example gpt-5.3-codex). An empty Copilot model means leave the choice to GitHub.</li>
+      <li><strong>Context</strong> and <strong>Effort</strong> apply to Grok Build only. Context is 256 or 500. Effort is high, medium, or low. Other CLIs leave those dropdowns empty, and any stored value for them is dropped on the next save.</li>
+    </ul>
+    <p>The status line under the grid names the route and the last load, for example <code>GET|PUT /bob/v1/models</code> and <code>Loaded 5 row(s) from bob.ntsa.uk</code>. <code>valid clis</code> is how many CLI catalogs came back with models.</p>
+    <ul>
+      <li><strong>Refresh models</strong> asks the CLIs on this machine which models they have, then <code>POST /bob/v1/models/refresh</code> so the dropdowns match. A second refresh inside a minute is rate-limited and changes nothing.</li>
+      <li><strong>Save</strong> sends the whole grid with <code>PUT /bob/v1/models</code>. The peer must be on the report allow-list. Unchanged data returns 200. A real change returns 204.</li>
+      <li><strong>Close</strong> dismisses the window without writing.</li>
+    </ul>
+
+    <h2 id="models">What Save and Refresh write</h2>
+    <p>There is no separate validate call. The dropdowns are the check. Refresh fills the lists. Save replaces the stored grid. The chair and the other trays read that same grid back with <code>GET /bob/v1/models</code>. Contract, status codes, and the "coming / not served" note for <code>PATCH</code> are on the <a href="../webhooks/models.html">models webhook</a> page. Pool numbers are a different route: <a href="../webhooks/report.html">report</a>.</p>
+
+    <h2 id="shop">What the shop does with that choice</h2>
+    <p>Weights does not assign a GitHub issue. It only names the tool the next seat will launch. The shop wire is still:</p>
+    <ol>
+      <li><code>!bored</code> from an idle seat in <code>#machine</code>.</li>
+      <li>Jeeves offers one line: repo, kind (<code>FR</code>, <code>MRB</code>, <code>FIX</code>, or <code>UAT</code>), and number. Offer order is on <a href="../jeeves/index.html#offer">Jeeves — offer</a>.</li>
+      <li><code>ACK</code> binds that seat. The seat's agent is the Weights row for that kind of work (Bob for a worker seat, Jeeves when the chair agent itself runs).</li>
+      <li><code>DONE</code>, <code>NACK</code>, or <code>GIVEUP</code> frees the seat. The next Status refresh shows the line go idle and the pool percent move.</li>
+    </ol>
+    <p>Channel commands that change focus, pin, or an assignment are typed in <code>#bobiverse</code> and are listed on <a href="/jeeves/commands">Jeeves commands</a>. <code>!bored</code>, <code>ACK</code>, <code>DONE</code>, <code>NACK</code>, and <code>GIVEUP</code> stay in the shop.</p>
+
+    <h2>Webhooks Bob uses</h2>
+    <ul>
+      <li><a href="../webhooks/report.html">Report</a>. The ear posts how busy the machine is, and the <a href="#pool-usage">pool card</a> reads that digest.</li>
+      <li><a href="../webhooks/intake.html">Intake</a>. The ear files bugs, feature requests, and lessons.</li>
+      <li><a href="../webhooks/models.html">Models</a>. <a href="#weights">Weights</a> loads and saves the catalog here.</li>
+    </ul>
   </div>
 </body>
 </html>
