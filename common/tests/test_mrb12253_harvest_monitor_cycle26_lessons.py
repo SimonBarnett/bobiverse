@@ -5,11 +5,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HARVEST = ROOT / "common" / ".grok" / "skills" / "harvest" / "SKILL.md"
 
+WRONG_BOOK_TIP = "<!-- harvest-tip:intake-in_ens_b5974e5051e8 -->"
+
 LESSONS = (
-    (
-        "<!-- harvest-tip:intake-in_ens_b5974e5051e8 -->",
-        "DigestLockBusy/socket closed and Restart-Service ircJeeves (never Ergo)",
-    ),
     (
         "<!-- harvest-tip:intake-in_2171a6adef354733 -->",
         "find_upward_file; Path.parents[3] raises IndexError",
@@ -39,6 +37,12 @@ LESSONS = (
         "ircbob_ear ENOSPC can stay EXIT1 on historical stderr while FreeGB is healthy",
     ),
 )
+
+
+def test_mrb12253_bored_mute_tip_not_in_harvest_skill():
+    text = HARVEST.read_text(encoding="utf-8")
+    assert WRONG_BOOK_TIP not in text
+    assert "Non-chair monitor: ear-relay" not in text
 
 
 def test_mrb12253_harvest_lessons_before_eof_contiguous():
