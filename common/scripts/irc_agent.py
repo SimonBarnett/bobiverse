@@ -2380,6 +2380,43 @@ class Client:
             info(f"WARN chan-privs tick error {type(exc).__name__}: {exc}"[:200])
         with contextlib.suppress(Exception):
             self._expire_pending_names_assign()
+        with contextlib.suppress(Exception):
+            self._names_shops_missing_membership()
+
+    def _names_shops_missing_membership(self) -> None:
+        """Ask NAMES for joined shops that have never recorded shop_irc_nicks.
+
+        Idle-push suppresses every offer while that list is missing. NAMES was
+        only sent for !assign and !sweep, so seats already in the shop never
+        became eligible.
+        """
+        if not getattr(self.args, "chair", False) or not self.joined.is_set():
+            return
+        now = time.time()
+        last = getattr(self, "_names_missing_at", None)
+        if not isinstance(last, dict):
+            last = {}
+            self._names_missing_at = last
+        try:
+            doc = bobreport.load_digest(self._digest_home())
+        except Exception:
+            return
+        machines = doc.get("machines") if isinstance(doc.get("machines"), dict) else {}
+        for ch in list(self.channels or []):
+            mid = chan_workers.machine_for_channel(self._digest_home(), ch)
+            if not mid:
+                continue
+            ent = machines.get(mid) if isinstance(machines.get(mid), dict) else {}
+            if isinstance(ent.get("shop_irc_nicks"), list):
+                continue
+            key = str(ch).lower()
+            if now - float(last.get(key) or 0.0) < 60.0:
+                continue
+            last[key] = now
+            try:
+                self.send(f"NAMES {ch}")
+            except OSError:
+                raise
 
     def _ensure_chan_ops(self) -> None:
         """Chair must hold +o in #bobiverse and every machine channel (SAMODE as oper; else ChanServ OP).
