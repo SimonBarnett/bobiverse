@@ -40,6 +40,48 @@ from _common import (
 IDLE_WITH_OPEN_WORK_FP = "idle_with_open_work"
 
 
+def _idle_with_open_work_starve(findings: object) -> bool:
+    return any(str(f).startswith(IDLE_WITH_OPEN_WORK_FP) for f in (findings or []))
+
+
+def _attach_idle_with_open_intake_meta(payload: dict) -> None:
+    """FR #12116 / #14142: stable intake dedupe_key for monitor filing."""
+    if not (
+        _idle_with_open_work_starve(payload.get("findings") or [])
+        or payload.get("fingerprint") == IDLE_WITH_OPEN_WORK_FP
+        or IDLE_WITH_OPEN_WORK_FP in (payload.get("fingerprints") or [])
+    ):
+        return
+    from online_zero_workers import intake_dedupe_key_for_fingerprint
+
+    dk = intake_dedupe_key_for_fingerprint(IDLE_WITH_OPEN_WORK_FP)
+    payload["fingerprint"] = IDLE_WITH_OPEN_WORK_FP
+    payload["fingerprints"] = [IDLE_WITH_OPEN_WORK_FP]
+    payload["dedupe_key"] = dk
+    payload["dedupe_keys"] = [dk]
+
+
+def _chair_clear_idle_with_open_when_healed(
+    chair: Path, digest: Path, findings: object
+) -> list[dict]:
+    """FR #14142: close deduped monitor receipts when idle+offerable starve is gone."""
+    if _idle_with_open_work_starve(findings):
+        return []
+    try:
+        import fr_digest_auto_close as fdac
+        import stall_filer as sf
+
+        home = ops_home(chair, digest)
+        return sf.maybe_close_healed_idle_with_open_work_intakes(
+            starve_active=False,
+            home=home,
+            list_open_issues=fdac.default_list_open_issues,
+            close_issue=fdac.default_close_issue,
+        )
+    except Exception:
+        return []
+
+
 def non_chair_shop_wire_allowed(*, overlay: bool, live_chair_out: bool) -> bool:
     """FR #12298: a non-chair host with no live walrus outbox ear-relays.
 
@@ -593,6 +635,13 @@ def _check_live_report(chair, digest, qpath, *, require_missing_queue: bool = Tr
     if idle and int(offerable or 0) > 0:
         payload["fingerprint"] = IDLE_WITH_OPEN_WORK_FP
         payload["fingerprints"] = [IDLE_WITH_OPEN_WORK_FP]
+    _attach_idle_with_open_intake_meta(payload)
+    cleared = _chair_clear_idle_with_open_when_healed(chair, digest, payload.get("findings"))
+    if cleared:
+        notes = list(payload.get("notes") or [])
+        notes.append(f"FR #14142 cleared idle_with_open_work intake: {len(cleared)} action(s)")
+        payload["notes"] = notes
+        payload["idle_with_open_work_cleared"] = cleared
     if isinstance(overlay, dict):
         payload.update(overlay)
     return (payload, EXIT_OK if ok else EXIT_FINDING)
@@ -783,6 +832,13 @@ def check(args):
     if idle and int(offerable or 0) > 0:
         payload["fingerprint"] = IDLE_WITH_OPEN_WORK_FP
         payload["fingerprints"] = [IDLE_WITH_OPEN_WORK_FP]
+    _attach_idle_with_open_intake_meta(payload)
+    cleared = _chair_clear_idle_with_open_when_healed(chair, digest, payload.get("findings"))
+    if cleared:
+        notes = list(payload.get("notes") or [])
+        notes.append(f"FR #14142 cleared idle_with_open_work intake: {len(cleared)} action(s)")
+        payload["notes"] = notes
+        payload["idle_with_open_work_cleared"] = cleared
     return (payload, EXIT_OK if ok else EXIT_FINDING)
 
 
@@ -961,6 +1017,7 @@ def main(argv=None) -> int:
     if starve and not payload.get("fingerprint"):
         payload["fingerprint"] = IDLE_WITH_OPEN_WORK_FP
         payload["fingerprints"] = [IDLE_WITH_OPEN_WORK_FP]
+    _attach_idle_with_open_intake_meta(payload)
     should_intervene = bool(getattr(args, "intervene", True)) and starve
     should_heal = bool(getattr(args, "chair_heal", True)) and starve
     if should_heal:
@@ -1091,6 +1148,17 @@ def main(argv=None) -> int:
             payload["findings"] = findings
     else:
         payload["intervene"] = None
+    if starve:
+        try:
+            import stall_filer as sf
+
+            chair, digest = resolve_homes(args)
+            heal = payload.get("chair_heal") if isinstance(payload.get("chair_heal"), dict) else {}
+            inter = payload.get("intervene") if isinstance(payload.get("intervene"), dict) else {}
+            if int(heal.get("pushed") or 0) > 0 or int(inter.get("written_count") or 0) > 0:
+                sf.clear_fingerprint_state(ops_home(chair, digest), IDLE_WITH_OPEN_WORK_FP)
+        except Exception:
+            pass
     return emit(payload, code)
 
 

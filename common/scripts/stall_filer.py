@@ -20,6 +20,13 @@ HEALED_SELF_REVIEW_COMMENT = (
     "Chair stall-scan: self-review deadlock cleared (FR #9343); "
     "detector silent after heal / merged waiting tips."
 )
+# FR #14142: monitor idle_seats intake receipts (non-chair repeat filing).
+MONITOR_IDLE_OPEN_WORK_TITLE = "monitor idle_seats: idle_with_open_work"
+IDLE_WITH_OPEN_WORK_FP = "idle_with_open_work"
+HEALED_IDLE_WITH_OPEN_COMMENT = (
+    "Chair idle_seats: idle_with_open_work cleared (FR #14142); "
+    "detector silent after heal — no repeat monitor intake."
+)
 STATE_NAME = "stall-filer.json"
 SPOOL_NAME = "stall-spool.jsonl"
 FP_COOLDOWN_S = 6 * 3600
@@ -201,6 +208,94 @@ def default_create(title: str, body: str) -> dict[str, Any]:
             break
     sig = _dedupe_key(fp or title)
     return crash_report._post_intake(title, body, repo=REPO, sig=sig, exe="jeeves-stall")
+
+
+def clear_fingerprint_state(home: Path, fp: str) -> bool:
+    """Drop one fingerprint from stall-filer local state (FR #14142). Never raises."""
+    key = str(fp or "").strip()
+    if not key:
+        return False
+    try:
+        state = load_state(home)
+        fps = state.get("fps") if isinstance(state.get("fps"), dict) else {}
+        if not isinstance(fps, dict) or key not in fps:
+            return False
+        del fps[key]
+        state["fps"] = fps
+        save_state(home, state)
+        return True
+    except Exception:
+        return False
+
+
+def _monitor_idle_open_work_issue_open(issue: dict[str, Any]) -> bool:
+    if not isinstance(issue, dict):
+        return False
+    state = str(issue.get("state") or "open").strip().lower()
+    if state not in ("open", "opened", ""):
+        return False
+    title = str(issue.get("title") or "")
+    if title.startswith(MONITOR_IDLE_OPEN_WORK_TITLE):
+        return True
+    body = str(issue.get("body") or "")
+    if FP_MARKER.format(fp=IDLE_WITH_OPEN_WORK_FP) in body:
+        return True
+    low = body.lower()
+    return IDLE_WITH_OPEN_WORK_FP in low and "ingerprint" in low
+
+
+def maybe_close_healed_idle_with_open_work_intakes(
+    *,
+    starve_active: bool,
+    home: Path,
+    list_open_issues: Callable[[str], list[dict[str, Any]]] | None = None,
+    close_issue: Callable[[str, int, str], Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Close open monitor idle_with_open_work intakes when the detector is silent.
+
+    Never raises. Used from ``idle_seats`` after chair heal (FR #14142).
+    """
+    actions: list[dict[str, Any]] = []
+    try:
+        if starve_active or close_issue is None:
+            return actions
+        targets: dict[int, str] = {}
+        state = load_state(home)
+        fps = state.get("fps") if isinstance(state.get("fps"), dict) else {}
+        ent = (fps or {}).get(IDLE_WITH_OPEN_WORK_FP) if isinstance(fps, dict) else None
+        if isinstance(ent, dict):
+            try:
+                num = int(ent.get("issue") or 0)
+            except (TypeError, ValueError):
+                num = 0
+            if num > 0:
+                targets[num] = "stall-filer-state"
+        if list_open_issues is not None:
+            try:
+                for iss in list_open_issues(REPO) or []:
+                    if not _monitor_idle_open_work_issue_open(iss):
+                        continue
+                    try:
+                        num = int(iss.get("number") or 0)
+                    except (TypeError, ValueError):
+                        num = 0
+                    if num > 0 and num not in targets:
+                        targets[num] = "title-scan"
+            except Exception as exc:  # noqa: BLE001
+                actions.append({"action": "list_error", "error": type(exc).__name__})
+        for num, src in sorted(targets.items()):
+            try:
+                close_issue(REPO, num, HEALED_IDLE_WITH_OPEN_COMMENT)
+                actions.append({"action": "closed", "issue": num, "source": src})
+            except Exception as exc:  # noqa: BLE001
+                actions.append(
+                    {"action": "close_error", "issue": num, "error": type(exc).__name__}
+                )
+        if actions:
+            clear_fingerprint_state(home, IDLE_WITH_OPEN_WORK_FP)
+    except Exception as exc:  # noqa: BLE001
+        actions.append({"action": "fatal", "error": type(exc).__name__})
+    return actions
 
 
 def _self_review_stall_open(issue: dict[str, Any]) -> bool:
