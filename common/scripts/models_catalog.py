@@ -288,6 +288,21 @@ def _load_models_sql() -> dict[str, Any] | None:
         return {"version": 1, "agents": agents, "clis": clis}
 
 
+def _incoming_agent_rows(doc: dict[str, Any]) -> list[dict[str, str]]:
+    agents = doc.get("agents") if isinstance(doc.get("agents"), list) else []
+    rows: list[dict[str, str]] = []
+    for item in agents:
+        row, _why = validate_agent_row(item)
+        if row is not None:
+            rows.append(row)
+    return rows
+
+
+def _blank_weight_seed(rows: list[dict[str, str]]) -> bool:
+    """Shipped install catalog: every agent model is empty."""
+    return not rows or all(not str(r.get("model") or "").strip() for r in rows)
+
+
 def save_models_sql(doc: dict[str, Any]) -> bool:
     import gitjobs_store
 
@@ -297,20 +312,31 @@ def save_models_sql(doc: dict[str, Any]) -> bool:
         agents_t, clis_t = _models_tables(gj.backend)
         conn = gj.raw
         try:
-            conn.execute(f"DELETE FROM {agents_t}")
+            stored = conn.execute(
+                f"SELECT Agent, ModelName FROM {agents_t}"
+            ).fetchall()
+        except Exception:
+            return False
+        stored_models = {str(agent): str(model or "") for agent, model in stored}
+        incoming = _incoming_agent_rows(doc)
+        # Webhook reinstall writes a blank models-catalog.json. Do not replace
+        # gitjobs agent weights with that seed when the database already has one.
+        keep_weights = _blank_weight_seed(incoming) and any(
+            model.strip() for model in stored_models.values()
+        )
+        try:
+            if not keep_weights:
+                conn.execute(f"DELETE FROM {agents_t}")
             conn.execute(f"DELETE FROM {clis_t}")
         except Exception:
             return False
-        agents = doc.get("agents") if isinstance(doc.get("agents"), list) else []
-        for i, item in enumerate(agents):
-            row, _why = validate_agent_row(item)
-            if row is None:
-                continue
-            conn.execute(
-                f"INSERT INTO {agents_t} (Agent, Cli, ModelName, ContextText, Effort, SortOrder) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (row["agent"], row["cli"], row["model"], row["context"], row["effort"], i),
-            )
+        if not keep_weights:
+            for i, row in enumerate(incoming):
+                conn.execute(
+                    f"INSERT INTO {agents_t} (Agent, Cli, ModelName, ContextText, Effort, SortOrder) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (row["agent"], row["cli"], row["model"], row["context"], row["effort"], i),
+                )
         clis = doc.get("clis") if isinstance(doc.get("clis"), dict) else {}
         for cli, entry in clis.items():
             if not isinstance(entry, dict):
