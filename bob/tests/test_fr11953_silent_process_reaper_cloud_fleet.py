@@ -16,5 +16,6 @@ def test_fr11953_reaper_cloud_and_service_exempt_helpers():
 
 def test_fr11953_reaper_calls_silent_reap_exempt_before_activity():
     t = REAPER.read_text(encoding="utf-8")
-    idx = t.index("SilentReapExempt(cmd)")
-    assert "TryReadActivity" in t[idx : idx + 400]
+    tick = t.index("internal static void Tick()")
+    block = t[tick : tick + 3500]
+    assert block.index("SilentReapExempt(cmd)") < block.index("TryReadActivity")
