@@ -106,4 +106,6 @@ Finish every session with the harvest step.
 - When the ear logs digest remove for a nick that reconcile still lists as here, the seat row is being deleted by the session finally block; a failed xAI pool post can also leave lastSeen null so the shop looks offline and the tray hides seats and the pool (refresh xAI auth or upgrade past FR #13859 so dead refresh still publishes online).
 <!-- harvest-tip:intake-in_ens_e2a2836cd59a -->
 - Before PASS on tray reaper tweaks, run fr14180 + fr12044 python exempt pins; build-bob-tray red on main since #13931 is environmental not tip-specific.
+<!-- harvest-tip:intake-in_ens_1cead24380f6 MOVED from harvest PR #14191 -->
+- **FR #14189 nested bob\\bob\\scripts layout:** when bob scripts live under bob\\bob\\scripts, resolve ear home from ircBob NSSM AppDirectory before script-derived InstallRoot\\home (`Get-BobiverseEarServiceHome`, `Restart-BobEar`). Product merged PR #14190.
 <!-- harvest-lessons-eof -->
