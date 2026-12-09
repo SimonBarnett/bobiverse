@@ -454,6 +454,12 @@ _SKILL_BOOK_KEYWORD_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("msi", "recover"), "bobiverse-fleet-ops"),
     (("fleet-ops",), "bobiverse-fleet-ops"),
     (("hotpatch",), "bobiverse-fleet-ops"),
+    # FR #14154: before bare mrb so MRB PASS session summaries still route monitor lessons.
+    (("tools/monitor",), "bobiverse-jeeves-monitor"),
+    (("monitor_tip_sync",), "bobiverse-jeeves-monitor"),
+    (("invoke-jeevesmonitorcheck",), "bobiverse-jeeves-monitor"),
+    (("test-jeevesmonitor",), "bobiverse-jeeves-monitor"),
+    (("monitor", "blob"), "bobiverse-jeeves-monitor"),
     (("mrb", "hostile"), "bobiverse-bob-job-mrb"),
     (("mrb",), "bobiverse-bob-job-mrb"),
     (("uat",), "bobiverse-bob-job-uat"),
@@ -515,6 +521,12 @@ _SOFT_HARVEST_OVERRIDE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("pickbest",), "bobiverse-jeeves-troubleshooting"),
     (("nothing-queued", "unaccepted"), "bobiverse-jeeves-troubleshooting"),
     (("handed", "offer-pins"), "bobiverse-jeeves-troubleshooting"),
+    # FR #14154: same monitor cues as _SKILL_BOOK_KEYWORD_HINTS (not bare jeeves alone).
+    (("tools/monitor",), "bobiverse-jeeves-monitor"),
+    (("monitor_tip_sync",), "bobiverse-jeeves-monitor"),
+    (("invoke-jeevesmonitorcheck",), "bobiverse-jeeves-monitor"),
+    (("test-jeevesmonitor",), "bobiverse-jeeves-monitor"),
+    (("monitor", "blob"), "bobiverse-jeeves-monitor"),
 )
 
 
