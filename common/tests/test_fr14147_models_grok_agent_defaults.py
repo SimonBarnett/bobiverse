@@ -119,3 +119,46 @@ def test_fr14147_get_json_includes_filled_effort(tmp_path: Path):
     jeeves = next(r for r in doc["agents"] if r["agent"] == "Jeeves")
     assert jeeves["effort"] == "low"
     assert jeeves["context"] == "256"
+
+
+def test_fr14147_priority_row_backfills_empty_effort_context(tmp_path: Path):
+    path = tmp_path / mc.MODELS_CATALOG_NAME
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "agents": _agents(
+                    Priority={"model": "grok-4.7", "context": "", "effort": ""},
+                ),
+                "clis": {
+                    "grok-build": {
+                        "models": [
+                            {
+                                "model": "grok-4.7",
+                                "contexts": ["256", "500"],
+                                "efforts": ["low"],
+                            }
+                        ]
+                    }
+                },
+            },
+            separators=(",", ":"),
+        ),
+        encoding="utf-8",
+    )
+    priority = next(r for r in mc.load_catalog_file(tmp_path) if r["agent"] == "Priority")
+    assert priority["effort"] == "low"
+    assert priority["context"] == "256"
+
+
+def test_fr14147_apply_row_defaults_preserves_nonempty_fields():
+    row = {
+        "agent": "Jeeves",
+        "cli": "Grok Build",
+        "model": "grok-4.7",
+        "context": "500",
+        "effort": "medium",
+    }
+    out = mc.apply_grok_agent_row_defaults(row, home=None)
+    assert out["context"] == "500"
+    assert out["effort"] == "medium"
