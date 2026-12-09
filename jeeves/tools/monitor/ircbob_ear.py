@@ -48,7 +48,9 @@ from _common import (
     run_check,
 )
 from disk_starvation import min_free_gb, resolve_remediator, run_remediator
-from ear_down_gate import ear_down_gate
+from ear_down_gate import digest_machine_online, ear_down_gate
+
+_STALE_LAST_SEEN_MARKER = ": lastSeen stale age_sec="
 
 DEFAULT_MAX_AGE_SEC = 900  # align with stale_digest
 DEFAULT_PS_PROBE_TIMEOUT_S = 20.0
@@ -638,6 +640,138 @@ def _resolve_digest_path(args) -> tuple[Path, str, Path, Path | None]:
     return profile_path, "profile", profile_home, install_cand
 
 
+def _machine_ent_from_map(machines: object, mid: str) -> dict | None:
+    if not isinstance(machines, dict) or not mid:
+        return None
+    target = mid.strip().lower()
+    for key, ent in machines.items():
+        if not isinstance(ent, dict):
+            continue
+        k = str(key or "").strip().lower()
+        if k == target:
+            return ent
+        try:
+            import bobreport
+
+            if bobreport.fold_machine_id(key) == target:
+                return ent
+        except Exception:
+            pass
+    return None
+
+
+def _soften_stale_digest_with_live_report(
+    *,
+    chair,
+    digest,
+    findings: list[str],
+    notes: list[str],
+    now: float,
+    max_age: float,
+    local_mid: str,
+    live_report: dict | None = None,
+) -> tuple[list[str], dict | None, dict | None]:
+    """FR #14080 / #8579: fresh live /report lastSeen overrides stale local digest file."""
+    has_stale = any(_STALE_LAST_SEEN_MARKER in f for f in findings) or any(
+        "digest gate failed: lastSeen stale" in f for f in findings
+    )
+    if not has_stale:
+        return findings, None, live_report
+
+    overlay = non_chair_overlay(
+        chair,
+        digest,
+        require_missing_queue=False,
+        report=live_report,
+        fetch=live_report is None,
+    )
+    if not overlay:
+        return findings, None, live_report
+
+    if live_report is None:
+        from _common import fetch_live_report
+
+        live_report = fetch_live_report()
+
+    machines = live_report.get("machines") if isinstance(live_report, dict) else None
+    if not isinstance(machines, dict):
+        return findings, overlay, live_report
+
+    kept: list[str] = []
+    for f in findings:
+        drop = False
+        if _STALE_LAST_SEEN_MARKER in f:
+            name = f.split(":", 1)[0].strip()
+            ent = _machine_ent_from_map(machines, name)
+            ok, _reason = digest_machine_online(ent, now=now, max_age_sec=max_age)
+            if ok:
+                drop = True
+        elif "FR #9503 ear-down gate:" in f and "lastSeen stale" in f and local_mid:
+            ent = _machine_ent_from_map(machines, local_mid)
+            ok, _reason = digest_machine_online(ent, now=now, max_age_sec=max_age)
+            if ok:
+                drop = True
+        if drop:
+            notes.append(f"non-chair soft-ok (live /report fresh lastSeen): {f}")
+        else:
+            kept.append(f)
+
+    if len(kept) < len(findings):
+        notes.append(
+            "FR #14080 stale local digest overridden by fresh live /report "
+            f"ts={overlay.get('live_report_ts')} "
+            f"chairNick={overlay.get('live_chair_nick')}"
+        )
+    return kept, overlay, live_report
+
+
+def _gate_machine_ent_with_live_fallback(
+    local_ent: dict | None,
+    *,
+    chair,
+    digest,
+    local_mid: str,
+    now: float,
+    max_age: float,
+    notes: list[str],
+    live_report: dict | None,
+) -> tuple[dict | None, dict | None]:
+    """Prefer live /report machine row when local digest lastSeen is stale only."""
+    if local_ent is None:
+        return None, live_report
+    dig_ok, dig_reason = digest_machine_online(
+        local_ent, now=now, max_age_sec=max_age
+    )
+    if dig_ok or "lastSeen stale" not in dig_reason:
+        return local_ent, live_report
+
+    overlay = non_chair_overlay(
+        chair,
+        digest,
+        require_missing_queue=False,
+        report=live_report,
+        fetch=live_report is None,
+    )
+    if not overlay:
+        return local_ent, live_report
+
+    if live_report is None:
+        from _common import fetch_live_report
+
+        live_report = fetch_live_report()
+
+    machines = live_report.get("machines") if isinstance(live_report, dict) else None
+    live_ent = _machine_ent_from_map(machines, local_mid)
+    live_ok, _ = digest_machine_online(live_ent, now=now, max_age_sec=max_age)
+    if live_ok:
+        notes.append(
+            "FR #14080 ear-down gate uses live /report machine row "
+            "(local digest lastSeen stale; live lastSeen fresh)"
+        )
+        return live_ent, live_report
+    return local_ent, live_report
+
+
 def _missing_digest_overlay_blocked(
     *,
     enospc: bool,
@@ -751,6 +885,7 @@ def _check_impl(args):
 
     heal_result: str | None = None
     ear_child: bool | None = None
+    live_report_cache: dict | None = None
     if svc == "missing" and sys.platform == "win32":
         notes.append(f"local {SERVICE_NAME} service not installed on this host")
     else:
@@ -886,9 +1021,19 @@ def _check_impl(args):
         # Skip gate when this host is not in the digest map (fixture / remote-only
         # chair view). Gate applies when we are verifying *this* machine's ear.
         if ent is not None:
+            gate_ent, live_report_cache = _gate_machine_ent_with_live_fallback(
+                ent,
+                chair=chair,
+                digest=digest,
+                local_mid=local_mid,
+                now=now,
+                max_age=max_age,
+                notes=notes,
+                live_report=live_report_cache,
+            )
             gate = ear_down_gate(
                 ear_child_alive=ear_child,
-                machine_ent=ent,
+                machine_ent=gate_ent,
                 now=now,
                 max_age_sec=max_age,
                 startworker_acked=None,
@@ -898,6 +1043,19 @@ def _check_impl(args):
                     msg = f"FR #9503 ear-down gate: {reason} (machine={local_mid})"
                     if msg not in findings:
                         findings.append(msg)
+
+    findings, stale_overlay, live_report_cache = _soften_stale_digest_with_live_report(
+        chair=chair,
+        digest=digest,
+        findings=findings,
+        notes=notes,
+        now=now,
+        max_age=max_age,
+        local_mid=local_mid or "",
+        live_report=live_report_cache,
+    )
+    if stale_overlay and overlay_meta is None:
+        overlay_meta = stale_overlay
 
     ok = not findings
     payload = {
