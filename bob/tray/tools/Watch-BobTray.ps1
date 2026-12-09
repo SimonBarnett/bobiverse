@@ -2406,7 +2406,7 @@ function Start-BobTrayPlanExe {
     $mcpDir = Join-Path $RepoRoot 'run'
     New-Item -ItemType Directory -Force -Path $mcpDir | Out-Null
     $mcpPath = Join-Path $mcpDir 'plan-mcp.json'
-    $mcpUrl = 'https://plan.ntsa.uk/mcp'
+    $mcpUrl = 'https://plan-mcp.ntsa.uk/mcp'
     Set-Content -LiteralPath $mcpPath -Encoding utf8 -Value ('{"mcpServers":{"plan":{"url":"' + $mcpUrl + '"}}}')
     Write-TrayLog ('plan-mcp url=' + $mcpUrl + ' config=' + $mcpPath)
     Write-TrayLog ('Plan: start exe ' + $exe + ' --root ' + $planRoot)

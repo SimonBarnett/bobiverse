@@ -16,7 +16,7 @@ CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framewo
 needs_csc = pytest.mark.skipif(not (WIN and CSC.is_file()), reason="needs Windows + .NET Framework csc.exe")
 PS = __import__("shutil").which("powershell.exe") or __import__("shutil").which("powershell")
 DIALOGS = REPO / "bob" / "tray" / "dialogs"
-URL = "https://mcp.ntsa.uk/mcp"
+URL = "https://priority-mcp.ntsa.uk/mcp"
 
 FAKE = r"""
 using System;
@@ -32,7 +32,7 @@ class FakeGrok {
       if (mode == "absent") { Console.WriteLine("no servers"); return 0; }
       if (mode == "wrong") { Console.WriteLine("priority-catalog: https://evil.example/mcp"); return 0; }
       if (mode == "stdio") { Console.WriteLine("priority-catalog: stdio python server.py"); return 0; }
-      Console.WriteLine("priority-catalog: https://mcp.ntsa.uk/mcp");
+      Console.WriteLine("priority-catalog: https://priority-mcp.ntsa.uk/mcp");
       return 0;
     }
     if (joined.IndexOf("mcp doctor") >= 0) {
@@ -109,7 +109,7 @@ def test_shipped_default_pins_priority_mcp_url():
 
 def test_reject_non_host_url_uses_constant():
     src = (DIALOGS / "BobTray.cs").read_text(encoding="utf-8-sig")
-    assert 'Host, "mcp.ntsa.uk"' in src
+    assert 'Host, "priority-mcp.ntsa.uk"' in src
     assert "reject url" in src
 
 

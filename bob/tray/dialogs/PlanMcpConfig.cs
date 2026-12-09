@@ -4,7 +4,7 @@ namespace BobDialogs
 {
     public static class PlanMcpConfig
     {
-        public const string Url = "https://plan.ntsa.uk/mcp";
+        public const string Url = "https://plan-mcp.ntsa.uk/mcp";
 
         public static string Json()
         {
