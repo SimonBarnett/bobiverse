@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from _common import EXIT_FINDING, EXIT_OK, resolve_homes, run_check
+from _common import EXIT_FINDING, EXIT_OK, non_chair_overlay, resolve_homes, run_check
 
 
 def _idle_offerable_when_off(args) -> str | None:
@@ -33,7 +33,8 @@ def _idle_offerable_when_off(args) -> str | None:
 
 
 def check(args):
-    chair, _digest = resolve_homes(args)
+    chair, digest = resolve_homes(args)
+    overlay = non_chair_overlay(chair, digest, require_missing_queue=True)
     findings = []
     cfg_paths = [
         chair / "auto-feed.json",
@@ -52,6 +53,21 @@ def check(args):
                 return ({"ok": False, "findings": findings, "path": str(p)}, EXIT_FINDING)
             break
     if cfg is None:
+        # FR #14079: absent local auto-feed on a non-chair monitor host is not a fleet fault.
+        if overlay:
+            payload = {
+                "ok": True,
+                "enabled": False,
+                "configured": False,
+                "findings": [],
+                "note": "no auto-feed config present",
+                "notes": [
+                    "FR #14079 non-chair overlay: missing local auto-feed config is not "
+                    "a fleet fault; auto-feed is owned by the live chair host"
+                ],
+            }
+            payload.update(overlay)
+            return (payload, EXIT_OK)
         # Missing config stays OK until idle seats have offerable rows (FR #8493).
         # Do not enable auto-feed from this check; name the gap so it is not silent.
         note = _idle_offerable_when_off(args)

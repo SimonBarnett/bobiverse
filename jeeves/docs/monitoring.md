@@ -231,7 +231,7 @@ Helper: `tools/monitor/shop_wire_assign.py` + `scripts/Send-JeevesShopAssign.ps1
 
 ## auto_feed (FR #8493)
 
-`tools/monitor/auto_feed.py` treats a missing `auto-feed.json` as configured=false. That stays EXIT 0 when no idle seat has an offerable row. When auto-feed is absent or disabled **and** `idle_seats` would EXIT 1, this check EXIT 1 with the idle and offerable counts and says seats must `!bored` or auto-feed must be enabled. The check does not turn auto-feed on.
+`tools/monitor/auto_feed.py` treats a missing `auto-feed.json` as configured=false. That stays EXIT 0 when no idle seat has an offerable row. When auto-feed is absent or disabled **and** `idle_seats` would EXIT 1 on the **live chair** host, this check EXIT 1 with the idle and offerable counts and says seats must `!bored` or auto-feed must be enabled. On **non-chair** overlay (FR #14079 / digest #14074) a missing local auto-feed file soft-passes EXIT 0; `idle_seats` still alerts on fleet idle+offerable. The check does not turn auto-feed on.
 
 Open product PRs with no MRB or FIX row stay on `open_pr_mrb_missing` (FR #8377 / #9635). Default heal enqueues them in the same check cycle (`--no-heal` for report-only).
 
