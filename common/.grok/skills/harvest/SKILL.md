@@ -1328,6 +1328,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - JeevesAgent ModelsWebhook: empty effort from GET /bob/v1/models must default to low (and honor BOB_GROK_EFFORT); do not FATAL before spawning the seat
 <!-- harvest-tip:intake-in_ens_ee707571df0b -->
 - JeevesAgent GrokMcpBootstrap: mcp list/register Access Denied under LocalSystem must be non-fatal like doctor; do not abort seat start
+<!-- harvest-tip:intake-in_ens_e7369cb890fb -->
+- When Tick gains exempt blocks between SilentReapExempt and TryReadActivity, anchor loop-order pins on internal static void Tick() with a 3500-char window and index compare (FR #12238 pattern), not a fixed slice from SilentReapExempt
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
