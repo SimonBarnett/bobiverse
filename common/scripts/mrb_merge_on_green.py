@@ -3002,6 +3002,7 @@ def evaluate_pending_row(
     *,
     pr_state: dict[str, Any],
     comments: list[dict] | None = None,
+    queue_doc: dict[str, Any] | None = None,
 ) -> tuple[Decision, str]:
     """Combine live PR state + hold/gate with the pure decision."""
     hold = gitclaim.pr_hold_reason(
@@ -3025,6 +3026,16 @@ def evaluate_pending_row(
         merged=bool(pr_state.get("merged")),
         closed=bool(pr_state.get("closed")),
     )
+    # FR #14215: defer merge while a seat reviews without PASS @ live tip.
+    defer = gitclaim.accepted_mrb_merge_defer_reason(
+        queue_doc,
+        repo=str(pr_state.get("repo") or row.get("repo") or ""),
+        pr=str(pr_state.get("pr") or row.get("pr") or ""),
+        current_sha=str(pr_state.get("sha") or ""),
+        comments=comments,
+    )
+    if defer:
+        return "wait", defer
     if decision == "merge" and not ok_gate:
         # Still waiting for PASS board scrape, or other gate refuse that is not hold.
         if "pass" in (gate_reason or "").lower() or "board" in (gate_reason or "").lower():
@@ -3134,6 +3145,11 @@ def process_pending(
         tnow = time.time()
     # FR #4596: one main-branch check probe per repo per sweep.
     main_red_cache: dict[str, bool] = {}
+    queue_doc: dict[str, Any] | None = None
+    try:
+        queue_doc = gitclaim.load_queue(gitclaim._root(home))
+    except Exception:  # noqa: BLE001
+        queue_doc = None
 
     if rate_remaining is not None:
         try:
@@ -3214,7 +3230,12 @@ def process_pending(
                 _log(f"INFO merge-on-green drop {repo}#{pr}: {detail}")
                 continue
             comments = fetch_comments(repo, pr)
-            decision, detail = evaluate_pending_row(row, pr_state=pr_state, comments=comments)
+            decision, detail = evaluate_pending_row(
+                row,
+                pr_state=pr_state,
+                comments=comments,
+                queue_doc=queue_doc,
+            )
         except Exception as exc:  # noqa: BLE001
             summary["errors"] += 1
             row = dict(row)
