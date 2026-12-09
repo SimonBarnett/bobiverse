@@ -4661,7 +4661,7 @@ _REQUIRE_MACHINE_ISSUE_PINS: dict[tuple[str, str], str] = {
     ("simonbarnett/bobiverse", "#9526"): "marchhare",
     # FR #13981 / #12193: live bob install_provenance_lag on marchhare (not redqueen monitor).
     ("simonbarnett/bobiverse", "#12193"): "marchhare",
-    # FR #14241 class: jeeves install_provenance_lag on marchhare (mis-offered to redqueen).
+    # FR #14252 / #14131 (#14241 class): jeeves install_provenance_lag on marchhare (mis-offered to redqueen).
     ("simonbarnett/bobiverse", "#14131"): "marchhare",
     # FR #4599: do NOT hard-pin bobiverse #4340 to ionos (Simon: bobiverse work never
     # pinned to ionos). See _REQUIRE_MACHINE_ISSUE_UNPINS.
@@ -4826,6 +4826,15 @@ def _body_for_queue(body: str, *, limit: int | None = None) -> str:
                 pin = "stall_idle: " + ", ".join(nicks)
                 if pin not in pins:
                     pins.append(pin)
+    # FR #14252: keep install_provenance lag pin cues past QUEUE_BODY_LIMIT truncation.
+    if _INSTALL_PROVENANCE_LAG_CHAIR_MARKER.lower() in text.lower():
+        if _INSTALL_PROVENANCE_LAG_CHAIR_MARKER not in pins:
+            pins.append(_INSTALL_PROVENANCE_LAG_CHAIR_MARKER)
+    m_prov_fp = _INSTALL_PROVENANCE_FINGERPRINT_RE.search(text)
+    if m_prov_fp:
+        fp_line = m_prov_fp.group(0).strip()
+        if fp_line and fp_line not in pins:
+            pins.append(f"fingerprint {fp_line}.")
     head = text[:lim].rstrip()
     if not pins:
         return head
@@ -4842,6 +4851,10 @@ _INSTALL_PROVENANCE_LAG_MACHINE_RE = re.compile(
 _INSTALL_PROVENANCE_FINGERPRINT_RE = re.compile(
     r"(?i)install_sha_behind_tip:(\w+):\d+"
 )
+_INSTALL_PROVENANCE_TITLE_RE = re.compile(
+    r"(?i)\b(?:bob|jeeves)\s+install\s+on\s+([a-z0-9_.-]+)\b"
+)
+_INSTALL_PROVENANCE_LAG_CHAIR_MARKER = "<!-- bob_fr14056_install_provenance_lag_chair -->"
 _INSTALL_PROVENANCE_MONITOR_BODY_RE = re.compile(
     r"(?i)(?:"
     r"do not install from this non-chair monitor"
@@ -4871,6 +4884,14 @@ def infer_bobiverse_install_provenance_machine(
         m = _INSTALL_PROVENANCE_FINGERPRINT_RE.search(blob)
     if not m:
         m = re.search(r"(?im)^Machine\s+(\w+)\s*\.", blob)
+    # FR #14252: chair auto-file title + lag fingerprint when Fix line fell past truncation.
+    if not m:
+        tm = _INSTALL_PROVENANCE_TITLE_RE.search(title_s)
+        if tm and (
+            _INSTALL_PROVENANCE_FINGERPRINT_RE.search(blob)
+            or re.search(r"(?i)install_provenance_lag\s+EXIT", blob)
+        ):
+            m = tm
     if not m:
         return ""
     mid = fold_chair_host(
@@ -7359,6 +7380,16 @@ def _stamp_require_machine(row: dict, claim: GitClaim | None = None) -> None:
     ident = str((claim.id if claim else "") or row.get("id") or "")
     repo_l = repo.strip().lower()
     id_l = f"#{str(ident or '').strip().lstrip('#')}"
+    # FR #14252: resync refresh only called _stamp_require_machine; enqueue paths call
+    # _maybe_pin first. Same-turn needs-* + operator stamp for install_provenance_lag FRs.
+    if claim:
+        if title and not str(row.get("title") or "").strip():
+            row["title"] = title
+        if body and not str(row.get("body") or "").strip():
+            row["body"] = _body_for_queue(body)
+        if labels and not list(row.get("labels") or []):
+            row["labels"] = list(labels)
+    _maybe_pin_install_provenance_lag_row(row)
     # FR #13880: stamp before bobiverse early returns in this helper.
     _stamp_elevated_fleet_install_needs_human(row, claim)
     hard = _REQUIRE_MACHINE_ISSUE_PINS.get((repo_l, id_l), "")
