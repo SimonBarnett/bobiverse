@@ -3770,6 +3770,8 @@ def skip_fr_purge_unaccepted(
         return False
     if reason in SKIP_FR_PURGE_UNACCEPTED:
         return True
+    if reason == "closed":
+        return True
     if reason == "giveup_receipt":
         labs = {str(x).strip().lower() for x in (labels or []) if str(x).strip()}
         return "via-intake" in labs
@@ -9236,6 +9238,23 @@ def _resync_focus_repo_keys(home: Path) -> set[str]:
         return {_repo_key(r) for r in _ch.focus_repos(home, owners)}
     except Exception:  # noqa: BLE001
         return set()
+
+
+def _resync_fr_queue_repo_keys(doc: dict | None) -> set[str]:
+    """Repos with FR rows in unaccepted/accepted — force issue refresh on ETag 304 (FR #14222)."""
+    out: set[str] = set()
+    if not isinstance(doc, dict):
+        return out
+    for bucket in ("unaccepted", "accepted"):
+        for row in doc.get(bucket) or []:
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("task") or "").upper() != "FR":
+                continue
+            repo_k = _repo_key(str(row.get("repo") or ""))
+            if repo_k:
+                out.add(repo_k)
+    return out
 
 
 def list_open_issues_missing_fr(
@@ -24062,6 +24081,11 @@ def resync_from_github(
 
     skip = {str(x).strip().lower() for x in (ignored or ()) if str(x).strip()}
     focus_repo_keys = _resync_focus_repo_keys(home)
+    try:
+        _queue_peek_for_resync = _load_queue_unlocked(home)
+    except Exception:  # noqa: BLE001
+        _queue_peek_for_resync = {}
+    fr_queue_repo_keys = _resync_fr_queue_repo_keys(_queue_peek_for_resync)
     focus_issue_heal: dict[str, list] = {}
     desired: list[GitClaim] = []
     fetched: list[str] = []
@@ -24131,7 +24155,12 @@ def resync_from_github(
             # FR #3212 / #4959: both lists unchanged - keep prior rows; surface as unchanged.
             # FR #13919: focused repos always reconcile so open issues are not stranded
             # behind dual ETag 304 while webhook delivery was missed.
-            if _repo_key(repo) not in focus_repo_keys:
+            # FR #14222: same when the queue still holds FR rows (stale open-issue snapshot
+            # must not keep offering CLOSED GitHub issues, class #13426 / #13423).
+            if (
+                _repo_key(repo) not in focus_repo_keys
+                and _repo_key(repo) not in fr_queue_repo_keys
+            ):
                 unchanged.append(repo)
                 continue
             try:
