@@ -21,5 +21,7 @@ def test_fr12044_reaper_calls_monitor_exempt_in_silent_reap_exempt():
 
 def test_fr12044_reaper_monitor_exempt_before_activity():
     t = REAPER.read_text(encoding="utf-8")
-    idx = t.index("SilentReapExempt(cmd)")
-    assert "TryReadActivity" in t[idx : idx + 400]
+    tick = t.index("internal static void Tick()")
+    block = t[tick : tick + 3500]
+    assert "BobiverseMonitorSleeperExempt" in t
+    assert block.index("SilentReapExempt(cmd)") < block.index("TryReadActivity")
