@@ -242,8 +242,12 @@ namespace BobDialogs
                 if (parts.Length < 2) return null;
                 int major = int.Parse(parts[0]);
                 int minor = int.Parse(parts[1]);
-                int build = parts.Length > 2 && int.TryParse(parts[2], out int b) ? b : 0;
-                int rev = parts.Length > 3 && int.TryParse(parts[3], out int r) ? r : 0;
+                int build = 0;
+                int rev = 0;
+                if (parts.Length > 2)
+                    int.TryParse(parts[2], out build);
+                if (parts.Length > 3)
+                    int.TryParse(parts[3], out rev);
                 return new Version(major, minor, build, rev);
             }
             catch { return null; }
