@@ -7,7 +7,11 @@ def test_reply():
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
     assert 'build catalog:' in out
-    assert '1) Bobiverse fleet MSI  SimonBarnett/bobiverse  install=fleet  version=next:?  ref=main' in out
+    assert '1)' not in out
+    assert 'install=' not in out
+    assert 'ref=' not in out
+    assert 'version=next:' not in out
+    assert 'Bobiverse fleet MSI  SimonBarnett/bobiverse  version=?  DIRTY' in out
     assert 'build: run 3' in out
     assert 'build: run 3 1.2.3' in out
     assert 'build: tests-only 3' in out

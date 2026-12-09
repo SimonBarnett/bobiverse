@@ -142,6 +142,7 @@ Directory.CreateDirectory(dir);
 var catalog = Path.Combine(dir, "builds.json");
 File.WriteAllText(catalog, "[{\"name\":\"Bobiverse fleet MSI\",\"yml\":\"SimonBarnett/bobiverse:.bobiverse/build.yml\",\"install\":\"fleet\",\"version\":\"\",\"ref\":\"main\"}]");
 Environment.SetEnvironmentVariable("JEEVES_BUILDS_FILE", catalog);
+Environment.SetEnvironmentVariable("JEEVES_BUILD_LIST_SKIP_LOOKUP", "1");
 var cmd = new BuildCommand();
 string[] lines = new[] {
  "!build", "!build help", "!build status", "!build cancel", "!build 3", "!build 3 1.2.3", "!build 3 1.2.3 abc",
