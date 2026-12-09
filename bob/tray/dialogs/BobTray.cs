@@ -119,8 +119,8 @@ namespace BobDialogs
         // FR #6429: tray OpenCode free/paid slot defaults (overridden by models.opencodeFree / opencodePaid).
         public const string DefaultOpencodeFreeModel = "opencode/deepseek-v4.1-flash-free";
         public const string DefaultOpencodePaidModel = "opencode-go/deepseek-v4-pro";
-        // FR #8695 / BOB-53: compiled default. Optional tray/config priorityMcpUrl must still be https://mcp.ntsa.uk.
-        public const string DefaultPriorityMcpUrl = "https://mcp.ntsa.uk/mcp";
+        // Priority catalog. Optional tray/config priorityMcpUrl must be https://priority-mcp.ntsa.uk.
+        public const string DefaultPriorityMcpUrl = "https://priority-mcp.ntsa.uk/mcp";
 
         static readonly Regex SeatName = new Regex("^bob-worker(-[0-9a-f]+)?$", RegexOptions.IgnoreCase);
         // FR #9640: jeeves = Agents > Jeeves (agent-like IRC, outside Workers MaxWorkers=2).
@@ -4037,7 +4037,7 @@ namespace BobDialogs
         }
     }
 
-    // FR #8695 / BOB-53: register Grok user-level priority-catalog at https://mcp.ntsa.uk/mcp.
+    // Register Grok user-level priority-catalog at https://priority-mcp.ntsa.uk/mcp.
     // A wrong URL or stdio entry is reported and left in place.
     internal static class PriorityMcp
     {
@@ -4193,7 +4193,7 @@ namespace BobDialogs
                     string raw = Common.Str(doc, "priorityMcpUrl").Trim();
                     if (raw.Length == 0) continue;
                     if (AcceptUrl(raw)) return raw;
-                    TrayLifecycle.Write("priority-mcp", "action", "reject url", "reason", "not https mcp.ntsa.uk");
+                    TrayLifecycle.Write("priority-mcp", "action", "reject url", "reason", "not https priority-mcp.ntsa.uk");
                 }
                 catch { }
             }
@@ -4205,7 +4205,7 @@ namespace BobDialogs
             Uri uri;
             if (!Uri.TryCreate(raw ?? "", UriKind.Absolute, out uri)) return false;
             if (!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) return false;
-            if (!string.Equals(uri.Host, "mcp.ntsa.uk", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!string.Equals(uri.Host, "priority-mcp.ntsa.uk", StringComparison.OrdinalIgnoreCase)) return false;
             if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
             if (!uri.IsDefaultPort && uri.Port != 443) return false;
             return true;
