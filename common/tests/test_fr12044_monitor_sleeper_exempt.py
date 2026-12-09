@@ -32,6 +32,22 @@ def test_bobiverse_monitor_sleeper_exempt_arm_next_tick():
     assert spw.bobiverse_monitor_sleeper_exempt("powershell.exe -File C:\\Temp\\other.ps1") is False
 
 
+FLAMINGO_KEEP = (
+    '"powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File '
+    r"C:\Users\simon\.grok\long-running-background-tasks\jeeves-monitor-keep.ps1"
+)
+
+
+def test_jeeves_monitor_keep_exempt_fr13770():
+    assert spw.bobiverse_monitor_sleeper_exempt(FLAMINGO_KEEP) is True
+    assert (
+        spw.bobiverse_monitor_sleeper_exempt(
+            "powershell.exe -File C:/Users/simon/.grok/long-running-background-tasks/jeeves-monitor-keep.ps1"
+        )
+        is True
+    )
+
+
 def test_arm_next_tick_powershell_not_reaped_during_sleep():
     clock = [0.0]
     proc = spw.ProcessRow(pid=18980, name="powershell.exe", cmdline=FLAMINGO_ARM)

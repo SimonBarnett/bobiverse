@@ -162,13 +162,15 @@ def bobiverse_service_launch_exempt(cmdline: str) -> bool:
 
 
 def bobiverse_monitor_sleeper_exempt(cmdline: str) -> bool:
-    """Do not reap Jeeves monitor one-shot sleep arms (FR #12044 / #12053).
+    """Do not reap Jeeves monitor keepers that sit quiet on purpose.
 
     ``arm-next-tick.ps1`` sleeps up to 15 minutes with no log growth until the
-    wake; the live watchdog otherwise taskkills it before the tick fires.
+    wake (FR #12044 / #12053). ``jeeves-monitor-keep.ps1`` is a hidden
+    long-running keeper with an empty log (FR #13770). The watchdog otherwise
+    taskkills them and files another ``reap: silent`` comment.
     """
     low = (cmdline or "").lower().replace("/", "\\")
-    return "arm-next-tick.ps1" in low
+    return "arm-next-tick.ps1" in low or "jeeves-monitor-keep.ps1" in low
 
 
 def roslyn_vbcs_compiler_server_exempt(cmdline: str, exe_name: str = "") -> bool:
