@@ -27,6 +27,20 @@ DEP_WORKFLOW = {
     "airc-msi": "build-airc-msi",
     "airc-service-net": "build-airc-service-net",
     "jeeves-exe": "build-jeeves",
+    "bob-ear-cmd-help": "build-bob-ear-cmd-help",
+    "bob-ear-cmd-seats": "build-bob-ear-cmd-seats",
+    "jeeves-cmd-assign": "build-jeeves-cmd-assign",
+    "jeeves-cmd-build": "build-jeeves-cmd-build",
+    "jeeves-cmd-cleargiveup": "build-jeeves-cmd-cleargiveup",
+    "jeeves-cmd-focus": "build-jeeves-cmd-focus",
+    "jeeves-cmd-help": "build-jeeves-cmd-help",
+    "jeeves-cmd-ignore": "build-jeeves-cmd-ignore",
+    "jeeves-cmd-pin": "build-jeeves-cmd-pin",
+    "jeeves-cmd-ping": "build-jeeves-cmd-ping",
+    "jeeves-cmd-register": "build-jeeves-cmd-register",
+    "jeeves-cmd-resync": "build-jeeves-cmd-resync",
+    "jeeves-cmd-shopwire": "build-jeeves-cmd-shopwire",
+    "jeeves-cmd-status": "build-jeeves-cmd-status",
 }
 
 # Recipe file -> CI workflows that !build for that recipe should follow.
@@ -46,6 +60,20 @@ RECIPE_WORKFLOWS = {
     ".bobiverse/build-webhooks.yml": ("build-jeeves-webhooks", "build-webhooks-exe"),
     ".bobiverse/build-jeeves-ircd.yml": ("build-jeeves-ircd",),
     ".bobiverse/build-jeeves.yml": ("build-jeeves",),
+    ".bobiverse/build-bob-ear-cmd-help.yml": ("build-bob-ear-cmd-help",),
+    ".bobiverse/build-bob-ear-cmd-seats.yml": ("build-bob-ear-cmd-seats",),
+    ".bobiverse/build-jeeves-cmd-assign.yml": ("build-jeeves-cmd-assign",),
+    ".bobiverse/build-jeeves-cmd-build.yml": ("build-jeeves-cmd-build",),
+    ".bobiverse/build-jeeves-cmd-cleargiveup.yml": ("build-jeeves-cmd-cleargiveup",),
+    ".bobiverse/build-jeeves-cmd-focus.yml": ("build-jeeves-cmd-focus",),
+    ".bobiverse/build-jeeves-cmd-help.yml": ("build-jeeves-cmd-help",),
+    ".bobiverse/build-jeeves-cmd-ignore.yml": ("build-jeeves-cmd-ignore",),
+    ".bobiverse/build-jeeves-cmd-pin.yml": ("build-jeeves-cmd-pin",),
+    ".bobiverse/build-jeeves-cmd-ping.yml": ("build-jeeves-cmd-ping",),
+    ".bobiverse/build-jeeves-cmd-register.yml": ("build-jeeves-cmd-register",),
+    ".bobiverse/build-jeeves-cmd-resync.yml": ("build-jeeves-cmd-resync",),
+    ".bobiverse/build-jeeves-cmd-shopwire.yml": ("build-jeeves-cmd-shopwire",),
+    ".bobiverse/build-jeeves-cmd-status.yml": ("build-jeeves-cmd-status",),
 }
 
 

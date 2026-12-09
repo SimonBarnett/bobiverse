@@ -4,7 +4,9 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build.yml",
     "output": "D:\\Temp\\bobiverse-build-airc",
     "install": "walrus",
-    "dep": ["airc"],
+    "dep": [
+      "airc"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -13,7 +15,9 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-airc.yml",
     "output": "D:\\Temp\\bobiverse-build-airc-exe",
     "install": "walrus",
-    "dep": ["airc"],
+    "dep": [
+      "airc"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -22,7 +26,9 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-airc-service-net.yml",
     "output": "D:\\Temp\\bobiverse-build-airc-service-net",
     "install": "walrus",
-    "dep": ["airc-service-net"],
+    "dep": [
+      "airc-service-net"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -31,7 +37,11 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob.yml",
     "output": "D:\\Temp\\bobiverse-build-bob",
     "install": "fleet",
-    "dep": ["bob-ear", "bob-tray", "bob-worker"],
+    "dep": [
+      "bob-ear",
+      "bob-tray",
+      "bob-worker"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -40,7 +50,31 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-ear.yml",
     "output": "D:\\Temp\\bobiverse-build-bob-ear",
     "install": "fleet",
-    "dep": ["bob-ear"],
+    "dep": [
+      "bob-ear"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Bob ear help",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-ear-cmd-help.yml",
+    "output": "D:\\Temp\\bobiverse-build-bob-ear-cmd-help",
+    "install": "walrus",
+    "dep": [
+      "bob-ear-cmd-help"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Bob ear seats",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-ear-cmd-seats.yml",
+    "output": "D:\\Temp\\bobiverse-build-bob-ear-cmd-seats",
+    "install": "walrus",
+    "dep": [
+      "bob-ear-cmd-seats"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -49,7 +83,9 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-worker.yml",
     "output": "D:\\Temp\\bobiverse-build-bob-worker",
     "install": "fleet",
-    "dep": ["bob-worker"],
+    "dep": [
+      "bob-worker"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -58,7 +94,9 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-tray.yml",
     "output": "D:\\Temp\\bobiverse-build-bob-tray",
     "install": "fleet",
-    "dep": ["bob-tray"],
+    "dep": [
+      "bob-tray"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -67,7 +105,9 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-status.yml",
     "output": "D:\\Temp\\bobiverse-build-bob-status",
     "install": "fleet",
-    "dep": ["bob-status"],
+    "dep": [
+      "bob-status"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -76,7 +116,9 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-watcher.yml",
     "output": "D:\\Temp\\bobiverse-build-bob-watcher",
     "install": "fleet",
-    "dep": ["bob-watcher"],
+    "dep": [
+      "bob-watcher"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -85,7 +127,10 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-msi.yml",
     "output": "D:\\Temp\\bobiverse-build-jeeves",
     "install": "fleet",
-    "dep": ["jeeves", "webhooks"],
+    "dep": [
+      "jeeves",
+      "webhooks"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -94,7 +139,9 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-exe.yml",
     "output": "D:\\Temp\\bobiverse-build-jeeves-exe",
     "install": "fleet",
-    "dep": ["jeeves-exe"],
+    "dep": [
+      "jeeves-exe"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -103,7 +150,9 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-webhooks-exe.yml",
     "output": "D:\\Temp\\bobiverse-build-webhooks-exe",
     "install": "walrus",
-    "dep": ["webhooks-exe"],
+    "dep": [
+      "webhooks-exe"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -112,7 +161,141 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-ircd.yml",
     "output": "D:\\Temp\\bobiverse-jeeves-ircd",
     "install": "flamingo",
-    "dep": ["ircd"],
+    "dep": [
+      "ircd"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves cmd assign",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-cmd-assign.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-cmd-assign",
+    "install": "walrus",
+    "dep": [
+      "jeeves-cmd-assign"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves cmd build",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-cmd-build.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-cmd-build",
+    "install": "walrus",
+    "dep": [
+      "jeeves-cmd-build"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves cmd cleargiveup",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-cmd-cleargiveup.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-cmd-cleargiveup",
+    "install": "walrus",
+    "dep": [
+      "jeeves-cmd-cleargiveup"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves cmd focus",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-cmd-focus.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-cmd-focus",
+    "install": "walrus",
+    "dep": [
+      "jeeves-cmd-focus"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves cmd help",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-cmd-help.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-cmd-help",
+    "install": "walrus",
+    "dep": [
+      "jeeves-cmd-help"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves cmd ignore",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-cmd-ignore.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-cmd-ignore",
+    "install": "walrus",
+    "dep": [
+      "jeeves-cmd-ignore"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves cmd pin",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-cmd-pin.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-cmd-pin",
+    "install": "walrus",
+    "dep": [
+      "jeeves-cmd-pin"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves cmd ping",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-cmd-ping.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-cmd-ping",
+    "install": "walrus",
+    "dep": [
+      "jeeves-cmd-ping"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves cmd register",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-cmd-register.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-cmd-register",
+    "install": "walrus",
+    "dep": [
+      "jeeves-cmd-register"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves cmd resync",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-cmd-resync.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-cmd-resync",
+    "install": "walrus",
+    "dep": [
+      "jeeves-cmd-resync"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves cmd shopwire",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-cmd-shopwire.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-cmd-shopwire",
+    "install": "walrus",
+    "dep": [
+      "jeeves-cmd-shopwire"
+    ],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves cmd status",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-cmd-status.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-cmd-status",
+    "install": "walrus",
+    "dep": [
+      "jeeves-cmd-status"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -121,7 +304,9 @@
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-webhooks.yml",
     "output": "D:\\Temp\\bobiverse-webhooks",
     "install": "flamingo",
-    "dep": ["webhooks"],
+    "dep": [
+      "webhooks"
+    ],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -130,7 +315,9 @@
     "yml": "SimonBarnett/priority-mcp:.bobiverse/build.yml",
     "output": "D:\\Temp\\priority-agent-build",
     "install": "flamingo",
-    "dep": ["priority-agent"],
+    "dep": [
+      "priority-agent"
+    ],
     "version": "",
     "ref": "main"
   },
@@ -139,7 +326,9 @@
     "yml": "SimonBarnett/jeeves-mcp:.bobiverse/build.yml",
     "output": "D:\\Temp\\jeeves-agent-build",
     "install": "flamingo",
-    "dep": ["jeeves-agent"],
+    "dep": [
+      "jeeves-agent"
+    ],
     "version": "",
     "ref": "main"
   }

@@ -1,0 +1,22 @@
+# Jeeves MEF cleargiveup only. Recycle this command with !build. Not an MSI.
+machine: walrus
+baseline: last_release_tag
+channel: "#bobiverse"
+max_parallel_builds: 1
+suites:
+  - name: cleargiveup
+    cmd: python -m pytest -q -p no:cacheprovider jeeves/service/commands/cleargiveup/tests
+    cwd: .
+    timeout: 1200
+pack:
+  cmd: dotnet build jeeves/service/commands/cleargiveup/Jeeves.Command.Cleargiveup.csproj -c Release -o {{out_dir}}
+  artifacts:
+    - Jeeves.Command.Cleargiveup.dll
+release:
+  target: none
+  tag: ""
+  never_latest: true
+install_test:
+  machine: walrus
+  note: "this MEF command only; do not pack an MSI"
+  products: []
