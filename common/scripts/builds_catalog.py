@@ -491,3 +491,134 @@ def handle_builds_get(home: Path | str) -> tuple[int, bytes]:
     entries = load_catalog_file(home)
     body = catalog_to_json(entries)
     return 200, body
+
+
+BUILDS_WRITE_MAX_BYTES = 262144
+
+
+def save_catalog_file(home: Path | str, entries: Iterable[BuildCatalogEntry]) -> None:
+    """Replace the catalog. SQL when gitjobs writers are configured, and the JSON file."""
+    rows = list(entries)
+    if _builds_sql():
+        save_builds_sql(rows)
+    path = catalog_path(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(catalog_to_public_list(rows), indent=2, ensure_ascii=True) + "\n"
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(payload, encoding="utf-8")
+    tmp.replace(path)
+
+
+def _builds_error(code: int, message: str) -> tuple[int, bytes]:
+    return code, json.dumps({"error": message}, separators=(",", ":")).encode("utf-8")
+
+
+def _read_builds_body(body: bytes | str) -> tuple[Any, tuple[int, bytes] | None]:
+    raw = body if isinstance(body, (bytes, bytearray)) else (body or "").encode("utf-8")
+    if len(raw) > BUILDS_WRITE_MAX_BYTES:
+        return None, _builds_error(413, "body too large")
+    if not raw:
+        return None, None
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None, _builds_error(400, "malformed JSON")
+    try:
+        return json.loads(text), None
+    except json.JSONDecodeError:
+        return None, _builds_error(400, "malformed JSON")
+
+
+def handle_builds_write(
+    verb: str,
+    body: bytes | str,
+    home: Path | str,
+    *,
+    name_query: str = "",
+) -> tuple[int, bytes]:
+    """PUT replaces the catalog. POST upserts one row. PATCH merges one row. DELETE removes one name."""
+    method = (verb or "").upper()
+    current = load_catalog_file(home)
+    if method == "DELETE":
+        name = (name_query or "").strip()
+        payload, err = _read_builds_body(body)
+        if err is not None and not name:
+            return err
+        if not name and isinstance(payload, dict):
+            name = str(payload.get("name") or "").strip()
+        if not name:
+            return _builds_error(400, "missing name")
+        kept = [row for row in current if row.name != name]
+        if len(kept) == len(current):
+            return _builds_error(404, "not found")
+        try:
+            save_catalog_file(home, kept)
+        except OSError:
+            return _builds_error(500, "write failed")
+        return 200, catalog_to_json(kept)
+
+    payload, err = _read_builds_body(body)
+    if err is not None:
+        return err
+    if payload is None:
+        return _builds_error(400, "malformed JSON")
+
+    if method == "PUT":
+        if not isinstance(payload, list):
+            return _builds_error(400, "body must be a JSON array")
+        rows: list[BuildCatalogEntry] = []
+        for index, item in enumerate(payload):
+            entry, why = validate_entry(item)
+            if entry is None:
+                return _builds_error(400, f"item {index}: {why}")
+            rows.append(entry)
+        try:
+            save_catalog_file(home, rows)
+        except OSError:
+            return _builds_error(500, "write failed")
+        return 200, catalog_to_json(rows)
+
+    if method == "POST":
+        entry, why = validate_entry(payload)
+        if entry is None:
+            return _builds_error(400, why or "invalid")
+        out: list[BuildCatalogEntry] = []
+        replaced = False
+        for row in current:
+            if row.name == entry.name:
+                out.append(entry)
+                replaced = True
+            else:
+                out.append(row)
+        if not replaced:
+            out.append(entry)
+        try:
+            save_catalog_file(home, out)
+        except OSError:
+            return _builds_error(500, "write failed")
+        return 200, catalog_to_json(out)
+
+    if method == "PATCH":
+        if not isinstance(payload, dict):
+            return _builds_error(400, "body must be an object")
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            return _builds_error(400, "missing name")
+        found = next((row for row in current if row.name == name), None)
+        if found is None:
+            return _builds_error(404, "not found")
+        merged = catalog_to_public_list([found])[0]
+        for key, value in payload.items():
+            if key in merged:
+                merged[key] = value
+        entry, why = validate_entry(merged)
+        if entry is None:
+            return _builds_error(400, why or "invalid")
+        out = [entry if row.name == name else row for row in current]
+        try:
+            save_catalog_file(home, out)
+        except OSError:
+            return _builds_error(500, "write failed")
+        return 200, catalog_to_json(out)
+
+    return 405, b""

@@ -88,7 +88,7 @@ CLI_DESCRIPTION = (
     "POST /bob/v1/report|/bob/v1/git|/bob/v1/intake|/bob/v1/jira|/bob/v1/hours; "
     "front-door GET is /bob/v1/report|/bob/v1/digest|/jeeves "
     "(digest=fast last-good; report=full soft-degrade FR #9864); "
-    "GET /bob/v1/jira; GET /bob/v1/builds; GET /bob/v1/models; POST /bob/v1/models/refresh; GET|POST /bob/v1/hours"
+    "GET /bob/v1/jira; GET|PUT|PATCH|POST|DELETE /bob/v1/builds; GET /bob/v1/models; POST /bob/v1/models/refresh; GET|POST /bob/v1/hours"
 )
 ALLOW_ENV = "BOB_REPORT_ALLOW"
 DEFAULT_PORT = 7700
@@ -1308,6 +1308,21 @@ def handle_request(
             return code, b""
         return code, payload
     # FR #8490: buildable catalog for numbered !build (static builds-catalog.json).
+    # Writes use the report allow-list. An empty allow-list refuses the write.
+    if route == BUILDS_PATH and verb in ("PUT", "PATCH", "POST", "DELETE"):
+        allow = allow_ips if allow_ips is not None else load_allow_ips()
+        ip = (peer_ip or "").split("%", 1)[0]
+        if not allow or ip not in allow:
+            stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
+            return 403, b'{"error":"allowlist required"}'
+        from urllib.parse import parse_qs, urlsplit
+
+        name_q = (parse_qs(urlsplit(path or "").query).get("name") or [""])[0]
+        code, payload = builds_catalog.handle_builds_write(
+            verb, body, home, name_query=name_q
+        )
+        stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
+        return code, payload
     if verb in ("GET", "HEAD") and route == BUILDS_PATH:
         code, payload = builds_catalog.handle_builds_get(home)
         stash_response_headers([("Content-Type", "application/json; charset=utf-8")])

@@ -194,6 +194,72 @@ def test_default_builds_url_env(monkeypatch):
     assert bc.default_builds_url() == "http://127.0.0.1:7700/bob/v1/builds"
 
 
+def test_builds_write_put_post_patch_delete(tmp_path: Path):
+    one = _entry(name="Via webhook")
+    code, payload = handle_request(
+        "PUT",
+        bc.BUILDS_PATH,
+        {},
+        json.dumps([one]).encode("utf-8"),
+        "127.0.0.1",
+        tmp_path,
+        allow_ips={"127.0.0.1"},
+    )
+    assert code == 200
+    assert json.loads(payload.decode("utf-8"))[0]["name"] == "Via webhook"
+
+    denied, _ = handle_request(
+        "POST",
+        bc.BUILDS_PATH,
+        {},
+        json.dumps(_entry(name="Other")).encode("utf-8"),
+        "10.0.0.8",
+        tmp_path,
+        allow_ips={"127.0.0.1"},
+    )
+    assert denied == 403
+
+    code, payload = handle_request(
+        "POST",
+        bc.BUILDS_PATH,
+        {},
+        json.dumps(_entry(name="Second", version="1.2.3")).encode("utf-8"),
+        "127.0.0.1",
+        tmp_path,
+        allow_ips={"127.0.0.1"},
+    )
+    assert code == 200
+    names = [row["name"] for row in json.loads(payload.decode("utf-8"))]
+    assert names == ["Via webhook", "Second"]
+
+    code, payload = handle_request(
+        "PATCH",
+        bc.BUILDS_PATH,
+        {},
+        json.dumps({"name": "Second", "version": "1.2.4"}).encode("utf-8"),
+        "127.0.0.1",
+        tmp_path,
+        allow_ips={"127.0.0.1"},
+    )
+    assert code == 200
+    second = [row for row in json.loads(payload.decode("utf-8")) if row["name"] == "Second"][0]
+    assert second["version"] == "1.2.4"
+
+    code, payload = handle_request(
+        "DELETE",
+        bc.BUILDS_PATH + "?name=Via%20webhook",
+        {},
+        b"",
+        "127.0.0.1",
+        tmp_path,
+        allow_ips={"127.0.0.1"},
+    )
+    assert code == 200
+    left = json.loads(payload.decode("utf-8"))
+    assert [row["name"] for row in left] == ["Second"]
+    assert json.loads((tmp_path / bc.BUILDS_CATALOG_NAME).read_text(encoding="utf-8"))[0]["name"] == "Second"
+
+
 def test_example_defaults_file_validates():
     example = (
         Path(__file__).resolve().parents[1] / "defaults" / "builds-catalog.example.json"
