@@ -1033,6 +1033,21 @@ function Stage-Product([string]$Name) {
             }
             Write-Host ("INFO airc staged airc-service-net publish ({0} files) -> airc\ (FR #11052/#11294)" -f $svcPublishFiles.Count)
         }
+        # FR #14171: SYSTEM watchdog beside airc.exe (1056 / running-but-silent heal).
+        if ($SkipAircExe) {
+            Write-Host 'WARN airc pack: skip airc-watchdog.exe (-SkipAircExe)'
+        } else {
+            $buildWd = (Get-BobiverseRepoPath -Root $RepoRoot -Rel 'scripts\Build-AircWatchdog.ps1')
+            if (-not (Test-Path -LiteralPath $buildWd)) {
+                throw "missing Build-AircWatchdog.ps1 (FR #14171): $buildWd"
+            }
+            $wdExe = (& $buildWd -RepoRoot $RepoRoot -OutDir $OutDir | Select-Object -Last 1)
+            if (-not $wdExe -or -not (Test-Path -LiteralPath $wdExe)) {
+                throw 'Build-AircWatchdog.ps1 did not produce airc-watchdog.exe'
+            }
+            Copy-Item -LiteralPath $wdExe -Destination (Join-Path $aircExeDir 'airc-watchdog.exe') -Force
+            Write-Host ("INFO airc staged airc-watchdog.exe (FR #14171) -> airc\")
+        }
         # FR #5283 / #5905 / #5946: service-owned Priority Web SDK worker (not PriorityClient.exe).
         # Pack must include run-repprep + run-formprep + run-formwalk mjs + node_modules/priority-web-sdk so
         # prepare/walk find them without AIRC_PRIORITY_*_MJS or drop\.

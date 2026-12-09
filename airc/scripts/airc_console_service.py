@@ -558,11 +558,30 @@ class AircConsoleService:
             return
         with self._inflight_lock:
             self._shell_inflight[key] = jid
+        try:
+            import airc_watchdog_stamp as _wds
+
+            home = getattr(self.args, "home", None) or getattr(self.args, "console_home", None)
+            if home:
+                _wds.set_shell_inflight(home, jid)
+        except Exception:
+            pass
 
     def clear_shell_inflight(self, nick: str) -> None:
         key = (nick or "").strip().lower()
+        empty = False
         with self._inflight_lock:
             self._shell_inflight.pop(key, None)
+            empty = not self._shell_inflight
+        if empty:
+            try:
+                import airc_watchdog_stamp as _wds
+
+                home = getattr(self.args, "home", None) or getattr(self.args, "console_home", None)
+                if home:
+                    _wds.clear_shell_inflight(home)
+            except Exception:
+                pass
 
     def shell_inflight(self) -> dict[str, str]:
         with self._inflight_lock:
@@ -581,6 +600,15 @@ class AircConsoleService:
         key = (nick or "").strip().lower()
         if text.strip().upper().startswith("DONE"):
             self.clear_shell_inflight(key)
+            if re.search(r"(?i)\bDONE\b.*\bexit=0\b", text):
+                try:
+                    import airc_watchdog_stamp as _wds
+
+                    home = getattr(self.args, "home", None) or getattr(self.args, "console_home", None)
+                    if home:
+                        _wds.touch_cmd_heartbeat(home)
+                except Exception:
+                    pass
         else:
             self.note_shell_inflight(key, jid)
 

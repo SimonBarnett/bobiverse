@@ -70,6 +70,11 @@ $files = @(
     'scripts\airc_cred_send.py',  # FR #5825 / #5829 console-side via=irc sender
     'scripts\Send-AircCred.ps1',  # FR #5825 / #5829 CredMan/SecureString driver
     'scripts\airc_isolated.py',  # FR #5537 in-service isolated process helper
+    'scripts\airc_silent_watchdog.py',  # FR #14171 running-but-silent heal
+    'scripts\airc_watchdog_stamp.py',
+    'scripts\airc_watchdog_cli.py',
+    'scripts\Build-AircWatchdog.ps1',
+    'scripts\Register-AircSilentWatchdog.ps1',
     'scripts\airc_ws_transport.py',  # FR #7999 IRC-over-WebSocket transport
     'scripts\account_map.py',
     'scripts\Start-AircConsole.ps1',

@@ -941,6 +941,18 @@ if (-not $NoStart) {
     }
 }
 
+# FR #14171: SYSTEM task restarts Running-but-silent Airc (sc stop/start; 1056 class).
+try {
+    $regWd = Join-Path $here 'Register-AircSilentWatchdog.ps1'
+    if (Test-Path -LiteralPath $regWd) {
+        & $regWd -InstallRoot $InstallRoot
+    } else {
+        Write-Host 'WARN FR #14171 Register-AircSilentWatchdog.ps1 missing'
+    }
+} catch {
+    Write-Host ("WARN FR #14171 airc watchdog task: {0}" -f $_.Exception.Message)
+}
+
 # ONE all-users Start Menu folder "Bobiverse" (shared with bob/jeeves); dedupes older scattered entries.
 try {
     [void](Install-BobiverseStartMenu -Product airc -InstallRoot $InstallRoot -MachineId $MachineId)
