@@ -103,4 +103,6 @@ Finish every session with the harvest step.
 - **Dead xAI weekly refresh (FR #13866):** `auth.json login is expired` / `invalid_grant` is a dead OAuth refresh token. The ear must still merge `online=true`, `lastSeen`, and `xai_weekly.error=grok-login-expired` (no invented `remaining_pct`). Do not `worker-remove` shop nicks still in NAMES; seat transport loss defers remove until the owned reconnect loop stops.
 <!-- harvest-tip:intake-in_ens_6f05ecb6fc10 MOVED from harvest PR #13865 -->
 - When the ear logs digest remove for a nick that reconcile still lists as here, the seat row is being deleted by the session finally block; a failed xAI pool post can also leave lastSeen null so the shop looks offline and the tray hides seats and the pool (refresh xAI auth or upgrade past FR #13859 so dead refresh still publishes online).
+<!-- harvest-tip:intake-in_ens_e2a2836cd59a -->
+- Before PASS on tray reaper tweaks, run fr14180 + fr12044 python exempt pins; build-bob-tray red on main since #13931 is environmental not tip-specific.
 <!-- harvest-lessons-eof -->
