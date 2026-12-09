@@ -453,4 +453,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Merge-on-green vs in-flight accepted MRB (FR #14215 / PR #14216):** when merge-on-green races an in-flight MRB, gate merge with accepted_mrb_merge_defer_reason until board PASS matches live headRefOid; on synchronize call release_accepted_mrb_for_head_move before append_unaccepted. Do not park under common/.grok/skills/harvest (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_80da1b54c257 MOVED from harvest PR #14224 -->
 - **Dual ETag 304 closed FR snapshot (FR #14222 / PR #14223 / intake in_ens_80da1b54c257):** when dual ETag 304 strands CLOSED issues behind resync_open_issues for non-focus repos, force issue refresh for any repo with FR rows in unaccepted/accepted (FR #14222 class #13426). Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
+<!-- harvest-tip:intake-in_ens_2bf19f919a30 -->
+- Late merged MRB: gh pr view state MERGED before mrb_merge_gate --- still post PASS board @ headRefOid and DONE PASS (exit 2 no merge path)
 <!-- harvest-lessons-eof -->
