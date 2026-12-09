@@ -214,6 +214,17 @@ def job_worktree_clone_store(leaf: str, env: dict | None = None) -> str:
     return str(base_path / "_repo-clones" / name)
 
 
+def _user_temp_job_worktree_base(env: dict | None = None) -> str:
+    """Seat-writable base when fleet ``C:\\ai\\worktrees`` paths are ACL-blocked (FR #14168)."""
+    e = os.environ if env is None else env
+    local = str(e.get("LOCALAPPDATA") or "").strip().strip('"')
+    if local:
+        return str(Path(local) / "Bobiverse" / "job-worktrees")
+    import tempfile
+
+    return str(Path(tempfile.gettempdir()) / "bobiverse-job-worktrees")
+
+
 def _try_ensure_writable_dir(path: str) -> bool:
     """Create *path* and prove the cloud seat can write there (FR #14069)."""
     raw = str(path or "").strip().strip('"')
@@ -283,35 +294,55 @@ def _cloud_job_worktree_base_candidates(env: dict) -> list[str]:
     return out
 
 
-def ensure_cloud_seat_job_worktree_base(
+def ensure_writable_job_worktree_base(
     env: dict[str, str],
-    install_root: str | Path | None,
+    install_root: str | Path | None = None,
 ) -> str:
-    """Pin ``BOB_JOB_WORKTREE_BASE`` for cloud shop seats (FR #13841 / #14069).
+    """Resolve and pin a seat-writable ``BOB_JOB_WORKTREE_BASE`` (FR #14069 / #14168).
 
-    Desktop workers export this via ``seat_env_extra``; ircBob cloud children must
-    set it before ``prime_bobiverse_repo_clone_env`` so ``<base>\\bobiverse\\bobiverse.git``
-    wins over the SYSTEM-owned fleet install for MRB ``refs/pull/N/head`` fetches.
-    When ``C:\\ai\\worktrees`` is not writable under the service account, try the
-    data drive and ``BOB_BRIDGE_HOME\\worktrees`` before leaving the seat unset.
+    Tries the existing env value, fleet candidates (``job_worktree_base``, data drive,
+    bridge worktrees), then ``%LOCALAPPDATA%\\Bobiverse\\job-worktrees`` (or user TEMP).
     """
     existing = str(env.get("BOB_JOB_WORKTREE_BASE") or "").strip()
     if existing and _try_ensure_writable_dir(existing):
         return existing
+
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
     scripts = _install_scripts_dir(root)
-    if scripts is None:
-        return ""
-    import sys
+    if scripts is not None:
+        import sys
 
-    sp = str(scripts)
-    if sp not in sys.path:
-        sys.path.insert(0, sp)
-    for base in _cloud_job_worktree_base_candidates(env):
-        if _try_ensure_writable_dir(base):
-            env["BOB_JOB_WORKTREE_BASE"] = base
-            return base
+        sp = str(scripts)
+        if sp not in sys.path:
+            sys.path.insert(0, sp)
+        for base in _cloud_job_worktree_base_candidates(env):
+            if _try_ensure_writable_dir(base):
+                env["BOB_JOB_WORKTREE_BASE"] = base
+                return base
+    else:
+        for base in _cloud_job_worktree_base_candidates(env):
+            if _try_ensure_writable_dir(base):
+                env["BOB_JOB_WORKTREE_BASE"] = base
+                return base
+
+    fallback = _user_temp_job_worktree_base(env)
+    if _try_ensure_writable_dir(fallback):
+        env["BOB_JOB_WORKTREE_BASE"] = fallback
+        return fallback
     return ""
+
+
+def ensure_cloud_seat_job_worktree_base(
+    env: dict[str, str],
+    install_root: str | Path | None,
+) -> str:
+    """Pin ``BOB_JOB_WORKTREE_BASE`` for cloud shop seats (FR #13841 / #14069 / #14168).
+
+    Desktop workers export this via ``seat_env_extra``; ircBob cloud children must
+    set it before ``prime_bobiverse_repo_clone_env`` so ``<base>\\bobiverse\\bobiverse.git``
+    wins over the SYSTEM-owned fleet install for MRB ``refs/pull/N/head`` fetches.
+    """
+    return ensure_writable_job_worktree_base(env, install_root)
 
 
 def prime_bobiverse_repo_clone_env(
