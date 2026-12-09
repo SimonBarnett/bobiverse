@@ -11,6 +11,7 @@ LLM monitoring is interim; this script is the token-free durable path.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -248,6 +249,8 @@ def plan_assigns(
     return planned
 
 
+
+
 def _assign_dedupe_module():
     from _common import ensure_script_dir_on_path
 
@@ -268,7 +271,8 @@ def append_outbox_lines(
 ) -> tuple[list[str], list[dict[str, Any]]]:
     """Append UTF-8 no-BOM PRIVMSG lines; skip duplicate assigns (FR #14047).
 
-    FR #14135: one locked batch append with retry on Errno 13 — never a partial batch.
+    FR #14135 / #14136: one locked batch via ``outbox_io.append_outbox_payload`` —
+    retry on Errno 13; never a partial batch.
     """
     from _common import ensure_script_dir_on_path
 
