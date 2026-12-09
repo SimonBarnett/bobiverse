@@ -34,7 +34,7 @@ No webhook keys or secrets in checks. No public DNS changes from this skill.
 | `/bob/v1/gitcust` | BobGitcustWebhook | `.../bob/v1/gitcust` | 200 JSON catalog |
 | `/bob/v1/intake` | BobIntakeWebhook | `.../bob/v1/intake` | 200/4xx |
 | `/bob/v1/jira` | BobJiraWebhook | `.../bob/v1/jira` | 200/4xx |
-| `/bob/v1/builds` | BobBuildsWebhook | `.../bob/v1/builds` | 200 JSON array |
+| `/bob/v1/builds` | BobBuildsWebhook | `.../bob/v1/builds` | GET/HEAD 200 JSON array; PUT/PATCH/POST/DELETE 200 when peer on `BOB_REPORT_ALLOW` |
 | `/bob/v1/hours` | BobHoursWebhook | `.../bob/v1/hours` | 200/4xx |
 | `/bob/v1/models` | BobModelsWebhook | `.../bob/v1/models` | 200 (see #8766 if HTML 404) |
 | `/gitlocal` | BobGitlocalWebhook | `.../gitlocal` (+ `/work`, `/notes`) | 200 JSON; 403 off allow-list |
