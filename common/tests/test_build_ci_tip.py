@@ -92,3 +92,27 @@ def test_decide_build_status_appends_ci_lines():
     assert dec is not None and dec.ok
     assert any(line.startswith("build ci:") for line in dec.pm_lines)
     assert any("tip=yes" in line for line in dec.pm_lines)
+
+
+def test_ci_state_is_building_while_workflow_run_is_in_progress():
+    entry = _entry()
+    entry.code = "2"
+    runs = [
+        {
+            "repo": "SimonBarnett/bobiverse",
+            "name": "build-jeeves",
+            "status": "in_progress",
+            "conclusion": "",
+            "sha": "abc",
+            "updated": "2026-12-09T21:00:00Z",
+        },
+        {
+            "repo": "SimonBarnett/bobiverse",
+            "name": "build-webhooks-exe",
+            "status": "completed",
+            "conclusion": "success",
+            "sha": "def",
+            "updated": "2026-12-09T21:00:00Z",
+        },
+    ]
+    assert bcs.ci_states_for_entries([entry], runs=runs)["2"] == "building"

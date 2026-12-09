@@ -110,8 +110,12 @@ def test_entry_at_and_format_lines():
     assert bc.entry_at(entries, 3) is None
     lines = bc.format_catalog_lines(entries)
     assert lines[0] == "build catalog:"
-    assert "1) A" in lines[1]
-    assert "2) B" in lines[2]
+    assert "1)" not in lines[1]
+    assert "A" in lines[1]
+    assert "install=" not in lines[1]
+    assert "ref=" not in lines[1]
+    assert "head=" in lines[1]
+    assert "B" in lines[2]
 
 
 def test_catalog_to_json_compact_public_shape():

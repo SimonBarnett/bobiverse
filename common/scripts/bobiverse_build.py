@@ -819,6 +819,9 @@ def decide_build(
     catalog_entries: list | None = None,
     catalog_loader: Callable[[], list] | None = None,
     version_resolver: Callable[[str], str | None] | None = None,
+    current_version_resolver: Callable[[str], str | None] | None = None,
+    head_resolver: Callable[[list], dict] | None = None,
+    ci_resolver: Callable[[list], dict] | None = None,
     ci_status_fn: Callable[[list], list[str]] | None = None,
 ) -> BuildDecision | None:
     """FR #8490 / #8770: numbered catalog UX; auto version; catalog yml path."""
@@ -840,7 +843,8 @@ def decide_build(
 
     if sub == "list":
         next_versions: dict[str, str] = {}
-        if version_resolver is not None:
+        list_resolver = current_version_resolver or version_resolver
+        if list_resolver is not None:
             deadline = time.time() + 7.0
             needed: list[str] = []
             seen_repos: set[str] = set()
@@ -858,7 +862,7 @@ def decide_build(
                         next_versions[rem] = "?"
                     break
                 try:
-                    resolved = version_resolver(repo_key)
+                    resolved = list_resolver(repo_key)
                 except TagLookupError:
                     next_versions[repo_key] = "?"
                 except Exception:
@@ -868,6 +872,8 @@ def decide_build(
         lines = bc.format_catalog_lines(
             entries,
             next_versions=next_versions or None,
+            in_head=(head_resolver(entries) if head_resolver is not None else None),
+            ci=(ci_resolver(entries) if ci_resolver is not None else None),
         )
         return BuildDecision(True, "list", lines, status_only=True)
 
@@ -4888,6 +4894,27 @@ def next_patch_from_v_tags(tags: Iterable[str]) -> str | None:
     parts = list(best[2])
     parts[-1] += 1
     return ".".join(str(p) for p in parts)
+
+
+def current_version_from_v_tags(tags: Iterable[str]) -> str | None:
+    """Highest ``vX.Y.Z[.W]`` tag, without the next-patch bump."""
+    bumped = next_patch_from_v_tags(tags)
+    if not bumped:
+        return None
+    parts = [int(p) for p in bumped.split(".")]
+    parts[-1] -= 1
+    return ".".join(str(p) for p in parts)
+
+
+def resolve_current_build_version(
+    repo: str,
+    *,
+    gh_runner: Callable | None = None,
+    timeout: float = 8.0,
+) -> str | None:
+    """Highest numeric v-tag, or None when no matching tags."""
+    tags = list_remote_v_tags(repo, gh_runner=gh_runner, timeout=timeout)
+    return current_version_from_v_tags(tags)
 
 
 def resolve_next_build_version(

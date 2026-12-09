@@ -81,7 +81,10 @@ def test_fr8770_four_entry_list_rows_bounded_and_footer():
         assert "yml=" not in ln
         assert "dep=" not in ln
         assert "output=" not in ln
-        assert "version=next:2.0.2" in ln
+        assert "version=2.0.2" in ln
+        assert "head=" in ln
+        assert "install=" not in ln
+        assert "ref=" not in ln
     assert dec.pm_lines[-2:] == list(bc.BUILD_USAGE_LINES)
     # Duplicate SimonBarnett/bobiverse looked up once.
     assert calls.count("SimonBarnett/bobiverse") == 1

@@ -3138,6 +3138,25 @@ class Client:
                 pass
             return bobiverse_build.resolve_next_build_version(repo)
 
+        def current_version_resolver(repo: str):
+            try:
+                import gh_filer
+
+                gh_filer.ensure_gh_token_env()
+            except Exception:
+                pass
+            return bobiverse_build.resolve_current_build_version(repo)
+
+        def head_resolver(selected):
+            import build_ci_status
+
+            return build_ci_status.head_states_for_entries(selected)
+
+        def ci_resolver(selected):
+            import build_ci_status
+
+            return build_ci_status.ci_states_for_entries(selected)
+
         ignored = ()
         try:
             import focus_ignore
@@ -3160,6 +3179,9 @@ class Client:
                 ignored=ignored,
                 catalog_entries=catalog_entries,
                 version_resolver=version_resolver,
+                current_version_resolver=current_version_resolver,
+                head_resolver=head_resolver,
+                ci_resolver=ci_resolver,
                 ci_status_fn=ci_status_fn,
             )
         except Exception as e:
