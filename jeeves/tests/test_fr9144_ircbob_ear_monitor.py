@@ -20,6 +20,9 @@ def _run(digest_home: Path, *extra: str) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["BOB_DIGEST_HOME"] = str(digest_home)
     env["JEEVES_HOME"] = str(digest_home / "jeeves-home")
+    # Match build-jeeves CI (JEEVES_MONITOR_LIVE_REPORT_FIXTURE=none) so stale-digest
+    # subprocess tests do not flake on seats that can reach live /report (FR #14080).
+    env.setdefault("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", "none")
     (digest_home / "jeeves-home").mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, str(MONITOR), "--digest-home", str(digest_home), *extra]
     return subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env)
