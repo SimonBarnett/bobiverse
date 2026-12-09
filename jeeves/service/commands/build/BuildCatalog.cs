@@ -26,14 +26,7 @@ public static class BuildCatalog
         var runs = new Dictionary<string, List<CiRun>>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in rows)
         {
-            var code = "";
-            var name = row.Name;
-            var coded = CodeName.Match(name);
-            if (coded.Success)
-            {
-                code = coded.Groups["code"].Value;
-                name = coded.Groups["name"].Value;
-            }
+            var (code, name) = CodeAndName(row);
             var indent = code.Length == 0 ? "" : new string(' ', 2 * code.Count(ch => ch == '.'));
             var label = code.Length == 0 ? name : indent + code + " " + name;
             var ver = row.Version.Length == 0 ? CurrentVersion(row.Repo, versions) : row.Version;
@@ -43,6 +36,22 @@ public static class BuildCatalog
         lines.Add("build: !build | !build <n> [version] [ref] | !build tests-only|dry-run <n> [version] [ref]");
         lines.Add("build: !build preflight|status|cancel <n> | !build status | !build help  (version default: next patch)");
         return lines;
+    }
+
+    static (string Code, string Name) CodeAndName(Row row)
+    {
+        var code = row.Code;
+        var name = row.Name;
+        if (code.Length == 0)
+        {
+            var coded = CodeName.Match(name);
+            if (coded.Success)
+            {
+                code = coded.Groups["code"].Value;
+                name = coded.Groups["name"].Value;
+            }
+        }
+        return (code, name);
     }
 
     static bool SkipLookup() =>
@@ -310,7 +319,14 @@ public static class BuildCatalog
                 {
                     continue;
                 }
-                rows.Add(new Row(name, repo, Text(item, "install"), Text(item, "version"), Text(item, "ref"), yml));
+                rows.Add(new Row(
+                    name,
+                    repo,
+                    Text(item, "install"),
+                    Text(item, "version"),
+                    Text(item, "ref"),
+                    yml,
+                    Text(item, "code")));
             }
             return rows;
         }
@@ -364,5 +380,5 @@ public static class BuildCatalog
     static string Text(JsonElement item, string name) =>
         item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
-    public sealed record Row(string Name, string Repo, string Install, string Version, string Ref, string Yml);
+    public sealed record Row(string Name, string Repo, string Install, string Version, string Ref, string Yml, string Code);
 }
