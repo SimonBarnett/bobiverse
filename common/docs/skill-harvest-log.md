@@ -808,6 +808,14 @@ Jeeves complete_job_by_ref matches DONE on repo+id+task only (never repo+id fall
 
 Books: bobiverse-jeeves. Refs: SimonBarnett/bobiverse#5096 SimonBarnett/bobiverse#5095
 
+## 2026-12-09 - harvest lesson #14199 (bobiverse-jeeves-monitor)
+
+| Lesson | Fix / book |
+|--------|------------|
+| opencode_seats under-count with monitor never Start-BobWorker | Report-only: TipForm Agents starts seats; file one bobiverse FR/day per seen key after de-dup; never Start-BobWorker from monitor |
+
+Books: bobiverse-jeeves-monitor. Tip FR #14199. Refs: SimonBarnett/bobiverse#14199; closed twins #14076 #12038 #10690 #9377 #9351
+
 ## 2026-11-24 FR #9637 bobiverse body require_machine no longer pins
 
 For `SimonBarnett/bobiverse`, `infer_require_machine` ignores dedicated body `require_machine:` / `=` lines (and other title/body text cues). Pins require `needs-<machine>` / `require_machine:<machine>` labels, hard issue pins, or operator `!pin`. Body lines remain as ops notes. Supersedes earlier FR #4512 wording that dedicated body lines still pinned bobiverse (see also lines that document soft-cue vs dedicated-line for bobiverse).
