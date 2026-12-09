@@ -95,13 +95,14 @@ namespace BobDialogs
             return false;
         }
 
-        /// <summary>FR #12044 / #12053: monitor arm-next-tick sleeps minutes before logging.</summary>
+        /// <summary>FR #12044 / #12053 / #13770: monitor keepers sit quiet on purpose.</summary>
         static bool BobiverseMonitorSleeperExempt(string cmdline)
         {
             if (string.IsNullOrEmpty(cmdline))
                 return false;
             string low = cmdline.ToLowerInvariant().Replace('/', '\\');
-            return low.IndexOf("arm-next-tick.ps1", StringComparison.Ordinal) >= 0;
+            return low.IndexOf("arm-next-tick.ps1", StringComparison.Ordinal) >= 0
+                || low.IndexOf("jeeves-monitor-keep.ps1", StringComparison.Ordinal) >= 0;
         }
 
         /// <summary>FR #12597: Roslyn VBCSCompiler server sits idle between compiles.</summary>
