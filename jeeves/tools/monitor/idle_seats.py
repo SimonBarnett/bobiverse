@@ -68,12 +68,15 @@ def _chair_clear_idle_with_open_when_healed(
     if _idle_with_open_work_starve(findings):
         return []
     try:
+        import fr_digest_auto_close as fdac
         import stall_filer as sf
 
         home = ops_home(chair, digest)
         return sf.maybe_close_healed_idle_with_open_work_intakes(
             starve_active=False,
             home=home,
+            list_open_issues=fdac.default_list_open_issues,
+            close_issue=fdac.default_close_issue,
         )
     except Exception:
         return []

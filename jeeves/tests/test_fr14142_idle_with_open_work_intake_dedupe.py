@@ -127,6 +127,37 @@ def test_fr14142_maybe_close_when_starve_gone(tmp_path):
     assert sf.IDLE_WITH_OPEN_WORK_FP not in sf.load_state(home).get("fps", {})
 
 
+def test_fr14142_chair_clear_wires_github_close(tmp_path, monkeypatch):
+    """Hostile: production heal path must pass close_issue (not test-only inject)."""
+    chair = tmp_path / ".jeeves"
+    digest = tmp_path / ".bobiverse"
+    chair.mkdir()
+    digest.mkdir()
+    closed: list[int] = []
+
+    def _close(_repo: str, num: int, _comment: str):
+        closed.append(num)
+
+    import fr_digest_auto_close as fdac
+
+    monkeypatch.setattr(fdac, "default_close_issue", _close)
+    monkeypatch.setattr(fdac, "default_list_open_issues", lambda _r: [])
+
+    sf.save_state(
+        chair,
+        {
+            "fps": {
+                sf.IDLE_WITH_OPEN_WORK_FP: {"issue": 999, "last_at": 1.0},
+            },
+            "hour": 0,
+            "hour_count": 0,
+        },
+    )
+    acts = idle_seats._chair_clear_idle_with_open_when_healed(chair, digest, [])
+    assert any(a.get("action") == "closed" for a in acts)
+    assert closed == [999]
+
+
 def test_fr14142_skip_close_while_starve_active(tmp_path):
     home = tmp_path / ".jeeves"
     home.mkdir()
