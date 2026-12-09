@@ -31,7 +31,11 @@ Auth: **report / intake / jira / hours need no password** (v0.1.16). Nothing to 
 | GET | `/bob/v1/hours?user=…&from=…&to=…` | List entries (Europe/London days); optional `agent`/`customer`/`project`/`ticket`/`status` |
 | GET | `/bob/v1/hours/summary?user=…&date=…` | Day totals: raw + de-overlapped minutes, overlaps |
 | GET | `/bob/v1/hours/export?user=…&format=csv\|json` | Export entries |
-| GET | `/bob/v1/builds` | Build catalog JSON array from digest-home `builds-catalog.json` (FR #8490); **open, no secret** |
+| GET | `/bob/v1/builds` | Build catalog JSON array from digest-home `builds-catalog.json` (FR #8490); **open read, no secret** |
+| PUT | `/bob/v1/builds` | Replace whole catalog array — peer allow-list **`BOB_REPORT_ALLOW`** (FR #14212) |
+| POST | `/bob/v1/builds` | Upsert one catalog row by `name` — **`BOB_REPORT_ALLOW`** |
+| PATCH | `/bob/v1/builds` | Merge one existing row — **`BOB_REPORT_ALLOW`** |
+| DELETE | `/bob/v1/builds` | Remove row by `name` — **`BOB_REPORT_ALLOW`** |
 | GET | `/bob/v1/models` | Fleet Weights JSON: nested `clis` (per-CLI model→context→efforts from `models-valid-combos.json`) + `agents` selections (BOB-01 / FR #8707 / FR #8819); **open, no secret** |
 | PUT | `/bob/v1/models` | Persist Weights full replace; agent `cli` read-only (FR #8819); IIS `BobModelsWebhook` forwards GET\|HEAD\|POST\|PUT (FR #9273); PATCH stays blocked at IIS |
 | GET | `/bob/v1/gitcust` | Priority customer catalog. Each customer has `name`, `path`, and `tasks` (`kind` `sc`\|`so`\|`wbs`, free-text `title`, `path`). No top-level `tasks` array. A stored flat `tasks` list is folded under the customer on read. FR #9982. |
@@ -85,7 +89,7 @@ curl -sS "https://bob.ntsa.uk/bob/v1/report"
 
 ### GET builds catalog (FR #8490)
 
-Serves the validated JSON array from digest-home `builds-catalog.json` (missing file → `[]`). Each entry needs `name`, `yml` (`owner/repo` or `owner/repo:path`; path may not contain `..`, absolute/drive forms, or `?#%`/whitespace), `output` (artifact export dir; no whitespace), `install` (`fleet` or a machine id); optional `dep` (list, documentation only), `version` (numeric `x.y.z` / `x.y.z.w`), `ref`. Invalid rows are skipped. Chair `!build` loads the digest-home file first and only falls back to this HTTP endpoint when local catalogs are empty (FR #8770). Ops `!build n` builds the selected `yml` path, copies pack artifacts into `output`, then reinstalls on `install` (fleet expands from `registered-machines.json`). Example seed: `common/defaults/builds-catalog.example.json`.
+Serves the validated JSON array from digest-home `builds-catalog.json` (missing file → `[]`). Each entry needs `name`, `yml` (`owner/repo` or `owner/repo:path`; path may not contain `..`, absolute/drive forms, or `?#%`/whitespace), `output` (artifact export dir; no whitespace), `install` (`fleet` or a machine id); optional `dep` (list, documentation only), `version` (numeric `x.y.z` / `x.y.z.w`), `ref`. Invalid rows are skipped. Chair `!build` loads the digest-home file first and only falls back to this HTTP endpoint when local catalogs are empty (FR #8770). Ops `!build n` builds the selected `yml` path, copies pack artifacts into `output`, then reinstalls on `install` (fleet expands from `registered-machines.json`). Example seed: `common/defaults/builds-catalog.example.json`. **Writes** (`PUT` / `POST` / `PATCH` / `DELETE`) use the peer allow-list documented below (FR #14212).
 
 ```bash
 curl -sS "https://bob.ntsa.uk/bob/v1/builds"
@@ -257,6 +261,42 @@ curl -sS -X POST "https://bob.ntsa.uk/bob/v1/hours/<id>/withdraw" -H "Content-Ty
 curl -sS "https://bob.ntsa.uk/bob/v1/hours?user=SimonB&from=2026-10-08&to=2026-10-08"
 curl -sS "https://bob.ntsa.uk/bob/v1/hours/summary?user=SimonB&date=2026-10-08"
 curl -sS "https://bob.ntsa.uk/bob/v1/hours/export?user=SimonB&from=2026-10-08&to=2026-10-08&format=csv"
+```
+
+### Builds catalog (FR #8490 / write FR #14212)
+
+`GET /bob/v1/builds` returns a JSON array of catalog rows (`name`, `yml`, `output`, `install`, `dep`, `version`, `ref`). Schema and validation live in `common/scripts/builds_catalog.py`. Writes persist to `builds-catalog.json` under digest home (and to gitjobs SQL when configured).
+
+| Verb | Body | Effect |
+|------|------|--------|
+| PUT | JSON array of row objects | Replace whole catalog |
+| POST | One row object | Insert or replace row with same `name` |
+| PATCH | Object with required `name` plus fields to change | Merge onto existing row |
+| DELETE | `?name=<display name>` and/or `{"name":"<display name>"}` | Remove row |
+
+Allow-listed peers only (`BOB_REPORT_ALLOW`). Foreign peer → `403` `allowlist required`. Bad schema → `400` with `error`. Missing row on PATCH/DELETE → `404`. Body cap 256 KiB → `413`.
+
+```bash
+# Read (public)
+curl -sS "https://bob.ntsa.uk/bob/v1/builds"
+
+# Replace catalog (loopback / allow-listed peer only)
+curl -sS -X PUT "http://127.0.0.1:7700/bob/v1/builds" \
+  -H "Content-Type: application/json" \
+  -d '[{"name":"Example MSI","yml":"SimonBarnett/bobiverse","output":"D:\\\\Temp\\\\out","install":"fleet","dep":["bob-ear"],"version":"","ref":"main"}]'
+
+# Upsert one row
+curl -sS -X POST "http://127.0.0.1:7700/bob/v1/builds" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Example MSI","yml":"SimonBarnett/bobiverse","output":"D:\\\\Temp\\\\out","install":"fleet","dep":[],"version":"1.2.3","ref":"main"}'
+
+# Patch version on an existing row
+curl -sS -X PATCH "http://127.0.0.1:7700/bob/v1/builds" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Example MSI","version":"1.2.4"}'
+
+# Delete by name
+curl -sS -X DELETE "http://127.0.0.1:7700/bob/v1/builds?name=Example%20MSI"
 ```
 
 ## Local assert

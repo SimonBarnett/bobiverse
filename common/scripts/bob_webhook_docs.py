@@ -577,18 +577,53 @@ def _inbound() -> list[DocEntry]:
             method="GET",
             path=bobcallback.BUILDS_PATH,
             direction="in",
-            purpose="List published bobiverse build artefacts for downloads / ops.",
-            callers="Downloads page, operators.",
-            auth="None.",
+            purpose="List numbered !build catalog rows from digest-home builds-catalog.json.",
+            callers="Downloads page, chair !build list fallback, operators.",
+            auth="None. Open read.",
             request_schema="No body.",
-            response_schema="JSON builds catalog from builds_catalog.py.",
+            response_schema="JSON array of {name,yml,output,install,dep,version,ref} from builds_catalog.py.",
             example_request="GET https://bob.ntsa.uk/bob/v1/builds",
-            status_codes="200 JSON.",
+            status_codes="200 JSON array (missing file -> []).",
             retry_idempotency="Safe GET.",
             rate_limits="Proxy only.",
-            reachability="Public Cloudflare when rewrite/deployed; see builds_catalog.",
+            reachability="Public Cloudflare when BobBuildsWebhook rewrite is deployed.",
             source="common/scripts/builds_catalog.py, common/scripts/bobcallback.py",
-            fr="FR #6453 / builds catalog",
+            fr="FR #8490 / FR #6453",
+            html_rel="docs/webhooks/builds.html",
+        ),
+        DocEntry(
+            slug="builds-write",
+            title="Builds catalog (PUT/PATCH/POST/DELETE)",
+            method="PUT|PATCH|POST|DELETE",
+            path=bobcallback.BUILDS_PATH,
+            direction="in",
+            purpose=(
+                "Persist digest-home builds-catalog.json: PUT replace array, POST upsert by name, "
+                "PATCH merge one row, DELETE remove one name (FR #14212)."
+            ),
+            callers="Allow-listed ops agents on loopback or trusted peers.",
+            auth=(
+                "Peer allow-list BOB_REPORT_ALLOW (comma-separated IPs). "
+                "Unset env defaults to 127.0.0.1 and ::1 only. Empty allow-list refuses all writes (403 allowlist required)."
+            ),
+            request_schema=(
+                "PUT: JSON array of catalog row objects. POST: one row object. "
+                "PATCH: object with required name plus fields to merge. "
+                "DELETE: query ?name= and/or JSON {name}."
+            ),
+            response_schema="200 JSON array after write; 400/403/404/413 JSON {error}.",
+            example_request=(
+                "PUT http://127.0.0.1:7700/bob/v1/builds\n"
+                "Content-Type: application/json\n\n"
+                '[{"name":"Example","yml":"SimonBarnett/bobiverse","output":"D:\\\\Temp\\\\out",'
+                '"install":"fleet","dep":[],"version":"","ref":"main"}]'
+            ),
+            status_codes="200 success; 400 schema; 403 allowlist required; 404 missing row; 413 body too large; 500 write failed.",
+            retry_idempotency="PUT/POST/PATCH are upsert-style; safe to retry after 503.",
+            rate_limits="No per-route HTTP rate cap beyond allow-list; body max 256 KiB.",
+            reachability="Loopback :7700 and any peer on BOB_REPORT_ALLOW; not a public write surface.",
+            source="common/scripts/builds_catalog.py, common/scripts/bobcallback.py",
+            fr="FR #14212 / FR #14213",
             html_rel="docs/webhooks/builds.html",
         ),
     ]

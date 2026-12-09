@@ -30,7 +30,7 @@ a.brand:focus{outline:2px solid #0645ad;outline-offset:2px}
 <a class="brand" href="/"><img class="brand-logo" src="/jeeves/assets/ntsa-gut-logo.png" alt="NTSA" width="36" height="36"/><span class="brand-text"><strong>bob.ntsa.uk</strong><span>Webhooks</span></span></a> <span class="meta">· <a href="index.html">Webhooks</a> · Builds catalog</span>
 <h1>Builds catalog</h1>
 </header>
-<p><code>GET /bob/v1/builds</code> — published build catalogue.</p>
+<p><code>GET /bob/v1/builds</code> — published build catalogue (open read). <code>PUT|PATCH|POST|DELETE</code> persist digest-home <code>builds-catalog.json</code> for allow-listed peers (FR #14212).</p>
 <p class="nav"><a href="index.html">Webhooks &amp; API index</a></p>
 <section id="builds-get">
 <h2>Builds catalog (GET) <span class="badge">GET /bob/v1/builds</span></h2>
@@ -48,6 +48,37 @@ a.brand:focus{outline:2px solid #0645ad;outline-offset:2px}
 <pre>GET https://bob.ntsa.uk/bob/v1/builds</pre>
 </section>
 
-<footer class="meta" style="margin-top:2.5rem">FR #6453 · static read-only docs · no secrets</footer>
+<section id="builds-write">
+<h2>Builds catalog (writes) <span class="badge">PUT|PATCH|POST|DELETE /bob/v1/builds</span></h2>
+<p><strong>Direction:</strong> in · <strong>Purpose:</strong> Replace or edit the numbered !build catalog without hand-editing JSON on walrus (FR #14212).</p>
+<p><strong>Who calls it:</strong> Ops agents on loopback or other peers on the allow-list.</p>
+<p><strong>Auth (named only):</strong> Peer allow-list <code>BOB_REPORT_ALLOW</code> (comma-separated IPs). When unset, only <code>127.0.0.1</code> and <code>::1</code>. Empty allow-list refuses every write (<code>403</code> JSON <code>allowlist required</code>). GET stays public.</p>
+<p><strong>Request schema:</strong> PUT — JSON array of row objects (<code>name</code>, <code>yml</code>, <code>output</code>, <code>install</code>, optional <code>dep</code>, <code>version</code>, <code>ref</code>). POST — one row object (upsert by <code>name</code>). PATCH — object with required <code>name</code> plus fields to merge. DELETE — <code>?name=</code> query and/or JSON <code>{&quot;name&quot;:&quot;…&quot;}</code>.</p>
+<p><strong>Response schema:</strong> <code>200</code> with JSON array after successful write; errors as <code>{&quot;error&quot;:&quot;…&quot;}</code>.</p>
+<p><strong>Status codes:</strong> 200 / 400 schema / 403 allowlist / 404 missing row / 413 body too large / 500 write failed.</p>
+<p><strong>Retry / idempotency:</strong> POST upserts; PUT replaces; safe to retry after transient 503.</p>
+<p><strong>Rate limits:</strong> Body max 256 KiB; no separate HTTP rate cap beyond allow-list.</p>
+<p><strong>Reachability:</strong> <code>http://127.0.0.1:7700/bob/v1/builds</code> for trusted peers — not a public write API.</p>
+<p><strong>Source:</strong> <code>common/scripts/builds_catalog.py, common/scripts/bobcallback.py</code> · <strong>Related:</strong> FR #14212 / FR #14213</p>
+<p><strong>Redacted examples</strong></p>
+<pre>PUT http://127.0.0.1:7700/bob/v1/builds
+Content-Type: application/json
+
+[{"name":"Example","yml":"SimonBarnett/bobiverse","output":"D:\\Temp\\out","install":"fleet","dep":[],"version":"","ref":"main"}]
+
+POST http://127.0.0.1:7700/bob/v1/builds
+Content-Type: application/json
+
+{"name":"Example","yml":"SimonBarnett/bobiverse","output":"D:\\Temp\\out","install":"fleet","dep":[],"version":"1.2.3","ref":"main"}
+
+PATCH http://127.0.0.1:7700/bob/v1/builds
+Content-Type: application/json
+
+{"name":"Example","version":"1.2.4"}
+
+DELETE http://127.0.0.1:7700/bob/v1/builds?name=Example</pre>
+</section>
+
+<footer class="meta" style="margin-top:2.5rem">FR #6453 / FR #14212 · static read-only docs · no secrets</footer>
 </body>
 </html>
