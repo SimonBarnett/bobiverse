@@ -874,6 +874,45 @@ def return_job_to_unaccepted(
                             home, gave_up_by, only_if_work_contains=ident_clear
                         )
                 return "ok", fin
+            checkout_fault = gitclaim.is_seat_missing_repo_clone_reason(reason)
+            if (
+                checkout_fault
+                and str(job.get("task") or "").upper() == "MRB"
+            ):
+                repo_s = str(job.get("repo") or repo).strip()
+                ident_s = str(job.get("id") or ident).strip()
+                if gitclaim.finalize_mrb_when_absent_from_open_set(
+                    doc,
+                    home,
+                    repo_s,
+                    ident_s,
+                    url=str(job.get("url") or ""),
+                ):
+                    fin = None
+                    for item in doc.get("done") or []:
+                        if isinstance(item, dict) and _same_repo(
+                            item.get("repo"), repo_s
+                        ) and str(item.get("task") or "").upper() == "MRB" and str(
+                            item.get("id")
+                        ) == (
+                            ident_s
+                            if ident_s.startswith("#")
+                            else f"#{ident_s.lstrip('#')}"
+                        ):
+                            fin = dict(item)
+                            break
+                    try:
+                        gitclaim._write_queue(gitclaim.queue_path(home), doc)
+                    except OSError:
+                        return "error", None
+                    ident_clear = str(ident_s or ident or "").lstrip("#")
+                    if gave_up_by and ident_clear:
+                        with contextlib.suppress(Exception):
+                            bobreport.clear_seat_doing(
+                                home, gave_up_by, only_if_work_contains=ident_clear
+                            )
+                    return "ok", fin or job
+                job["mrb_pr_state_hold"] = True
             # FR #3277 / #4658: author or pusher self-MRB GIVEUP must not burn the
             # GIVEUP_NEEDS_HUMAN_COUNT budget or stamp needs_human. The seat is
             # excluded; a fresh seat must stay offerable.
@@ -929,12 +968,13 @@ def return_job_to_unaccepted(
                 self_mrb_giveup
                 or out_of_fuel_giveup
                 or skill_dag_down_giveup
-            or console_closed_giveup
-            or no_terminal_giveup
-            or head_mismatch_giveup
-            or infra_soft_giveup
-            or already_finished_nonterminal
-        )
+                or console_closed_giveup
+                or no_terminal_giveup
+                or head_mismatch_giveup
+                or infra_soft_giveup
+                or already_finished_nonterminal
+                or checkout_fault
+            )
             for k in ("nick", "accepted_ts", "offered_to", "offered_ts", "offered_channel", "channel"):
                 job.pop(k, None)
             try:
@@ -1297,7 +1337,7 @@ def handle_shop_worker_line(
                     if stamped is not None:
                         out["job"] = stamped
                         out["not_run_nack"] = True
-                if gitclaim.is_no_clone_nack_reason(reason):
+                if gitclaim.is_seat_missing_repo_clone_reason(reason):
                     with contextlib.suppress(Exception):
                         if gitclaim.stamp_seat_no_clone_repo(
                             home, nick=nick, repo=parsed.repo
@@ -1336,7 +1376,7 @@ def handle_shop_worker_line(
         except Exception:  # noqa: BLE001
             pass
         # FR #8153: post-ACK no-clone NACK also blocks the repo for this seat.
-        if parsed.verb == "NACK" and gitclaim.is_no_clone_nack_reason(reason):
+        if parsed.verb == "NACK" and gitclaim.is_seat_missing_repo_clone_reason(reason):
             with contextlib.suppress(Exception):
                 if gitclaim.stamp_seat_no_clone_repo(home, nick=nick, repo=parsed.repo):
                     out["no_clone_repo"] = True
@@ -1351,6 +1391,10 @@ def handle_shop_worker_line(
                 )
                 if stamped is not None:
                     out["deterministic_nack"] = True
+        if parsed.verb == "GIVEUP" and gitclaim.is_seat_missing_repo_clone_reason(reason):
+            with contextlib.suppress(Exception):
+                if gitclaim.stamp_seat_no_clone_repo(home, nick=nick, repo=parsed.repo):
+                    out["no_clone_repo"] = True
         # FR #9698: disk GIVEUP/NACK -> one machine-pinned Jeeves-agent issue.
         with contextlib.suppress(Exception):
             import disk_starvation_chair_file as _dscf
