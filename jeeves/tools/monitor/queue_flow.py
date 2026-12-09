@@ -241,6 +241,87 @@ def _pin_zero_seat_note(unaccepted: list[dict], digest_doc: dict) -> str | None:
     return "offer queue gated: require_machine pins only (seats present on pin machines)"
 
 
+def _missing_queue_live_flow(
+    chair: Path,
+    digest: Path,
+    ops: Path,
+    qpath: Path,
+    overlay: dict,
+    file_probe_finding: str,
+) -> tuple[dict, int]:
+    """FR #14207: missing local queue.json soft-passes the file probe only."""
+    notes: list[str] = [
+        "non-chair soft-ok (missing queue file probe only; FR #14207): "
+        + file_probe_finding,
+        (
+            f"FR #8579 non-chair overlay: live ts={overlay.get('live_report_ts')} "
+            f"chairNick={overlay.get('live_chair_nick')} "
+            f"unaccepted={overlay.get('live_queue_unaccepted')} "
+            f"accepted={overlay.get('live_queue_accepted')}"
+        ),
+    ]
+    findings: list[str] = []
+    offerable_n = 0
+    idle_seat_count = 0
+    unaccepted_count = overlay.get("live_queue_unaccepted")
+    try:
+        import _common as _monitor_common
+        import idle_seats as _idle
+
+        doc = _monitor_common.fetch_live_report()
+        if isinstance(doc, dict) and isinstance(doc.get("queue"), dict):
+            queue = doc["queue"]
+            rows = [r for r in (queue.get("unaccepted") or []) if isinstance(r, dict)]
+            unaccepted_count = len(rows)
+            machines_raw = doc.get("machines") if isinstance(doc.get("machines"), dict) else {}
+            machines, dropped = _idle._drop_stale_worker_machines(machines_raw)
+            if dropped:
+                notes.append("skipped workers_stale machines: " + ", ".join(dropped))
+            idle_rows = _idle.collect_idle_shop_seats(machines)
+            idle_seat_count = len(idle_rows)
+            now = time.time()
+            pending = sum(1 for r in rows if _idle.row_offer_pending(r, now=now))
+            if pending:
+                notes.append(
+                    f"{pending} unaccepted row(s) offered_to awaiting ACK "
+                    "(excluded from starve; FR #1625)"
+                )
+            est = _idle.estimate_offerable_from_report(
+                rows, idle_rows, now, machines=machines
+            )
+            offerable_n = int(est or 0)
+            if offerable_n > 0 and idle_seat_count > 0:
+                findings.append(
+                    f"true starve: ungated_offerable={offerable_n} "
+                    f"idle_seats={idle_seat_count} (live report; FR #14207)"
+                )
+            elif idle_seat_count > 0 and rows:
+                notes.append(
+                    f"{idle_seat_count} idle seat(s); offerable={offerable_n} "
+                    f"from live estimate (unaccepted={len(rows)}; FR #14207)"
+                )
+            notes.append("live-report offerable estimate (FR #8866/#14207)")
+    except Exception:
+        notes.append("live-report queue flow skipped (import/parse error)")
+
+    ok = not findings
+    payload = {
+        "ok": ok,
+        "findings": findings,
+        "notes": notes,
+        "chair_home": str(chair),
+        "ops_home": str(ops),
+        "queue_path": str(qpath),
+        "unaccepted_count": unaccepted_count,
+        "offerable_count": offerable_n if idle_seat_count else None,
+        "offerable_for_idle_seats": offerable_n,
+        "idle_seat_count": idle_seat_count,
+        "offerable_estimate": True,
+    }
+    payload.update(overlay)
+    return payload, EXIT_OK if ok else EXIT_FINDING
+
+
 def _pin_ledger_starve_keys(home: Path, unaccepted: list[dict]) -> list[str]:
     """FR #2446: living require_machine rows where every live pin-machine seat GIVEUP'd."""
     try:
@@ -271,28 +352,13 @@ def check(args):
     ops = ops_home(chair, digest)
     queue = _load_json(qpath)
     if queue is None:
-        findings.append(f"queue.json missing at {ops} (chair={chair} digest={digest})")
+        file_probe = f"queue.json missing at {ops} (chair={chair} digest={digest})"
         overlay = non_chair_overlay(chair, digest, require_missing_queue=True)
         if overlay:
-            notes.append(f"non-chair soft-ok (live /report fresh): {findings[0]}")
-            notes.append(
-                f"FR #8579 non-chair overlay: live ts={overlay.get('live_report_ts')} "
-                f"chairNick={overlay.get('live_chair_nick')} "
-                f"unaccepted={overlay.get('live_queue_unaccepted')} "
-                f"accepted={overlay.get('live_queue_accepted')}"
+            return _missing_queue_live_flow(
+                chair, digest, ops, qpath, overlay, file_probe
             )
-            payload = {
-                "ok": True,
-                "findings": [],
-                "notes": notes,
-                "chair_home": str(chair),
-                "ops_home": str(ops),
-                "queue_path": str(qpath),
-                "unaccepted_count": overlay.get("live_queue_unaccepted"),
-                "offerable_count": None,
-            }
-            payload.update(overlay)
-            return (payload, EXIT_OK)
+        findings.append(file_probe)
         return (
             {"ok": False, "findings": findings, "notes": notes, "chair_home": str(chair)},
             EXIT_FINDING,
