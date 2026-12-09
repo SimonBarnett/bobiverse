@@ -21,7 +21,6 @@ from _common import (
     EXIT_ERROR,
     EXIT_FINDING,
     EXIT_OK,
-    ensure_script_dir_on_path,
     non_chair_overlay,
     resolve_homes,
     run_check,
@@ -41,15 +40,9 @@ def ordered_restart_allowed(*, overlay: bool) -> bool:
 
 def _try_load_clf():
     """FR #11965 / #12177: bounded upward walk; no Path.parents[N]."""
-    found = ensure_script_dir_on_path(
-        "chair_log_freshness.py",
-        start=Path(__file__).resolve().parent,
-    )
-    if found is None:
-        return None
-    import chair_log_freshness as clf  # noqa: WPS433
+    from _common import try_load_chair_log_freshness_module
 
-    return clf
+    return try_load_chair_log_freshness_module(start=Path(__file__).resolve().parent)
 
 
 def _load_clf():
@@ -122,14 +115,32 @@ def check(args):
     listen = _port_listening(BOBCALLBACK_PORT)
     chair_up = svc.lower() == "running" or listen
 
+    overlay = non_chair_overlay(chair, digest, require_missing_queue=False)
     clf = _try_load_clf()
     if clf is None:
+        if overlay is not None:
+            notes.append(CHAIR_LOG_FRESHNESS_MISSING)
+            notes.append(
+                "soft-ok non_chair_overlay missing chair_log_freshness helper (FR #14196)"
+            )
+            payload = {
+                "ok": True,
+                "skipped": "non_chair_overlay",
+                "services": {"ircJeeves": svc},
+                "stalled": False,
+                "stall": None,
+                "findings": [],
+                "notes": notes,
+                "marker": "fr9871_cmd_trace_stall",
+                "require_machine_live": "walrus",
+            }
+            payload.update(overlay)
+            return payload, EXIT_OK
         if not chair_up:
             notes.append(
                 f"soft-ok chair not local (ircJeeves={svc} listen:{BOBCALLBACK_PORT}={listen}); FR #8579"
             )
             notes.append(CHAIR_LOG_FRESHNESS_MISSING)
-            overlay = non_chair_overlay(chair, digest, require_missing_queue=False)
             payload = {
                 "ok": True,
                 "skipped": "chair_not_local",

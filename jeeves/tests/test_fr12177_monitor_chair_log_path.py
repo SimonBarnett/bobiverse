@@ -83,7 +83,7 @@ def test_shallow_non_chair_missing_helper_soft_ok(tmp_path: Path, check: str):
     assert r.returncode == 0, (r.stderr, r.stdout)
     payload = _last_json(r.stdout)
     assert payload["ok"] is True
-    assert payload.get("skipped") == "chair_not_local"
+    assert payload.get("skipped") in ("chair_not_local", "non_chair_overlay")
     assert payload.get("findings") == []
     notes = " ".join(str(n) for n in (payload.get("notes") or []))
     assert MISSING_MSG in notes
@@ -146,6 +146,7 @@ def test_missing_helper_named_exit2_when_chair_marked_up(
             "probe_local_health",
             lambda *a, **k: (True, {"ok": True}),
         )
+    monkeypatch.setattr(mod, "non_chair_overlay", lambda *a, **k: None)
 
     class Args:
         chair_home = str(tmp_path / "chair")
