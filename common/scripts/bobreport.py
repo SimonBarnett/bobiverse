@@ -454,6 +454,9 @@ _TRAY_MACHINE_EXPORT_KEYS = (
     "workers_stale",
     "workers_stale_age_s",
     "digest_post_failed",
+    # FR #7669 / #10672 / #14200: remote opencode_seats reads these from GET /report.
+    "seat_target",
+    "empty_online_disabled",
     "copilot_seats",
 )
 # FR #7366: Jeeves fleet meters must not stick on machines.* (stale ear copies).

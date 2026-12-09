@@ -228,17 +228,29 @@ def under_count_suppressed(ent: dict[str, Any] | None) -> str:
     kind = str(ent.get("kind") or "").strip().lower()
     if kind and "opencode" not in kind:
         return "machine_kind"
-    rows = ent.get("worker_list") if isinstance(ent.get("worker_list"), list) else ent.get("workers")
+    kinds = _worker_kind_set(ent)
+    if kinds and "opencode" not in kinds:
+        return "kind_not_opencode"
+    return ""
+
+
+def _worker_kind_set(ent: dict[str, Any]) -> set[str]:
+    """Kinds from worker_list and workers (list or pid-keyed dict)."""
     kinds: set[str] = set()
-    if isinstance(rows, list):
+    for key in ("worker_list", "workers"):
+        raw = ent.get(key)
+        if isinstance(raw, list):
+            rows = raw
+        elif isinstance(raw, dict):
+            rows = raw.values()
+        else:
+            continue
         for row in rows:
             if isinstance(row, dict):
                 one = str(row.get("kind") or "").strip().lower()
                 if one:
                     kinds.add(one)
-    if kinds and "opencode" not in kinds:
-        return "kind_not_opencode"
-    return ""
+    return kinds
 
 
 def select_opencode_workers(
