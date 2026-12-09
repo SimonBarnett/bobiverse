@@ -394,7 +394,7 @@ function Get-BobiverseEarServiceHome {
       FR #2943 / VISION S3: home the live ircBob ear drains (LocalSystem Start-Bob -> InstallRoot\home).
       Interactive tray / Restart-BobEar must write depart-request + departure PRIVMSG here - not
       %USERPROFILE%\.bobiverse - or the announce never reaches IRC.
-      Override: BOB_EAR_HOME. Else InstallRoot\home, else NSSM AppDirectory parent\home, else product root\home.
+      Override: BOB_EAR_HOME. Else NSSM AppDirectory parent\home (FR #14189), else InstallRoot\home, else product root\home.
     #>
     param(
         [string]$ServiceName = 'ircBob',
@@ -404,10 +404,7 @@ function Get-BobiverseEarServiceHome {
     if ($ov) {
         try { return [IO.Path]::GetFullPath($ov) } catch { return $ov }
     }
-    $root = ([string]$InstallRoot).Trim()
-    if ($root) {
-        try { return [IO.Path]::GetFullPath((Join-Path $root 'home')) } catch { return (Join-Path $root 'home') }
-    }
+    # FR #14189: live NSSM AppDirectory beats script-derived InstallRoot\home (nested bob\bob\scripts layout).
     try {
         $k = "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName\Parameters"
         if (Test-Path -LiteralPath $k) {
@@ -419,6 +416,10 @@ function Get-BobiverseEarServiceHome {
             }
         }
     } catch { }
+    $root = ([string]$InstallRoot).Trim()
+    if ($root) {
+        try { return [IO.Path]::GetFullPath((Join-Path $root 'home')) } catch { return (Join-Path $root 'home') }
+    }
     try {
         if (Get-Command Get-BobiverseProductRoot -ErrorAction SilentlyContinue) {
             $pr = [string](Get-BobiverseProductRoot -Product bob)

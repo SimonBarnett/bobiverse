@@ -6,6 +6,8 @@
   FR #2943 / VISION S3: write depart-request + departure PRIVMSG to the *service* ear home
   (InstallRoot\home under LocalSystem Start-Bob), not %USERPROFILE%\.bobiverse. Aligns with
   Watch-BobTray Write-BobTrayIrcDepartureAnnounce (outbox + drain) then Restart-Service.
+  FR #14189: resolve home from running ircBob (NSSM AppDirectory via Get-BobiverseEarServiceHome),
+  not script-path InstallRoot\home alone; never mkdir a second home on lookup failure.
 #>
 [CmdletBinding()]
 param(
@@ -29,7 +31,13 @@ if (Get-Command Get-BobiverseEarServiceHome -ErrorAction SilentlyContinue) {
 if (-not $BobHome) {
     $BobHome = Join-Path $InstallRoot 'home'
 }
-New-Item -ItemType Directory -Force -Path $BobHome | Out-Null
+if (-not (Test-Path -LiteralPath $BobHome)) {
+    try {
+        New-Item -ItemType Directory -Force -Path $BobHome | Out-Null
+    } catch {
+        Write-Warning ("FR#14189 ear service home mkdir skipped (use live service home): {0}" -f $_.Exception.Message)
+    }
+}
 Write-Host "INFO ear service home=$BobHome"
 
 # Signal file for ear (_maybe_depart_request) + direct outbox announce (FR #2943 / tray parity).
