@@ -1,6 +1,14 @@
 # Skill harvest log
 
 
+## 2026-12-09 - Airc nick silent while the service is still running
+
+| Field | Value |
+|-------|-------|
+| Lesson | A Running Airc process that has dropped IRC is not healed by sc start (1056). Hide SDDL can make even an elevated token OpenService 5. SYSTEM stop, wait for STOPPED, then start, then an echo DONE, is the recovery. Ship a SYSTEM watchdog binary (FR #14171). Do not delete the schtask before reading Last Result. |
+| Evidence | apidev_console silent from 2026-12-08 17:04 until 2026-12-09 09:33 after stop/start. Ear outbox caught up the whole time. |
+| Refs | Refs SimonBarnett/bobiverse#14171 |
+
 ## 2026-12-08 - BUILD v1 remote recipe when chair has no local build.yml
 
 | Field | Value |
