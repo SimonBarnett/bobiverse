@@ -133,8 +133,37 @@ sealed class FakeQueue : IQueueEngine
 
 public static class Program {
 static CommandRequest Req(string text) => new("si","simon", text, "#bobiverse", true, "walrus");
+static int CatalogCodeCheck()
+{
+    Environment.SetEnvironmentVariable("JEEVES_BUILD_LIST_SKIP_LOOKUP", "1");
+    var json = """
+        [
+          {"name":"Fleet root","code":"1","yml":"SimonBarnett/bobiverse:.bobiverse/build.yml","install":"fleet","version":"","ref":"main"},
+          {"name":"Jeeves MSI","code":"1.1","yml":"SimonBarnett/bobiverse:.bobiverse/build-jeeves-msi.yml","install":"fleet","version":"0.1.0","ref":"main"}
+        ]
+        """;
+    var rows = BuildCatalog.Parse(json);
+    if (rows.Count != 2 || rows[0].Code != "1" || rows[1].Code != "1.1")
+    {
+        Console.Error.WriteLine("parse failed count=" + rows.Count);
+        return 1;
+    }
+    var dir = Path.Combine(Path.GetTempPath(), "jeeves-catalog-code-" + Guid.NewGuid().ToString("n"));
+    Directory.CreateDirectory(dir);
+    var catalog = Path.Combine(dir, "builds.json");
+    File.WriteAllText(catalog, json);
+    Environment.SetEnvironmentVariable("JEEVES_BUILDS_FILE", catalog);
+    foreach (var line in BuildCatalog.Lines())
+    {
+        Console.WriteLine(line);
+    }
+    Console.WriteLine("parse-code-ok");
+    return 0;
+}
 public static int Main(string[] args) {
-if (args.FirstOrDefault() != "--self-check") return 0;
+var mode = args.FirstOrDefault();
+if (mode == "--catalog-code-check") return CatalogCodeCheck();
+if (mode != "--self-check") return 0;
 
 var api = new FakeApi();
 var dir = Path.Combine(Path.GetTempPath(), "jeeves-build-" + Guid.NewGuid().ToString("n"));
