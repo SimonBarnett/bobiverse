@@ -3534,12 +3534,20 @@ def write_live_seat_marker(
 
 
 def resolve_and_ensure_job_worktree_base(env: dict | None = None) -> str:
-    """Resolve ``BOB_JOB_WORKTREE_BASE`` (FR #4988 / #6341) and create the directory.
+    """Resolve ``BOB_JOB_WORKTREE_BASE`` (FR #4988 / #6341 / #14168) and create the directory.
 
-    Never returns a drive root. Prefer existing env ``BOB_JOB_WORKTREE_BASE``, else
-    ``job_worktree_base`` (bridge/worktrees or ``<data-drive>\\ai\\worktrees``).
+    Never returns a drive root. Prefer a writable fleet path; when ACL-blocked under
+    ``C:\\ai\\worktrees``, fall back to ``%LOCALAPPDATA%\\Bobiverse\\job-worktrees``.
     """
     e = dict(env or os.environ)
+    try:
+        from repo_clone_store import ensure_writable_job_worktree_base
+
+        got = ensure_writable_job_worktree_base(e, resolve_install_root())
+        if got:
+            return got
+    except Exception:
+        pass
     base = job_worktree_base(e)
     path = Path(base)
     path.mkdir(parents=True, exist_ok=True)
