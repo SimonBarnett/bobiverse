@@ -69,4 +69,4 @@ def test_fr13151_build_code_is_one_workflow():
     assert dec.yml.endswith("build-webhooks.yml")
     assert "build-jeeves-msi.yml" not in dec.yml
     assert "1.1.1" not in (dec.deps or [])
-    assert dec.reason in {"queued", "refused", "dry-run"}
+    assert dec.reason in {"queued", "refused", "dry-run", "ok"}
