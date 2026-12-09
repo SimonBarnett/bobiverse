@@ -25,7 +25,7 @@ public sealed class RegisterCommand : IJeevesCommand
         var dry = bits.Any(b => b.Equals("dry-run", StringComparison.OrdinalIgnoreCase));
         var confirm = bits.Any(b => b.Equals("confirm", StringComparison.OrdinalIgnoreCase));
         var reply2 = api.Roster.Unregister(target, confirm, dry, api.Utc);
-        if (confirm && !dry) api.Announce("UNREGISTERED " + target.TrimStart('#'));
+        if (confirm && !dry) api.Announce("UNREGISTERED v1 " + target.TrimStart('#'));
         return new[] { reply2 };
     }
 }

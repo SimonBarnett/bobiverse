@@ -141,6 +141,7 @@ Console.WriteLine(string.Join("|", new RegisterCommand().Execute(denied, Req("!r
 var api = new FakeApi();
 Console.WriteLine(string.Join("|", new RegisterCommand().Execute(api, new CommandRequest("si","op","!register +shop","#bobiverse", true, "walrus"))));
 Console.WriteLine(string.Join("|", new RegisterCommand().Execute(api, new CommandRequest("si","op","!register -shop dry-run","#bobiverse", true, "walrus"))));
+Console.WriteLine(string.Join("|", new RegisterCommand().Execute(api, new CommandRequest("si","op","!register -shop confirm","#bobiverse", true, "walrus"))));
 Console.WriteLine(string.Join("|", api.Announces));
 Console.WriteLine("sent=" + api.Roster.Sent.Count);
 

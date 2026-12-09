@@ -10,4 +10,5 @@ def test_reply():
     assert 'ACK registered #shop' in out
     assert 'dry-run #shop consoles none seen' in out
     assert 'REGISTERED v1 shop' in out
-    assert 'sent=1' in out
+    assert 'UNREGISTERED v1 shop' in out
+    assert 'sent=2' in out
