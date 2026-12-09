@@ -1330,6 +1330,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - JeevesAgent GrokMcpBootstrap: mcp list/register Access Denied under LocalSystem must be non-fatal like doctor; do not abort seat start
 <!-- harvest-tip:intake-in_ens_966c2ccf6dc1 -->
 - mcp-host favicon FR: pin layout metadata and favicon bytes against launcher/jeeves-butler.ico.
+<!-- harvest-tip:intake-in_ens_04308a42ca39 -->
+- When merge-on-green races an in-flight MRB, gate merge with accepted_mrb_merge_defer_reason until board PASS matches live headRefOid; on synchronize call release_accepted_mrb_for_head_move before append_unaccepted.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
