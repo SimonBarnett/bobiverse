@@ -118,6 +118,7 @@ def test_fr9900_monitor_finding_when_health_ok_logs_stale(tmp_path: Path, monkey
         ),
     )
     monkeypatch.setattr(m, "resolve_homes", lambda _args: (home, tmp_path / "digest"))
+    monkeypatch.setattr(m, "non_chair_overlay", lambda *a, **k: None)
     payload, code = m.check(SimpleNamespace(dry_run=False))
     assert code == m.EXIT_FINDING
     assert payload["ok"] is False
@@ -146,6 +147,7 @@ def test_fr9900_monitor_ok_when_progress_fresh(tmp_path: Path, monkeypatch):
         ),
     )
     monkeypatch.setattr(m, "resolve_homes", lambda _args: (home, tmp_path / "digest"))
+    monkeypatch.setattr(m, "non_chair_overlay", lambda *a, **k: None)
     payload, code = m.check(SimpleNamespace(dry_run=False))
     assert code == m.EXIT_OK
     assert payload["ok"] is True
