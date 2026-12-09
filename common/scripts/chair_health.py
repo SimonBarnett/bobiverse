@@ -762,6 +762,8 @@ class ChairJobs:
         # FR #7377: fleet pool cadence never waits on self.busy.
         self.next_fleet_pool = t0 + FIRST_FLEET_POOL_DELAY_S
         self._fleet_pool_busy = threading.Lock()
+        # FR #14156: idle-offer cadence never waits on self.busy (class #14075 / #14156).
+        self._idle_offer_busy = threading.Lock()
         self.token_source = ""            # set at first resync
         self._token_logged = False
         self.last_resync: dict = {}
@@ -902,6 +904,8 @@ class ChairJobs:
     def tick(self) -> bool:
         # FR #7377: fleet pools first — fixed-rate, never gated by chair busy.
         self._maybe_tick_fleet_pools()
+        # FR #14156: idle-offer push on its own cadence (not behind self.busy).
+        self._maybe_tick_idle_offer()
         now = self.clock()
         # Hourly GitHub resync belongs to BobWebhooks. The chair does not pull it forward.
         if now < min(
@@ -909,7 +913,6 @@ class ChairJobs:
             self.next_merge_on_green,
             self.next_stall,
             self.next_stuck_sweep,
-            self.next_idle_offer,
             self.next_copilot,
             self.next_webhook_ensure,
             self.next_intake_outbox,
@@ -1031,13 +1034,6 @@ class ChairJobs:
                 self._stuck_job_sweep()
             except Exception as exc:  # noqa: BLE001
                 self._warn_job_failure("stuck-sweep", exc)
-        now = self.clock()
-        if now >= self.next_idle_offer:
-            self.next_idle_offer = now + IDLE_OFFER_PUSH_S
-            try:
-                self._idle_offer_push()
-            except Exception as exc:  # noqa: BLE001
-                self._warn_job_failure("idle-offer-push", exc)
         now = self.clock()
         if now >= self.next_copilot:
             self.next_copilot = now + COPILOT_TICK_S
@@ -1168,6 +1164,45 @@ class ChairJobs:
                 parsed.setdefault("status", int(exc.code))
             return parsed, int(exc.code)
 
+
+    def _maybe_tick_idle_offer(self) -> None:
+        """FR #14156 / FR #9460: dedicated idle-offer push (offer_to_idle).
+
+        Independent of ``self.busy`` so a slow merge-on-green / stuck sweep / stall scan
+        cannot delay the documented ~30s pass (class #14075 / #14156). Next slot is from
+        the schedule grid, not completion time.
+        """
+        now = float(self.clock())
+        if now < float(self.next_idle_offer):
+            return
+        if not self._idle_offer_busy.acquire(blocking=False):
+            return
+        slot = float(self.next_idle_offer)
+        nxt = slot + float(IDLE_OFFER_PUSH_S)
+        while nxt <= now:
+            nxt += float(IDLE_OFFER_PUSH_S)
+        self.next_idle_offer = nxt
+        if self.spawn:
+            threading.Thread(
+                target=self._idle_offer_thread_main,
+                daemon=True,
+                name="idle-offer-push",
+            ).start()
+            return
+        try:
+            self._idle_offer_push()
+        except Exception as exc:  # noqa: BLE001
+            self._warn_job_failure("idle-offer-push", exc)
+        finally:
+            self._idle_offer_busy.release()
+
+    def _idle_offer_thread_main(self) -> None:
+        try:
+            self._idle_offer_push()
+        except Exception as exc:  # noqa: BLE001
+            self._warn_job_failure("idle-offer-push", exc)
+        finally:
+            self._idle_offer_busy.release()
 
     def _maybe_tick_fleet_pools(self) -> None:
         """FR #7377: dedicated fixed-rate fleet OpenCode Go + Copilot fetch.
