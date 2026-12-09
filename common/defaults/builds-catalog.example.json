@@ -9,11 +9,47 @@
     "ref": "main"
   },
   {
+    "name": "Airc",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-airc.yml",
+    "output": "D:\\Temp\\bobiverse-build-airc-exe",
+    "install": "walrus",
+    "dep": ["airc"],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Airc service",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-airc-service-net.yml",
+    "output": "D:\\Temp\\bobiverse-build-airc-service-net",
+    "install": "walrus",
+    "dep": ["airc-service-net"],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
     "name": "Bob MSI",
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob.yml",
     "output": "D:\\Temp\\bobiverse-build-bob",
     "install": "fleet",
     "dep": ["bob-ear", "bob-tray", "bob-worker"],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Bob ear",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-ear.yml",
+    "output": "D:\\Temp\\bobiverse-build-bob-ear",
+    "install": "fleet",
+    "dep": ["bob-ear"],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Bob worker",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-worker.yml",
+    "output": "D:\\Temp\\bobiverse-build-bob-worker",
+    "install": "fleet",
+    "dep": ["bob-worker"],
     "version": "0.1.40",
     "ref": "main"
   },
@@ -36,11 +72,38 @@
     "ref": "main"
   },
   {
+    "name": "Bob watcher",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-bob-watcher.yml",
+    "output": "D:\\Temp\\bobiverse-build-bob-watcher",
+    "install": "fleet",
+    "dep": ["bob-watcher"],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
     "name": "Jeeves",
     "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-msi.yml",
     "output": "D:\\Temp\\bobiverse-build-jeeves",
     "install": "fleet",
     "dep": ["jeeves", "webhooks"],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves exe",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-jeeves-exe.yml",
+    "output": "D:\\Temp\\bobiverse-build-jeeves-exe",
+    "install": "fleet",
+    "dep": ["jeeves-exe"],
+    "version": "0.1.40",
+    "ref": "main"
+  },
+  {
+    "name": "Jeeves webhooks exe",
+    "yml": "SimonBarnett/bobiverse:.bobiverse/build-webhooks-exe.yml",
+    "output": "D:\\Temp\\bobiverse-build-webhooks-exe",
+    "install": "walrus",
+    "dep": ["webhooks-exe"],
     "version": "0.1.40",
     "ref": "main"
   },

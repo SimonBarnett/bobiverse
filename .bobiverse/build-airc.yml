@@ -1,0 +1,22 @@
+# airc.exe only. Not the Airc MSI (build.yml) and not airc-service-net.
+machine: walrus
+baseline: last_release_tag
+channel: "#bobiverse"
+max_parallel_builds: 1
+suites:
+  - name: airc-exe
+    cmd: python -m pytest -q -p no:cacheprovider airc/tests/test_fr11021_airc_onedir_native_scm.py
+    cwd: .
+    timeout: 1200
+pack:
+  cmd: powershell -NoProfile -Command "& .\airc\scripts\Build-Airc.ps1 -RepoRoot . -OutDir '{{out_dir}}' -Python (Get-Command python).Source; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Copy-Item -Force -LiteralPath (Join-Path '{{out_dir}}' 'airc-build\dist\airc\airc.exe') -Destination (Join-Path '{{out_dir}}' 'airc.exe')"
+  artifacts:
+    - airc.exe
+release:
+  target: none
+  tag: ""
+  never_latest: true
+install_test:
+  machine: walrus
+  note: "airc.exe only; do not pack the Airc MSI"
+  products: []

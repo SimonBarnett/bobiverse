@@ -21,18 +21,28 @@ DEP_WORKFLOW = {
     "bob-status": "build-bob-status",
     "bob-worker": "build-bob-worker",
     "bob-worker-net": "build-bob-worker-net",
+    "bob-watcher": "build-bob-agentwatcher",
     "bob-msi": "build-bob-msi",
     "airc": "build-airc",
     "airc-msi": "build-airc-msi",
+    "airc-service-net": "build-airc-service-net",
+    "jeeves-exe": "build-jeeves",
 }
 
 # Recipe file -> CI workflows that !build for that recipe should follow.
 RECIPE_WORKFLOWS = {
     ".bobiverse/build.yml": ("build-airc-msi", "build-airc"),
+    ".bobiverse/build-airc.yml": ("build-airc",),
+    ".bobiverse/build-airc-service-net.yml": ("build-airc-service-net",),
     ".bobiverse/build-bob.yml": ("build-bob-msi", "build-bob-ear", "build-bob-worker"),
+    ".bobiverse/build-bob-ear.yml": ("build-bob-ear",),
+    ".bobiverse/build-bob-worker.yml": ("build-bob-worker",),
     ".bobiverse/build-bob-tray.yml": ("build-bob-tray",),
     ".bobiverse/build-bob-status.yml": ("build-bob-status",),
+    ".bobiverse/build-bob-watcher.yml": ("build-bob-agentwatcher",),
     ".bobiverse/build-jeeves-msi.yml": ("build-jeeves-msi", "build-jeeves", "build-webhooks-exe"),
+    ".bobiverse/build-jeeves-exe.yml": ("build-jeeves",),
+    ".bobiverse/build-webhooks-exe.yml": ("build-webhooks-exe",),
     ".bobiverse/build-webhooks.yml": ("build-jeeves-webhooks", "build-webhooks-exe"),
     ".bobiverse/build-jeeves-ircd.yml": ("build-jeeves-ircd",),
     ".bobiverse/build-jeeves.yml": ("build-jeeves",),
@@ -169,13 +179,15 @@ def format_component_line(
     row: dict | None,
     contains: bool | None,
     pr_url: str = "",
+    code: str = "",
 ) -> str:
+    label = (code or "").strip() or f"{index})"
     if not row:
-        return f"build ci: {index}) {component} ci=none tip=unknown"
+        return f"build ci: {label} {component} ci=none tip=unknown"
     state = row.get("conclusion") or row.get("status") or "unknown"
     sha = str(row.get("sha") or "")[:12]
     tip = "yes" if contains is True else "no" if contains is False else "unknown"
-    bits = f"build ci: {index}) {component} ci={state} sha={sha} tip={tip}"
+    bits = f"build ci: {label} {component} ci={state} sha={sha} tip={tip}"
     if pr_url:
         bits += f" pr={pr_url}"
     url = str(row.get("url") or "")
@@ -238,6 +250,7 @@ def lines_for_entries(
             lines.append(
                 format_component_line(
                     index=i,
+                    code=str(getattr(entry, "code", "") or ""),
                     component=wf,
                     row=row,
                     contains=contains,

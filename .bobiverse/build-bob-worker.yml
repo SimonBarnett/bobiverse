@@ -1,0 +1,22 @@
+# bob-worker.exe only. Not the Bob MSI.
+machine: walrus
+baseline: last_release_tag
+channel: "#bobiverse"
+max_parallel_builds: 1
+suites:
+  - name: bob-worker
+    cmd: python -m pytest -q -p no:cacheprovider bob/tests/test_fr10360_job_worktree_git_off_thread.py
+    cwd: .
+    timeout: 1200
+pack:
+  cmd: powershell -NoProfile -Command "& .\bob\scripts\Build-BobWorker.ps1 -RepoRoot . -OutDir '{{out_dir}}' -Python (Get-Command python).Source -SourceCommit (git rev-parse HEAD); if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Copy-Item -Force -LiteralPath (Join-Path '{{out_dir}}' 'worker-build\dist\bob-worker.exe') -Destination (Join-Path '{{out_dir}}' 'bob-worker.exe')"
+  artifacts:
+    - bob-worker.exe
+release:
+  target: none
+  tag: ""
+  never_latest: true
+install_test:
+  machine: walrus
+  note: "bob-worker.exe only; do not pack the Bob MSI"
+  products: []

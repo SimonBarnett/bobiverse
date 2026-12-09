@@ -1,0 +1,22 @@
+# webhooks.exe only. Not the site kit (build-webhooks.yml) and not jeeves.exe.
+machine: walrus
+baseline: last_release_tag
+channel: "#bobiverse"
+max_parallel_builds: 1
+suites:
+  - name: webhooks-exe
+    cmd: python -m pytest -q -p no:cacheprovider jeeves/tests/test_fr13896_webhooks_exe_ci_pins.py
+    cwd: .
+    timeout: 1200
+pack:
+  cmd: powershell -NoProfile -File jeeves/scripts/Build-Webhooks.ps1 -RepoRoot . -OutDir {{out_dir}}
+  artifacts:
+    - webhooks.exe
+release:
+  target: none
+  tag: ""
+  never_latest: true
+install_test:
+  machine: walrus
+  note: "webhooks.exe only; do not pack the site kit or the Jeeves MSI"
+  products: []

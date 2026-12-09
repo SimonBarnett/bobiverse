@@ -1103,21 +1103,22 @@ def decide_build(
     arg = " ".join(t for t in (rest or "").split() if t.lower() != "--tests-only")
     n, after = _leading_catalog_index(arg)
     selected_code = ""
-    if n is None:
-        tokens = (arg or "").split()
-        tok = tokens[0] if tokens else ""
-        if tok and bc.CODE_RE.fullmatch(tok) and "." in tok:
+    tokens = (arg or "").split()
+    tok = tokens[0] if tokens else ""
+    if tok and bc.CODE_RE.fullmatch(tok):
+        by_code = bc.entry_by_code(entries, tok)
+        if by_code is not None:
             selected_code = tok
             after = " ".join(tokens[1:]).strip()
-            entry = bc.entry_by_code(entries, selected_code)
-            if entry is None:
-                return BuildDecision(
-                    False,
-                    "bad_index",
-                    [f"build: no catalog code {selected_code} (use bare !build)"],
-                    dry_run=dry,
-                )
+            entry = by_code
             n = 0
+        elif "." in tok:
+            return BuildDecision(
+                False,
+                "bad_index",
+                [f"build: no catalog code {tok} (use bare !build)"],
+                dry_run=dry,
+            )
     if n is None and not selected_code:
         first = (arg.split() or [""])[0]
         if first and REPO_RE.match(first):
@@ -1144,6 +1145,8 @@ def decide_build(
         )
 
     shown = selected_code or str(n)
+    # Positional rows keep "1)". A catalog code is already the build number.
+    shown_label = f"{shown})" if shown.isdigit() else shown
     tokens = after.split()
     version = tokens[0] if tokens else (entry.version or "")
     ref = tokens[1] if len(tokens) > 1 else (entry.ref or "HEAD")
@@ -1275,7 +1278,7 @@ def decide_build(
                 dep_bit = ",".join(entry.dep) if entry.dep else "-"
                 if dry:
                     lines.append(
-                        f"build dry-run: {shown}) {entry.name} {repo} version={version} "
+                        f"build dry-run: {shown_label} {entry.name} {repo} version={version} "
                         f"ref={ref} machine={recipe.machine} "
                         f"suites={len(recipe.suites)} "
                         f"pack={'yes' if recipe.pack else 'no'} "
@@ -1290,7 +1293,7 @@ def decide_build(
                 else:
                     extra = " tests-only" if tests_only else ""
                     lines.append(
-                        f"build: queued {shown}) {entry.name} {repo} version={version} "
+                        f"build: queued {shown_label} {entry.name} {repo} version={version} "
                         f"ref={ref} machine={recipe.machine} id={bid} "
                         f"install={install or '-'}{extra}"
                     )

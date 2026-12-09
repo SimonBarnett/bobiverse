@@ -279,17 +279,18 @@ def load_catalog_file(home: Path | str) -> list[BuildCatalogEntry]:
 def catalog_to_public_list(entries: Iterable[BuildCatalogEntry]) -> list[dict]:
     rows: list[dict] = []
     for e in entries:
-        rows.append(
-            {
-                "name": e.name,
-                "yml": e.yml,
-                "output": e.output,
-                "install": e.install,
-                "dep": list(e.dep),
-                "version": e.version,
-                "ref": e.ref,
-            }
-        )
+        row = {
+            "name": e.name,
+            "yml": e.yml,
+            "output": e.output,
+            "install": e.install,
+            "dep": list(e.dep),
+            "version": e.version,
+            "ref": e.ref,
+        }
+        if (e.code or "").strip():
+            row = {"code": e.code, **row}
+        rows.append(row)
     return rows
 
 
@@ -344,10 +345,18 @@ def format_catalog_lines(
             preview = nv.get(repo, nv.get(repo.lower(), "?"))
             ver_disp = f"next:{preview}"
         # Clip name/ref so the full row stays ≤ 400 bytes.
+        # A catalog code is the build number. Do not also print 1) 2) 3).
         name = e.name
+        code = (e.code or "").strip()
+        if code and (name == code or name.startswith(code + " ")):
+            name = name[len(code):].lstrip()
+        if code:
+            label = ("  " * code.count(".")) + code
+        else:
+            label = f"{i})"
         for _ in range(8):
             row = (
-                f"  {i}) {name}  {repo}  install={e.install}  "
+                f"  {label} {name}  {repo}  install={e.install}  "
                 f"version={ver_disp}  ref={ref}"
             )
             if len(row.encode("utf-8")) <= _IRC_ROW_MAX_BYTES:
@@ -363,7 +372,7 @@ def format_catalog_lines(
                 break
         else:
             row = _clip_utf8(
-                f"  {i}) {name}  {repo}  install={e.install}  "
+                f"  {label} {name}  {repo}  install={e.install}  "
                 f"version={ver_disp}  ref={ref}",
                 _IRC_ROW_MAX_BYTES,
             )

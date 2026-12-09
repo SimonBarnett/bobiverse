@@ -1,0 +1,23 @@
+# jeeves.exe only. Not the Jeeves MSI (build-jeeves-msi.yml) and not webhooks.exe.
+# The file name is build-jeeves-exe.yml. Do not add .bobiverse/build-jeeves.yml.
+machine: walrus
+baseline: last_release_tag
+channel: "#bobiverse"
+max_parallel_builds: 1
+suites:
+  - name: jeeves-exe
+    cmd: python -m pytest -q -p no:cacheprovider jeeves/tests/test_split_build_yml.py
+    cwd: .
+    timeout: 1200
+pack:
+  cmd: powershell -NoProfile -Command "& .\jeeves\scripts\Build-Jeeves.ps1 -RepoRoot . -OutDir '{{out_dir}}' -Python (Get-Command python).Source -SourceCommit (git rev-parse HEAD); if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Copy-Item -Force -LiteralPath (Join-Path '{{out_dir}}' 'jeeves-build\dist\jeeves.exe') -Destination (Join-Path '{{out_dir}}' 'jeeves.exe')"
+  artifacts:
+    - jeeves.exe
+release:
+  target: none
+  tag: ""
+  never_latest: true
+install_test:
+  machine: walrus
+  note: "jeeves.exe only; do not pack the Jeeves MSI"
+  products: []
