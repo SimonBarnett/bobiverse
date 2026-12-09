@@ -667,6 +667,29 @@ def _missing_digest_overlay_blocked(
     return ""
 
 
+def _outbox_stall_finding(*, svc: str, ear_child: bool | None) -> str | None:
+    """FR #14187: ear process up but home\\\\outbox.txt.pos frozen — not airc console silence."""
+    if sys.platform != "win32":
+        return None
+    if str(svc or "").strip().lower() != "running" or ear_child is not True:
+        return None
+    try:
+        import irc_agent
+    except ImportError:
+        return None
+    root = _install_root()
+    outbox = root / "home" / "outbox.txt"
+    if not irc_agent.outbox_stall_detected(outbox):
+        return None
+    pending = irc_agent.outbox_pending_bytes(outbox)
+    stall_s = irc_agent.outbox_cursor_stall_s(outbox)
+    stall_i = int(stall_s) if stall_s is not None else 0
+    return (
+        f"local {SERVICE_NAME} outbox-stall pending_bytes={pending} "
+        f"pos_stale_s={stall_i} (FR #14187; not *_console silence)"
+    )
+
+
 def check(args):
     budget = _env_float("BOB_IRCBOB_EAR_CHECK_BUDGET_S", DEFAULT_CHECK_BUDGET_S)
     _check_deadline._deadline = time.monotonic() + budget  # type: ignore[attr-defined]
@@ -741,6 +764,10 @@ def _check_impl(args):
             svc, heal_result, ear_child = _heal_local_ear(
                 svc, findings, notes, child_alive=pre_heal_child
             )
+
+    stall = _outbox_stall_finding(svc=svc or "", ear_child=ear_child)
+    if stall:
+        findings.append(stall)
 
     if digest_source == "install_root_home":
         notes.append(f"digest read from install root home: {path}")

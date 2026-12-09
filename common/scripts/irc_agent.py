@@ -962,6 +962,66 @@ def save_outbox_pos(outbox: Path, pos: int) -> None:
     _unlink_legacy_outbox_pos(outbox)
 
 
+def outbox_stall_threshold_s(env: dict | None = None) -> float:
+    """Seconds of pos lag before outbox stall heal (FR #14187)."""
+    e = os.environ if env is None else env
+    raw = (e.get("BOB_OUTBOX_STALL_S") or "90").strip()
+    try:
+        n = float(raw)
+    except ValueError:
+        n = 90.0
+    return max(30.0, n)
+
+
+def outbox_pending_bytes(outbox: Path) -> int:
+    """Unread tail bytes in the ear outbox (size minus on-disk cursor)."""
+    outbox = Path(outbox)
+    if not outbox.is_file():
+        return 0
+    try:
+        size = int(outbox.stat().st_size)
+    except OSError:
+        return 0
+    if size <= 0:
+        return 0
+    pos = load_outbox_pos(outbox)
+    if pos > size:
+        return size
+    return size - pos
+
+
+def outbox_cursor_stall_s(
+    outbox: Path, *, now: float | None = None
+) -> float | None:
+    """Seconds since the canonical pos file was written while outbox has pending bytes.
+
+    Returns None when there is no stall (no pending tail, or pos newer than outbox).
+    """
+    pending = outbox_pending_bytes(outbox)
+    if pending <= 0:
+        return None
+    pos_p = outbox_pos_path(outbox)
+    if not pos_p.is_file():
+        return None
+    t = time.time() if now is None else float(now)
+    try:
+        pos_m = pos_p.stat().st_mtime
+        box_m = outbox.stat().st_mtime
+    except OSError:
+        return None
+    if box_m <= pos_m:
+        return None
+    return max(0.0, t - pos_m)
+
+
+def outbox_stall_detected(outbox: Path, *, now: float | None = None) -> bool:
+    """True when pending bytes exist and the pos cursor has been stale long enough."""
+    stall_s = outbox_cursor_stall_s(outbox, now=now)
+    if stall_s is None:
+        return False
+    return stall_s >= outbox_stall_threshold_s()
+
+
 # --- FR #9743: single-instance ear.lock per home/nick -----------------------------
 _EAR_INSTANCE_LOCK_HELD: dict[str, object] = {"fh": None, "path": None}
 
@@ -4367,6 +4427,56 @@ class Client:
         self._outbox_thread.start()
         return True
 
+    def watch_outbox_stall(self) -> bool:
+        """FR #14187: detect a live ear that stopped advancing outbox.txt.pos.
+
+        Re-read the on-disk cursor and kick the outbox loop (restart thread or
+        in-process reconnect). This is not a frozen ``*_console`` nick (airc class).
+        """
+        if getattr(self.args, "chair", False):
+            return False
+        if not bobtalk.is_fleet_bob_nick(self.original_nick):
+            return False
+        path = Path(self.outbox)
+        if not outbox_stall_detected(path):
+            return False
+        pending = outbox_pending_bytes(path)
+        stall_s = outbox_cursor_stall_s(path) or 0.0
+        info(
+            "WARN outbox-stall "
+            f"pending_bytes={pending} stall_s={int(stall_s)} "
+            f"path={path.name} (FR #14187)"
+        )
+        # Recovery: always trust the canonical cursor on disk, not a stale offset.
+        disk_last = load_outbox_pos(path)
+        info(f"INFO outbox-stall cursor reload pos={disk_last} path={path.name}")
+        thread = getattr(self, "_outbox_thread", None)
+        irc_up = self.irc_live_for_outbox()
+        kicked = False
+        if thread is not None and not thread.is_alive() and irc_up:
+            self._publish_loop_reported = False
+            self._outbox_gen += 1
+            gen = self._outbox_gen
+            self._outbox_thread = threading.Thread(
+                target=self.outbox_loop, args=(gen,), daemon=True, name="outbox-loop"
+            )
+            self._outbox_thread.start()
+            kicked = True
+            info("INFO outbox-stall restarted dead outbox-loop thread")
+        elif irc_up and thread is not None and thread.is_alive():
+            last_kick = float(getattr(self, "_outbox_stall_kick_at", 0.0) or 0.0)
+            if time.monotonic() - last_kick >= outbox_stall_threshold_s():
+                self._outbox_stall_kick_at = time.monotonic()
+                try:
+                    self.recv_idle_reconnect()
+                    kicked = True
+                    info("INFO outbox-stall recv_idle_reconnect")
+                except Exception as exc:  # noqa: BLE001
+                    info(
+                        f"WARN outbox-stall reconnect {type(exc).__name__}: {exc}"[:160]
+                    )
+        return kicked
+
     def _maybe_publish_digest_fuel(self) -> None:
         """FR #6141 / #6145: fleet bob-ear posts local peer fuel merges; tray no longer POSTs fuel.
 
@@ -7282,6 +7392,7 @@ class Client:
         # FR #9743: never advance outbox.pos without live IRC.
         if not self.irc_live_for_outbox() or not path.exists():
             return []
+        # FR #14187: reload cursor from the pos file every drain; never reuse RAM.
         last = load_outbox_pos(path)
         # FR #5826: one-shot / pending sweep of already-consumed CRED-SEAL ciphertext.
         if getattr(self, "_cred_seal_sweep_pending", True):
@@ -7630,6 +7741,8 @@ class Client:
             # FR #7896: bob-* ears do not run seat_liveness_loop. Reclaim and
             # restart a dead publish loop from the session idle tick.
             self.watch_publish_loop()
+            # FR #14187: live ear with frozen outbox.txt.pos (not *_console silence).
+            self.watch_outbox_stall()
             if getattr(self.args, "chair", False) and self.ready.is_set():
                 beat = float(getattr(self, "_reader_beat", 0) or 0)
                 age = time.monotonic() - beat if beat else 0.0
