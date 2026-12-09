@@ -63,12 +63,15 @@ def test_fr8490_list_empty_and_populated():
     dec = _decide("!build")
     assert dec and dec.ok and dec.reason == "list"
     joined = "\n".join(dec.pm_lines)
-    assert "1) Bobiverse" in joined
-    # FR #8770: list rows omit yml=/dep=/output= (those stay in dry-run).
+    assert "1)" not in joined
+    assert "Bobiverse" in joined
+    # FR #8770: list rows omit yml=/dep=/output=/install=/ref.
     assert "yml=" not in joined
     assert "dep=" not in joined
+    assert "install=" not in joined
+    assert "ref=" not in joined
+    assert "head=" in joined
     assert "SimonBarnett/bobiverse" in joined
-    assert "install=fleet" in joined
     assert dec.pm_lines[-2:] == list(bb.BUILD_USAGE_LINES)
 
     dry = _decide("!build dry-run 1")

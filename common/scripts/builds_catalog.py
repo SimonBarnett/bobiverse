@@ -321,13 +321,17 @@ def format_catalog_lines(
     entries: Iterable[BuildCatalogEntry],
     *,
     next_versions: dict | None = None,
+    in_head: dict | None = None,
+    ci: dict | None = None,
     footer: Iterable[str] | None = None,
 ) -> list[str]:
-    """IRC list rows: name/repo/install/version/ref only; each row ≤ 400 UTF-8 bytes.
+    """IRC list rows: code, name, repo, current version, and whether the build contains HEAD.
 
-    FR #8770: ``yml``/``dep``/``output`` stay in dry-run, not list rows.
-    ``next_versions`` maps repo → display without the ``next:`` prefix (``2.0.2``,
-    ``-``, ``?``). Blank entry.version → ``version=next:Y``.
+    No positional ``1)`` index. ``install`` and ``ref`` stay off the list.
+    ``yml``/``dep``/``output`` stay in dry-run. Each row is at most 400 UTF-8 bytes.
+    ``next_versions`` is the current version by repo (``2.0.2``, ``-``, ``?``).
+    ``in_head`` maps catalog code or name to ``yes``, ``no``, or ``unknown``.
+    ``ci`` is the gitjobs.Ci state: ``building`` while the workflow is still running.
     """
     rows = list(entries)
     if not rows:
@@ -335,45 +339,37 @@ def format_catalog_lines(
             "build: catalog empty (edit builds-catalog.json on chair home)",
         ]
     nv = next_versions or {}
+    heads = in_head or {}
+    ci_states = ci or {}
     lines = ["build catalog:"]
-    for i, e in enumerate(rows, 1):
+    for e in rows:
         repo = e.repo
-        ref = (e.ref or "HEAD").strip() or "HEAD"
         if (e.version or "").strip():
             ver_disp = e.version.strip()
         else:
-            preview = nv.get(repo, nv.get(repo.lower(), "?"))
-            ver_disp = f"next:{preview}"
-        # Clip name/ref so the full row stays ≤ 400 bytes.
-        # A catalog code is the build number. Do not also print 1) 2) 3).
+            ver_disp = nv.get(repo, nv.get(repo.lower(), "?"))
         name = e.name
         code = (e.code or "").strip()
         if code and (name == code or name.startswith(code + " ")):
             name = name[len(code):].lstrip()
-        if code:
-            label = ("  " * code.count(".")) + code
-        else:
-            label = f"{i})"
+        label = (("  " * code.count(".")) + code + " ") if code else ""
+        head = heads.get(code) or heads.get(name) or "unknown"
+        ci_state = ci_states.get(code) or ci_states.get(name) or "none"
         for _ in range(8):
             row = (
-                f"  {label} {name}  {repo}  install={e.install}  "
-                f"version={ver_disp}  ref={ref}"
+                f"  {label}{name}  {repo}  version={ver_disp}  head={head}  ci={ci_state}"
             )
             if len(row.encode("utf-8")) <= _IRC_ROW_MAX_BYTES:
                 break
-            # Prefer shrinking name, then ref.
             overhead = len(row.encode("utf-8")) - _IRC_ROW_MAX_BYTES
             if len(name.encode("utf-8")) > 8:
                 name = _clip_utf8(name, max(4, len(name.encode("utf-8")) - overhead - 1))
-            elif len(ref.encode("utf-8")) > 4:
-                ref = _clip_utf8(ref, max(3, len(ref.encode("utf-8")) - overhead - 1))
             else:
                 row = _clip_utf8(row, _IRC_ROW_MAX_BYTES)
                 break
         else:
             row = _clip_utf8(
-                f"  {label} {name}  {repo}  install={e.install}  "
-                f"version={ver_disp}  ref={ref}",
+                f"  {label}{name}  {repo}  version={ver_disp}  head={head}  ci={ci_state}",
                 _IRC_ROW_MAX_BYTES,
             )
         lines.append(row)

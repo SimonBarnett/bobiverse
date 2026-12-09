@@ -200,6 +200,99 @@ def github_pr_url(repo: str, sha: str) -> str:
     return ""
 
 
+def head_states_for_entries(
+    entries: Iterable,
+    *,
+    runs: list[dict] | None = None,
+    tip_sha: Callable[[str, str], str] | None = None,
+    compare: Callable[[str, str, str], tuple[int, int] | None] | None = None,
+) -> dict[str, str]:
+    """``yes`` when every workflow head already contains HEAD, else ``no`` or ``unknown``."""
+    rows = list(entries)
+    latest = _latest_by_repo_name(runs if runs is not None else load_latest_workflow_runs())
+    tip_fn = tip_sha or github_tip_sha
+    cmp_fn = compare or github_compare
+    tips: dict[tuple[str, str], str] = {}
+    contains_cache: dict[tuple[str, str, str], bool | None] = {}
+    out: dict[str, str] = {}
+    for entry in rows:
+        repo = str(getattr(entry, "repo", "") or "")
+        ref = str(getattr(entry, "ref", "") or "main") or "main"
+        flags: list[bool | None] = []
+        for wf in workflows_for_entry(entry):
+            row = latest.get((repo, wf))
+            if not row or not repo or not row.get("sha"):
+                flags.append(None)
+                continue
+            key = (repo, ref)
+            if key not in tips:
+                try:
+                    tips[key] = tip_fn(repo, ref) or ""
+                except Exception:
+                    tips[key] = ""
+            tip = tips[key]
+            ckey = (repo, tip, str(row.get("sha") or ""))
+            if ckey not in contains_cache:
+                try:
+                    compared = cmp_fn(repo, tip, str(row.get("sha") or "")) if tip else None
+                except Exception:
+                    compared = None
+                contains_cache[ckey] = None if compared is None else head_contains_tip(*compared)
+            flags.append(contains_cache[ckey])
+        if flags and all(v is True for v in flags):
+            state = "yes"
+        elif any(v is False for v in flags):
+            state = "no"
+        else:
+            state = "unknown"
+        code = str(getattr(entry, "code", "") or "").strip()
+        out[code or str(getattr(entry, "name", "") or "")] = state
+    return out
+
+
+_BUILDING = frozenset({"queued", "in_progress", "waiting", "requested", "pending"})
+
+
+def ci_states_for_entries(
+    entries: Iterable,
+    *,
+    runs: list[dict] | None = None,
+) -> dict[str, str]:
+    """CI state from gitjobs.Ci. ``building`` while a workflow_run is still running."""
+    rows = list(entries)
+    latest = _latest_by_repo_name(runs if runs is not None else load_latest_workflow_runs())
+    out: dict[str, str] = {}
+    for entry in rows:
+        repo = str(getattr(entry, "repo", "") or "")
+        states: list[str] = []
+        for wf in workflows_for_entry(entry):
+            row = latest.get((repo, wf))
+            if not row:
+                states.append("none")
+                continue
+            status = str(row.get("status") or "").strip().lower()
+            conclusion = str(row.get("conclusion") or "").strip().lower()
+            if status in _BUILDING:
+                states.append("building")
+            elif conclusion:
+                states.append(conclusion)
+            else:
+                states.append(status or "unknown")
+        if any(s == "building" for s in states):
+            state = "building"
+        elif any(s == "failure" for s in states):
+            state = "failure"
+        elif states and all(s == "success" for s in states):
+            state = "success"
+        elif states:
+            state = next(s for s in states if s != "none") if any(s != "none" for s in states) else "none"
+        else:
+            state = "none"
+        code = str(getattr(entry, "code", "") or "").strip()
+        out[code or str(getattr(entry, "name", "") or "")] = state
+    return out
+
+
 def format_component_line(
     *,
     index: int,
@@ -209,13 +302,14 @@ def format_component_line(
     pr_url: str = "",
     code: str = "",
 ) -> str:
-    label = (code or "").strip() or f"{index})"
+    label = (code or "").strip()
+    shown = f"{label} {component}".strip()
     if not row:
-        return f"build ci: {label} {component} ci=none tip=unknown"
+        return f"build ci: {shown} ci=none tip=unknown"
     state = row.get("conclusion") or row.get("status") or "unknown"
     sha = str(row.get("sha") or "")[:12]
     tip = "yes" if contains is True else "no" if contains is False else "unknown"
-    bits = f"build ci: {label} {component} ci={state} sha={sha} tip={tip}"
+    bits = f"build ci: {shown} ci={state} sha={sha} tip={tip}"
     if pr_url:
         bits += f" pr={pr_url}"
     url = str(row.get("url") or "")
