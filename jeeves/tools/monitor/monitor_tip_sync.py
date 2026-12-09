@@ -66,6 +66,14 @@ def resolve_bobiverse_git_repo() -> Path | None:
     return None
 
 
+def _tip_blob_sha(repo: Path, git_path: str, branch: str = DEFAULT_BRANCH) -> tuple[int, str]:
+    """Read blob SHA at path on tip; fall back to HEAD when origin/branch is missing (CI shallow checkout)."""
+    code, tip_h = _git(repo, ["rev-parse", f"origin/{branch}:{git_path}"])
+    if code == 0 and tip_h:
+        return code, tip_h
+    return _git(repo, ["rev-parse", f"HEAD:{git_path}"])
+
+
 def maybe_fetch(repo: Path, branch: str = DEFAULT_BRANCH) -> None:
     if (os.environ.get("BOB_MONITOR_TIP_FRESH_SKIP_FETCH") or "").strip().lower() in (
         "1",
@@ -102,9 +110,8 @@ def monitor_probe_mismatches(
         if not local.is_file():
             return [name], "missing_local"
         local_h = _git_hash_object(local)
-        code, tip_h = _git(
-            repo, ["rev-parse", f"origin/{branch}:jeeves/tools/monitor/{name}"]
-        )
+        rel = f"jeeves/tools/monitor/{name}"
+        code, tip_h = _tip_blob_sha(repo, rel, branch)
         if code != 0 or not tip_h:
             return mismatches + [name], "no_tip"
         tip_h = tip_h.strip().lower()
@@ -119,3 +126,53 @@ def monitor_tree_behind(install_root: Path, repo: Path | None = None) -> int | N
     if reason in ("no_repo", "missing_local", "no_tip"):
         return None
     return 1 if mismatches else 0
+
+
+def check(args):
+    """CLI: composed tools/monitor probes vs origin/main (or HEAD in shallow CI checkouts)."""
+    from _common import EXIT_FINDING, EXIT_OK, resolve_homes
+
+    chair, digest = resolve_homes(args)
+    _ = chair, digest
+    install_raw = (os.environ.get("JEEVES_INSTALL_ROOT") or "").strip()
+    if not install_raw:
+        return (
+            {
+                "ok": True,
+                "skipped": "no_jeeves_install_root",
+                "findings": [],
+            },
+            EXIT_OK,
+        )
+    install = Path(install_raw)
+    repo = resolve_bobiverse_git_repo()
+    mismatches, reason = monitor_probe_mismatches(install, repo)
+    if reason in ("no_repo", "no_tip"):
+        return (
+            {
+                "ok": True,
+                "skipped": reason,
+                "findings": [],
+            },
+            EXIT_OK,
+        )
+    if reason == "missing_local":
+        return (
+            {
+                "ok": False,
+                "findings": [f"monitor probe missing under {install}"],
+            },
+            EXIT_FINDING,
+        )
+    payload = {
+        "ok": not mismatches,
+        "mismatches": mismatches,
+        "findings": [f"monitor tip stale: {m}" for m in mismatches],
+    }
+    return (payload, EXIT_OK if not mismatches else EXIT_FINDING)
+
+
+if __name__ == "__main__":
+    from _common import run_check
+
+    raise SystemExit(run_check(check))
