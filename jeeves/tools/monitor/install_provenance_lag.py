@@ -13,6 +13,7 @@ Optional env:
   BOB_INSTALL_ROOT, JEEVES_INSTALL_ROOT
   BOB_INSTALL_PROVENANCE_LAG_THRESHOLD (default 50)
   BOB_INSTALL_PROVENANCE_SKIP_FETCH=1
+  BOB_INSTALL_PROVENANCE_ALLOW_EPHEMERAL=1 (unit tests only; pytest temp roots)
 """
 from __future__ import annotations
 
@@ -25,7 +26,14 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-from _common import EXIT_ERROR, EXIT_FINDING, EXIT_OK, find_upward_file, run_check
+from _common import (
+    EXIT_ERROR,
+    EXIT_FINDING,
+    EXIT_OK,
+    _is_ephemeral_test_home,
+    find_upward_file,
+    run_check,
+)
 from monitor_tip_sync import monitor_tree_behind, resolve_bobiverse_git_repo
 
 DEFAULT_BOB_INSTALL = Path(r"C:\ai\bob")
@@ -34,6 +42,28 @@ DEFAULT_THRESHOLD = 50
 DEFAULT_BRANCH = "main"
 _SHA_RE = re.compile(r"^[0-9a-f]{7,40}$", re.I)
 REPO = "SimonBarnett/bobiverse"
+
+
+def allow_ephemeral_install_check(env: Optional[dict] = None) -> bool:
+    env = os.environ if env is None else env
+    raw = (env.get("BOB_INSTALL_PROVENANCE_ALLOW_EPHEMERAL") or "").strip().lower()
+    return raw in ("1", "true", "yes")
+
+
+def ephemeral_install_roots(
+    bob_root: Path,
+    jeeves_root: Path,
+    *,
+    bob: bool,
+    jeeves: bool,
+) -> list[str]:
+    """Pytest/GHA temp install trees must not file fleet-install FRs (FR #14058)."""
+    roots: list[str] = []
+    if bob and _is_ephemeral_test_home(bob_root):
+        roots.append(str(bob_root))
+    if jeeves and jeeves_root != bob_root and _is_ephemeral_test_home(jeeves_root):
+        roots.append(str(jeeves_root))
+    return roots
 
 
 def file_intake_enabled(env: Optional[dict] = None) -> bool:
@@ -115,6 +145,16 @@ def file_install_provenance_lag_issue(
         return {"ok": True, "skipped": "file_disabled", "machine": mid}
     if not intake_cooldown_ok(mid):
         return {"ok": True, "skipped": "cooldown", "machine": mid}
+    if sources:
+        for src in sources:
+            root_s = str(src.get("root") or "")
+            if root_s and _is_ephemeral_test_home(Path(root_s)):
+                return {
+                    "ok": True,
+                    "skipped": "ephemeral_install_root",
+                    "machine": mid,
+                    "root": root_s,
+                }
     script = resolve_report_script()
     if script is None:
         return {"ok": False, "error": "Report-BobiverseIntakeIssue.ps1 missing", "machine": mid}
@@ -511,6 +551,21 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
                 "reason": "non_install_host",
                 "fr": 10551,
                 "machine": machine,
+                "findings": [],
+            },
+            EXIT_OK,
+        )
+
+    eph_roots = ephemeral_install_roots(bob_root, jeeves_root, bob=bob, jeeves=jeeves)
+    if eph_roots and not allow_ephemeral_install_check():
+        return (
+            {
+                "ok": True,
+                "soft_ok": True,
+                "reason": "ephemeral_install_root",
+                "fr": 10551,
+                "machine": machine,
+                "install_roots": eph_roots,
                 "findings": [],
             },
             EXIT_OK,
