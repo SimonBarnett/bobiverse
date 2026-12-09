@@ -2109,6 +2109,35 @@ def create_job_worktree(
     if "no space" in err_l or "disk" in err_l:
         return False, "disk", detail
 
+    if install_ref and _repo_clone_store.install_git_metadata_contention(err_raw):
+        alt, rebound = _repo_clone_store.rebind_clone_after_install_fetch_failure(
+            repo or "SimonBarnett/bobiverse",
+            os.environ,
+            install_ref,
+            clone,
+            err_raw,
+            run=run,
+            provision=True,
+        )
+        if rebound and alt:
+            clone = alt
+            try:
+                proc_re, early_err_re, early_detail_re = _add_once()
+            except OSError:
+                return False, "disk", detail
+            except Exception as exc:
+                if _is_timeout_exc(exc):
+                    return False, "timeout", detail
+                return False, "git-worktree", detail or redact_git_detail(str(exc))
+            if proc_re is None:
+                return False, early_err_re or "git-worktree", early_detail_re or detail
+            if int(getattr(proc_re, "returncode", 1)) == 0:
+                return _finish_ok()
+            err_raw = _proc_err_text(proc_re)
+            err_l = err_raw.lower()
+            detail = redact_git_detail(err_raw)
+            proc = proc_re
+
     holder_s = _parse_worktree_holder_path(err_raw)
     if holder_s:
         holder = Path(holder_s)

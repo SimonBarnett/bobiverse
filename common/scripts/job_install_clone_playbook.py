@@ -53,6 +53,9 @@ def seat_clone_playbook_lines(install_root: str, job_worktree_base: str) -> list
         "is auto-resolved when present (cloud MRB/FR fetches).",
         "4. git -C <clone> fetch origin main (MRB: refs/pull/<n>/head); git worktree add from <clone>.",
         "Never git fetch -C the install sparse tree while ircBob is Running.",
+        "5. FR #14139 API fallback when git push cannot write refs/heads (install .git locked):",
+        "   gh api repos/SimonBarnett/bobiverse/git/refs -f ref=refs/heads/fr-N -f sha=<commit_sha>",
+        "   (PATCH refs/heads/<branch> when the branch already exists). Land PR via gh pr create as usual.",
         "See: python common/scripts/job_install_clone_playbook.py",
     ]
 
