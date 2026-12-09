@@ -193,6 +193,8 @@ When seats hear `nothing queued` while `queue.json` still has unaccepted rows:
 
 **FR #9644 CAST IRON:** idle seats + ungated open work is FAIL. `idle_seats` EXIT 1 emits fingerprint `idle_with_open_work` and chair-heals via `push_idle_offers_via_chair_outbox` / `offer_to_idle` (default on; `--no-chair-heal` + `--no-intervene` for report-only). Reaffirms #9628 / #9460. Same-turn MONITORING bridge still owes #9627.
 
+**FR #14142:** payload carries `dedupe_key` / `dedupe_keys` (sha256 of `idle_with_open_work`, same shape as `online_zero_workers` FR #12116 / chair `stall_filer`). Pass `-DedupeKey` from JSON when filing monitor intake so non-chair cycles comment instead of opening twins. When the detector is silent, chair `stall_filer.maybe_close_healed_idle_with_open_work_intakes` closes the open receipt (no repeat intake each cycle).
+
 **FR #14075 (non-chair chair-heal):** when a monitor host has no local `queue.json` and no `JEEVES_MONITOR_DIGEST_HOME`, live-report starve stages queue+digest under `%TEMP%\\bobiverse-live-heal\\` and runs `offer_to_idle_seats` against that snapshot. Delivery requires a remote chair fleet outbox: set `BOB_CHAIR_FLEET_OUTBOX`, or `BOB_CHAIR_OUTBOX` pointing at the walrus Jeeves `outbox.txt` (sibling `chair-outbox.txt` is used). Without a remote path the heal marks `skipped=no_chair_fleet_outbox` after staging (no silent `non_chair_no_fleet_home` pushed=0).
 
 **FR #10557:** Cursor cloud shop nicks ``<machine>-cloud1`` / ``cloud2`` count as real idle seats (``bobreport.is_shop_starve_nick``) so starve math, ``intervene_assign``, and chair ``offer_to_idle`` cover them without monitor soft-OK.
