@@ -276,6 +276,25 @@ def ensure_script_dir_on_path(
     return None
 
 
+def try_load_chair_log_freshness_module(
+    start: Path | None = None,
+) -> Any | None:
+    """Import ``chair_log_freshness`` from flat or repo scripts (FR #14196).
+
+    Returns None when the marker file is absent or ``import`` fails (e.g.
+    drive-root ``J:\\scripts`` on sys.path without the module).
+    """
+    here = Path(start) if start is not None else Path(__file__).resolve().parent
+    found = ensure_script_dir_on_path("chair_log_freshness.py", start=here)
+    if found is None:
+        return None
+    try:
+        import chair_log_freshness as clf  # noqa: WPS433
+    except ImportError:
+        return None
+    return clf
+
+
 LIVE_REPORT_STAGED_MARKER = ".live_report_chair_heal_staged"
 
 

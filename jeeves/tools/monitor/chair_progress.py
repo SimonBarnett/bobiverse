@@ -20,7 +20,6 @@ from _common import (
     EXIT_ERROR,
     EXIT_FINDING,
     EXIT_OK,
-    ensure_script_dir_on_path,
     non_chair_overlay,
     resolve_homes,
     run_check,
@@ -36,15 +35,9 @@ CHAIR_LOG_FRESHNESS_MISSING = (
 
 def _try_load_chair_log_freshness():
     """FR #11965 / #12177: bounded upward walk; no Path.parents[N]."""
-    found = ensure_script_dir_on_path(
-        "chair_log_freshness.py",
-        start=Path(__file__).resolve().parent,
-    )
-    if found is None:
-        return None
-    import chair_log_freshness as clf  # noqa: WPS433
+    from _common import try_load_chair_log_freshness_module
 
-    return clf
+    return try_load_chair_log_freshness_module(start=Path(__file__).resolve().parent)
 
 
 def _load_chair_log_freshness():
@@ -174,6 +167,28 @@ def check(args):
 
     clf = _try_load_chair_log_freshness()
     if clf is None:
+        if overlay is not None:
+            notes.append(CHAIR_LOG_FRESHNESS_MISSING)
+            notes.append(
+                "soft-ok non_chair_overlay missing chair_log_freshness helper (FR #14196)"
+            )
+            return (
+                _soft_payload_non_chair(
+                    overlay=overlay,
+                    svc=svc,
+                    listen=listen,
+                    health_http_ok=health_http_ok,
+                    health_ok=health_ok,
+                    progress_ok=True,
+                    reason="non_chair_local_logs",
+                    stdout_age=None,
+                    cmd_age=None,
+                    max_age=None,
+                    notes=notes,
+                    skipped="non_chair_overlay",
+                ),
+                EXIT_OK,
+            )
         if not chair_up:
             notes.append(
                 f"soft-ok chair not local (ircJeeves={svc} listen:{BOBCALLBACK_PORT}={listen} "

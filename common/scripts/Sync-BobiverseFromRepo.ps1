@@ -687,6 +687,18 @@ if ($Product -eq 'jeeves') {
             Write-Host ("INFO sync-monitor-force FR #8860 files={0}" -f $nMon)
         }
     }
+    # FR #14196: drive-root J:\ may lack chair_log_freshness.py under flat scripts\ even
+    # when tools\monitor was force-synced; land the helper beside monitor checks.
+    $clfFrom = Get-BobiverseRepoPath -Root $clone -Rel 'common\scripts\chair_log_freshness.py'
+    if (-not (Test-Path -LiteralPath $clfFrom)) {
+        $clfFrom = Get-BobiverseRepoPath -Root $clone -Rel 'jeeves\scripts\chair_log_freshness.py'
+    }
+    if (Test-Path -LiteralPath $clfFrom) {
+        $clfDst = Join-Path $InstallRoot 'scripts\chair_log_freshness.py'
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $clfDst) | Out-Null
+        Copy-Item -LiteralPath $clfFrom -Destination $clfDst -Force
+        Write-Host 'INFO sync-chair-log-freshness-force FR #14196'
+    }
     # FR #9435: force-copy Invoke-JeevesMonitorCheck.ps1 so Sync timeout/skip lands on
     # drive-root J:\scripts (class of #9350 reopen: monitor force ran, wrapper stayed in-process).
     $invFrom = Get-BobiverseRepoPath -Root $clone -Rel 'scripts\Invoke-JeevesMonitorCheck.ps1'
