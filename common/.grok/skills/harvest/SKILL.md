@@ -1207,8 +1207,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - digest_ci_gate: all-403 auth=none with only state_unknown reasons => EXIT 2 digest_ci_auth_missing, not BLOCK_DIGEST_CI; delenv GH tokens in pytest for CI
 <!-- harvest-tip:intake-in_dad614ff60c04856 -->
 - jeeves-mcp FR93: ship .cursor/mcp.json plus test-agent-skills paths for .cursor/** and run FR93 pytest modules in CI, not only test_fr5.
-<!-- harvest-tip:intake-in_ens_b5974e5051e8 -->
-- Non-chair monitor: ear-relay !assign only; if flamingo !bored has no Jeeves reply check walrus stdout for DigestLockBusy/socket closed and Restart-Service ircJeeves (never Ergo).
 <!-- harvest-tip:intake-in_9e5d9fa6d26849bb -->
 - reap: silent intake rows are audit receipts; cloud seat closes with standard comment and DONE cites PR #11676.
 <!-- harvest-tip:intake-in_2a699873aae44886 -->
