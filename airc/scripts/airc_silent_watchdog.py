@@ -19,6 +19,7 @@ from airc_watchdog_stamp import (
     cooldown_active,
     set_cooldown,
     shell_inflight_active,
+    shell_inflight_age_s,
 )
 
 DISCONNECT_MARKERS = re.compile(
@@ -34,6 +35,8 @@ class WatchdogConfig:
     cooldown_s: float = 900.0
     irc_log_stale_s: float = 300.0
     stop_wait_s: float = 120.0
+    # FR #14231: shell stuck without DONE (class apidev Get-Content) must not block heal forever.
+    shell_stall_s: float = 150.0
 
 
 @dataclass
@@ -116,6 +119,9 @@ def evaluate_failure(
     if cooldown_active(home, now):
         return False, "cooldown"
     if shell_inflight_active(home):
+        inflight_age = shell_inflight_age_s(home, now)
+        if inflight_age is not None and inflight_age >= cfg.shell_stall_s:
+            return True, f"shell-inflight-stale age_s={inflight_age:.0f}"
         return False, "shell-inflight"
     hb_age = cmd_heartbeat_age_s(home, now)
     if hb_age is not None and hb_age >= cfg.silent_threshold_s:
@@ -318,4 +324,5 @@ def load_config_from_env() -> WatchdogConfig:
         cooldown_s=_f("AIRC_WATCHDOG_COOLDOWN_S", 900.0),
         irc_log_stale_s=_f("AIRC_WATCHDOG_IRC_STALE_S", 300.0),
         stop_wait_s=_f("AIRC_WATCHDOG_STOP_WAIT_S", 120.0),
+        shell_stall_s=_f("AIRC_WATCHDOG_SHELL_STALL_S", 150.0),
     )

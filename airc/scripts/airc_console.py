@@ -4137,6 +4137,42 @@ class ShellJobRunner:
                 item.done.set()
         return found
 
+    def reap_stuck_shell(
+        self,
+        nick: str,
+        job_id: str,
+        *,
+        reason: str = "killed: stall",
+    ) -> bool:
+        """FR #14231: fail-close a shell worker that will not emit DONE (unblocks inflight stamp)."""
+        key = nick.strip().lower()
+        jid = (job_id or "").strip().lower()
+        with self._lock:
+            active = self._inflight_cmd.get(key)
+            if active is None or (active.job_id or "").strip().lower() != jid:
+                return False
+            item = active
+            proc = item.runtime.get("proc")
+            job = item.runtime.get("job")
+        item.cancelled.set()
+        if proc is not None:
+            _stop_shell_process(proc, job=job)
+        with item.reply_lock:
+            if not item.terminal_sent:
+                self._emit(key, f"err id={jid} seq=1 {reason}")
+                self._emit(key, f"DONE id={jid} exit=124")
+                item.terminal_sent = True
+            item.abandoned = True
+        item.done.set()
+        with self._lock:
+            if self._inflight_cmd.get(key) is item:
+                self._inflight_cmd.pop(key, None)
+            self._threads.pop(key, None)
+            self._resume.pop((key, jid), None)
+            self._resume_kind.pop((key, jid), None)
+            self._dcc_listen.pop(jid, None)
+        return True
+
     def continue_replies(self, nick: str, job_id: str, offset: int | None = None) -> bool:
         """Emit the next FR #4794 page for a truncated shell job (no re-run).
 
