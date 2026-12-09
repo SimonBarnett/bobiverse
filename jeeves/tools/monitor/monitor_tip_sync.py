@@ -63,6 +63,10 @@ def resolve_bobiverse_git_repo() -> Path | None:
         nested = root / "jeeves"
         if (nested / ".git").exists():
             return nested
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / ".git").exists() and (parent / "jeeves" / "tools" / "monitor").is_dir():
+            return parent
     return None
 
 

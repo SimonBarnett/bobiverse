@@ -47,7 +47,7 @@ JSON must parse as an **array** before saving. Entries are numbered 1..n in file
 3. Validate the proposed entry fields. Reject (or warn and mark "nothing started") when the
    recipe yml (github.com contents API) is missing at `ref`:
    `gh api repos/<owner>/<repo>/contents/<path>?ref=<ref>` (host gh auth only; never echo tokens).
-4. Write the array only after `ConvertFrom-Json` round-trips as an array. **Alternatively (FR #14212):** allow-listed agents may `PUT` / `POST` / `PATCH` / `DELETE` `http://127.0.0.1:7700/bob/v1/builds` (peer must be on `BOB_REPORT_ALLOW`; see `jeeves/docs/webhooks.md`) — still take a backup first.
+4. Write the array only after `ConvertFrom-Json` round-trips as an array. **Alternatively (FR #14212):** allow-listed agents may `PUT` / `POST` / `PATCH` / `DELETE` `http://127.0.0.1:7700/bob/v1/builds` (peer must be on `BOB_REPORT_ALLOW`; see `jeeves/docs/webhooks.md`) - still take a backup first.
 5. Re-check both routes; report previous and new entry counts:
    `(Invoke-WebRequest http://127.0.0.1:7700/bob/v1/builds -UseBasicParsing).Content`
    `(Invoke-WebRequest https://bob.ntsa.uk/bob/v1/builds (prefer over irc.ntsa.uk off-LAN) -UseBasicParsing).Content`

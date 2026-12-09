@@ -6203,13 +6203,6 @@ def ensure_mrb_requeued_after_head_move(
     pull = str(url or "").strip()
     if not PULL_URL_RE.search(pull):
         pull = f"https://github.com/{repo_c}/pull/{num}"
-    # FR #14215: accepted MRB blocks _append_unaccepted as duplicate until released.
-    release_accepted_mrb_for_head_move(
-        doc,
-        repo_c,
-        ident,
-        reason=str(reason or "head-move").strip() or "head-move",
-    )
     if home is not None:
         with contextlib.suppress(Exception):
             clear_mrb_done(home, repo_c, ident)
@@ -6281,6 +6274,15 @@ def ensure_mrb_requeued_after_head_move(
             if not (isinstance(r, dict) and _same(r, repo_c, "MRB", ident))
         ]
         return "skipped"
+
+    # FR #14215: release only when requeue proceeds. A linked hold (FR #9243)
+    # must leave the seat-owned accepted MRB in place.
+    release_accepted_mrb_for_head_move(
+        doc,
+        repo_c,
+        ident,
+        reason=str(reason or "head-move").strip() or "head-move",
+    )
 
     claim = GitClaim(
         repo=repo_c,
@@ -24163,26 +24165,39 @@ def resync_from_github(
             ):
                 unchanged.append(repo)
                 continue
+            issues_still = False
             try:
                 issues = _fetch_all_pages(issues_url, force=True)
                 issues_nm = False
             except gab.NotModified:
-                issues = []
+                issues_still = True
             except Exception as e:  # noqa: BLE001
                 if _github_http_status(e) == 404:
                     missing_repos.add(repo)
                     note_repo_github_missing(repo)
                 failed.append(repo)
                 continue
+            prs_still = False
             try:
                 prs = _fetch_all_pages(pulls_url, force=True)
                 pulls_nm = False
+            except gab.NotModified:
+                prs_still = True
             except Exception as e:  # noqa: BLE001
                 if _github_http_status(e) == 404:
                     missing_repos.add(repo)
                     note_repo_github_missing(repo)
                 failed.append(repo)
                 continue
+            # Force refresh also 304: there is no newer snapshot, so keep rows.
+            if issues_still and prs_still:
+                unchanged.append(repo)
+                continue
+            if issues_still:
+                issues = []
+                issues_nm = False
+            if prs_still:
+                prs = []
         # FR #13786: auto-close fr-digest parents before enqueue when children are all closed.
         if not issues_nm:
             with contextlib.suppress(Exception):
