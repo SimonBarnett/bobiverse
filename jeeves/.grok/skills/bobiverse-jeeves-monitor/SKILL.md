@@ -207,6 +207,9 @@ On **walrus** (Ergo/chair host; ionos deprecated), NSSM `ircJeeves` may use `-Ch
 - Session reliability backlog for token-less chair: shared offerable predicate (list=assign=stuck), G1 assign when fr-digest not queued (#9548), auto-close fr-digest on last child, auto-pin tipform host-local after repeated GIVEUPs, stuck refresh, tray_session_missing rule, monitor ops_home on non-walrus, seat-hold clear on ACC nick move.
 - CAST IRON FR #9669: needs-walrus NACK → Jeeves agent does walrus (split code FR + walrus FR under Digest; stop wrong-machine re-offer).
 - CAST IRON FR #9708: implement-anywhere ⇒ remove every `needs-*` **and** `!unpin` same turn; host-action ⇒ keep label+pin; never `needs-*` + `rm=any`.
+<!-- harvest-tip:intake-in_ens_469989a6cccc -->
+- When opencode_seats reports have=0 expect=2 and the finding says the monitor must not Start-BobWorker, file one bobiverse FR per day and record the seen key. Do not start seats. The same under-count was closed as #14076, #12038, #10690, #9377, and #9351.
+<!-- harvest-lessons-eof -->
 
 ## Harvested monitor playbook (skill records #1215-#1456)
 
