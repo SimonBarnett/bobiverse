@@ -49,7 +49,7 @@ def test_source_no_parents_index(check: str):
     text = (MON / f"{check}.py").read_text(encoding="utf-8")
     assert "parents[3]" not in text
     assert "parents[2]" not in text
-    assert "ensure_script_dir_on_path" in text
+    assert "try_load_chair_log_freshness_module" in text
 
 
 @pytest.mark.parametrize("check", CHECKS)
