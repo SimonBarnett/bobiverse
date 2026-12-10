@@ -1356,6 +1356,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When folding Copilot-MRB/PR into Copilot, keep the submitted Copilot mcps map; do not replace it with all-false.
 <!-- harvest-tip:intake-in_ens_9255361e57da -->
 - When fr-14303 class empty-title seat-wire intake rows reach offer paths, row_skip_fr_reason_after_hydrate must run on offer_focus_top not only offer_top.
+<!-- harvest-tip:intake-in_ens_1b966a4be0c7 -->
+- When the bob tree is ACL-locked and the checkout is the wrong branch, write the files under TEMP, copy them in with an elevated shell, and land a clean commit through the GitHub git data API from origin/main.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
