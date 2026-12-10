@@ -397,13 +397,21 @@ function Test-HarvestTwinDoneLoop([string]$SummaryText, [string[]]$LessonLines) 
 
 # FR #4986: bare skip / empty / (no new playbook line) is not a playbook tip
 # (class of euroflo#24 lesson(harvest): skip after MRB Duplicate disposition).
+# FR #1110 (priority-mcp): "No findings …" session receipts are noop (no lesson PR).
+function Test-HarvestLessonLineIsNoop([string]$Line) {
+    $L = ([string]$Line).Trim()
+    if (-not $L) { return $true }
+    if ($L -match '(?i)^no findings\b') { return $true }
+    if ($L -match '(?i)^\(?\s*(?:no new playbook line|skip|none|n/?a|noop|nothing|no lessons?)\s*\)?$') {
+        return $true
+    }
+    return $false
+}
 function Test-HarvestNoopOrEmptyLesson([string[]]$LessonLines) {
     $lines = @($LessonLines | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
     if (-not $lines.Count) { return $true }
     foreach ($L in $lines) {
-        if ($L -notmatch '(?i)^\(?\s*(?:no new playbook line|skip|none|n/?a|noop|nothing|no lessons?)\s*\)?$') {
-            return $false
-        }
+        if (-not (Test-HarvestLessonLineIsNoop $L)) { return $false }
     }
     return $true
 }
@@ -1263,7 +1271,7 @@ function Ensure-BobiverseHarvestSkillPr {
         $LessonLines |
             ForEach-Object {
                 $t = ([string]$_).Trim()
-                if ($t -and $t -ne '(no new playbook line)' -and $t -notmatch '(?i)^(skip|empty)$') { $t }
+                if ($t -and -not (Test-HarvestLessonLineIsNoop $t)) { $t }
             }
     )
     if ($real.Count -lt 1) { return '' }
