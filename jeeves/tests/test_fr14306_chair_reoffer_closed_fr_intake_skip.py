@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import bobreport
 import gitclaim
+import intake_receipt_roll
 import registered_machines
 
 REPO = "SimonBarnett/bobiverse"
@@ -49,6 +50,24 @@ def test_fr14306_chair_reoffered_giveup_stays_offerable():
         )
         is None
     )
+
+
+def test_fr14306_receipt_roll_classifies_closed_fr_offer_gap():
+    assert (
+        intake_receipt_roll.receipt_class_for_title(_TITLE_14306) == "seat_wire"
+    )
+    assert intake_receipt_roll.receipt_class_for_title(_OFFER_GAP) == "seat_wire"
+
+
+def test_fr14306_ready_job_skips_closed_fr_offer_gap_intake():
+    row = {
+        "repo": REPO,
+        "task": "FR",
+        "issue_id": "14306",
+        "title": _TITLE_14306,
+        "payload": {"body": _BODY_14306, "labels": [{"name": "via-intake"}]},
+    }
+    assert gitclaim._ready_job(row) is None
 
 
 def _home(tmp_path, monkeypatch):
