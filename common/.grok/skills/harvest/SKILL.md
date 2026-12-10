@@ -1346,6 +1346,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Pin ticket_closure poll reconcile the same way as FR #13708 ear_cloud_giveup when adding monitor receipt auto-close helpers.
 <!-- harvest-tip:intake-in_ens_c488e37e0bdd -->
 - Pack-BobiverseRelease: -SkipAircNetworkInstallerExe requires -SkipMsi so disposable stages skip UAC installer PyInstaller.
+<!-- harvest-tip:intake-in_ens_77ba5e7048bf -->
+- Before PASS on harvest/intake PRs, diff tip vs origin/main for dropped helpers (Test-HarvestFrTwinJobFrLoop, LessonPrBookMatches); re-land on current main not pre-branch file snapshots.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
