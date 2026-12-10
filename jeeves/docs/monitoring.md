@@ -187,6 +187,7 @@ When seats hear `nothing queued` while `queue.json` still has unaccepted rows:
 - Log fields: `require_machine` / `ledger` / `out-of-focus`; seat-ledger heal when every live pin-machine seat GIVEUP'd; shop workers on pin machines.
 - `queue_flow` auto-heals pin+ledger starvation (FR #2446) and raises a finding after **>10m** of pin-only / empty offerable for idle seats (FR #2448).
 - **FR #14207:** on non-chair hosts, missing local `queue.json` soft-passes only the file probe (FR #8579). When the live `/bob/v1/report` still shows idle seats and offerable unaccepted rows, `queue_flow` EXIT 1 (`true starve` from the live estimate) so the check cannot report ok while tasks are waiting.
+- **FR #14260:** when the local queue file is absent and live `/bob/v1/report` is stale, `queue_flow` EXIT 1 carries fingerprint `monitor:queue_flow:missing_local_queue_live_unusable` and a stable `dedupe_key` (pass to `Report-BobiverseIntakeIssue.ps1 -DedupeKey`). `ticket_closure` auto-closes open monitor receipts once the live report is fresh again.
 
 ## idle_seats (FR #1116 / #8536 / #9461)
 

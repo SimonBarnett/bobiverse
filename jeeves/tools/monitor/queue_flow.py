@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import sys
 import time
@@ -14,6 +15,7 @@ from _common import (
     fetch_live_report,
     iter_worker_entries,
     local_idle_contradicted_by_live,
+    local_queue_absent,
     non_chair_overlay,
     ops_home,
     queue_bucket_rows,
@@ -23,6 +25,16 @@ from _common import (
     row_task,
     run_check,
 )
+
+# FR #14260: stable intake fingerprint when non-chair host lacks queue.json and live /report is unusable.
+MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP = (
+    "monitor:queue_flow:missing_local_queue_live_unusable"
+)
+
+
+def intake_dedupe_key_for_fingerprint(fp: str) -> str:
+    """FR #12116 / #14260: sha256 fingerprint prefix for intake dedupe_key."""
+    return hashlib.sha256(str(fp or "").encode("utf-8")).hexdigest()[:32]
 
 # FR #2448: pin-only / gated empty offer for idle seats sustained this long -> finding.
 EMPTY_OFFER_STARVE_S = 10 * 60
@@ -359,6 +371,27 @@ def check(args):
                 chair, digest, ops, qpath, overlay, file_probe
             )
         findings.append(file_probe)
+        if local_queue_absent(chair, digest):
+            findings.append(
+                "local queue missing; live report unavailable/stale/incomplete"
+            )
+            fp = MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP
+            notes.append(
+                "non-chair missing local queue; pass payload dedupe_key to intake "
+                "(FR #14260); ticket_closure clears receipt when live /report is fresh"
+            )
+            payload = {
+                "ok": False,
+                "findings": findings,
+                "notes": notes,
+                "chair_home": str(chair),
+                "ops_home": str(ops),
+                "queue_path": str(qpath),
+                "fingerprint": fp,
+                "fingerprints": [fp],
+                "dedupe_key": intake_dedupe_key_for_fingerprint(fp),
+            }
+            return payload, EXIT_FINDING
         return (
             {"ok": False, "findings": findings, "notes": notes, "chair_home": str(chair)},
             EXIT_FINDING,
