@@ -1,8 +1,10 @@
 """FR #8493: auto-feed off must not stay silent when idle seats have offerable rows."""
 from __future__ import annotations
 
+import json
 import sys
 from argparse import Namespace
+from datetime import datetime, timezone
 from pathlib import Path
 
 from repo_layout import ROOT
@@ -14,6 +16,20 @@ if str(MON) not in sys.path:
 import auto_feed  # noqa: E402
 import idle_seats  # noqa: E402
 from _common import EXIT_FINDING, EXIT_OK  # noqa: E402
+
+
+def _fresh_report():
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {
+        "ts": ts,
+        "chairNick": "Jeeves",
+        "queue": {
+            "unaccepted": [{"id": 1}],
+            "accepted": [],
+            "offerable_count": 2,
+        },
+        "machines": {},
+    }
 
 
 def _args(tmp_path: Path, *, chair: bool = True) -> Namespace:
@@ -38,6 +54,11 @@ def test_unconfigured_stays_ok_when_no_idle_offerable(tmp_path, monkeypatch):
 
 
 def test_unconfigured_non_chair_soft_ok_even_when_idle_offerable(tmp_path, monkeypatch):
+    import _common as common  # noqa: WPS433
+
+    rep = _fresh_report()
+    monkeypatch.setenv("JEEVES_MONITOR_LIVE_REPORT_FIXTURE", json.dumps(rep))
+    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: rep)
     monkeypatch.setattr(
         idle_seats,
         "check",
