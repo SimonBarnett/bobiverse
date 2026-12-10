@@ -455,4 +455,8 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Dual ETag 304 closed FR snapshot (FR #14222 / PR #14223 / intake in_ens_80da1b54c257):** when dual ETag 304 strands CLOSED issues behind resync_open_issues for non-focus repos, force issue refresh for any repo with FR rows in unaccepted/accepted (FR #14222 class #13426). Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-tip:intake-in_ens_77ba5e7048bf MOVED from harvest PR #14269 -->
 - **Harvest/intake stale-base helper drop (MRB #14269 / intake in_ens_77ba5e7048bf):** before PASS on harvest or intake skill PRs, diff the tip against `origin/main` for dropped `Invoke-BobiverseHarvest.ps1` helpers (`Test-HarvestFrTwinJobFrLoop`, `Test-HarvestLessonPrBookMatches`) or other main-only gates; re-land from current `origin/main`, not a pre-branch file snapshot (class MRB #14268 stale-base revert). Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
+<!-- harvest-tip:intake-in_ens_471293603943 MOVED from harvest PR #14284 -->
+- **Models MCP FR (MRB #14284 / FR #14274):** pin PUT/GET round-trip and unknown mcp id rejection in `test_fr14274_models_mcp_catalog` before PASS. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_ens_8ef171cba0bb MOVED from harvest PR #14284 -->
+- **MCP seed spawn wiring (MRB #14281 / #14284):** pin `default_spawn` and `SeatSession.Launch` in one chunk before `Popen`/`schtasks` when MCP seeding moves to `agent_start_mcps`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-lessons-eof -->
