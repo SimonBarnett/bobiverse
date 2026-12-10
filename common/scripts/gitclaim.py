@@ -4699,9 +4699,10 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#13981"),
     # FR #14034 offer-gap: flamingo cloud re-offer meta; pin landed in #13986.
     ("simonbarnett/bobiverse", "#14034"),
-    # FR #14132 / #14241: offer-gap meta for #14131 chair routing; not install work.
+    # FR #14132 / #14241 / #14258: offer-gap meta for #14131 chair routing; not install work.
     ("simonbarnett/bobiverse", "#14132"),
     ("simonbarnett/bobiverse", "#14241"),
+    ("simonbarnett/bobiverse", "#14258"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
