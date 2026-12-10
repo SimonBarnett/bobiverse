@@ -3058,13 +3058,16 @@ def announce_seat_error(install_root: Path | str, nick: str, why: str, ref: str)
     machine = (nick or "").split("-")[0].strip().lower()
     if not machine:
         return
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    ear_outbox = root / "home" / "outbox.txt"
     ref_bit = (ref or "queued").replace("\r", " ").replace("\n", " ")
     text = f"seat error {nick} {why} {ref_bit}"[:400]
-    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
     try:
-        from irc_agent import write_outbox_line
+        from irc_agent import ear_outbox_drain_stuck, write_outbox_line
 
-        write_outbox_line(root / "home" / "outbox.txt", text, channel=f"#{machine}")
+        if ear_outbox_drain_stuck(ear_outbox):
+            return
+        write_outbox_line(ear_outbox, text, channel=f"#{machine}")
     except Exception:
         return
 

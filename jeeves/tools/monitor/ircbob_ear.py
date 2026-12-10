@@ -58,6 +58,7 @@ DEFAULT_HEAL_PS_TIMEOUT_S = 75.0
 DEFAULT_CHECK_BUDGET_S = 75.0  # stay under ~90s monitor child kill
 SERVICE_NAME = "ircBob"
 DEFAULT_INSTALL = Path(r"C:\ai\bob")
+OUTBOX_STUCK_POS_EQ_LEN_FP = "ear:outbox_stuck_pos_eq_len"
 ENOSPC_TAIL_BYTES = 256 * 1024
 ENOSPC_RE = re.compile(
     r"(?i)(?:no space left on device|\bENOSPC\b|\[Errno\s*28\]|WinError\s*(?:112|39)\b|"
@@ -801,6 +802,74 @@ def _missing_digest_overlay_blocked(
     return ""
 
 
+def _outbox_stuck_pos_eq_len_finding(
+    *,
+    svc: str,
+    ear_child: bool | None,
+    machine_ent: dict | None,
+    now: float,
+    max_age: float,
+) -> str | None:
+    """FR #14264: digest-online false positive — huge outbox with pos at EOF (ear-deaf)."""
+    if sys.platform != "win32":
+        return None
+    if str(svc or "").strip().lower() != "running" or ear_child is not True:
+        return None
+    if machine_ent is not None:
+        dig_ok, _ = digest_machine_online(machine_ent, now=now, max_age_sec=max_age)
+        if not dig_ok:
+            return None
+    try:
+        import irc_agent
+    except ImportError:
+        return None
+    root = _install_root()
+    outbox = root / "home" / "outbox.txt"
+    if not irc_agent.outbox_stuck_pos_eq_len_detected(outbox):
+        return None
+    try:
+        size = outbox.stat().st_size
+    except OSError:
+        size = 0
+    pending = irc_agent.outbox_pending_bytes(outbox)
+    pos = irc_agent.load_outbox_pos(outbox)
+    return (
+        f"local {SERVICE_NAME} outbox-stuck-pos-eq-len size={size} pos={pos} "
+        f"pending={pending} fingerprint={OUTBOX_STUCK_POS_EQ_LEN_FP} (FR #14264; "
+        f"digest online is not IRC speak)"
+    )
+
+
+def _heal_outbox_stuck_pos_eq_len(
+    *,
+    dry_run: bool,
+    channel: str,
+    notes: list[str],
+) -> dict | None:
+    """Restart-Service + safe outbox rewrite when ear-deaf (FR #14264)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import irc_agent
+    except ImportError:
+        return None
+    outbox = _install_root() / "home" / "outbox.txt"
+    if not irc_agent.outbox_stuck_pos_eq_len_detected(outbox):
+        return None
+    if dry_run:
+        notes.append("FR #14264 outbox-stuck heal skipped: dry_run")
+        return {"healed": False, "dry_run": True}
+    ok, detail = _restart_service(SERVICE_NAME)
+    heal = irc_agent.heal_outbox_stuck_pos_eq_len(outbox, channel=channel)
+    heal["restart"] = ok
+    heal["restart_detail"] = detail[:120]
+    notes.append(
+        f"FR #14264 outbox-stuck heal restart={ok} outbox_healed={heal.get('healed')} "
+        f"dropped={heal.get('dropped_lines')}"
+    )
+    return heal
+
+
 def _outbox_stall_finding(*, svc: str, ear_child: bool | None) -> str | None:
     """FR #14187: ear process up but home\\\\outbox.txt.pos frozen — not airc console silence."""
     if sys.platform != "win32":
@@ -903,6 +972,8 @@ def _check_impl(args):
     stall = _outbox_stall_finding(svc=svc or "", ear_child=ear_child)
     if stall:
         findings.append(stall)
+
+    gate_ent_for_outbox: dict | None = None
 
     if digest_source == "install_root_home":
         notes.append(f"digest read from install root home: {path}")
@@ -1031,6 +1102,7 @@ def _check_impl(args):
                 notes=notes,
                 live_report=live_report_cache,
             )
+            gate_ent_for_outbox = gate_ent if isinstance(gate_ent, dict) else ent
             gate = ear_down_gate(
                 ear_child_alive=ear_child,
                 machine_ent=gate_ent,
@@ -1057,6 +1129,23 @@ def _check_impl(args):
     if stale_overlay and overlay_meta is None:
         overlay_meta = stale_overlay
 
+    stuck_pos = _outbox_stuck_pos_eq_len_finding(
+        svc=svc or "",
+        ear_child=ear_child,
+        machine_ent=gate_ent_for_outbox,
+        now=now,
+        max_age=max_age,
+    )
+    outbox_stuck_heal: dict | None = None
+    if stuck_pos:
+        findings.append(stuck_pos)
+        chan = f"#{local_mid}" if local_mid else "#bobiverse"
+        outbox_stuck_heal = _heal_outbox_stuck_pos_eq_len(
+            dry_run=dry_run,
+            channel=chan,
+            notes=notes,
+        )
+
     ok = not findings
     payload = {
         "ok": ok,
@@ -1076,6 +1165,10 @@ def _check_impl(args):
         "notes": notes,
         "chair_home": str(chair),
     }
+    if stuck_pos:
+        payload["fingerprint"] = OUTBOX_STUCK_POS_EQ_LEN_FP
+    if outbox_stuck_heal is not None:
+        payload["outbox_stuck_heal"] = outbox_stuck_heal
     if overlay_meta:
         payload.update(overlay_meta)
     return (payload, EXIT_OK if ok else EXIT_FINDING)
