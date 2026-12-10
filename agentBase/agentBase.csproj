@@ -11,11 +11,23 @@
     <InternalsVisibleTo Include="agentBase.Tests" />
     <Compile Remove="agentBase.Cli/**" />
     <Compile Remove="agentBase.Tests/**" />
+    <Compile Remove="AgentBase.Console/**" />
+    <Compile Remove="AgentBase.Core/**" />
+    <Compile Remove="tests/**" />
     <Content Remove="agentBase.Cli/**" />
     <Content Remove="agentBase.Tests/**" />
+    <Content Remove="AgentBase.Console/**" />
+    <Content Remove="AgentBase.Core/**" />
+    <Content Remove="tests/**" />
     <EmbeddedResource Remove="agentBase.Cli/**" />
     <EmbeddedResource Remove="agentBase.Tests/**" />
+    <EmbeddedResource Remove="AgentBase.Console/**" />
+    <EmbeddedResource Remove="AgentBase.Core/**" />
+    <EmbeddedResource Remove="tests/**" />
     <None Remove="agentBase.Cli/**" />
     <None Remove="agentBase.Tests/**" />
+    <None Remove="AgentBase.Console/**" />
+    <None Remove="AgentBase.Core/**" />
+    <None Remove="tests/**" />
   </ItemGroup>
 </Project>
