@@ -32,9 +32,21 @@ CLOUD_SEAT_EXIT_RECEIPT_TITLE_RE = re.compile(
     r"(?i)^cloud seat\b.+\b(?:exit_1|agent_exit)\b"
 )
 
+
+def _seat_wire_receipt_title_match(title: str) -> re.Match[str] | None:
+    """Seat GIVEUP/NACK wires and chair closed-FR offer-gap receipts (FR #14306)."""
+    t = (title or "").strip()
+    if not t:
+        return None
+    m = gitclaim.SEAT_WIRE_RECEIPT_TITLE_RE.match(t)
+    if m:
+        return m
+    return gitclaim.CHAIR_REOFFERED_CLOSED_FR_RECEIPT_TITLE_RE.match(t)
+
+
 _CLASS_PREDICATES: tuple[tuple[str, Any], ...] = (
     ("reap_silent", REAP_SILENT_TITLE_RE.match),
-    ("seat_wire", gitclaim.SEAT_WIRE_RECEIPT_TITLE_RE.match),
+    ("seat_wire", _seat_wire_receipt_title_match),
     ("github_rate_limit", GITHUB_RATE_LIMIT_RECEIPT_TITLE_RE.match),
     ("cloud_seat_giveup", CLOUD_SEAT_GIVEUP_TITLE_RE.match),
     ("cloud_seat_exit", CLOUD_SEAT_EXIT_RECEIPT_TITLE_RE.match),
