@@ -1057,7 +1057,11 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"\bpytest\s+pin\b.{0,200}\bbefore\s+pass\b|"
     r"\btest_fr\d+[\w.-]*\b.{0,160}\bbefore\s+pass\b|"
     r"\bbefore\s+pass\b.{0,100}\btest_fr\d+[\w.-]*\b|"
-    r"\bMRB\s*#\d+.{0,300}\bbefore\s+pass\b"
+    r"\bMRB\s*#\d+.{0,300}\bbefore\s+pass\b|"
+    # FR #14307: Weights/models_catalog MRB fold playbooks (class MRB #14284 / PR #14302).
+    r"folding copilot-mrb.{0,160}copilot mcps map|"
+    r"copilot mcps map.{0,120}all-false|"
+    r"project_agent_rows.{0,160}copilot.{0,120}mcps"
     r")"
 )
 
@@ -1112,7 +1116,25 @@ _FR_PROCESS_CUE_RE = re.compile(
     r"twin\s*/\s*already[- ]fixed|"
     r"merged\s+without\s+closes|"
     r"re[- ]offered\s+or\s+already[- ]covered\s+fr|"
-    r"bob[- ]ear\s+seat\s+work"
+    r"bob[- ]ear\s+seat\s+work|"
+    # FR #14307: closed intake / pre-worktree FR-seat playbooks off harvest SKILL.
+    r"closed duplicate/twin intake|"
+    r"issue-closed-not-offerable|"
+    r"pre-worktree|"
+    r"seat_wire_intake_receipt|"
+    r"chair offered closed intake|"
+    r"not offerable as fr"
+    r")"
+)
+
+# FR #14307: operational FR-seat playbooks (no process-meta cue required).
+_FR_SKILL_PLAYBOOK_RE = re.compile(
+    r"(?i)(?:"
+    r"closed duplicate/twin intake|"
+    r"issue-closed-not-offerable-fr|"
+    r"pre-worktree.{0,160}\bopen\b|"
+    r"chair offered closed intake|"
+    r"seat_wire_intake_receipt"
     r")"
 )
 
@@ -1126,8 +1148,15 @@ def is_fr_process_routing_lesson(text: str) -> bool:
     t = str(text or "")
     if not t.strip():
         return False
+    if _FR_SKILL_PLAYBOOK_RE.search(t):
+        return True
     if not _FR_PROCESS_CUE_RE.search(t):
         return False
+    if re.search(
+        r"(?i)nack before `?gh pr create`?|nack before gh pr create",
+        t,
+    ) and re.search(r"(?i)closed|duplicate|twin", t):
+        return True
     if re.search(r"(?i)belong(?:s)? in\s+`?bobiverse-bob-job-fr", t):
         return True
     if re.search(r"(?i)(?:stay|durable)\s+in\s+`?bobiverse-bob-job-fr", t):
@@ -1170,7 +1199,11 @@ def fr_process_routing_already_covered(filer: Any, repo: str) -> bool:
     done_ok = ("existing merged pr url" in fr_md) or (
         "restate a defect already fixed" in fr_md
     )
-    return bool(twin_ok and done_ok)
+    if twin_ok and done_ok:
+        return True
+    if "closed duplicate/twin intake" in fr_md and "issue still open before" in fr_md:
+        return True
+    return False
 
 
 def partition_harvest_and_mrb_lessons(
