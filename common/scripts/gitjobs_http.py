@@ -446,6 +446,9 @@ def _work_list(conn, backend: str, filt: dict) -> list[dict]:
     show_blocked = str(filt.get("include_blocked") or "") in ("1", "true", "yes")
     ready = []
     for row in rows:
+        # FR #14317: stale SQL rows keep row_state=closed after GitHub closed the issue.
+        if str(row.get("row_state") or "").strip().lower() == "closed":
+            continue
         if _predecessor_held(row, held_keys, known_keys):
             continue
         # A row already handed to a seat is not offerable to anyone else.
