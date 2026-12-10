@@ -27,6 +27,13 @@ HEALED_IDLE_WITH_OPEN_COMMENT = (
     "Chair idle_seats: idle_with_open_work cleared (FR #14142); "
     "detector silent after heal — no repeat monitor intake."
 )
+# FR #14256: monitor health intake on non-chair hosts (local services missing).
+MONITOR_NON_CHAIR_HEALTH_TITLE = "monitor health:"
+NON_CHAIR_HEALTH_FP = "non_chair_health:local_services_missing"
+HEALED_NON_CHAIR_HEALTH_COMMENT = (
+    "Chair health: non-chair local services cleared (FR #14256); "
+    "monitor soft-pass via live /report — no repeat intake."
+)
 STATE_NAME = "stall-filer.json"
 SPOOL_NAME = "stall-spool.jsonl"
 FP_COOLDOWN_S = 6 * 3600
@@ -293,6 +300,73 @@ def maybe_close_healed_idle_with_open_work_intakes(
                 )
         if actions:
             clear_fingerprint_state(home, IDLE_WITH_OPEN_WORK_FP)
+    except Exception as exc:  # noqa: BLE001
+        actions.append({"action": "fatal", "error": type(exc).__name__})
+    return actions
+
+
+def _monitor_non_chair_health_issue_open(issue: dict[str, Any]) -> bool:
+    if not isinstance(issue, dict):
+        return False
+    state = str(issue.get("state") or "open").strip().lower()
+    if state not in ("open", "opened", ""):
+        return False
+    title = str(issue.get("title") or "")
+    if title.startswith(MONITOR_NON_CHAIR_HEALTH_TITLE) and "ircJeeves=missing" in title:
+        return True
+    body = str(issue.get("body") or "")
+    if FP_MARKER.format(fp=NON_CHAIR_HEALTH_FP) in body:
+        return True
+    low = body.lower()
+    return NON_CHAIR_HEALTH_FP in low and "ingerprint" in low
+
+
+def maybe_close_healed_non_chair_health_intakes(
+    *,
+    finding_active: bool,
+    home: Path,
+    list_open_issues: Callable[[str], list[dict[str, Any]]] | None = None,
+    close_issue: Callable[[str, int, str], Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Close open monitor non-chair health intakes when health soft-passes (FR #14256)."""
+    actions: list[dict[str, Any]] = []
+    try:
+        if finding_active or close_issue is None:
+            return actions
+        targets: dict[int, str] = {}
+        state = load_state(home)
+        fps = state.get("fps") if isinstance(state.get("fps"), dict) else {}
+        ent = (fps or {}).get(NON_CHAIR_HEALTH_FP) if isinstance(fps, dict) else None
+        if isinstance(ent, dict):
+            try:
+                num = int(ent.get("issue") or 0)
+            except (TypeError, ValueError):
+                num = 0
+            if num > 0:
+                targets[num] = "stall-filer-state"
+        if list_open_issues is not None:
+            try:
+                for iss in list_open_issues(REPO) or []:
+                    if not _monitor_non_chair_health_issue_open(iss):
+                        continue
+                    try:
+                        num = int(iss.get("number") or 0)
+                    except (TypeError, ValueError):
+                        num = 0
+                    if num > 0 and num not in targets:
+                        targets[num] = "title-scan"
+            except Exception as exc:  # noqa: BLE001
+                actions.append({"action": "list_error", "error": type(exc).__name__})
+        for num, src in sorted(targets.items()):
+            try:
+                close_issue(REPO, num, HEALED_NON_CHAIR_HEALTH_COMMENT)
+                actions.append({"action": "closed", "issue": num, "source": src})
+            except Exception as exc:  # noqa: BLE001
+                actions.append(
+                    {"action": "close_error", "issue": num, "error": type(exc).__name__}
+                )
+        if actions:
+            clear_fingerprint_state(home, NON_CHAIR_HEALTH_FP)
     except Exception as exc:  # noqa: BLE001
         actions.append({"action": "fatal", "error": type(exc).__name__})
     return actions
