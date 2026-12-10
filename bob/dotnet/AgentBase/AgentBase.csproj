@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Bobiverse.AgentBase</RootNamespace>
+    <AssemblyName>AgentBase</AssemblyName>
+    <Description>Weights lookup shared by Plan, Priority, and Jeeves.</Description>
+  </PropertyGroup>
+</Project>
