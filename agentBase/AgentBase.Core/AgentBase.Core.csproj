@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>agentBase</AssemblyName>
+    <RootNamespace>AgentBase</RootNamespace>
+    <Description>Weights row lookup: model, context, effort, and MCP on-set by agentName (digest agentBase).</Description>
+  </PropertyGroup>
+</Project>

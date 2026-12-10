@@ -1,8 +1,20 @@
-using System.Text.Json;
+using AgentBase;
 
 namespace BobEar.Host;
 
 public readonly record struct WeightsRow(string Agent, string Cli, string Model, string Effort, string Error);
+
+public readonly record struct AgentStartRow(
+    string Agent,
+    string Cli,
+    string Model,
+    string Context,
+    string Effort,
+    IReadOnlyList<string> McpsOn,
+    string Error)
+{
+    public bool Ok => Error.Length == 0;
+}
 
 public static class SeatModels
 {
@@ -10,73 +22,29 @@ public static class SeatModels
     {
         var copilot = nickOrType.Contains("copilot", StringComparison.OrdinalIgnoreCase);
         var agent = copilot ? "Copilot" : "Bob";
-        JsonDocument doc;
-        try
+        var row = AgentRow(agent);
+        if (row.Error.Length > 0)
         {
-            doc = JsonDocument.Parse(Read());
+            return new WeightsRow(agent, "", "", "", row.Error);
         }
-        catch (Exception)
-        {
-            return new WeightsRow(agent, "", "", "", "models webhook is not reachable");
-        }
-        using (doc)
-        {
-            if (!doc.RootElement.TryGetProperty("agents", out var agents))
-            {
-                return new WeightsRow(agent, "", "", "", "models webhook has no " + agent + " model");
-            }
-            if (agents.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var row in agents.EnumerateArray())
-                {
-                    var found = Match(row, agent);
-                    if (found != null)
-                    {
-                        return found.Value;
-                    }
-                }
-            }
-            else if (agents.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var row in agents.EnumerateObject())
-                {
-                    var found = Match(row.Value, agent);
-                    if (found != null)
-                    {
-                        return found.Value;
-                    }
-                }
-            }
-        }
-        return new WeightsRow(agent, "", "", "", "models webhook has no " + agent + " model");
+        return new WeightsRow(agent, row.Cli, row.Model, row.Effort, "");
     }
 
-    static WeightsRow? Match(JsonElement row, string agent)
+    public static AgentStartRow AgentRow(string agentName)
     {
-        if (row.ValueKind != JsonValueKind.Object)
+        var result = AgentLookup.Resolve(Read(), agentName);
+        if (!result.Ok)
         {
-            return null;
+            return new AgentStartRow(agentName, "", "", "", "", Array.Empty<string>(), result.Error);
         }
-        var name = Text(row, "agent");
-        if (!name.Equals(agent, StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-        var model = Text(row, "model");
-        if (model.Length == 0)
-        {
-            return new WeightsRow(agent, "", "", "", "models webhook has no " + agent + " model");
-        }
-        return new WeightsRow(agent, Text(row, "cli"), model, Text(row, "effort"), "");
-    }
-
-    static string Text(JsonElement row, string name)
-    {
-        if (!row.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)
-        {
-            return "";
-        }
-        return (value.GetString() ?? "").Trim();
+        return new AgentStartRow(
+            result.Agent,
+            result.Cli,
+            result.Model,
+            result.Context,
+            result.Effort,
+            result.McpsOn,
+            "");
     }
 
     static string Read()

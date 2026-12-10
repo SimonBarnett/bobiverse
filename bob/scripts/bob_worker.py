@@ -4544,7 +4544,17 @@ def write_grok_home_skill_dag_mcp_config(grok_home: str | Path) -> Path | None:
 def write_skill_dag_mcp_config_if_agent(spec: LaunchSpec) -> None:
     if not getattr(spec, "write_skill_dag_mcp", False):
         return
-    write_skill_dag_mcp_config(spec.cwd, job_worktree=getattr(spec, "skill_dag_job_worktree", None))
+    import agent_start_mcps as asm
+
+    asm.write_agent_mcps_for_start(
+        agent_name="Bob",
+        workspace=spec.cwd,
+        cursor_home=getattr(spec, "cursor_mcp_home", None),
+    )
+    write_skill_dag_job_worktree_pointer(
+        spec.cwd,
+        job_worktree=getattr(spec, "skill_dag_job_worktree", None),
+    )
 
 
 # FR #6865: Cursor CLI/agent reads project ``.cursor/mcp.json`` (same as the editor;
@@ -4675,6 +4685,8 @@ def write_cursor_skill_dag_mcp_config_if_agent(
     home: str | Path | None = None,
 ) -> None:
     if not getattr(spec, "write_cursor_skill_dag_mcp", False):
+        return
+    if getattr(spec, "write_skill_dag_mcp", False):
         return
     write_cursor_skill_dag_mcp_config(
         spec.cwd,

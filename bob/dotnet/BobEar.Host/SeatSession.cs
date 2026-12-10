@@ -608,6 +608,11 @@ public sealed class SeatSession : IDisposable
         {
             return auth.Error;
         }
+        var startRow = SeatModels.AgentRow(_weights.Agent);
+        if (startRow.Ok)
+        {
+            AgentMcpSeed.WriteGrokHomeMcps(auth.Home, startRow.McpsOn);
+        }
         var logPath = Path.Combine(seatDir, "agent.log");
         RunTool("schtasks", "/Delete", "/TN", "bob-seat-" + nick, "/F");
         var ask = "Read and carry out the job in " + Path.Combine(seatDir, "run", "prompt.txt") + ". Do not send ACK.";

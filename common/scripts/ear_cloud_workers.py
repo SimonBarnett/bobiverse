@@ -1478,9 +1478,12 @@ def cloud_seat_grok_home(install_root: Path | str, nick: str) -> Path:
     return cloud_seat_home(install_root, nick) / "run" / "grok-home"
 
 
-def cloud_seat_start_config_document() -> dict[str, list[dict[str, str]]]:
-    """Remote skill-dag MCP for cloud shop seats (FR #11954; parity with copilot start-config)."""
-    return {"mcpServers": [dag_mcp_server()]}
+def cloud_seat_start_config_document(agent_name: str = "Bob") -> dict[str, list[dict[str, str]]]:
+    """MCP launch set from agentBase weights row (FR #14277)."""
+    import agent_start_mcps as asm
+
+    payload = asm.load_models_document()
+    return {"mcpServers": asm.cloud_seat_start_mcp_servers(payload, agent_name)}
 
 
 def write_cloud_seat_start_config(install_root: Path | str, nick: str) -> Path | None:
@@ -1489,13 +1492,17 @@ def write_cloud_seat_start_config(install_root: Path | str, nick: str) -> Path |
         dest.mkdir(parents=True, exist_ok=True)
         path = dest / CLOUD_SEAT_START_CONFIG
         path.write_text(
-            json.dumps(cloud_seat_start_config_document(), indent=2) + "\n",
+            json.dumps(cloud_seat_start_config_document("Bob"), indent=2) + "\n",
             encoding="utf-8",
         )
-        # FR #13133: Grok Build joins skill-dag from seat GROK_HOME, not only start-config.json.
-        import bob_worker as bw
+        import agent_start_mcps as asm
 
-        bw.write_grok_home_skill_dag_mcp_config(cloud_seat_grok_home(install_root, nick))
+        asm.write_agent_mcps_for_start(
+            agent_name="Bob",
+            workspace=dest,
+            grok_home=cloud_seat_grok_home(install_root, nick),
+            cursor_home=str(dest),
+        )
         return path
     except OSError:
         return None
@@ -2358,16 +2365,25 @@ def write_skill_dag_mcp(
     home: str,
     *,
     grok_home: str | None = None,
+    agent_name: str = "Bob",
 ) -> Path | None:
-    """Same start step as bob-worker default_spawn: write and approve skill-dag, then the process starts."""
+    """Agent start MCP wiring: only MCPs marked on for agent_name (FR #14277)."""
     root = (workspace or "").strip()
     if not root:
         return None
+    import agent_start_mcps as asm
+
+    enabled = asm.write_agent_mcps_for_start(
+        agent_name=agent_name,
+        workspace=root,
+        grok_home=grok_home,
+        cursor_home=home or None,
+    )
+    if "skill-dag" not in enabled:
+        return None
     import bob_worker
-    bob_worker.write_skill_dag_mcp_config(root)
-    if grok_home:
-        bob_worker.write_grok_home_skill_dag_mcp_config(grok_home)
-    return bob_worker.write_cursor_skill_dag_mcp_config(root, home=home or None)
+
+    return Path(root) / bob_worker.CURSOR_SKILL_DAG_MCP_RELPATH
 
 
 def launch_payload(model: str, repo: str, prompt: str) -> dict[str, Any]:
