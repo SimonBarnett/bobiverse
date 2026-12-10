@@ -31,16 +31,86 @@ from _common import (
     EXIT_OK,
     REPORT_OK_DIGEST_HANG_FP,
     append_webhook_route_asymmetry_findings,
+    fetch_live_report,
     live_report_url,
+    local_ops_stale_vs_live_report,
     non_chair_overlay,
     non_chair_overlay_may_soft_pass,
+    ops_home,
     resolve_homes,
     run_check,
 )
 
+# FR #14256: stable monitor intake fingerprint (non-chair local services missing).
+NON_CHAIR_HEALTH_FP = "non_chair_health:local_services_missing"
+
 BOBCALLBACK_PORT = 7700
 DEFAULT_LOCAL_REPORT = "http://127.0.0.1:7700/bob/v1/report"
 DEFAULT_LOCAL_DIGEST = "http://127.0.0.1:7700/bob/v1/digest"
+
+
+def _local_chair_service_findings_only(findings: object) -> bool:
+    """True when findings are only missing local chair services (FR #8579 / #14256)."""
+    rows = [str(f) for f in (findings or []) if str(f).strip()]
+    if not rows:
+        return False
+    for fs in rows:
+        if (
+            fs.startswith("CAST IRON")
+            or "FR #9836" in fs
+            or "FR #12313" in fs
+            or "FR #9864" in fs
+            or "FR #9826" in fs
+            or "FR #13206" in fs
+        ):
+            return False
+        if (
+            fs.startswith("service ")
+            or fs.startswith("BobCallback=")
+            or fs.startswith("chair home missing")
+        ):
+            continue
+        return False
+    return True
+
+
+def _attach_non_chair_health_intake_meta(payload: dict, pre_overlay_findings: object) -> None:
+    """FR #12116 / #14256: stable dedupe_key for non-chair health monitor intake."""
+    findings = payload.get("findings") or []
+    if findings and not _local_chair_service_findings_only(findings):
+        return
+    if not findings and not _local_chair_service_findings_only(pre_overlay_findings):
+        return
+    from online_zero_workers import intake_dedupe_key_for_fingerprint
+
+    dk = intake_dedupe_key_for_fingerprint(NON_CHAIR_HEALTH_FP)
+    payload["fingerprint"] = NON_CHAIR_HEALTH_FP
+    payload["fingerprints"] = [NON_CHAIR_HEALTH_FP]
+    payload["dedupe_key"] = dk
+    payload["dedupe_keys"] = [dk]
+
+
+def _chair_clear_non_chair_health_when_healed(
+    chair: Path, digest: Path, findings: object, *, overlay_healed: bool
+) -> list[dict]:
+    """FR #14256: close deduped monitor receipts when non-chair health is soft-ok."""
+    if findings and _local_chair_service_findings_only(findings):
+        return []
+    if not overlay_healed:
+        return []
+    try:
+        import fr_digest_auto_close as fdac
+        import stall_filer as sf
+
+        home = ops_home(chair, digest)
+        return sf.maybe_close_healed_non_chair_health_intakes(
+            finding_active=False,
+            home=home,
+            list_open_issues=fdac.default_list_open_issues,
+            close_issue=fdac.default_close_issue,
+        )
+    except Exception:
+        return []
 
 
 def auto_heal_enabled(env: Optional[dict] = None) -> bool:
@@ -615,11 +685,27 @@ def check(args):
                 findings = [f for f in findings if "9864" not in f and "12313" not in f]
                 findings.extend(asym)
 
+    pre_overlay_findings = list(findings)
     if findings:
-        # FR #8579: local chair services absent on a worker/monitor host while the
-        # live ionos chair reports fresh via /bob/v1/report - soft-pass, do not
-        # file false ionos outage cues.
+        # FR #8579 / #9557 / #14256: local chair services absent on a worker/monitor
+        # host while the live walrus chair reports fresh - soft-pass, do not file
+        # false ionos outage cues (including empty ~/.jeeves queue.json on non-chair).
         overlay = non_chair_overlay(chair, _digest, require_missing_queue=True)
+        if not overlay and _local_chair_service_findings_only(findings):
+            live_doc = fetch_live_report()
+            stale_why = local_ops_stale_vs_live_report(chair, _digest, live_doc)
+            if stale_why:
+                overlay = non_chair_overlay(
+                    chair,
+                    _digest,
+                    require_missing_queue=False,
+                    report=live_doc,
+                    fetch=False,
+                )
+                if overlay:
+                    notes.append(
+                        f"FR #9557 stale_local_home={stale_why}; health soft-pass via live /report"
+                    )
         if overlay and non_chair_overlay_may_soft_pass(fingerprint, findings):
             for f in findings:
                 notes.append(f"non-chair soft-ok (live /report fresh): {f}")
@@ -672,6 +758,18 @@ def check(args):
         payload["fingerprints"] = [fingerprint]
     if overlay_applied:
         payload.update(overlay_applied)
+    _attach_non_chair_health_intake_meta(payload, pre_overlay_findings)
+    cleared = _chair_clear_non_chair_health_when_healed(
+        chair,
+        _digest,
+        payload.get("findings"),
+        overlay_healed=bool(overlay_applied),
+    )
+    if cleared:
+        notes = list(payload.get("notes") or [])
+        notes.append(f"FR #14256 cleared non-chair health intake: {len(cleared)} action(s)")
+        payload["notes"] = notes
+        payload["non_chair_health_cleared"] = cleared
     return (payload, EXIT_OK if ok else EXIT_FINDING)
 
 

@@ -105,12 +105,13 @@ def test_health_ok_path_no_unbound_overlay(tmp_path, monkeypatch):
     assert "non_chair_overlay" not in payload
 
 
-def test_health_still_finds_when_queue_present(tmp_path, monkeypatch):
+def test_health_soft_passes_empty_local_queue_when_report_fresh(tmp_path, monkeypatch):
+    """FR #9557 / #14256: empty queue.json on non-chair must not block health overlay."""
     chair = tmp_path / "chair"
     digest = tmp_path / "digest"
     chair.mkdir()
     digest.mkdir()
-    (chair / "queue.json").write_text('{"unaccepted":[]}\n', encoding="utf-8")
+    (chair / "queue.json").write_text('{"unaccepted":[],"accepted":[]}\n', encoding="utf-8")
 
     monkeypatch.setattr(health, "_service_state", lambda name: "missing")
     monkeypatch.setattr(health, "_service_start_type", lambda name: "Automatic")
@@ -118,9 +119,10 @@ def test_health_still_finds_when_queue_present(tmp_path, monkeypatch):
     monkeypatch.setattr(common, "fetch_live_report", lambda **_k: _fresh_report())
 
     payload, code = health.check(_args(chair, digest))
-    assert code == common.EXIT_FINDING
-    assert payload["ok"] is False
-    assert any("ircJeeves" in f for f in payload["findings"])
+    assert code == common.EXIT_OK
+    assert payload["ok"] is True
+    assert payload.get("non_chair_overlay") is True
+    assert payload["findings"] == []
 
 
 def test_queue_flow_soft_passes_missing_queue(tmp_path, monkeypatch):
