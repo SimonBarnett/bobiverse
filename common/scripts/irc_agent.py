@@ -6101,16 +6101,23 @@ class Client:
         if gitclaim.gitlocal_offer_enabled():
             job = gitclaim.take_ready_job(src)
             if gitclaim.bored_source_after_ready(job) == "gitlocal":
-                line = gitclaim.format_assign_line(src, job)
-                self._git_say(target, line)
-                info(f"INFO git-claim bored ready {line} nick={src}")
-                threading.Thread(
-                    target=self._stamp_ready_offer,
-                    args=(src, target, job),
-                    name="ready-offer-stamp",
-                    daemon=True,
-                ).start()
-                return
+                if not gitclaim.gitlocal_job_offerable(self.home, job):
+                    gitclaim.discard_ready_job(job)
+                    info(
+                        f"INFO git-claim bored ready-skip closed/nooffer "
+                        f"{job.get('repo')}#{job.get('id')} nick={src} fallback=queue"
+                    )
+                else:
+                    line = gitclaim.format_assign_line(src, job)
+                    self._git_say(target, line)
+                    info(f"INFO git-claim bored ready {line} nick={src}")
+                    threading.Thread(
+                        target=self._stamp_ready_offer,
+                        args=(src, target, job),
+                        name="ready-offer-stamp",
+                        daemon=True,
+                    ).start()
+                    return
             # An empty /gitlocal/work list is not an empty shop. queue.json
             # still has the resync rows; saying nothing queued here stranded
             # open bobiverse issues behind a wiped hand-out list.

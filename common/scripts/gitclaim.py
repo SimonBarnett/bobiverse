@@ -26164,7 +26164,13 @@ _ready_rows: list[dict] = []
 _ready_known = False
 
 
+def _gitlocal_row_state(row: dict) -> str:
+    return str(row.get("row_state") or row.get("state") or "").strip().lower()
+
+
 def _ready_job(row: dict) -> dict | None:
+    if _gitlocal_row_state(row) == "closed":
+        return None
     repo = str(row.get("repo") or "").strip()
     task = str(row.get("task") or "FR").strip().upper()
     issue = str(row.get("issue_id") or row.get("id") or "").strip().lstrip("#")
@@ -26204,12 +26210,14 @@ def _ready_job(row: dict) -> dict | None:
         or row_skip_fr_digest_parent(gate_probe)
     ):
         return None
+    st = _gitlocal_row_state(row) or "open"
     return {
         "repo": repo,
         "task": task,
         "id": "#" + issue,
         "url": str(row.get("url") or ""),
         "title": str(row.get("title") or ""),
+        "state": st,
         "offered_to": str(row.get("offered_to") or ""),
     }
 
@@ -26265,6 +26273,29 @@ def refresh_ready_work() -> int:
     return len(cleaned)
 
 
+def discard_ready_job(job: dict) -> None:
+    """Drop one hand-out row (e.g. closed FR leaked into the gitlocal feed)."""
+    if not isinstance(job, dict):
+        return
+    key = _ready_key(job)
+    with _ready_lock:
+        _ready_rows[:] = [r for r in _ready_rows if _ready_key(r) != key]
+
+
+def gitlocal_job_offerable(home: Path, job: dict) -> bool:
+    """Budget-0 check before posting a /gitlocal/work assign (FR #14317)."""
+    if not isinstance(job, dict):
+        return False
+    if _gitlocal_row_state(job) == "closed":
+        return False
+    task = str(job.get("task") or "").strip().upper()
+    if task == "FR":
+        return bool(fr_row_offerable(job, home=home))
+    if task == "MRB":
+        return bool(mrb_row_offerable(job, pr_exists=None))
+    return True
+
+
 def take_ready_job(nick: str) -> dict | None:
     """Next precomputed job for this nick. Same nick keeps the job it was handed."""
     me = (nick or "").strip()
@@ -26297,6 +26328,8 @@ def pin_ready_offer(home: Path, nick: str, channel: str, job: dict) -> None:
     issue = ident.lstrip("#")
     if not repo or not issue:
         return
+    if not gitlocal_job_offerable(home, job):
+        return
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     with _lock(home):
         doc = _load_queue_unlocked(home)
@@ -26313,13 +26346,14 @@ def pin_ready_offer(home: Path, nick: str, channel: str, job: dict) -> None:
                 found = cand
                 break
         if found is None:
+            st = _gitlocal_row_state(job) or "open"
             found = {
                 "repo": repo,
                 "task": task,
                 "id": ident if ident.startswith("#") else "#" + issue,
                 "url": str(job.get("url") or ""),
                 "title": str(job.get("title") or ""),
-                "state": "open",
+                "state": st,
             }
             doc.setdefault("unaccepted", []).append(found)
         found["offered_to"] = nick
@@ -26341,12 +26375,17 @@ def prepare_gitlocal_offer_key(home: Path) -> tuple[str, str, str] | None:
     if not rows:
         return None
     top = rows[0]
+    if _gitlocal_row_state(top) == "closed":
+        return None
     repo = str(top.get("repo") or "").strip()
     task = str(top.get("task") or "FR").strip().upper()
     issue = str(top.get("issue_id") or "").strip().lstrip("#")
     if not repo or not issue:
         return None
     ident = "#" + issue
+    probe = {"repo": repo, "task": task, "id": ident}
+    if task == "FR" and issue_closed_in_ledger(home, probe):
+        return None
     try:
         with _lock(home):
             doc = _load_queue_unlocked(home)
@@ -26363,6 +26402,7 @@ def prepare_gitlocal_offer_key(home: Path) -> tuple[str, str, str] | None:
                     found = True
                     break
             if not found:
+                st = _gitlocal_row_state(top) or "open"
                 doc.setdefault("unaccepted", []).append(
                     {
                         "repo": repo,
@@ -26370,7 +26410,7 @@ def prepare_gitlocal_offer_key(home: Path) -> tuple[str, str, str] | None:
                         "id": ident,
                         "url": str(top.get("url") or ""),
                         "title": str(top.get("title") or ""),
-                        "state": "open",
+                        "state": st,
                     }
                 )
                 _write_queue(queue_path(home), doc)
