@@ -3,7 +3,6 @@
 // FR #8716 / BOB-14: Model/Context/Effort dropdowns from webhook `clis` catalog per CLI.
 // FR #9053 / BOB-WEIGHTS-NO-VALIDATE: no Validate button; form dropdowns only (no validate POST).
 // FR #9266 / BOB-TRAY-UI-06: Refresh models — local CLI discover → POST refresh → GET rebind.
-// FR #14275 / agentBase: one checkbox column per published MCP id; PUT carries per-agent mcps map.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -16,12 +15,23 @@ namespace BobDialogs
     internal class WeightsForm : Form
     {
         // Shared with --dump-weights-columns (exact order is BOB-12 S1 acceptance).
+        public static readonly string[] McpIds = new string[] {
+            "plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp"
+        };
+
         public static readonly string[] ColumnHeaders = new string[] {
             "Agent", "CLI", "Model", "Context", "Effort"
         };
 
         readonly string installRoot;
         DataGridView grid;
+        CheckedListBox mcpList;
+        Label mcpCaption;
+        string mcpShown;
+        bool mcpBind;
+        List<string> mcpIdOrder = new List<string>();
+        Dictionary<string, Dictionary<string, bool>> mcpByAgent =
+            new Dictionary<string, Dictionary<string, bool>>(StringComparer.OrdinalIgnoreCase);
         Label status;
         Button refresh;
         Button save;
@@ -32,7 +42,6 @@ namespace BobDialogs
         List<Dictionary<string, string>> lastSaved;
         Dictionary<string, List<BobModelsComboRow>> lastClis =
             new Dictionary<string, List<BobModelsComboRow>>(StringComparer.OrdinalIgnoreCase);
-        List<BobPublishedMcp> lastPublishedMcps = new List<BobPublishedMcp>();
 
         public WeightsForm() : this("") { }
 
@@ -42,19 +51,22 @@ namespace BobDialogs
             Text = "Bob - Weights";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(1040, 420);
+            ClientSize = new Size(800, 568);
             MaximizeBox = false;
             MinimizeBox = false;
             TopMost = true;
             Font = new Font("Segoe UI", 9f);
-            Icon ico = Common.AppIcon();
+            ShowIcon = true;
+            Icon ico = WeightsIcon() ?? Common.AppIcon();
             if (ico != null) Icon = ico;
 
             grid = new DataGridView();
             grid.Name = "weightsGrid";
             grid.Location = new Point(12, 12);
-            grid.Size = new Size(1016, 290);
-            grid.ScrollBars = ScrollBars.Both;
+            grid.Size = new Size(776, 176);
+            grid.RowTemplate.Height = 28;
+            grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            grid.ColumnHeadersHeight = 28;
             grid.AllowUserToAddRows = false;
             grid.AllowUserToDeleteRows = false;
             grid.AllowUserToOrderColumns = false;
@@ -100,23 +112,39 @@ namespace BobDialogs
             grid.EditingControlShowing += Grid_EditingControlShowing;
             grid.CellValueChanged += Grid_CellValueChanged;
 
+            grid.SelectionChanged += Grid_SelectionChanged;
+
+            mcpCaption = new Label();
+            mcpCaption.Name = "weightsMcpCaption";
+            mcpCaption.Location = new Point(12, 194);
+            mcpCaption.Size = new Size(776, 18);
+            mcpCaption.Text = "MCPs";
+
+            mcpList = new CheckedListBox();
+            mcpList.Name = "weightsMcpList";
+            mcpList.Location = new Point(12, 214);
+            mcpList.Size = new Size(776, 254);
+            mcpList.CheckOnClick = true;
+            mcpList.IntegralHeight = false;
+            mcpList.Font = new Font("Segoe UI", 10f);
+
             Label subtitle = new Label();
             subtitle.Name = "weightsSubtitle";
-            subtitle.Location = new Point(12, 318);
-            subtitle.Size = new Size(420, 18);
+            subtitle.Location = new Point(12, 484);
+            subtitle.Size = new Size(520, 18);
             subtitle.ForeColor = Color.FromArgb(154, 171, 187);
-            subtitle.Text = "GET|PUT /bob/v1/models — Refresh posts local CLI catalog";
+            subtitle.Text = "Select an agent above. The list is that agent's MCPs.";
 
             status = new Label();
             status.Name = "weightsStatus";
-            status.Location = new Point(12, 336);
+            status.Location = new Point(12, 504);
             status.Size = new Size(400, 28);
             status.Text = "Loading…";
 
             refresh = new Button();
             refresh.Name = "weightsRefresh";
             refresh.Text = "Refresh models";
-            refresh.Location = new Point(448, 348);
+            refresh.Location = new Point(448, 524);
             refresh.Size = new Size(120, 28);
             refresh.Enabled = false;
             refresh.Click += delegate { BeginRefreshModels(); };
@@ -124,18 +152,20 @@ namespace BobDialogs
             save = new Button();
             save.Name = "weightsSave";
             save.Text = "Save";
-            save.Location = new Point(580, 348);
+            save.Location = new Point(580, 524);
             save.Size = new Size(88, 28);
             save.Enabled = false;
             save.Click += delegate { BeginSave(); };
 
             close = new Button();
             close.Text = "Close";
-            close.Location = new Point(680, 348);
+            close.Location = new Point(680, 524);
             close.Size = new Size(88, 28);
             close.Click += delegate { Close(); };
 
             Controls.Add(grid);
+            Controls.Add(mcpCaption);
+            Controls.Add(mcpList);
             Controls.Add(subtitle);
             Controls.Add(status);
             Controls.Add(refresh);
@@ -174,8 +204,6 @@ namespace BobDialogs
             if (IsDisposed) return;
             if (r == null || !r.Ok)
             {
-                lastPublishedMcps = new List<BobPublishedMcp>();
-                RebuildMcpColumns();
                 grid.Rows.Clear();
                 string err = r != null && !string.IsNullOrEmpty(r.Error) ? r.Error : "GET failed";
                 int st = r != null ? r.Status : 0;
@@ -193,27 +221,12 @@ namespace BobDialogs
                 return;
             }
             lastClis = r.Clis ?? new Dictionary<string, List<BobModelsComboRow>>(StringComparer.OrdinalIgnoreCase);
-            lastPublishedMcps = r.PublishedMcps != null
-                ? new List<BobPublishedMcp>(r.PublishedMcps)
-                : new List<BobPublishedMcp>();
-            RebuildMcpColumns();
             BindRows(r.Rows);
             status.ForeColor = SystemColors.ControlText;
             int cliN = lastClis != null ? lastClis.Count : 0;
-            int mcpN = lastPublishedMcps != null ? lastPublishedMcps.Count : 0;
-            if (r.Rows == null || r.Rows.Count == 0)
-            {
-                status.Text = "Empty agents from " + r.UrlHost
-                    + (mcpN > 0 ? ("; MCP catalog=" + mcpN) : "");
-                save.Enabled = false;
-            }
-            else
-            {
-                status.Text = "Loaded " + r.Rows.Count + " row(s) from " + r.UrlHost
-                    + (cliN > 0 ? ("; valid clis=" + cliN) : "; valid catalog missing")
-                    + (mcpN > 0 ? ("; mcps=" + mcpN) : "");
-                save.Enabled = true;
-            }
+            status.Text = "Loaded " + r.Rows.Count + " row(s) from " + r.UrlHost
+                + (cliN > 0 ? ("; valid clis=" + cliN) : "; valid catalog missing");
+            save.Enabled = true;
             refresh.Enabled = true;
             TrayLifecycle.Write(
                 "weights_get",
@@ -296,9 +309,6 @@ namespace BobDialogs
             if (get != null && get.Ok)
             {
                 lastClis = get.Clis ?? lastClis;
-                if (get.PublishedMcps != null && get.PublishedMcps.Count > 0)
-                    lastPublishedMcps = new List<BobPublishedMcp>(get.PublishedMcps);
-                RebuildMcpColumns();
                 BindRows(get.Rows);
                 int cliN = lastClis != null ? lastClis.Count : 0;
                 status.ForeColor = Color.DarkGreen;
@@ -378,21 +388,19 @@ namespace BobDialogs
             if (get != null && get.Ok)
             {
                 lastClis = get.Clis ?? lastClis;
-                if (get.PublishedMcps != null && get.PublishedMcps.Count > 0)
-                    lastPublishedMcps = new List<BobPublishedMcp>(get.PublishedMcps);
-                RebuildMcpColumns();
                 BindRows(get.Rows);
             }
 
             TrayLifecycle.Write("weights_reload_match", "match", match ? "true" : "false");
             status.ForeColor = match ? Color.DarkGreen : Color.DarkOrange;
-            status.Text = match ? "Saved" : "Mismatch";
+            status.Text = match ? "Saved" : ("Mismatch: " + FirstDiff(saved, get != null ? get.Rows : null));
             save.Enabled = true;
             refresh.Enabled = true;
         }
 
         void BindRows(List<Dictionary<string, string>> rows)
         {
+            mcpBind = true;
             grid.Rows.Clear();
             if (rows == null) return;
             for (int i = 0; i < rows.Count; i++)
@@ -402,74 +410,111 @@ namespace BobDialogs
                 string cli = Get(rows[i], "cli");
                 row.Cells[0].Value = Get(rows[i], "agent");
                 row.Cells[1].Value = cli;
-                string model = OnlyIfAllowed(BobModelsClient.ModelsForCli(lastClis, cli), Get(rows[i], "model"));
-                string ctx = OnlyIfAllowed(BobModelsClient.ContextsFor(lastClis, cli, model), Get(rows[i], "context"));
-                string effort = OnlyIfAllowed(BobModelsClient.EffortsFor(lastClis, cli, model), Get(rows[i], "effort"));
-                if (ctx.Length == 0) ctx = BobModelsClient.DefaultGrokSetting(cli, model, "context");
-                if (effort.Length == 0) effort = BobModelsClient.DefaultGrokSetting(cli, model, "effort");
+                string model = KeepStored(BobModelsClient.ModelsForCli(lastClis, cli), Get(rows[i], "model"), "");
+                string ctx = KeepStored(BobModelsClient.ContextsFor(lastClis, cli, model), Get(rows[i], "context"), BobModelsClient.DefaultGrokSetting(cli, model, "context"));
+                string effort = KeepStored(BobModelsClient.EffortsFor(lastClis, cli, model), Get(rows[i], "effort"), BobModelsClient.DefaultGrokSetting(cli, model, "effort"));
                 ApplyComboCell(row, 2, BobModelsClient.ModelsForCli(lastClis, cli), model);
                 ApplyComboCell(row, 3, BobModelsClient.ContextsFor(lastClis, cli, model), ctx);
                 ApplyComboCell(row, 4, BobModelsClient.EffortsFor(lastClis, cli, model), effort);
-                ApplyMcpCells(row, rows[i]);
+            }
+            RememberMcps(rows);
+            mcpBind = false;
+            if (grid.Rows.Count > 0)
+            {
+                grid.ClearSelection();
+                grid.Rows[0].Selected = true;
+                grid.CurrentCell = grid.Rows[0].Cells[0];
+            }
+            ShowSelectedMcps();
+        }
+
+        void RememberMcps(List<Dictionary<string, string>> rows)
+        {
+            mcpByAgent.Clear();
+            mcpIdOrder = McpIdsFor(rows);
+            mcpShown = null;
+            if (rows == null) return;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                string agent = Get(rows[i], "agent");
+                if (agent.Length == 0) continue;
+                Dictionary<string, bool> flags = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                for (int m = 0; m < mcpIdOrder.Count; m++)
+                    flags[mcpIdOrder[m]] = McpOn(Get(rows[i], "mcp:" + mcpIdOrder[m]));
+                mcpByAgent[agent] = flags;
             }
         }
 
-        void RebuildMcpColumns()
+        void Grid_SelectionChanged(object sender, EventArgs e)
         {
-            for (int c = grid.Columns.Count - 1; c >= 5; c--)
+            if (mcpBind) return;
+            ShowSelectedMcps();
+        }
+
+        void ShowSelectedMcps()
+        {
+            FlushShownMcps();
+            string agent = "";
+            if (grid != null && grid.CurrentRow != null && !grid.CurrentRow.IsNewRow)
+                agent = Cell(grid.CurrentRow, 0);
+            mcpShown = agent;
+            mcpCaption.Text = agent.Length == 0 ? "MCPs" : ("MCPs for " + agent);
+            mcpList.Items.Clear();
+            if (agent.Length == 0) return;
+            Dictionary<string, bool> flags;
+            if (!mcpByAgent.TryGetValue(agent, out flags) || flags == null)
             {
-                string name = grid.Columns[c].Name ?? "";
-                if (name.StartsWith(BobModelsClient.McpRowKeyPrefix, StringComparison.OrdinalIgnoreCase))
-                    grid.Columns.RemoveAt(c);
+                flags = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                mcpByAgent[agent] = flags;
             }
-            if (lastPublishedMcps == null) return;
-            for (int i = 0; i < lastPublishedMcps.Count; i++)
+            for (int m = 0; m < mcpIdOrder.Count; m++)
             {
-                BobPublishedMcp mcp = lastPublishedMcps[i];
-                if (mcp == null || string.IsNullOrEmpty(mcp.Id)) continue;
-                string colName = BobModelsClient.McpRowKeyPrefix + mcp.Id;
-                bool exists = false;
-                for (int c = 0; c < grid.Columns.Count; c++)
-                {
-                    if (string.Equals(grid.Columns[c].Name, colName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        exists = true;
-                        break;
-                    }
-                }
-                if (exists) continue;
-                DataGridViewCheckBoxColumn chk = new DataGridViewCheckBoxColumn();
-                chk.Name = colName;
-                chk.HeaderText = string.IsNullOrEmpty(mcp.Label) ? mcp.Id : mcp.Label;
-                chk.FillWeight = 40f;
-                chk.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-                grid.Columns.Add(chk);
+                string id = mcpIdOrder[m];
+                bool on;
+                if (!flags.TryGetValue(id, out on)) on = false;
+                mcpList.Items.Add(id, on);
             }
         }
 
-        void ApplyMcpCells(DataGridViewRow row, Dictionary<string, string> source)
+        void FlushShownMcps()
         {
-            if (row == null || lastPublishedMcps == null) return;
-            for (int i = 0; i < lastPublishedMcps.Count; i++)
+            if (mcpShown == null || mcpShown.Length == 0 || mcpList == null) return;
+            Dictionary<string, bool> flags;
+            if (!mcpByAgent.TryGetValue(mcpShown, out flags) || flags == null)
             {
-                BobPublishedMcp mcp = lastPublishedMcps[i];
-                if (mcp == null || string.IsNullOrEmpty(mcp.Id)) continue;
-                string colName = BobModelsClient.McpRowKeyPrefix + mcp.Id;
-                int colIndex = -1;
-                for (int c = 0; c < grid.Columns.Count; c++)
-                {
-                    if (string.Equals(grid.Columns[c].Name, colName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        colIndex = c;
-                        break;
-                    }
-                }
-                if (colIndex < 0) continue;
-                string tick = Get(source, colName);
-                if (tick.Length == 0)
-                    tick = Get(source, BobModelsClient.McpRowKeyPrefix + mcp.Id);
-                row.Cells[colIndex].Value = BobModelsClient.McpTickIsOn(tick);
+                flags = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                mcpByAgent[mcpShown] = flags;
             }
+            for (int i = 0; i < mcpList.Items.Count; i++)
+            {
+                string id = Convert.ToString(mcpList.Items[i]) ?? "";
+                if (id.Length == 0) continue;
+                flags[id] = mcpList.GetItemChecked(i);
+            }
+        }
+
+        static List<string> McpIdsFor(List<Dictionary<string, string>> rows)
+        {
+            List<string> ids = new List<string>();
+            for (int i = 0; i < McpIds.Length; i++) ids.Add(McpIds[i]);
+            if (rows == null) return ids;
+            for (int r = 0; r < rows.Count; r++)
+            {
+                foreach (string key in rows[r].Keys)
+                {
+                    if (key == null || key.Length < 5) continue;
+                    if (!key.StartsWith("mcp:", StringComparison.OrdinalIgnoreCase)) continue;
+                    string id = key.Substring(4);
+                    if (id.Length == 0) continue;
+                    bool seen = false;
+                    for (int i = 0; i < ids.Count; i++)
+                    {
+                        if (string.Equals(ids[i], id, StringComparison.OrdinalIgnoreCase)) { seen = true; break; }
+                    }
+                    if (!seen) ids.Add(id);
+                }
+            }
+            return ids;
         }
 
         void ApplyComboCell(DataGridViewRow row, int colIndex, List<string> allowed, string selected)
@@ -482,6 +527,8 @@ namespace BobDialogs
             }
             cell.Items.Clear();
             cell.Items.Add("");
+            string chosen = selected ?? "";
+            bool chosenListed = chosen.Length == 0;
             if (allowed != null)
             {
                 for (int i = 0; i < allowed.Count; i++)
@@ -489,9 +536,48 @@ namespace BobDialogs
                     string v = allowed[i] ?? "";
                     if (v.Length == 0) continue;
                     cell.Items.Add(v);
+                    if (string.Equals(v, chosen, StringComparison.Ordinal)) chosenListed = true;
                 }
             }
-            cell.Value = selected ?? "";
+            if (!chosenListed) cell.Items.Add(chosen);
+            cell.Value = chosen;
+        }
+
+        static string KeepStored(List<string> allowed, string stored, string fallback)
+        {
+            string v = stored ?? "";
+            if (v.Length > 0) return v;
+            string fb = fallback ?? "";
+            if (OnlyIfAllowed(allowed, fb).Length > 0) return fb;
+            return "";
+        }
+
+        static string FirstDiff(List<Dictionary<string, string>> sent, List<Dictionary<string, string>> got)
+        {
+            if (sent == null || got == null) return "no reload";
+            if (sent.Count != got.Count) return "agent count " + sent.Count + " vs " + got.Count;
+            Dictionary<string, Dictionary<string, string>> by = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < got.Count; i++) by[Get(got[i], "agent")] = got[i];
+            string[] fields = new string[] { "cli", "model", "context", "effort" };
+            for (int i = 0; i < sent.Count; i++)
+            {
+                string agent = Get(sent[i], "agent");
+                Dictionary<string, string> other;
+                if (!by.TryGetValue(agent, out other)) return agent + " missing";
+                for (int f = 0; f < fields.Length; f++)
+                {
+                    string field = fields[f];
+                    if (!string.Equals(Get(sent[i], field), Get(other, field), StringComparison.Ordinal))
+                        return agent + " " + field;
+                }
+                for (int m = 0; m < McpIds.Length; m++)
+                {
+                    string key = "mcp:" + McpIds[m];
+                    if (McpOn(Get(sent[i], key)) != McpOn(Get(other, key)))
+                        return agent + " " + McpIds[m];
+                }
+            }
+            return "saved";
         }
 
         static string OnlyIfAllowed(List<string> allowed, string value)
@@ -543,10 +629,8 @@ namespace BobDialogs
             DataGridViewRow row = grid.Rows[e.RowIndex];
             string cli = Cell(row, 1);
             string model = Cell(row, 2);
-            string ctx = OnlyIfAllowed(BobModelsClient.ContextsFor(lastClis, cli, model), Cell(row, 3));
-            string effort = OnlyIfAllowed(BobModelsClient.EffortsFor(lastClis, cli, model), Cell(row, 4));
-            if (ctx.Length == 0) ctx = BobModelsClient.DefaultGrokSetting(cli, model, "context");
-            if (effort.Length == 0) effort = BobModelsClient.DefaultGrokSetting(cli, model, "effort");
+            string ctx = KeepStored(BobModelsClient.ContextsFor(lastClis, cli, model), Cell(row, 3), BobModelsClient.DefaultGrokSetting(cli, model, "context"));
+            string effort = KeepStored(BobModelsClient.EffortsFor(lastClis, cli, model), Cell(row, 4), BobModelsClient.DefaultGrokSetting(cli, model, "effort"));
             ApplyComboCell(row, 3, BobModelsClient.ContextsFor(lastClis, cli, model), ctx);
             ApplyComboCell(row, 4, BobModelsClient.EffortsFor(lastClis, cli, model), effort);
         }
@@ -564,15 +648,7 @@ namespace BobDialogs
                 row["model"] = Cell(gr, 2);
                 row["context"] = Cell(gr, 3);
                 row["effort"] = Cell(gr, 4);
-                for (int c = 5; c < grid.Columns.Count; c++)
-                {
-                    string name = grid.Columns[c].Name ?? "";
-                    if (!name.StartsWith(BobModelsClient.McpRowKeyPrefix, StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    object val = gr.Cells[c].Value;
-                    bool on = val is bool ? (bool)val : BobModelsClient.McpTickIsOn(Convert.ToString(val));
-                    row[name] = on ? "on" : "off";
-                }
+                CopyMcpChecks(row);
                 if (row["agent"].Length == 0) continue;
                 rows.Add(row);
             }
@@ -582,7 +658,29 @@ namespace BobDialogs
         static string Cell(DataGridViewRow row, int i)
         {
             object v = row.Cells[i].Value;
+            if (v is bool) return ((bool)v) ? "true" : "false";
             return v == null ? "" : Convert.ToString(v).Trim();
+        }
+
+        void CopyMcpChecks(Dictionary<string, string> row)
+        {
+            FlushShownMcps();
+            string agent = Get(row, "agent");
+            Dictionary<string, bool> flags = null;
+            if (agent.Length > 0) mcpByAgent.TryGetValue(agent, out flags);
+            List<string> ids = mcpIdOrder != null && mcpIdOrder.Count > 0 ? mcpIdOrder : new List<string>(McpIds);
+            for (int m = 0; m < ids.Count; m++)
+            {
+                bool on = false;
+                if (flags != null) flags.TryGetValue(ids[m], out on);
+                row["mcp:" + ids[m]] = on ? "true" : "false";
+            }
+        }
+
+        static bool McpOn(string value)
+        {
+            string v = (value ?? "").Trim().ToLowerInvariant();
+            return v == "true" || v == "1" || v == "yes" || v == "on";
         }
 
         static string Get(Dictionary<string, string> row, string key)
@@ -593,24 +691,40 @@ namespace BobDialogs
             return v;
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+        static extern bool DestroyIcon(IntPtr handle);
+
+        static Icon WeightsIcon()
+        {
+            Bitmap bmp = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using (Pen beam = new Pen(Color.FromArgb(27, 54, 93), 2.6f))
+                using (Pen post = new Pen(Color.FromArgb(27, 54, 93), 2.8f))
+                using (Brush pan = new SolidBrush(Color.FromArgb(47, 111, 176)))
+                using (Brush knob = new SolidBrush(Color.FromArgb(27, 54, 93)))
+                {
+                    g.DrawLine(post, 16, 5, 16, 24);
+                    g.FillEllipse(knob, 13, 3, 6, 6);
+                    g.DrawLine(beam, 4, 9, 28, 9);
+                    g.FillEllipse(pan, 1, 12, 10, 8);
+                    g.FillEllipse(pan, 21, 12, 10, 8);
+                    g.DrawLine(post, 7, 26, 25, 26);
+                }
+            }
+            IntPtr h = bmp.GetHicon();
+            Icon raw = Icon.FromHandle(h);
+            Icon clone = (Icon)raw.Clone();
+            DestroyIcon(h);
+            bmp.Dispose();
+            return clone;
+        }
+
         public static string DumpColumnHeaders()
         {
             return string.Join("\r\n", ColumnHeaders) + "\r\n";
-        }
-
-        /// <summary>FR #14275: published MCP column ids after the fixed BOB-12 headers.</summary>
-        public static string DumpMcpColumnHeaders(IList<BobPublishedMcp> catalog)
-        {
-            if (catalog == null || catalog.Count == 0) return "";
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < catalog.Count; i++)
-            {
-                BobPublishedMcp mcp = catalog[i];
-                if (mcp == null || string.IsNullOrEmpty(mcp.Id)) continue;
-                sb.Append(mcp.Id);
-                sb.Append("\r\n");
-            }
-            return sb.ToString();
         }
 
         /// <summary>FR #9266: exit-before-UI evidence for Refresh models control.</summary>

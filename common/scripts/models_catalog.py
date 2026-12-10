@@ -1,11 +1,9 @@
 """BOB-01 / FR #8707 / FR #9746: fleet agent Weights rows (GET /bob/v1/models).
 
-Public GET JSON shape (FR #8819 nested + FR #8820 stale; FR #14274 MCP catalog)::
+Public GET JSON shape (FR #8819 nested + FR #8820 stale)::
 
     {"clis":{"Grok Build":{"models":{...}},"Copilot":{"models":{...}}},
-     "mcps":[{"id":"bob","label":"Bob"}, ...],
-     "agents":[{"agent":"Plan","cli":"Grok","model":"","context":"","effort":"",
-                "mcps":{"bob":"off","plan":"on",...},"stale":true?}, ...]}
+     "agents":[{"agent":"Plan","cli":"Grok","model":"","context":"","effort":"","stale":true?}, ...]}
 
 ``clis`` nests model -> context -> efforts from digest-home
 ``models-valid-combos.json`` (BOB-03/04 / FR #8819). Agent rows with a non-empty
@@ -103,107 +101,49 @@ _DEFAULT_ROWS: tuple[tuple[str, str], ...] = (
     ("Copilot", "Copilot"),
 )
 
-# FR #14274: published MCP ids for Weights / agentBase lookup (missing key = off).
-_DEFAULT_MCP_CATALOG: tuple[tuple[str, str], ...] = (
-    ("bob", "Bob"),
-    ("plan", "Plan"),
-    ("priority", "Priority"),
-    ("jeeves", "Jeeves"),
-)
-_MCP_STATES = frozenset({"on", "off"})
-
 _ROW_KEYS = ("agent", "cli", "model", "context", "effort")
 
-
-def default_mcp_catalog() -> list[dict[str, str]]:
-    return [{"id": mid, "label": label} for mid, label in _DEFAULT_MCP_CATALOG]
-
-
-def mcp_catalog_ids(catalog: list[dict[str, str]] | None) -> list[str]:
-    if not isinstance(catalog, list):
-        return [mid for mid, _ in _DEFAULT_MCP_CATALOG]
-    out: list[str] = []
-    seen: set[str] = set()
-    for item in catalog:
-        if not isinstance(item, dict):
-            continue
-        mid = str(item.get("id") or "").strip().lower()
-        if mid and mid not in seen:
-            seen.add(mid)
-            out.append(mid)
-    return out if out else [mid for mid, _ in _DEFAULT_MCP_CATALOG]
+# Published MCP catalogs an agent may load. A missing key means off.
+PUBLISHED_MCPS: tuple[str, ...] = ("plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp")
 
 
-def validate_mcp_catalog(raw: Any) -> tuple[list[dict[str, str]] | None, str]:
-    """Return ``(catalog, \"\")``, ``(None, \"\")`` when omitted, or ``(None, reason)``."""
-    if raw is None:
-        return None, ""
-    if not isinstance(raw, list):
-        return None, "mcps must be a list"
-    out: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for item in raw:
-        if not isinstance(item, dict):
-            return None, "mcps entries must be objects"
-        mid = str(item.get("id") or "").strip().lower()
-        label = str(item.get("label") or "").strip()
-        if not mid or not label:
-            return None, "mcps entry requires id and label"
-        if mid in seen:
-            return None, f"duplicate mcp id {mid}"
-        seen.add(mid)
-        out.append({"id": mid, "label": label})
-    if not out:
-        return None, "mcps catalog empty"
-    return out, ""
+def mcp_map(raw: Any) -> dict[str, bool]:
+    """True/false for every published MCP. Absent keys are false."""
+    src: Any = raw
+    if isinstance(raw, str) and raw.strip().startswith("{"):
+        try:
+            src = json.loads(raw)
+        except json.JSONDecodeError:
+            src = {}
+    if not isinstance(src, dict):
+        src = {}
+    out: dict[str, bool] = {}
+    for key in PUBLISHED_MCPS:
+        val = src.get(key)
+        if isinstance(val, str):
+            out[key] = val.strip().lower() in {"1", "true", "yes", "on"}
+        else:
+            out[key] = bool(val)
+    return out
 
 
-def validate_agent_mcps(
-    raw: Any,
-    catalog_ids: frozenset[str],
-) -> tuple[dict[str, str] | None, str]:
-    """Normalize per-agent on/off map; unknown ids or states reject."""
-    out = {cid: "off" for cid in sorted(catalog_ids)}
-    if raw is None:
-        return out, ""
-    if not isinstance(raw, dict):
-        return None, "mcps must be an object"
-    for key, val in raw.items():
-        mid = str(key or "").strip().lower()
-        if mid not in catalog_ids:
-            return None, f"unknown mcp id {mid}"
-        state = str(val or "").strip().lower()
-        if state not in _MCP_STATES:
-            return None, f"invalid mcp state for {mid}"
-        out[mid] = state
-    return out, ""
+def mcp_json(raw: Any) -> str:
+    return json.dumps(mcp_map(raw), separators=(",", ":"), sort_keys=True)
 
 
-def mcp_catalog_from_document(doc: dict[str, Any] | None) -> list[dict[str, str]]:
-    cat, why = validate_mcp_catalog((doc or {}).get("mcps"))
-    if cat is not None:
-        return cat
-    if why and (doc or {}).get("mcps") is not None:
-        return default_mcp_catalog()
-    return default_mcp_catalog()
-
-
-def default_agent_rows() -> list[dict[str, Any]]:
-    return [
-        {
-            "agent": agent,
-            "cli": cli,
-            "model": "",
-            "context": "",
-            "effort": "",
-            "mcps": {},
-        }
-        for agent, cli in _DEFAULT_ROWS
-    ]
+def default_agent_rows() -> list[dict[str, str]]:
+    return [_blank_row(agent, cli) for agent, cli in _DEFAULT_ROWS]
 
 
 def _blank_row(agent: str, cli: str) -> dict[str, str]:
-    return {"agent": agent, "cli": cli, "model": "", "context": "", "effort": ""}
+    return {
+        "agent": agent,
+        "cli": cli,
+        "model": "",
+        "context": "",
+        "effort": "",
+        "mcps": mcp_json(None),
+    }
 
 
 def project_agent_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -215,14 +155,14 @@ def project_agent_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
     kept: dict[str, dict[str, str]] = {}
     bob_from_grok: dict[str, str] | None = None
     copilot_models: list[str] = []
+    copilot_mcps: str | None = None
     for raw in rows or []:
         if not isinstance(raw, dict):
             continue
         agent = str(raw.get("agent") or "").strip()
-        row: dict[str, Any] = {k: str(raw.get(k) or "") for k in _ROW_KEYS}
+        row = {k: str(raw.get(k) or "") for k in _ROW_KEYS}
         row["agent"] = agent
-        if isinstance(raw.get("mcps"), dict):
-            row["mcps"] = dict(raw["mcps"])
+        row["mcps"] = mcp_json(raw.get("mcps"))
         if agent == "Grok":
             bob_from_grok = {
                 "agent": "Bob",
@@ -230,13 +170,14 @@ def project_agent_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
                 "model": row["model"],
                 "context": row["context"],
                 "effort": row["effort"],
+                "mcps": row["mcps"],
             }
-            if isinstance(row.get("mcps"), dict):
-                bob_from_grok["mcps"] = dict(row["mcps"])
             continue
         if agent in ("Copilot", "Copilot-MRB", "Copilot-PR"):
             if row["model"]:
                 copilot_models.append(row["model"])
+            if agent == "Copilot":
+                copilot_mcps = row["mcps"]
             continue
         if agent in _DROPPED_AGENTS:
             continue
@@ -257,9 +198,8 @@ def project_agent_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
         "model": chosen or (prior or {}).get("model") or "",
         "context": "",
         "effort": "",
+        "mcps": copilot_mcps or (prior or {}).get("mcps") or mcp_json(None),
     }
-    if prior and isinstance(prior.get("mcps"), dict):
-        kept["Copilot"]["mcps"] = dict(prior["mcps"])
     return [kept[a] if a in kept else _blank_row(a, cli) for a, cli in _DEFAULT_ROWS]
 
 
@@ -284,6 +224,7 @@ def validate_agent_row(obj: Any) -> tuple[dict[str, str] | None, str]:
             "model": str(obj.get("model") or "").strip(),
             "context": str(obj.get("context") or "").strip(),
             "effort": str(obj.get("effort") or "").strip(),
+            "mcps": mcp_json(obj.get("mcps")),
         },
         "",
     )
@@ -302,15 +243,13 @@ def _rows_from_payload(raw: Any) -> list[dict[str, str]]:
     for item in items:
         row, _why = validate_agent_row(item)
         if row is not None:
-            if isinstance(item, dict) and isinstance(item.get("mcps"), dict):
-                row["mcps"] = dict(item["mcps"])
             out.append(row)
     return out
 
 
 def empty_catalog_document() -> dict[str, Any]:
     """Missing-file baseline for writers (FR #8820). Agents filled by readers."""
-    return {"version": 1, "clis": {}, "mcps": default_mcp_catalog()}
+    return {"version": 1, "clis": {}}
 
 
 def _models_sql() -> bool:
@@ -335,10 +274,19 @@ def _load_models_sql() -> dict[str, Any] | None:
             return None
         agents_t, clis_t = _models_tables(gj.backend)
         try:
-            acur = gj.raw.execute(
-                f"SELECT Agent, Cli, ModelName, ContextText, Effort FROM {agents_t} ORDER BY SortOrder, Agent"
-            )
-            agent_rows = acur.fetchall()
+            try:
+                acur = gj.raw.execute(
+                    f"SELECT Agent, Cli, ModelName, ContextText, Effort, McpsJson "
+                    f"FROM {agents_t} ORDER BY SortOrder, Agent"
+                )
+                agent_rows = acur.fetchall()
+                agents_have_mcps = True
+            except Exception:
+                acur = gj.raw.execute(
+                    f"SELECT Agent, Cli, ModelName, ContextText, Effort FROM {agents_t} ORDER BY SortOrder, Agent"
+                )
+                agent_rows = acur.fetchall()
+                agents_have_mcps = False
             ccur = gj.raw.execute(
                 f"SELECT Cli, ModelName, ContextsJson, EffortsJson, RefreshedAt, SortOrder "
                 f"FROM {clis_t} ORDER BY Cli, SortOrder, ModelName"
@@ -348,16 +296,23 @@ def _load_models_sql() -> dict[str, Any] | None:
             return None
         if not agent_rows and not cli_rows:
             return None
-        agents = [
-            {
-                "agent": a,
-                "cli": c,
-                "model": m,
-                "context": ctx or "",
-                "effort": eff or "",
-            }
-            for a, c, m, ctx, eff in agent_rows
-        ]
+        agents = []
+        for rec in agent_rows:
+            if agents_have_mcps:
+                a, c, m, ctx, eff, mcps_raw = rec
+            else:
+                a, c, m, ctx, eff = rec
+                mcps_raw = None
+            agents.append(
+                {
+                    "agent": a,
+                    "cli": c,
+                    "model": m,
+                    "context": ctx or "",
+                    "effort": eff or "",
+                    "mcps": mcp_json(mcps_raw),
+                }
+            )
         clis: dict[str, Any] = {}
         for cli, model, contexts_json, efforts_json, refreshed, _sort in cli_rows:
             bucket = clis.setdefault(str(cli), {"models": [], "refreshed_at": refreshed})
@@ -381,21 +336,6 @@ def _load_models_sql() -> dict[str, Any] | None:
         return {"version": 1, "agents": agents, "clis": clis}
 
 
-def _incoming_agent_rows(doc: dict[str, Any]) -> list[dict[str, str]]:
-    agents = doc.get("agents") if isinstance(doc.get("agents"), list) else []
-    rows: list[dict[str, str]] = []
-    for item in agents:
-        row, _why = validate_agent_row(item)
-        if row is not None:
-            rows.append(row)
-    return rows
-
-
-def _blank_weight_seed(rows: list[dict[str, str]]) -> bool:
-    """Shipped install catalog: every agent model is empty."""
-    return not rows or all(not str(r.get("model") or "").strip() for r in rows)
-
-
 def save_models_sql(doc: dict[str, Any]) -> bool:
     import gitjobs_store
 
@@ -404,27 +344,43 @@ def save_models_sql(doc: dict[str, Any]) -> bool:
             return False
         agents_t, clis_t = _models_tables(gj.backend)
         conn = gj.raw
+        if gj.backend == "mssql":
+            try:
+                conn.execute(
+                    "IF COL_LENGTH('gitjobs.AgentModel', 'McpsJson') IS NULL "
+                    "ALTER TABLE gitjobs.AgentModel ADD McpsJson NVARCHAR(MAX) NULL"
+                )
+            except Exception:
+                pass
+        else:
+            try:
+                conn.execute(f"ALTER TABLE {agents_t} ADD COLUMN McpsJson TEXT")
+            except Exception:
+                pass
         try:
-            stored = conn.execute(
-                f"SELECT Agent, ModelName FROM {agents_t}"
-            ).fetchall()
-        except Exception:
-            return False
-        stored_models = {str(agent): str(model or "") for agent, model in stored}
-        incoming = _incoming_agent_rows(doc)
-        # Webhook reinstall writes a blank models-catalog.json. Do not replace
-        # gitjobs agent weights with that seed when the database already has one.
-        keep_weights = _blank_weight_seed(incoming) and any(
-            model.strip() for model in stored_models.values()
-        )
-        try:
-            if not keep_weights:
-                conn.execute(f"DELETE FROM {agents_t}")
+            conn.execute(f"DELETE FROM {agents_t}")
             conn.execute(f"DELETE FROM {clis_t}")
         except Exception:
             return False
-        if not keep_weights:
-            for i, row in enumerate(incoming):
+        agents = doc.get("agents") if isinstance(doc.get("agents"), list) else []
+        for i, item in enumerate(agents):
+            row, _why = validate_agent_row(item)
+            if row is None:
+                continue
+            inserted = False
+            try:
+                conn.execute(
+                    f"INSERT INTO {agents_t} (Agent, Cli, ModelName, ContextText, Effort, SortOrder, McpsJson) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        row["agent"], row["cli"], row["model"], row["context"], row["effort"], i,
+                        row.get("mcps") or mcp_json(None),
+                    ),
+                )
+                inserted = True
+            except Exception:
+                inserted = False
+            if not inserted:
                 conn.execute(
                     f"INSERT INTO {agents_t} (Agent, Cli, ModelName, ContextText, Effort, SortOrder) "
                     "VALUES (?, ?, ?, ?, ?, ?)",
@@ -597,19 +553,14 @@ def model_ids_for_cli(clis: dict[str, Any], cli: str) -> set[str]:
 
 
 def agents_public_with_stale(
-    rows: Iterable[dict[str, Any]],
+    rows: Iterable[dict[str, str]],
     clis: dict[str, Any],
-    *,
-    mcp_catalog: list[dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Emit agent rows; add ``stale: true`` only when model missing from clis."""
-    catalog = mcp_catalog or default_mcp_catalog()
-    catalog_ids = frozenset(mcp_catalog_ids(catalog))
     agents: list[dict[str, Any]] = []
     for row in rows:
         public: dict[str, Any] = {k: str(row.get(k) or "") for k in _ROW_KEYS}
-        mcps, _why = validate_agent_mcps(row.get("mcps"), catalog_ids)
-        public["mcps"] = mcps or {cid: "off" for cid in sorted(catalog_ids)}
+        public["mcps"] = mcp_map(row.get("mcps"))
         model = public["model"].strip()
         if model:
             ids = model_ids_for_cli(clis, public["cli"])
@@ -657,134 +608,6 @@ def _maybe_backfill_copilot_row(rows: list[dict[str, str]]) -> list[dict[str, st
     return [by_name[a] for a, _ in _DEFAULT_ROWS if a in by_name]
 
 
-# FR #14147: Grok Build agent rows need persisted effort/context when model is set.
-_GROK_AGENT_CONTEXTS = ("256", "500")
-_GROK_AGENT_EFFORTS = ("high", "medium", "low")
-_DEFAULT_GROK_AGENT_CONTEXT = "256"
-_DEFAULT_GROK_AGENT_EFFORT = "low"
-
-
-def _agent_row_is_grok_build(cli: str) -> bool:
-    folded = str(cli or "").strip().lower().replace(" ", "-")
-    return folded in (GROK_BUILD_CATALOG_KEY, "grok", "grok-build")
-
-
-def _normalize_grok_effort(raw: str, allowed: Iterable[str]) -> str:
-    eff = str(raw or "").strip().lower()
-    allowed_l = {str(x).strip().lower() for x in allowed if str(x).strip()}
-    if eff in allowed_l:
-        return eff
-    if _DEFAULT_GROK_AGENT_EFFORT in allowed_l:
-        return _DEFAULT_GROK_AGENT_EFFORT
-    for pick in _GROK_AGENT_EFFORTS:
-        if pick in allowed_l:
-            return pick
-    return _DEFAULT_GROK_AGENT_EFFORT
-
-
-def _normalize_grok_context(raw: str, allowed: Iterable[str]) -> str:
-    ctx = str(raw or "").strip()
-    allowed_set = {str(x).strip() for x in allowed if str(x).strip()}
-    if ctx in allowed_set:
-        return ctx
-    if _DEFAULT_GROK_AGENT_CONTEXT in allowed_set:
-        return _DEFAULT_GROK_AGENT_CONTEXT
-    if allowed_set:
-        return sorted(allowed_set, key=lambda x: (x != "256", x))[0]
-    return _DEFAULT_GROK_AGENT_CONTEXT
-
-
-def _catalog_model_contexts_efforts(
-    clis: dict[str, Any], model: str
-) -> tuple[list[str], list[str]]:
-    if not model or not isinstance(clis, dict):
-        return [], []
-    entry = clis.get(GROK_BUILD_CATALOG_KEY)
-    if not isinstance(entry, dict):
-        return [], []
-    models = entry.get("models")
-    if not isinstance(models, list):
-        return [], []
-    for row in models:
-        if not isinstance(row, dict):
-            continue
-        mid = str(row.get("model") or "").strip()
-        if mid != model:
-            continue
-        contexts = [str(c).strip() for c in (row.get("contexts") or []) if str(c).strip()]
-        efforts = [
-            str(e).strip().lower() for e in (row.get("efforts") or []) if str(e).strip()
-        ]
-        return contexts, efforts
-    return [], []
-
-
-def _valid_combos_contexts_efforts(
-    home: Path | str, model: str
-) -> tuple[list[str], list[str]]:
-    if not model:
-        return [], []
-    cat = load_valid_combos(home)
-    if not cat.available:
-        return [], []
-    for cli_key in (GROK_BUILD_CATALOG_KEY, "grok"):
-        rows = (cat.clis or {}).get(cli_key) or []
-        for row in rows:
-            if str(row.model or "").strip() == model:
-                contexts = [str(c).strip() for c in (row.contexts or ()) if str(c).strip()]
-                efforts = [
-                    str(e).strip().lower() for e in (row.efforts or ()) if str(e).strip()
-                ]
-                return contexts, efforts
-    return [], []
-
-
-def apply_grok_agent_row_defaults(
-    row: dict[str, str],
-    *,
-    home: Path | str | None = None,
-    clis_doc: dict[str, Any] | None = None,
-) -> dict[str, str]:
-    """Fill missing Grok context/effort for fleet agent rows that already chose a model."""
-    out: dict[str, Any] = {k: str(row.get(k) or "") for k in _ROW_KEYS}
-    out["agent"] = str(row.get("agent") or "").strip()
-    if isinstance(row.get("mcps"), dict):
-        out["mcps"] = dict(row["mcps"])
-    if not _agent_row_is_grok_build(out["cli"]):
-        return out
-    model = out["model"].strip()
-    if not model:
-        return out
-    clis = clis_public_from_document(clis_doc or {})
-    contexts, efforts = _catalog_model_contexts_efforts(clis, model)
-    if not contexts and not efforts and home is not None:
-        contexts, efforts = _valid_combos_contexts_efforts(home, model)
-    if not contexts:
-        contexts = list(_GROK_AGENT_CONTEXTS)
-    if not efforts:
-        efforts = list(_GROK_AGENT_EFFORTS)
-    if not out["context"].strip():
-        out["context"] = _normalize_grok_context("", contexts)
-    if not out["effort"].strip():
-        out["effort"] = _normalize_grok_effort("", efforts)
-    return out
-
-
-def apply_grok_agent_rows_defaults(
-    rows: list[dict[str, str]],
-    home: Path | str | None,
-    *,
-    clis_doc: dict[str, Any] | None = None,
-) -> list[dict[str, str]]:
-    doc = clis_doc
-    if doc is None and home is not None:
-        try:
-            doc = load_catalog_document(home, for_write=False)
-        except CatalogUnavailable:
-            doc = empty_catalog_document()
-    return [apply_grok_agent_row_defaults(r, home=home, clis_doc=doc) for r in rows]
-
-
 def load_catalog_file(home: Path | str) -> list[dict[str, str]]:
     """Load agent rows from home file, or built-in defaults when missing/empty."""
     doc = load_catalog_document(home, for_write=False)
@@ -792,18 +615,15 @@ def load_catalog_file(home: Path | str) -> list[dict[str, str]]:
     if rows:
         names = {str(r.get("agent") or "") for r in rows}
         if names & _DROPPED_AGENTS:
-            rows = project_agent_rows(rows)
-        else:
-            rows = list(rows)
-        return apply_grok_agent_rows_defaults(rows, home, clis_doc=doc)
+            return project_agent_rows(rows)
+        return rows
     return default_agent_rows()
 
 
 def catalog_to_public_doc(
-    rows: Iterable[dict[str, Any]],
+    rows: Iterable[dict[str, str]],
     *,
     clis: dict[str, Any] | None = None,
-    mcp_catalog: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     clis_doc = (
         clis
@@ -812,11 +632,9 @@ def catalog_to_public_doc(
             k: {"models": [], "refreshed_at": None} for k in sorted(CATALOG_CLI_KEYS)
         }
     )
-    mcp_doc = mcp_catalog or default_mcp_catalog()
     return {
         "clis": clis_doc,
-        "mcps": mcp_doc,
-        "agents": agents_public_with_stale(rows, clis_doc, mcp_catalog=mcp_doc),
+        "agents": agents_public_with_stale(rows, clis_doc),
     }
 
 
@@ -905,13 +723,10 @@ def catalog_to_json(
     """
     if home is not None and clis is None:
         doc = load_catalog_document(home, for_write=False)
-        mcp_doc = mcp_catalog_from_document(doc)
         clis_nested = valid_combos_to_clis_public(load_valid_combos(home))
-        agents = agents_public_with_stale(
-            rows, clis_public_from_document(doc), mcp_catalog=mcp_doc
-        )
+        agents = agents_public_with_stale(rows, clis_public_from_document(doc))
         return json.dumps(
-            {"clis": clis_nested, "mcps": mcp_doc, "agents": agents},
+            {"clis": clis_nested, "agents": agents},
             separators=(",", ":"),
             ensure_ascii=True,
         ).encode("utf-8")
@@ -959,17 +774,10 @@ def handle_models_get(home: Path | str) -> tuple[int, bytes]:
     if _models_sql():
         doc = _load_models_sql()
         if doc is not None:
-            rows = apply_grok_agent_rows_defaults(_rows_from_payload(doc), home, clis_doc=doc)
+            rows = _rows_from_payload(doc)
             clis = _clis_public_from_sql_doc(doc)
-            mcp_doc = default_mcp_catalog()
             payload = json.dumps(
-                {
-                    "clis": clis,
-                    "mcps": mcp_doc,
-                    "agents": agents_public_with_stale(
-                        rows, clis, mcp_catalog=mcp_doc
-                    ),
-                },
+                {"clis": clis, "agents": agents_public_with_stale(rows, clis)},
                 separators=(",", ":"),
                 ensure_ascii=True,
             ).encode("utf-8")
@@ -1352,52 +1160,31 @@ def _row_secretish(row: dict[str, str]) -> bool:
     return bool(bobreport.looks_like_secret(blob))
 
 
-def validate_put_payload(
-    raw: Any,
-) -> tuple[list[dict[str, Any]] | None, list[dict[str, str]] | None, str]:
-    """Full-replace Weights body: ``agents`` plus optional ``mcps`` catalog (FR #14274)."""
+def validate_put_agents(raw: Any) -> tuple[list[dict[str, str]] | None, str]:
+    """Full-replace Weights body: {\"agents\":[...]} with known agents only."""
     if not isinstance(raw, dict):
-        return None, None, "payload must be a JSON object"
-    mcp_cat, mcp_why = validate_mcp_catalog(raw.get("mcps"))
-    if mcp_why:
-        return None, None, mcp_why
-    catalog_ids = frozenset(
-        mcp_catalog_ids(mcp_cat if mcp_cat is not None else default_mcp_catalog())
-    )
+        return None, "payload must be a JSON object"
     items = raw.get("agents")
     if not isinstance(items, list):
-        return None, None, "agents must be a list"
-    out: list[dict[str, Any]] = []
+        return None, "agents must be a list"
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
     for item in items:
         row, why = validate_agent_row(item)
         if row is None:
-            return None, None, why or "invalid agent row"
+            return None, why or "invalid agent row"
         if row["agent"] in _AGENT_CLI and row["cli"] != _AGENT_CLI[row["agent"]]:
-            return None, None, f"cli is read-only for {row['agent']}"
+            return None, f"cli is read-only for {row['agent']}"
         if row["agent"] not in _KNOWN_AGENTS and row["agent"] not in _DROPPED_AGENTS:
-            return None, None, f"unknown agent {row['agent']}"
+            return None, f"unknown agent {row['agent']}"
         if _row_secretish(row):
-            return None, None, "malformed JSON"
-        mcps, mwhy = validate_agent_mcps(
-            item.get("mcps") if isinstance(item, dict) else None, catalog_ids
-        )
-        if mwhy:
-            return None, None, mwhy
-        row["mcps"] = mcps
+            return None, "malformed JSON"
         out.append(row)
     ordered = project_agent_rows(out)
     missing = [r["agent"] for r in ordered if not r["agent"]]
     if missing:
-        return None, None, "missing agents"
-    return ordered, mcp_cat, ""
-
-
-def validate_put_agents(raw: Any) -> tuple[list[dict[str, str]] | None, str]:
-    """Backward-compatible wrapper for callers that only need agent rows."""
-    rows, _mcp, why = validate_put_payload(raw)
-    if rows is None:
-        return None, why
-    return rows, why
+        return None, "missing agents"
+    return ordered, ""
 
 
 def _merge_omitted_copilot_row(
@@ -1419,12 +1206,7 @@ def _merge_omitted_copilot_row(
     return [by_name[a] for a, _ in _DEFAULT_ROWS if a in by_name]
 
 
-def replace_catalog_file(
-    home: Path | str,
-    rows: list[dict[str, Any]],
-    *,
-    mcp_catalog: list[dict[str, str]] | None = None,
-) -> bool:
+def replace_catalog_file(home: Path | str, rows: list[dict[str, str]]) -> bool:
     """Atomically replace agent rows; preserve ``clis`` and unknown keys (FR #8820)."""
     path = catalog_path(home)
     try:
@@ -1434,24 +1216,13 @@ def replace_catalog_file(
     if not isinstance(doc, dict):
         doc = empty_catalog_document()
     rows = _merge_omitted_copilot_row(home, rows, doc)
-    if mcp_catalog is not None:
-        doc["mcps"] = mcp_catalog
-    elif "mcps" not in doc:
-        doc["mcps"] = default_mcp_catalog()
-    catalog_ids = frozenset(mcp_catalog_ids(mcp_catalog_from_document(doc)))
-    stored_rows: list[dict[str, Any]] = []
-    for row in rows:
-        item = dict(row)
-        mcps, _ = validate_agent_mcps(item.get("mcps"), catalog_ids)
-        item["mcps"] = mcps
-        stored_rows.append(item)
     old_bytes = b""
     if path.is_file():
         try:
             old_bytes = path.read_bytes()
         except OSError:
             old_bytes = b""
-    doc["agents"] = stored_rows
+    doc["agents"] = rows
     if "version" not in doc:
         doc["version"] = 1
     new_bytes = json.dumps(doc, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
@@ -1481,18 +1252,13 @@ def handle_models_put(body: bytes | str, home: Path | str) -> tuple[int, bytes]:
         payload = json.loads(text or "{}")
     except json.JSONDecodeError:
         return 400, b'{"error":"malformed JSON"}'
-    rows, mcp_cat, why = validate_put_payload(payload)
+    rows, why = validate_put_agents(payload)
     if rows is None:
         err = json.dumps({"error": why or "invalid"}, separators=(",", ":")).encode("utf-8")
         return 400, err
     try:
-        doc = load_catalog_document(home, for_write=True)
-    except CatalogUnavailable:
-        doc = empty_catalog_document()
-    rows = apply_grok_agent_rows_defaults(rows, home, clis_doc=doc)
-    try:
         with models_catalog_lock(home):
-            changed = replace_catalog_file(home, rows, mcp_catalog=mcp_cat)
+            changed = replace_catalog_file(home, rows)
     except ModelsCatalogBusy:
         return 503, b'{"error":"busy"}'
     except OSError:
