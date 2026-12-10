@@ -1,0 +1,51 @@
+# agentBase.dll lookup library (FR #14276).
+name: build-agentbase
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-agentbase.yml
+      - agentBase/**
+      - bob/tests/test_fr14276_agentbase_ci.py
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-agentbase.yml
+      - agentBase/**
+      - bob/tests/test_fr14276_agentbase_ci.py
+
+permissions:
+  contents: read
+
+jobs:
+  build-agentbase:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: dotnet test agentBase.Tests (FR #14276)
+        run: |
+          $root = (Get-Location).Path
+          $testProj = Join-Path $root 'agentBase/agentBase.Tests/agentBase.Tests.csproj'
+          if (-not (Test-Path -LiteralPath $testProj)) { throw "missing $testProj" }
+          dotnet test $testProj -c Release --verbosity minimal
+          if ($LASTEXITCODE -ne 0) { throw "dotnet test agentBase.Tests exit $LASTEXITCODE" }
+
+      - name: Build agentBase library and CLI
+        run: |
+          $root = (Get-Location).Path
+          dotnet build (Join-Path $root 'agentBase/agentBase.csproj') -c Release
+          dotnet build (Join-Path $root 'agentBase/agentBase.Cli/agentBase.Cli.csproj') -c Release
+          $dll = Join-Path $root 'agentBase/bin/Release/net8.0/agentBase.dll'
+          if (-not (Test-Path -LiteralPath $dll)) { throw "missing agentBase.dll" }

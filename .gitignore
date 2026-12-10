@@ -15,6 +15,8 @@ __pycache__/
 .sofa/
 airc/dotnet/**/bin/
 airc/dotnet/**/obj/
+agentBase/**/bin/
+agentBase/**/obj/
 # Windows-path test fixtures created on non-Windows hosts.
 /[A-Za-z]:*/
 .wixpdb
