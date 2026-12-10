@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>agentBase</AssemblyName>
+    <RootNamespace>Bobiverse.AgentBase</RootNamespace>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="agentBase.Tests" />
+    <Compile Remove="agentBase.Cli/**" />
+    <Compile Remove="agentBase.Tests/**" />
+    <Content Remove="agentBase.Cli/**" />
+    <Content Remove="agentBase.Tests/**" />
+    <EmbeddedResource Remove="agentBase.Cli/**" />
+    <EmbeddedResource Remove="agentBase.Tests/**" />
+    <None Remove="agentBase.Cli/**" />
+    <None Remove="agentBase.Tests/**" />
+  </ItemGroup>
+</Project>
