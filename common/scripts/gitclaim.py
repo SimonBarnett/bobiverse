@@ -3737,6 +3737,12 @@ SEAT_WIRE_RECEIPT_TITLE_RE = re.compile(
     r"|^seat\s+NAK\s+\S+\s+!bored\b"
 )
 
+# FR #14306: chair offer-gap intakes when a CLOSED FR was re-offered (audit, not shop work).
+CHAIR_REOFFERED_CLOSED_FR_RECEIPT_TITLE_RE = re.compile(
+    r"(?i)^chair\s+re-offered\s+closed\s+FR\s+#?\d+"
+    r"|^offer\s+gap:\s*FR\s+#?\d+\s+re-offered\s+after\s+CLOSED\b"
+)
+
 # FR #13725: BobEar.Host ReportGiveUp intake (`GIVEUP MRB owner/repo#N reason nick=`), audit only.
 EAR_CLOUD_GIVEUP_INTAKE_TITLE_RE = re.compile(
     r"(?i)^GIVEUP\s+(?:FR|MRB|UAT|FIX)\s+[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\d+\s+\S"
@@ -3868,6 +3874,9 @@ def issue_skip_fr_reason(
         return "github_rate_limit_receipt"
     # FR #11880: bob-ear already filed the shop NACK/GIVEUP line; intake is audit only.
     if SEAT_WIRE_RECEIPT_TITLE_RE.match(title_s):
+        return "seat_wire_intake_receipt"
+    # FR #14306: intake receipts for closed-FR re-offer gaps (class #13323 / #14299).
+    if CHAIR_REOFFERED_CLOSED_FR_RECEIPT_TITLE_RE.match(title_s):
         return "seat_wire_intake_receipt"
     # FR #13725 / #13834: dotnet ear ReportGiveUp intake; triage only. Title shape is
     # unique (GIVEUP FR owner/repo#N …) — match without via-intake so resync cannot
@@ -26173,6 +26182,7 @@ def _ready_job(row: dict) -> dict | None:
     if (
         REAP_SILENT_TITLE_RE.match(title)
         or SEAT_WIRE_RECEIPT_TITLE_RE.match(title)
+        or CHAIR_REOFFERED_CLOSED_FR_RECEIPT_TITLE_RE.match(title)
         or row_is_digest_gate(gate_probe)
         or row_skip_fr_digest_parent(gate_probe)
     ):
