@@ -3056,10 +3056,11 @@ function Sync-BobiverseWorkTree {
             $r = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('init', '-q')) -TimeoutSec 30
             if ($r.Code -ne 0) { return (Done ("git init failed: " + ($r.Out -join ' '))) }
             $created = $true
+            $sparsePaths = Get-BobiverseSparseCheckoutPaths -Product $Product
             foreach ($step in @(
                     @('remote', 'add', 'origin', $Remote),
                     @('config', 'core.longpaths', 'true'),
-                    @('sparse-checkout', 'set', '--no-cone', "/$Product/", '/common/'))) {
+                    @('sparse-checkout', 'set', '--no-cone') + $sparsePaths)) {
                 $r = Invoke-BobiverseGit -Git $git -GitArgs ($G + $step) -TimeoutSec 30
                 if ($r.Code -ne 0) { Remove-Item -LiteralPath (Join-Path $root '.git') -Recurse -Force -ErrorAction SilentlyContinue; return (Done ("git $($step[0]) failed: " + ($r.Out -join ' '))) }
             }
@@ -3068,6 +3069,14 @@ function Sync-BobiverseWorkTree {
         } else {
             # Refresh exclude on existing installs so FR #132 un-ignores land without re-bootstrap.
             try { Write-BobiverseInstallGitExclude -InstallRoot $root -Product $Product } catch { }
+            if (-not $DryRun) {
+                try {
+                    $sparse = Ensure-BobiverseSparseIncludesAgentBase -InstallRoot $root -Git $git -GitPrefix $G
+                    if ($sparse.added) { $log.Add('INFO FR #14278 sparse-checkout added /agentBase/') }
+                } catch {
+                    $log.Add('WARN FR #14278 sparse-checkout agentBase add failed')
+                }
+            }
         }
         if ($DryRun) { $log.Add('INFO worktree-dry-run skip fetch/merge'); $res.Ok = $true; return (Done 'dry-run') }
 
@@ -3210,7 +3219,8 @@ function Sync-BobiverseWorkTree {
         # is reachable - empty HEAD is not agent work, so KEEP_BRANCH does not preserve it.
         $hv = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('rev-parse', '--verify', 'HEAD')) -TimeoutSec 20
         if ($hv.Code -ne 0) {
-            $sc = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('sparse-checkout', 'set', '--no-cone', "/$Product/", '/common/')) -TimeoutSec 30
+            $sparsePaths = Get-BobiverseSparseCheckoutPaths -Product $Product
+            $sc = Invoke-BobiverseGit -Git $git -GitArgs ($G + @('sparse-checkout', 'set', '--no-cone') + $sparsePaths) -TimeoutSec 30
             if ($sc.Code -ne 0) {
                 foreach ($l in ($sc.Out | Select-Object -First 3)) { $log.Add("  $l") }
                 $res.Ok = $true
@@ -3942,7 +3952,7 @@ function Get-BobiverseInstallGitExcludeText {
     return (
         "# bobiverse install work tree (t781u): runtime files are composed from <product>/ and common/`n" +
         "# FR worktrees sharing this git dir: sibling products + .github un-ignored; else git add -f (FR #132 / #7432)`n" +
-        "/*`n!/$Product/`n!/common/`n!/airc/`n!/jeeves/`n" +
+        "/*`n!/$Product/`n!/common/`n!/agentBase/`n!/airc/`n!/jeeves/`n" +
         "!/.github/`n!/.github/**`n" +
         "# FR #6773 / #6970: machine-local config overlays (never commit)`n" +
         "bobiverse.local.json`n**/bobiverse.local.json`n" +
@@ -6128,6 +6138,175 @@ function Copy-BobTrayVendorExes {
     # FR #9843: capture Hashtable return (do not pollute Copy-BobTrayVendorExes callers).
     $null = Assert-BobiversePlanAgentNotBobWorker -Root $Root -Require:$Require
     return @{ ok = $true; missing = @() }
+}
+
+function Get-BobiverseSparseCheckoutPaths {
+    param([Parameter(Mandatory)][string]$Product)
+    return @("/$Product/", '/common/', '/agentBase/')
+}
+
+function Get-BobiverseAgentBaseRuntimeFileNames {
+    return @(
+        'agentBase.dll',
+        'agentBase-cli.exe',
+        'agentBase-cli.dll',
+        'agentBase-cli.deps.json',
+        'agentBase-cli.runtimeconfig.json'
+    )
+}
+
+function Get-BobiverseAgentBaseBesideAgentRelativeDirs {
+    return @(
+        'worker',
+        'plan',
+        'priority',
+        'jeeves',
+        'vendor\plan',
+        'vendor\priority',
+        'vendor\jeeves'
+    )
+}
+
+function Get-BobiverseAgentExeNameForAgentBaseDir {
+    param([Parameter(Mandatory)][string]$RelativeDir)
+    switch -Regex ($RelativeDir.Replace('/', '\')) {
+        '^worker$' { return 'bob-worker.exe' }
+        '^plan$' { return 'PlanAgent.exe' }
+        '^priority$' { return 'PriorityAgent.exe' }
+        '^jeeves$' { return 'JeevesAgent.exe' }
+        '^vendor\\plan$' { return 'PlanAgent.exe' }
+        '^vendor\\priority$' { return 'PriorityAgent.exe' }
+        '^vendor\\jeeves$' { return 'JeevesAgent.exe' }
+        default { return '' }
+    }
+}
+
+function Ensure-BobiverseSparseIncludesAgentBase {
+    param(
+        [Parameter(Mandatory)][string]$InstallRoot,
+        [Parameter(Mandatory)][string]$Git,
+        [Parameter(Mandatory)][string[]]$GitPrefix
+    )
+    $sparseList = Join-Path $InstallRoot '.git\info\sparse-checkout'
+    if (-not (Test-Path -LiteralPath $sparseList)) { return @{ ok = $true; added = $false } }
+    try {
+        $cur = [IO.File]::ReadAllText($sparseList)
+    } catch {
+        return @{ ok = $false; added = $false; reason = 'read-sparse-failed' }
+    }
+    if ($cur -match '(?m)^/agentBase/$') { return @{ ok = $true; added = $false } }
+    $r = Invoke-BobiverseGit -Git $Git -GitArgs ($GitPrefix + @('sparse-checkout', 'add', '/agentBase/')) -TimeoutSec 30
+    if ($r.Code -ne 0) {
+        return @{ ok = $false; added = $false; reason = ('sparse-add-exit-' + $r.Code) }
+    }
+    return @{ ok = $true; added = $true }
+}
+
+function Copy-BobiverseAgentBaseRuntimeFromPublish {
+    param(
+        [Parameter(Mandatory)][string]$PublishDir,
+        [Parameter(Mandatory)][string]$DestDir
+    )
+    New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
+    foreach ($name in @(Get-BobiverseAgentBaseRuntimeFileNames)) {
+        $src = Join-Path $PublishDir $name
+        if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { throw "FR #14278: publish missing $name" }
+        Copy-Item -LiteralPath $src -Destination (Join-Path $DestDir $name) -Force
+    }
+}
+
+function Copy-BobiverseAgentBaseBesideAgents {
+    <#
+    .SYNOPSIS
+      FR #14278: copy agentBase.dll + agentBase-cli beside every packaged fleet agent exe (and vendor copies).
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [Parameter(Mandatory)][string]$PublishDir,
+        [switch]$Require
+    )
+    $Root = [string](Resolve-Path -LiteralPath $Root).Path
+    $placed = New-Object System.Collections.Generic.List[string]
+    $missing = New-Object System.Collections.Generic.List[string]
+    foreach ($rel in @(Get-BobiverseAgentBaseBesideAgentRelativeDirs)) {
+        $agentDir = Join-Path $Root $rel
+        $agentName = Get-BobiverseAgentExeNameForAgentBaseDir -RelativeDir $rel
+        if (-not $agentName) { continue }
+        $agentExe = Join-Path $agentDir $agentName
+        if (-not (Test-Path -LiteralPath $agentExe -PathType Leaf)) { continue }
+        try {
+            Copy-BobiverseAgentBaseRuntimeFromPublish -PublishDir $PublishDir -DestDir $agentDir
+            [void]$placed.Add($rel)
+        } catch {
+            [void]$missing.Add("$rel agentBase runtime")
+        }
+    }
+    $top = Join-Path $Root 'agentBase'
+    Copy-BobiverseAgentBaseRuntimeFromPublish -PublishDir $PublishDir -DestDir $top
+    [void]$placed.Add('agentBase')
+    if ($placed.Count -lt 1) {
+        $msg = 'FR #14278: no agent directories received agentBase runtime'
+        if ($Require) { throw $msg }
+        Write-Host ('WARN ' + $msg)
+        return @{ ok = $false; placed = @($placed); missing = @($missing) }
+    }
+    if ($missing.Count -gt 0) {
+        $msg = 'FR #14278 agentBase copy gaps: ' + ($missing -join ', ')
+        if ($Require) { throw $msg }
+        Write-Host ('WARN ' + $msg)
+        return @{ ok = $false; placed = @($placed); missing = @($missing) }
+    }
+    Write-Host ('INFO FR #14278 agentBase runtime beside agents: ' + ($placed -join ', '))
+    return @{ ok = $true; placed = @($placed); missing = @() }
+}
+
+function Assert-BobiverseAgentBaseBesideAgents {
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [switch]$Require
+    )
+    $Root = [string](Resolve-Path -LiteralPath $Root).Path
+    $gaps = New-Object System.Collections.Generic.List[string]
+    foreach ($rel in @(Get-BobiverseAgentBaseBesideAgentRelativeDirs)) {
+        $agentDir = Join-Path $Root $rel
+        $agentName = Get-BobiverseAgentExeNameForAgentBaseDir -RelativeDir $rel
+        if (-not $agentName) { continue }
+        $agentExe = Join-Path $agentDir $agentName
+        if (-not (Test-Path -LiteralPath $agentExe -PathType Leaf)) { continue }
+        foreach ($name in @(Get-BobiverseAgentBaseRuntimeFileNames)) {
+            $p = Join-Path $agentDir $name
+            if (-not (Test-Path -LiteralPath $p -PathType Leaf)) {
+                [void]$gaps.Add("$rel\$name")
+            }
+        }
+    }
+    foreach ($name in @(Get-BobiverseAgentBaseRuntimeFileNames)) {
+        $p = Join-Path $Root (Join-Path 'agentBase' $name)
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { [void]$gaps.Add("agentBase\$name") }
+    }
+    if ($gaps.Count -gt 0) {
+        $msg = 'FR #14278 agentBase install set missing: ' + ($gaps -join ', ')
+        if ($Require) { throw $msg }
+        Write-Host ('WARN ' + $msg)
+        return @{ ok = $false; missing = @($gaps) }
+    }
+    return @{ ok = $true; missing = @() }
+}
+
+function Install-BobiverseAgentBaseBesideAgents {
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [Parameter(Mandatory)][string]$RepoRoot,
+        [Parameter(Mandatory)][string]$BuildOutDir,
+        [switch]$Require,
+        [switch]$Stub
+    )
+    $buildScript = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'scripts\Build-AgentBase.ps1'
+    if (-not (Test-Path -LiteralPath $buildScript)) { throw "FR #14278: missing Build-AgentBase.ps1" }
+    $null = & $buildScript -RepoRoot $RepoRoot -OutDir $BuildOutDir -Stub:$Stub
+    $pub = $BuildOutDir
+    if (-not (Test-Path -LiteralPath $pub)) { throw 'FR #14278: Build-AgentBase publish dir missing' }
+    return Copy-BobiverseAgentBaseBesideAgents -Root $Root -PublishDir $pub -Require:$Require
 }
 
 function Assert-BobiversePlanAgentNotBobWorker {

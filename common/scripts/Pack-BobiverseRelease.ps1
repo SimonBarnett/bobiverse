@@ -27,6 +27,8 @@ param(
     [switch]$SkipPlanAgentExe,
     # Tests only (needs -SkipMsi): skip jeeves-mcp JeevesAgent.exe download (FR #9689); MZ stub / fixture.
     [switch]$SkipJeevesAgentExe,
+    # Tests only (needs -SkipMsi): skip agentBase.dll + agentBase-cli beside fleet agents (FR #14278).
+    [switch]$SkipAgentBase,
     # Tests only (needs -SkipMsi): skip jeeves.exe (FR #2301 / WP3 PyInstaller).
     [switch]$SkipJeevesExe,
     # Tests only (needs -SkipMsi): skip webhooks.exe (FR #10096 API listener).
@@ -98,6 +100,7 @@ if ($SkipEarExe -and -not $SkipMsi) { throw '-SkipEarExe is only allowed togethe
 if ($SkipPlanAgentExe -and -not $SkipMsi) { throw '-SkipPlanAgentExe is only allowed together with -SkipMsi (an MSI without PlanAgent.exe must never ship; FR #9354)' }
 if ($SkipPriorityExe -and -not $SkipMsi) { throw '-SkipPriorityExe is only allowed together with -SkipMsi (an MSI without PriorityAgent.exe must never ship; FR #8701)' }
 if ($SkipJeevesAgentExe -and -not $SkipMsi) { throw '-SkipJeevesAgentExe is only allowed together with -SkipMsi (an MSI without JeevesAgent.exe must never ship; FR #9689)' }
+if ($SkipAgentBase -and -not $SkipMsi) { throw '-SkipAgentBase is only allowed together with -SkipMsi (an MSI without agentBase must never ship; FR #14278)' }
 if ($SkipJeevesExe -and -not $SkipMsi) { throw '-SkipJeevesExe is only allowed together with -SkipMsi (an MSI without jeeves.exe must never ship; FR #2301)' }
 if ($SkipWebhooksExe -and -not $SkipMsi) { throw '-SkipWebhooksExe is only allowed together with -SkipMsi (an MSI without webhooks.exe must never ship; FR #10096)' }
 if ($SkipWebhooksExe -and -not $SkipJeevesExe) { throw '-SkipWebhooksExe requires -SkipJeevesExe (chair cutover ships both exes)' }
@@ -480,6 +483,13 @@ function Stage-BobAgentFolders([string]$Stage) {
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $earDest) | Out-Null
         Copy-Item -LiteralPath $ear -Destination $earDest -Force
         Write-Host 'INFO bob staged scripts\bob-ear.exe (FR #1481)'
+    }
+    if (-not $SkipAgentBase) {
+        $abPublish = Join-Path $OutDir 'agentbase-publish'
+        $null = Install-BobiverseAgentBaseBesideAgents -Root $Stage -RepoRoot $RepoRoot -BuildOutDir $abPublish -Require -Stub:$SkipMsi
+        $null = Assert-BobiverseAgentBaseBesideAgents -Root $Stage -Require
+    } else {
+        Write-Host 'WARN bob pack: -SkipAgentBase (no agentBase beside fleet agents)'
     }
 }
 

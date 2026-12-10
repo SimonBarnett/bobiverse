@@ -963,6 +963,12 @@ if ($Product -eq 'bob') {
     } catch {
         Write-Host ("WARN FR #9468 vendor tray exes: {0}" -f $_.Exception.Message)
     }
+    try {
+        $abPublish = Join-Path $InstallRoot 'home\agentbase-publish-cache'
+        $null = Install-BobiverseAgentBaseBesideAgents -Root $InstallRoot -RepoRoot $clone -BuildOutDir $abPublish -Stub:$false
+    } catch {
+        Write-Host ("WARN FR #14278 agentBase beside agents: {0}" -f $_.Exception.Message)
+    }
 }
 
 # Agent-start layer for this product (AGENTS.md / CLAUDE.md / GROK.md / .cursor rule) from AGENTS.<product>.md.
