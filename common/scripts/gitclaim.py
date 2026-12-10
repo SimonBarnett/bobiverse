@@ -3759,6 +3759,9 @@ CLOUD_SEAT_AGENT_RECEIPT_BODY_RE = re.compile(
     r".*agent log:\s*home/cloud-seats/"
 )
 
+# FR #14303: bob-ear seat NACK/GIVEUP audit body when the queue row title was empty.
+SEAT_WIRE_INTAKE_BODY_RE = re.compile(r"(?is)^what:\s*seat\s+(?:NACK|GIVEUP)\b")
+
 # FR #13551 / FR #9411: drop these skip_fr reasons from unaccepted on claim/offer.
 SKIP_FR_PURGE_UNACCEPTED = frozenset(
     (
@@ -3767,6 +3770,8 @@ SKIP_FR_PURGE_UNACCEPTED = frozenset(
         "seat_wire_intake_receipt",
         "cloud_seat_agent_receipt",
         "ear_cloud_giveup_intake_receipt",
+        "silent_reap_receipt",
+        "github_rate_limit_receipt",
     )
 )
 
@@ -3875,6 +3880,8 @@ def issue_skip_fr_reason(
     # FR #11880: bob-ear already filed the shop NACK/GIVEUP line; intake is audit only.
     if SEAT_WIRE_RECEIPT_TITLE_RE.match(title_s):
         return "seat_wire_intake_receipt"
+    if "via-intake" in labs and SEAT_WIRE_INTAKE_BODY_RE.search(body or ""):
+        return "seat_wire_intake_receipt"
     # FR #14306: intake receipts for closed-FR re-offer gaps (class #13323 / #14299).
     if CHAIR_REOFFERED_CLOSED_FR_RECEIPT_TITLE_RE.match(title_s):
         return "seat_wire_intake_receipt"
@@ -3948,6 +3955,17 @@ def issue_skip_fr_reason(
         return ops
     # TipForm / online-zero-workers issues are shop jobs. Do not skip them.
     return None
+
+
+def row_skip_fr_reason_after_hydrate(
+    row: dict,
+    *,
+    fetch_issue=None,
+) -> str | None:
+    """Hydrate empty FR title/body then classify skip_fr (FR #14303 / #14060)."""
+    if isinstance(row, dict) and _canon_task(row) == "FR":
+        ensure_fr_queue_body(row, fetch_issue=fetch_issue)
+    return row_skip_fr_reason(row)
 
 
 def row_skip_fr_reason(row: dict) -> str | None:
@@ -18486,7 +18504,16 @@ def offer_focus_top(
                     return None  # FR #180: per-seat GIVEUP cooldown / needs-human
                 if row_awaits_mrb1(cand):
                     return None  # legacy hook; row_awaits_mrb1 always False (op 2026-10-04)
-                skip_why = row_skip_fr_reason(cand)
+                _body_before = str(cand.get("body") or "")
+                _labels_before = list(cand.get("labels") or [])
+                _title_before = str(cand.get("title") or "")
+                skip_why = row_skip_fr_reason_after_hydrate(cand, fetch_issue=fetch_issue)
+                if (
+                    str(cand.get("body") or "") != _body_before
+                    or list(cand.get("labels") or []) != _labels_before
+                    or str(cand.get("title") or "") != _title_before
+                ):
+                    purged = True
                 if skip_why:
                     # FR #9411 / #13551 / #14060: receipt-class skip_fr rows leave unaccepted.
                     if skip_fr_purge_unaccepted(
@@ -18497,16 +18524,6 @@ def offer_focus_top(
                         ):
                             purged = True
                     return None
-                # BOB-D6 / FR #8810 / FR #11786: hydrate empty body/labels before digest gate.
-                if _canon_task(cand) == "FR":
-                    _body_before = str(cand.get("body") or "")
-                    _labels_before = list(cand.get("labels") or [])
-                    ensure_fr_queue_body(cand, fetch_issue=fetch_issue)
-                    if (
-                        str(cand.get("body") or "") != _body_before
-                        or list(cand.get("labels") or []) != _labels_before
-                    ):
-                        purged = True
                 # BOB-G3 / FR #9108 / FR #11786: Digest gate rows stay queued (even when held);
                 # never offer as work. Held digests must remain for Depends-on go-gate.
                 if row_is_digest_gate(cand):
@@ -19057,8 +19074,8 @@ def offer_top(
                 ):
                     i += 1
                     continue
-                # FR #9411 / #13551: receipt-class skip_fr rows leave unaccepted.
-                skip_why = row_skip_fr_reason(row)
+                # FR #9411 / #13551 / FR #14303: hydrate before skip_fr on stale rows.
+                skip_why = row_skip_fr_reason_after_hydrate(row, fetch_issue=fetch_issue)
                 if skip_why:
                     if skip_fr_purge_unaccepted(
                         skip_why, labels=tuple(row.get("labels") or ())
