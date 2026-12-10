@@ -1,4 +1,4 @@
-﻿// FR #8714 / BOB-13: Weights form client for GET/PUT /bob/v1/models (BOB-01/02 contract).
+// FR #8714 / BOB-13: Weights form client for GET/PUT /bob/v1/models (BOB-01/02 contract).
 // FR #9266 / BOB-TRAY-UI-06: Discover local CLI models + POST /bob/v1/models/refresh catalog.
 // C# 5 / .NET Framework 4. Peer-IP gate is server-side; client does not invent auth headers.
 using System;
@@ -21,13 +21,6 @@ namespace BobDialogs
         public List<string> Efforts = new List<string>();
     }
 
-    /// <summary>FR #14275 / agentBase: published MCP catalog entry from GET /bob/v1/models.</summary>
-    internal sealed class BobPublishedMcp
-    {
-        public string Id = "";
-        public string Label = "";
-    }
-
     internal sealed class BobModelsResult
     {
         public bool Ok;
@@ -41,7 +34,6 @@ namespace BobDialogs
         // FR #8716 / BOB-14: webhook allow-list keyed by lowercase CLI (grok/cursor/opencode).
         public Dictionary<string, List<BobModelsComboRow>> Clis =
             new Dictionary<string, List<BobModelsComboRow>>(StringComparer.OrdinalIgnoreCase);
-        public List<BobPublishedMcp> PublishedMcps = new List<BobPublishedMcp>();
         public string RawBody = "";
     }
 
@@ -59,7 +51,6 @@ namespace BobDialogs
     {
         public const string ModelsPath = "/bob/v1/models";
         public const string ModelsRefreshPath = "/bob/v1/models/refresh";
-        public const string McpRowKeyPrefix = "mcp:";
         public const int GetTimeoutMs = 15000;
         public const int PutTimeoutMs = 30000;
         public const int RefreshTimeoutMs = 60000;
@@ -796,7 +787,6 @@ namespace BobDialogs
                     r.BodyHash = Sha256Hex(r.RawBody);
                     r.Rows = ParseAgents(r.RawBody);
                     r.Clis = ParseClis(r.RawBody);
-                    r.PublishedMcps = ParseMcpCatalog(r.RawBody);
                     r.Ok = r.Status >= 200 && r.Status < 300;
                     if (!r.Ok) r.Error = "HTTP " + r.Status;
                 }
@@ -928,52 +918,9 @@ namespace BobDialogs
                     || !string.Equals(Get(a[i], "context"), Get(other, "context"), StringComparison.Ordinal)
                     || !string.Equals(Get(a[i], "effort"), Get(other, "effort"), StringComparison.Ordinal))
                     return false;
-                if (!McpsMatch(a[i], other)) return false;
+                if (!McpMapsEqual(a[i], other)) return false;
             }
             return true;
-        }
-
-        public static bool McpsMatch(Dictionary<string, string> a, Dictionary<string, string> b)
-        {
-            if (a == null || b == null) return false;
-            Dictionary<string, string> am = McpMapFromRow(a);
-            Dictionary<string, string> bm = McpMapFromRow(b);
-            if (am.Count != bm.Count) return false;
-            foreach (KeyValuePair<string, string> kv in am)
-            {
-                string bv;
-                if (!bm.TryGetValue(kv.Key, out bv)) return false;
-                if (!string.Equals(NormalizeMcpTick(kv.Value), NormalizeMcpTick(bv), StringComparison.Ordinal))
-                    return false;
-            }
-            return true;
-        }
-
-        static Dictionary<string, string> McpMapFromRow(Dictionary<string, string> row)
-        {
-            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (row == null) return map;
-            foreach (KeyValuePair<string, string> kv in row)
-            {
-                string key = kv.Key ?? "";
-                if (!key.StartsWith(McpRowKeyPrefix, StringComparison.OrdinalIgnoreCase)) continue;
-                string id = key.Substring(McpRowKeyPrefix.Length).Trim();
-                if (id.Length == 0) continue;
-                map[id] = NormalizeMcpTick(kv.Value);
-            }
-            return map;
-        }
-
-        public static string NormalizeMcpTick(string value)
-        {
-            string v = (value ?? "").Trim().ToLowerInvariant();
-            if (v == "1" || v == "true" || v == "on" || v == "yes") return "on";
-            return "off";
-        }
-
-        public static bool McpTickIsOn(string value)
-        {
-            return NormalizeMcpTick(value) == "on";
         }
 
         public static string ResultToJson(BobModelsResult r)
@@ -996,44 +943,12 @@ namespace BobDialogs
                     row["model"] = Get(r.Rows[i], "model");
                     row["context"] = Get(r.Rows[i], "context");
                     row["effort"] = Get(r.Rows[i], "effort");
-                    Dictionary<string, object> mcps = SerializeRowMcps(r.Rows[i]);
-                    if (mcps != null && mcps.Count > 0)
-                        row["mcps"] = mcps;
+                    row["mcps"] = McpObject(r.Rows[i]);
                     agents.Add(row);
                 }
             }
             doc["agents"] = agents;
-            if (r != null && r.PublishedMcps != null && r.PublishedMcps.Count > 0)
-            {
-                ArrayList catalog = new ArrayList();
-                for (int i = 0; i < r.PublishedMcps.Count; i++)
-                {
-                    BobPublishedMcp mcp = r.PublishedMcps[i];
-                    if (mcp == null || string.IsNullOrEmpty(mcp.Id)) continue;
-                    Dictionary<string, object> entry = new Dictionary<string, object>();
-                    entry["id"] = mcp.Id;
-                    entry["label"] = string.IsNullOrEmpty(mcp.Label) ? mcp.Id : mcp.Label;
-                    catalog.Add(entry);
-                }
-                if (catalog.Count > 0)
-                    doc["mcps"] = catalog;
-            }
             return new JavaScriptSerializer().Serialize(doc);
-        }
-
-        static Dictionary<string, object> SerializeRowMcps(Dictionary<string, string> row)
-        {
-            Dictionary<string, object> mcps = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-            if (row == null) return mcps;
-            foreach (KeyValuePair<string, string> kv in row)
-            {
-                string key = kv.Key ?? "";
-                if (!key.StartsWith(McpRowKeyPrefix, StringComparison.OrdinalIgnoreCase)) continue;
-                string id = key.Substring(McpRowKeyPrefix.Length).Trim();
-                if (id.Length == 0) continue;
-                mcps[id] = McpTickIsOn(kv.Value) ? "on" : "off";
-            }
-            return mcps;
         }
 
         public static List<Dictionary<string, string>> ParseAgents(string json)
@@ -1062,64 +977,11 @@ namespace BobDialogs
                 row["model"] = Str(raw, "model");
                 row["context"] = Str(raw, "context");
                 row["effort"] = Str(raw, "effort");
-                MergeMcpsIntoRow(row, raw);
+                CopyMcps(row, raw);
                 if (row["agent"].Length == 0) continue;
                 rows.Add(row);
             }
             return rows;
-        }
-
-        static void MergeMcpsIntoRow(Dictionary<string, string> row, Dictionary<string, object> raw)
-        {
-            if (row == null || raw == null || !raw.ContainsKey("mcps")) return;
-            object mcpsObj = raw["mcps"];
-            Dictionary<string, object> mcps = Common.Dict(mcpsObj);
-            if (mcps == null && mcpsObj is Dictionary<string, object>)
-                mcps = (Dictionary<string, object>)mcpsObj;
-            if (mcps == null) return;
-            foreach (KeyValuePair<string, object> kv in mcps)
-            {
-                string id = (kv.Key ?? "").Trim();
-                if (id.Length == 0) continue;
-                string tick = McpBoolToRow(kv.Value);
-                row[McpRowKeyPrefix + id] = tick;
-            }
-        }
-
-        static string McpBoolToRow(object value)
-        {
-            if (value is bool) return (bool)value ? "on" : "off";
-            string s = (value ?? "").ToString().Trim();
-            return McpTickIsOn(s) ? "on" : "off";
-        }
-
-        /// <summary>FR #14274/#14275: top-level ``mcps`` catalog array on GET /bob/v1/models.</summary>
-        public static List<BobPublishedMcp> ParseMcpCatalog(string json)
-        {
-            List<BobPublishedMcp> list = new List<BobPublishedMcp>();
-            if (string.IsNullOrEmpty(json)) return list;
-            string text = json;
-            if (text.Length > 0 && text[0] == '\uFEFF') text = text.Substring(1);
-            Dictionary<string, object> doc = Common.Dict(Common.ParseJson(text));
-            if (doc == null || !doc.ContainsKey("mcps")) return list;
-            object items = doc["mcps"];
-            if (items is string || items is Dictionary<string, object>) return list;
-            IEnumerable en = items as IEnumerable;
-            if (en == null) return list;
-            foreach (object item in en)
-            {
-                Dictionary<string, object> raw = Common.Dict(item);
-                if (raw == null) continue;
-                string id = Str(raw, "id");
-                if (id.Length == 0) id = Str(raw, "name");
-                if (id.Length == 0) continue;
-                BobPublishedMcp mcp = new BobPublishedMcp();
-                mcp.Id = id;
-                mcp.Label = Str(raw, "label");
-                if (mcp.Label.Length == 0) mcp.Label = id;
-                list.Add(mcp);
-            }
-            return list;
         }
 
         public static Dictionary<string, List<BobModelsComboRow>> ParseClis(string json)
@@ -1338,9 +1200,7 @@ namespace BobDialogs
                     row["model"] = Get(rows[i], "model");
                     row["context"] = Get(rows[i], "context");
                     row["effort"] = Get(rows[i], "effort");
-                    Dictionary<string, object> mcps = SerializeRowMcps(rows[i]);
-                    if (mcps != null && mcps.Count > 0)
-                        row["mcps"] = mcps;
+                    row["mcps"] = McpObject(rows[i]);
                     agents.Add(row);
                 }
             }
@@ -1361,6 +1221,61 @@ namespace BobDialogs
             }
         }
 
+
+        static readonly string[] McpIds = new string[] {
+            "plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp"
+        };
+
+        static bool McpFlag(string value)
+        {
+            string v = (value ?? "").Trim().ToLowerInvariant();
+            return v == "true" || v == "1" || v == "yes" || v == "on";
+        }
+
+        static void CopyMcpKeys(Dictionary<string, string> dest, Dictionary<string, string> src)
+        {
+            for (int i = 0; i < McpIds.Length; i++)
+            {
+                string key = "mcp:" + McpIds[i];
+                dest[key] = McpFlag(Get(src, key)) ? "true" : "false";
+            }
+        }
+
+        static bool McpMapsEqual(Dictionary<string, string> a, Dictionary<string, string> b)
+        {
+            for (int i = 0; i < McpIds.Length; i++)
+            {
+                string key = "mcp:" + McpIds[i];
+                if (McpFlag(Get(a, key)) != McpFlag(Get(b, key))) return false;
+            }
+            return true;
+        }
+
+        static Dictionary<string, object> McpObject(Dictionary<string, string> row)
+        {
+            Dictionary<string, object> mcps = new Dictionary<string, object>();
+            for (int i = 0; i < McpIds.Length; i++)
+                mcps[McpIds[i]] = McpFlag(Get(row, "mcp:" + McpIds[i]));
+            return mcps;
+        }
+
+        static void CopyMcps(Dictionary<string, string> row, Dictionary<string, object> raw)
+        {
+            for (int i = 0; i < McpIds.Length; i++)
+                row["mcp:" + McpIds[i]] = "false";
+            if (raw == null || !raw.ContainsKey("mcps") || raw["mcps"] == null) return;
+            Dictionary<string, object> mcps = Common.Dict(raw["mcps"]);
+            if (mcps == null) return;
+            for (int i = 0; i < McpIds.Length; i++)
+            {
+                object v;
+                if (!mcps.TryGetValue(McpIds[i], out v) || v == null) continue;
+                string s = Convert.ToString(v) ?? "";
+                if (v is bool) s = ((bool)v) ? "true" : "false";
+                row["mcp:" + McpIds[i]] = McpFlag(s) ? "true" : "false";
+            }
+        }
+
         static List<Dictionary<string, string>> CloneRows(List<Dictionary<string, string>> rows)
         {
             List<Dictionary<string, string>> outRows = new List<Dictionary<string, string>>();
@@ -1372,12 +1287,7 @@ namespace BobDialogs
                 c["model"] = Get(rows[i], "model");
                 c["context"] = Get(rows[i], "context");
                 c["effort"] = Get(rows[i], "effort");
-                foreach (KeyValuePair<string, string> kv in rows[i])
-                {
-                    string key = kv.Key ?? "";
-                    if (key.StartsWith(McpRowKeyPrefix, StringComparison.OrdinalIgnoreCase))
-                        c[key] = NormalizeMcpTick(kv.Value);
-                }
+                CopyMcpKeys(c, rows[i]);
                 outRows.Add(c);
             }
             return outRows;
