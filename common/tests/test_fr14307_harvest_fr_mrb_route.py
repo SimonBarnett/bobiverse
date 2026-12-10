@@ -99,3 +99,18 @@ def test_fr14307_filter_drops_fr_and_mrb_from_harvest_append():
         [PRODUCT_LESSON, COPILOT_FOLD_MRB_LESSON, CLOSED_DUP_FR_LESSON],
     )
     assert out == [PRODUCT_LESSON]
+
+
+def test_fr14307_issue_closed_not_offerable_fr_routes_without_intake_fr_cue():
+    """Operational FR playbook stem must route without 'intake fr' meta cue (MRB hostile)."""
+    lesson = "GIVEUP issue-closed-not-offerable-fr when chair offered closed intake"
+    assert intake.is_fr_process_routing_lesson(lesson)
+    assert not intake.is_mrb_skill_playbook_lesson(lesson)
+
+
+def test_fr14307_fr_already_covered_when_closed_dup_on_main():
+    filer = intake.FakeGitHubFiler()
+    filer.repo_files[FR_SKILL] = (
+        "# FR\n\nClosed duplicate/twin intake; issue still open before worktree add.\n"
+    )
+    assert intake.fr_process_routing_already_covered(filer, REPO)
