@@ -982,6 +982,18 @@ def _maybe_reconcile_github_rate_limit_receipts() -> list[dict[str, Any]]:
         return []
 
 
+def _maybe_reconcile_queue_flow_missing_queue_receipts() -> list[dict[str, Any]]:
+    """FR #14260: close non-chair queue_flow missing-queue monitor receipts when healed."""
+    try:
+        _ensure_common_scripts_path()
+        import queue_flow_missing_queue_receipt as qfmqr
+
+        return qfmqr.reconcile_open_queue_flow_missing_queue_receipts()
+    except Exception as exc:  # noqa: BLE001
+        _log(f"WARN queue-flow-missing-queue-receipt reconcile: {type(exc).__name__}")
+        return []
+
+
 def _maybe_reconcile_ear_cloud_giveup_receipts() -> list[dict[str, Any]]:
     """FR #13708: close open BobEar ReportGiveUp cloud-seat intake receipts."""
     try:
@@ -1200,6 +1212,7 @@ def check(args):
     ear_nack_close_results: list[dict[str, Any]] = []
     giveup_via_intake_close_results: list[dict[str, Any]] = []
     rate_limit_receipt_close_results: list[dict[str, Any]] = []
+    queue_flow_missing_queue_receipt_close_results: list[dict[str, Any]] = []
     ear_cloud_giveup_close_results: list[dict[str, Any]] = []
     cloud_seat_agent_close_results: list[dict[str, Any]] = []
     for ev in events:
@@ -1230,6 +1243,9 @@ def check(args):
         )
         rate_limit_receipt_close_results.extend(
             _maybe_reconcile_github_rate_limit_receipts()
+        )
+        queue_flow_missing_queue_receipt_close_results.extend(
+            _maybe_reconcile_queue_flow_missing_queue_receipts()
         )
         ear_cloud_giveup_close_results.extend(
             _maybe_reconcile_ear_cloud_giveup_receipts()
@@ -1308,6 +1324,10 @@ def check(args):
     if rate_limit_receipt_close_results:
         payload["github_rate_limit_receipt_auto_close"] = (
             rate_limit_receipt_close_results
+        )
+    if queue_flow_missing_queue_receipt_close_results:
+        payload["queue_flow_missing_queue_receipt_auto_close"] = (
+            queue_flow_missing_queue_receipt_close_results
         )
     if ear_cloud_giveup_close_results:
         payload["ear_cloud_giveup_receipt_auto_close"] = ear_cloud_giveup_close_results
