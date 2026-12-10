@@ -21,6 +21,10 @@ _ISSUE_14258_BODY = (
 )
 
 
+def test_fr14258_in_require_machine_issue_unpins():
+    assert ("simonbarnett/bobiverse", "#14258") in gitclaim._REQUIRE_MACHINE_ISSUE_UNPINS
+
+
 def test_fr14258_offer_gap_receipt_unpinned():
     assert (
         gitclaim.infer_require_machine(
