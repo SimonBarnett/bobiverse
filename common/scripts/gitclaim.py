@@ -2070,11 +2070,15 @@ def stamp_fr_rows_closed_from_open_issues(
     *,
     open_issue_ids: dict[str, set[str]],
     fetched_repos: set[str] | None = None,
+    home: Path | None = None,
 ) -> int:
     """FR #11740: stamp ``state=closed`` on queued FRs absent from GitHub's open-issue set.
 
     Resync lists only open issues; unaccepted rows can keep stale ``state=open`` after a
     verdict board (mrb/mrb-fail) closes. Budget-0 ``!bored`` then offers them until stamped.
+
+    FR #14299: also stamp ``issue_closed`` + ``fr_done`` so a leaked row cannot replay
+    between resync passes (class: closed NOT_PLANNED #13343 re-offered).
     """
     if not isinstance(doc, dict):
         return 0
@@ -2099,6 +2103,7 @@ def stamp_fr_rows_closed_from_open_issues(
         if not ident or ident in open_set:
             continue
         row["state"] = "closed"
+        stamp_closed_issue_fr_ledger(home, repo, ident)
         stamped += 1
     return stamped
 
@@ -25277,6 +25282,7 @@ def resync_from_github(
                 doc,
                 open_issue_ids=open_issue_ids,
                 fetched_repos=fetched_set,
+                home=home,
             )
             if stamped_closed:
                 dropped_detail_pre: list[str] = [
@@ -25379,6 +25385,8 @@ def resync_from_github(
                     and job_k not in want
                 ):
                     # FR #846: do not preserve closed-issue / closed-PR phantoms via offered_to.
+                    # FR #14299: offline ledger hold (class #13343 / intake #14299).
+                    stamp_closed_issue_fr_ledger(home, repo_s, row.get("id"))
                     dropped_detail.append(f"{_row_drop_label(row)} fr_not_in_want")
                     continue
                 if (
