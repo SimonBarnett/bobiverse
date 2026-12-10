@@ -51,6 +51,15 @@ def _fr_row() -> dict:
     }
 
 
+def test_stamp_closed_issue_fr_ledger_sets_issue_closed_and_fr_done(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    gitclaim.stamp_closed_issue_fr_ledger(tmp_path, REPO, ISSUE)
+    led = gitclaim.ledger_load(tmp_path)
+    key = f"simonbarnett/bobiverse#{ISSUE.lstrip('#')}"
+    assert key in (led.get("issue_closed") or {})
+    assert key in (led.get("fr_done") or {})
+
+
 def test_issue_closed_fr_handback_reason_matches_intake_wires():
     assert gitclaim.is_issue_closed_fr_handback_reason("issue-closed-not-planned")
     assert gitclaim.is_issue_closed_fr_handback_reason("process-exit:stop-closed")
