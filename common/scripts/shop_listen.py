@@ -874,6 +874,49 @@ def return_job_to_unaccepted(
                             home, gave_up_by, only_if_work_contains=ident_clear
                         )
                 return "ok", fin
+            # FR #14298: seat proved GitHub issue CLOSED — stamp ledger and drop row.
+            issue_closed_handback = (
+                str(job.get("task") or "").upper() == "FR"
+                and gitclaim.is_issue_closed_fr_handback_reason(reason)
+            )
+            if issue_closed_handback:
+                job_repo = str(job.get("repo") or repo or "")
+                job_ident = str(job.get("id") or ident or "")
+                with contextlib.suppress(Exception):
+                    gitclaim.stamp_closed_issue_fr_ledger(home, job_repo, job_ident)
+                gitclaim._remove_unaccepted_tasks(doc, job_repo, job_ident, {"FR"})
+                fin = dict(job)
+                fin["result"] = "CLOSED"
+                fin["done_ts"] = gitclaim._utc_now()
+                fin["state"] = "closed"
+                fin["done_by"] = gave_up_by
+                if reason:
+                    fin["giveup_reason"] = str(reason).strip()[:200]
+                    fin["cancel_reason"] = str(reason).strip()[:200]
+                for k in (
+                    "nick",
+                    "accepted_ts",
+                    "offered_to",
+                    "offered_ts",
+                    "offered_channel",
+                    "channel",
+                    "cancel_pending",
+                ):
+                    fin.pop(k, None)
+                doc.setdefault("done", []).append(fin)
+                if len(doc["done"]) > gitclaim.ACCEPTED_CAP:
+                    doc["done"] = doc["done"][-gitclaim.ACCEPTED_CAP :]
+                try:
+                    gitclaim._write_queue(gitclaim.queue_path(home), doc)
+                except OSError:
+                    return "error", None
+                ident_clear = str(fin.get("id") or ident or "").lstrip("#")
+                if gave_up_by and ident_clear:
+                    with contextlib.suppress(Exception):
+                        bobreport.clear_seat_doing(
+                            home, gave_up_by, only_if_work_contains=ident_clear
+                        )
+                return "ok", fin
             checkout_fault = gitclaim.is_seat_missing_repo_clone_reason(reason)
             if (
                 checkout_fault

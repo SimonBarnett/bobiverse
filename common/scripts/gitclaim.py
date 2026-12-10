@@ -6400,6 +6400,21 @@ def clear_fr_done_stamp(home: Path, repo: str, ident) -> bool:
     return cleared["v"]
 
 
+def stamp_fr_done_local(home: Path, repo: str, ident) -> None:
+    """FR #4624 / #14298: durable fr_done when GitHub issue is CLOSED off-webhook."""
+    def _fn(doc: dict) -> None:
+        doc.setdefault("fr_done", {})[_lkey(repo, ident)] = _utc_now()
+
+    with contextlib.suppress(OSError):
+        _ledger_update(home, _fn)
+
+
+def stamp_closed_issue_fr_ledger(home: Path, repo: str, ident) -> None:
+    """Cache + ledger stamps for a CLOSED FR issue (webhook or seat hand-back)."""
+    stamp_issue_closed_local(home, repo, ident)
+    stamp_fr_done_local(home, repo, ident)
+
+
 def stamp_issue_closed_local(home: Path, repo: str, ident) -> None:
     """FR #11201: durable offline CLOSED gate when queue row state is still open.
 
@@ -7209,6 +7224,13 @@ def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **e
             return "skipped"
     if claim.task == "FR" and fr_is_superseded(doc, claim.repo, claim.id):
         return "skipped"  # FR #254: MRB / open implement PR supersedes FR
+    # FR #14298: never re-enqueue FR rows the ledger knows are CLOSED on GitHub.
+    if claim.task == "FR" and home is not None:
+        if issue_closed_in_ledger(
+            home, {"repo": claim.repo, "id": claim.id, "task": "FR"}
+        ):
+            _purge_unaccepted_fr_job(doc, home, claim.repo, claim.id)
+            return "skipped"
     # FR #4009: never enqueue FR for issues on hold (label or owner HOLD body stamp).
     # Drop any already-queued twin so webhook edited / resync clears the offer path.
     # FR #9402: also clear offered_to / seat-holds so the pin cannot block !assign.
@@ -8127,18 +8149,9 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                 with contextlib.suppress(Exception):
                     for _t in ("FR", "PR", "UAT"):
                         _clear_job_seat_holds_unlocked(home, claim.repo, _t, claim.id)
-                # FR #11201: offline closed gate for stale state=open rows (cache + ledger).
+                # FR #11201 / #4624 / #14298: offline CLOSED gate + fr_done stamp.
                 with contextlib.suppress(Exception):
-                    stamp_issue_closed_local(home, claim.repo, claim.id)
-                # FR #4624: ledger fr_done so a leaked unaccepted row cannot survive
-                # resync while the issue stays closed (mirrors stamp_mrb_done on PR close).
-                with contextlib.suppress(Exception):
-                    def _fd(led: dict) -> None:
-                        led.setdefault("fr_done", {})[
-                            _lkey(claim.repo, claim.id)
-                        ] = _utc_now()
-
-                    _ledger_update(home, _fd)
+                    stamp_closed_issue_fr_ledger(home, claim.repo, claim.id)
                 # FR #9552: last-child close of an unheld fr-digest (ticket-closure peer).
                 with contextlib.suppress(Exception):
                     import fr_digest_auto_close as _fac
@@ -15735,6 +15748,27 @@ def is_stop_closed_giveup_reason(reason: str) -> bool:
     """
     token = _deterministic_nack_token(reason)
     return token == "process-exit:stop-closed" or token.startswith("process-exit:stop-closed")
+
+
+def is_issue_closed_fr_handback_reason(reason: str) -> bool:
+    """True when a seat proved the assigned FR issue is CLOSED (FR #14298 / #4851).
+
+    Chair must stamp issue_closed + fr_done and drop the row; never re-offer to
+  another seat when GitHub already closed the issue NOT_PLANNED or otherwise.
+    """
+    if is_stop_closed_giveup_reason(reason):
+        return True
+    token = _deterministic_nack_token(reason)
+    if token in ("issue-closed-not-planned", "issue-closed-upstream"):
+        return True
+    if token.startswith("issue-closed"):
+        return True
+    text = (reason or "").strip().lower().replace("_", "-")
+    if "issue-closed-not-planned" in text:
+        return True
+    if "issue closed upstream" in text.replace("_", " "):
+        return True
+    return False
 
 
 def is_infra_soft_giveup_reason(reason: str) -> bool:
