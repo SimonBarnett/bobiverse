@@ -1,0 +1,30 @@
+# FR #14270: stale harvest bases must not drop Test-Harvest* gates on merge.
+name: check-merge-preview-main-symbols
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  merge-preview-main-symbols:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch main for merge preview (FR #14270)
+        run: git fetch origin main
+
+      - name: Merge preview harvest gate scan
+        run: |
+          $env:PYTHONPATH = "$((Get-Location).Path)\common\scripts"
+          python common\scripts\check_merge_preview_main_symbols.py --root . --base-ref origin/main --head-ref HEAD
