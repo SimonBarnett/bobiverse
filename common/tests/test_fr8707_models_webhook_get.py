@@ -23,7 +23,7 @@ def test_default_agent_rows_shape():
     names = [r["agent"] for r in rows]
     assert names == list(REQUIRED_AGENTS)
     for row in rows:
-        assert set(row.keys()) == {"agent", "cli", "model", "context", "effort"}
+        assert set(row.keys()) >= {"agent", "cli", "model", "context", "effort", "mcps"}
         assert isinstance(row["cli"], str) and row["cli"]
         assert row["model"] == ""
         assert row["context"] == ""

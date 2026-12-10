@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>agentBase-cli</AssemblyName>
+    <RootNamespace>AgentBase.Console</RootNamespace>
+    <Description>Print agentBase lookup JSON for one agentName.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AgentBase.Core\AgentBase.Core.csproj" />
+  </ItemGroup>
+</Project>

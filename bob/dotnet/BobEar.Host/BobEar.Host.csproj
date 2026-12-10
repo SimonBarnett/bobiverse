@@ -6,6 +6,7 @@
     <Description>net8 Windows service Bob ear. No compile-time reference to command or seat plugins.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\..\agentBase\AgentBase.Core\AgentBase.Core.csproj" />
     <ProjectReference Include="..\BobEar.Contracts\BobEar.Contracts.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />

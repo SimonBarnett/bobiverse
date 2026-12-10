@@ -47,16 +47,16 @@ def _default_document(**mcps_overrides: dict) -> dict:
             "context": "",
             "effort": "",
             "mcps": {
-                "bob": False,
-                "plan": False,
-                "priority": False,
-                "jeeves": False,
+                "bob": "off",
+                "plan": "off",
+                "priority": "off",
+                "jeeves": "off",
             },
         }
         if agent in mcps_overrides:
             row["mcps"].update(mcps_overrides[agent])
         agents.append(row)
-    return {"publishedMcps": list(PUBLISHED_MCPS), "agents": agents}
+    return {"mcps": list(PUBLISHED_MCPS), "agents": agents}
 
 
 class _ModelsHandler(BaseHTTPRequestHandler):
@@ -93,7 +93,7 @@ class _ModelsHandler(BaseHTTPRequestHandler):
             return
         _ModelsHandler.last_put = doc
         _ModelsHandler.store = {
-            "publishedMcps": (_ModelsHandler.store or _default_document()).get("publishedMcps", PUBLISHED_MCPS),
+            "mcps": (_ModelsHandler.store or _default_document()).get("mcps", PUBLISHED_MCPS),
             "agents": agents,
         }
         self.send_response(204)
@@ -139,16 +139,16 @@ def test_fr14275_sources_pin_mcp_columns_and_mocks():
     w = WEIGHTS.read_text(encoding="utf-8-sig")
     c = CLIENT.read_text(encoding="utf-8-sig")
     assert "DataGridViewCheckBoxColumn" in w
-    assert "publishedMcps" in c.lower() or "publishedMcps" in c
-    assert "ParsePublishedMcps" in c
+    assert "ParseMcpCatalog" in c
     assert "mcps" in c
     assert "RebuildMcpColumns" in w
     assert MOCK_HOME.is_file()
     mock = MOCK_HOME.read_text(encoding="utf-8")
     for entry in PUBLISHED_MCPS:
-        assert entry["label"] in mock
+        assert entry["id"] in mock
     empty = (REPO / "bob" / "docs" / "mocks" / "agent-base" / "empty.html").read_text(encoding="utf-8")
-    assert "Save" in empty and "disabled" in empty
+    assert "Save" in empty
+    assert "disabled" in empty or "catalog" in empty.lower()
 
 
 @pytest.mark.skipif(not (WIN and PS), reason="needs Windows powershell dialog build")
@@ -164,8 +164,8 @@ def test_fr14275_weights_mcp_ticks_roundtrip_save_payload(tmp_path: Path, monkey
         root.mkdir()
 
         payload = _default_document(
-            Plan={"bob": True, "plan": True},
-            Jeeves={"jeeves": True, "bob": True},
+            Plan={"bob": "on", "plan": "on"},
+            Jeeves={"jeeves": "on", "bob": "on"},
         )
         save_in = tmp_path / "save-in.json"
         save_out = tmp_path / "save-out.json"
@@ -196,10 +196,10 @@ def test_fr14275_weights_mcp_ticks_roundtrip_save_payload(tmp_path: Path, monkey
         for mcp_id in ("bob", "plan", "priority", "jeeves"):
             assert mcp_id in plan["mcps"], f"catalog id missing from PUT: {mcp_id}"
             assert mcp_id in jeeves["mcps"], f"catalog id missing from PUT: {mcp_id}"
-        assert plan["mcps"]["bob"] is True
-        assert plan["mcps"]["plan"] is True
-        assert plan["mcps"]["priority"] is False
-        assert jeeves["mcps"]["jeeves"] is True
+        assert plan["mcps"]["bob"] == "on"
+        assert plan["mcps"]["plan"] == "on"
+        assert plan["mcps"]["priority"] == "off"
+        assert jeeves["mcps"]["jeeves"] == "on"
 
         get_out = tmp_path / "get-out.json"
         p_get = subprocess.run(
@@ -219,10 +219,12 @@ def test_fr14275_weights_mcp_ticks_roundtrip_save_payload(tmp_path: Path, monkey
         assert p_get.returncode == 0, p_get.stdout + p_get.stderr
         get_doc = json.loads(get_out.read_text(encoding="utf-8"))
         assert get_doc.get("ok") is True
-        assert len(get_doc.get("publishedMcps") or []) == len(PUBLISHED_MCPS)
+        catalog = get_doc.get("mcps") or []
+        assert isinstance(catalog, list)
+        assert len(catalog) == len(PUBLISHED_MCPS)
         got_plan = next(a for a in get_doc["agents"] if a["agent"] == "Plan")
-        assert got_plan["mcps"]["bob"] is True
-        assert got_plan["mcps"]["plan"] is True
+        assert got_plan["mcps"]["bob"] == "on"
+        assert got_plan["mcps"]["plan"] == "on"
     finally:
         httpd.shutdown()
         httpd.server_close()

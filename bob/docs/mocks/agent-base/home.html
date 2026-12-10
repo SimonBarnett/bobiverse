@@ -2,50 +2,33 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<title>Weights — agentBase MCP toggles</title>
+<title>Weights — agent MCP on/off</title>
 <style>
 body{font-family:Segoe UI,system-ui,sans-serif;background:#1e1e1e;color:#eee;margin:1.5rem}
 h1{font-size:1.25rem;margin:0 0 .25rem}
 .sub{color:#9ab;font-size:.9rem;margin:0 0 1rem}
-table{border-collapse:collapse;width:100%;max-width:56rem}
+table{border-collapse:collapse;width:100%;max-width:52rem}
 td,th{border:1px solid #444;padding:6px 8px;text-align:left}
-th.mcp{text-align:center;font-size:.85rem}
-td.tick{text-align:center}
-input[type=checkbox]{transform:scale(1.1)}
 .actions{margin-top:1rem;display:flex;gap:.5rem}
 button{padding:.35rem .9rem}
 button.primary{background:#0a64c8;color:#fff;border:1px solid #084a96}
 button.secondary{background:#333;color:#eee;border:1px solid #555}
-.note{margin-top:1rem;color:#8c8;font-size:.85rem;max-width:48rem}
+.note{margin-top:1rem;color:#9ab;font-size:.85rem;max-width:52rem}
 </style>
 </head>
 <body>
 <h1>Weights</h1>
-<p class="sub">GET|PUT /bob/v1/models — per-agent MCP on/off from <code>publishedMcps</code></p>
+<p class="sub">GET|PUT /bob/v1/models · one checkbox per published MCP, per agent</p>
 <table>
-<tr>
-  <th>Agent</th><th>CLI</th><th>Model</th><th>Context</th><th>Effort</th>
-  <th class="mcp">Bob</th><th class="mcp">Plan</th><th class="mcp">Priority</th><th class="mcp">Jeeves</th>
-</tr>
-<tr>
-  <td>Plan</td><td>Grok Build</td><td>select</td><td>ctx</td><td>eff</td>
-  <td class="tick"><input type="checkbox" checked disabled/></td>
-  <td class="tick"><input type="checkbox" checked disabled/></td>
-  <td class="tick"><input type="checkbox" disabled/></td>
-  <td class="tick"><input type="checkbox" disabled/></td>
-</tr>
-<tr>
-  <td>Jeeves</td><td>Grok Build</td><td>select</td><td>ctx</td><td>eff</td>
-  <td class="tick"><input type="checkbox" checked disabled/></td>
-  <td class="tick"><input type="checkbox" disabled/></td>
-  <td class="tick"><input type="checkbox" disabled/></td>
-  <td class="tick"><input type="checkbox" checked disabled/></td>
-</tr>
+<tr><th>Agent</th><th>CLI</th><th>Model</th><th>Context</th><th>Effort</th><th>bob</th><th>plan</th><th>priority</th><th>jeeves</th></tr>
+<tr><td>Plan</td><td>Grok</td><td>select</td><td>256</td><td>high</td><td><input type="checkbox" checked/></td><td><input type="checkbox" checked/></td><td><input type="checkbox"/></td><td><input type="checkbox"/></td></tr>
+<tr><td>Priority</td><td>Grok</td><td>select</td><td>256</td><td>medium</td><td><input type="checkbox"/></td><td><input type="checkbox"/></td><td><input type="checkbox" checked/></td><td><input type="checkbox"/></td></tr>
+<tr><td>Jeeves</td><td>Grok</td><td>select</td><td>500</td><td>low</td><td><input type="checkbox"/></td><td><input type="checkbox"/></td><td><input type="checkbox"/></td><td><input type="checkbox" checked/></td></tr>
 </table>
 <div class="actions">
 <button class="primary" type="button">Save</button>
 <button class="secondary" type="button">Close</button>
 </div>
-<p class="note">Save PUT includes each row <code>mcps</code> map keyed by catalog id. Missing key means off.</p>
+<p class="note">Save writes each tick into that agent's <code>mcps</code> map. A missing key means off. agentBase reads the same document at start.</p>
 </body>
 </html>

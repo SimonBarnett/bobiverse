@@ -2,27 +2,30 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<title>Weights — empty agents</title>
+<title>Weights — no agent rows</title>
 <style>
 body{font-family:Segoe UI,system-ui,sans-serif;background:#1e1e1e;color:#eee;margin:1.5rem}
-h1{font-size:1.25rem}
-.sub{color:#9ab;font-size:.9rem}
-table{border-collapse:collapse;margin-top:1rem}
-th{border:1px solid #444;padding:6px 10px;text-align:left}
-button.primary{margin-top:1rem;padding:.35rem .9rem;background:#444;color:#888;border:1px solid #555}
-.note{color:#c96;font-size:.9rem;margin-top:1rem}
+h1{font-size:1.25rem;margin:0 0 .25rem}
+.sub{color:#9ab;font-size:.9rem;margin:0 0 1rem}
+table{border-collapse:collapse;width:100%;max-width:52rem}
+td,th{border:1px solid #444;padding:6px 8px;text-align:left}
+.actions{margin-top:1rem;display:flex;gap:.5rem}
+button{padding:.35rem .9rem}
+button.primary{background:#333;color:#888;border:1px solid #555}
+button.secondary{background:#333;color:#eee;border:1px solid #555}
+.note{margin-top:1rem;color:#9ab;font-size:.85rem}
 </style>
 </head>
 <body>
 <h1>Weights</h1>
-<p class="sub">GET returned <code>publishedMcps</code> but no agent rows</p>
+<p class="sub">GET /bob/v1/models returned no agent rows</p>
 <table>
-<tr>
-  <th>Agent</th><th>CLI</th><th>Model</th><th>Context</th><th>Effort</th>
-  <th>Bob</th><th>Plan</th><th>Priority</th><th>Jeeves</th>
-</tr>
+<tr><th>Agent</th><th>CLI</th><th>Model</th><th>Context</th><th>Effort</th><th>bob</th><th>plan</th><th>priority</th><th>jeeves</th></tr>
 </table>
+<div class="actions">
 <button class="primary" type="button" disabled>Save</button>
-<p class="note">Save stays disabled until at least one agent row exists.</p>
+<button class="secondary" type="button">Close</button>
+</div>
+<p class="note">Catalog headers stay. Save stays disabled until there is a row to write.</p>
 </body>
 </html>

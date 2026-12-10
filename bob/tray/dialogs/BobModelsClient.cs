@@ -796,7 +796,7 @@ namespace BobDialogs
                     r.BodyHash = Sha256Hex(r.RawBody);
                     r.Rows = ParseAgents(r.RawBody);
                     r.Clis = ParseClis(r.RawBody);
-                    r.PublishedMcps = ParsePublishedMcps(r.RawBody);
+                    r.PublishedMcps = ParseMcpCatalog(r.RawBody);
                     r.Ok = r.Status >= 200 && r.Status < 300;
                     if (!r.Ok) r.Error = "HTTP " + r.Status;
                 }
@@ -1016,7 +1016,7 @@ namespace BobDialogs
                     catalog.Add(entry);
                 }
                 if (catalog.Count > 0)
-                    doc["publishedMcps"] = catalog;
+                    doc["mcps"] = catalog;
             }
             return new JavaScriptSerializer().Serialize(doc);
         }
@@ -1031,7 +1031,7 @@ namespace BobDialogs
                 if (!key.StartsWith(McpRowKeyPrefix, StringComparison.OrdinalIgnoreCase)) continue;
                 string id = key.Substring(McpRowKeyPrefix.Length).Trim();
                 if (id.Length == 0) continue;
-                mcps[id] = McpTickIsOn(kv.Value);
+                mcps[id] = McpTickIsOn(kv.Value) ? "on" : "off";
             }
             return mcps;
         }
@@ -1093,17 +1093,19 @@ namespace BobDialogs
             return McpTickIsOn(s) ? "on" : "off";
         }
 
-        public static List<BobPublishedMcp> ParsePublishedMcps(string json)
+        /// <summary>FR #14274/#14275: top-level ``mcps`` catalog array on GET /bob/v1/models.</summary>
+        public static List<BobPublishedMcp> ParseMcpCatalog(string json)
         {
             List<BobPublishedMcp> list = new List<BobPublishedMcp>();
             if (string.IsNullOrEmpty(json)) return list;
             string text = json;
             if (text.Length > 0 && text[0] == '\uFEFF') text = text.Substring(1);
             Dictionary<string, object> doc = Common.Dict(Common.ParseJson(text));
-            if (doc == null || !doc.ContainsKey("publishedMcps")) return list;
-            object items = doc["publishedMcps"];
+            if (doc == null || !doc.ContainsKey("mcps")) return list;
+            object items = doc["mcps"];
+            if (items is string || items is Dictionary<string, object>) return list;
             IEnumerable en = items as IEnumerable;
-            if (en == null || items is string) return list;
+            if (en == null) return list;
             foreach (object item in en)
             {
                 Dictionary<string, object> raw = Common.Dict(item);

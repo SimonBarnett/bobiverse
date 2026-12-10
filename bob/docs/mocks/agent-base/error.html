@@ -2,17 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<title>Weights — GET error</title>
+<title>Weights — GET failed</title>
 <style>
 body{font-family:Segoe UI,system-ui,sans-serif;background:#1e1e1e;color:#eee;margin:1.5rem}
-h1{font-size:1.25rem}
-.err{color:#f88;font-weight:600;margin:1rem 0}
-.note{color:#9ab;font-size:.9rem;max-width:36rem}
+h1{font-size:1.25rem;margin:0 0 .25rem}
+.err{color:#f88;max-width:36rem}
+.actions{margin-top:1rem}
+button{padding:.35rem .9rem;background:#333;color:#eee;border:1px solid #555}
 </style>
 </head>
 <body>
 <h1>Weights</h1>
-<p class="err">Error: GET failed (503)</p>
-<p class="note">Failed GET shows the error only. The grid stays empty and does not invent agent or MCP rows.</p>
+<p class="err">Could not load /bob/v1/models. No agent rows are shown.</p>
+<div class="actions">
+<button type="button">Close</button>
+</div>
 </body>
 </html>

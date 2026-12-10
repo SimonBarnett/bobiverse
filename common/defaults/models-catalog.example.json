@@ -1,4 +1,10 @@
 {
+  "mcps": [
+    {"id": "bob", "label": "Bob"},
+    {"id": "plan", "label": "Plan"},
+    {"id": "priority", "label": "Priority"},
+    {"id": "jeeves", "label": "Jeeves"}
+  ],
   "agents": [
     {
       "agent": "Plan",
