@@ -90,6 +90,72 @@ def test_offer_top_purges_stale_row_after_hydrate(tmp_path: Path):
     assert [r for r in gitclaim.load_unaccepted(home) if r.get("id") == "#13264"] == []
 
 
+def test_issue_skip_seat_giveup_body_stamp_without_title():
+    body = (
+        "what: seat GIVEUP\nwhere: nick redqueen-cloud1 channel #redqueen\n"
+        "job: FR SimonBarnett/bobiverse#1\n---\n"
+        "_via-intake id=`in_x` ts=`2026-12-10T00:00:00Z`_\n"
+    )
+    assert (
+        gitclaim.issue_skip_fr_reason(
+            title="",
+            body=body,
+            labels=("via-intake",),
+            state="open",
+        )
+        == "seat_wire_intake_receipt"
+    )
+
+
+def test_offer_focus_top_purges_empty_title_after_hydrate(tmp_path: Path, monkeypatch):
+    home = tmp_path / "focus"
+    home.mkdir()
+    (home / "queue.json").write_text(
+        json.dumps(
+            {
+                "v": 1,
+                "unaccepted": [
+                    {
+                        "repo": REPO,
+                        "task": "FR",
+                        "id": "#13264",
+                        "seq": 1,
+                        "title": "",
+                        "labels": [],
+                        "state": "open",
+                        "ts": "t",
+                    }
+                ],
+                "accepted": [],
+                "done": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def fetch_issue(repo: str, num: str):
+        assert repo == REPO and num == "13264"
+        return {
+            "title": TITLE_13264,
+            "body": BODY_13264,
+            "labels": [{"name": "via-intake"}],
+            "state": "closed",
+        }
+
+    status, job = gitclaim.offer_focus_top(
+        home,
+        "flamingo-cursor2",
+        "#flamingo",
+        fetch_issue=fetch_issue,
+        issue_open=lambda _r, _n: False,
+        is_pull=lambda *_a, **_k: False,
+        pr_exists=lambda *_a, **_k: False,
+    )
+    assert status == "empty"
+    assert job is None
+    assert [r for r in gitclaim.load_unaccepted(home) if r.get("id") == "#13264"] == []
+
+
 def test_resync_drops_closed_seat_wire_when_title_empty(tmp_path: Path):
     home = tmp_path / "resync"
     home.mkdir()
