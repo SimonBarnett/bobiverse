@@ -167,6 +167,8 @@ When an online shop has `workers=[]` and `!startworker` gets **no** ACK/NACK, th
 
 **FR #11707:** when `enospc=true`, run local `Invoke-BobiverseDiskStarvationRemediate` **before** ear heal so `Restart-Service` is not attempted on a full volume (`enospc_remediate` in the JSON payload). Opt out with `BOB_IRCBOB_EAR_ENOSPC_REMEDIATE=0`.
 
+**FR #14264 outbox-stuck-pos-eq-len:** when `ircBob` is Running with a live ear child and digest shows this host online but `home/outbox.txt` is large with `outbox.txt.pos` at EOF (digest online is not IRC speak), EXIT 1 with fingerprint `ear:outbox_stuck_pos_eq_len` and attempt one local `Restart-Service` plus safe outbox rewrite (backup `.stuck-*.bak`, drop `!assign` / seat-error spam, reset pos). Distinct from FR #14187 `outbox-stall` (frozen pos with pending tail). Cloud seats skip new `seat error` PRIVMSGs to the ear outbox while drain is stuck (FR #14187 / #14264).
+
 **FR #9503 ear-down gate:** local heal alone is **not** EXIT 0. On ircBob hosts, `tools/monitor/ear_down_gate.py` also requires digest `machines.<id>.online == true` with fresh `lastSeen` while the bob-ear child is alive (`ear_child_alive is True`; unknown child fails the gate). Product tips that only ship monitor/heal code must use **Refs** `#N` (not `Closes`) on ear-down issues until the gate passes and `!startworker` ACK is confirmed on that shop. Keep living ear-down issues open (class of #9496) until the gate passes; `online_zero_workers` (FR #9462) stays EXIT 1 while the shop is online with `workers=[]`.
 
 ## Composed drive-root monitor scripts (FR #8860 / #9007 / #9100 / #9309 / #9350 / #9435)

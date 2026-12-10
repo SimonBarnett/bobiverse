@@ -1022,6 +1022,113 @@ def outbox_stall_detected(outbox: Path, *, now: float | None = None) -> bool:
     return stall_s >= outbox_stall_threshold_s()
 
 
+def outbox_stuck_pos_eq_len_min_bytes(env: dict | None = None) -> int:
+    """Minimum outbox body size before pos-at-EOF counts as ear-deaf (FR #14264)."""
+    e = os.environ if env is None else env
+    raw = (e.get("BOB_OUTBOX_STUCK_POS_EQ_LEN_MIN_BYTES") or "8192").strip()
+    try:
+        n = int(raw)
+    except ValueError:
+        n = 8192
+    return max(1024, n)
+
+
+def outbox_stuck_pos_eq_len_tail_bytes(env: dict | None = None) -> int:
+    """Max unread tail while still treating pos as 'equal' to len (FR #14264)."""
+    e = os.environ if env is None else env
+    raw = (e.get("BOB_OUTBOX_STUCK_POS_EQ_LEN_TAIL") or "1024").strip()
+    try:
+        n = int(raw)
+    except ValueError:
+        n = 1024
+    return max(0, n)
+
+
+def outbox_stuck_pos_eq_len_detected(
+    outbox: Path, *, env: dict | None = None
+) -> bool:
+    """True when a large outbox sits at EOF but digest can still claim online (FR #14264).
+
+    Distinct from FR #14187 stall: here pending tail is tiny (pos~=len) while the
+    on-disk body remains huge — the drain cursor advanced without IRC speak.
+    """
+    outbox = Path(outbox)
+    if not outbox.is_file():
+        return False
+    try:
+        size = int(outbox.stat().st_size)
+    except OSError:
+        return False
+    if size < outbox_stuck_pos_eq_len_min_bytes(env):
+        return False
+    pending = outbox_pending_bytes(outbox)
+    if pending > outbox_stuck_pos_eq_len_tail_bytes(env):
+        return False
+    pos = load_outbox_pos(outbox)
+    tail = outbox_stuck_pos_eq_len_tail_bytes(env)
+    if pos < size - tail:
+        return False
+    return True
+
+
+def heal_outbox_stuck_pos_eq_len(
+    outbox: Path,
+    *,
+    channel: str = "",
+    ping_text: str | None = None,
+    now_tag: str | None = None,
+) -> dict:
+    """Backup, drop assign/seat-error spam, rewrite UTF-8 ping, reset pos (FR #14264)."""
+    outbox = Path(outbox)
+    result: dict = {"healed": False, "backup": "", "dropped_lines": 0, "kept_lines": 0}
+    if not outbox.is_file():
+        result["reason"] = "missing"
+        return result
+    try:
+        raw = outbox.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        result["reason"] = type(exc).__name__
+        return result
+    stamp = (now_tag or "").strip() or time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    backup = outbox.with_name(f"{outbox.name}.stuck-{stamp}.bak")
+    try:
+        backup.write_text(raw, encoding="utf-8")
+        result["backup"] = str(backup)
+    except OSError as exc:
+        result["reason"] = f"backup_failed:{type(exc).__name__}"
+        return result
+    drop_re = re.compile(
+        r"(?i)(?:!assign\b|seat error\b|TypeError|TimeoutExpired)"
+    )
+    kept: list[str] = []
+    dropped = 0
+    for line in raw.splitlines():
+        if drop_re.search(line):
+            dropped += 1
+            continue
+        if line.strip():
+            kept.append(line)
+    chan = (channel or "").strip() or "#bobiverse"
+    if ping_text is None:
+        ping_text = f"PRIVMSG {chan} :monitor outbox-stuck-heal ts={stamp}\n"
+    elif not ping_text.endswith("\n"):
+        ping_text = ping_text + "\n"
+    body = ping_text if not kept else "\n".join(kept[-3:]) + "\n" + ping_text
+    outbox.write_text(body, encoding="utf-8")
+    save_outbox_pos(outbox, 0)
+    result["healed"] = True
+    result["dropped_lines"] = dropped
+    result["kept_lines"] = len(kept)
+    return result
+
+
+def ear_outbox_drain_stuck(outbox: Path, *, now: float | None = None) -> bool:
+    """True when the ear outbox loop is not usefully draining (FR #14187 / #14264)."""
+    return outbox_stall_detected(outbox, now=now) or outbox_stuck_pos_eq_len_detected(
+        outbox
+    )
+
+
 # --- FR #9743: single-instance ear.lock per home/nick -----------------------------
 _EAR_INSTANCE_LOCK_HELD: dict[str, object] = {"fh": None, "path": None}
 
