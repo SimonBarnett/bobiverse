@@ -1052,8 +1052,17 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     # FR #14036: held fr-digest child MRB playbooks (class harvest tip PR #14033).
     r"\bon held fr-digest\b|"
     r"\bheld fr-digest children\b|"
-    r"fr-digest hold:"
+    r"fr-digest hold:|"
+    # FR #14286: hostile-review pins citing test_fr* or pytest pin before PASS (class #14282).
+    r"\bpytest\s+pin\b.{0,200}\bbefore\s+pass\b|"
+    r"\btest_fr\d+[\w.-]*\b.{0,160}\bbefore\s+pass\b|"
+    r"\bbefore\s+pass\b.{0,100}\btest_fr\d+[\w.-]*\b|"
+    r"\bMRB\s*#\d+.{0,300}\bbefore\s+pass\b"
     r")"
+)
+
+_LESSON_CITED_TEST_MODULE_RE = re.compile(
+    r"(?i)(?:[`\"']|\b)(test_fr\d+[\w.-]*)(?:[`\"']|\b)"
 )
 
 # FR #14036: held fr-digest MRB lesson stems (coverage + classifier sibling).
@@ -1292,6 +1301,40 @@ def harvest_chair_mrb_lesson_product_on_main(filer: Any, repo: str, text: str) -
         return False
     body = str(_filer_get_file(filer, repo, _CHAIR_MRB_ON_MAIN_ANCHOR_PATH) or "")
     return "bored_reader_try_lock" in body
+
+
+def harvest_mrb_pin_lesson_product_on_main(filer: Any, repo: str, text: str) -> bool:
+    """FR #14286: skip MRB test-pin playbooks when cited test_fr* is on main and FR closed."""
+    t = str(text or "")
+    if not is_mrb_skill_playbook_lesson(t):
+        return False
+    m = _LESSON_CITED_TEST_MODULE_RE.search(t)
+    if not m:
+        return False
+    mod = str(m.group(1) or "").strip()
+    if not mod:
+        return False
+    test_path = f"common/tests/{mod}.py"
+    test_body = str(_filer_get_file(filer, repo, test_path) or "")
+    if not test_body.strip():
+        return False
+    fr_nums = cited_bobiverse_fr_numbers(t)
+    if fr_nums:
+        getter = getattr(filer, "get_issue_state", None)
+        if not callable(getter):
+            return False
+        target = str(repo or "").strip()
+        for num in fr_nums:
+            try:
+                st = getter(target, num)
+            except GitHubDown:
+                return False
+            if str(st or "").lower() != "closed":
+                return False
+    mrb = str(
+        _filer_get_file(filer, repo, SKILL_BOOK_PATHS["bobiverse-bob-job-mrb"]) or ""
+    )
+    return mod.lower() in mrb.lower()
 
 
 def harvest_held_fr_digest_mrb_playbook_on_job_mrb(
@@ -5306,6 +5349,14 @@ def file_submission(
                     rec["lesson_count"] = 0
                     rec["queued"] = False
                     rec["chair_mrb_on_main"] = True
+                    _save_record(home, rec)
+                    return rec
+                if harvest_mrb_pin_lesson_product_on_main(filer, repo, lesson_blob):
+                    rec["state"] = "lesson_already_covered"
+                    rec["skill_book"] = book
+                    rec["lesson_count"] = 0
+                    rec["queued"] = False
+                    rec["mrb_pin_test_on_main"] = True
                     _save_record(home, rec)
                     return rec
                 if harvest_held_fr_digest_mrb_playbook_on_job_mrb(
