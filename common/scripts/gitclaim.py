@@ -4745,6 +4745,7 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14241"),
     ("simonbarnett/bobiverse", "#14258"),
     ("simonbarnett/bobiverse", "#14343"),
+    ("simonbarnett/bobiverse", "#14347"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
