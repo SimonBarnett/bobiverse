@@ -459,4 +459,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Models MCP FR (MRB #14284 / FR #14274):** pin PUT/GET round-trip and unknown mcp id rejection in `test_fr14274_models_mcp_catalog` before PASS. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_8ef171cba0bb MOVED from harvest PR #14284 -->
 - **MCP seed spawn wiring (MRB #14281 / #14284):** pin `default_spawn` and `SeatSession.Launch` in one chunk before `Popen`/`schtasks` when MCP seeding moves to `agent_start_mcps`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_ens_0fa5b96cb03f -->
+- Late-merged MRB: worktree at headRefOid, pytest on origin/main follow-on pins (e.g. test_fr13672), existing PASS board OK, mrb_merge_gate exit 2 expected, DONE PASS without merge.
 <!-- harvest-lessons-eof -->
