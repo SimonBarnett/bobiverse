@@ -3715,7 +3715,13 @@ def issue_elevated_fleet_install_ops_reason(
         ):
             return "elevated_fleet_install_ops"
     if re.search(r"(?i)Check install_provenance_lag \(FR #10551\)", body_s):
-        if re.search(r"(?i)Do not install from this non-chair monitor", body_s):
+        if re.search(
+            r"(?i)Do not install from (?:this non-chair monitor|a non-target cloud seat)",
+            body_s,
+        ):
+            return "elevated_fleet_install_ops"
+    if re.search(r"(?i)install_provenance_lag", body_s):
+        if re.search(r"(?i)Do not install from a non-target cloud seat", body_s):
             return "elevated_fleet_install_ops"
     return None
 
@@ -4777,6 +4783,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14258"),
     ("simonbarnett/bobiverse", "#14343"),
     ("simonbarnett/bobiverse", "#14347"),
+  # FR #14353: offer-gap meta for #14131 on redqueen-cursor2; chair routing not install work.
+    ("simonbarnett/bobiverse", "#14353"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.

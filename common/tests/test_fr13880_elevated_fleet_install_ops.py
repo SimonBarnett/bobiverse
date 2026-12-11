@@ -46,6 +46,18 @@ def test_issue_12193_is_elevated_fleet_install_ops():
     ) == "elevated_fleet_install_ops"
 
 
+def test_issue_14131_chair_template_non_target_cloud_seat_is_ops_gate():
+    assert gc.issue_elevated_fleet_install_ops_reason(
+        title="install lag receipt",
+        body=(
+            "<!-- bob_fr14056_install_provenance_lag_chair -->\n"
+            "install_provenance_lag EXIT 1. jeeves on marchhare.\n"
+            "Do not install from a non-target cloud seat.\n"
+        ),
+        labels=["via-intake"],
+    ) == "elevated_fleet_install_ops"
+
+
 def test_issue_13880_implement_fr_not_ops_gate():
     assert (
         gc.issue_elevated_fleet_install_ops_reason(
