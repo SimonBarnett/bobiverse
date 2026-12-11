@@ -438,6 +438,10 @@ _SKILL_BOOK_KEYWORD_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("watch-bobtray",), "bobiverse-bob-troubleshooting"),
     (("tray-engine",), "bobiverse-bob-troubleshooting"),
     (("tray-status",), "bobiverse-bob-troubleshooting"),
+    # FR #14333: tray Global/Local mutex playbooks belong in bob-troubleshooting, not harvest.
+    (("tray", "mutex"), "bobiverse-bob-troubleshooting"),
+    (("global", "mutex"), "bobiverse-bob-troubleshooting"),
+    (("systray",), "bobiverse-bob-troubleshooting"),
     # FR #13906: xAI weekly / tray pool playbooks belong in bob-troubleshooting, not harvest.
     (("digest_xai_weekly",), "bobiverse-bob-troubleshooting"),
     (("grok-login-expired",), "bobiverse-bob-troubleshooting"),
@@ -503,6 +507,10 @@ _SOFT_HARVEST_OVERRIDE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("watch-bobtray",), "bobiverse-bob-troubleshooting"),
     (("tray-engine",), "bobiverse-bob-troubleshooting"),
     (("tray-status",), "bobiverse-bob-troubleshooting"),
+    # FR #14333: same tray mutex cues as _SKILL_BOOK_KEYWORD_HINTS.
+    (("tray", "mutex"), "bobiverse-bob-troubleshooting"),
+    (("global", "mutex"), "bobiverse-bob-troubleshooting"),
+    (("systray",), "bobiverse-bob-troubleshooting"),
     # FR #13906: same xAI weekly / tray pool cues as _SKILL_BOOK_KEYWORD_HINTS.
     (("digest_xai_weekly",), "bobiverse-bob-troubleshooting"),
     (("grok-login-expired",), "bobiverse-bob-troubleshooting"),
