@@ -111,4 +111,6 @@ Finish every session with the harvest step.
 - **FR #14189 nested bob\\bob\\scripts layout:** when bob scripts live under bob\\bob\\scripts, resolve ear home from ircBob NSSM AppDirectory before script-derived InstallRoot\\home (`Get-BobiverseEarServiceHome`, `Restart-BobEar`). Product merged PR #14190.
 <!-- harvest-tip:intake-in_ens_d9ce511be82d MOVED from harvest PR #14263 -->
 - Digest online/lastSeen is not IRC presence: if outbox grows while pos~=len, Restart-Service ircBob then UTF8-rewrite outbox and reset outbox.txt.pos to 0; do not trust report online alone for ear speak
+<!-- harvest-tip:intake-in_ens_5d556653c431 -->
+- Hold one Global mutex for the systray icon in both bob-tray.exe and Watch-BobTray.ps1. A second host must exit already-running and must not paint another NotifyIcon.
 <!-- harvest-lessons-eof -->
