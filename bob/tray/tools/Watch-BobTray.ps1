@@ -321,11 +321,36 @@ function Write-TrayLog([string]$m) {
     Add-Content -Path $logPath -Value ('{0:o} {1}' -f [datetime]::UtcNow, $m) -ErrorAction SilentlyContinue
 }
 
+function Get-BobTrayGlobalMutexName {
+    param([Parameter(Mandatory)][string]$Root)
+    $n = $Root.Trim().Trim('"').Trim("'").TrimEnd('\', '/')
+    try { $n = [IO.Path]::GetFullPath($n) } catch { }
+    if (-not $n) { $n = 'default' }
+    $key = 'Tray_' + ($n -replace '[\\/]', '_' -replace ':', '_')
+    return "Global\Bobiverse_$key"
+}
+
+function Test-BobTraySingleInstance {
+    param([Parameter(Mandatory)][string]$Root)
+    $name = Get-BobTrayGlobalMutexName -Root $Root
+    $created = $false
+    $script:traySingleInstanceMutex = New-Object System.Threading.Mutex($true, $name, [ref]$created)
+    if ($created) { return $true }
+    try {
+        if (Get-Command Write-BobTrayLifecycleEvent -ErrorAction SilentlyContinue) {
+            Write-BobTrayLifecycleEvent -Event 'process-exit' -Fields @{ reason = 'already-running'; via = 'Watch-BobTray.ps1' }
+        }
+    }
+    catch { }
+    return $false
+}
+
 # t794u/t797u/t798u helpers: Exit ordering + detached service stop/restart, and the install inventory for the About dialog.
 foreach ($helper in @('BobTrayLifecycle.ps1', 'BobTrayObserveSeats.ps1', 'Get-BobInstallInfo.ps1', 'BobTrayClickedSeats.ps1', 'BobTrayStartWorker.ps1', 'BobTrayRecycleSeat.ps1', 'BobTrayDialogs.ps1', 'BobTrayWarmStep.ps1')) {
     $helperPath = Join-Path $RepoRoot ('tools\' + $helper)
     if (Test-Path -LiteralPath $helperPath) { . $helperPath } else { Write-TrayLog ('missing helper ' + $helperPath) }
 }
+if (-not (Test-BobTraySingleInstance -Root $RepoRoot)) { exit 0 }
 $script:trayServiceName = 'ircBob'
 $script:trayExitReason = ''
 $script:aboutForm = $null

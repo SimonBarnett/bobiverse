@@ -35,9 +35,9 @@ namespace BobDialogs
         }
 
         // Single instance per dialog: the first process owns the mutex; a second launch only brings the first window forward.
-        public static bool Single(string key, string windowTitle)
+        public static bool Single(string key, string windowTitle, bool globalScope = false)
         {
-            return SingleNamed(key, windowTitle, false);
+            return SingleNamed(key, windowTitle, globalScope);
         }
 
         // Systray: one icon per machine. Global so an elevated host and a user host cannot both paint.
