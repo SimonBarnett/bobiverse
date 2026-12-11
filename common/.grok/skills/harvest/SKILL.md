@@ -1369,6 +1369,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_61ceb3a86bdf4964 -->
 - After #14346 report-path gate, repeat offer-gap FRs still need #N in _REQUIRE_MACHINE_ISSUE_UNPINS plus redqueen-cursor1 block regression on #14131.
 <!-- harvest-tip:intake-in_ens_020ec5ab7b8a -->
+- FR #14361 / #14359: walrus ircJeeves install|restart|deploy FRs need a hard `_REQUIRE_MACHINE_ISSUE_PINS` entry on the deploy issue, walrus+ircJeeves chair-host title cues in `gitclaim`, and a matching `_REQUIRE_MACHINE_ISSUE_UNPINS` on the offer-gap receipt so meta titles never self-pin walrus. Hostile pins must pass `task="MRB"` into `infer_require_machine` when asserting MRB rows skip title-only deploy cues (FR #10200).
 - Walrus ircJeeves deploy FRs need hard pin + title cues with offer-gap hard-unpin; pin infer_require_machine task=MRB title-skip in hostile tests
 <!-- harvest-tip:intake-in_ens_553572f2be32 -->
 - install_provenance_lag / require_machine marchhare FRs must run on marchhare; cloud redqueen seats GIVEUP and file offer-gap intake

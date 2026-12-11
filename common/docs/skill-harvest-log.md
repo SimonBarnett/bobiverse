@@ -896,3 +896,9 @@ Shop nothing queued with paused=no seats and open GitHub work is FAIL: read net8
 
 Books: harvest. Refs: SimonBarnett/bobiverse#13980 intake in_ens_d4febdcc6bdb
 
+## 2026-12-11 harvest #14365 walrus ircJeeves deploy machine pin
+
+Walrus chair ircJeeves install/restart/deploy FRs: hard-pin the deploy issue, add walrus+ircJeeves title cues, hard-unpin offer-gap receipts; hostile tests pass task=MRB into infer_require_machine for title-skip (FR #10200).
+
+Books: harvest. Refs: SimonBarnett/bobiverse#14365 SimonBarnett/bobiverse#14363 SimonBarnett/bobiverse#14359 SimonBarnett/bobiverse#14361 intake in_ens_020ec5ab7b8a
+
