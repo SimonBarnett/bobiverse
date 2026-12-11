@@ -196,6 +196,39 @@ def rows_index(rows: list[dict]) -> dict[str, dict]:
     return idx
 
 
+def chair_outbox_feed_confirmed(
+    outbox: Path,
+    *,
+    pos_before: int,
+    chair_home: Path | None = None,
+) -> tuple[bool, dict[str, Any]]:
+    """FR #14342: shop-wire success needs ``.pos`` advance or fresh cmd-trace."""
+    try:
+        from _common import ensure_script_dir_on_path
+
+        ensure_script_dir_on_path("irc_agent.py")
+        import irc_agent  # noqa: WPS433
+    except Exception as e:
+        return False, {"reason": f"irc_agent_unavailable:{type(e).__name__}"}
+    pos_after = irc_agent.load_outbox_pos(outbox)
+    detail: dict[str, Any] = {
+        "pos_before": int(pos_before),
+        "pos_after": int(pos_after),
+        "pending_bytes": irc_agent.outbox_pending_bytes(outbox),
+    }
+    if pos_after > pos_before:
+        detail["reason"] = "pos_advanced"
+        return True, detail
+    if chair_home is not None:
+        cmd = cmd_trace_mute_snapshot(Path(chair_home))
+        detail["cmd_trace"] = cmd
+        if not cmd.get("stale"):
+            detail["reason"] = "cmd_trace_fresh"
+            return True, detail
+    detail["reason"] = "queued_only"
+    return False, detail
+
+
 def intervene_shop_wire_from_report(
     report: dict,
     *,
@@ -208,6 +241,7 @@ def intervene_shop_wire_from_report(
     sleeper: Callable[[float], None] | None = None,
     offerable_fn: Callable[[dict, str], bool] | None = None,
     queue_home: Path | None = None,
+    chair_home: Path | None = None,
 ) -> dict[str, Any]:
     """Plan idle+offerable assigns and write shop-wire to Jeeves outbox (FR #9878)."""
     import intervene_assign as ia
@@ -226,6 +260,17 @@ def intervene_shop_wire_from_report(
     )
     planned = enrich_plan_urls(planned, rows_index(rows))
     lines = plan_to_shop_wire_lines(planned)
+    pos_before = 0
+    if not dry_run:
+        try:
+            from _common import ensure_script_dir_on_path
+
+            ensure_script_dir_on_path("irc_agent.py")
+            import irc_agent  # noqa: WPS433
+
+            pos_before = irc_agent.load_outbox_pos(outbox)
+        except Exception:
+            pos_before = 0
     written, skipped = ia.append_outbox_lines(
         outbox,
         lines,
@@ -249,6 +294,20 @@ def intervene_shop_wire_from_report(
     }
     if truncate and not dry_run:
         payload["truncate"] = ia.truncate_drained_outbox(outbox)
+    if not dry_run and written:
+        feed_ok, feed_detail = chair_outbox_feed_confirmed(
+            outbox,
+            pos_before=pos_before,
+            chair_home=chair_home,
+        )
+        payload["feed_confirmed"] = feed_ok
+        payload["feed_detail"] = feed_detail
+        if not feed_ok:
+            payload["findings"].append(
+                "FR #14342 shop-wire queued assigns but chair outbox.txt.pos did not "
+                f"advance (pending_bytes={feed_detail.get('pending_bytes')}); "
+                "ircJeeves drain stalled"
+            )
     return payload
 
 

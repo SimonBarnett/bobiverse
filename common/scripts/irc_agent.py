@@ -4556,27 +4556,18 @@ class Client:
         self._outbox_thread.start()
         return True
 
-    def watch_outbox_stall(self) -> bool:
-        """FR #14187: detect a live ear that stopped advancing outbox.txt.pos.
-
-        Re-read the on-disk cursor and kick the outbox loop (restart thread or
-        in-process reconnect). This is not a frozen ``*_console`` nick (airc class).
-        """
-        if getattr(self.args, "chair", False):
-            return False
-        if not bobtalk.is_fleet_bob_nick(self.original_nick):
-            return False
-        path = Path(self.outbox)
+    def _heal_outbox_stall_for_path(self, path: Path) -> bool:
+        """FR #14187 / #14342: reload cursor and kick drain for one outbox file."""
         if not outbox_stall_detected(path):
             return False
         pending = outbox_pending_bytes(path)
         stall_s = outbox_cursor_stall_s(path) or 0.0
+        tag = "FR #14342" if getattr(self.args, "chair", False) else "FR #14187"
         info(
             "WARN outbox-stall "
             f"pending_bytes={pending} stall_s={int(stall_s)} "
-            f"path={path.name} (FR #14187)"
+            f"path={path.name} ({tag})"
         )
-        # Recovery: always trust the canonical cursor on disk, not a stale offset.
         disk_last = load_outbox_pos(path)
         info(f"INFO outbox-stall cursor reload pos={disk_last} path={path.name}")
         thread = getattr(self, "_outbox_thread", None)
@@ -4593,9 +4584,15 @@ class Client:
             kicked = True
             info("INFO outbox-stall restarted dead outbox-loop thread")
         elif irc_up and thread is not None and thread.is_alive():
-            last_kick = float(getattr(self, "_outbox_stall_kick_at", 0.0) or 0.0)
+            last_kick = float(
+                getattr(self, "_outbox_stall_kick_at", {}).get(str(path), 0.0) or 0.0
+            )
             if time.monotonic() - last_kick >= outbox_stall_threshold_s():
-                self._outbox_stall_kick_at = time.monotonic()
+                if not hasattr(self, "_outbox_stall_kick_at"):
+                    self._outbox_stall_kick_at = {}
+                if not isinstance(self._outbox_stall_kick_at, dict):
+                    self._outbox_stall_kick_at = {}
+                self._outbox_stall_kick_at[str(path)] = time.monotonic()
                 try:
                     self.recv_idle_reconnect()
                     kicked = True
@@ -4604,6 +4601,29 @@ class Client:
                     info(
                         f"WARN outbox-stall reconnect {type(exc).__name__}: {exc}"[:160]
                     )
+        return kicked
+
+    def watch_outbox_stall(self) -> bool:
+        """FR #14187 / #14342: live IRC that stopped advancing outbox.txt.pos.
+
+        Re-read the on-disk cursor and kick the outbox loop (restart thread or
+        in-process reconnect). Chair/Jeeves ``~/.jeeves/outbox.txt`` included.
+        """
+        chair = bool(getattr(self.args, "chair", False))
+        if chair:
+            paths = [Path(self.outbox)]
+            try:
+                paths.append(bobreport.fleet_digest_home(self.home) / "chair-outbox.txt")
+            except Exception:  # noqa: BLE001
+                pass
+        elif bobtalk.is_fleet_bob_nick(self.original_nick):
+            paths = [Path(self.outbox)]
+        else:
+            return False
+        kicked = False
+        for path in paths:
+            if self._heal_outbox_stall_for_path(path):
+                kicked = True
         return kicked
 
     def _maybe_publish_digest_fuel(self) -> None:
@@ -7855,6 +7875,24 @@ class Client:
         debug_log(self.debug, f"joined {','.join(self.channels)} as {self.live_nick}")
         # FR #13244: successful JOIN clears the post-stale rejoin debt.
         self._chair_rejoin_required = False
+        # FR #14342: after reconnect, resume chair outbox drain from on-disk .pos.
+        if getattr(self.args, "chair", False):
+            pending = outbox_pending_bytes(self.outbox)
+            if pending > 0:
+                pos0 = load_outbox_pos(self.outbox)
+                info(
+                    "INFO chair outbox backlog "
+                    f"pending_bytes={pending} pos={pos0} (FR #14342)"
+                )
+                try:
+                    sent = self.drain_outbox_once()
+                    if sent:
+                        info(
+                            f"INFO chair outbox resume drained {len(sent)} line(s) "
+                            "(FR #14342)"
+                        )
+                except Exception as exc:  # noqa: BLE001
+                    info(f"WARN chair outbox resume {type(exc).__name__}: {exc}"[:160])
         if not getattr(self.args, "once", False) and not getattr(
             self, "_cloud_workers_started", False
         ):
