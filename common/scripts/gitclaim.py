@@ -3258,6 +3258,37 @@ def lesson_pr_opener_seat(body: str = "") -> str:
     return seat_hit or agent_hit
 
 
+_SESSION_SUMMARY_FR_RE = re.compile(r"(?is)Session\s+summary:\s*\n\s*FR\s+#(?P<num>\d+)\b")
+
+
+def harvest_lesson_opener_from_done_fr(doc: dict, body: str = "") -> str:
+    """FR #14350: filing seat from harvest session summary when footer lacks ``seat=``."""
+    m = _SESSION_SUMMARY_FR_RE.search(body or "")
+    if not m:
+        return ""
+    fr_id = f"#{m.group('num')}"
+    for row in doc.get("done") or []:
+        if str(row.get("task") or "").upper() != "FR":
+            continue
+        if _norm_row_id(str(row.get("id") or "")) != fr_id:
+            continue
+        seat = str(row.get("nick") or row.get("done_by") or "").strip()
+        canon = canonical_worker_nick(seat)
+        if canon:
+            return canon
+    return ""
+
+
+def mrb_row_is_harvest_lesson(row: dict) -> bool:
+    """True when an MRB queue row is a harvest-lesson tip (FR #14350)."""
+    if str(row.get("task") or "").upper() != "MRB":
+        return False
+    return is_harvest_lesson_pr(
+        title=str(row.get("title") or ""),
+        labels=row.get("labels") or (),
+    )
+
+
 def _heal_lesson_mrb_row(row: dict, opener: str) -> None:
     """Lesson MRB row: drop cited-FR refs and any author stamp that is not the opener."""
     row.pop("refs", None)
@@ -15233,7 +15264,11 @@ def enrich_mrb_author_fields(doc: dict, row: dict) -> dict:
             labels=out.get("labels") or (),
         ):
             # FR #8095: recover filing seat from tip body when enqueue missed the stamp.
-            impl = lesson_pr_opener_seat(str(out.get("body") or ""))
+            body_s = str(out.get("body") or "")
+            impl = lesson_pr_opener_seat(body_s)
+            if not impl:
+                # FR #14350: cloud harvest without seat= footer; session summary FR# -> DONE nick.
+                impl = harvest_lesson_opener_from_done_fr(doc, body_s)
         if impl:
             out["author_seat"] = impl
             out["implementer_seat"] = impl
@@ -15272,9 +15307,14 @@ def mrb_author_extra_from_doc(doc: dict, claim: "GitClaim") -> dict[str, str]:
     if str(getattr(claim, "task", "") or "").upper() != "MRB":
         return {}
     if getattr(claim, "harvest_lesson", False):
+        body_s = str(getattr(claim, "body") or "")
         opener = str(getattr(claim, "opened_by", "") or "").strip()
-        if opener and bobreport.parse_seat_nick(opener):
-            seat = canonical_worker_nick(opener) or opener
+        if not opener:
+            opener = lesson_pr_opener_seat(body_s)
+        if not opener:
+            opener = harvest_lesson_opener_from_done_fr(doc, body_s)
+        seat = canonical_worker_nick(opener) if opener else ""
+        if seat:
             return {"author_seat": seat, "implementer_seat": seat}
         return {}
     # FR #4854: prefer DONE FR whose result is this PR, then refs that do not
@@ -15422,7 +15462,7 @@ def enrich_uat_author_fields(doc: dict, row: dict) -> dict:
 
 
 def mrb_blocked_for_author(row: dict, nick: str, live: set[str], ledger: dict | None = None, *, free: set[str] | None = None) -> bool:
-    """FR #10999: chair nick gates removed; hostile review is worker MRB skill + ephemeral seats."""
+    """FR #10999 product MRB; FR #14350 harvest-lesson filing seat block."""
     return review_blocked_for_author(row, nick, live, ledger=ledger, free=free)
 
 
@@ -15434,8 +15474,10 @@ def review_blocked_for_author(
     *,
     free: set[str] | None = None,
 ) -> bool:
-    """FR #10999: always offerable — self-MRB / UAT sibling / PID-inherit chair gates removed."""
-    _ = (row, nick, live, ledger, free)
+    """FR #10999: product MRB/UAT offerable at chair; FR #14350: harvest-lesson blocks filing seat."""
+    _ = (live, ledger, free)
+    if mrb_row_is_harvest_lesson(row) and nick_is_row_author(row, nick, live=live):
+        return True
     return False
 
 

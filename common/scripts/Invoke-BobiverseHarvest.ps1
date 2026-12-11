@@ -1236,6 +1236,20 @@ if ($env:BOB_NICK -and ([string]$env:BOB_NICK).Trim()) {
 } elseif ($env:BOB_AGENT_NICK -and ([string]$env:BOB_AGENT_NICK).Trim()) {
     $seatNick = ([string]$env:BOB_AGENT_NICK).Trim()
 }
+# FR #14350: cloud agent host harvest often lacks BOB_NICK; infer from cloud-seats layout.
+if (-not $seatNick) {
+    $layoutPaths = @()
+    if ($env:BOB_OUTBOX -and ([string]$env:BOB_OUTBOX).Trim()) {
+        $layoutPaths += [string]$env:BOB_OUTBOX
+    }
+    $layoutPaths += (Get-Location).Path
+    foreach ($layoutPath in $layoutPaths) {
+        if ($layoutPath -match '(?i)\\cloud-seats\\([a-z0-9][a-z0-9_.-]*)\\') {
+            $seatNick = $Matches[1].ToLowerInvariant()
+            break
+        }
+    }
+}
 if ($seatNick.Length -gt 64) { $seatNick = $seatNick.Substring(0, 64) }
 
 function Test-HarvestGhAuthenticated {
