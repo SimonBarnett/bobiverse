@@ -4379,7 +4379,10 @@ def validate_payload(
     # Explicit keys keep priority and current #4963 behaviour. Ephemeral caller keys
     # (e.g. stall nick-PID) are fixed at the source (FR #6195), not rewritten here.
     if not dedupe and kind in ("issue", "fr"):
-        dedupe = derive_message_dedupe_key(title, body)
+        dedupe = (
+            derive_monitor_idle_open_work_dedupe_key(title, body)
+            or derive_message_dedupe_key(title, body)
+        )
     norm = {
         "kind": kind,
         "repo": repo,
@@ -4577,6 +4580,26 @@ def _idem_path(home: Path, key: str) -> Path:
 
 
 
+MONITOR_IDLE_OPEN_WORK_TITLE = "monitor idle_seats: idle_with_open_work"
+IDLE_WITH_OPEN_WORK_FP = "idle_with_open_work"
+
+
+def fingerprint_intake_dedupe_key(fp: str) -> str:
+    """Stable sha256 prefix for monitor/chair stall fingerprints (FR #12116 / #14142)."""
+    return hashlib.sha256(str(fp or "").encode("utf-8")).hexdigest()[:32]
+
+
+def derive_monitor_idle_open_work_dedupe_key(title: str, body: str) -> str | None:
+    """FR #14320: intake dedupe without explicit -DedupeKey from monitor via-intake."""
+    t = (title or "").strip()
+    if t.startswith(MONITOR_IDLE_OPEN_WORK_TITLE):
+        return fingerprint_intake_dedupe_key(IDLE_WITH_OPEN_WORK_FP)
+    low = (body or "").lower()
+    if IDLE_WITH_OPEN_WORK_FP in low and "ingerprint" in low:
+        return fingerprint_intake_dedupe_key(IDLE_WITH_OPEN_WORK_FP)
+    return None
+
+
 def normalize_message_for_dedupe(title: str, body: str) -> str:
     """Deterministic message text for FR #6196 / #8019 fingerprint fallback.
 
@@ -4597,6 +4620,12 @@ def normalize_message_for_dedupe(title: str, body: str) -> str:
     # ISO-8601 / common Z timestamps
     text = re.sub(
         r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b",
+        " ",
+        text,
+    )
+    # Monitor evidence lines: 2026-12-11 00:07 Europe/London (FR #14320)
+    text = re.sub(
+        r"\b\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s+[A-Za-z_/+-]+)?\b",
         " ",
         text,
     )
@@ -4667,6 +4696,8 @@ def receipt_class(title: str) -> str | None:
     A new pid or a new job number is a note on that issue, not a new issue.
     """
     t = (title or "").strip()
+    if t.startswith(MONITOR_IDLE_OPEN_WORK_TITLE):
+        return "monitor-idle-open-work"
     if re.match(r"(?i)^reap:\s*silent\b", t):
         return "reap-silent"
     if re.match(r"(?i)^seat\s+(?:GIVEUP|NACK)\b", t):
