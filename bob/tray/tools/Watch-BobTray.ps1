@@ -4996,6 +4996,29 @@ function Start-BobTrayWorkerAgentsRefresh {
     $timer.Start()
 }
 
+function Enter-BobTrayIconMutex {
+    param([string]$Root)
+    $n = [string]$Root
+    try { $n = [IO.Path]::GetFullPath($n) } catch { }
+    $n = $n.Trim().Trim('"').Trim("'").TrimEnd('\', '/')
+    if (-not $n) { $n = 'default' }
+    $key = 'Tray_' + ($n.Replace('\', '_').Replace('/', '_').Replace(':', '_'))
+    foreach ($prefix in @('Global\', 'Local\')) {
+        $name = $prefix + 'Bobiverse_' + $key
+        try {
+            $created = $false
+            $m = New-Object System.Threading.Mutex($true, $name, [ref]$created)
+            if ($created) {
+                $script:bobTrayIconMutex = $m
+                return $true
+            }
+            try { $m.Dispose() } catch { }
+            return $false
+        } catch { }
+    }
+    return $true
+}
+
 $notify = New-Object System.Windows.Forms.NotifyIcon
 $notify.Icon = $iconIdle
 $notify.Visible = $false
@@ -6075,7 +6098,14 @@ if (Get-Command Restore-BobTrayExeFromClickfixPark -ErrorAction SilentlyContinue
     if ($restoredExe) { Write-TrayLog 'FR #9044 restored bob-tray.exe from clickfix-park (park kept)' }
 }
 if (Test-BobTrayEngineMode) { Write-TrayLog 'engine mode: bob-tray.exe owns the icon and the menu (this process is headless)'; [void](Write-BobTrayEngineEnv -Root $RepoRoot) }
-else { $notify.Visible = $true }
+else {
+    if (-not (Enter-BobTrayIconMutex -Root $RepoRoot)) {
+        Write-TrayLog 'tray already running (mutex); leaving without a second icon'
+        try { $notify.Visible = $false; $notify.Dispose() } catch { }
+        exit 0
+    }
+    $notify.Visible = $true
+}
 # FR #4142: headless engine — do not thrash NotifyIcon flash/pulse on a hidden icon.
 if (-not (Test-BobTrayEngineMode)) {
     $flash.Start()

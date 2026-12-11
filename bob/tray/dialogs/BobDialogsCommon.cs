@@ -37,8 +37,34 @@ namespace BobDialogs
         // Single instance per dialog: the first process owns the mutex; a second launch only brings the first window forward.
         public static bool Single(string key, string windowTitle)
         {
-            bool created;
-            keep = new Mutex(true, "Local\\Bobiverse_" + key, out created);
+            return SingleNamed(key, windowTitle, false);
+        }
+
+        // Systray: one icon per machine. Global so an elevated host and a user host cannot both paint.
+        public static bool TraySingle(string key)
+        {
+            return SingleNamed(key, "", true);
+        }
+
+        static bool SingleNamed(string key, string windowTitle, bool global)
+        {
+            bool created = false;
+            string[] names = global
+                ? new string[] { "Global\\Bobiverse_" + key, "Local\\Bobiverse_" + key }
+                : new string[] { "Local\\Bobiverse_" + key };
+            foreach (string name in names)
+            {
+                try
+                {
+                    keep = new Mutex(true, name, out created);
+                    if (created) return true;
+                    try { keep.Dispose(); } catch { }
+                    keep = null;
+                    break;
+                }
+                catch (UnauthorizedAccessException) { }
+                catch (WaitHandleCannotBeOpenedException) { }
+            }
             if (created) return true;
             if (windowTitle.Length == 0) return false;
             try

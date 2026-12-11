@@ -30,10 +30,10 @@ a.brand:focus{outline:2px solid #0645ad;outline-offset:2px}
 <a class="brand" href="/"><img class="brand-logo" src="/jeeves/assets/ntsa-gut-logo.png" alt="NTSA" width="36" height="36"/><span class="brand-text"><strong>bob.ntsa.uk</strong><span>Webhooks</span></span></a> <span class="meta">· <a href="index.html">Webhooks</a> · Report / digest webhook</span>
 <h1>Report / digest webhook</h1>
 </header>
-<p><code>GET|POST /bob/v1/report</code> — live digest JSON (same webhook as <code>/bob/v1/digest</code>, which 301s here).</p>
+<p><code>GET|HEAD|POST /bob/v1/report</code> — live digest JSON (same webhook as <code>/bob/v1/digest</code>, which 301s here). HEAD is an empty body.</p>
 <p class="nav"><a href="index.html">Webhooks &amp; API index</a></p>
 <section id="report-get">
-<h2>Fleet digest (GET report) <span class="badge">GET /bob/v1/report</span></h2>
+<h2>Fleet digest (GET report) <span class="badge">GET|HEAD /bob/v1/report</span></h2>
 <p><strong>Direction:</strong> in · <strong>Purpose:</strong> Public fleet digest JSON for TipForm, UAT, and operators.</p>
 <p><strong>Who calls it:</strong> Browsers, TipForm, chair health probes, fleet scripts.</p>
 <p><strong>Auth (named only):</strong> None. Open GET on Cloudflare front-door.</p>
@@ -69,7 +69,7 @@ Content-Type: application/json
 </section>
 
 <section id="digest-alias">
-<h2>Digest alias (301 to report) <span class="badge">GET /bob/v1/digest</span></h2>
+<h2>Digest alias (301 to report) <span class="badge">GET|HEAD /bob/v1/digest</span></h2>
 <p><strong>Direction:</strong> in · <strong>Purpose:</strong> Same webhook as GET/POST /bob/v1/report; responds 301 Location: /bob/v1/report.</p>
 <p><strong>Who calls it:</strong> Legacy clients using /bob/v1/digest.</p>
 <p><strong>Auth (named only):</strong> None (redirect only).</p>

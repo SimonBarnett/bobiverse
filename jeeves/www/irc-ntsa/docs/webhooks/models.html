@@ -30,16 +30,16 @@ a.brand:focus{outline:2px solid #0645ad;outline-offset:2px}
 <a class="brand" href="/"><img class="brand-logo" src="/jeeves/assets/ntsa-gut-logo.png" alt="NTSA" width="36" height="36"/><span class="brand-text"><strong>bob.ntsa.uk</strong><span>Webhooks</span></span></a> <span class="meta">· <a href="index.html">Webhooks</a> · Models webhook</span>
 <h1>Models webhook</h1>
 </header>
-<p><code>GET /bob/v1/models</code> — Weights selections + per-CLI model/context/effort catalog (form dropdowns validate).</p>
+<p><code>GET|HEAD|PUT /bob/v1/models</code> — Weights selections + per-CLI model/context/effort catalog (form dropdowns validate). HEAD is an empty body. POST and DELETE on this path are 405; refresh is <code>POST /bob/v1/models/refresh</code>. PATCH is not served.</p>
 <p class="nav"><a href="index.html">Webhooks &amp; API index</a></p>
 <section id="models-get">
-<h2>Models catalog (GET) <span class="badge">GET /bob/v1/models</span></h2>
+<h2>Models catalog (GET) <span class="badge">GET|HEAD /bob/v1/models</span></h2>
 <p><strong>Direction:</strong> in · <strong>Purpose:</strong> Fleet Weights agent rows plus CLI options catalog for the tray/forms. FR #9258: context (256|500) and effort (high|medium|low) are Grok-only; Cursor/OpenCode catalog rows may have empty contexts/efforts.</p>
 <p><strong>Who calls it:</strong> Tray Weights form, Agents/Workers settings, operators.</p>
 <p><strong>Auth (named only):</strong> None.</p>
 <p><strong>Request schema:</strong> No body. HEAD returns empty body.</p>
 <p><strong>Response schema:</strong> JSON {&quot;clis&quot;:{CLI:{models:{model:{contexts:{context:{efforts:[...]}}}}}},&quot;agents&quot;:[{&quot;agent&quot;,&quot;cli&quot;,&quot;model&quot;,&quot;context&quot;,&quot;effort&quot;}, ...]}(BOB-01 / FR #8819 / FR #8820 / FR #9258). clis from digest-home models-valid-combos.json; Grok contexts 256|500 and efforts high|medium|low; Cursor/OpenCode may have empty contexts; stale:true when selection model absent.</p>
-<p><strong>Status codes:</strong> 200 JSON; never invents secret fields.</p>
+<p><strong>Status codes:</strong> 200 JSON; HEAD empty body. POST and DELETE on this path are 405 (refresh is POST /bob/v1/models/refresh). Never invents secret fields.</p>
 <p><strong>Retry / idempotency:</strong> Safe GET.</p>
 <p><strong>Rate limits:</strong> Proxy only.</p>
 <p><strong>Reachability:</strong> Public Cloudflare via BobModelsWebhook (GET|HEAD|POST|PUT; FR #9273).</p>
@@ -57,7 +57,7 @@ Accept: application/json
 <p><strong>Direction:</strong> in · <strong>Purpose:</strong> Persist Weights full replace (BOB-02 / FR #8708 / FR #8819). IIS BobModelsWebhook forwards PUT with GET|HEAD|POST (FR #9273). Agent cli is read-only.</p>
 <p><strong>Who calls it:</strong> Tray Weights form Save (public Cloudflare / allowlisted peer).</p>
 <p><strong>Auth (named only):</strong> Peer allow-list (BOB_REPORT_ALLOW); empty/invalid body → 400; foreign peer → 403.</p>
-<p><strong>Request schema:</strong> JSON agents rows; changing cli for a known agent returns 400 (FR #8819).</p>
+<p><strong>Request schema:</strong> JSON agents rows, including optional <code>mcps</code> booleans (plan-mcp, priority-mcp, bob-mcp, jeeves-mcp). Changing cli for a known agent returns 400 (FR #8819).</p>
 <p><strong>Response schema:</strong> 204 when changed; 200 when unchanged; 4xx on schema/cli mutation.</p>
 <p><strong>Status codes:</strong> 204 / 200 / 400 / 403; public IIS rewrites GET|HEAD|POST|PUT (FR #9273); never IIS HTML 404 when rule deployed.</p>
 <p><strong>Retry / idempotency:</strong> Idempotent full replace.</p>

@@ -168,7 +168,7 @@
       <article class="card">
         <span class="pill">Models</span>
         <h3>Models</h3>
-        <p><code>GET /bob/v1/models</code> — Weights selections + per-CLI model/context/effort catalog (form dropdowns validate).</p>
+        <p><code>GET|HEAD|PUT /bob/v1/models</code> — Weights selections, <code>mcps</code> ticks, and the per-CLI catalog. <code>POST /refresh</code> rebuilds clis. <code>POST</code> and <code>DELETE</code> on the catalog path are 405. <code>PATCH</code> is not served.</p>
         <a class="btn btn-primary" href="docs/webhooks/models.html">Models docs</a>
       </article>
       <article class="card">
@@ -186,7 +186,7 @@
       <article class="card">
         <span class="pill">Customers</span>
         <h3>Customer catalog</h3>
-        <p><code>GET|POST /bob/v1/gitcust</code> — Priority customers and SC/SO/WBS task folders.</p>
+        <p><code>GET|HEAD|POST|PUT|PATCH /bob/v1/gitcust</code> — Priority customers and SC/SO/WBS task folders. PUT and PATCH add; they do not replace the catalog.</p>
         <a class="btn btn-primary" href="docs/webhooks/gitcust.html">Customer catalog docs</a>
       </article>
       <article class="card">

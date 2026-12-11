@@ -17,32 +17,36 @@ Auth: **report / intake / jira / hours need no password** (v0.1.16). Nothing to 
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/bob/v1/report` | Public fleet digest JSON (FR #9864: soft-degrade within `BOB_REPORT_BUILD_BUDGET_S`; may include `degraded` / `degraded_parts`). |
-| GET | `/bob/v1/digest` | Fast last-good / lightweight fleet JSON alias (FR #9864). IIS rewrites to backend digest (not a client 301 to report). |
+| GET, HEAD | `/bob/v1/report` | Public fleet digest JSON (FR #9864: soft-degrade within `BOB_REPORT_BUILD_BUDGET_S`; may include `degraded` / `degraded_parts`). HEAD is the same status with an empty body. |
+| GET, HEAD | `/bob/v1/digest` | Fast last-good / lightweight fleet JSON alias (FR #9864). IIS rewrites to backend digest (not a client 301 to report). HEAD is an empty body. |
 | POST | `/bob/v1/report` | TipForm / status callback (`op`: merge\|delete-worker\|worker-remove\|shop-down); **no secret; machine must be on the Jeeves roster**. **`delete-worker` / `worker-remove`:** HTTP **204** when a digest row changed (including `workers_last_good` snapshot cleanup), **200** when unchanged (FR #9145 / #9042). |
 | POST | `/bob/v1/git` | GitHub webhook. Existing repo hooks stay on this path. BobCallback writes `gitjobs.Repo` and `gitjobs.Job` from `repository`, `issues`, and `pull_request`, and still updates the digest queue. |
 | GET, HEAD, PUT, PATCH, POST, DELETE | `/gitlocal` | Gitjobs rows. Identity is bucket, repo, task, and issue id. Docs: https://bob.ntsa.uk/docs/webhooks/gitlocal.html |
 | GET, HEAD | `/gitlocal/work` | Sorted hand-out list (focus, task kind, dependencies). |
 | GET, HEAD, POST, PATCH, DELETE | `/gitlocal/notes` | Agent notes. POST needs repo, author, and body. |
 | POST | `/bob/v1/intake` | Harvest/intake (`kind`: issue\|fr\|skill\|harvest); **`repo` required** (`owner/name`) — **open, no secret** — **not** `/bob/v1/harvest` |
-| POST/GET | `/bob/v1/jira` | Jira-style intake — **open, no secret** |
+| GET, HEAD | `/bob/v1/intake/{id}` | Intake receipt probe. HEAD is an empty body. |
+| POST, GET, HEAD | `/bob/v1/jira` | Jira-style intake — **open, no secret**. HEAD is an empty body. |
 | POST | `/bob/v1/hours` | Create a work-time entry (open or closed); needs `idempotency_key` — **open, no secret** (FR #3450) |
 | POST | `/bob/v1/hours/{id}/heartbeat\|close\|withdraw` | Heartbeat, close, or soft-withdraw an entry |
-| GET | `/bob/v1/hours?user=…&from=…&to=…` | List entries (Europe/London days); optional `agent`/`customer`/`project`/`ticket`/`status` |
-| GET | `/bob/v1/hours/summary?user=…&date=…` | Day totals: raw + de-overlapped minutes, overlaps |
-| GET | `/bob/v1/hours/export?user=…&format=csv\|json` | Export entries |
-| GET | `/bob/v1/builds` | Build catalog JSON array from digest-home `builds-catalog.json` (FR #8490); **open read, no secret** |
+| GET, HEAD | `/bob/v1/hours?user=…&from=…&to=…` | List entries (Europe/London days); optional `agent`/`customer`/`project`/`ticket`/`status`. HEAD is an empty body. |
+| GET, HEAD | `/bob/v1/hours/summary?user=…&date=…` | Day totals: raw + de-overlapped minutes, overlaps. HEAD is an empty body. |
+| GET, HEAD | `/bob/v1/hours/export?user=…&format=csv\|json` | Export entries. HEAD is an empty body. |
+| GET, HEAD | `/bob/v1/builds` | Build catalog JSON array from digest-home `builds-catalog.json` (FR #8490); **open read, no secret**. HEAD is an empty body. |
 | PUT | `/bob/v1/builds` | Replace whole catalog array — peer allow-list **`BOB_REPORT_ALLOW`** (FR #14212) |
 | POST | `/bob/v1/builds` | Upsert one catalog row by `name` — **`BOB_REPORT_ALLOW`** |
 | PATCH | `/bob/v1/builds` | Merge one existing row — **`BOB_REPORT_ALLOW`** |
 | DELETE | `/bob/v1/builds` | Remove row by `name` — **`BOB_REPORT_ALLOW`** |
-| GET | `/bob/v1/models` | Fleet Weights JSON: nested `clis` (per-CLI model→context→efforts from `models-valid-combos.json`) + `agents` selections (BOB-01 / FR #8707 / FR #8819); **open, no secret** |
-| PUT | `/bob/v1/models` | Persist Weights full replace; agent `cli` read-only (FR #8819); IIS `BobModelsWebhook` forwards GET\|HEAD\|POST\|PUT (FR #9273); PATCH stays blocked at IIS |
-| GET | `/bob/v1/gitcust` | Priority customer catalog. Each customer has `name`, `path`, and `tasks` (`kind` `sc`\|`so`\|`wbs`, free-text `title`, `path`). No top-level `tasks` array. A stored flat `tasks` list is folded under the customer on read. FR #9982. |
+| GET, HEAD | `/bob/v1/models` | Fleet Weights JSON: nested `clis` plus `agents` selections, each with optional `mcps` (`plan-mcp`, `priority-mcp`, `bob-mcp`, `jeeves-mcp` booleans). **Open, no secret**. HEAD is an empty body. |
+| PUT | `/bob/v1/models` | Persist Weights full replace, including each agent's `mcps` map. Agent `cli` is read-only (FR #8819). IIS `BobModelsWebhook` forwards GET\|HEAD\|POST\|PUT (FR #9273). |
+| POST | `/bob/v1/models/refresh` | Rebuild the per-CLI catalog (chair listing or `source=weights-client`). Peer allow-list. |
+| POST, DELETE | `/bob/v1/models` | **405.** Catalog writes are PUT. Refresh is `POST /bob/v1/models/refresh`. |
+| PATCH | `/bob/v1/models` | **Not served.** Partial update is still coming (BOB-02). IIS does not forward PATCH. |
+| GET, HEAD | `/bob/v1/gitcust` | Priority customer catalog. Each customer has `name`, `path`, and `tasks` (`kind` `sc`\|`so`\|`wbs`, free-text `title`, `path`). No top-level `tasks` array. A stored flat `tasks` list is folded under the customer on read. FR #9982. |
 | POST, PUT, PATCH | `/bob/v1/gitcust` | Add a customer and/or task subfolder. Same JSON body. 202. Does not replace the catalog. Secret-free. FR #9982. Scanner (FR #9983) walks customer roots and SC/SO/WBS task folders; title comes from `title.txt` or the folder name and is never empty. Periodic catch-up `GITCUST_UPDATE_S` defaults to 3600 (minimum 60) and calls the same scanner (FR #9984). |
-| GET | `/bob/v1/ask/health` | Ask webhook liveness: `{"ok":true,"service":"ask"}` (FR #10032 / digest #10031). Open. |
+| GET, HEAD | `/bob/v1/ask/health` | Ask webhook liveness: `{"ok":true,"service":"ask"}` (FR #10032 / digest #10031). Open. HEAD is an empty body. Other verbs **405**. |
 | POST | `/bob/v1/ask` | Accept an ask envelope (`sc`, `correlation_id`, optional `text`). Fail closed unless `sc` is in `BOB_ASK_ALLOWLIST` (FR #10033): missing or empty allowlist returns 403 `not_allowed`. Success **202** echoes `correlation_id` and does not echo `sc`. Secret-shaped JSON keys return 400 `secret_field`. Do not log the body. Other verbs **405**. |
-| GET | `/health` | Local BobCallback liveness (FR #1136): `ok`, `lock_age_s`, `last_digest_write`; **not** published on the IIS front-door |
+| GET, HEAD | `/health` | Local BobCallback liveness (FR #1136): `ok`, `lock_age_s`, `last_digest_write`; **not** published on the IIS front-door. HEAD is an empty body. |
 
 ### Machine field `grok_account` (FR #6143)
 
