@@ -4786,6 +4786,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14347"),
   # FR #14353: offer-gap meta for #14131 on redqueen-cursor2; chair routing not install work.
     ("simonbarnett/bobiverse", "#14353"),
+    # FR #14358: repeat offer-gap meta for #14131 on redqueen-cursor2 (post #14354).
+    ("simonbarnett/bobiverse", "#14358"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
