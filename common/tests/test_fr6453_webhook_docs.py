@@ -46,14 +46,26 @@ _SECRETISH = re.compile(
 )
 
 
+def _registry_covers_verb(entries: list[docs.DocEntry], verb: str, path: str) -> bool:
+    want = verb.upper()
+    for e in entries:
+        if e.path != path:
+            continue
+        methods = {m.strip().upper() for m in e.method.split("|")}
+        if want in methods:
+            return True
+    return False
+
+
 def test_fr6453_registry_covers_bobcallback_post_and_public_get():
     """Every inbound BobCallback public route has a doc registry entry."""
-    covered = {(e.method.upper(), e.path) for e in docs.inbound_entries()}
+    entries = list(docs.inbound_entries())
+    covered = {(e.method.upper(), e.path) for e in entries}
     for path in bobcallback.POST_ROUTES:
         assert ("POST", path) in covered, f"missing POST doc for {path}"
-    assert ("GET", bobcallback.REPORT_PATH) in covered
-    assert ("GET", bobcallback.JIRA_PATH) in covered
-    assert ("GET", bobhours.HOURS_PATH) in covered
+    assert _registry_covers_verb(entries, "GET", bobcallback.REPORT_PATH)
+    assert _registry_covers_verb(entries, "GET", bobcallback.JIRA_PATH)
+    assert _registry_covers_verb(entries, "GET", bobhours.HOURS_PATH)
     # Hours action subpaths documented as patterns
     assert any(e.path.startswith(bobhours.HOURS_PATH + "/") for e in docs.inbound_entries())
 
