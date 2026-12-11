@@ -1207,10 +1207,23 @@ def main(argv=None) -> int:
             notes = list(payload.get("notes") or [])
             mode = str(inter.get("mode") or "ear_assign")
             target = inter.get("outbox") or outbox
+            findings_inter = list(payload.get("findings") or [])
+            for finding in inter.get("findings") or []:
+                sf = str(finding)
+                if sf not in findings_inter:
+                    findings_inter.append(sf)
+            payload["findings"] = findings_inter
             if inter.get("written_count", 0) > 0:
                 if mode == "shop_wire":
+                    feed = inter.get("feed_confirmed")
+                    feed_tag = (
+                        "feed_confirmed"
+                        if feed is True
+                        else "feed_not_confirmed (pos/cmd-trace)"
+                    )
                     notes.append(
-                        f"FR #9878 shop-wire wrote {inter['written_count']} line(s) to {target}"
+                        f"FR #9878 shop-wire wrote {inter['written_count']} line(s) "
+                        f"to {target}; {feed_tag}"
                     )
                 else:
                     notes.append(

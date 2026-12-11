@@ -45,6 +45,7 @@ Chair-side recovery for the mute class where **cmd-trace.log freezes** while **G
 | Check / helper | Role |
 |---|---|
 | ``tools/monitor/cmd_trace_stall.py`` / ``Test-JeevesMonitorCmdTraceStall.ps1`` | EXIT 1 when cmd-trace age > ``BOB_CMD_TRACE_STALL_S`` (default 120; also reads ``BOB_CMD_TRACE_MUTE_S``) **and** NSSM ``stdout.log`` is still fresh. Writes ``cmd-trace-stall.json`` fingerprint; prefers shop-wire when FR #9878 helpers are present. |
+| ``tools/monitor/outbox_pos_stall.py`` / ``Test-JeevesMonitorOutboxPosStall.ps1`` | EXIT 1 when Jeeves ``outbox.txt`` has pending bytes and ``outbox.txt.pos`` has been stale longer than ``BOB_OUTBOX_STALL_S`` while ``ircJeeves`` is Running (FR #14342). Shop-wire writes alone are not feed success without ``.pos`` advance or fresh cmd-trace. |
 | ``common/scripts/chair_log_freshness.cmd_trace_stall_snapshot`` | Pure differential (FR #9900 ``progress_ok`` can stay True when only stdout is fresh). |
 | ``chair_oper.op_retry_backoff_s`` / ``plan_chan_op_recover`` | Chair ``_ensure_chan_ops``: exponential backoff; dual SAMODE + ChanServ OP after first miss. |
 | ``chair_commands.commands_require_chan_op`` | Always ``False`` --- ear/monitor ``!status`` / ``!assign`` stay principal-gated, never wait on chair channel +o. |

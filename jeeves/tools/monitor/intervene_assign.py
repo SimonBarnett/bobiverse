@@ -438,6 +438,7 @@ def intervene_from_report(
             sleeper=sleeper,
             offerable_fn=offerable_fn,
             queue_home=queue_home,
+            chair_home=Path(chair_home) if chair_home else None,
         )
         if mute_snap is not None:
             payload["cmd_trace_mute"] = mute_snap

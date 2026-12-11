@@ -224,3 +224,76 @@ def write_stall_fingerprint(home: Path, snap: dict[str, Any] | None = None) -> P
     doc['written_at'] = time.time()
     path.write_text(json.dumps(doc, sort_keys=True, indent=2) + '\n', encoding='utf-8')
     return path
+
+
+# FR #14342: Jeeves chair outbox.txt.pos frozen while body grows (shop-wire no-op).
+OUTBOX_POS_STALL_FINGERPRINT = "outbox_pos_stall"
+OUTBOX_POS_STALL_STAMP = "outbox-pos-stall.json"
+
+
+def chair_outbox_path(home: Path, env: dict | None = None) -> Path:
+    """Resolve live Jeeves/chair outbox (BOB_CHAIR_OUTBOX or ``home/outbox.txt``)."""
+    env = os.environ if env is None else env
+    raw = (
+        env.get("BOB_CHAIR_OUTBOX")
+        or env.get("JEEVES_OUTBOX")
+        or ""
+    ).strip()
+    if raw:
+        return Path(raw).expanduser()
+    return Path(home) / "outbox.txt"
+
+
+def outbox_pos_stall_snapshot(
+    home: Path,
+    *,
+    now: float | None = None,
+    env: dict | None = None,
+) -> dict[str, Any]:
+    """Detect chair outbox drain stall (pending bytes, stale ``*.pos`` mtime)."""
+    import irc_agent
+
+    home = Path(home)
+    outbox = chair_outbox_path(home, env=env)
+    now_f = float(time.time() if now is None else now)
+    pending = irc_agent.outbox_pending_bytes(outbox)
+    pos = irc_agent.load_outbox_pos(outbox)
+    stall_s = irc_agent.outbox_cursor_stall_s(outbox, now=now_f)
+    stalled = irc_agent.outbox_stall_detected(outbox, now=now_f)
+    out: dict[str, Any] = {
+        "stalled": stalled,
+        "fingerprint": OUTBOX_POS_STALL_FINGERPRINT if stalled else "",
+        "reason": "ok",
+        "outbox": str(outbox),
+        "pos": pos,
+        "pending_bytes": pending,
+        "pos_stale_s": None if stall_s is None else round(stall_s, 3),
+        "threshold_s": irc_agent.outbox_stall_threshold_s(env),
+        "heal": "watch_outbox_stall_or_ircjeeves_restart",
+        "require_machine_live": "walrus",
+    }
+    if not outbox.is_file():
+        out["reason"] = "outbox_missing"
+        return out
+    if pending <= 0:
+        out["reason"] = "no_pending"
+        return out
+    if not stalled:
+        out["reason"] = "pos_fresh"
+        return out
+    out["reason"] = "pos_stale_pending"
+    return out
+
+
+def write_outbox_pos_stall_fingerprint(home: Path, snap: dict[str, Any] | None = None) -> Path:
+    """Persist outbox-pos stall fingerprint under chair home (FR #14342)."""
+    import json
+
+    home = Path(home)
+    home.mkdir(parents=True, exist_ok=True)
+    path = home / OUTBOX_POS_STALL_STAMP
+    doc = dict(snap or {})
+    doc.setdefault("fingerprint", OUTBOX_POS_STALL_FINGERPRINT)
+    doc["written_at"] = time.time()
+    path.write_text(json.dumps(doc, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    return path
