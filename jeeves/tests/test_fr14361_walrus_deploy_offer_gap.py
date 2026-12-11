@@ -49,6 +49,21 @@ def test_fr14361_walrus_jeeves_restart_title_pins_without_label():
     )
 
 
+def test_fr14361_mrb_title_skips_walrus_deploy_title_cue():
+    """FR #10200: MRB review rows must not title-pin walrus ircJeeves deploy cues."""
+    assert (
+        gitclaim.infer_require_machine(
+            title=TITLE_14359,
+            body="",
+            labels=("feature-request",),
+            repo="SimonBarnett/bobiverse",
+            ident="#99999",
+            task="MRB",
+        )
+        == ""
+    )
+
+
 def test_fr14361_offer_gap_receipt_stays_unpinned():
     assert (
         gitclaim.infer_require_machine(
