@@ -97,6 +97,7 @@ MAX_REPOS = 60
 DEFAULT_RESYNC_REPOS = (
     "SimonBarnett/a-search",
     "SimonBarnett/priority-mcp",
+    "SimonBarnett/plan-mcp",  # FR #14377 harvest-lesson MRB resync
     "SimonBarnett/bobiverse",
     "SimonBarnett/xai-cookbook",
     "SimonBarnett/Club-Madeira",
@@ -106,6 +107,7 @@ DEFAULT_RESYNC_REPOS = (
 # FR #11302: fleet medium-focus defaults (install + chair start merge; never overwrite ops priority).
 DEFAULT_MEDIUM_FOCUS_REPOS = (
     "SimonBarnett/priority-mcp",
+    "SimonBarnett/plan-mcp",  # FR #14377
     "SimonBarnett/jeeves-mcp",
     "SimonBarnett/skills-visionary",
 )

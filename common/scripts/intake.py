@@ -288,6 +288,9 @@ def lesson_owner_repo(
         return LessonOwner("SimonBarnett/agentic_fomprep", missing=False)
     if re.search(r"(?i)priority-mcp|priority\s+catalog|cat-t\d+", low):
         return LessonOwner("SimonBarnett/priority-mcp", missing=False)
+    # FR #14377: plan MCP skill-book tips own plan-mcp (harvest-lesson MRB resync).
+    if re.search(r"(?i)plan-mcp|plan\.ntsa\.uk/mcp", low):
+        return LessonOwner("SimonBarnett/plan-mcp", missing=False)
     # FR #13789: explicit harvest-priority-skills book stamps own priority-mcp.
     if re.search(r"(?i)harvest-priority-skills", low):
         return LessonOwner("SimonBarnett/priority-mcp", missing=False)
@@ -316,6 +319,10 @@ PRODUCT_DEFAULT_SKILL_BOOK: dict[str, tuple[str, str]] = {
     ),
     # FR #3318: Priority Agent / Plan product homes use repo-root honesty box.
     "simonbarnett/priority-mcp": (
+        "harvest-agent-skills",
+        ".grok/skills/harvest-agent-skills/SKILL.md",
+    ),
+    "simonbarnett/plan-mcp": (  # FR #14377
         "harvest-agent-skills",
         ".grok/skills/harvest-agent-skills/SKILL.md",
     ),
