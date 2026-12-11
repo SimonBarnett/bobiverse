@@ -9,7 +9,7 @@
 <link rel="icon" href="/favicon.ico" type="image/x-icon"/>
 </head>
 <body>
-<p><code>GET|HEAD /bob/v1/models</code> — Weights selections + per-CLI model/context/effort catalog (form dropdowns validate).</p>
+<p><code>GET|HEAD|PUT /bob/v1/models</code> — Weights selections + per-CLI model/context/effort catalog (form dropdowns validate). HEAD is an empty body. POST and DELETE on this path are 405; refresh is <code>POST /bob/v1/models/refresh</code>. PATCH is not served.</p>
 <p>There is <strong>no</strong> <code>POST /bob/v1/models/validate</code>. Catalog is on <code>GET|HEAD /bob/v1/models</code>; Weights form dropdowns are the validation. See <a href="models.html">Models docs</a>.</p>
 </body>
 </html>

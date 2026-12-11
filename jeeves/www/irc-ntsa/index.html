@@ -144,31 +144,31 @@
       <article class="card">
         <span class="pill">Report</span>
         <h3>Digest / report</h3>
-        <p><code>GET|POST /bob/v1/report</code> — live digest JSON (same webhook as <code>/bob/v1/digest</code>, which 301s here).</p>
+        <p><code>GET|HEAD|POST /bob/v1/report</code> — live digest JSON (same webhook as <code>/bob/v1/digest</code>, which 301s here). HEAD is an empty body.</p>
         <a class="btn btn-primary" href="docs/webhooks/report.html">Digest / report docs</a>
       </article>
       <article class="card">
         <span class="pill">Intake</span>
         <h3>Intake / harvest</h3>
-        <p><code>GET|POST /bob/v1/intake</code> — file issues, FRs, and harvest lessons (GET by intake id).</p>
+        <p><code>GET|HEAD|POST /bob/v1/intake</code> — file issues, FRs, and harvest lessons (GET|HEAD by intake id; HEAD is an empty body).</p>
         <a class="btn btn-primary" href="docs/webhooks/intake.html">Intake docs</a>
       </article>
       <article class="card">
         <span class="pill">Jira</span>
         <h3>Jira</h3>
-        <p><code>GET|POST /bob/v1/jira</code> — customer Jira webhooks into fleet intake.</p>
+        <p><code>POST|GET|HEAD /bob/v1/jira</code> — customer Jira webhooks into fleet intake. HEAD is an empty body.</p>
         <a class="btn btn-primary" href="docs/webhooks/jira.html">Jira docs</a>
       </article>
       <article class="card">
         <span class="pill">Hours</span>
         <h3>Hours</h3>
-        <p><code>GET|POST /bob/v1/hours</code> — hours create, list, summary, and export.</p>
+        <p><code>GET|HEAD|POST /bob/v1/hours</code> — hours create, list, summary, and export. HEAD on list, summary, and export is an empty body.</p>
         <a class="btn btn-primary" href="docs/webhooks/hours.html">Hours docs</a>
       </article>
       <article class="card">
         <span class="pill">Models</span>
         <h3>Models</h3>
-        <p><code>GET|HEAD|PUT /bob/v1/models</code> — Weights selections, <code>mcps</code> ticks, and the per-CLI catalog. <code>POST /refresh</code> rebuilds clis. <code>POST</code> and <code>DELETE</code> on the catalog path are 405. <code>PATCH</code> is not served.</p>
+        <p><code>GET|HEAD|PUT /bob/v1/models</code> — Weights selections + per-CLI model/context/effort catalog (form dropdowns validate). HEAD is an empty body. POST and DELETE on this path are 405; refresh is <code>POST /bob/v1/models/refresh</code>. PATCH is not served.</p>
         <a class="btn btn-primary" href="docs/webhooks/models.html">Models docs</a>
       </article>
       <article class="card">
@@ -186,13 +186,13 @@
       <article class="card">
         <span class="pill">Customers</span>
         <h3>Customer catalog</h3>
-        <p><code>GET|HEAD|POST|PUT|PATCH /bob/v1/gitcust</code> — Priority customers and SC/SO/WBS task folders. PUT and PATCH add; they do not replace the catalog.</p>
+        <p><code>GET|HEAD|POST|PUT|PATCH /bob/v1/gitcust</code> — Priority customers and SC/SO/WBS task folders. HEAD is an empty body. PUT and PATCH add the same way POST does.</p>
         <a class="btn btn-primary" href="docs/webhooks/gitcust.html">Customer catalog docs</a>
       </article>
       <article class="card">
         <span class="pill">Builds</span>
         <h3>Builds</h3>
-        <p><code>GET /bob/v1/builds</code> — published build catalogue. <code>PUT|PATCH|POST|DELETE</code> for allow-listed catalog edits (FR #14212).</p>
+        <p><code>GET|HEAD /bob/v1/builds</code> — published build catalogue. HEAD is an empty body. <code>PUT|PATCH|POST|DELETE</code> for allow-listed catalog edits (FR #14212).</p>
         <a class="btn btn-primary" href="docs/webhooks/builds.html">Builds docs</a>
       </article>
       <article class="card">
@@ -204,7 +204,7 @@
       <article class="card">
         <span class="pill">Health</span>
         <h3>Health</h3>
-        <p><code>GET /health</code> — BobCallback liveness (local; not on the public front door).</p>
+        <p><code>GET|HEAD /health</code> — BobCallback liveness (local; not on the public front door). HEAD is an empty body.</p>
         <a class="btn btn-primary" href="docs/webhooks/health-local.html">Health docs</a>
       </article>
     </div>

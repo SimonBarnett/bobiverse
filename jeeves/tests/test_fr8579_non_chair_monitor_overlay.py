@@ -116,7 +116,14 @@ def test_health_soft_passes_empty_local_queue_when_report_fresh(tmp_path, monkey
     monkeypatch.setattr(health, "_service_state", lambda name: "missing")
     monkeypatch.setattr(health, "_service_start_type", lambda name: "Automatic")
     monkeypatch.setattr(health, "_bobcallback_ok", lambda: ("missing/task:missing", False))
-    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: _fresh_report())
+    ok_probe = (True, 200, "200")
+    monkeypatch.setattr(health, "probe_local_report", lambda *a, **k: ok_probe)
+    monkeypatch.setattr(health, "probe_public_report", lambda *a, **k: ok_probe)
+    monkeypatch.setattr(health, "probe_local_digest", lambda *a, **k: ok_probe)
+    monkeypatch.setattr(health, "probe_public_digest", lambda *a, **k: ok_probe)
+    fresh = _fresh_report()
+    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: fresh)
+    monkeypatch.setattr(health, "fetch_live_report", lambda **_k: fresh)
 
     payload, code = health.check(_args(chair, digest))
     assert code == common.EXIT_OK
