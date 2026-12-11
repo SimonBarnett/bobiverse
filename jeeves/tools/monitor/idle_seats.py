@@ -253,7 +253,7 @@ def _row_offerable_to_nick(gc, doc, ledger, live: set[str], row: dict, nick: str
         return False
     if gc.mrb_already_done(doc, row):
         return False
-    if not gc.mrb_row_offerable(row, pr_exists=None):
+    if not gc.mrb_row_offerable(row, pr_exists=None, doc=doc):
         return False
     # FR #5900: MRB must use enrich_review_author_fields (exact-seat). UAT enrich
     # on an MRB row can mis-apply sibling stamps and hide eligible same-machine seats.

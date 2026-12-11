@@ -5911,7 +5911,8 @@ def finalize_mrb_merged_done(
             if prior is None or str(row.get("result") or "").strip().upper() == "PASS":
                 prior = dict(row)
     removed = pop_done_mrb_rows(doc, repo_c, ident_n)
-    if not removed and prior is None:
+    # FR #14370: merged pull phantom in unaccepted only — still stamp terminal MERGED.
+    if not removed and prior is None and not merged:
         return False
     # pop_done_mrb_rows may replace doc["done"] with a new list — re-bind.
     done = doc.setdefault("done", [])
@@ -6197,7 +6198,8 @@ def _finalize_mrb_when_pull_gone(
 ) -> bool:
     """FR #11701 / #10501: stamp terminal MRB when GitHub no longer lists the pull open."""
     want = _norm_row_id(ident)
-    if not _mrb_review_finished(doc, home, repo, want):
+    review_done = _mrb_review_finished(doc, home, repo, want)
+    if not review_done and not merged:
         return False
     repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
     url_u = str(url or "").strip()
@@ -12842,19 +12844,7 @@ def _purge_dead_mrb_unaccepted(
                     url=str(row.get("url") or ""),
                 )
                 continue
-            # FR #4968: purge uses mrb_row_purge_dead_reason so lesson_of_lesson
-            # still drops (offer path deliberately omits that refuse - FR #6340).
-            why = mrb_row_purge_dead_reason(row, pr_exists=row_pr)
-            if why is not None or not mrb_row_offerable(
-                row, pr_exists=row_pr, doc=doc
-            ):
-                if why is None:
-                    why = "not_offerable"
-                _log_queue_purge(
-                    f"INFO git-claim purge_dead_mrb {label} reason={why}",
-                    log=log,
-                )
-                continue
+            # FR #14370 / #2458: resync open set before offerability — finalize merged phantoms.
             if (
                 open_pulls is not None
                 and repo
@@ -12872,6 +12862,19 @@ def _purge_dead_mrb_unaccepted(
                     repo,
                     ident,
                     url=str(row.get("url") or ""),
+                )
+                continue
+            # FR #4968: purge uses mrb_row_purge_dead_reason so lesson_of_lesson
+            # still drops (offer path deliberately omits that refuse - FR #6340).
+            why = mrb_row_purge_dead_reason(row, pr_exists=row_pr)
+            if why is not None or not mrb_row_offerable(
+                row, pr_exists=row_pr, doc=doc
+            ):
+                if why is None:
+                    why = "not_offerable"
+                _log_queue_purge(
+                    f"INFO git-claim purge_dead_mrb {label} reason={why}",
+                    log=log,
                 )
                 continue
             if home is not None and row_pr is not None:
