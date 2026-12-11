@@ -397,7 +397,7 @@ function Test-HarvestTwinDoneLoop([string]$SummaryText, [string[]]$LessonLines) 
 
 # FR #4986: bare skip / empty / (no new playbook line) is not a playbook tip
 # (class of euroflo#24 lesson(harvest): skip after MRB Duplicate disposition).
-# FR #1110 (priority-mcp): "No findings …" session receipts are noop (no lesson PR).
+# FR #1110 (priority-mcp): "No findings ..." session receipts are noop (no lesson PR).
 function Test-HarvestLessonLineIsNoop([string]$Line) {
     $L = ([string]$Line).Trim()
     if (-not $L) { return $true }
