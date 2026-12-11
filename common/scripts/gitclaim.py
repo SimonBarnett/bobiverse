@@ -22125,8 +22125,15 @@ def _release_accepted_for_nick_unlocked(doc: dict, nick: str) -> list[dict]:
     return released
 
 
-def _digest_shop_member_union(home: Path, machine: str, base: set[str]) -> set[str]:
-    """FR #13978 / #14357: merge digest export + idle typed seats into NAMES cache."""
+def _digest_shop_member_union(
+    home: Path, machine: str, base: set[str], *, include_idle_typed: bool = False
+) -> set[str]:
+    """FR #13978 / #14357: merge digest ``shop_irc_nicks`` into a NAMES cache set.
+
+    Idle typed ``worker_list`` rows are unioned only when ``include_idle_typed``
+    is true (in-process remembered NAMES path). FR #13213: digest-only paths
+    must not treat ``worker_list`` alone as IRC membership.
+    """
     out = {str(x).strip().lower() for x in base if str(x).strip()}
     try:
         ent = (bobreport.load_digest(_root(home)).get("machines") or {}).get(machine) or {}
@@ -22135,6 +22142,8 @@ def _digest_shop_member_union(home: Path, machine: str, base: set[str]) -> set[s
     irc = ent.get("shop_irc_nicks")
     if isinstance(irc, list):
         out |= {str(x).strip().lower() for x in irc if str(x).strip()}
+    if not include_idle_typed:
+        return out
     for r in bobreport._coerce_worker_list(ent.get("worker_list")):
         if not isinstance(r, dict):
             continue
@@ -22157,9 +22166,11 @@ def seat_shop_member_snapshot(
     "unknown". Returns ``(None, members_at)`` only when membership was never
     recorded — never fall back to ``worker_list`` (stale cloud/copilot ghosts).
     FR #7186 / #10822: same snapshot ``assign_row`` uses after NAMES reconcile.
-    FR #14357: when in-process NAMES lags digest (pid ghosts without *-cursorN),
-    union digest ``shop_irc_nicks`` and idle cursor/cloud/copilot ``worker_list``
-    rows so ``offer_to_idle`` can feed paid Cursor seats without a monitor bridge.
+    FR #14357: when in-process remembered NAMES lags digest (pid ghosts without
+    *-cursorN), union digest ``shop_irc_nicks`` and idle cursor/cloud/copilot
+    ``worker_list`` rows into that cache so ``offer_to_idle`` can feed paid
+    Cursor seats without a monitor bridge. Digest-only membership stays IRC-only
+    (FR #13213).
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
     seat_mid = (
@@ -22177,7 +22188,9 @@ def seat_shop_member_snapshot(
     except Exception:
         remembered = None
     if remembered is not None:
-        merged = _digest_shop_member_union(home, seat_mid[0], set(remembered))
+        merged = _digest_shop_member_union(
+            home, seat_mid[0], set(remembered), include_idle_typed=True
+        )
         return merged, "irc"
     try:
         dig = bobreport.load_digest(_root(home))
@@ -22185,11 +22198,12 @@ def seat_shop_member_snapshot(
         members_at = str(ent.get("shop_members_ts") or "")
         irc = ent.get("shop_irc_nicks")
         if isinstance(irc, list):
-            nicks = _digest_shop_member_union(home, seat_mid[0], set())
+            nicks = {
+                str(x).strip().lower()
+                for x in irc
+                if str(x).strip()
+            }
             return nicks, members_at or "irc"
-        idle_typed = _digest_shop_member_union(home, seat_mid[0], set())
-        if idle_typed:
-            return idle_typed, members_at or "digest"
         return None, members_at
     except Exception:
         return None, ""
