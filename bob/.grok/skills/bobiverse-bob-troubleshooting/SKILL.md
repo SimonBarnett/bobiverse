@@ -112,5 +112,5 @@ Finish every session with the harvest step.
 <!-- harvest-tip:intake-in_ens_d9ce511be82d MOVED from harvest PR #14263 -->
 - Digest online/lastSeen is not IRC presence: if outbox grows while pos~=len, Restart-Service ircBob then UTF8-rewrite outbox and reset outbox.txt.pos to 0; do not trust report online alone for ear speak
 <!-- harvest-tip:intake-in_ens_5d556653c431 -->
-- Hold one Global mutex for the systray icon in both bob-tray.exe and Watch-BobTray.ps1. A second host must exit already-running and must not paint another NotifyIcon.
+- Hold one Global mutex for the systray icon in both bob-tray.exe and Watch-BobTray.ps1. A second host must exit already-running and must not paint another NotifyIcon. A Local mutex is per logon session, so an elevated host and a user host can both paint. If the Global mutex already exists, do not fall through and create a Local one.
 <!-- harvest-lessons-eof -->

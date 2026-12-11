@@ -146,4 +146,8 @@ Troubleshoot: compare TipForm vs `Invoke-JeevesMonitorCheck -Check stuck_accepte
 - FR #12477: billing 401 after an unexpired xAI bearer, a cursor-only auth slot, or a fresh `session.json` / `active_sessions.json` beside auth.json maps to `billing-unauthorized` (no `error_action` sign-in line). True `grok-login-expired` remains when OAuth refresh is rejected on an expired access token.
 <!-- harvest-tip:intake-in_ens_24252b85e13b -->
 - Net8 LocalSystem weekly digest: mirror python `xai_weekly_auth_path` (stamped `run/grok-auth-path.txt` after interactive resolve; never skip stamped paths on false `File.Exists`; BackupRead for user-only ACL; weekly POST 204 before `online=true`). Do not park this playbook under `harvest/SKILL.md` (harvest #13571).
+<!-- harvest-tip:intake-in_13d152152c3e46ea -->
+- Public Bob screenshots live in jeeves/www/irc-ntsa/docs/bob and are served from the chair inetpub docs/bob tree. Merging git does not update the live page until index.html, pool-usage.png, and weights-form.png are copied there.
+<!-- harvest-tip:intake-in_fc1dec5d0d7f4f87 -->
+- Do not regenerate jeeves/www/irc-ntsa/docs/webhooks with gen_bob_webhook_docs_html.py when the pages carry hand-written intros. Patch the verb badges in place. A full regenerate drops those intros and the builds write examples.
 <!-- harvest-lessons-eof -->
