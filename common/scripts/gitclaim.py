@@ -4801,6 +4801,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14372"),
     # FR #14361: offer-gap meta for walrus deploy #14359; must not self-pin walrus.
     ("simonbarnett/bobiverse", "#14361"),
+    # FR #14379: offer-gap meta after #14363 hard-pin; redqueen-cursor1 must stay gated.
+    ("simonbarnett/bobiverse", "#14379"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
@@ -18254,6 +18256,8 @@ def _first_live_offer_skip(
             issue_fetch=None,
         ):
             return f"{key}:depends"
+        # FR #14379: refresh hard pins before the early machine gate (stale rm=any rows).
+        _stamp_require_machine(cand)
         if row_machine_mismatch(cand, me) or row_gave_up_by(cand, me, live=live):
             return f"{key}:machine"
         if ledger_blocks(ledger, cand, me, live):
@@ -18673,6 +18677,11 @@ def offer_focus_top(
                 if expire_offer_timeout_refusals(cand, now_f):
                     # Cap and clear both mutate the live row. A cap does not
                     # offer, so the empty return must still persist the stamp.
+                    purged = True
+                # FR #14379: stamp hard pins on stale rows before machine mismatch.
+                _rm_before = str(cand.get("require_machine") or "")
+                _stamp_require_machine(cand)
+                if str(cand.get("require_machine") or "") != _rm_before:
                     purged = True
                 if row_machine_mismatch(cand, me) or row_gave_up_by(cand, me, live=live):
                     return None
@@ -23494,6 +23503,8 @@ def assign_row(
                 return "refused", f"row blocked: {live_dep}"
             if repo_archived_for_queue(str(cand.get("repo") or "")):
                 return "refused", "repo is archived (FR #785)"
+            # FR #14379: shop-wire !assign must refresh hard pins before machine gate.
+            _stamp_require_machine(cand)
             if row_machine_mismatch(cand, me):
                 return "refused", f"row is pinned to another machine than {me}"
             # FR #7084 / FIX #7089: !assign still requires model eligibility (needs_human stays the
