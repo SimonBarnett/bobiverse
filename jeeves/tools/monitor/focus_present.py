@@ -13,6 +13,7 @@ REQUIRED_REPO = "simonbarnett/bobiverse"
 EXPECTED_FALLBACKS = (
     "simonbarnett/xai-cookbook",
     "simonbarnett/priority-mcp",
+    "simonbarnett/plan-mcp",
     "simonbarnett/jeeves-mcp",
     "simonbarnett/skills-visionary",
 )

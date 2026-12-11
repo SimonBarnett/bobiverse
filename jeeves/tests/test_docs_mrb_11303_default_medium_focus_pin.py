@@ -21,3 +21,4 @@ def test_focus_present_expected_fallbacks_include_fr11302_defaults():
     low = {r.lower() for r in EXPECTED_FALLBACKS}
     assert "simonbarnett/skills-visionary" in low
     assert "simonbarnett/jeeves-mcp" in low
+    assert "simonbarnett/plan-mcp" in low

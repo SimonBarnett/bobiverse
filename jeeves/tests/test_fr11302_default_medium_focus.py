@@ -10,18 +10,20 @@ from repo_layout import ROOT
 SV = "SimonBarnett/skills-visionary"
 JMCP = "SimonBarnett/jeeves-mcp"
 PMCP = "SimonBarnett/priority-mcp"
+PLANMCP = "SimonBarnett/plan-mcp"
 
 
 def test_default_medium_focus_includes_skills_visionary():
     assert SV in ch.DEFAULT_MEDIUM_FOCUS_REPOS
     assert PMCP in ch.DEFAULT_MEDIUM_FOCUS_REPOS
     assert JMCP in ch.DEFAULT_MEDIUM_FOCUS_REPOS
+    assert PLANMCP in ch.DEFAULT_MEDIUM_FOCUS_REPOS
 
 
 def test_ensure_seeds_missing_medium_repos(tmp_path: Path):
     ch.ensure_default_medium_focus(tmp_path)
     doc = fi.load_focus(tmp_path)
-    for repo in (SV, JMCP, PMCP):
+    for repo in (SV, JMCP, PMCP, PLANMCP):
         assert fi.repo_priority(doc, repo) == fi.NAMED_PRIORITY["medium"]
 
 
