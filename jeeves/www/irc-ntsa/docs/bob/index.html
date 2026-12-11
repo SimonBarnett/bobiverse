@@ -38,7 +38,7 @@
     <h2 id="process">How a job uses fuel and a model</h2>
     <ol>
       <li>You open <a href="#pool-usage">Status</a> and read which account still has weekly fuel, and which seats on that machine are idle.</li>
-      <li>You open <a href="#weights">Weights</a> when the model, context, or effort for Plan, Priority, Jeeves, Bob, or Copilot should change. Save writes the grid. Close does not.</li>
+      <li>You open <a href="#weights">Weights</a> when the model, context, effort, or MCP ticks for Plan, Priority, Jeeves, Bob, or Copilot should change. Save writes the grid and those ticks. Close does not.</li>
       <li>An idle seat says <code>!bored</code> in its shop. <a href="../jeeves/index.html#offer">Jeeves offers</a> the next row that focus, pin, and kind allow.</li>
       <li>The seat answers <code>ACK</code>, does the work with the model on its Weights row, then <code>DONE</code> (or <code>NACK</code> / <code>GIVEUP</code>). The tray posts the machine's picture back on the <a href="../webhooks/report.html">report</a>, which is what the pool card reads next.</li>
     </ol>
@@ -47,10 +47,10 @@
     <p>Right-click the Bob tray icon. The menu that matters here is <strong>Status</strong> and <strong>Weights</strong>. Status opens the pool card. Weights opens the model grid. Agents and Workers start seats; they do not edit the catalog. The full tree is on <a href="../tray/index.html">Agents / Workers</a>.</p>
 
     <h2 id="pool-usage">Pool usage dialog</h2>
-    <p>Status opens a small read-only window. The title is <strong>Bobiverse #machine</strong> (the shot below is <strong>#MARCHHARE</strong>). Nothing on this card starts a seat or changes a model. Click the X to close it. A worker line that carries a GitHub URL opens that URL.</p>
+    <p>Status opens a small read-only card. The title is <strong>Bobiverse #machine</strong> (the shot below is <strong>#MARCHHARE</strong>). Nothing on this card starts a seat or changes a model. Click the X to close it. A worker line that carries a GitHub URL opens that URL.</p>
     <figure>
-      <img src="pool-usage.png?v=20261209-status" alt="Bobiverse status for Marchhare: xAI weekly bars, Flamingo 80 percent left, Marchhare 38 percent, Redqueen 31 percent, with idle cursor seats under Flamingo and Redqueen" style="width:100%;max-width:440px;height:auto;border:1px solid #d9cfc0;border-radius:14px"/>
-      <figcaption>Status opened from the tray. One xAI weekly bar per machine that reported, and the idle or busy seats under that bar.</figcaption>
+      <img src="pool-usage.png?v=20261211-tipform" alt="Bobiverse status for Marchhare: xAI weekly bars, Flamingo 69 percent left, Marchhare 19 percent, Redqueen 26 percent, with flamingo and redqueen cursor seats on open reviews" style="width:100%;max-width:440px;height:auto;border:1px solid #d9cfc0;border-radius:14px"/>
+      <figcaption>Status opened from the tray on 11 Dec 2026. One xAI weekly bar per machine that reported, and the seats under that bar. Footer is the alert and the Bob version.</figcaption>
     </figure>
     <h3>What the card shows</h3>
     <ul>
@@ -61,25 +61,26 @@
     <p>Read this card before you change <a href="#weights">Weights</a>. A model you save is useless on a pool that is already empty. Jeeves does not draw this window; the chair only offers work. See <a href="../jeeves/index.html#offer">how the offer uses an idle seat</a>.</p>
 
     <h2 id="weights">Weights form</h2>
-    <p>Weights on the same tray menu opens <strong>Bob - Weights</strong>. One row per agent: Plan, Priority, Jeeves, Bob, and Copilot. Columns are Agent, CLI, Model, Context, and Effort.</p>
+    <p>Weights on the same tray menu opens <strong>Bob - Weights</strong>. One row per agent: Plan, Priority, Jeeves, Bob, and Copilot. Columns are Agent, CLI, Model, Context, and Effort. The row you select opens that agent's MCP list underneath.</p>
     <figure>
-      <img src="weights-form.png" alt="Bob Weights form: Plan, Priority, Jeeves, and Bob on Grok Build, Copilot on Copilot, with Model, Context, and Effort dropdowns" style="width:100%;max-width:720px;height:auto;border:1px solid #d9cfc0;border-radius:14px"/>
-      <figcaption>Weights after a load from bob.ntsa.uk. CLI is fixed on the row. Model, and for Grok Build the context and effort, are dropdowns.</figcaption>
+      <img src="weights-form.png?v=20261211-mcp" alt="Bob Weights form: Plan selected on grok-4.7, context 256, effort low, with MCPs for Plan and only plan-mcp ticked" style="width:100%;max-width:720px;height:auto;border:1px solid #d9cfc0;border-radius:14px"/>
+      <figcaption>Weights after a load from bob.ntsa.uk. Plan is selected. CLI is fixed on the row. Model, and for Grok Build the context and effort, are dropdowns. The list under the grid is that agent's MCPs.</figcaption>
     </figure>
     <ul>
       <li><strong>CLI</strong> is read-only. Plan, Priority, Jeeves, and Bob stay on Grok Build. Copilot stays on Copilot. Saving a different CLI for a known agent is rejected.</li>
       <li><strong>Model</strong> is the choice for that agent. Grok Build rows use the Grok catalog (for example grok-4.7). Bob may be on a Cursor model such as composer-2.5. Copilot uses its own list (for example gpt-5.3-codex). An empty Copilot model means leave the choice to GitHub.</li>
       <li><strong>Context</strong> and <strong>Effort</strong> apply to Grok Build only. Context is 256 or 500. Effort is high, medium, or low. Other CLIs leave those dropdowns empty, and any stored value for them is dropped on the next save.</li>
+      <li><strong>MCPs for the selected agent</strong> are plan-mcp, priority-mcp, bob-mcp, and jeeves-mcp. Tick the ones that agent should load. In the shot, Plan has only plan-mcp ticked. The hint under the list is <code>Select an agent above. The list is that agent's MCPs.</code></li>
     </ul>
     <p>The status line under the grid names the route and the last load, for example <code>GET|PUT /bob/v1/models</code> and <code>Loaded 5 row(s) from bob.ntsa.uk</code>. <code>valid clis</code> is how many CLI catalogs came back with models.</p>
     <ul>
       <li><strong>Refresh models</strong> asks the CLIs on this machine which models they have, then <code>POST /bob/v1/models/refresh</code> so the dropdowns match. A second refresh inside a minute is rate-limited and changes nothing.</li>
-      <li><strong>Save</strong> sends the whole grid with <code>PUT /bob/v1/models</code>. The peer must be on the report allow-list. Unchanged data returns 200. A real change returns 204.</li>
+      <li><strong>Save</strong> sends the whole grid, including each agent's MCP ticks, with <code>PUT /bob/v1/models</code>. The peer must be on the report allow-list. Unchanged data returns 200. A real change returns 204. The form then reloads and shows Saved when the ticks match.</li>
       <li><strong>Close</strong> dismisses the window without writing.</li>
     </ul>
 
     <h2 id="models">What Save and Refresh write</h2>
-    <p>There is no separate validate call. The dropdowns are the check. Refresh fills the lists. Save replaces the stored grid. The chair and the other trays read that same grid back with <code>GET /bob/v1/models</code>. Contract, status codes, and the "coming / not served" note for <code>PATCH</code> are on the <a href="../webhooks/models.html">models webhook</a> page. Pool numbers are a different route: <a href="../webhooks/report.html">report</a>.</p>
+    <p>There is no separate validate call. The dropdowns are the check. Refresh fills the lists. Save replaces the stored grid and the MCP ticks. <code>GET</code> and <code>HEAD</code> read the catalog (<code>HEAD</code> is an empty body). <code>POST</code> and <code>DELETE</code> on <code>/bob/v1/models</code> are 405; refresh is <code>POST /bob/v1/models/refresh</code>. <code>PATCH</code> is not served. The chair and the other trays read that same grid back with <code>GET /bob/v1/models</code>. Contract and status codes are on the <a href="../webhooks/models.html">models webhook</a> page. Pool numbers are a different route: <a href="../webhooks/report.html">report</a>.</p>
 
     <h2 id="shop">What the shop does with that choice</h2>
     <p>Weights does not assign a GitHub issue. It only names the tool the next seat will launch. The shop wire is still:</p>
