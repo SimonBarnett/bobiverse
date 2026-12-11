@@ -1107,9 +1107,9 @@ if (-not $namedBook -and $bookName -eq 'harvest') {
     if ($inferBlob -match 'bob-worker|_release_gen|release_gen|done-miss|boredemitter') {
         $bookName = 'bobiverse-bob-worker'
         Write-Host "INFO FR #3004 inferred skill_book=bobiverse-bob-worker from Summary/Lesson cues"
-    } elseif ($inferBlob -match 'healengine|heal engine|tray watchdog|engine\.alive|engine_stale|watch-bobtray|tray-engine|tray-status|digest_xai_weekly|grok-login-expired|grok usage --json|carry window|pool xai-weekly|xai_weekly') {
+    } elseif ($inferBlob -match 'healengine|heal engine|tray watchdog|engine\.alive|engine_stale|watch-bobtray|tray-engine|tray-status|tray mutex|global mutex|systray|digest_xai_weekly|grok-login-expired|grok usage --json|carry window|pool xai-weekly|xai_weekly') {
         $bookName = 'bobiverse-bob-troubleshooting'
-        Write-Host "INFO FR #10475/#13906 inferred skill_book=bobiverse-bob-troubleshooting from tray/xAI pool cues"
+        Write-Host "INFO FR #10475/#13906/#14333 inferred skill_book=bobiverse-bob-troubleshooting from tray/xAI pool/mutex cues"
     } elseif ($inferBlob -match 'restore-bobiverseserviceafterfailedinstall|recover-bobiverseservice|update-bobiverseservice.{0,120}statedir|msi.{0,80}recover') {
         $bookName = 'bobiverse-fleet-ops'
         Write-Host "INFO FR #13971 inferred skill_book=bobiverse-fleet-ops from install-recover cues"
