@@ -6461,6 +6461,7 @@ def _public_queue(home: Path) -> dict:
         held_pass_count=held_pass_n,
         machines=machines,
         chair_mid=report_chair_machine_id(),
+        queue_doc=doc,
     )
     summary["unaccepted"] = unaccepted
     summary["accepted"] = accepted
@@ -6474,6 +6475,7 @@ def summarize_public_queue(
     held_pass_count: int | None = None,
     machines: dict | None = None,
     chair_mid: str | None = None,
+    queue_doc: dict | None = None,
 ) -> dict:
     """FR #8536: fleet queue counts for digest / TipForm (no I/O).
 
@@ -6497,12 +6499,20 @@ def summarize_public_queue(
         import stuck_job_sweep
 
         # FR #9553: pass accepted so Depends-on OPEN parents in accepted[] gate children.
-        qdoc = {
-            "v": 1,
-            "unaccepted": rows,
-            "accepted": [r for r in (accepted or []) if isinstance(r, dict)],
-            "done": [],
-        }
+        # FR #14370: keep resync_open_pulls / done[] so merged MRB phantoms are not offerable.
+        qdoc = (
+            dict(queue_doc)
+            if isinstance(queue_doc, dict)
+            else {
+                "v": 1,
+                "unaccepted": rows,
+                "accepted": [r for r in (accepted or []) if isinstance(r, dict)],
+                "done": [],
+            }
+        )
+        qdoc["unaccepted"] = rows
+        qdoc["accepted"] = [r for r in (accepted or []) if isinstance(r, dict)]
+        qdoc.setdefault("done", [])
         offerable_n = int(
             stuck_job_sweep.ungated_unaccepted_count(
                 rows, doc=qdoc, allow_issue_fetch=False
