@@ -896,6 +896,47 @@ def clear_sticky_offer_fields(row: dict) -> None:
     row.pop("offered_via", None)
 
 
+def clear_require_machine_sticky_offers(
+    doc: dict, home: Path | None = None, *, log=None
+) -> bool:
+    """FR #14383: drop sticky offered_to when the pinned seat fails require_machine.
+
+    Pre-pin offers to a wrong shop (e.g. Cursor cloud) must not block walrus after
+    ``row_require_machine`` is stamped on resync/offer.
+    """
+    if not isinstance(doc, dict):
+        return False
+    changed = False
+    for row in list(doc.get("unaccepted") or []):
+        if not isinstance(row, dict):
+            continue
+        to = str(row.get("offered_to") or "").strip()
+        if not to:
+            continue
+        row_chk = dict(row)
+        _stamp_require_machine(row_chk)
+        if not row_require_machine(row_chk):
+            continue
+        if not row_blocked_for_machine(row_chk, to):
+            continue
+        clear_sticky_offer_fields(row)
+        if home is not None:
+            repo = str(row.get("repo") or "").strip()
+            ident = str(row.get("id") or "").strip()
+            task = str(row.get("task") or "FR").strip() or "FR"
+            with contextlib.suppress(Exception):
+                _clear_job_seat_holds_unlocked(home, repo, task, ident)
+        repo = str(row.get("repo") or "").strip()
+        ident = str(row.get("id") or "").strip()
+        _log_queue_purge(
+            f"INFO git-claim purge require-machine-sticky {repo}{ident} "
+            f"offered_to={to} require_machine={row_require_machine(row_chk)}",
+            log=log,
+        )
+        changed = True
+    return changed
+
+
 def clear_held_fr_sticky_offers(doc: dict) -> list[str]:
     """FR #9402 / #9406: clear sticky offered_to on hold-gated FR rows and drop them.
 
@@ -10570,6 +10611,10 @@ def job_held_by_other(doc: dict, cand: dict, nick: str, now: float) -> str:
         if not holder or (canonical_worker_nick(holder) or holder).strip().lower() == me:
             continue
         if offer_pin_holds(row, now):
+            row_chk = dict(row)
+            _stamp_require_machine(row_chk)
+            if row_require_machine(row_chk) and row_blocked_for_machine(row_chk, holder):
+                continue
             return holder
     return ""
 
@@ -17932,6 +17977,8 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
     clear_held_fr_sticky_offers(doc)
     # FR #9835: stamped CLOSED FR sticky offered_to / holds must not busy the seat.
     clear_closed_fr_sticky_offers(doc, home)
+    # FR #14383: wrong-shop sticky offer must not nak !bored busy.
+    clear_require_machine_sticky_offers(doc, home)
     # FR #11979: finalize closed FR after shop CANCEL before accepted busy check.
     drop_closed_cancel_notified_accepted(doc, home)
     for row in doc.get("accepted") or []:
@@ -17954,6 +18001,10 @@ def _seat_open_job_in(home: Path, doc: dict, nick: str, now: float, live: set | 
             # FR #4564: an un-ACKed re-offer of the row this seat already finished
             # must not nak !bored as busy.
             if _is_lost_done_reoffer_to(row, nick):
+                continue
+            row_chk = dict(row)
+            _stamp_require_machine(row_chk)
+            if row_require_machine(row_chk) and row_blocked_for_machine(row_chk, nick):
                 continue
             # No time window and no sticky-max escape: an unanswered offer is
             # still this seat's job. A second row must not be stamped.
@@ -18428,6 +18479,9 @@ def offer_focus_top(
                 purged = True
             # FR #9835: drop stamped CLOSED FR sticky offers/holds before pick.
             if clear_closed_fr_sticky_offers(doc, home):
+                purged = True
+            # FR #14383: honor row_require_machine before a pre-pin sticky offered_to.
+            if clear_require_machine_sticky_offers(doc, home):
                 purged = True
             # FR #740 / #738: drop MERGED/CLOSED/already-DONE MRB before picking.
             # Also free seats stuck on accepted MERGED MRBs (#1171/#1236 class).
@@ -25949,6 +26003,9 @@ def resync_from_github(
                 )
             except Exception:  # noqa: BLE001 - queue write must still happen
                 pass
+            # FR #14383: clear wrong-shop sticky pins after require_machine refresh.
+            if clear_require_machine_sticky_offers(doc, home):
+                pass
             _write_queue(queue_path(home), doc, prune_missing=True)
             # FR #5510: persist open catalog so stuck-sweep can find untracked/held items offline.
             with contextlib.suppress(Exception):
@@ -26131,6 +26188,10 @@ def seat_pending_offer(home: Path, nick: str, now: float | None = None) -> dict 
             continue
         # FR #4564: lost-DONE re-offer to the prior holder is not a live pending ACK.
         if _is_lost_done_reoffer_to(row, nick):
+            continue
+        row_chk = dict(row)
+        _stamp_require_machine(row_chk)
+        if row_require_machine(row_chk) and row_blocked_for_machine(row_chk, nick):
             continue
         # FR #4089: same per-row window as offer_focus_top (done/giveup push = 180 s).
         if _offer_age_s(row, now_f) < offer_timeout_s(row):

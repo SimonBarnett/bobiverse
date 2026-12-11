@@ -82,6 +82,7 @@ def test_fr14361_offer_gap_receipt_stays_unpinned():
 
 
 def test_fr14361_offer_focus_skips_flamingo_for_14359_shape(tmp_path, monkeypatch):
+    """FR #14383: pre-pin sticky offered_to must not block walrus after hard-pin lands."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
     home = tmp_path
     registered_machines.save_registered(home, {"walrus", "flamingo"})
@@ -94,7 +95,13 @@ def test_fr14361_offer_focus_skips_flamingo_for_14359_shape(tmp_path, monkeypatc
                 "state": "idle",
                 "work": "",
                 "updated": "2026-12-11T22:00:00Z",
-            }
+            },
+            {
+                "nick": f"{mid}-cursor2",
+                "state": "idle",
+                "work": "",
+                "updated": "2026-12-11T22:00:00Z",
+            },
         ]
     bobreport.save_digest(home, doc)
     row = {
@@ -108,6 +115,9 @@ def test_fr14361_offer_focus_skips_flamingo_for_14359_shape(tmp_path, monkeypatc
         "body": gitclaim._body_for_queue(BODY_14359),
         "labels": ["feature-request"],
         "state": "open",
+        "offered_to": "flamingo-cursor2",
+        "offered_ts": "2026-12-11T23:48:00+00:00",
+        "offered_channel": "#flamingo",
     }
     gitclaim._stamp_require_machine(row)
     assert gitclaim.row_require_machine(row) == "walrus"
@@ -119,7 +129,7 @@ def test_fr14361_offer_focus_skips_flamingo_for_14359_shape(tmp_path, monkeypatc
 
     _open = lambda *_a, **_k: True  # noqa: E731
     st_fl, job_fl = gitclaim.offer_focus_top(
-        home, "flamingo-7376", "#flamingo", issue_open=_open
+        home, "flamingo-cursor2", "#flamingo", issue_open=_open
     )
     assert st_fl == "empty"
     assert job_fl is None
