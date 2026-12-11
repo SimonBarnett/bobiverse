@@ -3705,7 +3705,7 @@ namespace BobDialogs
                 return exhausted ? 2 : 0;
             }
             // FR #2585: second instance must log already-running (never unexpected) and must not tray-up.
-            if (!timing && dumpMenu.Length == 0 && !Common.Single(Common.TrayMutexKey(root), ""))
+            if (!timing && dumpMenu.Length == 0 && !Common.Single(Common.TrayMutexKey(root), "", true))
             {
                 TrayLifecycle.Write("process-exit", "reason", "already-running", "via", "bob-tray.exe", "machine", machine);
                 return 0;

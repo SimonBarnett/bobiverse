@@ -35,10 +35,11 @@ namespace BobDialogs
         }
 
         // Single instance per dialog: the first process owns the mutex; a second launch only brings the first window forward.
-        public static bool Single(string key, string windowTitle)
+        public static bool Single(string key, string windowTitle, bool globalScope = false)
         {
             bool created;
-            keep = new Mutex(true, "Local\\Bobiverse_" + key, out created);
+            string ns = globalScope ? "Global\\Bobiverse_" : "Local\\Bobiverse_";
+            keep = new Mutex(true, ns + key, out created);
             if (created) return true;
             if (windowTitle.Length == 0) return false;
             try
