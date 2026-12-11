@@ -53,7 +53,13 @@ if (-not $outbox) {
     $outbox = Join-Path $homeJ 'outbox.txt'
 }
 
-$machine = if ($Nick -match '^(.*)-\d+$') { $Matches[1].ToLowerInvariant() } else { $Nick.ToLowerInvariant() }
+# FR #14338: cursor/copilot/cloud seats publish to #<machine>, not #<machine>-cursor.
+$machine = $Nick.ToLowerInvariant()
+if ($Nick -match '^(?<mid>.+)-(?:cursor|cloud|copilot)(?<idx>\d+)$') {
+    $machine = $Matches['mid'].ToLowerInvariant()
+} elseif ($Nick -match '^(?<mid>.*)-\d+$') {
+    $machine = $Matches['mid'].ToLowerInvariant()
+}
 $body = ("{0}: {1} {2}#{3} {4}" -f $Nick, $Task.ToUpperInvariant(), $Repo, $num, $Url)
 $body = ($body -replace '\s+', ' ').Trim()
 $shop = "PRIVMSG #$machine :$body"

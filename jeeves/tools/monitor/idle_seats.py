@@ -92,6 +92,43 @@ def non_chair_shop_wire_allowed(*, overlay: bool, live_chair_out: bool) -> bool:
         return False
     return True
 
+
+def _local_queue_non_authoritative(
+    local_rows: list[dict],
+    live_doc: dict | None,
+) -> bool:
+    """FR #14338: monitor-local queue.json diverges from live /report or carries CLOSED FRs."""
+    if not local_rows or not isinstance(live_doc, dict):
+        return False
+    live_q = live_doc.get("queue")
+    if not isinstance(live_q, dict):
+        return False
+    live_rows = [r for r in (live_q.get("unaccepted") or []) if isinstance(r, dict)]
+    try:
+        gc = _ensure_gitclaim()
+    except Exception:
+        gc = None
+    for row in local_rows:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("state") or "").strip().lower() == "closed":
+            return True
+        if gc is not None and gc._fr_issue_is_closed(row, issue_open=None):
+            return True
+
+    def _ids(rows: list[dict]) -> set[tuple[str, str]]:
+        out: set[tuple[str, str]] = set()
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            repo = str(r.get("repo") or "").strip()
+            num = str(r.get("id") or r.get("number") or "").strip().lstrip("#")
+            if repo and num:
+                out.add((repo, num))
+        return out
+
+    return _ids(local_rows) != _ids(live_rows)
+
 def _load_json(path: Path):
     if not path.is_file():
         return None
@@ -738,6 +775,32 @@ def check(args):
             },
             EXIT_OK,
         )
+    overlay_meta = None
+    with contextlib.suppress(Exception):
+        overlay_meta = common.non_chair_overlay(
+            chair, digest, require_missing_queue=False, report=live_doc, fetch=False
+        )
+    if overlay_meta and live_doc is not None:
+        probe_overlay = overlay_meta
+        unaccepted_probe = queue_bucket_rows(_load_json(qpath) or {}, "unaccepted")
+        if not _live_report_unusable(live_doc, probe_overlay) and (
+            stale_why or _local_queue_non_authoritative(unaccepted_probe, live_doc)
+        ):
+            payload, code = _check_live_report(
+                chair,
+                digest,
+                qpath,
+                require_missing_queue=False,
+                report=live_doc,
+            )
+            payload["source"] = "live_report_non_chair_overlay"
+            notes_pre = list(payload.get("notes") or [])
+            notes_pre.append(
+                "FR #14338: non-chair overlay prefers live /bob/v1/report "
+                "over stale/divergent local queue.json"
+            )
+            payload["notes"] = notes_pre
+            return payload, code
     findings = []
     notes = []
     dig = _load_json(digest / "digest.json") or {}
@@ -832,6 +895,8 @@ def check(args):
     if idle and int(offerable or 0) > 0:
         payload["fingerprint"] = IDLE_WITH_OPEN_WORK_FP
         payload["fingerprints"] = [IDLE_WITH_OPEN_WORK_FP]
+    if overlay_meta:
+        payload.update(overlay_meta)
     _attach_idle_with_open_intake_meta(payload)
     cleared = _chair_clear_idle_with_open_when_healed(chair, digest, payload.get("findings"))
     if cleared:
@@ -1068,12 +1133,36 @@ def main(argv=None) -> int:
             import intervene_assign as ia
 
             report = dict(payload)
-            if not ia.rows_from_report(report):
-                chair, digest = resolve_homes(args)
+            overlay = bool(payload.get("non_chair_overlay"))
+            chair, digest = resolve_homes(args)
+            if overlay:
+                import _common as common
+
+                live_doc = common.fetch_live_report()
+                live_overlay = (
+                    {"non_chair_overlay": True}
+                    if common.live_report_is_fresh(live_doc)
+                    else None
+                )
+                if live_doc is not None and not _live_report_unusable(live_doc, live_overlay):
+                    queue = live_doc.get("queue") if isinstance(live_doc.get("queue"), dict) else {}
+                    live_rows = [
+                        r for r in (queue.get("unaccepted") or []) if isinstance(r, dict)
+                    ]
+                    report["unaccepted"] = live_rows
+                    machines, _dropped = _drop_stale_worker_machines(live_doc.get("machines") or {})
+                    report["idle_seats"] = collect_idle_shop_seats(machines)
+            elif not ia.rows_from_report(report):
                 qpath = resolve_queue_path(chair, digest)
                 if qpath.is_file():
                     queue = json.loads(qpath.read_text(encoding="utf-8-sig"))
                     report["unaccepted"] = queue_bucket_rows(queue, "unaccepted")
+            qpath = resolve_queue_path(chair, digest)
+            qhome = qpath.parent if qpath.is_file() else ops_home(chair, digest)
+            report["unaccepted"] = ia.filter_closed_assign_rows(
+                ia.rows_from_report(report),
+                home=qhome,
+            )
             outbox = Path(getattr(args, "ear_outbox", "") or ia.default_ear_outbox())
             dry_i = bool(getattr(args, "intervene_dry_run", False))
             chair, digest = resolve_homes(args)
@@ -1099,8 +1188,6 @@ def main(argv=None) -> int:
                     "ear-relay only (set BOB_CHAIR_OUTBOX for live walrus outbox)"
                 )
                 payload["notes"] = notes_pre
-            qpath = resolve_queue_path(chair, digest)
-            qhome = qpath.parent if qpath.is_file() else ops_home(chair, digest)
             inter = ia.intervene_from_report(
                 report,
                 outbox=outbox,

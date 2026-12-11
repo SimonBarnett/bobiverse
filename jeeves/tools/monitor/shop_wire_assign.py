@@ -97,6 +97,18 @@ def cmd_trace_mute_snapshot(
 
 
 def machine_from_nick(nick: str) -> str:
+    """Shop channel machine id for a seat nick (FR #14338: cursor/copilot/cloud)."""
+    try:
+        from _common import ensure_script_dir_on_path
+
+        ensure_script_dir_on_path("gitclaim.py")
+        import gitclaim as gc  # noqa: WPS433
+
+        chan = gc.worker_shop_channel(nick)
+        if chan:
+            return chan.lstrip("#").lower()
+    except Exception:
+        pass
     n = (nick or "").strip()
     if "-" in n:
         return n.rsplit("-", 1)[0].lower()
@@ -201,7 +213,10 @@ def intervene_shop_wire_from_report(
     import intervene_assign as ia
 
     idle = ia.idle_from_report(report)
-    rows = ia.rows_from_report(report)
+    rows = ia.filter_closed_assign_rows(
+        ia.rows_from_report(report),
+        home=queue_home,
+    )
     planned = ia.plan_assigns(
         idle,
         rows,

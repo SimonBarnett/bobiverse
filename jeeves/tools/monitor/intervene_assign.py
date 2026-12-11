@@ -340,6 +340,32 @@ def truncate_drained_outbox(outbox: Path, pos_path: Path | None = None) -> dict[
     return {"truncated": True, "pos": offset, "size": size}
 
 
+def filter_closed_assign_rows(
+    rows: list[dict],
+    *,
+    issue_open=None,
+    home: Path | None = None,
+) -> list[dict]:
+    """FR #14338: refuse CLOSED FR rows before monitor outbox assigns."""
+    if not rows:
+        return []
+    try:
+        from _common import ensure_script_dir_on_path
+
+        ensure_script_dir_on_path("gitclaim.py")
+        import gitclaim as gc  # noqa: WPS433
+    except Exception:
+        return [r for r in rows if isinstance(r, dict)]
+    kept: list[dict] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if gc._fr_issue_is_closed(row, issue_open=issue_open, home=home):
+            continue
+        kept.append(row)
+    return kept
+
+
 def rows_from_report(report: dict) -> list[dict]:
     """Pull unaccepted rows from an idle_seats-like or /report fixture."""
     if not isinstance(report, dict):
@@ -421,7 +447,10 @@ def intervene_from_report(
     idle = idle_from_report(report)
     if skip_opencode_seats:
         idle = [s for s in idle if not is_opencode_seat(s)]
-    rows = rows_from_report(report)
+    rows = filter_closed_assign_rows(
+        rows_from_report(report),
+        home=queue_home,
+    )
     planned = plan_assigns(
         idle,
         rows,
