@@ -88,6 +88,7 @@ def test_install_provenance_lag_monitor_behind_on_composed_jeeves(
     monkeypatch.setenv("JEEVES_INSTALL_ROOT", str(jeeves))
     monkeypatch.setenv("BOB_INSTALL_PROVENANCE_SKIP_FETCH", "1")
     monkeypatch.setenv("BOB_MONITOR_TIP_FRESH_SKIP_FETCH", "1")
+    monkeypatch.setenv("BOB_INSTALL_PROVENANCE_ALLOW_EPHEMERAL", "1")
     payload, code = ipl.check(None)
     assert code == 1
     assert payload.get("behind_n", 0) > ipl.lag_threshold()

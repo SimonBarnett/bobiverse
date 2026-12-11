@@ -13,7 +13,21 @@ if str(MON) not in sys.path:
 
 import auto_feed  # noqa: E402
 import idle_seats  # noqa: E402
+import _common as common  # noqa: E402
 from _common import EXIT_FINDING, EXIT_OK  # noqa: E402
+from datetime import datetime, timezone
+
+
+def _fresh_report(**extra):
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    doc = {
+        "ts": ts,
+        "chairNick": "Jeeves",
+        "queue": {"unaccepted": [{"id": 1}], "accepted": []},
+        "machines": {},
+    }
+    doc.update(extra)
+    return doc
 
 
 def _args(tmp_path: Path, *, chair: bool = True) -> Namespace:
@@ -50,6 +64,7 @@ def test_unconfigured_non_chair_soft_ok_even_when_idle_offerable(tmp_path, monke
             EXIT_FINDING,
         ),
     )
+    monkeypatch.setattr(common, "fetch_live_report", lambda **_k: _fresh_report())
     doc, code = auto_feed.check(_args(tmp_path, chair=False))
     assert code == EXIT_OK
     assert doc["findings"] == []

@@ -2103,7 +2103,8 @@ def stamp_fr_rows_closed_from_open_issues(
         if not ident or ident in open_set:
             continue
         row["state"] = "closed"
-        stamp_closed_issue_fr_ledger(home, repo, ident)
+        if home is not None:
+            stamp_closed_issue_fr_ledger(home, repo, ident)
         stamped += 1
     return stamped
 
