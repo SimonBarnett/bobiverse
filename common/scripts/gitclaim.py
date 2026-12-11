@@ -4612,6 +4612,13 @@ _REQUIRE_MACHINE_BOBIVERSE_CHAIR_HOST_TITLE_CUES: tuple[tuple[re.Pattern[str], s
     (re.compile(
         r"(?i)\b502\b.{0,40}\b(?:intake|webhook|BobCallback|ARR)\b"
     ), "walrus"),
+    # FR #14361 / #14359: walrus chair ircJeeves install/restart/deploy titles.
+    (re.compile(
+        r"(?i)\bwalrus\b.{0,120}\bircJeeves\b.{0,80}\b(?:restart|install|deploy|stop/start)\b"
+    ), "walrus"),
+    (re.compile(
+        r"(?i)\bircJeeves\b.{0,80}\b(?:restart|install|deploy|stop/start)\b.{0,120}\bwalrus\b"
+    ), "walrus"),
 )
 
 # FR #1824 / #4512: dedicated pin lines (MULTILINE). Kept for _body_for_queue preserve
@@ -4738,6 +4745,8 @@ _REQUIRE_MACHINE_ISSUE_PINS: dict[tuple[str, str], str] = {
     # FR #9543 / #9526: host-heal TipForm on marchhare - body pin added after enqueue;
     # hard pin until living residual closes (issues.edited refresh is the durable path).
     ("simonbarnett/bobiverse", "#9526"): "marchhare",
+    # FR #14361 / #14359: walrus ircJeeves install/restart deploy (mis-offered to flamingo).
+    ("simonbarnett/bobiverse", "#14359"): "walrus",
     # FR #13981 / #12193: live bob install_provenance_lag on marchhare (not redqueen monitor).
     ("simonbarnett/bobiverse", "#12193"): "marchhare",
     # FR #14252 / #14131 (#14241 class): jeeves install_provenance_lag on marchhare (mis-offered to redqueen).
@@ -4786,6 +4795,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14347"),
   # FR #14353: offer-gap meta for #14131 on redqueen-cursor2; chair routing not install work.
     ("simonbarnett/bobiverse", "#14353"),
+    # FR #14361: offer-gap meta for walrus deploy #14359; must not self-pin walrus.
+    ("simonbarnett/bobiverse", "#14361"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
