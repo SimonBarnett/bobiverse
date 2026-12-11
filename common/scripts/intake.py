@@ -123,12 +123,16 @@ _LESSON_BULLET_RE = re.compile(r"(?m)^\s*[-*]\s+(?P<text>.+?)\s*$")
 _LESSON_PLACEHOLDER_RE = re.compile(
     r"(?i)^\(?\s*(?:no new playbook line|skip|none|n/?a|noop|nothing|no lessons?)\s*\)?$"
 )
+# FR #1110 (priority-mcp): explicit empty-session receipts must not open lesson PRs.
+_NO_FINDINGS_RECEIPT_RE = re.compile(r"(?i)^no findings\b")
 
 
 def is_noop_harvest_lesson(line: str) -> bool:
-    """True when a Lessons: bullet is empty or a noop token (FR #4986)."""
+    """True when a Lessons: bullet is empty or a noop token (FR #4986 / #1110)."""
     text = str(line or "").strip()
     if not text:
+        return True
+    if _NO_FINDINGS_RECEIPT_RE.match(text):
         return True
     return bool(_LESSON_PLACEHOLDER_RE.match(text))
 
@@ -6501,11 +6505,7 @@ def ensure_bobiverse_harvest_skill_pr(
     FR #13858: when lesson lines resolve to different skill books, file one PR per book.
     """
     cleaned = [str(x).strip() for x in (lessons or []) if str(x).strip()]
-    cleaned = [
-        x
-        for x in cleaned
-        if x.lower() not in ("(no new playbook line)", "skip", "empty")
-    ]
+    cleaned = [x for x in cleaned if not is_noop_harvest_lesson(x)]
     if not cleaned:
         return {
             "state": "noop",
