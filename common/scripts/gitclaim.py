@@ -3895,6 +3895,15 @@ def issue_skip_fr_reason(
     # FR #12499: ear-cloud agent error intake (exit_1 storm on flamingo-cloud2).
     if "via-intake" in labs and CLOUD_SEAT_AGENT_RECEIPT_BODY_RE.search(body or ""):
         return "cloud_seat_agent_receipt"
+    # FR #14323: queue/gitlocal SQL rows keep title but often drop body/labels (class
+    # #13320 offered to flamingo-cursor2 while GitHub issue was CLOSED).
+    try:
+        import intake_receipt_roll as _irr
+
+        if _irr.cloud_seat_agent_fingerprint(title_s):
+            return "cloud_seat_agent_receipt"
+    except Exception:  # noqa: BLE001 - never block classification
+        pass
     if _GIVEUP_RECEIPT_TITLE_RE.search(title_s):
         return "giveup_receipt"
     # Open stall:, GIVEUP/NACK receipts, CLI-exit receipts, and grok-context
@@ -26200,12 +26209,11 @@ def _ready_job(row: dict) -> dict | None:
         "labels": label_names,
         "line": title,
     }
-    # Watchdog and seat-wire receipts are audit rows. Handing them out makes
-    # a copilot seat ACK and then GIVEUP because there is no pull request.
+    # Audit receipts and digest gates must not hand out (no product PR to implement).
+    skip_row = dict(gate_probe)
+    skip_row["state"] = _gitlocal_row_state(row) or "open"
     if (
-        REAP_SILENT_TITLE_RE.match(title)
-        or SEAT_WIRE_RECEIPT_TITLE_RE.match(title)
-        or CHAIR_REOFFERED_CLOSED_FR_RECEIPT_TITLE_RE.match(title)
+        row_skip_fr_reason(skip_row)
         or row_is_digest_gate(gate_probe)
         or row_skip_fr_digest_parent(gate_probe)
     ):

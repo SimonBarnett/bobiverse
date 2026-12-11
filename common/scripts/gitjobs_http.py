@@ -461,6 +461,16 @@ def _work_list(conn, backend: str, filt: dict) -> list[dict]:
         title = str(row.get("title") or "").strip()
         if _RECEIPT_TITLE_RE.match(title) or _row_is_digest_parent(row):
             continue
+        import gitclaim
+
+        labels_tuple = tuple(sorted(_payload_labels(row.get("payload"))))
+        if gitclaim.issue_skip_fr_reason(
+            title=title,
+            body=_payload_body(row.get("payload")),
+            labels=labels_tuple,
+            state=str(row.get("row_state") or "open"),
+        ):
+            continue
         row = dict(row)
         row["blocked"] = blocked
         ready.append(row)
