@@ -48,7 +48,7 @@ def _inbound() -> list[DocEntry]:
         DocEntry(
             slug="report-get",
             title="Fleet digest (GET report)",
-            method="GET",
+            method="GET|HEAD",
             path=bobcallback.REPORT_PATH,
             direction="in",
             purpose="Public fleet digest JSON for TipForm, UAT, and operators.",
@@ -224,7 +224,7 @@ def _inbound() -> list[DocEntry]:
         DocEntry(
             slug="gitcust-get",
             title="Priority customer catalog",
-            method="GET",
+            method="GET|HEAD",
             path="/bob/v1/gitcust",
             direction="in",
             purpose="Read the customer and task catalog (kind sc, so, or wbs, free-text title, path).",
@@ -248,7 +248,7 @@ def _inbound() -> list[DocEntry]:
         DocEntry(
             slug="gitcust-post",
             title="Register a customer or task",
-            method="POST",
+            method="POST|PUT|PATCH",
             path="/bob/v1/gitcust",
             direction="in",
             purpose="Add a customer and/or a task subfolder. PUT and PATCH use this same body and do not replace the catalog. Metadata only; does not create folders.",
@@ -297,7 +297,7 @@ def _inbound() -> list[DocEntry]:
         DocEntry(
             slug="intake-get",
             title="Intake receipt probe (GET)",
-            method="GET",
+            method="GET|HEAD",
             path=bobcallback.INTAKE_PATH + "/{id}",
             direction="in",
             purpose="Lookup a prior intake id / health probe path.",
@@ -341,7 +341,7 @@ def _inbound() -> list[DocEntry]:
         DocEntry(
             slug="jira-get",
             title="Jira health (GET)",
-            method="GET",
+            method="GET|HEAD",
             path=bobcallback.JIRA_PATH,
             direction="in",
             purpose="Liveness plus stored tickets. Reads gitjobs.JiraTicket when BOB_GITJOBS_SERVER is set.",
@@ -386,7 +386,7 @@ def _inbound() -> list[DocEntry]:
         DocEntry(
             slug="hours-get",
             title="Hours list / summary / export",
-            method="GET",
+            method="GET|HEAD",
             path=bobhours.HOURS_PATH,
             direction="in",
             purpose="List, day summary, or export hours entries.",
@@ -433,7 +433,7 @@ def _inbound() -> list[DocEntry]:
         DocEntry(
             slug="models-get",
             title="Models catalog (GET)",
-            method="GET",
+            method="GET|HEAD",
             path=bobcallback.MODELS_PATH,
             direction="in",
             purpose=(
@@ -464,7 +464,7 @@ def _inbound() -> list[DocEntry]:
                 '},'
                 '"agents":[{"agent":"Plan","cli":"Grok","model":"grok-4.7","context":"256","effort":"high"}]}'
             ),
-            status_codes="200 JSON; never invents secret fields.",
+            status_codes="200 JSON; HEAD empty body. POST and DELETE on this path are 405 (refresh is POST /bob/v1/models/refresh). Never invents secret fields.",
             retry_idempotency="Safe GET.",
             rate_limits="Proxy only.",
             reachability=(
@@ -486,7 +486,7 @@ def _inbound() -> list[DocEntry]:
             ),
             callers="Tray Weights form Save (public Cloudflare / allowlisted peer).",
             auth="Peer allow-list (BOB_REPORT_ALLOW); empty/invalid body → 400; foreign peer → 403.",
-            request_schema="JSON agents rows; changing cli for a known agent returns 400 (FR #8819).",
+            request_schema="JSON agents rows. Each row may include mcps (plan-mcp, priority-mcp, bob-mcp, jeeves-mcp booleans). Changing cli for a known agent returns 400 (FR #8819).",
             response_schema="204 when changed; 200 when unchanged; 4xx on schema/cli mutation.",
             example_request=(
                 "PUT http://127.0.0.1:7700/bob/v1/models\n"
@@ -574,7 +574,7 @@ def _inbound() -> list[DocEntry]:
         DocEntry(
             slug="builds-get",
             title="Builds catalog (GET)",
-            method="GET",
+            method="GET|HEAD",
             path=bobcallback.BUILDS_PATH,
             direction="in",
             purpose="List numbered !build catalog rows from digest-home builds-catalog.json.",
@@ -634,7 +634,7 @@ def _local() -> list[DocEntry]:
         DocEntry(
             slug="digest-alias",
             title="Digest alias (fast last-good)",
-            method="GET",
+            method="GET|HEAD",
             path=bobcallback.DIGEST_PATH,
             direction="in",
             purpose="FR #9864: fast last-good / lightweight fleet JSON so digest stays up while /bob/v1/report soft-degrades.",
@@ -654,7 +654,7 @@ def _local() -> list[DocEntry]:
         DocEntry(
             slug="health-local",
             title="BobCallback health",
-            method="GET",
+            method="GET|HEAD",
             path=bobcallback.HEALTH_PATH,
             direction="local",
             purpose="Liveness + digest.lock age for watchdog.",

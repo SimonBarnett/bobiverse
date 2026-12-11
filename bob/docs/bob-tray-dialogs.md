@@ -43,7 +43,9 @@ It runs the Status and About windows in-process (no second process to start).
   double click = Status.
 * **Weights** (FR #8715 / BOB-12 grid; FR #8714 / BOB-13 webhook; FR #9585; FR #14274 / #14275): modeless form with columns Agent, CLI, Model, Context, Effort. Selecting an agent shows that agent's MCP ticks (`plan-mcp`, `priority-mcp`, `bob-mcp`, `jeeves-mcp`). Save writes those ticks and shows Saved when the reload matches.
 
-![Weights form: agent grid and the selected agent's MCP list](evidence/weights-mcp-form-2026-12-10.png)
+![Weights form: agent grid and the selected agent's MCP list](evidence/weights-mcp-form-2026-12-11.png)
+
+![TipForm Bobiverse MARCHHARE](evidence/tipform-marchhare-2026-12-11.png)
 
 Data source is **only** `GET`/`PUT /bob/v1/models` via `BobModelsClient` (URL order: `BOB_MODELS_URL`, then `modelsUrl` in `bobiverse.json` / `bobiverse.local.json`, then digest/report origin + `/bob/v1/models`). Save **PUT**s the full agents matrix, then re-GETs and shows Saved or Mismatch. On non-2xx the form keeps edits, shows clear status, and writes **no** `tray-models.json`. Headless: `bob-tray.exe --weights-get <out.json>` / `--weights-save <in.json>`. Lifecycle: `weights_get`, `weights_save`, `weights_reload_match` in `%LOCALAPPDATA%\Bobiverse\tray-lifecycle.log` (host/status/hashes only). Evidence: `bob/docs/evidence/bob13-weights-webhook-roundtrip-2026-11-22.md`. **If Save returns IIS HTML 404** while GET works: walrus `BobModelsWebhook` is still on the old method filter — re-run `jeeves/scripts/Install-BobWebhooks.ps1` so the rule forwards `GET|HEAD|POST|PUT` (FR #9273 / #9585); monitor check `models_put_forward` watches for that class.
 * **Agents** (product seats) and **Workers** (shop CLI rows): tray **Agents** launches vendored Plan/Priority and Jeeves via `BobTray.cs`. **Workers** still seeds Grok/Cursor/Open Code (FR #8713) but **Start-BobTrayWorkerExe** / `BobTray.Launch` refuse `mode=agent` desktop-cli starts (FR #11451); held FR **#11393** removes the submenu. **ircBob** cloud shop seats carry normal shop FR/MRB traffic (`docs/bob-ear.md`). Desktop CLI uses operator command line when needed. The 2-worker cap is the union of live IRC agent seat markers and live agent `bob-worker` roots (FR #3181 / #4307). Rebuild `bob-tray.exe` and `bob-worker.exe` together (`scripts\Build-BobDialogs.ps1`, `scripts\Build-BobWorker.ps1`). Shop behaviour: `bobiverse-bob-worker`, `docs/bob-ear.md`.
@@ -67,7 +69,7 @@ Data source is **only** `GET`/`PUT /bob/v1/models` via `BobModelsClient` (URL or
 2. Write `reload` (one line) to `<install>\run\tray-cmd.txt`, or use **Reload engine** on the tray icon's right-click menu.
 3. Verify one `powershell.exe` engine under one `bob-tray.exe` host (`BOB_TRAY_ENGINE=1`). ircBob / seat pids stay put.
 4. Confirm digest / `engine.alive` ticks after the new engine start.
-* **Single instance**: a named mutex per normalized install root (FR #2585: trim quotes/trailing slash + `GetFullPath` so argv variants share one mutex). A second `bob-tray.exe` logs `process-exit reason=already-running` (never `unexpected`) and does not write `tray-up`.
+* **Single instance**: one machine-wide mutex per normalized install root (`Global\Bobiverse_Tray_<root>`, FR #2585: trim quotes/trailing slash + `GetFullPath` so argv variants share one mutex). `bob-tray.exe` holds it for the life of the icon. The PowerShell tray takes the same mutex before it shows a NotifyIcon, and leaves if the exe already holds it. A second host logs `process-exit reason=already-running` (never `unexpected`) and does not write `tray-up`.
 * **Switches** (tests): `--root`, `--machine`, `--no-engine`, `--dump-menu f`, `--dump-state f --text-out f`, `--seats --text-out f`, `--timing-out f`
   (ms to icon visible, ms to the menu's Opened event).
 
