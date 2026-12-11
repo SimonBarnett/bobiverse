@@ -337,7 +337,6 @@ _UNVERIFIED_GATES = (
     "review-author",
     "fr-mrb-shape",
     "free-fuel",
-    "inferred-pins",
 )
 
 
@@ -441,16 +440,33 @@ def row_offerable_from_report_fields(
                 return False
         except Exception:
             pass
-    pin = _explicit_pin(row)
-    if pin:
-        machines = {
-            str(s.get("machine") or "").strip().lower()
-            for s in idle_seats
-            if str(s.get("machine") or "").strip()
-        }
-        mid_from_nick = nick.rsplit("-", 1)[0].lower() if "-" in (nick or "") else (nick or "").lower()
-        if pin.lower() not in machines and pin.lower() != mid_from_nick:
+    if gc is not None:
+        try:
+            gc._stamp_require_machine(row)
+        except Exception:
+            pass
+        if gc.row_blocked_for_machine(row, nick):
             return False
+    else:
+        try:
+            gc_fb = _ensure_gitclaim()
+            if gc_fb.row_blocked_for_machine(row, nick):
+                return False
+        except Exception:
+            pin = _explicit_pin(row)
+            if pin:
+                machines = {
+                    str(s.get("machine") or "").strip().lower()
+                    for s in idle_seats
+                    if str(s.get("machine") or "").strip()
+                }
+                mid_from_nick = (
+                    nick.rsplit("-", 1)[0].lower()
+                    if "-" in (nick or "")
+                    else (nick or "").lower()
+                )
+                if pin.lower() not in machines and pin.lower() != mid_from_nick:
+                    return False
     return True
 
 
