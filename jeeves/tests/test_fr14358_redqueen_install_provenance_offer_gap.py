@@ -37,9 +37,10 @@ def test_fr14358_in_require_machine_issue_unpins():
 
 
 def test_fr14358_offer_gap_receipt_unpinned():
+    title = "offer gap FR #14131 offered to redqueen marchhare-pinned install"
     assert (
         gitclaim.infer_require_machine(
-            title="offer gap FR #14131 offered to redqueen marchhare-pinned install",
+            title=title,
             body=_ISSUE_14358_BODY,
             labels=("via-intake",),
             repo="SimonBarnett/bobiverse",
@@ -47,6 +48,28 @@ def test_fr14358_offer_gap_receipt_unpinned():
         )
         == ""
     )
+    assert (
+        gitclaim.infer_require_machine(
+            title=title,
+            body=_ISSUE_14358_BODY + "\nrequire_machine: marchhare\n",
+            labels=("via-intake", "needs-marchhare"),
+            repo="SimonBarnett/bobiverse",
+            ident="#14358",
+        )
+        == ""
+    )
+    row = {
+        "repo": "SimonBarnett/bobiverse",
+        "id": "#14358",
+        "task": "FR",
+        "title": title,
+        "body": _ISSUE_14358_BODY,
+        "labels": ["via-intake", "needs-marchhare"],
+        "require_machine": "marchhare",
+        "require_machine_operator": "1",
+    }
+    gitclaim._stamp_require_machine(row)
+    assert gitclaim.row_require_machine(row) == ""
 
 
 def test_fr14358_redqueen_cursor2_blocked_for_14131_after_stamp():

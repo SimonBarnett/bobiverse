@@ -4612,6 +4612,13 @@ _REQUIRE_MACHINE_BOBIVERSE_CHAIR_HOST_TITLE_CUES: tuple[tuple[re.Pattern[str], s
     (re.compile(
         r"(?i)\b502\b.{0,40}\b(?:intake|webhook|BobCallback|ARR)\b"
     ), "walrus"),
+    # FR #14361 / #14359: walrus chair ircJeeves install/restart/deploy titles.
+    (re.compile(
+        r"(?i)\bwalrus\b.{0,120}\bircJeeves\b.{0,80}\b(?:restart|install|deploy|stop/start)\b"
+    ), "walrus"),
+    (re.compile(
+        r"(?i)\bircJeeves\b.{0,80}\b(?:restart|install|deploy|stop/start)\b.{0,120}\bwalrus\b"
+    ), "walrus"),
 )
 
 # FR #1824 / #4512: dedicated pin lines (MULTILINE). Kept for _body_for_queue preserve
@@ -4738,6 +4745,8 @@ _REQUIRE_MACHINE_ISSUE_PINS: dict[tuple[str, str], str] = {
     # FR #9543 / #9526: host-heal TipForm on marchhare - body pin added after enqueue;
     # hard pin until living residual closes (issues.edited refresh is the durable path).
     ("simonbarnett/bobiverse", "#9526"): "marchhare",
+    # FR #14361 / #14359: walrus ircJeeves install/restart deploy (mis-offered to flamingo).
+    ("simonbarnett/bobiverse", "#14359"): "walrus",
     # FR #13981 / #12193: live bob install_provenance_lag on marchhare (not redqueen monitor).
     ("simonbarnett/bobiverse", "#12193"): "marchhare",
     # FR #14252 / #14131 (#14241 class): jeeves install_provenance_lag on marchhare (mis-offered to redqueen).
@@ -4786,8 +4795,12 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14347"),
   # FR #14353: offer-gap meta for #14131 on redqueen-cursor2; chair routing not install work.
     ("simonbarnett/bobiverse", "#14353"),
-    # FR #14358: repeat offer-gap meta for #14131 on redqueen-cursor2 (post #14354).
+    # FR #14358 / #14366 / #14372: repeat offer-gap meta for #14131 mis-offered to redqueen shops.
     ("simonbarnett/bobiverse", "#14358"),
+    ("simonbarnett/bobiverse", "#14366"),
+    ("simonbarnett/bobiverse", "#14372"),
+    # FR #14361: offer-gap meta for walrus deploy #14359; must not self-pin walrus.
+    ("simonbarnett/bobiverse", "#14361"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
@@ -5899,7 +5912,8 @@ def finalize_mrb_merged_done(
             if prior is None or str(row.get("result") or "").strip().upper() == "PASS":
                 prior = dict(row)
     removed = pop_done_mrb_rows(doc, repo_c, ident_n)
-    if not removed and prior is None:
+    # FR #14370: merged pull phantom in unaccepted only — still stamp terminal MERGED.
+    if not removed and prior is None and not merged:
         return False
     # pop_done_mrb_rows may replace doc["done"] with a new list — re-bind.
     done = doc.setdefault("done", [])
@@ -6185,7 +6199,8 @@ def _finalize_mrb_when_pull_gone(
 ) -> bool:
     """FR #11701 / #10501: stamp terminal MRB when GitHub no longer lists the pull open."""
     want = _norm_row_id(ident)
-    if not _mrb_review_finished(doc, home, repo, want):
+    review_done = _mrb_review_finished(doc, home, repo, want)
+    if not review_done and not merged:
         return False
     repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
     url_u = str(url or "").strip()
@@ -12830,19 +12845,7 @@ def _purge_dead_mrb_unaccepted(
                     url=str(row.get("url") or ""),
                 )
                 continue
-            # FR #4968: purge uses mrb_row_purge_dead_reason so lesson_of_lesson
-            # still drops (offer path deliberately omits that refuse - FR #6340).
-            why = mrb_row_purge_dead_reason(row, pr_exists=row_pr)
-            if why is not None or not mrb_row_offerable(
-                row, pr_exists=row_pr, doc=doc
-            ):
-                if why is None:
-                    why = "not_offerable"
-                _log_queue_purge(
-                    f"INFO git-claim purge_dead_mrb {label} reason={why}",
-                    log=log,
-                )
-                continue
+            # FR #14370 / #2458: resync open set before offerability — finalize merged phantoms.
             if (
                 open_pulls is not None
                 and repo
@@ -12860,6 +12863,19 @@ def _purge_dead_mrb_unaccepted(
                     repo,
                     ident,
                     url=str(row.get("url") or ""),
+                )
+                continue
+            # FR #4968: purge uses mrb_row_purge_dead_reason so lesson_of_lesson
+            # still drops (offer path deliberately omits that refuse - FR #6340).
+            why = mrb_row_purge_dead_reason(row, pr_exists=row_pr)
+            if why is not None or not mrb_row_offerable(
+                row, pr_exists=row_pr, doc=doc
+            ):
+                if why is None:
+                    why = "not_offerable"
+                _log_queue_purge(
+                    f"INFO git-claim purge_dead_mrb {label} reason={why}",
+                    log=log,
                 )
                 continue
             if home is not None and row_pr is not None:
@@ -14255,6 +14271,13 @@ def offer_to_idle_seats(
     import time as _time
 
     now_f = _time.time() if now is None else float(now)
+    # FR #14357: free sticky offered_to on digest-idle seats before picking rows.
+    with contextlib.suppress(Exception):
+        purge_stale_offered_pins(
+            home,
+            now=now_f,
+            live=set(live) if live is not None else None,
+        )
     # Idle digest + a leftover accepted row is a stall. Release it before the
     # free-seat filter, which treats any accepted nick as busy.
     for idle_nick in digest_idle_ready_seats(home, now=now_f, live=live):
@@ -22120,6 +22143,37 @@ def _release_accepted_for_nick_unlocked(doc: dict, nick: str) -> list[dict]:
     return released
 
 
+def _digest_shop_member_union(
+    home: Path, machine: str, base: set[str], *, include_idle_typed: bool = False
+) -> set[str]:
+    """FR #13978 / #14357: merge digest ``shop_irc_nicks`` into a NAMES cache set.
+
+    Idle typed ``worker_list`` rows are unioned only when ``include_idle_typed``
+    is true (in-process remembered NAMES path). FR #13213: digest-only paths
+    must not treat ``worker_list`` alone as IRC membership.
+    """
+    out = {str(x).strip().lower() for x in base if str(x).strip()}
+    try:
+        ent = (bobreport.load_digest(_root(home)).get("machines") or {}).get(machine) or {}
+    except Exception:
+        return out
+    irc = ent.get("shop_irc_nicks")
+    if isinstance(irc, list):
+        out |= {str(x).strip().lower() for x in irc if str(x).strip()}
+    if not include_idle_typed:
+        return out
+    for r in bobreport._coerce_worker_list(ent.get("worker_list")):
+        if not isinstance(r, dict):
+            continue
+        row_nick = str(r.get("nick") or "").strip()
+        if not row_nick or not _auto_offer_seat_nick(row_nick):
+            continue
+        state = str(r.get("state") or "").strip().lower()
+        if state in ("idle", "ready", ""):
+            out.add(row_nick.lower())
+    return out
+
+
 def seat_shop_member_snapshot(
     home: Path, nick: str
 ) -> tuple[set[str] | None, str]:
@@ -22130,6 +22184,11 @@ def seat_shop_member_snapshot(
     "unknown". Returns ``(None, members_at)`` only when membership was never
     recorded — never fall back to ``worker_list`` (stale cloud/copilot ghosts).
     FR #7186 / #10822: same snapshot ``assign_row`` uses after NAMES reconcile.
+    FR #14357: when in-process remembered NAMES lags digest (pid ghosts without
+    *-cursorN), union digest ``shop_irc_nicks`` and idle cursor/cloud/copilot
+    ``worker_list`` rows into that cache so ``offer_to_idle`` can feed paid
+    Cursor seats without a monitor bridge. Digest-only membership stays IRC-only
+    (FR #13213).
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
     seat_mid = (
@@ -22147,17 +22206,22 @@ def seat_shop_member_snapshot(
     except Exception:
         remembered = None
     if remembered is not None:
-        return remembered, "irc"
+        merged = _digest_shop_member_union(
+            home, seat_mid[0], set(remembered), include_idle_typed=True
+        )
+        return merged, "irc"
     try:
         dig = bobreport.load_digest(_root(home))
         ent = (dig.get("machines") or {}).get(seat_mid[0]) or {}
         members_at = str(ent.get("shop_members_ts") or "")
         irc = ent.get("shop_irc_nicks")
         if isinstance(irc, list):
-            nicks = {str(x).strip().lower() for x in irc if str(x).strip()}
+            nicks = {
+                str(x).strip().lower()
+                for x in irc
+                if str(x).strip()
+            }
             return nicks, members_at or "irc"
-        # Missing shop_irc_nicks: unknown membership. Do not invent presence
-        # from worker_list (regression class of FR #13144 / live #13213).
         return None, members_at
     except Exception:
         return None, ""

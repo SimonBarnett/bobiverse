@@ -351,6 +351,14 @@ def ungated_unaccepted_count(
 
         if ci_offer_gate.ci_reset_reason(row):
             continue
+        task_u = str(row.get("task") or "").upper()
+        if task_u == "MRB":
+            if gitclaim.mrb_already_done(qdoc, row, pr_exists=None):
+                continue
+            if not gitclaim.mrb_row_offerable(row, pr_exists=None, doc=qdoc):
+                continue
+        elif task_u == "FR" and not gitclaim.fr_row_offerable(row, pr_exists=None):
+            continue
         n += 1
     return n
 
