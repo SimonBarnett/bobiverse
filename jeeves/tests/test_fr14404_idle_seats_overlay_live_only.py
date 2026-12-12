@@ -193,3 +193,11 @@ def test_fr14404_intervene_overlay_skips_closed_stale_assign(tmp_path, monkeypat
         cmd_trace_mute_s=120,
     )
     assert payload.get("planned") == [] or len(payload.get("planned") or []) == 0
+
+
+def test_mrb14407_overlay_live_only_note_contiguous():
+    """Hostile pin: FR #14404 overlay note phrases must stay in idle_seats.py."""
+    src = (MON / "idle_seats.py").read_text(encoding="utf-8")
+    assert "FR #14338/#14404: non-chair overlay uses live /bob/v1/report seats" in src
+    assert "and queue (not local Admin ~/.jeeves paint)" in src
+    assert "def report_idle_shop_nicks" in (MON / "_common.py").read_text(encoding="utf-8")
