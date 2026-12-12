@@ -96,13 +96,26 @@ def test_put_rejects_invalid_and_does_not_write(tmp_path: Path):
         "PUT",
         mc.MODELS_PATH,
         {},
-        json.dumps({"agents": [{"agent": "Unknown", "cli": "Grok"}]}).encode("utf-8"),
+        json.dumps({"agents": [{"agent": "Unknown"}]}).encode("utf-8"),
         "127.0.0.1",
         tmp_path,
         allow_ips={"127.0.0.1"},
     )
     assert code2 == 400
     assert not (tmp_path / mc.MODELS_CATALOG_NAME).exists()
+
+    code3, _ = handle_request(
+        "PUT",
+        mc.MODELS_PATH,
+        {},
+        json.dumps({"agents": [{"agent": "Unknown", "cli": "Grok"}]}).encode("utf-8"),
+        "127.0.0.1",
+        tmp_path,
+        allow_ips={"127.0.0.1"},
+    )
+    assert code3 == 204
+    stored = json.loads((tmp_path / mc.MODELS_CATALOG_NAME).read_text(encoding="utf-8"))
+    assert [r["agent"] for r in stored["agents"]] == ["Unknown"]
 
 
 def test_put_body_too_large_413(tmp_path: Path):
@@ -128,8 +141,8 @@ def test_put_disallowed_peer_403(tmp_path: Path):
     assert not (tmp_path / mc.MODELS_CATALOG_NAME).exists()
 
 
-def test_post_models_405(tmp_path: Path):
-    code, _ = handle_request(
+def test_post_models_requires_agent_or_model(tmp_path: Path):
+    code, payload = handle_request(
         "POST",
         mc.MODELS_PATH,
         {},
@@ -138,7 +151,8 @@ def test_post_models_405(tmp_path: Path):
         tmp_path,
         allow_ips={"127.0.0.1"},
     )
-    assert code == 405
+    assert code == 400
+    assert b"agent" in payload
 
 
 def test_loopback_listener_put_get_persists(tmp_path: Path, monkeypatch):

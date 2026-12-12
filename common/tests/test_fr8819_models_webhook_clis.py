@@ -109,16 +109,15 @@ def test_fr8819_cli_without_catalog_returns_empty_models_200(tmp_path: Path):
         assert clis[name] == {"models": {}}
 
 
-def test_fr8819_put_changing_cli_returns_4xx_unchanged(tmp_path: Path):
-    """PUT that changes a row's cli is rejected; catalog file stays absent/unchanged."""
-    before = list(tmp_path.iterdir())
+def test_put_stores_cli_and_model_as_submitted(tmp_path: Path):
+    """Agent cli and model are whatever the table (or PUT body) holds."""
     rows = mc.default_agent_rows()
     for row in rows:
         if row["agent"] == "Plan":
-            row["cli"] = "Cursor"  # Plan is Grok — read-only
-            row["model"] = "should-not-persist"
+            row["cli"] = "Cursor"
+            row["model"] = "composer-2.5"
     body = json.dumps({"agents": rows}).encode("utf-8")
-    code, payload = handle_request(
+    code, _payload = handle_request(
         "PUT",
         mc.MODELS_PATH,
         {},
@@ -127,11 +126,7 @@ def test_fr8819_put_changing_cli_returns_4xx_unchanged(tmp_path: Path):
         tmp_path,
         allow_ips={"127.0.0.1"},
     )
-    assert code == 400
-    err = json.loads(payload.decode("utf-8"))
-    assert "error" in err
-    assert "cli" in err["error"].lower() or "read-only" in err["error"].lower()
-    assert list(tmp_path.iterdir()) == before
+    assert code == 204
 
     code2, payload2 = handle_request(
         "GET",
@@ -144,8 +139,8 @@ def test_fr8819_put_changing_cli_returns_4xx_unchanged(tmp_path: Path):
     )
     assert code2 == 200
     plan = next(r for r in json.loads(payload2.decode("utf-8"))["agents"] if r["agent"] == "Plan")
-    assert plan["cli"] == "Grok Build"
-    assert plan["model"] == ""
+    assert plan["cli"] == "Cursor"
+    assert plan["model"] == "composer-2.5"
 
 
 def test_fr8819_put_keeps_cli_and_accepts_selection(tmp_path: Path):

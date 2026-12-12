@@ -117,6 +117,27 @@ def _mcp_on(val: Any) -> bool:
     return bool(val)
 
 
+def mcp_stored(raw: Any) -> dict[str, bool]:
+    """MCP flags exactly as stored. Missing keys stay missing."""
+    src: Any = raw
+    if isinstance(raw, str) and raw.strip().startswith("{"):
+        try:
+            src = json.loads(raw)
+        except json.JSONDecodeError:
+            src = {}
+    if not isinstance(src, dict):
+        src = {}
+    out: dict[str, bool] = {}
+    for key, val in src.items():
+        if not isinstance(key, str):
+            continue
+        kid = key.strip()
+        if not kid:
+            continue
+        out[kid] = _mcp_on(val)
+    return out
+
+
 def mcp_map(raw: Any) -> dict[str, bool]:
     """True/false for every published MCP, plus any extra id the Weights form added.
 
@@ -242,7 +263,7 @@ def validate_agent_row(obj: Any) -> tuple[dict[str, str] | None, str]:
             "model": str(obj.get("model") or "").strip(),
             "context": str(obj.get("context") or "").strip(),
             "effort": str(obj.get("effort") or "").strip(),
-            "mcps": mcp_json(obj.get("mcps")),
+            "mcps": json.dumps(mcp_stored(obj.get("mcps")), separators=(",", ":"), sort_keys=True),
         },
         "",
     )
@@ -312,8 +333,6 @@ def _load_models_sql() -> dict[str, Any] | None:
             cli_rows = ccur.fetchall()
         except Exception:
             return None
-        if not agent_rows and not cli_rows:
-            return None
         agents = []
         for rec in agent_rows:
             if agents_have_mcps:
@@ -328,7 +347,9 @@ def _load_models_sql() -> dict[str, Any] | None:
                     "model": m,
                     "context": ctx or "",
                     "effort": eff or "",
-                    "mcps": mcp_json(mcps_raw),
+                    "mcps": json.dumps(
+                        mcp_stored(mcps_raw), separators=(",", ":"), sort_keys=True
+                    ),
                 }
             )
         clis: dict[str, Any] = {}
@@ -578,14 +599,12 @@ def agents_public_with_stale(
     agents: list[dict[str, Any]] = []
     for row in rows:
         public: dict[str, Any] = {k: str(row.get(k) or "") for k in _ROW_KEYS}
-        public["mcps"] = mcp_map(row.get("mcps"))
+        public["mcps"] = mcp_stored(row.get("mcps"))
         model = public["model"].strip()
         if model:
             ids = model_ids_for_cli(clis, public["cli"])
             if ids and model not in ids:
                 public["stale"] = True
-        if str(public.get("agent") or "") in _REMOVED_COPILOT_AGENTS:
-            continue
         agents.append(public)
     return agents
 
@@ -631,9 +650,6 @@ def load_catalog_file(home: Path | str) -> list[dict[str, str]]:
     doc = load_catalog_document(home, for_write=False)
     rows = _rows_from_payload(doc)
     if rows:
-        names = {str(r.get("agent") or "") for r in rows}
-        if names & _DROPPED_AGENTS:
-            return project_agent_rows(rows)
         return rows
     return default_agent_rows()
 
@@ -1179,7 +1195,7 @@ def _row_secretish(row: dict[str, str]) -> bool:
 
 
 def validate_put_agents(raw: Any) -> tuple[list[dict[str, str]] | None, str]:
-    """Full-replace Weights body: {\"agents\":[...]} with known agents only."""
+    """Full-replace Weights body: {\"agents\":[...]}. Every stored agent is kept."""
     if not isinstance(raw, dict):
         return None, "payload must be a JSON object"
     items = raw.get("agents")
@@ -1191,18 +1207,14 @@ def validate_put_agents(raw: Any) -> tuple[list[dict[str, str]] | None, str]:
         row, why = validate_agent_row(item)
         if row is None:
             return None, why or "invalid agent row"
-        if row["agent"] in _AGENT_CLI and row["cli"] != _AGENT_CLI[row["agent"]]:
-            return None, f"cli is read-only for {row['agent']}"
-        if row["agent"] not in _KNOWN_AGENTS and row["agent"] not in _DROPPED_AGENTS:
-            return None, f"unknown agent {row['agent']}"
+        key = row["agent"].casefold()
+        if key in seen:
+            return None, f"duplicate agent {row['agent']}"
+        seen.add(key)
         if _row_secretish(row):
             return None, "malformed JSON"
         out.append(row)
-    ordered = project_agent_rows(out)
-    missing = [r["agent"] for r in ordered if not r["agent"]]
-    if missing:
-        return None, "missing agents"
-    return ordered, ""
+    return out, ""
 
 
 def _merge_omitted_copilot_row(
@@ -1211,17 +1223,7 @@ def _merge_omitted_copilot_row(
     doc: dict[str, Any],
 ) -> list[dict[str, str]]:
     """FR #9746: when PUT omits Copilot, keep stored row or blank default."""
-    rows = _expand_legacy_copilot(rows)
-    names = {r["agent"] for r in rows}
-    if any(a in names for a in _COPILOT_KIND_AGENTS):
-        by_name = {r["agent"]: r for r in rows}
-        return [by_name[a] for a, _ in _DEFAULT_ROWS if a in by_name]
-    stored = _expand_legacy_copilot(_rows_from_payload(doc))
-    by_name = {r["agent"]: r for r in rows}
-    for agent in _COPILOT_KIND_AGENTS:
-        found = next((r for r in stored if r.get("agent") == agent), None)
-        by_name[agent] = found if found is not None else _blank_copilot_kind(agent)
-    return [by_name[a] for a, _ in _DEFAULT_ROWS if a in by_name]
+    return list(rows)
 
 
 def replace_catalog_file(home: Path | str, rows: list[dict[str, str]]) -> bool:
@@ -1284,6 +1286,265 @@ def handle_models_put(body: bytes | str, home: Path | str) -> tuple[int, bytes]:
     if changed:
         return 204, b""
     return 200, catalog_to_json(rows, home=home)
+
+
+def _json_obj(body: bytes | str) -> tuple[dict[str, Any] | None, tuple[int, bytes] | None]:
+    raw = body if isinstance(body, (bytes, bytearray)) else (body or "").encode("utf-8")
+    if len(raw) > MODELS_PUT_MAX_BYTES:
+        return None, (413, b'{"error":"body too large"}')
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None, (400, b'{"error":"malformed JSON"}')
+    try:
+        import bobreport
+
+        if bobreport.looks_like_secret(text):
+            return None, (400, b'{"error":"malformed JSON"}')
+    except ImportError:
+        pass
+    try:
+        payload = json.loads(text or "{}")
+    except json.JSONDecodeError:
+        return None, (400, b'{"error":"malformed JSON"}')
+    if not isinstance(payload, dict):
+        return None, (400, b'{"error":"payload must be a JSON object"}')
+    return payload, None
+
+
+def _ensure_mcps_column(gj: Any, agents_t: str) -> None:
+    conn = gj.raw
+    if gj.backend == "mssql":
+        try:
+            conn.execute(
+                "IF COL_LENGTH('gitjobs.AgentModel', 'McpsJson') IS NULL "
+                "ALTER TABLE gitjobs.AgentModel ADD McpsJson NVARCHAR(MAX) NULL"
+            )
+        except Exception:
+            pass
+    else:
+        try:
+            conn.execute(f"ALTER TABLE {agents_t} ADD COLUMN McpsJson TEXT")
+        except Exception:
+            pass
+
+
+def _agent_public(row: dict[str, str]) -> dict[str, Any]:
+    return agents_public_with_stale([row], {})[0]
+
+
+def _write_agent_sql(verb: str, payload: dict[str, Any]) -> tuple[int, bytes]:
+    import gitjobs_store
+
+    agent = str(payload.get("agent") or "").strip()
+    if not agent:
+        return 400, b'{"error":"missing agent"}'
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return 503, b'{"error":"catalog_unavailable"}'
+        agents_t, _clis_t = _models_tables(gj.backend)
+        _ensure_mcps_column(gj, agents_t)
+        conn = gj.raw
+        cur = conn.execute(f"SELECT Agent FROM {agents_t} WHERE Agent = ?", (agent,))
+        found = cur.fetchone()
+        if verb == "DELETE":
+            if not found:
+                return 404, b'{"error":"not found"}'
+            conn.execute(f"DELETE FROM {agents_t} WHERE Agent = ?", (agent,))
+            return 204, b""
+        if verb == "POST" and found:
+            return 409, b'{"error":"exists"}'
+        if verb == "PATCH" and not found:
+            return 404, b'{"error":"not found"}'
+        if verb == "POST":
+            row, why = validate_agent_row(payload)
+            if row is None:
+                err = json.dumps({"error": why or "invalid"}, separators=(",", ":")).encode()
+                return 400, err
+            order = conn.execute(f"SELECT COALESCE(MAX(SortOrder), -1) FROM {agents_t}").fetchone()
+            sort = int(order[0] if order and order[0] is not None else -1) + 1
+            conn.execute(
+                f"INSERT INTO {agents_t} (Agent, Cli, ModelName, ContextText, Effort, SortOrder, McpsJson) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (row["agent"], row["cli"], row["model"], row["context"], row["effort"], sort, row["mcps"]),
+            )
+            return 201, json.dumps(_agent_public(row), separators=(",", ":")).encode()
+        sets = []
+        args: list[Any] = []
+        if "cli" in payload:
+            sets.append("Cli = ?")
+            args.append(str(payload.get("cli") or "").strip())
+        if "model" in payload:
+            sets.append("ModelName = ?")
+            args.append(str(payload.get("model") or "").strip())
+        if "context" in payload:
+            sets.append("ContextText = ?")
+            args.append(str(payload.get("context") or "").strip())
+        if "effort" in payload:
+            sets.append("Effort = ?")
+            args.append(str(payload.get("effort") or "").strip())
+        if "mcps" in payload:
+            sets.append("McpsJson = ?")
+            args.append(json.dumps(mcp_stored(payload.get("mcps")), separators=(",", ":"), sort_keys=True))
+        if not sets:
+            return 400, b'{"error":"no fields"}'
+        args.append(agent)
+        conn.execute(f"UPDATE {agents_t} SET {', '.join(sets)} WHERE Agent = ?", tuple(args))
+        got = conn.execute(
+            f"SELECT Agent, Cli, ModelName, ContextText, Effort, McpsJson FROM {agents_t} WHERE Agent = ?",
+            (agent,),
+        ).fetchone()
+    if not got:
+        return 404, b'{"error":"not found"}'
+    row = {
+        "agent": got[0], "cli": got[1], "model": got[2],
+        "context": got[3] or "", "effort": got[4] or "", "mcps": got[5] or "{}",
+    }
+    return 200, json.dumps(_agent_public(row), separators=(",", ":")).encode()
+
+
+def _write_model_sql(verb: str, payload: dict[str, Any]) -> tuple[int, bytes]:
+    import gitjobs_store
+
+    cli = str(payload.get("cli") or "").strip()
+    model = str(payload.get("model") or "").strip()
+    if not cli or not model:
+        return 400, b'{"error":"cli and model required"}'
+    with gitjobs_store.open_store() as gj:
+        if gj is None:
+            return 503, b'{"error":"catalog_unavailable"}'
+        _agents_t, clis_t = _models_tables(gj.backend)
+        conn = gj.raw
+        cur = conn.execute(
+            f"SELECT Cli, ModelName FROM {clis_t} WHERE Cli = ? AND ModelName = ?",
+            (cli, model),
+        )
+        found = cur.fetchone()
+        if verb == "DELETE":
+            if not found:
+                return 404, b'{"error":"not found"}'
+            conn.execute(f"DELETE FROM {clis_t} WHERE Cli = ? AND ModelName = ?", (cli, model))
+            return 204, b""
+        if verb == "POST" and found:
+            return 409, b'{"error":"exists"}'
+        if verb == "PATCH" and not found:
+            return 404, b'{"error":"not found"}'
+        contexts = payload.get("contexts") if isinstance(payload.get("contexts"), list) else []
+        efforts = payload.get("efforts") if isinstance(payload.get("efforts"), list) else []
+        if verb == "POST":
+            order = conn.execute(
+                f"SELECT COALESCE(MAX(SortOrder), -1) FROM {clis_t} WHERE Cli = ?", (cli,)
+            ).fetchone()
+            sort = int(order[0] if order and order[0] is not None else -1) + 1
+            conn.execute(
+                f"INSERT INTO {clis_t} (Cli, ModelName, ContextsJson, EffortsJson, RefreshedAt, SortOrder) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (cli, model, json.dumps(contexts), json.dumps(efforts), None, sort),
+            )
+            code = 201
+        else:
+            sets = []
+            args = []
+            if "contexts" in payload:
+                sets.append("ContextsJson = ?")
+                args.append(json.dumps(contexts))
+            if "efforts" in payload:
+                sets.append("EffortsJson = ?")
+                args.append(json.dumps(efforts))
+            if not sets:
+                return 400, b'{"error":"no fields"}'
+            args.extend([cli, model])
+            conn.execute(
+                f"UPDATE {clis_t} SET {', '.join(sets)} WHERE Cli = ? AND ModelName = ?",
+                tuple(args),
+            )
+            code = 200
+        got = conn.execute(
+            f"SELECT ContextsJson, EffortsJson FROM {clis_t} WHERE Cli = ? AND ModelName = ?",
+            (cli, model),
+        ).fetchone()
+    contexts_out: list[Any] = []
+    efforts_out: list[Any] = []
+    if got:
+        try:
+            parsed = json.loads(got[0] or "[]")
+            contexts_out = parsed if isinstance(parsed, list) else []
+        except json.JSONDecodeError:
+            contexts_out = []
+        try:
+            parsed = json.loads(got[1] or "[]")
+            efforts_out = parsed if isinstance(parsed, list) else []
+        except json.JSONDecodeError:
+            efforts_out = []
+    body = json.dumps(
+        {"cli": cli, "model": model, "contexts": contexts_out, "efforts": efforts_out},
+        separators=(",", ":"),
+    ).encode()
+    return code, body
+
+
+def _write_agent_file(home: Path | str, verb: str, payload: dict[str, Any]) -> tuple[int, bytes]:
+    agent = str(payload.get("agent") or "").strip()
+    if not agent:
+        return 400, b'{"error":"missing agent"}'
+    with models_catalog_lock(home):
+        doc = load_catalog_document(home, for_write=True)
+        if not isinstance(doc, dict):
+            doc = empty_catalog_document()
+        agents = [r for r in _rows_from_payload(doc) if str(r.get("agent") or "").casefold() != agent.casefold()]
+        current = next((r for r in _rows_from_payload(doc) if str(r.get("agent") or "").casefold() == agent.casefold()), None)
+        if verb == "DELETE":
+            if current is None:
+                return 404, b'{"error":"not found"}'
+            doc["agents"] = agents
+            save_catalog_document(home, doc)
+            return 204, b""
+        if verb == "POST" and current is not None:
+            return 409, b'{"error":"exists"}'
+        if verb == "PATCH" and current is None:
+            return 404, b'{"error":"not found"}'
+        if verb == "POST":
+            row, why = validate_agent_row(payload)
+            if row is None:
+                return 400, json.dumps({"error": why or "invalid"}, separators=(",", ":")).encode()
+            agents.append(row)
+            doc["agents"] = agents
+            save_catalog_document(home, doc)
+            return 201, json.dumps(_agent_public(row), separators=(",", ":")).encode()
+        row = dict(current or {})
+        for key in ("cli", "model", "context", "effort"):
+            if key in payload:
+                row[key] = str(payload.get(key) or "").strip()
+        if "mcps" in payload:
+            row["mcps"] = json.dumps(mcp_stored(payload.get("mcps")), separators=(",", ":"), sort_keys=True)
+        agents.append(row)
+        doc["agents"] = agents
+        save_catalog_document(home, doc)
+    return 200, json.dumps(_agent_public(row), separators=(",", ":")).encode()
+
+
+def handle_models_http(verb: str, body: bytes | str, home: Path | str) -> tuple[int, bytes]:
+    """GET is separate. PUT replaces the agent list. POST/PATCH/DELETE one agent or one model."""
+    if verb == "PUT":
+        return handle_models_put(body, home)
+    payload, err = _json_obj(body)
+    if err is not None:
+        return err
+    assert payload is not None
+    try:
+        if "agent" in payload:
+            if _models_sql():
+                return _write_agent_sql(verb, payload)
+            return _write_agent_file(home, verb, payload)
+        if "cli" in payload or "model" in payload:
+            if not _models_sql():
+                return 503, b'{"error":"catalog_unavailable"}'
+            return _write_model_sql(verb, payload)
+        return 400, b'{"error":"agent or cli+model required"}'
+    except ModelsCatalogBusy:
+        return 503, b'{"error":"busy"}'
+    except OSError:
+        return 500, b'{"error":"write failed"}'
 
 
 # --- BOB-04 / FR #8709: seed models-valid-combos.json from shipped seed ------------
