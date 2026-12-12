@@ -39,12 +39,17 @@ def test_fr14482_publish_assert_module_and_build_wiring():
     assert "Assert-BobEarNetPublishFolder" in cli
 
 
-def test_fr14482_host_csproj_pins_self_contained_runtime():
+def test_fr14482_host_csproj_leaves_rid_to_build_bob_ear_net():
     host = _t(HOST)
-    assert "<SelfContained>true</SelfContained>" in host
-    assert "<RuntimeIdentifier>win-x64</RuntimeIdentifier>" in host
-    assert f"<RuntimeFrameworkVersion>{RUNTIME_FW}</RuntimeFrameworkVersion>" in host
-    assert "<PublishSingleFile>false</PublishSingleFile>" in host
+    assert "<RuntimeIdentifier>" not in host
+    assert "<SelfContained>" not in host
+    assert f"<RuntimeFrameworkVersion>{RUNTIME_FW}</RuntimeFrameworkVersion>" not in host
+    build = _t(BUILD)
+    assert "--self-contained" in build
+    assert "'true'" in build or '"true"' in build
+    assert "win-x64" in build
+    assert f"RuntimeFrameworkVersion=$RuntimeFrameworkVersion" in build
+    assert f"'{RUNTIME_FW}'" in build or f'"{RUNTIME_FW}"' in build
 
 
 def test_fr14482_docs_hotpatch_self_contained_playbook():

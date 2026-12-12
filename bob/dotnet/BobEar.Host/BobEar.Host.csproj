@@ -4,11 +4,7 @@
     <AssemblyName>bob-ear</AssemblyName>
     <RootNamespace>BobEar.Host</RootNamespace>
     <Description>net8 Windows service Bob ear. No compile-time reference to command or seat plugins.</Description>
-    <!-- FR #14482: fleet ear-net hotpatch must stay self-contained win-x64 (SCM 7009 if framework-dependent). -->
-    <PublishSingleFile>false</PublishSingleFile>
-    <SelfContained>true</SelfContained>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <RuntimeFrameworkVersion>8.0.31</RuntimeFrameworkVersion>
+    <!-- FR #14482: self-contained win-x64 publish is enforced in Build-BobEarNet.ps1 (not here — ubuntu host CI uses dotnet run). -->
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\agentBase\AgentBase.Core\AgentBase.Core.csproj" />
