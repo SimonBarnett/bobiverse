@@ -470,5 +470,7 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - Live /report dict labels need _depend_row_label_names in fr_hold_reason; digest parent hold blocks mrb_merge_gate even when the PR fixes the gate
 <!-- harvest-tip:intake-in_ens_5d1728015b6d MOVED from harvest PR #14514 -->
 - **Intake duplicate-line FR during open MRB (MRB #14514 / intake in_ens_5d1728015b6d):** intake duplicate-line FRs filed during open MRB may land in the same MRB fold --- verify origin/main before opening fr-N worktree. Do not park under common/.grok/skills/harvest (CAST IRON line 267).
+<!-- harvest-tip:intake-in_ens_cd83366f7eb4 MOVED from harvest PR #14523 -->
+- **Cloud MEF seat-worker-host (FR #14436 / intake in_ens_cd83366f7eb4):** POSTs the Cursor cloud agent and writes DONE or GIVEUP from the run: HTTP 2xx plus FINISHED is DONE, and the pull URL stops at the first non-URL character; non-2xx is GIVEUP reason=http-<code>. Join thinking deltas raw (subword tokens already carry word spaces). Do not relay tool_call or assistant events to the shop. A replaced seat-worker-host DLL loads on the next process only. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 
 <!-- harvest-lessons-eof -->
