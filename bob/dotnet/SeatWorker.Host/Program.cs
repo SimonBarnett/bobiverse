@@ -1,51 +1,89 @@
-using Bobiverse.SeatWorker;
+using Bobiverse.SeatWorker.Contracts;
 
-var map = Parse(args);
-var host = SeatWorkerCatalog.Host(
-    typeof(CloudCursorWorker),
-    typeof(WebBobWeights),
-    typeof(HttpCloudAgents));
-var worker = SeatWorkerCatalog.Cloud(host);
-worker.Run(new SeatJob
-{
-    Task = map["task"],
-    Repo = map["repo"],
-    Number = map["num"],
-    Prompt = File.Exists(map["prompt"]) ? File.ReadAllText(map["prompt"]) : "",
-    Shop = map["shop"],
-    OutboxPath = map["outbox"],
-    ApiKey = ReadKey(map["key"]),
-    AgentId = map.TryGetValue("agent", out var agentId) ? agentId : "",
-});
+namespace Bobiverse.SeatWorker.Host;
 
-static Dictionary<string, string> Parse(string[] argv)
+public static class Program
 {
-    var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-    for (var i = 0; i < argv.Length - 1; i += 2)
-    {
-        var key = argv[i].TrimStart('-');
-        map[key] = argv[i + 1];
-    }
-    foreach (var name in new[] { "task", "repo", "num", "prompt", "shop", "outbox", "key" })
-    {
-        if (!map.ContainsKey(name) || map[name].Length == 0)
-            throw new ArgumentException("missing --" + name);
-    }
-    return map;
-}
+    public const int ExitUsage = 1;
+    public const int ExitNoWorker = 3;
+    public const int ExitNoCloudHost = 5;
 
-static string ReadKey(string path)
-{
-    try
+    public static int Main(string[] args)
     {
-        return File.Exists(path) ? File.ReadAllText(path).Trim() : "";
+        if (args.Length > 0 && args[0] == "--self-check")
+        {
+            return SelfCheck(args.Skip(1).ToArray());
+        }
+
+        string workerKind = "";
+        string installRoot = "";
+        string seatDir = "";
+        string jobConfig = "";
+        for (int i = 0; i < args.Length; i++)
+        {
+            string a = args[i];
+            if (a == "--worker" && i + 1 < args.Length)
+            {
+                workerKind = args[++i];
+            }
+            else if (a == "--install-root" && i + 1 < args.Length)
+            {
+                installRoot = args[++i];
+            }
+            else if (a == "--seat-dir" && i + 1 < args.Length)
+            {
+                seatDir = args[++i];
+            }
+            else if (a == "--job-config" && i + 1 < args.Length)
+            {
+                jobConfig = args[++i];
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(workerKind)
+            || string.IsNullOrWhiteSpace(installRoot)
+            || string.IsNullOrWhiteSpace(seatDir)
+            || string.IsNullOrWhiteSpace(jobConfig))
+        {
+            Console.Error.WriteLine("usage: seat-worker-host --worker <kind> --install-root <path> --seat-dir <path> --job-config <path>");
+            return ExitUsage;
+        }
+
+        string workersDir = Path.Combine(AppContext.BaseDirectory, "workers");
+        var catalog = WorkerCatalog.Load(workersDir);
+        ISeatWorker? worker = catalog.Resolve(workerKind);
+        if (worker is null)
+        {
+            Console.Error.WriteLine("no_worker kind=" + workerKind);
+            return ExitNoWorker;
+        }
+
+        var context = new SeatWorkerContext
+        {
+            InstallRoot = installRoot,
+            SeatDir = seatDir,
+            JobConfigPath = jobConfig,
+        };
+        return worker.Run(context);
     }
-    catch (UnauthorizedAccessException)
+
+    static int SelfCheck(string[] args)
     {
-        return "";
-    }
-    catch (IOException)
-    {
-        return "";
+        string mode = args.Length > 0 ? args[0] : "";
+        if (mode == "catalog")
+        {
+            string dir = args.Length > 1 ? args[1] : Path.Combine(AppContext.BaseDirectory, "workers");
+            var catalog = WorkerCatalog.Load(dir);
+            Console.WriteLine("workers=" + catalog.Workers.Count);
+            foreach (var w in catalog.Workers)
+            {
+                Console.WriteLine(w.Metadata.WorkerKind ?? "");
+            }
+
+            return 0;
+        }
+
+        Console.Error.WriteLine("unknown self-check");
+        return ExitUsage;
     }
 }

@@ -47,10 +47,10 @@
   Never touches Ergo, never kills seats, never deletes the -RepoRoot install tree.
 
 .EXAMPLE
-  ..\scripts\Clear-BobiverseJobWorktrees.ps1 -RepoRoot C:\ai\bob -KeepPath $env:TEMP\bobiverse-fr877-wt
+  .\common\scripts\Clear-BobiverseJobWorktrees.ps1 -RepoRoot C:\ai\bob -KeepPath $env:TEMP\bobiverse-fr877-wt
 
 .EXAMPLE
-  ..\scripts\Clear-BobiverseJobWorktrees.ps1 -PruneClosedJobs -DiscoverRepoRoots -MaxExtraJobTrees -1 -SkipSeatDisk
+  .\common\scripts\Clear-BobiverseJobWorktrees.ps1 -PruneClosedJobs -DiscoverRepoRoots -MaxExtraJobTrees -1 -SkipSeatDisk
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(

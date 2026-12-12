@@ -17,6 +17,7 @@ NEED_PS = pytest.mark.skipif(not PS, reason="powershell or pwsh required")
 
 _EXISTING = (
     "BobReportWebhook",
+    "BobReportWsWebhook",
     "BobDigestWebhook",
     "BobGitWebhook",
     "BobIntakeWebhook",

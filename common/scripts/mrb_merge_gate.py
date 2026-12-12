@@ -604,6 +604,17 @@ def fetch_issue_labels(repo: str, issue_num: int, *, token: str | None = None) -
     return []
 
 
+def fetch_issue_state(repo: str, issue_num: int, *, token: str | None = None) -> str:
+    """Return GitHub issue state (``open`` / ``closed``) or empty when unknown."""
+    data = _gh_api_json(
+        f"https://api.github.com/repos/{repo}/issues/{int(issue_num)}",
+        token=token,
+    )
+    if isinstance(data, dict):
+        return str(data.get("state") or "").strip().lower()
+    return ""
+
+
 def resolve_linked_fr_hold(
     repo: str,
     pr_body: str | None,
@@ -611,13 +622,20 @@ def resolve_linked_fr_hold(
     *,
     token: str | None = None,
     fetch_labels: Callable[..., list[dict]] | None = None,
+    fetch_state: Callable[..., str] | None = None,
 ) -> tuple[bool, str | None]:
-    """FR #9114: (checked, hold_reason). hold_reason set when a linked FR is held."""
+    """FR #9114: (checked, hold_reason). hold_reason set when a linked FR is held.
+
+    FR #10105: leftover ``hold`` on a CLOSED linked issue does not block merge.
+    """
     nums = linked_fr_issue_numbers(pr_body, comments)
     if not nums:
         return False, None
     getter = fetch_labels or fetch_issue_labels
+    state_getter = fetch_state or fetch_issue_state
     for n in nums:
+        if state_getter(repo, n, token=token) == "closed":
+            continue
         labels = getter(repo, n, token=token)
         if issue_has_hold_label(labels):
             return True, f"{repo}#{n} label=hold"

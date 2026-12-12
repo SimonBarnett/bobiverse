@@ -77,6 +77,53 @@ function Read-JsonFile {
     }
 }
 
+function Test-BobExceptionDiskFull {
+    param($ErrorRecordOrException)
+    $msg = ''
+    $ex = $null
+    if ($ErrorRecordOrException -is [System.Management.Automation.ErrorRecord]) {
+        $ex = $ErrorRecordOrException.Exception
+        $msg = [string]$ex.Message
+        if ($ex.InnerException) { $msg += ' ' + [string]$ex.InnerException.Message }
+    }
+    elseif ($ErrorRecordOrException -is [System.Exception]) {
+        $ex = $ErrorRecordOrException
+        $msg = [string]$ex.Message
+        if ($ex.InnerException) { $msg += ' ' + [string]$ex.InnerException.Message }
+    }
+    else { $msg = [string]$ErrorRecordOrException }
+    if ($msg -match '(?i)not enough space on the disk|no space left on device|disk full') { return $true }
+    if ($ex -is [System.IO.IOException]) {
+        $code = $ex.HResult -band 0xFFFF
+        if ($code -eq 0x70 -or $code -eq 112) { return $true }
+    }
+    return $false
+}
+
+function Invoke-BobSeatDiskReclaimBestEffort {
+    # FR #14476: one reclaim pass per process on ENOSPC (SeatDisk before capacity intake).
+    if ($script:BobSeatDiskReclaimThisProcess) { return }
+    $script:BobSeatDiskReclaimThisProcess = $true
+    try {
+        $roots = @()
+        if ($env:BOB_INSTALL_ROOT -and $env:BOB_INSTALL_ROOT.Trim()) {
+            $roots += $env:BOB_INSTALL_ROOT.Trim()
+        }
+        $roots += (Split-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) -Parent)
+        foreach ($r in @($roots)) {
+            if (-not $r) { continue }
+            foreach ($rel in @('common\scripts\Clear-BobiverseSeatDisk.ps1', 'scripts\Clear-BobiverseSeatDisk.ps1')) {
+                $p = Join-Path $r $rel
+                if (-not (Test-Path -LiteralPath $p)) { continue }
+                $sid = if ($env:GROK_SESSION_ID) { [string]$env:GROK_SESSION_ID } else { '' }
+                & $p -Reclaim -KeepSessionId $sid -ErrorAction SilentlyContinue | Out-Null
+                return
+            }
+        }
+    }
+    catch { }
+}
+
 function Write-JsonFile {
     param(
         [Parameter(Mandatory)][string]$Path,
@@ -87,7 +134,21 @@ function Write-JsonFile {
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
     }
     $json = $Object | ConvertTo-Json -Depth 12
-    [IO.File]::WriteAllText($Path, $json)
+    try {
+        [IO.File]::WriteAllText($Path, $json)
+    }
+    catch {
+        if (-not (Test-BobExceptionDiskFull $_)) { throw }
+        # FR #14476: reclaim seat disk then retry peer/config JSON writes once.
+        Invoke-BobSeatDiskReclaimBestEffort
+        try {
+            [IO.File]::WriteAllText($Path, $json)
+        }
+        catch {
+            if (Test-BobExceptionDiskFull $_) { throw }
+            throw
+        }
+    }
 }
 
 function Read-Overlay {

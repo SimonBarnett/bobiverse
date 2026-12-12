@@ -8,5 +8,8 @@
     <Description>Weights lookup shared by Plan, Priority, and Jeeves.</Description>
     <DefaultItemExcludes>$(DefaultItemExcludes);AgentBase.Tests/**</DefaultItemExcludes>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="AgentBase.Tests/**" />
+  </ItemGroup>
 </Project>
 
