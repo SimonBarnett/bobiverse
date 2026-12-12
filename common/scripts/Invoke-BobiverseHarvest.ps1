@@ -537,6 +537,16 @@ if (Test-HarvestFailSupersedeProcessLoop -SummaryText $Summary -LessonLines $Les
     return
 }
 
+# FR #14427: pytest harvest -Lesson/-Summary fixture copy is not a real playbook
+# (test_fr4176_harvest_skip_closed_wrong_book negative control; class PR #14425).
+function Test-HarvestPytestFixtureLesson([string]$SummaryText, [string[]]$LessonLines) {
+    $joined = (@([string]$SummaryText) + @($LessonLines)) -join "`n"
+    if ($joined -match '(?i)PYTEST-FIXTURE') { return $true }
+    if ($joined -match '(?i)OutboxDir defaults to LocalAppData Bobiverse harvest-outbox') { return $true }
+    if ($joined -match '(?i)harvest OutboxDir path must stay under LocalAppData on WinPS') { return $true }
+    return $false
+}
+
 # FR #9627: CAST IRON - intervention harvest without a linked product ircJeeves FR fails closed.
 # MONITORING !assign/!sweep/heal bridges must cite #N / FR #N / bobiverse#N the same turn.
 function Test-HarvestInterventionMissingFr([string]$SummaryText, [string[]]$LessonLines) {
@@ -1412,7 +1422,10 @@ $bobiverseBook = (
     ($Repo -match '(?i)^SimonBarnett/bobiverse$') -or
     ($bookName -match '^(?i)(harvest|bobiverse-)')
 )
-if (-not $DryRun -and $realLessonLines.Count -gt 0 -and $skillBookPath -and $bobiverseBook -and -not $ExistingPrUrl) {
+if (Test-HarvestPytestFixtureLesson -SummaryText $Summary -LessonLines $realLessonLines) {
+    Write-Host 'INFO FR #14427 Ensure-BobiverseHarvestSkillPr skipped: pytest fixture lesson/summary (not a playbook)'
+}
+if (-not $DryRun -and $realLessonLines.Count -gt 0 -and $skillBookPath -and $bobiverseBook -and -not $ExistingPrUrl -and -not (Test-HarvestPytestFixtureLesson -SummaryText $Summary -LessonLines $realLessonLines)) {
     $ensureUrl = Ensure-BobiverseHarvestSkillPr -RepoName $Repo -Book $bookName -SkillPath $skillBookPath -LessonLines $realLessonLines -SummaryText $Summary -FileEntries $files -Seat $seatNick
     $ensureCovered = $false
     if ($script:EnsureHarvestSkillPrLast -and $script:EnsureHarvestSkillPrLast.state -eq 'lesson_already_covered') {
