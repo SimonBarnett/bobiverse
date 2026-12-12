@@ -464,4 +464,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - mrb_merge_gate PASS board must put **Verdict:** PASS within 400 chars of ## MRB board or gate exits 2 --- post a short gate comment first, long evidence can follow
 <!-- harvest-tip:intake-in_ens_950ac9f6f4b2 -->
 - Post hand-back on same cloud seat: when chair re-ACKs MRB after procedural self-MRB GIVEUP, complete hostile review and DONE PASS; late merge while gating still OK when origin/main carries acceptance.
+<!-- harvest-tip:intake-in_ens_579da0b7916f MOVED from harvest PR #14467 -->
+- **FR #14006 cloud-agent test pin drift (MRB #14463 / intake in_ens_579da0b7916f):** when legacy `test_agent_error_posts_intake` in `test_ear_cloud_workers.py` still asserts `dedupe_key==idempotency_key` after FR #14006, update pins to machine-scoped `dedupe_key` vs nick+job `idempotency_key` and pair-run `test_fr14006_cloud_seat_receipt_hygiene.py`. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-lessons-eof -->
