@@ -1134,6 +1134,9 @@ if (-not $namedBook -and $bookName -eq 'harvest') {
     } elseif ($inferBlob -match 'fleet-ops|hotpatch') {
         $bookName = 'bobiverse-fleet-ops'
         Write-Host "INFO FR #3004 inferred skill_book=bobiverse-fleet-ops from Summary/Lesson cues"
+    } elseif ($inferBlob -match 'disk_starvation|disk starvation|is_disk_intake_issue_blob') {
+        $bookName = 'bobiverse-jeeves-agent-disk-starvation'
+        Write-Host 'INFO FR #14439 inferred skill_book=bobiverse-jeeves-agent-disk-starvation from disk_starvation cues'
     } elseif ($inferBlob -match 'tools/monitor|monitor_tip_sync|invoke-jeevesmonitorcheck|test-jeevesmonitor|monitor blob') {
         $bookName = 'bobiverse-jeeves-monitor'
         Write-Host "INFO FR #14154 inferred skill_book=bobiverse-jeeves-monitor from monitor tools/Invoke cues"
