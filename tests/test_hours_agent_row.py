@@ -1,6 +1,7 @@
 """FR #14414: models catalog agent list includes Hours beside Plan, Priority, and Jeeves."""
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -30,3 +31,13 @@ def test_project_agent_rows_synthesizes_hours_when_store_omits_it():
     assert "Hours" in names
     hours = next(r for r in rows if r["agent"] == "Hours")
     assert hours["cli"] == "Grok Build"
+
+
+def test_example_catalog_json_hours_follows_jeeves():
+    """Digest-home example keeps Hours beside Plan, Priority, and Jeeves."""
+    path = ROOT / "common" / "defaults" / "models-catalog.example.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    names = [row["agent"] for row in data["agents"]]
+    for peer in _PEER_AGENTS:
+        assert peer in names
+    assert names.index("Hours") == names.index("Jeeves") + 1
