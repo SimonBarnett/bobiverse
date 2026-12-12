@@ -62,6 +62,8 @@ Never invent a hand `Remove-Item` list of `C:\ai\*` wt trees (FR #2727). Prefer 
 - Chair: on disk GIVEUP/NACK, auto-file the machine-pinned issue (`require_machine: <machine>`) if missing.
 - Monitor: `disk_starvation` every cycle (this skill).
 - Candidate FR: warn before the disk fills; prune stale worktrees after DONE without waiting for starvation.
+<!-- harvest-tip:intake-in_ens_2d93d20b21ca -->
+- **FR #14431:** when disk intake lacks `require_machine:`, `disk_starvation` parses `_source machine=` footer and `<machine> C:` title only when `is_disk_intake_issue_blob` passes, before the FR #14109 queue probe.
 
 ## Stop rules
 
