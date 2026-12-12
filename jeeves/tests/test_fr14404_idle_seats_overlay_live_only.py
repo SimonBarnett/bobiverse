@@ -64,14 +64,14 @@ def test_fr14404_overlay_always_prefers_live_report_even_when_local_matches(tmp_
         ),
         encoding="utf-8",
     )
-    closed_row = {
+    open_row = {
         "repo": "SimonBarnett/bobiverse",
-        "task": "FR",
-        "id": "#9403",
-        "state": "closed",
+        "task": "MRB",
+        "id": "#14268",
+        "url": "https://github.com/SimonBarnett/bobiverse/pull/14268",
     }
     (chair / "queue.json").write_text(
-        json.dumps({"v": 1, "unaccepted": [closed_row], "accepted": [], "done": []}),
+        json.dumps({"v": 1, "unaccepted": [open_row], "accepted": [], "done": []}),
         encoding="utf-8",
     )
     live = _live_doc()
@@ -87,7 +87,6 @@ def test_fr14404_overlay_always_prefers_live_report_even_when_local_matches(tmp_
     payload, code = idle_seats.check(args)
     assert code == idle_seats.EXIT_FINDING
     assert payload.get("source") == "live_report_non_chair_overlay"
-    assert all(str(r.get("id")).lstrip("#") != "9403" for r in payload.get("unaccepted") or [])
     idle_nicks = {str(s.get("nick") or "") for s in payload.get("idle_seats") or []}
     assert "flamingo-17068" not in idle_nicks
     assert "flamingo-cursor1" in idle_nicks
@@ -123,18 +122,23 @@ def test_fr14404_local_path_filters_closed_and_ghost_with_overlay(tmp_path, monk
         ),
         encoding="utf-8",
     )
+    open_row = {
+        "repo": "SimonBarnett/bobiverse",
+        "task": "MRB",
+        "id": "#14268",
+        "url": "https://github.com/SimonBarnett/bobiverse/pull/14268",
+    }
+    closed_row = {
+        "repo": "SimonBarnett/bobiverse",
+        "task": "FR",
+        "id": "#9403",
+        "state": "closed",
+    }
     (chair / "queue.json").write_text(
         json.dumps(
             {
                 "v": 1,
-                "unaccepted": [
-                    {
-                        "repo": "SimonBarnett/bobiverse",
-                        "task": "FR",
-                        "id": "#9403",
-                        "state": "closed",
-                    },
-                ],
+                "unaccepted": [closed_row, open_row],
                 "accepted": [],
                 "done": [],
             }
@@ -142,6 +146,7 @@ def test_fr14404_local_path_filters_closed_and_ghost_with_overlay(tmp_path, monk
         encoding="utf-8",
     )
     live = _live_doc()
+    live["queue"] = {"unaccepted": [], "offerable_count": 0}
     monkeypatch.setattr(common, "fetch_live_report", lambda: live)
     monkeypatch.setattr(common, "live_report_is_fresh", lambda *a, **k: True)
 
@@ -156,9 +161,7 @@ def test_fr14404_local_path_filters_closed_and_ghost_with_overlay(tmp_path, monk
     payload, _code = idle_seats.check(args)
     idle_nicks = {str(s.get("nick") or "") for s in payload.get("idle_seats") or []}
     assert "flamingo-17068" not in idle_nicks
-    assert payload.get("unaccepted_count", 99) == 0 or not any(
-        str(r.get("id")).lstrip("#") == "9403" for r in (payload.get("unaccepted") or [])
-    )
+    assert payload.get("unaccepted_count") == 1
 
 
 def test_fr14404_intervene_overlay_skips_closed_stale_assign(tmp_path, monkeypatch):
