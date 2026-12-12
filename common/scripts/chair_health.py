@@ -98,6 +98,7 @@ DEFAULT_RESYNC_REPOS = (
     "SimonBarnett/a-search",
     "SimonBarnett/priority-mcp",
     "SimonBarnett/plan-mcp",  # FR #14377 harvest-lesson MRB resync
+    "SimonBarnett/jeeves-mcp",  # FR #14405 open MERGEABLE MRB resync
     "SimonBarnett/bobiverse",
     "SimonBarnett/xai-cookbook",
     "SimonBarnett/Club-Madeira",
