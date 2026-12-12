@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -6,5 +6,7 @@
     <RootNamespace>Bobiverse.AgentBase</RootNamespace>
     <AssemblyName>AgentBase</AssemblyName>
     <Description>Weights lookup shared by Plan, Priority, and Jeeves.</Description>
+    <DefaultItemExcludes>$(DefaultItemExcludes);AgentBase.Tests/**</DefaultItemExcludes>
   </PropertyGroup>
 </Project>
+

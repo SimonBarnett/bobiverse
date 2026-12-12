@@ -1940,6 +1940,43 @@ def read_build(install_root: Path | str) -> str:
     return "unknown"
 
 
+def cloud_worker_host_exe(install_root: Path | str) -> str:
+    """Built MEF host. Cloud seats start this part, not agent.cmd."""
+    root = Path(install_root)
+    for rel in (
+        Path("bob") / "dotnet" / "SeatWorker.Host" / "bin" / "Release" / "net8.0" / "seat-worker-host.exe",
+        Path("bob") / "dotnet" / "SeatWorker.Host" / "bin" / "Debug" / "net8.0" / "seat-worker-host.exe",
+    ):
+        path = root / rel
+        if path.is_file():
+            return str(path)
+    return ""
+
+
+def cursor_cloud_key_file(install_root: Path | str) -> str:
+    """Path the MEF host reads. Missing or unreadable becomes NACK reason=no_cloud_key."""
+    root = Path(install_root)
+    for rel in (
+        Path("config") / "cursor.api.key",
+        Path("bob") / "config" / "cursor.api.key",
+    ):
+        path = root / rel
+        if path.is_file():
+            return str(path)
+    return str(root / "config" / "cursor.api.key")
+
+
+def cloud_job_prompt(assign: str, task: str, repo: str, num: str) -> str:
+    """Work text for the cloud VM. It cannot see the seat outbox, so it must not write DONE."""
+    kind = (task or "FR").upper()
+    return (
+        f"{(assign or '').strip()}\n"
+        f"This job is {kind} {repo}#{num}. Open a pull request against main. Do not merge. "
+        "Use the MCP servers attached to this agent. "
+        "Do not write IRC, DONE, NACK, or an outbox file. The seat program posts the result."
+    )
+
+
 def resolve_cursor_cloud_api_key(
     install_root: Path | str,
     env: dict[str, str] | None = None,
@@ -3581,185 +3618,51 @@ def run_one_seat(
                         log=log,
                     )
                     continue
-                exe, profile = resolve_agent_cmd(key_env if key_env is not None else None)
-                _cu = str(
-                    (key_env or os.environ).get("BOB_CLOUD_USER")
-                    or os.environ.get("BOB_CLOUD_USER")
-                    or ""
-                ).strip().lstrip(">")
-                if _cu:
-                    _drive = (os.environ.get("SystemDrive") or "C:").rstrip("\\")
-                    _chome = Path(_drive + "\\Users") / _cu
-                    _acmd = _chome / "AppData" / "Local" / "cursor-agent" / "agent.cmd"
-                    if _acmd.is_file():
-                        exe, profile = str(_acmd), str(_chome)
-
-                if not exe:
+                host = cloud_worker_host_exe(install_root)
+                if not host:
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _receipt(wire, "outbox")
-                    log(log_line("cloud-agent-failure", nick, job=job, reason="no_agent_cmd"))
+                    _receipt("reason=no_cloud_host", "outbox")
+                    log(log_line("NACK", nick, task=parsed["task"], job=job, reason="no_cloud_host"))
                     report_agent_error(
-                        nick=nick, job=job, reason="no_agent_cmd", detail="agent.cmd missing",
+                        nick=nick, job=job, reason="no_cloud_host",
+                        detail="seat-worker-host.exe missing",
                         install_root=install_root, log=log,
                     )
                     continue
-                child_env = agent_child_env(profile, key_env if key_env is not None else None)
-                cloud_user = str(
-                    child_env.get("BOB_CLOUD_USER") or os.environ.get("BOB_CLOUD_USER") or ""
-                ).strip()
-                if cloud_user:
-                    child_env["BOB_CLOUD_USER"] = cloud_user
-                    child_env.pop("CURSOR_API_KEY", None)
-                    child_env.pop("CURSOR_API_ENDPOINT", None)
-                else:
-                    bind_cursor_cloud_api_key(child_env, install_root)
-                prime_cloud_seat_config(child_env, install_root)
-                gh_source = apply_seat_gh(child_env, install_root=install_root)
-                workspace = ""
-                workspace_exc: BaseException | None = None
-                try:
-                    workspace = prepare_seat_workspace(
-                        workspace_for_repo(
-                            parsed["repo"], install_root, env=child_env
-                        ),
-                        nick,
-                        parsed["num"],
-                        repo=parsed["repo"],
-                        mcp_home=child_env.get("USERPROFILE") or None,
-                        install_root=install_root,
-                        seat_env=child_env,
-                    )
-                except Exception as exc:
-                    workspace_exc = exc
-                why = workspace_failure_reason(workspace_exc, workspace)
-                if why:
-                    wire = (
-                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
-                        f"reason={why}"
-                    )
-                    _receipt(wire, "outbox")
-                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason=why))
-                    report_agent_error(
-                        nick=nick, job=job, reason=why,
-                        detail="git worktree add timed out" if why == "worktree_timeout" else "no local git checkout for the repo; refused empty Cursor workspace",
-                        install_root=install_root, log=log,
-                    )
-                    continue
-                try:
-                    prompt = job_prompt(
-                        trailing.strip(),
-                        parsed["task"],
-                        parsed["repo"],
-                        parsed["num"],
-                        shop,
-                        str(outbox),
-                        nick,
-                        install_root=install_root,
-                    )
-                except Exception as exc:
-                    # ACK is already on the wire. Leaving the exception to the
-                    # seat retry loop offers the same job again with no GIVEUP.
-                    why = type(exc).__name__ or "error"
-                    wire = (
-                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
-                        f"reason={why}"
-                    )
-                    _receipt(wire, "outbox")
-                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason=why))
-                    report_agent_error(
-                        nick=nick,
-                        job=job,
-                        reason=why,
-                        detail=safe_irc_reason(str(exc)) or why,
-                        install_root=install_root,
-                        log=log,
-                        exc=exc,
-                    )
-                    continue
-                if gh_source == "none":
-                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
-                    _receipt(wire, "outbox")
-                    _receipt("reason=no_git_token", "outbox")
-                    log(log_line("NACK", nick, task=parsed["task"], job=job, reason="no_git_token"))
-                    report_agent_error(
-                        nick=nick, job=job, reason="no_git_token",
-                        detail="no GH_TOKEN and no github.token file",
-                        install_root=install_root, log=log,
-                    )
-                    continue
-                token_msg = cursor_tokens_message(exe, install_root)
-                if token_msg:
-                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
-                    _receipt(wire, "outbox")
-                    _receipt(f"reason={token_msg}", "outbox")
-                    log(log_line("NACK", nick, task=parsed["task"], job=job, reason="no_tokens_remaining"))
-                    leave_shop(
-                        sock, nick, reason="no_tokens_remaining", detail=token_msg,
-                        install_root=install_root, log=log,
-                    )
-                    return "no_tokens_remaining"
                 run_dir = outbox.parent / "run"
-                launcher = run_dir / "launch-cursor.ps1"
-                argv = cursor_worker_argv(
-                    exe,
-                    workspace,
-                    prompt,
-                    run_dir,
-                    mcp_home=child_env.get("USERPROFILE") or None,
+                run_dir.mkdir(parents=True, exist_ok=True)
+                prompt = cloud_job_prompt(
+                    trailing.strip(), parsed["task"], parsed["repo"], parsed["num"]
                 )
-                if not launcher.is_file():
-                    wire = (
-                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
-                        "reason=launch_failed"
-                    )
-                    _receipt(wire, "outbox")
-                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason="launch_failed"))
-                    report_agent_error(
-                        nick=nick, job=job, reason="launch_failed",
-                        detail="launch-cursor.ps1 missing after build_launch",
-                        install_root=install_root, log=log,
-                    )
-                    continue
-                launch_detail = cloud_launch_invocation_missing_detail(launcher)
-                if launch_detail:
-                    wire = (
-                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
-                        "reason=launch_failed"
-                    )
-                    _receipt(wire, "outbox")
-                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason="launch_failed"))
-                    report_agent_error(
-                        nick=nick, job=job, reason="launch_failed",
-                        detail=launch_detail,
-                        install_root=install_root, log=log,
-                    )
-                    continue
-                child_env["BOB_OUTBOX"] = str(outbox)
-                child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
-                write_skill_dag_mcp(
-                    workspace,
-                    child_env.get("USERPROFILE") or "",
-                    grok_home=str(run_dir / "grok-home"),
-                )
+                prompt_path = run_dir / "cloud-prompt.txt"
+                prompt_path.write_text(prompt, encoding="utf-8")
                 agent_log = seat_agent_log(outbox.parent)
                 out_off = outbox.stat().st_size
-                via_path = run_dir / "launch-via.txt"
-                launcher_name = "agent.cmd"
-                if via_path.is_file():
-                    launcher_name = via_path.read_text(encoding="utf-8").strip() or launcher_name
                 log(log_line(
                     "route", nick, task=parsed["task"], job=job, model=model,
-                    launcher=launcher_name, gh=gh_source,
-                    session=cursor_session_label(child_env),
+                    launcher="seat-worker-host",
                 ))
                 _set_cloud_active_job(nick, job)
                 try:
                     append_agent_log(agent_log, f"launch {parsed['task']} {job}")
-                    proc = start_agent_process(
-                        argv,
-                        cwd=workspace or "",
-                        env=child_env,
-                        seat_dir=outbox.parent,
+                    proc = subprocess.Popen(
+                        [
+                            host,
+                            "--task", parsed["task"],
+                            "--repo", parsed["repo"],
+                            "--num", str(parsed["num"]),
+                            "--prompt", str(prompt_path),
+                            "--shop", shop,
+                            "--outbox", str(outbox),
+                            "--key", cursor_cloud_key_file(install_root),
+                        ],
+                        cwd=str(outbox.parent),
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
                     )
                     has_work = True
                     finished = False
