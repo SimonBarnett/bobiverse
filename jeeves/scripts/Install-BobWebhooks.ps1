@@ -46,6 +46,7 @@ if (-not (Test-Path -LiteralPath $PhysicalPath)) {
 # client Redirect to /report, so digest-ok XOR report-hang is observable.
 $rules = @(
     @{ Name = 'BobReportWebhook'; Match = '^bob/v1/report$'; Url = "$Backend/bob/v1/report" },
+    @{ Name = 'BobReportWsWebhook'; Match = '^bob/v1/report/ws$'; Url = "$Backend/bob/v1/report/ws" },
     @{ Name = 'BobDigestWebhook'; Match = '^bob/v1/digest$'; Url = "$Backend/bob/v1/digest" },
     @{ Name = 'BobGitWebhook'; Match = '^bob/v1/git$'; Url = "$Backend/bob/v1/git" },
     @{ Name = 'BobGitcustWebhook'; Match = '^bob/v1/gitcust$'; Url = "$Backend/bob/v1/gitcust" },
@@ -68,6 +69,10 @@ $rewriteXml = @"
         <rule name="BobReportWebhook" stopProcessing="true">
           <match url="^bob/v1/report$" ignoreCase="true" />
           <action type="Rewrite" url="$Backend/bob/v1/report" />
+        </rule>
+        <rule name="BobReportWsWebhook" stopProcessing="true">
+          <match url="^bob/v1/report/ws$" ignoreCase="true" />
+          <action type="Rewrite" url="$Backend/bob/v1/report/ws" />
         </rule>
         <rule name="BobDigestWebhook" stopProcessing="true">
           <match url="^bob/v1/digest$" ignoreCase="true" />
@@ -339,6 +344,15 @@ function Get-BobOwnedRuleXml {
         </rule>
 "@
         }
+        'BobReportWsWebhook' {
+            # FR #14466: digest report websocket (WebSocket upgrade), not GET /bob/v1/report.
+            return @"
+        <rule name="BobReportWsWebhook" stopProcessing="true">
+          <match url="^bob/v1/report/ws$" ignoreCase="true" />
+          <action type="Rewrite" url="$BackendUrl/bob/v1/report/ws" />
+        </rule>
+"@
+        }
         'BobDigestWebhook' {
             # FR #9864: rewrite to backend digest (fast last-good), not Redirect to report.
             return @"
@@ -538,6 +552,7 @@ Write-Host "INFO restored `$cfg from `$bak"
 
 $script:BobOwnedRuleNames = @(
     'BobReportWebhook',
+    'BobReportWsWebhook',
     'BobDigestWebhook',
     'BobGitWebhook',
     'BobGitcustWebhook',

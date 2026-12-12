@@ -84,17 +84,49 @@ def test_resolve_linked_fr_hold_with_fake_labels():
     def clear(repo, n, token=None):
         return [{"name": "feature-request"}]
 
+    def open_only(_repo, n, token=None):
+        return "open"
+
     checked, reason = gate.resolve_linked_fr_hold(
-        "SimonBarnett/bobiverse", body, comments, fetch_labels=held
+        "SimonBarnett/bobiverse",
+        body,
+        comments,
+        fetch_labels=held,
+        fetch_state=open_only,
     )
     assert checked is True
     assert reason and "8677" in reason
 
     checked2, reason2 = gate.resolve_linked_fr_hold(
-        "SimonBarnett/bobiverse", body, comments, fetch_labels=clear
+        "SimonBarnett/bobiverse",
+        body,
+        comments,
+        fetch_labels=clear,
+        fetch_state=open_only,
     )
     assert checked2 is True
     assert reason2 is None
+
+
+def test_linked_fr_hold_ignored_when_linked_issue_closed_fr10105():
+    """Class of MRB #14497: Closes #14494 with stale hold label after digest close."""
+    body = "Closes SimonBarnett/bobiverse#8677"
+
+    def held(_repo, n, token=None):
+        return [{"name": "hold"}] if int(n) == 8677 else []
+
+    def closed(_repo, n, token=None):
+        return "closed" if int(n) == 8677 else "open"
+
+    checked, reason = gate.resolve_linked_fr_hold(
+        "SimonBarnett/bobiverse",
+        body,
+        None,
+        fetch_labels=held,
+        fetch_state=closed,
+    )
+    assert checked is True
+    assert reason is None
 
 
 def test_skill_documents_fr9114_linked_fr_hold():

@@ -16,7 +16,8 @@ namespace BobDialogs
     {
         // Shared with --dump-weights-columns (exact order is BOB-12 S1 acceptance).
         public static readonly string[] McpIds = new string[] {
-            "plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp"
+            "plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp",
+            "workiq", "aws-mcp", "ionoscloud-docs"
         };
 
         public static readonly string[] ColumnHeaders = new string[] {
@@ -25,15 +26,29 @@ namespace BobDialogs
 
         readonly string installRoot;
         DataGridView grid;
-        CheckedListBox mcpList;
+        Panel mcpList;
         Label mcpCaption;
         string mcpShown;
         bool mcpBind;
         List<string> mcpIdOrder = new List<string>();
+        Dictionary<string, string> mcpNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> mcpUrls = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> mcpDescs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, string[]> KnownMcps = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "plan-mcp", new[] { "Plan", "https://plan-mcp.ntsa.uk/mcp", "Plan catalog and skills" } },
+            { "priority-mcp", new[] { "Priority", "https://priority-mcp.ntsa.uk/mcp", "Priority catalog and skills" } },
+            { "bob-mcp", new[] { "Bob", "https://bob-mcp.ntsa.uk/mcp", "Bob fleet skills" } },
+            { "jeeves-mcp", new[] { "Jeeves", "https://jeeves-mcp.ntsa.uk/mcp", "Jeeves chair catalog and health" } },
+            { "workiq", new[] { "Work IQ", "https://workiq.svc.cloud.microsoft/mcp", "Outlook mail, calendar, and Teams as the signed-in user" } },
+            { "aws-mcp", new[] { "AWS", "https://aws-mcp.us-east-1.api.aws/mcp", "AWS account tools" } },
+            { "ionoscloud-docs", new[] { "IONOS Cloud docs", "https://docs.ionos.com/cloud/~gitbook/mcp", "IONOS Cloud public documentation" } },
+        };
         Dictionary<string, Dictionary<string, bool>> mcpByAgent =
             new Dictionary<string, Dictionary<string, bool>>(StringComparer.OrdinalIgnoreCase);
         Label status;
         Button refresh;
+        Button addMcp;
         Button save;
         Button close;
         int loadBusy;
@@ -51,7 +66,7 @@ namespace BobDialogs
             Text = "Bob - Weights";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(800, 568);
+            ClientSize = new Size(800, 620);
             MaximizeBox = false;
             MinimizeBox = false;
             TopMost = true;
@@ -120,31 +135,39 @@ namespace BobDialogs
             mcpCaption.Size = new Size(776, 18);
             mcpCaption.Text = "MCPs";
 
-            mcpList = new CheckedListBox();
+            mcpList = new Panel();
             mcpList.Name = "weightsMcpList";
             mcpList.Location = new Point(12, 214);
-            mcpList.Size = new Size(776, 254);
-            mcpList.CheckOnClick = true;
-            mcpList.IntegralHeight = false;
+            mcpList.Size = new Size(776, 248);
+            mcpList.AutoScroll = true;
+            mcpList.BorderStyle = BorderStyle.FixedSingle;
             mcpList.Font = new Font("Segoe UI", 10f);
 
             Label subtitle = new Label();
             subtitle.Name = "weightsSubtitle";
-            subtitle.Location = new Point(12, 484);
-            subtitle.Size = new Size(520, 18);
+            subtitle.Location = new Point(12, 470);
+            subtitle.Size = new Size(776, 18);
             subtitle.ForeColor = Color.FromArgb(154, 171, 187);
             subtitle.Text = "Select an agent above. The list is that agent's MCPs.";
 
             status = new Label();
             status.Name = "weightsStatus";
-            status.Location = new Point(12, 504);
-            status.Size = new Size(400, 28);
+            status.Location = new Point(12, 490);
+            status.Size = new Size(776, 32);
             status.Text = "Loading…";
+
+            addMcp = new Button();
+            addMcp.Name = "weightsAddMcp";
+            addMcp.Text = "Add MCP";
+            addMcp.Location = new Point(308, 532);
+            addMcp.Size = new Size(128, 28);
+            addMcp.Enabled = false;
+            addMcp.Click += delegate { AddMcp(); };
 
             refresh = new Button();
             refresh.Name = "weightsRefresh";
             refresh.Text = "Refresh models";
-            refresh.Location = new Point(448, 524);
+            refresh.Location = new Point(448, 532);
             refresh.Size = new Size(120, 28);
             refresh.Enabled = false;
             refresh.Click += delegate { BeginRefreshModels(); };
@@ -152,14 +175,14 @@ namespace BobDialogs
             save = new Button();
             save.Name = "weightsSave";
             save.Text = "Save";
-            save.Location = new Point(580, 524);
+            save.Location = new Point(580, 532);
             save.Size = new Size(88, 28);
-            save.Enabled = false;
+            save.Enabled = false; addMcp.Enabled = false;
             save.Click += delegate { BeginSave(); };
 
             close = new Button();
             close.Text = "Close";
-            close.Location = new Point(680, 524);
+            close.Location = new Point(680, 532);
             close.Size = new Size(88, 28);
             close.Click += delegate { Close(); };
 
@@ -169,6 +192,7 @@ namespace BobDialogs
             Controls.Add(subtitle);
             Controls.Add(status);
             Controls.Add(refresh);
+            Controls.Add(addMcp);
             Controls.Add(save);
             Controls.Add(close);
             AcceptButton = close;
@@ -183,7 +207,7 @@ namespace BobDialogs
         {
             if (Interlocked.Exchange(ref loadBusy, 1) == 1) return;
             status.Text = "Loading…";
-            save.Enabled = false;
+            save.Enabled = false; addMcp.Enabled = false;
             refresh.Enabled = false;
             string rootCopy = installRoot;
             ThreadPool.QueueUserWorkItem(delegate
@@ -209,7 +233,7 @@ namespace BobDialogs
                 int st = r != null ? r.Status : 0;
                 status.Text = "Error: " + err + (st > 0 ? " (" + st + ")" : "");
                 status.ForeColor = Color.Firebrick;
-                save.Enabled = false;
+                save.Enabled = false; addMcp.Enabled = false;
                 refresh.Enabled = true;
                 TrayLifecycle.Write(
                     "weights_get",
@@ -226,7 +250,7 @@ namespace BobDialogs
             int cliN = lastClis != null ? lastClis.Count : 0;
             status.Text = "Loaded " + r.Rows.Count + " row(s) from " + r.UrlHost
                 + (cliN > 0 ? ("; valid clis=" + cliN) : "; valid catalog missing");
-            save.Enabled = true;
+            save.Enabled = true; addMcp.Enabled = true;
             refresh.Enabled = true;
             TrayLifecycle.Write(
                 "weights_get",
@@ -242,7 +266,7 @@ namespace BobDialogs
         {
             if (Interlocked.Exchange(ref refreshBusy, 1) == 1) return;
             refresh.Enabled = false;
-            save.Enabled = false;
+            save.Enabled = false; addMcp.Enabled = false;
             status.ForeColor = SystemColors.ControlText;
             status.Text = "Discovering local CLI models…";
             string rootCopy = installRoot;
@@ -284,7 +308,7 @@ namespace BobDialogs
                 status.ForeColor = Color.Firebrick;
                 status.Text = FormatDiscoverFailureStatus(discovered);
                 refresh.Enabled = true;
-                save.Enabled = grid.Rows.Count > 0;
+                save.Enabled = grid.Rows.Count > 0; addMcp.Enabled = grid.Rows.Count > 0;
                 return;
             }
 
@@ -302,7 +326,7 @@ namespace BobDialogs
                 status.ForeColor = Color.Firebrick;
                 status.Text = "Refresh failed: " + err + (st > 0 ? " (" + st + ")" : "");
                 refresh.Enabled = true;
-                save.Enabled = grid.Rows.Count > 0;
+                save.Enabled = grid.Rows.Count > 0; addMcp.Enabled = grid.Rows.Count > 0;
                 return;
             }
 
@@ -330,7 +354,7 @@ namespace BobDialogs
                 status.Text = "Posted catalog; GET rebind incomplete";
             }
             refresh.Enabled = true;
-            save.Enabled = true;
+            save.Enabled = true; addMcp.Enabled = true;
         }
 
         void BeginSave()
@@ -338,7 +362,7 @@ namespace BobDialogs
             if (Interlocked.Exchange(ref saveBusy, 1) == 1) return;
             List<Dictionary<string, string>> rows = ReadGridRows();
             lastSaved = rows;
-            save.Enabled = false;
+            save.Enabled = false; addMcp.Enabled = false;
             refresh.Enabled = false;
             status.ForeColor = SystemColors.ControlText;
             status.Text = "Saving…";
@@ -380,7 +404,7 @@ namespace BobDialogs
                 int st = put != null ? put.Status : 0;
                 status.ForeColor = Color.Firebrick;
                 status.Text = "Save failed: " + err + (st > 0 ? " (" + st + ")" : "");
-                save.Enabled = true;
+                save.Enabled = true; addMcp.Enabled = true;
                 refresh.Enabled = true;
                 return;
             }
@@ -394,7 +418,7 @@ namespace BobDialogs
             TrayLifecycle.Write("weights_reload_match", "match", match ? "true" : "false");
             status.ForeColor = match ? Color.DarkGreen : Color.DarkOrange;
             status.Text = match ? "Saved" : ("Mismatch: " + FirstDiff(saved, get != null ? get.Rows : null));
-            save.Enabled = true;
+            save.Enabled = true; addMcp.Enabled = true;
             refresh.Enabled = true;
         }
 
@@ -431,8 +455,21 @@ namespace BobDialogs
         void RememberMcps(List<Dictionary<string, string>> rows)
         {
             mcpByAgent.Clear();
+            mcpNames.Clear();
+            mcpUrls.Clear();
+            mcpDescs.Clear();
             mcpIdOrder = McpIdsFor(rows);
             mcpShown = null;
+            for (int m = 0; m < mcpIdOrder.Count; m++)
+            {
+                string id = mcpIdOrder[m];
+                string[] known;
+                if (!KnownMcps.TryGetValue(id, out known) || known == null || known.Length < 3)
+                    known = new[] { id, "", "" };
+                mcpNames[id] = known[0];
+                mcpUrls[id] = known[1];
+                mcpDescs[id] = known[2];
+            }
             if (rows == null) return;
             for (int i = 0; i < rows.Count; i++)
             {
@@ -442,6 +479,28 @@ namespace BobDialogs
                 for (int m = 0; m < mcpIdOrder.Count; m++)
                     flags[mcpIdOrder[m]] = McpOn(Get(rows[i], "mcp:" + mcpIdOrder[m]));
                 mcpByAgent[agent] = flags;
+                foreach (string key in rows[i].Keys)
+                {
+                    if (key == null) continue;
+                    if (key.StartsWith("mcp-name:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string id = key.Substring(9);
+                        string name = Get(rows[i], key);
+                        if (id.Length > 0 && name.Length > 0) mcpNames[id] = name;
+                    }
+                    else if (key.StartsWith("mcp-url:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string id = key.Substring(8);
+                        string url = Get(rows[i], key);
+                        if (id.Length > 0 && url.Length > 0) mcpUrls[id] = url;
+                    }
+                    else if (key.StartsWith("mcp-desc:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string id = key.Substring(9);
+                        string desc = Get(rows[i], key);
+                        if (id.Length > 0 && desc.Length > 0) mcpDescs[id] = desc;
+                    }
+                }
             }
         }
 
@@ -459,7 +518,7 @@ namespace BobDialogs
                 agent = Cell(grid.CurrentRow, 0);
             mcpShown = agent;
             mcpCaption.Text = agent.Length == 0 ? "MCPs" : ("MCPs for " + agent);
-            mcpList.Items.Clear();
+            mcpList.Controls.Clear();
             if (agent.Length == 0) return;
             Dictionary<string, bool> flags;
             if (!mcpByAgent.TryGetValue(agent, out flags) || flags == null)
@@ -467,12 +526,178 @@ namespace BobDialogs
                 flags = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
                 mcpByAgent[agent] = flags;
             }
+            int y = 4;
             for (int m = 0; m < mcpIdOrder.Count; m++)
             {
                 string id = mcpIdOrder[m];
                 bool on;
                 if (!flags.TryGetValue(id, out on)) on = false;
-                mcpList.Items.Add(id, on);
+                string name;
+                if (!mcpNames.TryGetValue(id, out name) || name.Length == 0) name = id;
+                string desc;
+                if (!mcpDescs.TryGetValue(id, out desc)) desc = "";
+                CheckBox box = new CheckBox();
+                box.Name = "weightsMcpCheck";
+                box.Tag = id;
+                box.Text = name;
+                box.Checked = on;
+                box.AutoSize = true;
+                box.Location = new Point(8, y);
+                mcpList.Controls.Add(box);
+                y += 22;
+                Label descLab = new Label();
+                descLab.Name = "weightsMcpDescription";
+                descLab.Text = desc;
+                descLab.AutoSize = true;
+                descLab.MaximumSize = new Size(720, 0);
+                descLab.ForeColor = Color.FromArgb(90, 106, 122);
+                descLab.Location = new Point(28, y);
+                mcpList.Controls.Add(descLab);
+                y += 20;
+            }
+        }
+
+        void AddMcp()
+        {
+            FlushShownMcps();
+            string name;
+            string url;
+            string desc;
+            if (!PromptMcp(out name, out url, out desc)) return;
+            name = (name ?? "").Trim();
+            url = (url ?? "").Trim();
+            desc = (desc ?? "").Trim();
+            string id = McpIdFromName(name);
+            if (name.Length == 0 || !McpIdOk(id))
+            {
+                status.ForeColor = Color.Firebrick;
+                status.Text = "MCP name must start with a letter or digit and use only letters, digits, and hyphens";
+                return;
+            }
+            if (!UrlOk(url))
+            {
+                status.ForeColor = Color.Firebrick;
+                status.Text = "MCP URL must start with http:// or https://";
+                return;
+            }
+            if (mcpIdOrder == null) mcpIdOrder = new List<string>(McpIds);
+            for (int i = 0; i < mcpIdOrder.Count; i++)
+            {
+                if (string.Equals(mcpIdOrder[i], id, StringComparison.OrdinalIgnoreCase))
+                {
+                    status.ForeColor = SystemColors.ControlText;
+                    status.Text = name + " is already listed";
+                    return;
+                }
+            }
+            mcpIdOrder.Add(id);
+            mcpNames[id] = name;
+            mcpUrls[id] = url;
+            mcpDescs[id] = desc;
+            foreach (KeyValuePair<string, Dictionary<string, bool>> pair in mcpByAgent)
+            {
+                if (pair.Value != null) pair.Value[id] = false;
+            }
+            ShowSelectedMcps();
+            status.ForeColor = SystemColors.ControlText;
+            status.Text = "Added " + name + ". Save to keep it.";
+        }
+
+        static string McpIdFromName(string name)
+        {
+            string s = (name ?? "").Trim().ToLowerInvariant();
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (char.IsLetterOrDigit(c)) b.Append(c);
+                else if (c == ' ' || c == '_' || c == '-') b.Append('-');
+            }
+            return b.ToString();
+        }
+
+        static bool UrlOk(string url)
+        {
+            if (string.IsNullOrEmpty(url) || url.Length > 300) return false;
+            return url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static bool McpIdOk(string id)
+        {
+            if (string.IsNullOrEmpty(id) || id.Length > 64) return false;
+            if (!char.IsLetterOrDigit(id[0])) return false;
+            for (int i = 0; i < id.Length; i++)
+            {
+                char c = id[i];
+                if (!char.IsLetterOrDigit(c) && c != '-') return false;
+            }
+            return true;
+        }
+
+        bool PromptMcp(out string name, out string url, out string desc)
+        {
+            name = "";
+            url = "";
+            desc = "";
+            using (Form dlg = new Form())
+            {
+                dlg.Text = "Add MCP";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.ClientSize = new Size(420, 228);
+                dlg.MinimizeBox = false;
+                dlg.MaximizeBox = false;
+                dlg.ShowInTaskbar = false;
+                Label nameLab = new Label();
+                nameLab.Text = "Name";
+                nameLab.Location = new Point(12, 12);
+                nameLab.AutoSize = true;
+                TextBox nameBox = new TextBox();
+                nameBox.Name = "weightsAddMcpName";
+                nameBox.Location = new Point(12, 32);
+                nameBox.Size = new Size(396, 22);
+                Label descLab = new Label();
+                descLab.Text = "Description";
+                descLab.Location = new Point(12, 62);
+                descLab.AutoSize = true;
+                TextBox descBox = new TextBox();
+                descBox.Name = "weightsAddMcpDescription";
+                descBox.Location = new Point(12, 82);
+                descBox.Size = new Size(396, 22);
+                Label urlLab = new Label();
+                urlLab.Text = "URL";
+                urlLab.Location = new Point(12, 112);
+                urlLab.AutoSize = true;
+                TextBox urlBox = new TextBox();
+                urlBox.Name = "weightsAddMcpUrl";
+                urlBox.Location = new Point(12, 132);
+                urlBox.Size = new Size(396, 22);
+                Button ok = new Button();
+                ok.Text = "Add";
+                ok.DialogResult = DialogResult.OK;
+                ok.Location = new Point(248, 184);
+                ok.Size = new Size(75, 28);
+                Button cancel = new Button();
+                cancel.Text = "Cancel";
+                cancel.DialogResult = DialogResult.Cancel;
+                cancel.Location = new Point(332, 184);
+                cancel.Size = new Size(75, 28);
+                dlg.Controls.Add(nameLab);
+                dlg.Controls.Add(nameBox);
+                dlg.Controls.Add(descLab);
+                dlg.Controls.Add(descBox);
+                dlg.Controls.Add(urlLab);
+                dlg.Controls.Add(urlBox);
+                dlg.Controls.Add(ok);
+                dlg.Controls.Add(cancel);
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                if (dlg.ShowDialog(this) != DialogResult.OK) return false;
+                name = nameBox.Text;
+                url = urlBox.Text;
+                desc = descBox.Text;
+                return true;
             }
         }
 
@@ -485,11 +710,13 @@ namespace BobDialogs
                 flags = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
                 mcpByAgent[mcpShown] = flags;
             }
-            for (int i = 0; i < mcpList.Items.Count; i++)
+            foreach (Control c in mcpList.Controls)
             {
-                string id = Convert.ToString(mcpList.Items[i]) ?? "";
+                CheckBox box = c as CheckBox;
+                if (box == null) continue;
+                string id = box.Tag as string ?? "";
                 if (id.Length == 0) continue;
-                flags[id] = mcpList.GetItemChecked(i);
+                flags[id] = box.Checked;
             }
         }
 
@@ -674,6 +901,15 @@ namespace BobDialogs
                 bool on = false;
                 if (flags != null) flags.TryGetValue(ids[m], out on);
                 row["mcp:" + ids[m]] = on ? "true" : "false";
+                string name;
+                if (!mcpNames.TryGetValue(ids[m], out name) || name.Length == 0) name = ids[m];
+                string url;
+                if (!mcpUrls.TryGetValue(ids[m], out url)) url = "";
+                string desc;
+                if (!mcpDescs.TryGetValue(ids[m], out desc)) desc = "";
+                row["mcp-name:" + ids[m]] = name;
+                row["mcp-url:" + ids[m]] = url;
+                row["mcp-desc:" + ids[m]] = desc;
             }
         }
 

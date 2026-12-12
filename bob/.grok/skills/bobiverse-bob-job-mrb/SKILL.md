@@ -457,11 +457,18 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 <!-- harvest-tip:intake-in_ens_77ba5e7048bf MOVED from harvest PR #14269 -->
 - **Harvest/intake stale-base helper drop (MRB #14269 / intake in_ens_77ba5e7048bf):** before PASS on harvest or intake skill PRs, diff the tip against `origin/main` for dropped `Invoke-BobiverseHarvest.ps1` helpers (`Test-HarvestFrTwinJobFrLoop`, `Test-HarvestLessonPrBookMatches`) or other main-only gates; re-land from current `origin/main`, not a pre-branch file snapshot (class MRB #14268 stale-base revert). Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-tip:intake-in_ens_471293603943 MOVED from harvest PR #14284 -->
-- **Models MCP FR (MRB #14284 / FR #14274):** pin PUT/GET round-trip and unknown mcp id rejection in `test_fr14274_models_mcp_catalog` before PASS. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+- **Models MCP FR (MRB #14284 / FR #14274 / FR #14461 / PR #14457):** pin Add-MCP `handle_request` PUT/GET round-trip in `test_weights_add_mcp` (`test_put_get_keeps_extra_mcp_id`) before PASS; when the catalog shard is in the PR, also pin catalog PUT/GET and unknown mcp id rejection in `test_fr14274_models_mcp_catalog`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_8ef171cba0bb MOVED from harvest PR #14284 -->
 - **MCP seed spawn wiring (MRB #14281 / #14284):** pin `default_spawn` and `SeatSession.Launch` in one chunk before `Popen`/`schtasks` when MCP seeding moves to `agent_start_mcps`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_068a2dcb6ff3 -->
 - mrb_merge_gate PASS board must put **Verdict:** PASS within 400 chars of ## MRB board or gate exits 2 --- post a short gate comment first, long evidence can follow
 <!-- harvest-tip:intake-in_ens_950ac9f6f4b2 -->
 - Post hand-back on same cloud seat: when chair re-ACKs MRB after procedural self-MRB GIVEUP, complete hostile review and DONE PASS; late merge while gating still OK when origin/main carries acceptance.
+<!-- harvest-tip:intake-in_ens_579da0b7916f MOVED from harvest PR #14467 -->
+- **FR #14006 cloud-agent test pin drift (MRB #14463 / intake in_ens_579da0b7916f):** when legacy `test_agent_error_posts_intake` in `test_ear_cloud_workers.py` still asserts `dedupe_key==idempotency_key` after FR #14006, update pins to machine-scoped `dedupe_key` vs nick+job `idempotency_key` and pair-run `test_fr14006_cloud_seat_receipt_hygiene.py`. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
+<!-- harvest-tip:intake-in_ens_e8dbf2064ec4 -->
+- Live /report dict labels need _depend_row_label_names in fr_hold_reason; digest parent hold blocks mrb_merge_gate even when the PR fixes the gate
+<!-- harvest-tip:intake-in_ens_5d1728015b6d MOVED from harvest PR #14514 -->
+- **Intake duplicate-line FR during open MRB (MRB #14514 / intake in_ens_5d1728015b6d):** intake duplicate-line FRs filed during open MRB may land in the same MRB fold --- verify origin/main before opening fr-N worktree. Do not park under common/.grok/skills/harvest (CAST IRON line 267).
+
 <!-- harvest-lessons-eof -->
