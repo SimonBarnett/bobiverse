@@ -427,6 +427,9 @@ SKILL_BOOK_PATHS: dict[str, str] = {
     "bobiverse-jeeves": "jeeves/.grok/skills/bobiverse-jeeves/SKILL.md",
     "bobiverse-jeeves-commands": "jeeves/.grok/skills/bobiverse-jeeves-commands/SKILL.md",
     "bobiverse-jeeves-monitor": "jeeves/.grok/skills/bobiverse-jeeves-monitor/SKILL.md",
+    "bobiverse-jeeves-agent-disk-starvation": (
+        "jeeves/.grok/skills/bobiverse-jeeves-agent-disk-starvation/SKILL.md"
+    ),
     "bobiverse-jeeves-troubleshooting": "jeeves/.grok/skills/bobiverse-jeeves-troubleshooting/SKILL.md",
     "bobiverse-airc": "airc/.grok/skills/bobiverse-airc/SKILL.md",
     "bobiverse-airc-commands": "airc/.grok/skills/bobiverse-airc-commands/SKILL.md",
@@ -469,6 +472,10 @@ _SKILL_BOOK_KEYWORD_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("msi", "recover"), "bobiverse-fleet-ops"),
     (("fleet-ops",), "bobiverse-fleet-ops"),
     (("hotpatch",), "bobiverse-fleet-ops"),
+    # FR #14439: disk_starvation monitor playbooks (before generic monitor cues).
+    (("disk_starvation",), "bobiverse-jeeves-agent-disk-starvation"),
+    (("disk", "starvation"), "bobiverse-jeeves-agent-disk-starvation"),
+    (("is_disk_intake_issue_blob",), "bobiverse-jeeves-agent-disk-starvation"),
     # FR #14154: before bare mrb so MRB PASS session summaries still route monitor lessons.
     (("tools/monitor",), "bobiverse-jeeves-monitor"),
     (("monitor_tip_sync",), "bobiverse-jeeves-monitor"),
@@ -540,6 +547,10 @@ _SOFT_HARVEST_OVERRIDE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("pickbest",), "bobiverse-jeeves-troubleshooting"),
     (("nothing-queued", "unaccepted"), "bobiverse-jeeves-troubleshooting"),
     (("handed", "offer-pins"), "bobiverse-jeeves-troubleshooting"),
+    # FR #14439: same disk_starvation cues as _SKILL_BOOK_KEYWORD_HINTS.
+    (("disk_starvation",), "bobiverse-jeeves-agent-disk-starvation"),
+    (("disk", "starvation"), "bobiverse-jeeves-agent-disk-starvation"),
+    (("is_disk_intake_issue_blob",), "bobiverse-jeeves-agent-disk-starvation"),
     # FR #14154: same monitor cues as _SKILL_BOOK_KEYWORD_HINTS (not bare jeeves alone).
     (("tools/monitor",), "bobiverse-jeeves-monitor"),
     (("monitor_tip_sync",), "bobiverse-jeeves-monitor"),
