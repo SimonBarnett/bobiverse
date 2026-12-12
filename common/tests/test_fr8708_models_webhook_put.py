@@ -14,6 +14,7 @@ REQUIRED = (
     "Plan",
     "Priority",
     "Jeeves",
+    "Hours",
     "Bob",
     "Copilot",
 )
