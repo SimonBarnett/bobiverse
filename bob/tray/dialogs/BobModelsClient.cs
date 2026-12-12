@@ -1225,7 +1225,8 @@ namespace BobDialogs
 
 
         static readonly string[] McpIds = new string[] {
-            "plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp"
+            "plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp",
+            "workiq", "aws-mcp", "ionoscloud-docs"
         };
 
         static bool McpFlag(string value)
@@ -1276,6 +1277,7 @@ namespace BobDialogs
                 dest[key] = McpFlag(Get(src, key)) ? "true" : "false";
                 dest["mcp-name:" + ids[i]] = Get(src, "mcp-name:" + ids[i]);
                 dest["mcp-url:" + ids[i]] = Get(src, "mcp-url:" + ids[i]);
+                dest["mcp-desc:" + ids[i]] = Get(src, "mcp-desc:" + ids[i]);
             }
         }
 
@@ -1300,6 +1302,8 @@ namespace BobDialogs
                     return false;
                 if (!string.Equals(Get(a, "mcp-name:" + ids[i]), Get(b, "mcp-name:" + ids[i]), StringComparison.Ordinal))
                     return false;
+                if (!string.Equals(Get(a, "mcp-desc:" + ids[i]), Get(b, "mcp-desc:" + ids[i]), StringComparison.Ordinal))
+                    return false;
             }
             return true;
         }
@@ -1313,8 +1317,10 @@ namespace BobDialogs
                 Dictionary<string, object> meta = new Dictionary<string, object>();
                 string name = Get(row, "mcp-name:" + ids[i]);
                 string url = Get(row, "mcp-url:" + ids[i]);
+                string desc = Get(row, "mcp-desc:" + ids[i]);
                 meta["name"] = name.Length > 0 ? name : ids[i];
                 meta["url"] = url;
+                meta["description"] = desc;
                 info[ids[i]] = meta;
             }
             return info;
@@ -1357,6 +1363,7 @@ namespace BobDialogs
                 if (meta == null) continue;
                 row["mcp-name:" + id] = Str(meta, "name");
                 row["mcp-url:" + id] = Str(meta, "url");
+                row["mcp-desc:" + id] = Str(meta, "description");
             }
         }
 

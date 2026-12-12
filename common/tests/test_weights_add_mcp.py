@@ -32,6 +32,11 @@ def test_weights_form_has_add_mcp_button():
     assert "void AddMcp()" in form
     assert 'nameBox.Name = "weightsAddMcpName"' in form
     assert 'urlBox.Name = "weightsAddMcpUrl"' in form
+    assert 'descBox.Name = "weightsAddMcpDescription"' in form
+    assert 'descLab.Name = "weightsMcpDescription"' in form
+    assert "weightsMcpUrl" not in form
+    assert '"workiq"' in form
+    assert "Outlook mail, calendar, and Teams" in form
     assert "addMcp.Location = new Point(308, 532)" in form
 
 
@@ -72,6 +77,8 @@ def test_put_get_keeps_extra_mcp_id(tmp_path: Path):
     assert plan["mcps"]["hours-mcp"] is True
     assert plan["mcps"]["plan-mcp"] is False
     assert "priority-mcp" not in plan["mcps"]
+    assert plan["mcpInfo"]["plan-mcp"]["name"] == "Plan"
     assert plan["mcpInfo"]["plan-mcp"]["url"] == "https://plan-mcp.ntsa.uk/mcp"
+    assert plan["mcpInfo"]["plan-mcp"]["description"] == "Plan catalog and skills"
     assert plan["mcpInfo"]["hours-mcp"]["name"] == "hours-mcp"
     assert plan["mcpInfo"]["hours-mcp"]["url"] == ""

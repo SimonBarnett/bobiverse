@@ -108,13 +108,46 @@ _ROW_KEYS = ("agent", "cli", "model", "context", "effort")
 
 # Published MCP catalogs an agent may load. A missing key means off.
 PUBLISHED_MCPS: tuple[str, ...] = ("plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp")
-# Same hosts as AgentBase.McpHosts. Shown under the MCP name on the Weights form.
-KNOWN_MCP_URLS: dict[str, str] = {
-    "plan-mcp": "https://plan-mcp.ntsa.uk/mcp",
-    "priority-mcp": "https://priority-mcp.ntsa.uk/mcp",
-    "bob-mcp": "https://bob-mcp.ntsa.uk/mcp",
-    "jeeves-mcp": "https://jeeves-mcp.ntsa.uk/mcp",
+# Display name, URL, and one-line description. GET fills these when a stored id has no text.
+# agentBase reads the URL from the payload; it does not keep its own host table.
+KNOWN_MCPS: dict[str, dict[str, str]] = {
+    "plan-mcp": {
+        "name": "Plan",
+        "url": "https://plan-mcp.ntsa.uk/mcp",
+        "description": "Plan catalog and skills",
+    },
+    "priority-mcp": {
+        "name": "Priority",
+        "url": "https://priority-mcp.ntsa.uk/mcp",
+        "description": "Priority catalog and skills",
+    },
+    "bob-mcp": {
+        "name": "Bob",
+        "url": "https://bob-mcp.ntsa.uk/mcp",
+        "description": "Bob fleet skills",
+    },
+    "jeeves-mcp": {
+        "name": "Jeeves",
+        "url": "https://jeeves-mcp.ntsa.uk/mcp",
+        "description": "Jeeves chair catalog and health",
+    },
+    "workiq": {
+        "name": "Work IQ",
+        "url": "https://workiq.svc.cloud.microsoft/mcp",
+        "description": "Outlook mail, calendar, and Teams as the signed-in user",
+    },
+    "aws-mcp": {
+        "name": "AWS",
+        "url": "https://aws-mcp.us-east-1.api.aws/mcp",
+        "description": "AWS account tools",
+    },
+    "ionoscloud-docs": {
+        "name": "IONOS Cloud docs",
+        "url": "https://docs.ionos.com/cloud/~gitbook/mcp",
+        "description": "IONOS Cloud public documentation",
+    },
 }
+KNOWN_MCP_URLS: dict[str, str] = {k: v["url"] for k, v in KNOWN_MCPS.items()}
 _MCP_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
@@ -156,7 +189,7 @@ def _mcp_src(raw: Any) -> dict[str, Any]:
 
 
 def mcp_info_public(raw: Any, flags: dict[str, bool] | None = None) -> dict[str, dict[str, str]]:
-    """Display name and URL for each stored MCP. Known catalogs fill a missing URL."""
+    """Display name, URL, and description for each stored MCP. Known catalogs fill blanks."""
     src = _mcp_src(raw)
     info_raw = src.get("_info") if isinstance(src.get("_info"), dict) else {}
     if not info_raw and isinstance(raw, dict) and isinstance(raw.get("mcpInfo"), dict):
@@ -173,18 +206,24 @@ def mcp_info_public(raw: Any, flags: dict[str, bool] | None = None) -> dict[str,
         if not kid or kid == "_info":
             continue
         meta = info_raw.get(kid) if isinstance(info_raw.get(kid), dict) else {}
-        name = str(meta.get("name") or kid).strip() or kid
+        known = KNOWN_MCPS.get(kid.lower(), {})
+        name = str(meta.get("name") or "").strip()
+        if not name or name == kid:
+            name = str(known.get("name") or kid)
         url = str(meta.get("url") or "").strip()
         if url and not url.lower().startswith(("http://", "https://")):
             url = ""
         if not url:
-            url = KNOWN_MCP_URLS.get(kid.lower(), "")
-        out[kid] = {"name": name, "url": url}
+            url = str(known.get("url") or "")
+        description = str(meta.get("description") or "").strip()
+        if not description:
+            description = str(known.get("description") or "")
+        out[kid] = {"name": name, "url": url, "description": description}
     return out
 
 
 def mcp_document(mcps_raw: Any, info_raw: Any = None) -> str:
-    """Bool flags plus ``_info`` name/url. GET still publishes flags as booleans."""
+    """Bool flags plus ``_info`` name/url/description. GET still publishes flags as booleans."""
     flags = mcp_stored(mcps_raw)
     info = mcp_info_public(mcps_raw, flags)
     if info_raw is not None:
