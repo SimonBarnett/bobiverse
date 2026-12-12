@@ -30,3 +30,43 @@ def test_weights_form_has_add_mcp_button():
     assert 'addMcp.Name = "weightsAddMcp"' in form
     assert 'addMcp.Text = "Add MCP"' in form
     assert "void AddMcp()" in form
+
+
+def test_put_get_keeps_extra_mcp_id(tmp_path: Path):
+    """Weights Save must persist a user-added mcp id through GET /bob/v1/models."""
+    import json
+
+    from bobcallback import handle_request
+
+    home = tmp_path
+    rows = mc.default_agent_rows()
+    for row in rows:
+        row["mcps"] = json.dumps({"plan-mcp": False, "hours-mcp": True})
+    body = json.dumps({"agents": rows}).encode("utf-8")
+    code, _ = handle_request(
+        "PUT",
+        mc.MODELS_PATH,
+        {},
+        body,
+        "127.0.0.1",
+        home,
+        allow_ips={"127.0.0.1"},
+    )
+    assert code == 204
+
+    code2, payload = handle_request(
+        "GET",
+        mc.MODELS_PATH,
+        {},
+        b"",
+        "127.0.0.1",
+        home,
+        allow_ips={"127.0.0.1"},
+    )
+    assert code2 == 200
+    doc = json.loads(payload.decode("utf-8"))
+    plan = next(r for r in doc["agents"] if r["agent"] == "Plan")
+    assert plan["mcps"]["hours-mcp"] is True
+    assert plan["mcps"]["plan-mcp"] is False
+    for key in mc.PUBLISHED_MCPS:
+        assert key in plan["mcps"]
