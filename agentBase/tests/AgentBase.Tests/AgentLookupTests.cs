@@ -20,7 +20,7 @@ public class AgentLookupTests
               "model": "composer-2.5",
               "context": "256",
               "effort": "low",
-              "mcps": {"bob": "on", "plan": "off", "priority": "off", "jeeves": "off"}
+              "mcps": {"bob-mcp": true, "plan-mcp": false, "priority-mcp": false, "jeeves-mcp": false}
             }
           ]
         }
@@ -35,7 +35,7 @@ public class AgentLookupTests
         Assert.Equal("256", r.Context);
         Assert.Equal("low", r.Effort);
         Assert.Single(r.McpsOn);
-        Assert.Equal("bob", r.McpsOn[0]);
+        Assert.Equal("bob-mcp", r.McpsOn[0]);
     }
 
     [Fact]
