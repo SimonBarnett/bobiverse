@@ -111,7 +111,7 @@ public sealed class CloudCursorWorker : ISeatWorker
 
     static void Beat(string status)
     {
-        var line = "cloud: status " + (string.IsNullOrWhiteSpace(status) ? "unknown" : status.Trim());
+        var line = "status " + (string.IsNullOrWhiteSpace(status) ? "unknown" : status.Trim());
         Console.Out.WriteLine(line);
         Console.Out.Flush();
     }
@@ -136,8 +136,8 @@ public sealed class CloudCursorWorker : ISeatWorker
 
     static void Say(SeatJob job, string line)
     {
-        Write(job, "cloud: " + line);
-        Console.Out.WriteLine("cloud: " + line);
+        Write(job, line);
+        Console.Out.WriteLine(line);
         Console.Out.Flush();
     }
 

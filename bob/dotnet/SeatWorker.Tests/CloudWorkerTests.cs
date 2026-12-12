@@ -89,9 +89,9 @@ public class CloudWorkerTests
         Assert.Equal(new[] { "bob-mcp" }, agents.Seen.McpServers.Select(s => s.Name).ToArray());
         Assert.Equal("https://bob-mcp.ntsa.uk/mcp", agents.Seen.McpServers[0].Url);
         var text = File.ReadAllText(outbox);
-        Assert.Contains("PRIVMSG #marchhare :cloud: status RUNNING", text);
-        Assert.Contains("PRIVMSG #marchhare :cloud: thinking looking at the queue", text);
-        Assert.Contains("PRIVMSG #marchhare :cloud: editing docs/cloud-weekly-probe.txt", text);
+        Assert.Contains("PRIVMSG #marchhare :status RUNNING", text);
+        Assert.Contains("PRIVMSG #marchhare :thinking looking at the queue", text);
+        Assert.Contains("PRIVMSG #marchhare :editing docs/cloud-weekly-probe.txt", text);
         Assert.Contains("PRIVMSG #marchhare :DONE FR SimonBarnett/bob-mcp#10 https://github.com/SimonBarnett/bob-mcp/pull/11", text);
         Assert.DoesNotContain("test-key", text);
     }
