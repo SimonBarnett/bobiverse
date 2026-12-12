@@ -67,6 +67,40 @@ def test_fr14320_second_cycle_comments_not_twins(tmp_path: Path):
     assert len(filer.issues) == 1
 
 
+def test_fr14142_healed_closed_receipt_files_fresh_not_reopen(tmp_path: Path):
+    """After chair heal closes the keeper, a new starve cycle files fresh (no reopen)."""
+    filer = intake.FakeGitHubFiler()
+    first = _process(
+        tmp_path,
+        {
+            "kind": "fr",
+            "repo": REPO,
+            "title": TITLE,
+            "body": _body("2026-12-09 00:03 Europe/London"),
+            "idempotency_key": "heal-a",
+        },
+        filer,
+    )
+    assert first.body.get("action") == "filed"
+    first_num = int(first.body["number"])
+    filer.close_issue(REPO, first_num, "healed")
+    second = _process(
+        tmp_path,
+        {
+            "kind": "fr",
+            "repo": REPO,
+            "title": TITLE,
+            "body": _body("2026-12-12 00:02 Europe/London"),
+            "idempotency_key": "heal-b",
+        },
+        filer,
+    )
+    assert second.body.get("action") == "filed_after_heal"
+    assert int(second.body["number"]) != first_num
+    assert filer.get_issue_state(REPO, first_num) == "closed"
+    assert len(filer.issues) == 2
+
+
 def test_fr14320_receipt_class_rolls_to_same_open_issue(tmp_path: Path):
     filer = intake.FakeGitHubFiler()
     first = _process(
