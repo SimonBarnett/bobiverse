@@ -4836,6 +4836,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14347"),
   # FR #14353: offer-gap meta for #14131 on redqueen-cursor2; chair routing not install work.
     ("simonbarnett/bobiverse", "#14353"),
+    # FR #14397: offer-gap meta for #14131 on flamingo-cursor2; chair routing not install work.
+    ("simonbarnett/bobiverse", "#14397"),
     # FR #14358 / #14366 / #14372: repeat offer-gap meta for #14131 mis-offered to redqueen shops.
     ("simonbarnett/bobiverse", "#14358"),
     ("simonbarnett/bobiverse", "#14366"),
