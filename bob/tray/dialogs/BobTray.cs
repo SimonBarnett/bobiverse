@@ -1102,7 +1102,7 @@ namespace BobDialogs
 
             ToolStripMenuItem miStatus = Item("Status", delegate { ShowStatus(); });
             miStatus.Font = new Font(miStatus.Font, FontStyle.Bold);   // bold = the default action
-            // FR #8713 / BOB-06 + FR #11364: Status → Agents{Plan,Priority,Jeeves} → Weights → About → Exit (shop seats from ear).
+            // FR #8713 / BOB-06 + FR #11364: Status → Agents{Plan,Priority,Jeeves,Hours} → Weights → About → Exit (shop seats from ear).
             ToolStripMenuItem miAgents = new ToolStripMenuItem("Agents");
             MenuItems.Add("Agents");
             ToolStripMenuItem miPlan = new ToolStripMenuItem("Plan");
@@ -1210,6 +1210,12 @@ namespace BobDialogs
             };
             miAgents.DropDownItems.Add(miJeeves);
             MenuItems.Add("Jeeves");
+            ToolStripMenuItem miHours = new ToolStripMenuItem("Hours");
+            string hoursExeIcon = Path.Combine(root, "vendor", "hours", "HoursAgent.exe");
+            TryApplyTrayMenuIconFromVendorExe(miHours, hoursExeIcon, "hours");
+            miHours.Click += delegate { StartHoursExe(); };
+            miAgents.DropDownItems.Add(miHours);
+            MenuItems.Add("Hours");
             menu.Items.Add(miAgents);
             // Seats start from the bob ear service. No Workers submenu.
             Item("Weights", delegate { ShowWeights(); });
@@ -2265,6 +2271,33 @@ namespace BobDialogs
                 return new Bitmap(ico.ToBitmap());
         }
 
+        internal static bool TryApplyTrayMenuIconFromVendorExe(ToolStripMenuItem mi, string exePath, string logKey)
+        {
+            if (mi == null || string.IsNullOrEmpty(exePath) || !File.Exists(exePath)) return false;
+            bool ok = false;
+            try
+            {
+                using (Icon ico = Icon.ExtractAssociatedIcon(exePath))
+                {
+                    if (ico != null)
+                    {
+                        mi.Image = ico.ToBitmap();
+                        ok = mi.Image != null;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                TrayLifecycle.Write(logKey, "action", "menu-icon failed", "path", exePath, "error", ex.Message);
+                ok = false;
+            }
+            if (ok)
+                TrayLifecycle.Write(logKey, "action", "menu-icon", "path", exePath, "source", "embedded", "ok", "1");
+            else
+                TrayLifecycle.Write(logKey, "action", "menu-icon MISSING", "path", exePath, "ok", "0");
+            return ok;
+        }
+
         internal static bool TryApplyTrayMenuIcon(ToolStripMenuItem mi, string installRoot, string fileName, string logKey)
         {
             if (mi == null) return false;
@@ -2785,6 +2818,39 @@ namespace BobDialogs
             catch (Exception ex)
             {
                 TrayLifecycle.Write("priority", "action", "start exe failed", "error", ex.Message);
+            }
+        }
+
+        // FR #14415: Agents > Hours starts vendor\hours\HoursAgent.exe (hours-mcp release).
+        void StartHoursExe()
+        {
+            string exe = Path.Combine(root, "vendor", "hours", "HoursAgent.exe");
+            TrayLifecycle.Write("hours", "via", "bob-tray-Hours", "action", "start exe", "path", exe);
+            if (!File.Exists(exe))
+            {
+                TrayLifecycle.Write("hours", "action", "start exe missing", "path", exe);
+                try
+                {
+                    MessageBox.Show(
+                        "HoursAgent.exe not found at:\r\n" + exe + "\r\n\r\nInstall or repair the bob MSI (FR #14415 / hours-mcp).",
+                        "Hours - missing exe",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+                catch { }
+                return;
+            }
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = exe;
+                psi.WorkingDirectory = Path.GetDirectoryName(exe);
+                psi.UseShellExecute = false;
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                TrayLifecycle.Write("hours", "action", "start exe failed", "error", ex.Message);
             }
         }
 

@@ -8,28 +8,42 @@
   "agents": [
     {
       "agent": "Plan",
-      "cli": "Grok",
+      "cli": "Grok Build",
       "model": "",
       "context": "",
       "effort": ""
     },
     {
       "agent": "Priority",
-      "cli": "Grok",
+      "cli": "Grok Build",
       "model": "",
       "context": "",
       "effort": ""
     },
     {
       "agent": "Jeeves",
-      "cli": "Grok",
+      "cli": "Grok Build",
+      "model": "",
+      "context": "",
+      "effort": ""
+    },
+    {
+      "agent": "Ask",
+      "cli": "Grok Build",
+      "model": "",
+      "context": "",
+      "effort": ""
+    },
+    {
+      "agent": "Hours",
+      "cli": "Grok Build",
       "model": "",
       "context": "",
       "effort": ""
     },
     {
       "agent": "Bob",
-      "cli": "Grok",
+      "cli": "Grok Build",
       "model": "",
       "context": "",
       "effort": ""

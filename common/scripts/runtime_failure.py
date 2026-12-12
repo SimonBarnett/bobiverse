@@ -22,6 +22,25 @@ DEFAULT_RATE_S = 12 * 3600
 _SEEN: dict[str, dict[str, Any]] = {}
 
 
+def should_skip_runtime_report(
+    exc: BaseException | None, *, message: str = ""
+) -> bool:
+    """FR #14476: disk full is environmental; tray reclaims via SeatDisk, avoid intake spam."""
+    blob = (message or (str(exc) if exc is not None else "")).lower()
+    if any(
+        needle in blob
+        for needle in (
+            "not enough space on the disk",
+            "no space left on device",
+            "disk full",
+        )
+    ):
+        return True
+    if isinstance(exc, OSError) and getattr(exc, "errno", None) in (28, 112):
+        return True
+    return False
+
+
 def state_dir() -> Path:
     override = (os.environ.get("BOB_RUNTIME_FAILURE_DIR") or "").strip()
     if override:
@@ -114,6 +133,13 @@ def report(
             return {"ok": True, "skipped": True, "reason": "pytest"}
         site = (site or "caught").strip() or "caught"
         component = (component or "unknown").strip() or "unknown"
+        if should_skip_runtime_report(exc):
+            return {
+                "ok": True,
+                "skipped": "disk_full",
+                "component": component,
+                "site": site,
+            }
         sig = failure_signature(component=component, site=site, exc=exc)
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         window = DEFAULT_RATE_S if rate_s is None else int(rate_s)

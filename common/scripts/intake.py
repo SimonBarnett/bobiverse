@@ -427,7 +427,13 @@ SKILL_BOOK_PATHS: dict[str, str] = {
     "bobiverse-jeeves": "jeeves/.grok/skills/bobiverse-jeeves/SKILL.md",
     "bobiverse-jeeves-commands": "jeeves/.grok/skills/bobiverse-jeeves-commands/SKILL.md",
     "bobiverse-jeeves-monitor": "jeeves/.grok/skills/bobiverse-jeeves-monitor/SKILL.md",
+    "bobiverse-jeeves-agent-disk-starvation": (
+        "jeeves/.grok/skills/bobiverse-jeeves-agent-disk-starvation/SKILL.md"
+    ),
     "bobiverse-jeeves-troubleshooting": "jeeves/.grok/skills/bobiverse-jeeves-troubleshooting/SKILL.md",
+    "bobiverse-jeeves-agent-web-routes": (
+        "jeeves/.grok/skills/bobiverse-jeeves-agent-web-routes/SKILL.md"
+    ),
     "bobiverse-airc": "airc/.grok/skills/bobiverse-airc/SKILL.md",
     "bobiverse-airc-commands": "airc/.grok/skills/bobiverse-airc-commands/SKILL.md",
     "bobiverse-airc-troubleshooting": "airc/.grok/skills/bobiverse-airc-troubleshooting/SKILL.md",
@@ -469,6 +475,10 @@ _SKILL_BOOK_KEYWORD_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("msi", "recover"), "bobiverse-fleet-ops"),
     (("fleet-ops",), "bobiverse-fleet-ops"),
     (("hotpatch",), "bobiverse-fleet-ops"),
+    # FR #14439: disk_starvation monitor playbooks (before generic monitor cues).
+    (("disk_starvation",), "bobiverse-jeeves-agent-disk-starvation"),
+    (("disk", "starvation"), "bobiverse-jeeves-agent-disk-starvation"),
+    (("is_disk_intake_issue_blob",), "bobiverse-jeeves-agent-disk-starvation"),
     # FR #14154: before bare mrb so MRB PASS session summaries still route monitor lessons.
     (("tools/monitor",), "bobiverse-jeeves-monitor"),
     (("monitor_tip_sync",), "bobiverse-jeeves-monitor"),
@@ -540,6 +550,10 @@ _SOFT_HARVEST_OVERRIDE_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("pickbest",), "bobiverse-jeeves-troubleshooting"),
     (("nothing-queued", "unaccepted"), "bobiverse-jeeves-troubleshooting"),
     (("handed", "offer-pins"), "bobiverse-jeeves-troubleshooting"),
+    # FR #14439: same disk_starvation cues as _SKILL_BOOK_KEYWORD_HINTS.
+    (("disk_starvation",), "bobiverse-jeeves-agent-disk-starvation"),
+    (("disk", "starvation"), "bobiverse-jeeves-agent-disk-starvation"),
+    (("is_disk_intake_issue_blob",), "bobiverse-jeeves-agent-disk-starvation"),
     # FR #14154: same monitor cues as _SKILL_BOOK_KEYWORD_HINTS (not bare jeeves alone).
     (("tools/monitor",), "bobiverse-jeeves-monitor"),
     (("monitor_tip_sync",), "bobiverse-jeeves-monitor"),
@@ -1072,6 +1086,8 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"\bon held fr-digest\b|"
     r"\bheld fr-digest children\b|"
     r"fr-digest hold:|"
+    # FR #14501: held digest parent still labeled hold (intake in_ens_09324e49f6e2).
+    r"fr-digest parent still labeled hold|"
     # FR #14286: hostile-review pins citing test_fr* or pytest pin before PASS (class #14282).
     r"\bpytest\s+pin\b.{0,200}\bbefore\s+pass\b|"
     r"\btest_fr\d+[\w.-]*\b.{0,160}\bbefore\s+pass\b|"
@@ -1089,8 +1105,21 @@ _LESSON_CITED_TEST_MODULE_RE = re.compile(
 )
 
 # FR #14036: held fr-digest MRB lesson stems (coverage + classifier sibling).
+# FR #14501: shorthand "fr-digest parent still labeled hold" (class intake in_ens_09324e49f6e2).
 _HELD_FR_DIGEST_MRB_LESSON_RE = re.compile(
-    r"(?i)(?:\bon held fr-digest\b|\bheld fr-digest children\b|fr-digest hold:)"
+    r"(?i)(?:"
+    r"\bon held fr-digest\b|"
+    r"\bheld fr-digest children\b|"
+    r"fr-digest hold:|"
+    r"fr-digest parent still labeled hold|"
+    r"(?:fr-digest|digest\s+parent).{0,80}\blabeled\b.{0,40}\bhold\b"
+    r")"
+)
+
+# On-main harvest-tip needles for held fr-digest MRB closeout (MRB #13742 class).
+_HELD_FR_DIGEST_MRB_ON_MAIN_TIP_NEEDLES: tuple[str, ...] = (
+    "harvest-tip:intake-in_ens_48939e0505d7",
+    "harvest-tip:intake-in_ens_975c99362fb9",
 )
 
 # FR #13831: intake-FR twin / just-merged-MRB playbooks (class #13826 / in_ens_315df22e82b5).
@@ -1389,23 +1418,58 @@ def harvest_mrb_pin_lesson_product_on_main(filer: Any, repo: str, text: str) -> 
     return mod.lower() in mrb.lower()
 
 
+def _held_fr_digest_mrb_incident_lesson(text: str) -> bool:
+    """True when the lesson is held fr-digest MRB closeout (not product harvest meta)."""
+    t = str(text or "")
+    if not t.strip():
+        return False
+    if _HELD_FR_DIGEST_MRB_LESSON_RE.search(t):
+        return is_mrb_skill_playbook_lesson(t)
+    if not is_mrb_skill_playbook_lesson(t):
+        return False
+    low = _normalize_lesson_key(t)
+    if not re.search(r"(?:fr-digest|digest\s+parent)", low):
+        return False
+    if "hold" not in low:
+        return False
+    return bool(
+        re.search(r"mrb_merge_gate|merge_gate|auto[- ]merge|arm auto-merge", low)
+        and re.search(r"pass\b|pass board|held", low)
+    )
+
+
+def _job_mrb_covers_held_fr_digest_mrb_playbook(mrb_md: str) -> bool:
+    """True when job-mrb SKILL already pins held fr-digest MRB playbooks (FR #14036 / #14501)."""
+    low = str(mrb_md or "").lower()
+    if not low.strip():
+        return False
+    if any(needle in low for needle in _HELD_FR_DIGEST_MRB_ON_MAIN_TIP_NEEDLES):
+        return True
+    if (
+        "fr-digest hold:" in low
+        or "held `fr-digest` parent" in low
+        or "mrb digest with hold label" in low
+    ):
+        return True
+    return bool(
+        "fr-digest" in low
+        and "hold" in low
+        and re.search(r"mrb_merge_gate|merge_gate", low)
+        and re.search(r"pass\b|pass board", low)
+    )
+
+
 def harvest_held_fr_digest_mrb_playbook_on_job_mrb(
     filer: Any, repo: str, text: str
 ) -> bool:
     """FR #14036: skip when bobiverse-bob-job-mrb already carries held fr-digest MRB text."""
     t = str(text or "")
-    if not _HELD_FR_DIGEST_MRB_LESSON_RE.search(t):
-        return False
-    if not is_mrb_skill_playbook_lesson(t):
+    if not _held_fr_digest_mrb_incident_lesson(t):
         return False
     mrb = str(
         _filer_get_file(filer, repo, SKILL_BOOK_PATHS["bobiverse-bob-job-mrb"]) or ""
-    ).lower()
-    return (
-        "fr-digest hold:" in mrb
-        or "held `fr-digest` parent" in mrb
-        or "mrb digest with hold label" in mrb
     )
+    return _job_mrb_covers_held_fr_digest_mrb_playbook(mrb)
 
 
 def harvest_promote_pending_missing_main_path(
@@ -2273,6 +2337,24 @@ def _harvest_lesson_sentences_from_pr(pr: dict[str, Any]) -> list[str]:
     return out
 
 
+def harvest_lesson_is_pytest_fixture(lesson_blob: str) -> bool:
+    """FR #14427: harvest pytest -Lesson/-Summary strings are not real playbooks.
+
+    ``test_fr4176_harvest_skip_closed_wrong_book`` uses deliberately wrong OutboxDir
+    copy to prove FR #4176 skip does not catch real posts; Ensure-BobiverseHarvestSkillPr
+    must never open lesson tips from that fixture (class PR #14425).
+    """
+    blob = (lesson_blob or "").lower()
+    if "pytest-fixture" in blob:
+        return True
+    compact = re.sub(r"[\s\-]+", " ", blob).strip()
+    if "outboxdir defaults to localappdata bobiverse harvest outbox" in compact:
+        return True
+    if "harvest outboxdir path must stay under localappdata on winps" in compact:
+        return True
+    return False
+
+
 def _harvest_open_lesson_false_twin(
     pr: dict[str, Any], lessons: list[str], *, new_title: str = ""
 ) -> bool:
@@ -2826,28 +2908,80 @@ def _foreign_fr_incident_class(lesson: str) -> str:
     return ""
 
 
+def _covered_tip_marker_for_lesson_incident(
+    main_md: str,
+    lesson: str,
+    incident_class: Callable[[str], str],
+    *,
+    scan_skill_bullets: bool = False,
+) -> str:
+    """First on-main harvest-tip anchor whose bullet shares ``incident_class(lesson)``."""
+    want = incident_class(lesson)
+    if not want:
+        return ""
+    text = str(main_md or "")
+    if HARVEST_LESSONS_EOF_MARKER in text:
+        text = text[: text.index(HARVEST_LESSONS_EOF_MARKER)]
+    blocks = _harvest_tip_blocks_before_eof(main_md)
+    for anchor in harvest_tip_anchor_ids_in_order(text):
+        bullet = _tip_block_lesson_text(blocks.get(anchor, ""))
+        if bullet and incident_class(bullet) == want:
+            return anchor
+    if scan_skill_bullets:
+        for bullet in _iter_skill_bullet_texts(main_md):
+            if incident_class(bullet) == want:
+                return "skill-bullet"
+    return ""
+
+
 def foreign_fr_covered_tip_marker_for_lesson(
     harvest_main_md: str, lesson: str
 ) -> str:
     """First on-main harvest-tip anchor with the same foreign-FR incident class."""
-    want = _foreign_fr_incident_class(lesson)
-    if not want:
+    return _covered_tip_marker_for_lesson_incident(
+        harvest_main_md, lesson, _foreign_fr_incident_class
+    )
+
+
+def _mrb_fr_digest_hold_incident_class(lesson: str) -> str:
+    """Held fr-digest MRB PASS without merge (FR #14501 / MRB #14500 class)."""
+    low = _normalize_lesson_key(lesson)
+    if not low:
         return ""
-    text = str(harvest_main_md or "")
-    if HARVEST_LESSONS_EOF_MARKER in text:
-        text = text[: text.index(HARVEST_LESSONS_EOF_MARKER)]
-    blocks = _harvest_tip_blocks_before_eof(harvest_main_md)
-    for anchor in harvest_tip_anchor_ids_in_order(text):
-        bullet = _tip_block_lesson_text(blocks.get(anchor, ""))
-        if bullet and _foreign_fr_incident_class(bullet) == want:
-            return anchor
-    return ""
+    has_digest_hold = (
+        "fr-digest" in low
+        or ("digest" in low and "hold" in low and "mrb" in low)
+    )
+    if not has_digest_hold or "hold" not in low or "mrb" not in low:
+        return ""
+    if not (
+        "pass" in low
+        or "mrb_merge_gate" in low
+        or "auto-merge" in low
+        or "not merge" in low
+        or "no merge" in low
+    ):
+        return ""
+    return "mrb_fr_digest_hold"
 
 
-def filter_foreign_fr_lessons_by_main_tip_incidents(
-    harvest_main_md: str, lessons: list[str]
+def mrb_fr_digest_hold_covered_tip_marker_for_lesson(
+    main_md: str, lesson: str
+) -> str:
+    """On-main harvest-tip anchor or skill bullet for held fr-digest MRB playbooks."""
+    return _covered_tip_marker_for_lesson_incident(
+        main_md,
+        lesson,
+        _mrb_fr_digest_hold_incident_class,
+        scan_skill_bullets=True,
+    )
+
+
+def _filter_lessons_by_tip_incident_class(
+    main_md: str,
+    lessons: list[str],
+    marker_for_lesson: Callable[[str, str], str],
 ) -> tuple[list[str], list[str]]:
-    """Drop foreign-FR lessons already covered by on-main harvest-tip class."""
     kept: list[str] = []
     markers: list[str] = []
     seen_markers: set[str] = set()
@@ -2855,7 +2989,7 @@ def filter_foreign_fr_lessons_by_main_tip_incidents(
         line = str(raw or "").strip()
         if not line:
             continue
-        marker = foreign_fr_covered_tip_marker_for_lesson(harvest_main_md, line)
+        marker = marker_for_lesson(main_md, line)
         if marker:
             if marker not in seen_markers:
                 seen_markers.add(marker)
@@ -2863,6 +2997,24 @@ def filter_foreign_fr_lessons_by_main_tip_incidents(
             continue
         kept.append(line)
     return kept, markers
+
+
+def filter_foreign_fr_lessons_by_main_tip_incidents(
+    harvest_main_md: str, lessons: list[str]
+) -> tuple[list[str], list[str]]:
+    """Drop foreign-FR lessons already covered by on-main harvest-tip class."""
+    return _filter_lessons_by_tip_incident_class(
+        harvest_main_md, lessons, foreign_fr_covered_tip_marker_for_lesson
+    )
+
+
+def filter_mrb_fr_digest_hold_lessons_by_main_tip_incidents(
+    main_md: str, lessons: list[str]
+) -> tuple[list[str], list[str]]:
+    """Drop held fr-digest MRB lessons already on bobiverse-bob-job-mrb (FR #14501)."""
+    return _filter_lessons_by_tip_incident_class(
+        main_md, lessons, mrb_fr_digest_hold_covered_tip_marker_for_lesson
+    )
 
 
 def filter_lessons_not_on_main_harvest_tip_markers(
@@ -3956,6 +4108,12 @@ class GitHubFiler(Protocol):
     def get_issue_state(self, repo: str, number: int) -> str:
         """Return 'open' or 'closed'. May raise GitHubDown."""
 
+    def get_issue_title(self, repo: str, number: int) -> str:
+        """Optional: issue title for closed dedupe decisions (FR #14455)."""
+
+    def get_issue_locked(self, repo: str, number: int) -> bool:
+        """Optional: True when GitHub activeLockReason is set (FR #14455)."""
+
     def search_issue_by_marker(self, repo: str, marker: str) -> dict[str, Any] | None:
         """Find issue by hidden body marker. Return {number, url, state} or None."""
 
@@ -4027,6 +4185,22 @@ class FakeGitHubFiler:
             if str(row.get("repo") or "") == repo and int(row.get("number") or 0) == int(number):
                 return str(row.get("state") or "open")
         return ""
+
+    def get_issue_title(self, repo: str, number: int) -> str:
+        if self.down:
+            raise GitHubDown("github unreachable")
+        for row in self.issues:
+            if str(row.get("repo") or "") == repo and int(row.get("number") or 0) == int(number):
+                return str(row.get("title") or "")
+        return ""
+
+    def get_issue_locked(self, repo: str, number: int) -> bool:
+        if self.down:
+            raise GitHubDown("github unreachable")
+        for row in self.issues:
+            if str(row.get("repo") or "") == repo and int(row.get("number") or 0) == int(number):
+                return bool(row.get("locked"))
+        return False
 
     def search_issue_by_marker(self, repo: str, marker: str) -> dict[str, Any] | None:
         if self.down:
@@ -4736,6 +4910,52 @@ def derive_message_dedupe_key(title: str, body: str) -> str:
     return f"msgfp:{digest}"
 
 
+_SEAT_WIRE_ROLL_CLASSES = frozenset(
+    ("seat_wire", "cloud_seat_giveup", "cloud_seat_exit"),
+)
+
+
+def dedupe_closed_receipt_keep_closed(
+    title: str,
+    body: str,
+    *,
+    keeper_title: str = "",
+) -> bool:
+    """True when a closed dedupe keeper must stay closed (FR #14455).
+
+    Ops closes seat-wire / no-checkout intake receipts; twin fingerprint must not
+    reopen them on the next GIVEUP. ``reap: silent`` closed keepers may still reopen
+    or roll per FR #12491.
+    """
+    import intake_receipt_roll
+
+    for t in (title, keeper_title):
+        ts = (t or "").strip()
+        if not ts:
+            continue
+        if receipt_class(ts) == "seat-wire":
+            return True
+        roll = intake_receipt_roll.receipt_class_for_title(ts)
+        if roll in _SEAT_WIRE_ROLL_CLASSES:
+            return True
+    blob = f"{title or ''}\n{body or ''}\n{keeper_title or ''}".lower()
+    return "no local git checkout" in blob
+
+
+def _issue_title_from_filer(filer: Any, repo: str, number: int) -> str:
+    getter = getattr(filer, "get_issue_title", None)
+    if callable(getter):
+        return str(getter(repo, int(number)) or "")
+    for row in getattr(filer, "issues", None) or []:
+        if (
+            isinstance(row, dict)
+            and str(row.get("repo") or "") == repo
+            and int(row.get("number") or 0) == int(number)
+        ):
+            return str(row.get("title") or "")
+    return ""
+
+
 def intake_dedupe_sha(repo: str, dedupe_key: str) -> str:
     """sha256(repo|dedupe_key) hex - scoped per repo (FR #4963)."""
     blob = f"{str(repo or '').strip()}|{str(dedupe_key or '').strip()}"
@@ -5070,8 +5290,20 @@ def _apply_dedupe_match(
             )
             _save_record(home, rec)
             return rec
-        filer.reopen_issue(repo, number)
-        action = "reopened"
+        locked = False
+        gl = getattr(filer, "get_issue_locked", None)
+        if callable(gl):
+            locked = bool(gl(repo, number))
+        keeper_title = _issue_title_from_filer(filer, repo, number)
+        if locked or dedupe_closed_receipt_keep_closed(
+            str(norm.get("title") or ""),
+            str(norm.get("body") or ""),
+            keeper_title=keeper_title,
+        ):
+            pass
+        else:
+            filer.reopen_issue(repo, number)
+            action = "reopened"
     if not _issue_already_commented(filer, repo, number, iid):
         filer.comment_issue(repo, number, _comment_payload(norm, iid, quarantine=quarantine))
     # FR #14056: reopened/filed install provenance lag FR must gain needs-<machine> same turn.
@@ -5474,6 +5706,16 @@ def file_submission(
                     elif fr_reroute_lessons:
                         lessons = kept
                 lesson_blob = "\n".join(lessons) + "\n" + raw_body + "\n" + title
+                # FR #14427: pytest harvest fixture text is not a playbook; never file
+                # lesson tips and never twin-link to open tips that carried it (PR #14425).
+                if harvest_lesson_is_pytest_fixture(lesson_blob):
+                    rec["state"] = "lesson_already_covered"
+                    rec["skill_book"] = book
+                    rec["lesson_count"] = 0
+                    rec["queued"] = False
+                    rec["pytest_fixture"] = True
+                    _save_record(home, rec)
+                    return rec
                 if harvest_chair_mrb_lesson_product_on_main(filer, repo, lesson_blob):
                     rec["state"] = "lesson_already_covered"
                     rec["skill_book"] = book
@@ -5707,7 +5949,8 @@ def file_submission(
                 )
                 covered_markers: list[str] = list(product_markers)
                 seen_markers = set(covered_markers)
-                if harvest_book and _norm_repo_rel_path(skill_path) == (
+                skill_path_n = _norm_repo_rel_path(skill_path)
+                if harvest_book and skill_path_n == (
                     "common/.grok/skills/harvest/SKILL.md"
                 ):
                     new_lessons, foreign_markers = (
@@ -5719,9 +5962,29 @@ def file_submission(
                         if mk not in seen_markers:
                             seen_markers.add(mk)
                             covered_markers.append(mk)
+                if skill_path_n == SKILL_BOOK_PATHS.get("bobiverse-bob-job-mrb"):
+                    new_lessons, mrb_markers = (
+                        filter_mrb_fr_digest_hold_lessons_by_main_tip_incidents(
+                            main_branch_md, new_lessons
+                        )
+                    )
+                    for mk in mrb_markers:
+                        if mk not in seen_markers:
+                            seen_markers.add(mk)
+                            covered_markers.append(mk)
                 new_lessons = filter_lessons_not_on_main_harvest_tip_markers(
                     main_branch_md, new_lessons
                 )
+                if str(book or "").strip() == "bobiverse-bob-job-mrb":
+                    mrb_main = _filer_get_file(
+                        filer, repo, SKILL_BOOK_PATHS["bobiverse-bob-job-mrb"]
+                    )
+                    if _job_mrb_covers_held_fr_digest_mrb_playbook(mrb_main):
+                        new_lessons = [
+                            row
+                            for row in new_lessons
+                            if not _held_fr_digest_mrb_incident_lesson(row)
+                        ]
                 if not new_lessons:
                     rec["state"] = "lesson_already_covered"
                     rec["skill_book"] = book

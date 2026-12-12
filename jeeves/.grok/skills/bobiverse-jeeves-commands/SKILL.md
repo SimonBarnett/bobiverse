@@ -71,6 +71,15 @@ Read `<chair home>\cmd-trace.log` for timed replies and `logs\stdout.log` for `k
 `!list`, `!filter fr`, `!ignored`, `!ignore zz-test/none` + `!unignore zz-test/none`, `!focus`, `!recycle dry-run`, `ping`.
 Restore any state you changed (`!focus strict on` if it was on). Never send `!recycle`, `!recycle <machine>` or `!bored` for real.
 
+## Confirm `!focus` on digest-home `focus.json` (FR #14419)
+
+Chair `!focus` mutates **digest-home** `focus.json` (`repos` map + `strict`). A `cmd-trace.log` `focus:` PM line can be stale or mute while the file already changed --- treat the JSON as ground truth after an ear relay.
+
+1. **Outbox:** append UTF-8 `PRIVMSG #bobiverse :!focus medium owner/repo` to the ear `home\outbox.txt` (pace ~3 s before the next line).
+2. **Confirm:** read digest-home `focus.json` and verify `repos["owner/repo"]` shows the expected priority (`medium` / numeric `5`, not only a trace row).
+3. **Resync:** ear-relay `PRIVMSG #bobiverse :!resync` so roster + GitHub FR/MRB resync runs with the updated focus set.
+4. **Durable default:** fleet medium focus for `SimonBarnett/hours-mcp` without an operator bridge is **FR #14416** (`DEFAULT_MEDIUM_FOCUS_REPOS` in `common/scripts/chair_health.py`); a one-off `!focus medium SimonBarnett/hours-mcp` is for overrides, not the long-term default.
+
 Chair pytest: `!assign` tests that hit `fr_row_offerable` must stamp fixture rows `state=open` + issues URL and monkeypatch `github_is_pull_checker` / `github_issue_open_checker` / `github_pr_exists_checker` so a live GH token cannot 404-refuse the fake repo (FR #2730 / MRB #2756 / harvest-lesson #2757).
 
 ## Harvested resync and deployment rules (skill records #1221-#1460)
@@ -104,3 +113,11 @@ Full operator playbook: skill `bobiverse-jeeves-repos` (`jeeves/.grok/skills/bob
 Ops-only. `!installtest <owner/repo> <version> [tag]`, `!installtest dry-run ....` Requires `install_test` in `.bobiverse/build.yml`. Chair is token-less decide + announce; msiexec/post-check run on the recipe `install_test.machine`. Failures become release-blocker issues (WP2 filer).
 
 - FR #5510: stuck-job sweep every 10 min — classify open/queue work, release silent/dead-holder accepts (30m), enqueue untracked offerable, digest stuck + !stuck; never touch needs_human/require_machine/self-MRB; no merge/close.
+
+## Add a repo to focus from a fleet ear (2026-12-12)
+
+Append a UTF-8 no-BOM line to the live ear outbox (MarchHare: `C:\ai\bob\home\outbox.txt`):
+
+`PRIVMSG #bobiverse :!focus medium owner/repo`
+
+Confirm on the chair digest-home `focus.json` (`label` medium, `priority` 5). `cmd-trace.log` can be days stale and is not the receipt. Follow with `!resync` so that repo's issues enter the queue. Strict focus stays on. A fresh chair home only re-merges `DEFAULT_MEDIUM_FOCUS_REPOS`; FR #14416 adds `SimonBarnett/hours-mcp` there so the relay is not the durable copy.

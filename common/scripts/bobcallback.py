@@ -1336,18 +1336,17 @@ def handle_request(
         if verb == "HEAD":
             return code, b""
         return code, payload
-    # BOB-02 / FR #8708: PUT replace Weights (PATCH stays 501 via BaseHTTPRequestHandler).
-    if route == MODELS_PATH:
-        if verb == "PUT":
-            gate = _check_put_route(verb, route, peer_ip, allow_ips)
-            if gate[0] != 0:
-                return gate[0], gate[1]
-            code, payload = models_catalog.handle_models_put(body, home)
-            if code in (200, 400, 413, 500, 503) and payload:
-                stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
-            return code, payload
-        if verb in ("POST", "DELETE"):
-            return 405, b""
+    # Weights table: GET shows every row. PUT replaces agents. POST/PATCH/DELETE one agent or model.
+    if route == MODELS_PATH and verb in ("PUT", "POST", "PATCH", "DELETE"):
+        allow = allow_ips if allow_ips is not None else load_allow_ips()
+        ip = (peer_ip or "").split("%", 1)[0]
+        if allow and ip not in allow:
+            stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
+            return 403, b'{"error":"allowlist required"}'
+        code, payload = models_catalog.handle_models_http(verb, body, home)
+        if payload:
+            stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
+        return code, payload
     # FR #12390: offer webhooks (mark-offered, etc.) — JSON only, no in-process planner.
     if route.startswith("/bob/v1/offer"):
         allow = allow_ips if allow_ips is not None else load_allow_ips()
