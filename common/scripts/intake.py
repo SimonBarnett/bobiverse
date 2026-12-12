@@ -431,6 +431,9 @@ SKILL_BOOK_PATHS: dict[str, str] = {
         "jeeves/.grok/skills/bobiverse-jeeves-agent-disk-starvation/SKILL.md"
     ),
     "bobiverse-jeeves-troubleshooting": "jeeves/.grok/skills/bobiverse-jeeves-troubleshooting/SKILL.md",
+    "bobiverse-jeeves-agent-web-routes": (
+        "jeeves/.grok/skills/bobiverse-jeeves-agent-web-routes/SKILL.md"
+    ),
     "bobiverse-airc": "airc/.grok/skills/bobiverse-airc/SKILL.md",
     "bobiverse-airc-commands": "airc/.grok/skills/bobiverse-airc-commands/SKILL.md",
     "bobiverse-airc-troubleshooting": "airc/.grok/skills/bobiverse-airc-troubleshooting/SKILL.md",
