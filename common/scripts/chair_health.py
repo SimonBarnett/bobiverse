@@ -110,6 +110,7 @@ DEFAULT_MEDIUM_FOCUS_REPOS = (
     "SimonBarnett/plan-mcp",  # FR #14377
     "SimonBarnett/jeeves-mcp",
     "SimonBarnett/skills-visionary",
+    "SimonBarnett/hours-mcp",  # FR #14416
 )
 RESYNC_REPOS_NAME = "resync-repos.txt"
 
