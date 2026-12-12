@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import contextlib
 import os
+import re
 import tempfile
 import threading
 import time
@@ -106,10 +107,21 @@ _ROW_KEYS = ("agent", "cli", "model", "context", "effort")
 
 # Published MCP catalogs an agent may load. A missing key means off.
 PUBLISHED_MCPS: tuple[str, ...] = ("plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp")
+_MCP_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+
+def _mcp_on(val: Any) -> bool:
+    if isinstance(val, str):
+        return val.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(val)
 
 
 def mcp_map(raw: Any) -> dict[str, bool]:
-    """True/false for every published MCP. Absent keys are false."""
+    """True/false for every published MCP, plus any extra id the Weights form added.
+
+    Absent published keys are false. An extra id is kept only when it matches
+    ``^[a-z0-9][a-z0-9-]{0,63}$``.
+    """
     src: Any = raw
     if isinstance(raw, str) and raw.strip().startswith("{"):
         try:
@@ -118,13 +130,17 @@ def mcp_map(raw: Any) -> dict[str, bool]:
             src = {}
     if not isinstance(src, dict):
         src = {}
+    folded: dict[str, Any] = {}
+    for key, val in src.items():
+        if isinstance(key, str):
+            folded[key.strip().lower()] = val
     out: dict[str, bool] = {}
     for key in PUBLISHED_MCPS:
-        val = src.get(key)
-        if isinstance(val, str):
-            out[key] = val.strip().lower() in {"1", "true", "yes", "on"}
-        else:
-            out[key] = bool(val)
+        out[key] = _mcp_on(folded.get(key))
+    for key in sorted(folded):
+        if key in out or not _MCP_ID.fullmatch(key):
+            continue
+        out[key] = _mcp_on(folded[key])
     return out
 
 
