@@ -17,12 +17,15 @@ on:
       - bob/dotnet/Directory.Build.props
       - bob/dotnet/commands/**
       - bob/dotnet/seats/**
+      - bob/scripts/Assert-BobEarNetPublishFolder.ps1
+      - bob/scripts/BobEarNet-PublishAssert.ps1
       - bob/scripts/Build-BobEarNet.ps1
       - bob/scripts/Install-BobEarExe.ps1
       - bob/scripts/Select-BobEarLaunch.ps1
       - bob/scripts/Start-Bob.ps1
       - bob/tests/ear_ci_source_paths.py
       - bob/tests/test_bob_ear_net_400_build.py
+      - bob/tests/test_fr14482_bob_ear_net_self_contained_hotpatch.py
       - bob/tests/test_fr10707_ear_cloud_workers_ci_path.py
       - bob/tests/test_fr11363_bob_copilot.py
       - bob/tests/test_fr11366_ear_copilot_seats.py
@@ -52,12 +55,15 @@ on:
       - bob/dotnet/Directory.Build.props
       - bob/dotnet/commands/**
       - bob/dotnet/seats/**
+      - bob/scripts/Assert-BobEarNetPublishFolder.ps1
+      - bob/scripts/BobEarNet-PublishAssert.ps1
       - bob/scripts/Build-BobEarNet.ps1
       - bob/scripts/Install-BobEarExe.ps1
       - bob/scripts/Select-BobEarLaunch.ps1
       - bob/scripts/Start-Bob.ps1
       - bob/tests/ear_ci_source_paths.py
       - bob/tests/test_bob_ear_net_400_build.py
+      - bob/tests/test_fr14482_bob_ear_net_self_contained_hotpatch.py
       - bob/tests/test_fr10707_ear_cloud_workers_ci_path.py
       - bob/tests/test_fr11363_bob_copilot.py
       - bob/tests/test_fr11366_ear_copilot_seats.py
@@ -103,7 +109,7 @@ jobs:
       - name: Pin net8 ear publish gates
         run: |
           python -m pip install pytest
-          python -m pytest -q bob/tests/test_bob_ear_net_400_build.py bob/tests/test_fr13672_build_bob_ear_net_ci.py bob/tests/test_fr13626_bob_ear_host_dll_hotpatch_version.py bob/tests/test_fr13822_build_bob_ear_hotpatch_ci.py
+          python -m pytest -q bob/tests/test_bob_ear_net_400_build.py bob/tests/test_fr13672_build_bob_ear_net_ci.py bob/tests/test_fr13626_bob_ear_host_dll_hotpatch_version.py bob/tests/test_fr13822_build_bob_ear_hotpatch_ci.py bob/tests/test_fr14482_bob_ear_net_self_contained_hotpatch.py
 
       - name: Publish bob-ear net8 with Build-BobEarNet.ps1
         env:

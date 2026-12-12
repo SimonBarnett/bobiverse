@@ -13,6 +13,9 @@ IRC_AGENT = SCRIPTS / "irc_agent.py"
 EAR_CI_STATIC_PATHS = [
     ".github/workflows/build-bob-ear.yml",
     "bob/scripts/Build-BobEarNet.ps1",
+    "bob/scripts/BobEarNet-PublishAssert.ps1",
+    "bob/scripts/Assert-BobEarNetPublishFolder.ps1",
+    "bob/tests/test_fr14482_bob_ear_net_self_contained_hotpatch.py",
     "bob/scripts/Install-BobEarExe.ps1",
     "bob/scripts/Start-Bob.ps1",
     "bob/scripts/Select-BobEarLaunch.ps1",
