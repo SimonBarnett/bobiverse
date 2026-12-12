@@ -904,7 +904,7 @@ Books: harvest. Refs: SimonBarnett/bobiverse#14365 SimonBarnett/bobiverse#14363 
 
 ## 2026-12-12 harvest #14453 mcps_on_agent test pins + GIVEUP checkout
 
-mcps_on_agent + BaseAgent.load: ear_cloud_workers tests need BOB_MODELS_FIXTURE and FR #14006 dedupe_key pins. GIVEUP no-local-git-checkout: clone C:\ai\<repo> on the failing machine, close intake receipt, held-digest children stay unoffered until unhold.
+mcps_on_agent + BaseAgent.load: ear_cloud_workers tests need BOB_MODELS_FIXTURE (test_fr14277) and FR #14006 machine-scoped dedupe_key pins (test_fr14006; not equal to idempotency_key). GIVEUP no-local-git-checkout: clone C:\ai\<repo> on the failing machine, close intake receipt, held-digest children stay unoffered until unhold.
 
 Books: harvest. Refs: Closes SimonBarnett/bobiverse#14453 intake in_ens_5c72420d8078
 
