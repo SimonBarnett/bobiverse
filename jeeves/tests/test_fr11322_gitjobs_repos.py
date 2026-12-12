@@ -55,6 +55,7 @@ def test_fr11322_gitjobs_skill_pins_repo_parent_and_focus():
 
 
 def test_fr11322_default_odbc_driver_prefers_first_installed(monkeypatch):
+    """Patch ``_pyodbc``; ``gitjobs_conn`` no longer exposes a ``pyodbc`` attribute."""
     class _FakePyodbc:
         @staticmethod
         def drivers():
