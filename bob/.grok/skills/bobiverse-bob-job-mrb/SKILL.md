@@ -468,4 +468,7 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **FR #14006 cloud-agent test pin drift (MRB #14463 / intake in_ens_579da0b7916f):** when legacy `test_agent_error_posts_intake` in `test_ear_cloud_workers.py` still asserts `dedupe_key==idempotency_key` after FR #14006, update pins to machine-scoped `dedupe_key` vs nick+job `idempotency_key` and pair-run `test_fr14006_cloud_seat_receipt_hygiene.py`. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-tip:intake-in_ens_e8dbf2064ec4 -->
 - Live /report dict labels need _depend_row_label_names in fr_hold_reason; digest parent hold blocks mrb_merge_gate even when the PR fixes the gate
+<!-- harvest-tip:intake-in_ens_5d1728015b6d MOVED from harvest PR #14514 -->
+- **Intake duplicate-line FR during open MRB (MRB #14514 / intake in_ens_5d1728015b6d):** intake duplicate-line FRs filed during open MRB may land in the same MRB fold --- verify origin/main before opening fr-N worktree. Do not park under common/.grok/skills/harvest (CAST IRON line 267).
+
 <!-- harvest-lessons-eof -->
