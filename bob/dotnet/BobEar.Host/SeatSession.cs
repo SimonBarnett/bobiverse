@@ -363,14 +363,11 @@ public sealed class SeatSession : IDisposable
                     }
                     if (closed != null && closed.Task == job.Task && closed.Repo.Equals(job.Repo, StringComparison.OrdinalIgnoreCase) && closed.Num == job.Num)
                     {
-                        if (!nackSent)
-                        {
-                            nackSent = true;
-                            var again = closedWhy.Length > 0 ? closedWhy : "already finished " + job.Repo + "#" + job.Num;
-                            await Send("PRIVMSG " + shop + " :NACK " + job.Task + " " + job.Repo + "#" + job.Num + " reason=" + again).ConfigureAwait(false);
-                            Say(installRoot, nick, log, "NACK nick=" + nick + " job=" + job.Repo + "#" + job.Num + " reason=" + again);
-                            await AskBored("after-nack").ConfigureAwait(false);
-                        }
+                        nackSent = true;
+                        var again = closedWhy.Length > 0 ? closedWhy : "already finished " + job.Repo + "#" + job.Num;
+                        await Send("PRIVMSG " + shop + " :NACK " + job.Task + " " + job.Repo + "#" + job.Num + " reason=" + again).ConfigureAwait(false);
+                        Say(installRoot, nick, log, "NACK nick=" + nick + " job=" + job.Repo + "#" + job.Num + " reason=" + again);
+                        await AskBored("after-nack").ConfigureAwait(false);
                         continue;
                     }
                     if (StoppingSeat)
