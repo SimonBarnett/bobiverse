@@ -1183,7 +1183,6 @@ public sealed class SeatSession : IDisposable
     static string RelayText(string text, string installRoot, string shop, string nick, SeatJob? job, Func<string, Task> send, Action<string> log, string priorTerminal)
     {
         var terminal = priorTerminal;
-        var marker = job == null ? "" : job.Repo + "#" + job.Num;
         foreach (var line in text.Split('\n'))
         {
             var body = line.Trim();
@@ -1200,8 +1199,10 @@ public sealed class SeatSession : IDisposable
                 Say(installRoot, nick, log, "relay-skip bare-http nick=" + nick + " text=" + payload);
                 continue;
             }
-            var terminalLine = payload.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase) || payload.StartsWith("GIVEUP ", StringComparison.OrdinalIgnoreCase);
-            var finishes = marker.Length > 0 && terminalLine && payload.Contains(marker, StringComparison.OrdinalIgnoreCase);
+            var terminalLine = payload.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase)
+                || payload.StartsWith("GIVEUP ", StringComparison.OrdinalIgnoreCase)
+                || payload.StartsWith("NACK ", StringComparison.OrdinalIgnoreCase);
+            var finishes = job != null && terminalLine && SeatWire.MatchesJobTerminal(payload, job);
             if (terminalLine && !finishes)
             {
                 continue;
