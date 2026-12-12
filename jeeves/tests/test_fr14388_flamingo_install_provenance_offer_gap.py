@@ -37,6 +37,14 @@ def test_fr14388_in_require_machine_issue_unpins():
     assert ("simonbarnett/bobiverse", "#14387") in gitclaim._REQUIRE_MACHINE_ISSUE_UNPINS
 
 
+def test_fr14388_unpin_tuple_adjacent_to_comment_in_gitclaim_source():
+    src = (ROOT / "common" / "scripts" / "gitclaim.py").read_text(encoding="utf-8")
+    needle = "# FR #14388: repeat offer-gap meta for #14131 on flamingo-cursor1"
+    idx = src.index(needle)
+    window = src[idx : idx + 140]
+    assert '("simonbarnett/bobiverse", "#14388")' in window
+
+
 def test_fr14387_offer_gap_receipt_unpinned():
     assert (
         gitclaim.infer_require_machine(
