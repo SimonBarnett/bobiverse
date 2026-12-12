@@ -57,6 +57,7 @@ def test_fr8819_get_returns_nested_clis_and_agents(tmp_path: Path):
         "Plan",
         "Priority",
         "Jeeves",
+        "Hours",
         "Bob",
         "Copilot",
     ]
