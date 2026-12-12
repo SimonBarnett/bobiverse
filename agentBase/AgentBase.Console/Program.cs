@@ -12,6 +12,7 @@ var payload = new Dictionary<string, object?>
     ["context"] = result.Context,
     ["effort"] = result.Effort,
     ["mcpsOn"] = result.McpsOn,
+    ["mcpUrls"] = result.McpUrls,
     ["error"] = result.Error,
 };
 Console.WriteLine(JsonSerializer.Serialize(payload));
