@@ -94,6 +94,7 @@ Operator fallback: `gh pr ready <n>` and retitle to `lesson(<book>):` so resync 
 - A FIX row (ci-fail / conflict / dirty fold) also covers the PR -- it is being handled, not stranded.
 - Shared classification: `common/scripts/gitclaim.py` `open_pr_expects_mrb_or_fix_row` / `list_open_prs_missing_mrb` (drafts, intake harvest receipts, stacked `fix(mrb-N)` tips, `docs/mrb-*` pins and lesson-of-lesson tips are ignored). A `fix(mrb-N)` on `main`/`master` is expected MRB work (FR #8475); the higher-numbered twin of an open parent is not. `lesson(...)` / harvest-lesson tips **are** expected (same as `!resync` / `!assign`).
 - **FR #9635 heal (default ON):** when findings exist and `queue.json` is writable, `heal_open_prs_missing_mrb` enqueues the missing MRB rows in the same check cycle; EXIT 0 when the queue covers afterward. Report-only: `--no-heal`. Plan without write: `--heal-dry-run`.
+- **FR #14405 resync heal:** focus-repo `!resync` / hourly reconcile also runs the same `heal_open_prs_missing_mrb` path after GitHub fetch (live pulls or catalog fallback rules in `gitclaim.resync_from_github`), then pushes idle offers when rows were added.
 
 ## depends_on (FR #8848)
 
