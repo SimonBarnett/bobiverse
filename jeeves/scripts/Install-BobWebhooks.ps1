@@ -458,6 +458,28 @@ function Format-BobOwnedRuleBlock {
     return [string]::Join("`n", $lines.ToArray())
 }
 
+function Get-BobOwnedRewriteRulePattern {
+    # name= may follow other attributes (live IIS often emits stopProcessing before name).
+    param([Parameter(Mandatory = $true)][string]$Name)
+    return '(?ms)^[ \t]*<rule\b(?=[^>]*\bname="' + [regex]::Escape($Name) + '")[^>]*>.*?</rule>'
+}
+
+function Assert-UniqueBobRewriteRuleNames {
+    param([Parameter(Mandatory = $true)][string]$Cfg)
+    $pat = '(?ms)<rule\b[^>]*\bname="([^"]+)"'
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($m in [regex]::Matches($Cfg, $pat)) {
+        [void]$names.Add($m.Groups[1].Value)
+    }
+    $seen = @{}
+    foreach ($n in $names) {
+        if ($seen.ContainsKey($n)) {
+            throw "FR #14452 validation failed: duplicate rewrite rule name=$n"
+        }
+        $seen[$n] = $true
+    }
+}
+
 function Set-BobOwnedRewriteRule {
     # Replace or insert one owned rule by name. Leaves every other rule untouched.
     param(
@@ -465,16 +487,26 @@ function Set-BobOwnedRewriteRule {
         [Parameter(Mandatory = $true)][string]$Name,
         [Parameter(Mandatory = $true)][string]$RuleXml
     )
-    # Include leading indent on the line so replace does not stack spaces each run.
-    $pattern = '(?ms)^[ \t]*<rule\s+name="' + [regex]::Escape($Name) + '"[^>]*>.*?</rule>'
+    $pattern = Get-BobOwnedRewriteRulePattern -Name $Name
     $formatted = Format-BobOwnedRuleBlock -RuleXml $RuleXml
-    if ([regex]::IsMatch($Cfg, $pattern)) {
-        $existing = [regex]::Match($Cfg, $pattern).Value
+    $matches = [regex]::Matches($Cfg, $pattern)
+    if ($matches.Count -gt 1) {
+        # FR #14452: collapse duplicate same-name blocks from earlier regex misses.
+        while ([regex]::IsMatch($Cfg, $pattern)) {
+            $Cfg = [regex]::Replace($Cfg, $pattern, '', 1)
+        }
+        if ([regex]::IsMatch($Cfg, '(?m)^[ \t]*</rules>')) {
+            return [regex]::Replace($Cfg, '(?m)^[ \t]*</rules>', ($formatted + "`n" + '      </rules>'), 1)
+        }
+        return $Cfg
+    }
+    if ($matches.Count -eq 1) {
+        $existing = $matches[0].Value.TrimEnd()
         # FR #8934: skip rewrite when the owned rule is already the canonical block.
-        if ($existing -eq $formatted) {
+        if ($existing -eq $formatted.TrimEnd()) {
             return $Cfg
         }
-        return [regex]::Replace($Cfg, $pattern, $formatted, 1)
+        return [regex]::Replace($Cfg, $pattern, ($formatted.TrimEnd() + "`n"), 1)
     }
     # Replace the whole </rules> line (including indent) so inserts do not stack spaces.
     if ([regex]::IsMatch($Cfg, '(?m)^[ \t]*</rules>')) {
@@ -625,6 +657,7 @@ if (Test-Path -LiteralPath $webConfig) {
     if ($seqBackup.Count -ne 1 -or $seqBakDir.Count -ne 1) {
         throw "FR #8887 validation failed: denyUrlSequences must add _backup- and .bak/"
     }
+    Assert-UniqueBobRewriteRuleNames -Cfg $updated
     # Canonicalize newlines so a second run is a no-op (FR #8803 idempotent).
     $normText = {
         param($t)
