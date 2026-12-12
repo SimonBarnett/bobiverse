@@ -12,6 +12,7 @@ REQUIRED_AGENTS = (
     "Plan",
     "Priority",
     "Jeeves",
+    "Hours",
     "Bob",
     "Copilot",
 )
