@@ -67,7 +67,8 @@ def test_session_launch_script_drops_api_key(tmp_path):
         tmp_path / "exit.txt",
     )
     assert "GIT_TERMINAL_PROMPT" in script
-    assert "Remove-Item Env:CURSOR_API_KEY" not in script
+    assert "Remove-Item Env:CURSOR_API_KEY" in script
+    assert "Remove-Item Env:CURSOR_API_ENDPOINT" in script
     assert "if ($null -eq $code) { $code = 1 }" in script
     assert "sekret" not in script
 
@@ -114,7 +115,8 @@ def test_agent_error_posts_intake(tmp_path, monkeypatch):
     assert sent["ua"] == "bob-ear-intake"
     doc = json.loads(sent["body"])
     assert doc["repo"] == "SimonBarnett/bobiverse"
-    assert doc["dedupe_key"] == doc["idempotency_key"]
+    assert doc["dedupe_key"] == "cloud-agent:marchhare:gh_auth_missing"
+    assert doc["idempotency_key"].startswith("cloud-agent:marchhare-cloud1:")
     assert "gh_auth_missing" in sent["body"]
     assert any("step=intake" in line for line in lines)
     ecw.append_agent_log(tmp_path / "agent.log", "password=hunter2")
@@ -289,8 +291,25 @@ def test_agent_cmd_argv_skips_cloud_api_cursor_tail(tmp_path, monkeypatch):
     assert ecw.pr_url_from_text("opened https://github.com/SimonBarnett/bobiverse/pull/9") .endswith("/pull/9")
 
 
-def test_fr10600_cloud_seat_skill_catalog_mcp(tmp_path):
+def test_fr10600_cloud_seat_skill_catalog_mcp(tmp_path, monkeypatch):
     """FR #10600: write_skill_dag_mcp and job_prompt use bob.ntsa.uk; no skill-book git clone."""
+    fixture = tmp_path / "models.json"
+    fixture.write_text(
+        json.dumps(
+            {
+                "agents": [
+                    {
+                        "agent": "Bob",
+                        "cli": "Grok Build",
+                        "model": "composer-2.5",
+                        "mcps": {"bob-mcp": True},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BOB_MODELS_FIXTURE", str(fixture))
     mcp_file = ecw.write_skill_dag_mcp(str(tmp_path / "ws"), str(tmp_path / "home"))
     assert mcp_file is not None
     doc = json.loads(mcp_file.read_text(encoding="utf-8"))
@@ -308,7 +327,24 @@ def test_fr10600_cloud_seat_skill_catalog_mcp(tmp_path):
     assert "Do not git clone a skill book" in prompt
 
 
-def test_launch_payload_requires_dag_mcp(tmp_path):
+def test_launch_payload_requires_dag_mcp(tmp_path, monkeypatch):
+    fixture = tmp_path / "models.json"
+    fixture.write_text(
+        json.dumps(
+            {
+                "agents": [
+                    {
+                        "agent": "Bob",
+                        "cli": "Grok Build",
+                        "model": "composer-2.5",
+                        "mcps": {"bob-mcp": True},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BOB_MODELS_FIXTURE", str(fixture))
     body = ecw.launch_payload("composer-2", "SimonBarnett/bobiverse", "marchhare-cloud1: FR SimonBarnett/bobiverse#1")
     servers = body["mcpServers"]
     assert servers == [{"name": "skill-dag", "url": "https://bob-mcp.ntsa.uk/mcp"}]
