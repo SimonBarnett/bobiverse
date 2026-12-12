@@ -3,6 +3,7 @@
 SimonBarnett/a-search
 SimonBarnett/priority-mcp
 SimonBarnett/plan-mcp
+SimonBarnett/jeeves-mcp
 SimonBarnett/bobiverse
 SimonBarnett/xai-cookbook
 SimonBarnett/Club-Madeira
