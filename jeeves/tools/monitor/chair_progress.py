@@ -33,7 +33,6 @@ CHAIR_LOG_FRESHNESS_MISSING = (
     "chair_log_freshness_not_found: expected chair_log_freshness.py "
     "under common/scripts or scripts"
 )
-CHAIR_PROGRESS_INDEX_FP = "chair_progress_index"
 
 
 def _try_load_chair_log_freshness():

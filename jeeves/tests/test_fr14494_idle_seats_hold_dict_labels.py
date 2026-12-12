@@ -53,6 +53,52 @@ def test_fr14494_hold_dict_labels_blocked():
     assert gitclaim.row_is_digest_gate(row)
 
 
+def _row_hold_only_dict_shape() -> dict:
+    """Non-digest FR with GitHub-shaped hold label (no hold body stamp)."""
+    return {
+        "repo": REPO,
+        "task": "FR",
+        "id": "#14999",
+        "title": "held product tweak",
+        "labels": [{"name": "feature-request"}, {"name": "hold"}],
+        "body": "Ordinary FR body.\n",
+        "state": "open",
+        "event": "issues",
+    }
+
+
+def _row_unheld_control() -> dict:
+    return {
+        "repo": REPO,
+        "task": "FR",
+        "id": "#15000",
+        "title": "same shape without hold",
+        "labels": [{"name": "feature-request"}],
+        "body": "Ordinary FR body.\n",
+        "state": "open",
+        "event": "issues",
+    }
+
+
+def test_fr14494_hold_dict_without_digest_gate():
+    """Hold gate must not rely on fr-digest rejection (CodeRabbit MRB #14497)."""
+    idle = [{"machine": "marchhare", "nick": "marchhare-cursor1", "state": "idle"}]
+    held = _row_hold_only_dict_shape()
+    clear = _row_unheld_control()
+    assert gitclaim.row_fr_hold_reason(held) == "hold label: hold"
+    assert gitclaim.row_fr_hold_reason(clear) is None
+    assert ia.intervene_blocked_fr_row(held)
+    assert not idle_seats.row_offerable_from_report_fields(held, "marchhare-cursor1", idle)
+    assert idle_seats.row_offerable_from_report_fields(clear, "marchhare-cursor1", idle)
+    report = {"idle_seats": idle, "unaccepted": [held, clear]}
+    fn = ia._offerable_fn_from_report(report)
+    assert fn is not None
+    planned = ia.plan_assigns(idle, report["unaccepted"], offerable_fn=fn, max_assigns=4)
+    nums = {p["id"] for p in planned}
+    assert "14999" not in nums
+    assert "15000" in nums
+
+
 def test_fr14494_intervene_skips_held_digest_dict_labels():
     idle = [{"machine": "flamingo", "nick": "flamingo-cursor2", "state": "idle"}]
     digest = _row_14494_shape()
