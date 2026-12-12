@@ -1276,17 +1276,19 @@ def _grok_agent_exe_for_launcher() -> str | None:
     return str(resolved) if resolved is not None else None
 
 
-def ensure_cloud_grok_skill_dag_mcp(workspace: str) -> Path | None:
-    """FR #12403 / #12418 / #12674 / #13104: Grok loads project ``.grok/config.toml``.
-
-    When the Weights Bob row routes a cloud seat to ``agent.exe``, seed the HTTP
-    skill-dag catalog so GetDynamicTools exposes the ``skill-dag`` namespace.
-    """
+def ensure_cloud_grok_skill_dag_mcp(
+    workspace: str, *, env: dict[str, str] | None = None
+) -> Path | None:
+    """FR #12403 / #13104: seed skill-dag only when bob-mcp is enabled on the Bob row."""
     root = (workspace or "").strip()
     if not root:
         return None
+    import agent_start_mcps as asm
     import bob_worker as bw
 
+    enabled = asm.runtime_mcp_names(asm.mcps_on_agent("Bob", env=env))
+    if "skill-dag" not in enabled:
+        return None
     return bw.write_skill_dag_mcp_config(root)
 
 
@@ -1478,12 +1480,13 @@ def cloud_seat_grok_home(install_root: Path | str, nick: str) -> Path:
     return cloud_seat_home(install_root, nick) / "run" / "grok-home"
 
 
-def cloud_seat_start_config_document(agent_name: str = "Bob") -> dict[str, list[dict[str, str]]]:
-    """MCP launch set from agentBase weights row (FR #14277)."""
+def cloud_seat_start_config_document(
+    agent_name: str = "Bob", *, env: dict[str, str] | None = None
+) -> dict[str, list[dict[str, str]]]:
+    """MCP launch set from BaseAgent.Load (FR #14277 / #14437)."""
     import agent_start_mcps as asm
 
-    payload = asm.load_models_document()
-    return {"mcpServers": asm.cloud_seat_start_mcp_servers(payload, agent_name)}
+    return {"mcpServers": asm.cloud_seat_start_mcp_servers(None, agent_name, env=env)}
 
 
 def write_cloud_seat_start_config(install_root: Path | str, nick: str) -> Path | None:
@@ -1492,7 +1495,8 @@ def write_cloud_seat_start_config(install_root: Path | str, nick: str) -> Path |
         dest.mkdir(parents=True, exist_ok=True)
         path = dest / CLOUD_SEAT_START_CONFIG
         path.write_text(
-            json.dumps(cloud_seat_start_config_document("Bob"), indent=2) + "\n",
+            json.dumps(cloud_seat_start_config_document("Bob", env=os.environ), indent=2)
+            + "\n",
             encoding="utf-8",
         )
         import agent_start_mcps as asm
@@ -1502,6 +1506,7 @@ def write_cloud_seat_start_config(install_root: Path | str, nick: str) -> Path |
             workspace=dest,
             grok_home=cloud_seat_grok_home(install_root, nick),
             cursor_home=str(dest),
+            env=os.environ,
         )
         return path
     except OSError:
@@ -1562,9 +1567,15 @@ def cursor_worker_argv(
     for path, text in spec.files.items():
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(text, encoding="utf-8")
-    ensure_cloud_grok_skill_dag_mcp(cwd)
-    bob_worker.write_grok_home_skill_dag_mcp_config(rd / "grok-home")
-    bob_worker.write_cursor_skill_dag_mcp_config_if_agent(spec, home=mcp_home)
+    import agent_start_mcps as asm
+
+    asm.write_agent_mcps_for_start(
+        agent_name="Bob",
+        workspace=cwd,
+        grok_home=rd / "grok-home",
+        cursor_home=mcp_home,
+        env=os.environ,
+    )
     _apply_bob_row_to_cursor_launcher(rd, cwd, row)
     launcher_path = rd / "launch-cursor.ps1"
     if launcher_invokes_bare_agent_exe(launcher_path):
@@ -1822,6 +1833,8 @@ def job_prompt(
     outbox: str = "",
     nick: str = "",
     install_root: Path | str | None = None,
+    *,
+    skill_dag_on: bool = True,
 ) -> str:
     """Program already ACK'd. This nick finishes only its own job."""
     import bob_worker
@@ -1866,20 +1879,25 @@ def job_prompt(
             "do not GIVEUP skill-dag-mcp-down. "
             "Continue from the fallback skill path above. "
         )
+    skill_dag_block = ""
+    if skill_dag_on:
+        skill_dag_block = (
+            f"FIRST use the MCP server skill-dag at {DAG_MCP_URL}. "
+            f"Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path. "
+            f"{bob_worker.skill_dag_join_delay_prose()} Do not POST or Invoke-RestMethod that URL. "
+            f"Do not read a process-local skill-dag-core stub. Do not WebFetch that URL. "
+            f"Do not run skill_dag_mcp.py, do not run a command from .cursor\\mcp.json, "
+            f"and do not read ~/.grok\\skills.{mrb_exempt}{fr_exempt} "
+            f"{dag_down}"
+            f"Do not invent skill bodies. Do not git clone a skill book. "
+        )
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
         f"Do not write ACK or NACK on receipt; the program already did. "
         f"Do not write DONE, NACK, or GIVEUP for any other number. "
         f"The program already wrote ACK {kind} {repo}#{num} to this nick's own outbox. "
-        f"FIRST use the MCP server skill-dag at {DAG_MCP_URL}. "
-        f"Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path. "
-        f"{bob_worker.skill_dag_join_delay_prose()} Do not POST or Invoke-RestMethod that URL. "
-        f"Do not read a process-local skill-dag-core stub. Do not WebFetch that URL. "
-        f"Do not run skill_dag_mcp.py, do not run a command from .cursor\\mcp.json, "
-        f"and do not read ~/.grok\\skills.{mrb_exempt}{fr_exempt} "
-        f"{dag_down}"
-        f"Do not invent skill bodies. Do not git clone a skill book. "
+        f"{skill_dag_block}"
         f"Finish only by appending to {box}. Never write the ear home outbox. "
         f"Each line is PRIVMSG {channel} :<text>. "
         f"FR: PRIVMSG {channel} :DONE FR {repo}#{num} <pr-url>\n"
@@ -1968,34 +1986,19 @@ def resolve_cursor_cloud_api_key(
 
 
 def weights_agent_row(name: str, env: dict[str, str] | None = None) -> dict[str, str]:
-    """Weights agent row from GET /models: cli, model, context, effort.
+    """Weights agent row via BaseAgent.Load (agentBase-cli); no direct models JSON parse."""
+    import agent_base_cli as abc
 
-    The Bob row is the cloud-worker start. The Copilot row is the copilot-seat start.
-    """
-    import models_webhook as mw
-
-    try:
-        mw.clear_models_webhook_cache()
-        doc = mw.fetch_models_get_document(env=env, force=True) or {}
-    except Exception:
+    row = abc.lookup_agent(name, env=env)
+    if str(row.get("error") or "").strip():
         return {}
-    agents = doc.get("agents") if isinstance(doc, dict) else None
-    rows = []
-    if isinstance(agents, list):
-        rows = [r for r in agents if isinstance(r, dict)]
-    elif isinstance(agents, dict):
-        rows = [r for r in agents.values() if isinstance(r, dict)]
-    want = str(name or "").strip().lower()
-    for row in rows:
-        if str(row.get("agent") or "").strip().lower() != want:
-            continue
-        return {
-            "cli": str(row.get("cli") or "").strip(),
-            "model": str(row.get("model") or "").strip(),
-            "context": str(row.get("context") or "").strip(),
-            "effort": str(row.get("effort") or "").strip(),
-        }
-    return {}
+    return {
+        "cli": str(row.get("cli") or "").strip(),
+        "model": str(row.get("model") or "").strip(),
+        "context": str(row.get("context") or "").strip(),
+        "effort": str(row.get("effort") or "").strip(),
+        "mcpsOn": list(row.get("mcpsOn") or []),
+    }
 
 
 def _cli_is_grok(cli: str) -> bool:
@@ -2021,7 +2024,7 @@ def resolve_bob_ear_start(
         return "", bob, None, f"Bob row cli must be Grok Build, not {got}"
     model = wsm.concrete_model_id(bob.get("model"))
     if not model:
-        return "", bob, None, "models_empty"
+        return "", bob, None, "no_model"
     exe = _resolve_grok_agent_exe(env)
     if exe is None or not exe.is_file():
         return "", bob, None, "Grok Build CLI is missing"
@@ -2386,18 +2389,27 @@ def write_skill_dag_mcp(
     return Path(root) / bob_worker.CURSOR_SKILL_DAG_MCP_RELPATH
 
 
-def launch_payload(model: str, repo: str, prompt: str) -> dict[str, Any]:
-    text = (
-        "You MUST load Bob skills from the skill-dag MCP at "
-        + DAG_MCP_URL
-        + ". Do not git clone a skill book.\n"
-        + prompt
-    )
+def launch_payload(
+    model: str,
+    repo: str,
+    prompt: str,
+    *,
+    mcp_servers: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    servers = mcp_servers if mcp_servers is not None else [dag_mcp_server()]
+    names = {str(s.get("name") or "") for s in servers}
+    prefix = ""
+    if "skill-dag" in names:
+        prefix = (
+            "You MUST load Bob skills from the skill-dag MCP at "
+            + DAG_MCP_URL
+            + ". Do not git clone a skill book.\n"
+        )
     return {
-        "prompt": {"text": text},
+        "prompt": {"text": prefix + prompt},
         "model": {"id": model},
         "repos": [{"url": f"https://github.com/{repo}", "startingRef": "main"}],
-        "mcpServers": [dag_mcp_server()],
+        "mcpServers": servers,
     }
 
 
@@ -3563,6 +3575,22 @@ def run_one_seat(
                             )
                         )
                         continue
+                seat_models_env = key_env if key_env is not None else os.environ
+                bob_row = weights_agent_row("Bob", env=seat_models_env)
+                if not str(bob_row.get("model") or "").strip():
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    _receipt("reason=no_model", "outbox")
+                    log(
+                        log_line(
+                            "NACK",
+                            nick,
+                            task=parsed["task"],
+                            job=job,
+                            reason="no_model",
+                        )
+                    )
+                    continue
                 outbox.parent.mkdir(parents=True, exist_ok=True)
                 ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
                 _receipt(ack_wire, "outbox")
@@ -3646,6 +3674,11 @@ def run_one_seat(
                     )
                     continue
                 try:
+                    import agent_start_mcps as _asm
+
+                    _mcp_rt = _asm.runtime_mcp_names(
+                        _asm.mcps_on_agent("Bob", env=seat_models_env)
+                    )
                     prompt = job_prompt(
                         trailing.strip(),
                         parsed["task"],
@@ -3655,6 +3688,7 @@ def run_one_seat(
                         str(outbox),
                         nick,
                         install_root=install_root,
+                        skill_dag_on="skill-dag" in _mcp_rt,
                     )
                 except Exception as exc:
                     # ACK is already on the wire. Leaving the exception to the

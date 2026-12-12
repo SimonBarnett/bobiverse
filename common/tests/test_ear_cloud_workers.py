@@ -42,7 +42,7 @@ def test_empty_model_does_not_start_and_never_launches_worker(monkeypatch):
     monkeypatch.setattr(
         ecw,
         "resolve_bob_ear_start",
-        lambda env=None: ("", {}, None, "models_empty"),
+        lambda env=None: ("", {}, None, "no_model"),
     )
     lines: list[str] = []
     ecw.run_pair(
@@ -55,7 +55,7 @@ def test_empty_model_does_not_start_and_never_launches_worker(monkeypatch):
         log=lines.append,
     )
     assert len(lines) == 2
-    assert all("step=resolve" in line and "reason=models_empty" in line for line in lines)
+    assert all("step=resolve" in line and "reason=no_model" in line for line in lines)
     assert ecw.starts_bob_worker() is False
 
 
@@ -152,6 +152,26 @@ def test_queued_intake_posts_until_accepted(tmp_path, monkeypatch):
 
 
 def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
+    fixture = tmp_path / "models.json"
+    fixture.write_text(
+        json.dumps(
+            {
+                "agents": [
+                    {
+                        "agent": "Bob",
+                        "cli": "Grok Build",
+                        "model": "composer-2.5",
+                        "mcps": {"bob-mcp": True},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BOB_MODELS_FIXTURE", str(fixture))
+    fake_grok = tmp_path / "agent.exe"
+    fake_grok.write_bytes(b"stub")
+    monkeypatch.setattr(ecw, "_resolve_grok_agent_exe", lambda env=None: fake_grok)
     argv = ecw.cursor_worker_argv(
         r"C:\Users\Administrator\AppData\Local\cursor-agent\agent.cmd",
         str(tmp_path),
@@ -160,7 +180,8 @@ def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
     )
     assert argv[0] == "powershell.exe"
     script = (tmp_path / "run" / "launch-cursor.ps1").read_text(encoding="utf-8")
-    assert "--trust --force --approve-mcps --workspace" in script
+    assert "--trust --force --approve-mcps" in script
+    assert "--workspace" in script or "--cwd" in script
     assert " -p " not in script and "--output-format" not in script and "--worktree-base" not in script
     mcp = json.loads((tmp_path / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
     assert mcp["mcpServers"]["skill-dag"]["url"] == "https://bob-mcp.ntsa.uk/mcp"

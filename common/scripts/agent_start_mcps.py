@@ -5,40 +5,49 @@ import json
 from pathlib import Path
 from typing import Any
 
-# Catalog ids seeded per digest #14274 (bob, plan, priority, jeeves).
+import base_agent as _ba
+
+# Published weights MCP ids (FR #14274 / #14437); URLs from BaseAgent.McpHosts only.
 CATALOG_TO_RUNTIME: dict[str, str] = {
+    "bob-mcp": "skill-dag",
+    "plan-mcp": "plan",
+    "priority-mcp": "priority",
+    "jeeves-mcp": "jeeves",
     "bob": "skill-dag",
     "plan": "plan",
     "priority": "priority",
     "jeeves": "jeeves",
 }
 
-DEFAULT_CATALOG_IDS = ("bob", "plan", "priority", "jeeves")
+DEFAULT_CATALOG_IDS = tuple(_ba.MCP_HOSTS.keys())
 
-PLAN_MCP_URL = "https://plan.ntsa.uk/mcp"
-PRIORITY_MCP_URL = "https://priority.ntsa.uk/mcp"
-JEEVES_MCP_URL = "https://jeeves.ntsa.uk/mcp"
+PLAN_MCP_URL = _ba.MCP_HOSTS["plan-mcp"]
+PRIORITY_MCP_URL = _ba.MCP_HOSTS["priority-mcp"]
+JEEVES_MCP_URL = _ba.MCP_HOSTS["jeeves-mcp"]
 
 
 def _is_on(flag: Any) -> bool:
     if isinstance(flag, bool):
         return flag
     if isinstance(flag, str):
-        return flag.strip().lower() == "on"
+        v = flag.strip().lower()
+        return v in {"on", "true", "1", "yes"}
     return False
 
 
 def catalog_ids(doc: dict[str, Any]) -> list[str]:
-    catalog = doc.get("mcpCatalog")
-    if not isinstance(catalog, list):
-        return list(DEFAULT_CATALOG_IDS)
-    ids: list[str] = []
-    for item in catalog:
-        if isinstance(item, dict):
-            cid = str(item.get("id") or "").strip()
-            if cid:
-                ids.append(cid)
-    return ids or list(DEFAULT_CATALOG_IDS)
+    published = list(DEFAULT_CATALOG_IDS)
+    catalog = doc.get("mcps") or doc.get("mcpCatalog")
+    if isinstance(catalog, list):
+        ids: list[str] = []
+        for item in catalog:
+            if isinstance(item, dict):
+                cid = str(item.get("id") or "").strip()
+                if cid:
+                    ids.append(cid)
+        if ids:
+            return ids
+    return published
 
 
 def mcps_on_catalog_ids(doc: dict[str, Any], agent_name: str) -> list[str]:
@@ -54,13 +63,19 @@ def mcps_on_catalog_ids(doc: dict[str, Any], agent_name: str) -> list[str]:
         if str(row.get("agent") or "").strip().lower() != want:
             continue
         mcps = row.get("mcps")
+        if isinstance(mcps, str) and mcps.strip().startswith("{"):
+            try:
+                mcps = json.loads(mcps)
+            except json.JSONDecodeError:
+                mcps = None
         if not isinstance(mcps, dict):
-            if want == "bob":
-                return ["bob"]
             return []
         on: list[str] = []
         for cid in catalog_ids(doc if isinstance(doc, dict) else {}):
             if _is_on(mcps.get(cid)):
+                on.append(cid)
+        for cid in ("bob", "plan", "priority", "jeeves"):
+            if cid not in on and _is_on(mcps.get(cid)):
                 on.append(cid)
         return on
     return []
@@ -77,6 +92,14 @@ def runtime_mcp_names(catalog_on: list[str]) -> frozenset[str]:
 
 def launch_mcp_runtime_names(doc: dict[str, Any], agent_name: str) -> frozenset[str]:
     return runtime_mcp_names(mcps_on_catalog_ids(doc, agent_name))
+
+
+def mcps_on_agent(agent_name: str, *, env: dict[str, str] | None = None) -> list[str]:
+    """Enabled published MCP ids from BaseAgent.Load (agentBase-cli)."""
+    import agent_base_cli as abc
+
+    row = abc.lookup_agent(agent_name, env=env)
+    return list(row.get("mcpsOn") or [])
 
 
 def load_models_document(*, env: dict[str, str] | None = None) -> dict[str, Any]:
@@ -106,8 +129,10 @@ def write_agent_mcps_for_start(
     """Write only MCP configs marked on. Returns runtime MCP names written."""
     import bob_worker as bw
 
-    payload = doc if doc is not None else load_models_document(env=env)
-    enabled = launch_mcp_runtime_names(payload, agent_name)
+    if doc is not None:
+        enabled = launch_mcp_runtime_names(doc, agent_name)
+    else:
+        enabled = runtime_mcp_names(mcps_on_agent(agent_name, env=env))
     ws = Path(workspace)
     if "skill-dag" in enabled:
         bw.write_skill_dag_mcp_config(str(ws))
@@ -215,11 +240,16 @@ def _remove_toml_mcp_block(text: str, name: str) -> str:
     return "\n".join(out).rstrip() + ("\n" if text.endswith("\n") else "")
 
 
-def cloud_seat_start_mcp_servers(doc: dict[str, Any], agent_name: str) -> list[dict[str, str]]:
+def cloud_seat_start_mcp_servers(
+    doc: dict[str, Any] | None, agent_name: str, *, env: dict[str, str] | None = None
+) -> list[dict[str, str]]:
     """JSON shape for cloud seat start-config.json mcpServers list."""
     import ear_cloud_workers as ecw
 
-    enabled = launch_mcp_runtime_names(doc, agent_name)
+    if doc is not None:
+        enabled = launch_mcp_runtime_names(doc, agent_name)
+    else:
+        enabled = runtime_mcp_names(mcps_on_agent(agent_name, env=env))
     servers: list[dict[str, str]] = []
     if "skill-dag" in enabled:
         servers.append(ecw.dag_mcp_server())

@@ -1,4 +1,4 @@
-"""FR #14277: Python seats call agentBase console JSON for one agentName."""
+"""FR #14277 / #14437: Python seats resolve one agent via agentBase-cli (BaseAgent.Load)."""
 from __future__ import annotations
 
 import json
@@ -31,7 +31,7 @@ def _agent_base_exe(env: dict[str, str] | None = None) -> str | None:
 
 
 def lookup_agent(agent_name: str, *, env: dict[str, str] | None = None) -> dict[str, Any]:
-    """Run agentBase console; on missing binary fall back to agent_start_mcps document parse."""
+    """Run agentBase console JSON; when the binary is absent, use the Python BaseAgent mirror."""
     e = os.environ if env is None else env
     exe = _agent_base_exe(e)
     if exe:
@@ -52,29 +52,6 @@ def lookup_agent(agent_name: str, *, env: dict[str, str] | None = None) -> dict[
             doc = json.loads(line[-1])
             if isinstance(doc, dict):
                 return doc
-    import agent_start_mcps as asm
+    import base_agent as ba
 
-    payload = asm.load_models_document(env=e)
-    on = asm.mcps_on_catalog_ids(payload, agent_name)
-    rows = payload.get("agents")
-    row: dict[str, Any] = {}
-    if isinstance(rows, list):
-        for item in rows:
-            if isinstance(item, dict) and str(item.get("agent") or "").strip().lower() == agent_name.strip().lower():
-                row = item
-                break
-    model = str(row.get("model") or "").strip()
-    err = ""
-    if not agent_name.strip():
-        err = "agentName is empty"
-    elif not model:
-        err = f"models webhook has no {agent_name} model"
-    return {
-        "agent": agent_name,
-        "cli": str(row.get("cli") or "").strip(),
-        "model": model,
-        "context": str(row.get("context") or "").strip(),
-        "effort": str(row.get("effort") or "").strip(),
-        "mcpsOn": on,
-        "error": err,
-    }
+    return ba.load(agent_name, env=e)
