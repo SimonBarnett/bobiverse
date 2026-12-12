@@ -197,7 +197,8 @@ def test_fr11426_mrb_live_workflow_matches_producer_verify(tmp_path: Path):
     """Hostile: merged workflow must be the FR #11426 file, not handoff-only pins."""
     wf = ROOT / ".github" / "workflows" / "build-bob-msi.yml"
     text = wf.read_text(encoding="utf-8")
-    assert "permissions:" in text and "actions: read" in text
+    assert "permissions:" in text and "actions: write" in text
+    assert "Dispatch-BobMsiMissingProducers.ps1" in text
     assert "Resolve-BobMsiProducerArtifacts.ps1" in text
     assert "Assert-BobMsiStageProducerParity.ps1" in text
     assert "Build-BobEar.ps1" not in text

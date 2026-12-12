@@ -13,6 +13,9 @@ try:
 except ImportError:
     _pyodbc = None  # type: ignore[misc, assignment]
 
+# Tests monkeypatch gitjobs_conn.pyodbc; MSSQL helpers read via _pyodbc.
+pyodbc = _pyodbc
+
 DEFAULT_DATABASE = "git"
 _ODBC_PREFERENCE = (
     "ODBC Driver 18 for SQL Server",
@@ -23,9 +26,9 @@ _ODBC_PREFERENCE = (
 
 def _default_odbc_driver() -> str:
     """First installed SQL Server ODBC driver. Driver 17 is not on every host."""
-    if _pyodbc is None:
+    if pyodbc is None:
         return _ODBC_PREFERENCE[1]
-    installed = set(_pyodbc.drivers())
+    installed = set(pyodbc.drivers())
     for name in _ODBC_PREFERENCE:
         if name in installed:
             return name

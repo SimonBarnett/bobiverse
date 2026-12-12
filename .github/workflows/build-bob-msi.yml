@@ -44,7 +44,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 jobs:
   build-bob-msi:
@@ -73,6 +73,18 @@ jobs:
           . .\common\scripts\Bobiverse-Common.ps1
           Install-BobiversePythonDeps -Python (Get-Command python).Source
 
+      - name: Dispatch missing bob MSI producers (FR #11426)
+        if: github.event_name == 'pull_request'
+        env:
+          WORKFLOW_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          & "$root\common\scripts\Dispatch-BobMsiMissingProducers.ps1" `
+            -TargetCommit $env:WORKFLOW_COMMIT `
+            -Ref $env:GITHUB_HEAD_REF
+
       - name: Resolve verified producer artifacts (FR #11426)
         env:
           WORKFLOW_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -84,7 +96,7 @@ jobs:
           if ($head -ne $env:WORKFLOW_COMMIT) { throw "checkout $head is not $env:WORKFLOW_COMMIT" }
           $outRoot = Join-Path $env:RUNNER_TEMP "bob-msi-producers"
           $jsonPath = $null
-          for ($attempt = 1; $attempt -le 15; $attempt++) {
+          for ($attempt = 1; $attempt -le 25; $attempt++) {
             try {
               $jsonPath = & "$root\common\scripts\Resolve-BobMsiProducerArtifacts.ps1" `
                 -TargetCommit $env:WORKFLOW_COMMIT `
@@ -92,8 +104,8 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw "Resolve-BobMsiProducerArtifacts exit $LASTEXITCODE" }
               break
             } catch {
-              if ($attempt -ge 15) { throw }
-              Write-Host "WARN FR #11426 producer workflows not ready ($attempt/15); sleep 30s"
+              if ($attempt -ge 25) { throw }
+              Write-Host "WARN FR #11426 producer workflows not ready ($attempt/25); sleep 30s"
               Start-Sleep -Seconds 30
             }
           }
