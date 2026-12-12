@@ -562,6 +562,50 @@ def _drop_stale_worker_machines(machines: dict) -> tuple[dict, list[str]]:
     return kept, dropped
 
 
+def _annotate_local_stale_vs_live(
+    payload: dict,
+    *,
+    digest: Path,
+    live_doc: dict | None,
+) -> None:
+    """FR #9849 / #14404: local digest idle paint contradicted by fresh live /report."""
+    import _common as common
+
+    if not isinstance(live_doc, dict):
+        return
+    dig = _load_json(digest / "digest.json") or {}
+    machines = dig.get("machines") if isinstance(dig, dict) else None
+    local_idle = collect_idle_shop_seats(machines)
+    local_nicks = [str(x.get("nick") or "") for x in local_idle if x.get("nick")]
+    if not local_nicks:
+        return
+    local_stale_nicks: list[str] = []
+    notes = list(payload.get("notes") or [])
+    ghost_keys = common.local_idle_contradicted_by_live(local_nicks, live_doc)
+    if ghost_keys:
+        local_stale_nicks = sorted(ghost_keys)
+        notes.append(
+            f"local_stale: dropped {len(ghost_keys)} idle nick(s) busy on live "
+            f"/bob/v1/report (FR #9849): {','.join(local_stale_nicks)}"
+        )
+    remaining = [
+        n
+        for n in local_nicks
+        if str(n or "").strip().lower() not in ghost_keys
+    ]
+    absent_keys = common.local_idle_absent_on_live(remaining, live_doc)
+    if absent_keys:
+        local_stale_nicks = sorted(set(local_stale_nicks) | set(absent_keys))
+        notes.append(
+            "FR #14404: dropped local idle ghost(s) absent on live /report: "
+            + ",".join(sorted(absent_keys))
+        )
+    if local_stale_nicks:
+        payload["local_stale"] = True
+        payload["local_stale_idle_nicks"] = local_stale_nicks
+        payload["notes"] = notes
+
+
 def _live_report_unusable(doc, overlay) -> bool:
     if doc is None or overlay is None:
         return True
@@ -630,6 +674,15 @@ def _check_live_report(chair, digest, qpath, *, require_missing_queue: bool = Tr
     overlay = usable_overlay
     queue = doc["queue"]
     rows = [r for r in queue["unaccepted"] if isinstance(r, dict)]
+    try:
+        import intervene_assign as ia
+
+        rows = ia.filter_closed_assign_rows(
+            rows,
+            home=ops_home(chair, digest),
+        )
+    except Exception:
+        pass
     machines, dropped = _drop_stale_worker_machines(doc["machines"])
     if dropped:
         notes.append("skipped workers_stale machines: " + ", ".join(dropped))
@@ -768,6 +821,7 @@ def check(args):
                 f"stale_local_home={stale_why}; preferred live /bob/v1/report for seats (FR #9557)"
             )
             payload["notes"] = notes
+            _annotate_local_stale_vs_live(payload, digest=digest, live_doc=live_doc)
             return payload, code
         return (
             {
@@ -798,10 +852,7 @@ def check(args):
         )
     if overlay_meta and live_doc is not None:
         probe_overlay = overlay_meta
-        unaccepted_probe = queue_bucket_rows(_load_json(qpath) or {}, "unaccepted")
-        if not _live_report_unusable(live_doc, probe_overlay) and (
-            stale_why or _local_queue_non_authoritative(unaccepted_probe, live_doc)
-        ):
+        if not _live_report_unusable(live_doc, probe_overlay):
             payload, code = _check_live_report(
                 chair,
                 digest,
@@ -812,10 +863,11 @@ def check(args):
             payload["source"] = "live_report_non_chair_overlay"
             notes_pre = list(payload.get("notes") or [])
             notes_pre.append(
-                "FR #14338: non-chair overlay prefers live /bob/v1/report "
-                "over stale/divergent local queue.json"
+                "FR #14338/#14404: non-chair overlay uses live /bob/v1/report seats "
+                "and queue (not local Admin ~/.jeeves paint)"
             )
             payload["notes"] = notes_pre
+            _annotate_local_stale_vs_live(payload, digest=digest, live_doc=live_doc)
             return payload, code
     findings = []
     notes = []
@@ -843,6 +895,37 @@ def check(args):
             f"local_stale: dropped {len(ghost_keys)} idle nick(s) busy on live "
             f"/bob/v1/report (FR #9849): {','.join(local_stale_nicks)}"
         )
+    if overlay_meta and live_doc is not None:
+        absent_keys = common.local_idle_absent_on_live(
+            [str(x.get("nick") or "") for x in idle if x.get("nick")],
+            live_doc,
+        )
+        if absent_keys:
+            local_stale_nicks = sorted(
+                set(local_stale_nicks) | set(absent_keys)
+            )
+            idle = [
+                x
+                for x in idle
+                if str(x.get("nick") or "").strip().lower() not in absent_keys
+            ]
+            notes.append(
+                "FR #14404: dropped local idle ghost(s) absent on live /report: "
+                + ",".join(sorted(absent_keys))
+            )
+        try:
+            import intervene_assign as ia
+
+            qhome = qpath.parent if qpath.is_file() else ops_home(chair, digest)
+            unaccepted = ia.filter_closed_assign_rows(unaccepted, home=qhome)
+            live_q = live_doc.get("queue") if isinstance(live_doc.get("queue"), dict) else {}
+            live_rows = [
+                r for r in (live_q.get("unaccepted") or []) if isinstance(r, dict)
+            ]
+            if live_rows:
+                unaccepted = ia.filter_closed_assign_rows(live_rows, home=qhome)
+        except Exception:
+            pass
     pending_offers = sum(1 for r in unaccepted if isinstance(r, dict) and row_offer_pending(r))
     if pending_offers:
         notes.append(
@@ -1204,6 +1287,8 @@ def main(argv=None) -> int:
                     "ear-relay only (set BOB_CHAIR_OUTBOX for live walrus outbox)"
                 )
                 payload["notes"] = notes_pre
+            chair_out_env = (os.environ.get("BOB_CHAIR_OUTBOX") or "").strip()
+            chair_out_path = chair_out_raw or chair_out_env
             inter = ia.intervene_from_report(
                 report,
                 outbox=outbox,
@@ -1213,7 +1298,7 @@ def main(argv=None) -> int:
                 truncate=bool(getattr(args, "truncate_outbox", False)),
                 offerable_fn=offerable_fn,
                 chair_home=chair,
-                chair_outbox=Path(chair_out_raw) if chair_out_raw else None,
+                chair_outbox=Path(chair_out_path) if chair_out_path else None,
                 prefer_shop_wire_on_mute=prefer_shop,
                 force_shop_wire=force_shop,
                 cmd_trace_mute_s=mute_s if mute_s > 0 else None,
