@@ -465,10 +465,17 @@ def row_fr_hold_reason(row: dict) -> str | None:
     if _canon_task(row) != "FR":
         return None
     title = str(row.get("title") or "").strip() or str(row.get("line") or "").strip()
+    raw_labels = row.get("labels") or ()
+    if isinstance(raw_labels, str):
+        label_list: list[str] | list[dict] = [raw_labels]
+    elif isinstance(raw_labels, (list, tuple)):
+        label_list = list(raw_labels)
+    else:
+        label_list = []
     return fr_hold_reason(
         title=title,
         body=str(row.get("body") or ""),
-        labels=list(row.get("labels") or ()),
+        labels=label_list,
     )
 
 
