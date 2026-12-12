@@ -35,6 +35,8 @@ def test_harvest_script_documents_fr4176_closed_wrong_book_skip():
     assert "CLOSED" in text and "wrong" in text.lower()
     assert "Test-HarvestFailSupersedeProcessLoop" in text
     assert "SKIPPED harvest FAIL-supersede process loop" in text
+    assert "FR #14427" in text
+    assert "Test-HarvestPytestFixtureLesson" in text
 
 
 def test_harvest_skips_closed_wrong_book_without_fail_supersede(tmp_path: Path):
@@ -72,9 +74,9 @@ def test_harvest_still_posts_real_product_playbook(tmp_path: Path):
     """Real product playbooks still attempt POST/queue — not skipped by FR #4176 needles."""
     r = _run_harvest(
         "-Summary",
-        "FR #4176: harvest OutboxDir path must stay under LocalAppData on WinPS seats",
+        "PYTEST-FIXTURE FR #4176: harvest OutboxDir path must stay under LocalAppData on WinPS seats",
         "-Lesson",
-        "Invoke-BobiverseHarvest -OutboxDir defaults to LocalAppData Bobiverse harvest-outbox.",
+        "PYTEST-FIXTURE not a lesson: Invoke-BobiverseHarvest -OutboxDir defaults to LocalAppData Bobiverse harvest-outbox.",
         "-OutboxDir",
         str(tmp_path / "harvest-outbox"),
     )

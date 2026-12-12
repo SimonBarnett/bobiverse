@@ -2273,6 +2273,24 @@ def _harvest_lesson_sentences_from_pr(pr: dict[str, Any]) -> list[str]:
     return out
 
 
+def harvest_lesson_is_pytest_fixture(lesson_blob: str) -> bool:
+    """FR #14427: harvest pytest -Lesson/-Summary strings are not real playbooks.
+
+    ``test_fr4176_harvest_skip_closed_wrong_book`` uses deliberately wrong OutboxDir
+    copy to prove FR #4176 skip does not catch real posts; Ensure-BobiverseHarvestSkillPr
+    must never open lesson tips from that fixture (class PR #14425).
+    """
+    blob = (lesson_blob or "").lower()
+    if "pytest-fixture" in blob:
+        return True
+    compact = re.sub(r"[\s\-]+", " ", blob).strip()
+    if "outboxdir defaults to localappdata bobiverse harvest outbox" in compact:
+        return True
+    if "harvest outboxdir path must stay under localappdata on winps" in compact:
+        return True
+    return False
+
+
 def _harvest_open_lesson_false_twin(
     pr: dict[str, Any], lessons: list[str], *, new_title: str = ""
 ) -> bool:
@@ -5474,6 +5492,16 @@ def file_submission(
                     elif fr_reroute_lessons:
                         lessons = kept
                 lesson_blob = "\n".join(lessons) + "\n" + raw_body + "\n" + title
+                # FR #14427: pytest harvest fixture text is not a playbook; never file
+                # lesson tips and never twin-link to open tips that carried it (PR #14425).
+                if harvest_lesson_is_pytest_fixture(lesson_blob):
+                    rec["state"] = "lesson_already_covered"
+                    rec["skill_book"] = book
+                    rec["lesson_count"] = 0
+                    rec["queued"] = False
+                    rec["pytest_fixture"] = True
+                    _save_record(home, rec)
+                    return rec
                 if harvest_chair_mrb_lesson_product_on_main(filer, repo, lesson_blob):
                     rec["state"] = "lesson_already_covered"
                     rec["skill_book"] = book
