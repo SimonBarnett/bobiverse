@@ -461,4 +461,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **MCP seed spawn wiring (MRB #14281 / #14284):** pin `default_spawn` and `SeatSession.Launch` in one chunk before `Popen`/`schtasks` when MCP seeding moves to `agent_start_mcps`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_068a2dcb6ff3 -->
 - mrb_merge_gate PASS board must put **Verdict:** PASS within 400 chars of ## MRB board or gate exits 2 --- post a short gate comment first, long evidence can follow
+<!-- harvest-tip:intake-in_ens_950ac9f6f4b2 -->
+- Post hand-back on same cloud seat: when chair re-ACKs MRB after procedural self-MRB GIVEUP, complete hostile review and DONE PASS; late merge while gating still OK when origin/main carries acceptance.
 <!-- harvest-lessons-eof -->
