@@ -127,6 +127,47 @@ def test_fr14405_default_resync_includes_jeeves_mcp():
     assert "SimonBarnett/jeeves-mcp" in ch.DEFAULT_RESYNC_REPOS
 
 
+def test_fr14405_focus_dual_304_invalidate_etags_before_third_fetch(tmp_path, monkeypatch):
+    """Hostile: focus repo must invalidate list ETags when force_refresh still 304 (FR #14405)."""
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    _seed_focus(tmp_path)
+    gitclaim._write_queue(
+        gitclaim.queue_path(tmp_path),
+        {"v": 1, "unaccepted": [], "accepted": [], "done": []},
+    )
+    pr = _mergeable_pr(24)
+    pulls_hits = 0
+    issues_hits = 0
+    invalidated: list[str] = []
+
+    def fetch(url: str, force_refresh: bool = False):
+        nonlocal pulls_hits, issues_hits
+        if "/pulls?" in url and "state=closed" not in url:
+            pulls_hits += 1
+            if pulls_hits >= 3:
+                return [pr]
+            raise gab.NotModified(url)
+        if "/issues?" in url:
+            issues_hits += 1
+            if issues_hits >= 3:
+                return []
+            raise gab.NotModified(url)
+        return []
+
+    real_invalidate = gab.invalidate_repo_list_etags
+
+    def spy_invalidate(home, repo):
+        invalidated.append(repo)
+        return real_invalidate(home, repo)
+
+    monkeypatch.setattr(gab, "invalidate_repo_list_etags", spy_invalidate)
+    res = gitclaim.resync_from_github(tmp_path, [JEEVES_MCP], fetch_json=fetch, token="t")
+    assert res["ok"] is True
+    assert invalidated == [JEEVES_MCP]
+    rows = gitclaim.load_unaccepted(tmp_path)
+    assert any(r.get("task") == "MRB" and r.get("id") == "#24" for r in rows)
+
+
 def test_fr14405_mrb_heal_calls_push_idle_offers(tmp_path, monkeypatch):
     """Hostile: idle offer feed must run when heal adds MRB rows (FR #14405)."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
