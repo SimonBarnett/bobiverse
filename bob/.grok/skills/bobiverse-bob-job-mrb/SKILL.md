@@ -470,4 +470,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - Live /report dict labels need _depend_row_label_names in fr_hold_reason; digest parent hold blocks mrb_merge_gate even when the PR fixes the gate
 <!-- harvest-tip:intake-in_ens_c33c58b2f142 -->
 - mrb_merge_gate resolve_linked_fr_hold must skip hold labels when linked Closes issue state is closed (FR #10105 parity with gitclaim depends).
+<!-- harvest-tip:intake-in_ens_5d1728015b6d MOVED from harvest PR #14514 -->
+- **Intake duplicate-line FR during open MRB (MRB #14514 / intake in_ens_5d1728015b6d):** intake duplicate-line FRs filed during open MRB may land in the same MRB fold --- verify origin/main before opening fr-N worktree. Do not park under common/.grok/skills/harvest (CAST IRON line 267).
 <!-- harvest-lessons-eof -->
