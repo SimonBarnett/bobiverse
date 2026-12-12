@@ -97,6 +97,7 @@ _DEFAULT_ROWS: tuple[tuple[str, str], ...] = (
     ("Plan", "Grok Build"),
     ("Priority", "Grok Build"),
     ("Jeeves", "Grok Build"),
+    ("Hours", "Grok Build"),
     ("Bob", "Grok Build"),
     ("Copilot", "Copilot"),
 )
@@ -147,7 +148,7 @@ def _blank_row(agent: str, cli: str) -> dict[str, str]:
 
 
 def project_agent_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
-    """Keep Plan, Priority, Jeeves, Bob, and Copilot.
+    """Keep Plan, Priority, Jeeves, Hours, Bob, and Copilot.
 
     A stored Grok agent row becomes Bob. Copilot-MRB/PR fold into Copilot.
     A Copilot model GitHub rejects is replaced with the first usable id.

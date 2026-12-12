@@ -28,6 +28,13 @@
       "effort": ""
     },
     {
+      "agent": "Hours",
+      "cli": "Grok",
+      "model": "",
+      "context": "",
+      "effort": ""
+    },
+    {
       "agent": "Bob",
       "cli": "Grok",
       "model": "",
