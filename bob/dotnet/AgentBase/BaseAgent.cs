@@ -25,8 +25,17 @@ public sealed class BaseAgent
     public string Effort { get; }
     /// <summary>Published MCP ids whose weights value is true. Null when the row has no mcps object.</summary>
     public IReadOnlyList<string>? EnabledMcps { get; }
+    /// <summary>MCP id to URL from mcpInfo on the models row. Empty when the endpoint sent no URL.</summary>
+    public IReadOnlyDictionary<string, string> McpUrls { get; }
 
-    BaseAgent(string agentName, string cli, string model, string context, string effort, IReadOnlyList<string>? enabledMcps)
+    BaseAgent(
+        string agentName,
+        string cli,
+        string model,
+        string context,
+        string effort,
+        IReadOnlyList<string>? enabledMcps,
+        IReadOnlyDictionary<string, string> mcpUrls)
     {
         AgentName = agentName;
         Cli = cli;
@@ -34,6 +43,7 @@ public sealed class BaseAgent
         Context = context;
         Effort = effort;
         EnabledMcps = enabledMcps;
+        McpUrls = mcpUrls;
     }
 
     public static BaseAgent? Load(string agentName, HttpClient? http = null, string? modelsUrl = null)
@@ -69,7 +79,8 @@ public sealed class BaseAgent
                 Str(row, "model"),
                 Str(row, "context"),
                 Str(row, "effort"),
-                Mcps(row));
+                Mcps(row),
+                McpUrlsFrom(row));
         }
         return null;
     }
@@ -99,13 +110,21 @@ public sealed class BaseAgent
         }
     }
 
+    /// <summary>URL published for this MCP id on the models row. Empty when the endpoint omitted it.</summary>
+    public string UrlFor(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return "";
+        return McpUrls.TryGetValue(id, out string? url) ? url : "";
+    }
+
     public string HostsSentence()
     {
         if (EnabledMcps == null) return "";
         var parts = new List<string>();
         foreach (string id in EnabledMcps)
         {
-            if (McpHosts.TryGetValue(id, out string? url))
+            string url = UrlFor(id);
+            if (url.Length > 0)
                 parts.Add(id + " at " + url);
         }
         return string.Join(", ", parts);
@@ -128,6 +147,26 @@ public sealed class BaseAgent
             if (enabled) on.Add(prop.Name);
         }
         return on;
+    }
+
+    static IReadOnlyDictionary<string, string> McpUrlsFrom(JsonElement row)
+    {
+        var urls = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!row.TryGetProperty("mcpInfo", out JsonElement info) || info.ValueKind != JsonValueKind.Object)
+            return urls;
+        foreach (JsonProperty prop in info.EnumerateObject())
+        {
+            if (prop.Value.ValueKind != JsonValueKind.Object) continue;
+            if (!prop.Value.TryGetProperty("url", out JsonElement urlEl) || urlEl.ValueKind != JsonValueKind.String)
+                continue;
+            string url = (urlEl.GetString() ?? "").Trim();
+            if (url.Length == 0) continue;
+            if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                && !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                continue;
+            urls[prop.Name] = url;
+        }
+        return urls;
     }
 
     static bool IsTrue(string? value)

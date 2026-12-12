@@ -48,18 +48,69 @@ def test_fr14437_absent_mcps_map_yields_no_defaults():
 
 
 def test_fr14437_weights_agent_row_uses_lookup(monkeypatch):
-    monkeypatch.setattr(
-        ecw,
-        "weights_agent_row",
-        lambda name, env=None: {
+    import agent_base_cli as abc
+
+    seen: list[str] = []
+
+    def _fake_lookup(name: str, *, env=None):
+        seen.append(name)
+        return {
             "cli": "Grok Build",
             "model": "composer-2.5",
             "mcpsOn": ["bob-mcp"],
-        },
-    )
+            "error": "",
+        }
+
+    monkeypatch.setattr(abc, "lookup_agent", _fake_lookup)
     row = ecw.weights_agent_row("Bob")
+    assert seen == ["Bob"]
     assert row["model"] == "composer-2.5"
     assert row["mcpsOn"] == ["bob-mcp"]
+
+
+def test_fr14437_base_agent_load_surfaces_models_get_failure(monkeypatch):
+    def _boom(**_kwargs):
+        raise RuntimeError("GET models failed: 503")
+
+    monkeypatch.setattr(ba, "fetch_models_document", _boom)
+    row = ba.load("Bob")
+    assert row["error"].startswith("GET models failed")
+    assert row["model"] == ""
+
+
+def test_fr14437_write_plan_mcp_creates_grok_home_without_skill_dag(tmp_path):
+    grok_home = tmp_path / "grok-home"
+    asm.write_agent_mcps_for_start(
+        agent_name="Bob",
+        workspace=tmp_path / "ws",
+        grok_home=grok_home,
+        doc={
+            "agents": [
+                {
+                    "agent": "Bob",
+                    "cli": "Grok Build",
+                    "model": "m",
+                    "mcps": {"bob-mcp": False, "plan-mcp": True},
+                }
+            ]
+        },
+    )
+    assert grok_home.is_dir()
+    text = (grok_home / "config.toml").read_text(encoding="utf-8")
+    assert "plan-mcp.ntsa.uk" in text
+    assert "[mcp_servers.skill-dag]" not in text
+
+
+def test_fr14437_cloud_mef_prompt_omits_skill_dag_when_off():
+    p = ecw.cloud_mef_job_prompt(
+        "assign",
+        "FR",
+        "SimonBarnett/bobiverse",
+        "1",
+        skill_dag_on=False,
+    )
+    assert "skill-dag" not in p
+    assert "FIRST use" not in p
 
 
 def test_fr14437_job_prompt_omits_skill_dag_when_off():

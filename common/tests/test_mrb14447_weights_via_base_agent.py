@@ -25,12 +25,18 @@ def test_mrb14447_cloud_seat_mcps_on_agent_uses_lookup_agent():
     assert "lookup_agent" in chunk
 
 
-def test_mrb14447_empty_model_nack_before_ack_path(monkeypatch):
+def test_mrb14447_empty_model_from_lookup_error_blocks_assign(monkeypatch):
+    import agent_base_cli as abc
+
     monkeypatch.setattr(
-        ecw,
-        "weights_agent_row",
-        lambda name, env=None: {"cli": "Grok Build", "model": ""},
+        abc,
+        "lookup_agent",
+        lambda name, env=None: {
+            "cli": "Grok Build",
+            "model": "",
+            "error": "models webhook has no Bob model",
+        },
     )
-    model, _row, _exe, err = ecw.resolve_bob_ear_start()
-    assert err == "no_model"
-    assert not model
+    row = ecw.weights_agent_row("Bob")
+    assert row == {}
+    assert not str(row.get("model") or "").strip()

@@ -83,10 +83,20 @@ jobs:
           $head = (git rev-parse HEAD).Trim()
           if ($head -ne $env:WORKFLOW_COMMIT) { throw "checkout $head is not $env:WORKFLOW_COMMIT" }
           $outRoot = Join-Path $env:RUNNER_TEMP "bob-msi-producers"
-          $jsonPath = & "$root\common\scripts\Resolve-BobMsiProducerArtifacts.ps1" `
-            -TargetCommit $env:WORKFLOW_COMMIT `
-            -OutRoot $outRoot
-          if ($LASTEXITCODE -ne 0) { throw "Resolve-BobMsiProducerArtifacts exit $LASTEXITCODE" }
+          $jsonPath = $null
+          for ($attempt = 1; $attempt -le 15; $attempt++) {
+            try {
+              $jsonPath = & "$root\common\scripts\Resolve-BobMsiProducerArtifacts.ps1" `
+                -TargetCommit $env:WORKFLOW_COMMIT `
+                -OutRoot $outRoot
+              if ($LASTEXITCODE -ne 0) { throw "Resolve-BobMsiProducerArtifacts exit $LASTEXITCODE" }
+              break
+            } catch {
+              if ($attempt -ge 15) { throw }
+              Write-Host "WARN FR #11426 producer workflows not ready ($attempt/15); sleep 30s"
+              Start-Sleep -Seconds 30
+            }
+          }
           $map = Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json
           "BOB_EAR_ARTIFACT=$($map.ear)" | Out-File -FilePath $env:GITHUB_ENV -Encoding ascii -Append
           "BOB_WORKER_ARTIFACT=$($map.worker)" | Out-File -FilePath $env:GITHUB_ENV -Encoding ascii -Append

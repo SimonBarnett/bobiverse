@@ -197,12 +197,13 @@ def test_fr9746_put_seven_row_inserts_blank_copilot_when_absent(tmp_path: Path):
     assert "Copilot-PR" not in agents
 
 
-def test_fr9746_put_rejects_wrong_cli_and_case_and_missing_grok(tmp_path: Path):
+def test_fr9746_put_stores_submitted_cli_agent_and_omitted_rows(tmp_path: Path):
+    """PUT full-replace persists the body rows as written (no cli projection)."""
     rows = mc.default_agent_rows()
     for r in rows:
         if r["agent"] == "Plan":
             r["cli"] = "Copilot"
-    code, payload = handle_request(
+    code, _payload = handle_request(
         "PUT",
         mc.MODELS_PATH,
         {},
@@ -211,12 +212,14 @@ def test_fr9746_put_rejects_wrong_cli_and_case_and_missing_grok(tmp_path: Path):
         tmp_path,
         allow_ips={"127.0.0.1"},
     )
-    assert code == 400
-    assert b"read-only" in payload or b"cli" in payload
+    assert code == 204
+    saved = json.loads((tmp_path / mc.MODELS_CATALOG_NAME).read_text(encoding="utf-8"))
+    plan = next(r for r in saved["agents"] if r["agent"] == "Plan")
+    assert plan["cli"] == "Copilot"
 
     rows2 = mc.default_agent_rows()
     rows2[-1]["agent"] = "copilot"
-    code2, payload2 = handle_request(
+    code2, _payload2 = handle_request(
         "PUT",
         mc.MODELS_PATH,
         {},
@@ -225,10 +228,12 @@ def test_fr9746_put_rejects_wrong_cli_and_case_and_missing_grok(tmp_path: Path):
         tmp_path,
         allow_ips={"127.0.0.1"},
     )
-    assert code2 == 400
+    assert code2 == 204
+    saved2 = json.loads((tmp_path / mc.MODELS_CATALOG_NAME).read_text(encoding="utf-8"))
+    assert "copilot" in [r["agent"] for r in saved2["agents"]]
 
     rows3 = [r for r in mc.default_agent_rows() if r["agent"] != "Bob"]
-    code3, payload3 = handle_request(
+    code3, _payload3 = handle_request(
         "PUT",
         mc.MODELS_PATH,
         {},
@@ -238,9 +243,9 @@ def test_fr9746_put_rejects_wrong_cli_and_case_and_missing_grok(tmp_path: Path):
         allow_ips={"127.0.0.1"},
     )
     assert code3 == 204
-    saved = json.loads((tmp_path / mc.MODELS_CATALOG_NAME).read_text(encoding="utf-8"))
-    assert "Grok" not in [r["agent"] for r in saved["agents"]]
-    assert "Bob" in [r["agent"] for r in saved["agents"]]
+    saved3 = json.loads((tmp_path / mc.MODELS_CATALOG_NAME).read_text(encoding="utf-8"))
+    assert "Grok" not in [r["agent"] for r in saved3["agents"]]
+    assert "Bob" not in [r["agent"] for r in saved3["agents"]]
 
 
 def test_fr9746_refresh_clis_exclude_copilot():

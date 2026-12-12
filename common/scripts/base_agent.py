@@ -106,9 +106,20 @@ def fetch_models_document(*, env: dict[str, str] | None = None) -> str:
 
 def load(agent_name: str, *, env: dict[str, str] | None = None) -> dict[str, Any]:
     """One Bob row: model, context, effort, cli, enabled MCP ids (published *-mcp keys only)."""
-    text = fetch_models_document(env=env)
-    row = parse_models_json(text, agent_name)
     want = str(agent_name or "").strip()
+    try:
+        text = fetch_models_document(env=env)
+    except RuntimeError as ex:
+        return {
+            "agent": want,
+            "cli": "",
+            "model": "",
+            "context": "",
+            "effort": "",
+            "mcpsOn": [],
+            "error": str(ex),
+        }
+    row = parse_models_json(text, agent_name)
     if row is None:
         return {
             "agent": want,

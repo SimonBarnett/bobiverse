@@ -187,8 +187,10 @@ def _write_remote_mcp_blocks(grok_home: str | Path | None, enabled: frozenset[st
     if not grok_home:
         return
     home = Path(grok_home)
-    if not home.is_dir():
+    needs_remote = any(n in enabled for n in ("plan", "priority", "jeeves"))
+    if not needs_remote and not home.is_dir():
         return
+    home.mkdir(parents=True, exist_ok=True)
     cfg = home / "config.toml"
     text = cfg.read_text(encoding="utf-8") if cfg.is_file() else "[ui]\npermission_mode = \"always-approve\"\n"
     pairs = (

@@ -39,6 +39,21 @@ public class AgentLookupTests
     }
 
     [Fact]
+    public void Without_mcp_catalog_uses_row_flags_and_mcpInfo_url()
+    {
+        const string doc = """
+            {"agents":[{"agent":"Plan","cli":"Grok Build","model":"grok-4.7","context":"256","effort":"low",
+              "mcps":{"plan-mcp":true,"hours-mcp":false},
+              "mcpInfo":{"plan-mcp":{"name":"Plan","url":"https://catalog.example/plan-mcp","description":"Plan catalog"}}}]}
+            """;
+        var r = AgentLookup.Resolve(doc, "Plan");
+        Assert.True(r.Ok);
+        Assert.Equal(new[] { "plan-mcp" }, r.McpsOn);
+        Assert.Equal("https://catalog.example/plan-mcp", r.McpUrls["plan-mcp"]);
+        Assert.False(r.McpUrls.ContainsKey("hours-mcp"));
+    }
+
+    [Fact]
     public void Empty_agent_name_does_not_invent_defaults()
     {
         var r = AgentLookup.Resolve(Fixture, "");

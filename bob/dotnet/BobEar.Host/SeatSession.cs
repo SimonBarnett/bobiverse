@@ -219,13 +219,32 @@ public sealed class SeatSession : IDisposable
                     }
                     else
                     {
-                        pendingHandback = _job;
-                        pendingHandbackReason = why;
-                        StopAgentOnTransport();
-                        working = false;
-                        _job = null;
-                        Volatile.Write(ref _busy, 0);
-                        poll = null;
+                        var logPath = Path.Combine(installRoot, "home", "cloud-seats", nick, "agent.log");
+                        var quietLog = SeatWire.TerminalWireInBlob(CurrentRun(logPath), _job);
+                        if (quietLog != null
+                            && quietLog.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase))
+                        {
+                            await Send("PRIVMSG " + shop + " :" + quietLog).ConfigureAwait(false);
+                            Say(installRoot, nick, log, "transport-log-done nick=" + nick + " text=" + (quietLog.Length > 120 ? quietLog[..120] : quietLog));
+                            StopAgentOnTransport();
+                            working = false;
+                            closed = _job;
+                            closedWhy = "";
+                            nackSent = false;
+                            _job = null;
+                            Volatile.Write(ref _busy, 0);
+                            poll = null;
+                        }
+                        else
+                        {
+                            pendingHandback = _job;
+                            pendingHandbackReason = why;
+                            StopAgentOnTransport();
+                            working = false;
+                            _job = null;
+                            Volatile.Write(ref _busy, 0);
+                            poll = null;
+                        }
                     }
                 }
                 Say(installRoot, nick, log, "seat-fail nick=" + nick + " reason=" + why);
@@ -1079,8 +1098,8 @@ public sealed class SeatSession : IDisposable
         {
             return;
         }
-        if (reason.Equals("stdout_stopped", StringComparison.OrdinalIgnoreCase)
-            && SkipGiveUpIntakeWhenDoneAlreadyWritten(installRoot, nick, job, stdout, log))
+        // FR #14026: transport GIVEUP (e.g. IRC WebSocket closed) after agent.log already has DONE.
+        if (SkipGiveUpIntakeWhenDoneAlreadyWritten(installRoot, nick, job, stdout, log))
         {
             return;
         }

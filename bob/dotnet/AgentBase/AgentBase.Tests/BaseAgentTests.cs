@@ -7,7 +7,7 @@ public class BaseAgentTests
     const string Doc = """
         {"agents":[
           {"agent":"Plan","cli":"Grok Build","model":"grok-4.7","context":"256","effort":"low","mcps":{"plan-mcp":true,"bob-mcp":false}},
-          {"agent":"Jeeves","model":"grok-4.7","context":"256","effort":"low","mcps":{"bob-mcp":true}},
+          {"agent":"Jeeves","model":"grok-4.7","context":"256","effort":"low","mcps":{"bob-mcp":true},"mcpInfo":{"bob-mcp":{"name":"Bob","url":"https://catalog.example/bob-mcp","description":"Bob fleet skills"}}},
           {"agent":"Priority","cli":"Grok Build","model":"grok-4.7","context":"","effort":""}
         ]}
         """;
@@ -42,6 +42,8 @@ public class BaseAgentTests
     {
         BaseAgent? row = BaseAgent.Parse(Doc, "Jeeves");
         Assert.Equal(new[] { "bob-mcp" }, row!.EnabledMcps);
-        Assert.Contains("bob-mcp.ntsa.uk", row.HostsSentence());
+        Assert.Equal("https://catalog.example/bob-mcp", row.UrlFor("bob-mcp"));
+        Assert.Contains("https://catalog.example/bob-mcp", row.HostsSentence());
+        Assert.DoesNotContain("bob-mcp.ntsa.uk", row.HostsSentence());
     }
 }

@@ -7,7 +7,7 @@ HARVEST_SKILL = ROOT / "common" / ".grok" / "skills" / "harvest" / "SKILL.md"
 
 TIP_MODELS = "<!-- harvest-tip:intake-in_ens_471293603943 MOVED from harvest PR #14284 -->"
 TIP_SPAWN = "<!-- harvest-tip:intake-in_ens_8ef171cba0bb MOVED from harvest PR #14284 -->"
-NEEDLE_MODELS = "test_fr14274_models_mcp_catalog"
+NEEDLE_MODELS = "test_weights_add_mcp"
 NEEDLE_SPAWN = "agent_start_mcps"
 
 
