@@ -944,6 +944,7 @@ namespace BobDialogs
                     row["context"] = Get(r.Rows[i], "context");
                     row["effort"] = Get(r.Rows[i], "effort");
                     row["mcps"] = McpObject(r.Rows[i]);
+                    row["mcpInfo"] = McpInfoObject(r.Rows[i]);
                     agents.Add(row);
                 }
             }
@@ -1201,6 +1202,7 @@ namespace BobDialogs
                     row["context"] = Get(rows[i], "context");
                     row["effort"] = Get(rows[i], "effort");
                     row["mcps"] = McpObject(rows[i]);
+                    row["mcpInfo"] = McpInfoObject(rows[i]);
                     agents.Add(row);
                 }
             }
@@ -1272,6 +1274,8 @@ namespace BobDialogs
             {
                 string key = "mcp:" + ids[i];
                 dest[key] = McpFlag(Get(src, key)) ? "true" : "false";
+                dest["mcp-name:" + ids[i]] = Get(src, "mcp-name:" + ids[i]);
+                dest["mcp-url:" + ids[i]] = Get(src, "mcp-url:" + ids[i]);
             }
         }
 
@@ -1292,8 +1296,28 @@ namespace BobDialogs
             {
                 string key = "mcp:" + ids[i];
                 if (McpFlag(Get(a, key)) != McpFlag(Get(b, key))) return false;
+                if (!string.Equals(Get(a, "mcp-url:" + ids[i]), Get(b, "mcp-url:" + ids[i]), StringComparison.Ordinal))
+                    return false;
+                if (!string.Equals(Get(a, "mcp-name:" + ids[i]), Get(b, "mcp-name:" + ids[i]), StringComparison.Ordinal))
+                    return false;
             }
             return true;
+        }
+
+        static Dictionary<string, object> McpInfoObject(Dictionary<string, string> row)
+        {
+            Dictionary<string, object> info = new Dictionary<string, object>();
+            List<string> ids = McpIdsOn(row);
+            for (int i = 0; i < ids.Count; i++)
+            {
+                Dictionary<string, object> meta = new Dictionary<string, object>();
+                string name = Get(row, "mcp-name:" + ids[i]);
+                string url = Get(row, "mcp-url:" + ids[i]);
+                meta["name"] = name.Length > 0 ? name : ids[i];
+                meta["url"] = url;
+                info[ids[i]] = meta;
+            }
+            return info;
         }
 
         static Dictionary<string, object> McpObject(Dictionary<string, string> row)
@@ -1321,6 +1345,18 @@ namespace BobDialogs
                 string s = Convert.ToString(v) ?? "";
                 if (v is bool) s = ((bool)v) ? "true" : "false";
                 row["mcp:" + id] = McpFlag(s) ? "true" : "false";
+            }
+            if (!raw.ContainsKey("mcpInfo") || raw["mcpInfo"] == null) return;
+            Dictionary<string, object> info = Common.Dict(raw["mcpInfo"]);
+            if (info == null) return;
+            foreach (string key in info.Keys)
+            {
+                string id = (key ?? "").Trim().ToLowerInvariant();
+                if (!McpIdOk(id)) continue;
+                Dictionary<string, object> meta = Common.Dict(info[key]);
+                if (meta == null) continue;
+                row["mcp-name:" + id] = Str(meta, "name");
+                row["mcp-url:" + id] = Str(meta, "url");
             }
         }
 

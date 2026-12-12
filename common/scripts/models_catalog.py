@@ -108,6 +108,13 @@ _ROW_KEYS = ("agent", "cli", "model", "context", "effort")
 
 # Published MCP catalogs an agent may load. A missing key means off.
 PUBLISHED_MCPS: tuple[str, ...] = ("plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp")
+# Same hosts as AgentBase.McpHosts. Shown under the MCP name on the Weights form.
+KNOWN_MCP_URLS: dict[str, str] = {
+    "plan-mcp": "https://plan-mcp.ntsa.uk/mcp",
+    "priority-mcp": "https://priority-mcp.ntsa.uk/mcp",
+    "bob-mcp": "https://bob-mcp.ntsa.uk/mcp",
+    "jeeves-mcp": "https://jeeves-mcp.ntsa.uk/mcp",
+}
 _MCP_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
@@ -132,10 +139,63 @@ def mcp_stored(raw: Any) -> dict[str, bool]:
         if not isinstance(key, str):
             continue
         kid = key.strip()
-        if not kid:
+        if not kid or kid == "_info" or isinstance(val, dict):
             continue
         out[kid] = _mcp_on(val)
     return out
+
+
+def _mcp_src(raw: Any) -> dict[str, Any]:
+    src: Any = raw
+    if isinstance(raw, str) and raw.strip().startswith("{"):
+        try:
+            src = json.loads(raw)
+        except json.JSONDecodeError:
+            src = {}
+    return src if isinstance(src, dict) else {}
+
+
+def mcp_info_public(raw: Any, flags: dict[str, bool] | None = None) -> dict[str, dict[str, str]]:
+    """Display name and URL for each stored MCP. Known catalogs fill a missing URL."""
+    src = _mcp_src(raw)
+    info_raw = src.get("_info") if isinstance(src.get("_info"), dict) else {}
+    if not info_raw and isinstance(raw, dict) and isinstance(raw.get("mcpInfo"), dict):
+        info_raw = raw["mcpInfo"]
+    out: dict[str, dict[str, str]] = {}
+    keys = list(flags or mcp_stored(raw))
+    for key, meta in info_raw.items():
+        if isinstance(key, str) and key.strip() and key.strip() not in keys:
+            keys.append(key.strip())
+    for key in keys:
+        if not isinstance(key, str):
+            continue
+        kid = key.strip()
+        if not kid or kid == "_info":
+            continue
+        meta = info_raw.get(kid) if isinstance(info_raw.get(kid), dict) else {}
+        name = str(meta.get("name") or kid).strip() or kid
+        url = str(meta.get("url") or "").strip()
+        if url and not url.lower().startswith(("http://", "https://")):
+            url = ""
+        if not url:
+            url = KNOWN_MCP_URLS.get(kid.lower(), "")
+        out[kid] = {"name": name, "url": url}
+    return out
+
+
+def mcp_document(mcps_raw: Any, info_raw: Any = None) -> str:
+    """Bool flags plus ``_info`` name/url. GET still publishes flags as booleans."""
+    flags = mcp_stored(mcps_raw)
+    info = mcp_info_public(mcps_raw, flags)
+    if info_raw is not None:
+        extra = mcp_info_public({"mcpInfo": info_raw}, flags)
+        for kid, meta in extra.items():
+            if kid not in info or meta.get("url") or meta.get("name"):
+                info[kid] = meta
+    doc: dict[str, Any] = dict(flags)
+    if info:
+        doc["_info"] = info
+    return json.dumps(doc, separators=(",", ":"), sort_keys=True)
 
 
 def mcp_map(raw: Any) -> dict[str, bool]:
@@ -263,7 +323,7 @@ def validate_agent_row(obj: Any) -> tuple[dict[str, str] | None, str]:
             "model": str(obj.get("model") or "").strip(),
             "context": str(obj.get("context") or "").strip(),
             "effort": str(obj.get("effort") or "").strip(),
-            "mcps": json.dumps(mcp_stored(obj.get("mcps")), separators=(",", ":"), sort_keys=True),
+            "mcps": mcp_document(obj.get("mcps"), obj.get("mcpInfo")),
         },
         "",
     )
@@ -347,7 +407,7 @@ def _load_models_sql() -> dict[str, Any] | None:
                     "model": m,
                     "context": ctx or "",
                     "effort": eff or "",
-                    "mcps": json.dumps(
+                    "mcps": mcps_raw if isinstance(mcps_raw, str) and mcps_raw.strip() else json.dumps(
                         mcp_stored(mcps_raw), separators=(",", ":"), sort_keys=True
                     ),
                 }
@@ -599,7 +659,9 @@ def agents_public_with_stale(
     agents: list[dict[str, Any]] = []
     for row in rows:
         public: dict[str, Any] = {k: str(row.get(k) or "") for k in _ROW_KEYS}
-        public["mcps"] = mcp_stored(row.get("mcps"))
+        flags = mcp_stored(row.get("mcps"))
+        public["mcps"] = flags
+        public["mcpInfo"] = mcp_info_public(row.get("mcps"), flags)
         model = public["model"].strip()
         if model:
             ids = model_ids_for_cli(clis, public["cli"])
