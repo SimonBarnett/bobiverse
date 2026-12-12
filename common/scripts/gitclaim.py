@@ -4852,6 +4852,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14387"),
     # FR #14391: chair re-offers #14131 to flamingo cloud seats after ircJeeves restart; routing meta only.
     ("simonbarnett/bobiverse", "#14391"),
+    # FR #14394: repeat chair re-offer of #14131 to flamingo-cursor1 after restart; routing meta only.
+    ("simonbarnett/bobiverse", "#14394"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
