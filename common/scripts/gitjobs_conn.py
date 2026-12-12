@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import os
 
-import pyodbc  # noqa: F401  # PyInstaller PYZ assert; lazy imports in open_store miss the freeze
+try:
+    import pyodbc as _pyodbc  # noqa: F401  # PyInstaller PYZ when present
+except ImportError:
+    _pyodbc = None  # type: ignore[misc, assignment]
 
 DEFAULT_DATABASE = "git"
 _ODBC_PREFERENCE = (
@@ -20,7 +23,9 @@ _ODBC_PREFERENCE = (
 
 def _default_odbc_driver() -> str:
     """First installed SQL Server ODBC driver. Driver 17 is not on every host."""
-    installed = set(pyodbc.drivers())
+    if _pyodbc is None:
+        return _ODBC_PREFERENCE[1]
+    installed = set(_pyodbc.drivers())
     for name in _ODBC_PREFERENCE:
         if name in installed:
             return name

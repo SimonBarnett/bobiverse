@@ -9,6 +9,7 @@ public sealed record AgentLookupResult(
     string Context,
     string Effort,
     IReadOnlyList<string> McpsOn,
+    IReadOnlyDictionary<string, string> McpUrls,
     string Error)
 {
     public bool Ok => Error.Length == 0;
@@ -80,12 +81,16 @@ public static class AgentLookup
             var context = Text(row.Value, "context");
             var effort = Text(row.Value, "effort");
             var mcpsOn = McpsMarkedOn(doc.RootElement, row.Value);
-            return new AgentLookupResult(want, cli, model, context, effort, mcpsOn, "");
+            var mcpUrls = McpUrlsFrom(row.Value, mcpsOn);
+            return new AgentLookupResult(want, cli, model, context, effort, mcpsOn, mcpUrls, "");
         }
     }
 
     static AgentLookupResult Fail(string agent, string error) =>
-        new(agent, "", "", "", "", Array.Empty<string>(), error);
+        new(agent, "", "", "", "", Array.Empty<string>(), EmptyUrls, error);
+
+    static readonly IReadOnlyDictionary<string, string> EmptyUrls =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     static bool NameMatch(JsonElement row, string agent)
     {
@@ -116,13 +121,20 @@ public static class AgentLookup
             return Array.Empty<string>();
         }
 
+        var on = new List<string>();
         var catalogIds = CatalogIds(root);
         if (catalogIds.Count == 0)
         {
-            catalogIds = DefaultCatalogIds();
+            foreach (var kv in mcps.EnumerateObject())
+            {
+                if (IsOn(kv.Value))
+                {
+                    on.Add(kv.Name);
+                }
+            }
+            return on;
         }
 
-        var on = new List<string>();
         foreach (var id in catalogIds)
         {
             if (!mcps.TryGetProperty(id, out var flag))
@@ -135,6 +147,33 @@ public static class AgentLookup
             }
         }
         return on;
+    }
+
+    static IReadOnlyDictionary<string, string> McpUrlsFrom(JsonElement agentRow, IReadOnlyList<string> on)
+    {
+        var urls = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!agentRow.TryGetProperty("mcpInfo", out var info) || info.ValueKind != JsonValueKind.Object)
+        {
+            return urls;
+        }
+        foreach (var id in on)
+        {
+            if (!info.TryGetProperty(id, out var meta) || meta.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+            if (!meta.TryGetProperty("url", out var urlEl) || urlEl.ValueKind != JsonValueKind.String)
+            {
+                continue;
+            }
+            var url = (urlEl.GetString() ?? "").Trim();
+            if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            {
+                urls[id] = url;
+            }
+        }
+        return urls;
     }
 
     static bool IsOn(JsonElement flag)
@@ -174,7 +213,4 @@ public static class AgentLookup
         }
         return ids;
     }
-
-    static List<string> DefaultCatalogIds() =>
-        new() { "bob", "plan", "priority", "jeeves" };
 }
