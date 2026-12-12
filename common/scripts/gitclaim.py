@@ -4858,6 +4858,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14394"),
     # FR #14396: repeat offer-gap meta #14359 mis-offered to flamingo-cursor1 (tick86/assign).
     ("simonbarnett/bobiverse", "#14396"),
+    # FR #14400: repeat offer-gap — #14131 install_provenance_lag offered to flamingo-cursor2; routing meta only.
+    ("simonbarnett/bobiverse", "#14400"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
