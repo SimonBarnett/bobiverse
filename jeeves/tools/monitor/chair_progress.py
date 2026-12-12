@@ -359,7 +359,8 @@ def _check_body(
         if overlay is not None:
             notes.append(
                 "soft-ok non_chair_overlay after progress_snapshot IndexError "
-                f"(FR #14157 class); {type(exc).__name__}: {exc}"
+                f"(FR #14157 class); fingerprint={CHAIR_PROGRESS_INDEX_FP}; "
+                f"{type(exc).__name__}: {exc}"
             )
             return (
                 _soft_payload_non_chair(
@@ -375,6 +376,7 @@ def _check_body(
                     max_age=None,
                     notes=notes,
                     skipped="non_chair_overlay",
+                    fingerprint=CHAIR_PROGRESS_INDEX_FP,
                 ),
                 EXIT_OK,
             )
