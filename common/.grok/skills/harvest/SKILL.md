@@ -1383,7 +1383,7 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 <!-- harvest-tip:intake-in_ens_ca93b241d3a1 -->
 - Cloud terminal relay: SeatWire.MatchesJobTerminal with word-boundary #num prevents substring job-id collisions in outbox.
 <!-- harvest-tip:intake-in_ens_5c72420d8078 -->
-- After mcps_on_agent uses BaseAgent.load, ear_cloud_workers pytest must set BOB_MODELS_FIXTURE and pin FR #14006 dedupe_key equals idempotency_key on report_agent_error.
+- After mcps_on_agent uses BaseAgent.load, ear_cloud_workers pytest must set BOB_MODELS_FIXTURE (test_fr14277) and keep FR #14006 machine-scoped dedupe_key pins on report_agent_error (test_fr14006; dedupe_key is cloud-agent:{machine}:{why}, not equal to idempotency_key).
 - GIVEUP no-local-git-checkout: clone the product repo to C:\ai\<repo> on the failing machine, close the intake receipt, leave held-digest children unoffered until unhold.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
