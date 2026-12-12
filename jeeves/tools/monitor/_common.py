@@ -884,6 +884,52 @@ def local_idle_contradicted_by_live(
     return out
 
 
+def report_idle_shop_nicks(
+    report: dict[str, Any] | None,
+    *,
+    max_age_sec: float = LIVE_REPORT_MAX_AGE_SEC,
+) -> set[str]:
+    """Idle shop-seat nicks on a fresh live /report (FR #14404)."""
+    if not live_report_is_fresh(report, max_age_sec=max_age_sec):
+        return set()
+    machines = report.get("machines") if isinstance(report, dict) else None
+    out: set[str] = set()
+    starve = None
+    with contextlib.suppress(Exception):
+        ensure_script_dir_on_path("bobreport.py")
+        import bobreport as br  # noqa: WPS433
+
+        starve = br.is_shop_starve_nick
+    for w in iter_worker_entries(machines):
+        if str(w.get("state") or "").lower() != "idle":
+            continue
+        nick = str(w.get("nick") or w.get("name") or "").strip().lower()
+        if not nick:
+            continue
+        if starve is not None and not starve(nick):
+            continue
+        out.add(nick)
+    return out
+
+
+def local_idle_absent_on_live(
+    idle_nicks: list[str] | tuple[str, ...] | set[str],
+    report: dict[str, Any] | None,
+    *,
+    max_age_sec: float = LIVE_REPORT_MAX_AGE_SEC,
+) -> set[str]:
+    """FR #14404: local idle nicks that are not idle on a fresh live /report."""
+    live_idle = report_idle_shop_nicks(report, max_age_sec=max_age_sec)
+    if not live_idle:
+        return set()
+    out: set[str] = set()
+    for raw in idle_nicks or []:
+        key = str(raw or "").strip().lower()
+        if key and key not in live_idle:
+            out.add(key)
+    return out
+
+
 def local_ops_stale_vs_live_report(
     chair: Path,
     digest: Path,
