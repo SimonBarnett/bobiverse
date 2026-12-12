@@ -104,3 +104,11 @@ Full operator playbook: skill `bobiverse-jeeves-repos` (`jeeves/.grok/skills/bob
 Ops-only. `!installtest <owner/repo> <version> [tag]`, `!installtest dry-run ....` Requires `install_test` in `.bobiverse/build.yml`. Chair is token-less decide + announce; msiexec/post-check run on the recipe `install_test.machine`. Failures become release-blocker issues (WP2 filer).
 
 - FR #5510: stuck-job sweep every 10 min — classify open/queue work, release silent/dead-holder accepts (30m), enqueue untracked offerable, digest stuck + !stuck; never touch needs_human/require_machine/self-MRB; no merge/close.
+
+## Add a repo to focus from a fleet ear (2026-12-12)
+
+Append a UTF-8 no-BOM line to the live ear outbox (MarchHare: `C:\ai\bob\home\outbox.txt`):
+
+`PRIVMSG #bobiverse :!focus medium owner/repo`
+
+Confirm on the chair digest-home `focus.json` (`label` medium, `priority` 5). `cmd-trace.log` can be days stale and is not the receipt. Follow with `!resync` so that repo's issues enter the queue. Strict focus stays on. A fresh chair home only re-merges `DEFAULT_MEDIUM_FOCUS_REPOS`; FR #14416 adds `SimonBarnett/hours-mcp` there so the relay is not the durable copy.
