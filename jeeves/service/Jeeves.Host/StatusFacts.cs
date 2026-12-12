@@ -1241,6 +1241,7 @@ public static class StatusFacts
     sealed class DiskQueue : IQueueEngine
     {
         readonly IQueueEngine _inner;
+        readonly List<(string Target, bool Shop, string Repo, string Kind, int Number)> _aimed = new();
         public DiskQueue(IQueueEngine inner) => _inner = inner;
         public (int Unaccepted, int Accepted, int Busy) Counts()
         {
@@ -1257,6 +1258,13 @@ public static class StatusFacts
                 {
                     NotePending(seat.Nick, own.Repo, own.Kind, own.Number);
                     return new OfferDecision(true, "queue", own);
+                }
+                var aimed = TakeAimed(seat);
+                if (aimed is { } hit)
+                {
+                    HoldOffer(hit.Repo, hit.Kind, hit.Number, seat.Nick);
+                    NotePending(seat.Nick, hit.Repo, hit.Kind, hit.Number);
+                    return new OfferDecision(true, "assign", new JobRow(hit.Repo, hit.Kind, hit.Number, "", "unaccepted", "", "any", false, false, false, "", false, false, "", 0, false, 0, 0, Array.Empty<string>()));
                 }
                 var row = NextFromWork();
                 if (row is null)
@@ -1305,6 +1313,83 @@ public static class StatusFacts
         public bool Joined { get => _inner.Joined; set => _inner.Joined = value; }
         public AssignMark? Pending => _inner.Pending;
         public string TryAssign(string assigner, string repo, string kind, int number, Func<JobRow, string?> gate) => _inner.TryAssign(assigner, repo, kind, number, gate);
+        public string TryAssignTo(string assigner, string repo, string kind, int number, Func<JobRow, string?> gate, string target)
+        {
+            var line = _inner.TryAssign(assigner, repo, kind, number, gate);
+            if (line.Contains("not offerable", StringComparison.Ordinal))
+            {
+                if (DiskAimedOk(repo, kind, number, out var why))
+                    line = "assign: next bored gets " + kind + " " + repo + "#" + number;
+                else
+                    return "assign: refused - " + (why.Length == 0 ? "not offerable" : why);
+            }
+            if (!line.StartsWith("assign: next bored gets ", StringComparison.Ordinal))
+                return line;
+            if (!string.IsNullOrWhiteSpace(target))
+            {
+                var shop = target.StartsWith('#');
+                var key = shop ? target.Trim().TrimStart('#') : target.Trim();
+                lock (OfferGate)
+                {
+                    _aimed.RemoveAll(a => a.Shop == shop && a.Target.Equals(key, StringComparison.OrdinalIgnoreCase));
+                    _aimed.Add((key, shop, repo, kind, number));
+                }
+            }
+            return line;
+        }
+        (string Repo, string Kind, int Number)? TakeAimed(SeatView seat)
+        {
+            var exact = _aimed.FindIndex(a => !a.Shop && a.Target.Equals(seat.Nick, StringComparison.OrdinalIgnoreCase));
+            var index = exact;
+            if (index < 0)
+            {
+                index = _aimed.FindIndex(a => a.Shop && (seat.Machine.Equals(a.Target, StringComparison.OrdinalIgnoreCase) || seat.Nick.StartsWith(a.Target + "-", StringComparison.OrdinalIgnoreCase)));
+            }
+            if (index < 0)
+                return null;
+            var hit = _aimed[index];
+            _aimed.RemoveAt(index);
+            return (hit.Repo, hit.Kind, hit.Number);
+        }
+        static bool DiskAimedOk(string repo, string kind, int number, out string why)
+        {
+            why = "";
+            foreach (var path in BoredQueuePaths())
+            {
+                if (!File.Exists(path))
+                    continue;
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                if (!doc.RootElement.TryGetProperty("unaccepted", out var rows) || rows.ValueKind != JsonValueKind.Array)
+                    return false;
+                foreach (var row in rows.EnumerateArray())
+                {
+                    var rowRepo = BoredText(row, "repo");
+                    var task = BoredText(row, "task");
+                    if (task.Length == 0)
+                        task = BoredText(row, "kind");
+                    if (!rowRepo.Equals(repo, StringComparison.OrdinalIgnoreCase) || !task.Equals(kind, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (!int.TryParse(BoredText(row, "id").Trim().TrimStart('#'), out var id) || id != number)
+                        continue;
+                    if (BoredDigestHeld(row))
+                    {
+                        why = "digest held";
+                        return false;
+                    }
+                    var offered = BoredText(row, "offered_to");
+                    if (offered.Length > 0)
+                    {
+                        why = "already offered to " + offered;
+                        return false;
+                    }
+                    return true;
+                }
+                why = "not offerable";
+                return false;
+            }
+            why = "not offerable";
+            return false;
+        }
         public IReadOnlyList<JobRow> Rows => _inner.Rows;
         public void Upsert(JobRow row) => _inner.Upsert(row);
         public int ClearGiveup(string repo, int number, string? seat) => _inner.ClearGiveup(repo, number, seat);

@@ -15,6 +15,7 @@ worker.Run(new SeatJob
     Shop = map["shop"],
     OutboxPath = map["outbox"],
     ApiKey = ReadKey(map["key"]),
+    AgentId = map.TryGetValue("agent", out var agentId) ? agentId : "",
 });
 
 static Dictionary<string, string> Parse(string[] argv)

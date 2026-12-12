@@ -9,6 +9,7 @@ public sealed class SeatJob
     public required string Shop { get; init; }
     public required string OutboxPath { get; init; }
     public string ApiKey { get; init; } = "";
+    public string AgentId { get; init; } = "";
 }
 
 public interface ISeatWorker
@@ -47,6 +48,7 @@ public sealed class CloudSnapshot
     public string AgentId { get; init; } = "";
     public string Status { get; init; } = "";
     public string PrUrl { get; init; } = "";
+    public int Code { get; init; }
     public IReadOnlyList<string> Events { get; init; } = Array.Empty<string>();
 }
 
@@ -54,4 +56,5 @@ public interface ICloudAgents
 {
     CloudSnapshot Launch(CloudLaunch launch, string apiKey);
     CloudSnapshot Poll(string agentId, string apiKey);
+    IEnumerable<CloudSnapshot> Watch(string agentId, string apiKey);
 }
