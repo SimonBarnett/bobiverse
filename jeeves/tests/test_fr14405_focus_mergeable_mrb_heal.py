@@ -1,0 +1,127 @@
+"""FR #14405: focus-repo MERGEABLE open PRs must gain MRB rows after resync/heal."""
+
+from __future__ import annotations
+
+import focus_ignore as fi
+import gitclaim
+import github_api_budget as gab
+import stuck_job_sweep as sjs
+
+JEEVES_MCP = "SimonBarnett/jeeves-mcp"
+
+
+def _seed_focus(home):
+    fi.save_focus(
+        home,
+        {
+            "v": 1,
+            "strict": False,
+            "repos": {JEEVES_MCP: {"priority": 5, "label": "medium", "ts": "t"}},
+            "items": {},
+        },
+    )
+
+
+def _mergeable_pr(n: int = 22):
+    return {
+        "number": n,
+        "title": "lesson(harvest): fixture open MERGEABLE tip",
+        "body": "## Lesson\n- enqueue MRB on focus resync\n",
+        "html_url": f"https://github.com/{JEEVES_MCP}/pull/{n}",
+        "state": "open",
+        "draft": False,
+        "merged": False,
+        "mergeable": True,
+        "mergeable_state": "clean",
+        "user": {"login": "u"},
+        "head": {"ref": "harvest/tip", "sha": "abc"},
+        "labels": [{"name": "harvest-lesson"}],
+        "base": {"ref": "main", "repo": {"full_name": JEEVES_MCP}},
+    }
+
+
+def test_fr14405_focus_dual_304_invalidates_and_enqueues_mrb(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    _seed_focus(tmp_path)
+    gitclaim._write_queue(
+        gitclaim.queue_path(tmp_path),
+        {"v": 1, "unaccepted": [], "accepted": [], "done": []},
+    )
+    pr = _mergeable_pr(22)
+    calls: list[str] = []
+
+    def fetch(url: str, force_refresh: bool = False):
+        calls.append(f"{'force:' if force_refresh else ''}{url}")
+        if "/pulls?" in url and "state=closed" not in url:
+            if force_refresh:
+                return [pr]
+            raise gab.NotModified(url)
+        if "/issues?" in url:
+            if force_refresh:
+                return []
+            raise gab.NotModified(url)
+        return []
+
+    res = gitclaim.resync_from_github(tmp_path, [JEEVES_MCP], fetch_json=fetch, token="t")
+    assert res["ok"] is True
+    assert JEEVES_MCP in (res.get("repos") or [])
+    assert JEEVES_MCP not in (res.get("unchanged") or [])
+    rows = gitclaim.load_unaccepted(tmp_path)
+    assert any(r.get("task") == "MRB" and r.get("id") == "#22" for r in rows)
+    assert any(u.startswith("force:") and "/pulls?" in u for u in calls)
+
+
+def test_fr14405_focus_heal_from_open_catalog(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    _seed_focus(tmp_path)
+    gitclaim._write_queue(
+        gitclaim.queue_path(tmp_path),
+        {"v": 1, "unaccepted": [], "accepted": [], "done": []},
+    )
+    pr = _mergeable_pr(322)
+    sjs.write_open_catalog(
+        tmp_path,
+        [
+            {
+                "repo": "SimonBarnett/plan-mcp",
+                "id": "#322",
+                "kind": "pr",
+                "task": "MRB",
+                "title": pr["title"],
+                "body": pr["body"],
+                "labels": ["harvest-lesson"],
+                "head_ref": "harvest/tip",
+                "draft": False,
+            }
+        ],
+    )
+    PLAN = "SimonBarnett/plan-mcp"
+    fi.save_focus(
+        tmp_path,
+        {
+            "v": 1,
+            "strict": False,
+            "repos": {PLAN: {"priority": 5, "label": "medium", "ts": "t"}},
+            "items": {},
+        },
+    )
+
+    def fetch(url: str, force_refresh: bool = False):
+        del force_refresh
+        if "/pulls?" in url:
+            raise gab.NotModified(url)
+        if "/issues?" in url:
+            raise gab.NotModified(url)
+        return []
+
+    res = gitclaim.resync_from_github(tmp_path, [PLAN], fetch_json=fetch, token="t")
+    assert res["ok"] is True
+    assert int(res.get("mrb_heal_added") or 0) >= 1
+    rows = gitclaim.load_unaccepted(tmp_path)
+    assert any(r.get("task") == "MRB" and r.get("id") == "#322" for r in rows)
+
+
+def test_fr14405_default_resync_includes_jeeves_mcp():
+    import chair_health as ch
+
+    assert "SimonBarnett/jeeves-mcp" in ch.DEFAULT_RESYNC_REPOS

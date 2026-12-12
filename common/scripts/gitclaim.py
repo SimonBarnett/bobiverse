@@ -24402,6 +24402,14 @@ def resync_from_github(
         _queue_peek_for_resync = {}
     fr_queue_repo_keys = _resync_fr_queue_repo_keys(_queue_peek_for_resync)
     focus_issue_heal: dict[str, list] = {}
+    focus_pull_heal: dict[str, list] = {}
+    focus_catalog_pulls: dict[str, list] = {}
+    for _frepo in repos:
+        if _repo_key(_frepo) not in focus_repo_keys:
+            continue
+        _cat = _open_catalog_pull_blobs_for_repo(home, _frepo)
+        if _cat:
+            focus_catalog_pulls[_frepo] = _cat
     desired: list[GitClaim] = []
     fetched: list[str] = []
     failed: list[str] = []
@@ -24503,9 +24511,31 @@ def resync_from_github(
                 failed.append(repo)
                 continue
             # Force refresh also 304: there is no newer snapshot, so keep rows.
+            # FR #14405: focus repos must not strand open MERGEABLE PRs missing MRB rows
+            # behind dual ETag 304 (invalidate and re-GET once before giving up).
             if issues_still and prs_still:
-                unchanged.append(repo)
-                continue
+                if _repo_key(repo) in focus_repo_keys:
+                    with contextlib.suppress(Exception):
+                        gab.invalidate_repo_list_etags(home, repo)
+                    try:
+                        prs = _fetch_all_pages(pulls_url, force=True)
+                        issues = _fetch_all_pages(issues_url, force=True)
+                        issues_still = False
+                        prs_still = False
+                        issues_nm = False
+                        pulls_nm = False
+                    except gab.NotModified:
+                        unchanged.append(repo)
+                        continue
+                    except Exception as e:  # noqa: BLE001
+                        if _github_http_status(e) == 404:
+                            missing_repos.add(repo)
+                            note_repo_github_missing(repo)
+                        failed.append(repo)
+                        continue
+                else:
+                    unchanged.append(repo)
+                    continue
             if issues_still:
                 issues = []
                 issues_nm = False
@@ -25480,6 +25510,8 @@ def resync_from_github(
             )
         if _repo_key(repo) in focus_repo_keys and isinstance(issues, list):
             focus_issue_heal[repo] = list(issues)
+        if _repo_key(repo) in focus_repo_keys and isinstance(prs, list):
+            focus_pull_heal[repo] = list(prs)
 
     try:
         with _lock(home):
@@ -26127,9 +26159,74 @@ def resync_from_github(
         if fr_heal_added:
             result["fr_heal_added"] = fr_heal_added
             result["unaccepted"] = len(load_unaccepted(home))
+        mrb_heal_added = 0
+        for frepo in repos:
+            if _repo_key(frepo) not in focus_repo_keys:
+                continue
+            pulls_snap = focus_pull_heal.get(frepo) or focus_catalog_pulls.get(frepo)
+            if not pulls_snap:
+                continue
+            heal_out = heal_open_prs_missing_mrb(home, pulls_snap, repo=frepo)
+            if heal_out.get("ok"):
+                mrb_heal_added += int(heal_out.get("added") or 0)
+        if mrb_heal_added:
+            result["mrb_heal_added"] = mrb_heal_added
+            result["unaccepted"] = len(load_unaccepted(home))
+            with contextlib.suppress(Exception):
+                push_idle_offers_via_chair_outbox(home)
         return result
     except (TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
         return {"ok": False, "error": str(exc)}
+
+
+def _open_catalog_pull_blobs_for_repo(home: Path, repo: str) -> list[dict]:
+    """Build minimal GitHub pull dicts from stuck-sweep open catalog (FR #14405)."""
+    try:
+        import stuck_job_sweep as _sjs
+    except Exception:  # noqa: BLE001
+        return []
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    repo_k = _repo_key(repo_c)
+    if not repo_k:
+        return []
+    out: list[dict] = []
+    for item in _sjs.load_open_catalog(home):
+        if not isinstance(item, dict):
+            continue
+        if _repo_key(str(item.get("repo") or "")) != repo_k:
+            continue
+        kind = str(item.get("kind") or item.get("task") or "").strip().lower()
+        if kind not in ("pr", "pull", "mrb"):
+            continue
+        ident = item.get("id") or item.get("number")
+        if ident is None:
+            continue
+        num_s = str(ident).strip().lstrip("#")
+        if not num_s.isdigit():
+            continue
+        num = int(num_s)
+        labels = item.get("labels") or ()
+        if isinstance(labels, str):
+            labels = [labels]
+        labels_t = [str(x) for x in labels]
+        out.append(
+            {
+                "number": num,
+                "title": str(item.get("title") or ""),
+                "body": str(item.get("body") or ""),
+                "state": "open",
+                "draft": bool(item.get("draft")),
+                "html_url": str(
+                    item.get("html_url")
+                    or f"https://github.com/{repo_c}/pull/{num}"
+                ),
+                "labels": [{"name": n} for n in labels_t],
+                "user": {"login": str(item.get("user_login") or "unknown")},
+                "head": {"ref": str(item.get("head_ref") or ""), "sha": ""},
+                "base": {"ref": "main", "repo": {"full_name": repo_c}},
+            }
+        )
+    return out
 
 
 def _unparseable_offer_age_s() -> float:
