@@ -1086,6 +1086,8 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"\bon held fr-digest\b|"
     r"\bheld fr-digest children\b|"
     r"fr-digest hold:|"
+    # FR #14501: held digest parent still labeled hold (intake in_ens_09324e49f6e2).
+    r"fr-digest parent still labeled hold|"
     # FR #14286: hostile-review pins citing test_fr* or pytest pin before PASS (class #14282).
     r"\bpytest\s+pin\b.{0,200}\bbefore\s+pass\b|"
     r"\btest_fr\d+[\w.-]*\b.{0,160}\bbefore\s+pass\b|"
@@ -1103,8 +1105,21 @@ _LESSON_CITED_TEST_MODULE_RE = re.compile(
 )
 
 # FR #14036: held fr-digest MRB lesson stems (coverage + classifier sibling).
+# FR #14501: shorthand "fr-digest parent still labeled hold" (class intake in_ens_09324e49f6e2).
 _HELD_FR_DIGEST_MRB_LESSON_RE = re.compile(
-    r"(?i)(?:\bon held fr-digest\b|\bheld fr-digest children\b|fr-digest hold:)"
+    r"(?i)(?:"
+    r"\bon held fr-digest\b|"
+    r"\bheld fr-digest children\b|"
+    r"fr-digest hold:|"
+    r"fr-digest parent still labeled hold|"
+    r"(?:fr-digest|digest\s+parent).{0,80}\blabeled\b.{0,40}\bhold\b"
+    r")"
+)
+
+# On-main harvest-tip needles for held fr-digest MRB closeout (MRB #13742 class).
+_HELD_FR_DIGEST_MRB_ON_MAIN_TIP_NEEDLES: tuple[str, ...] = (
+    "harvest-tip:intake-in_ens_48939e0505d7",
+    "harvest-tip:intake-in_ens_975c99362fb9",
 )
 
 # FR #13831: intake-FR twin / just-merged-MRB playbooks (class #13826 / in_ens_315df22e82b5).
@@ -1403,23 +1418,58 @@ def harvest_mrb_pin_lesson_product_on_main(filer: Any, repo: str, text: str) -> 
     return mod.lower() in mrb.lower()
 
 
+def _held_fr_digest_mrb_incident_lesson(text: str) -> bool:
+    """True when the lesson is held fr-digest MRB closeout (not product harvest meta)."""
+    t = str(text or "")
+    if not t.strip():
+        return False
+    if _HELD_FR_DIGEST_MRB_LESSON_RE.search(t):
+        return is_mrb_skill_playbook_lesson(t)
+    if not is_mrb_skill_playbook_lesson(t):
+        return False
+    low = _normalize_lesson_key(t)
+    if not re.search(r"(?:fr-digest|digest\s+parent)", low):
+        return False
+    if "hold" not in low:
+        return False
+    return bool(
+        re.search(r"mrb_merge_gate|merge_gate|auto[- ]merge|arm auto-merge", low)
+        and re.search(r"pass\b|pass board|held", low)
+    )
+
+
+def _job_mrb_covers_held_fr_digest_mrb_playbook(mrb_md: str) -> bool:
+    """True when job-mrb SKILL already pins held fr-digest MRB playbooks (FR #14036 / #14501)."""
+    low = str(mrb_md or "").lower()
+    if not low.strip():
+        return False
+    if any(needle in low for needle in _HELD_FR_DIGEST_MRB_ON_MAIN_TIP_NEEDLES):
+        return True
+    if (
+        "fr-digest hold:" in low
+        or "held `fr-digest` parent" in low
+        or "mrb digest with hold label" in low
+    ):
+        return True
+    return bool(
+        "fr-digest" in low
+        and "hold" in low
+        and re.search(r"mrb_merge_gate|merge_gate", low)
+        and re.search(r"pass\b|pass board", low)
+    )
+
+
 def harvest_held_fr_digest_mrb_playbook_on_job_mrb(
     filer: Any, repo: str, text: str
 ) -> bool:
     """FR #14036: skip when bobiverse-bob-job-mrb already carries held fr-digest MRB text."""
     t = str(text or "")
-    if not _HELD_FR_DIGEST_MRB_LESSON_RE.search(t):
-        return False
-    if not is_mrb_skill_playbook_lesson(t):
+    if not _held_fr_digest_mrb_incident_lesson(t):
         return False
     mrb = str(
         _filer_get_file(filer, repo, SKILL_BOOK_PATHS["bobiverse-bob-job-mrb"]) or ""
-    ).lower()
-    return (
-        "fr-digest hold:" in mrb
-        or "held `fr-digest` parent" in mrb
-        or "mrb digest with hold label" in mrb
     )
+    return _job_mrb_covers_held_fr_digest_mrb_playbook(mrb)
 
 
 def harvest_promote_pending_missing_main_path(
@@ -5844,6 +5894,16 @@ def file_submission(
                 new_lessons = filter_lessons_not_on_main_harvest_tip_markers(
                     main_branch_md, new_lessons
                 )
+                if str(book or "").strip() == "bobiverse-bob-job-mrb":
+                    mrb_main = _filer_get_file(
+                        filer, repo, SKILL_BOOK_PATHS["bobiverse-bob-job-mrb"]
+                    )
+                    if _job_mrb_covers_held_fr_digest_mrb_playbook(mrb_main):
+                        new_lessons = [
+                            row
+                            for row in new_lessons
+                            if not _held_fr_digest_mrb_incident_lesson(row)
+                        ]
                 if not new_lessons:
                     rec["state"] = "lesson_already_covered"
                     rec["skill_book"] = book
