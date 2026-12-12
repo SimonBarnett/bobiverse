@@ -17,7 +17,10 @@ def test_fr14453_lessons_before_eof_in_harvest_skill():
     assert tip < eof
     window = text[tip : eof]
     assert "BOB_MODELS_FIXTURE" in window
+    assert "test_fr14277" in window
     assert "FR #14006" in window
-    assert "dedupe_key" in window
+    assert "test_fr14006" in window
+    assert "not equal to idempotency_key" in window
+    assert "dedupe_key equals idempotency_key" not in window
     assert "no-local-git-checkout" in window
     assert "held-digest" in window
