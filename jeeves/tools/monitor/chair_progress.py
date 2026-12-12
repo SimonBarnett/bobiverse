@@ -31,6 +31,7 @@ CHAIR_LOG_FRESHNESS_MISSING = (
     "chair_log_freshness_not_found: expected chair_log_freshness.py "
     "under common/scripts or scripts"
 )
+CHAIR_PROGRESS_INDEX_FP = "chair_progress_index"
 
 
 def _try_load_chair_log_freshness():
@@ -238,7 +239,26 @@ def check(args):
                 ),
                 EXIT_OK,
             )
-        raise
+        findings.append(
+            "FR #14495 chair_progress_index: shallow path IndexError "
+            f"({type(exc).__name__}: {exc})"
+        )
+        return (
+            {
+                "ok": False,
+                "services": {"ircJeeves": svc},
+                "health_http_ok": health_http_ok,
+                "health_ok": health_ok,
+                "progress_ok": False,
+                "progress_reason": CHAIR_PROGRESS_INDEX_FP,
+                "findings": findings,
+                "notes": notes,
+                "fingerprint": CHAIR_PROGRESS_INDEX_FP,
+                "error": f"{type(exc).__name__}: {exc}",
+                "marker": "fr9900_chair_progress",
+            },
+            EXIT_FINDING,
+        )
 
     # Prefer /health progress fields when present; else local snapshot.
     if health_doc.get("progress_ok") is not None:
@@ -340,11 +360,67 @@ def check(args):
     )
 
 
+def _check_guard_index_error(args):
+    """Return JSON findings for shallow-path IndexError (FR #14495), not exit 2."""
+    try:
+        return check(args)
+    except IndexError as exc:
+        chair, digest = resolve_homes(args)
+        findings: list[str] = [
+            "FR #14495 chair_progress_index: shallow path IndexError "
+            f"({type(exc).__name__}: {exc})"
+        ]
+        notes: list[str] = []
+        overlay = non_chair_overlay(chair, digest, require_missing_queue=False)
+        svc = _service_state("ircJeeves")
+        listen = _port_listening(BOBCALLBACK_PORT)
+        health_http_ok, health_doc = probe_local_health()
+        health_ok = bool(health_doc.get("ok")) if "ok" in health_doc else health_http_ok
+        if overlay is not None:
+            notes.append(
+                "soft-ok non_chair_overlay after IndexError "
+                f"(FR #14495 / #14157 class); {type(exc).__name__}: {exc}"
+            )
+            return (
+                _soft_payload_non_chair(
+                    overlay=overlay,
+                    svc=svc,
+                    listen=listen,
+                    health_http_ok=health_http_ok,
+                    health_ok=health_ok,
+                    progress_ok=True,
+                    reason="non_chair_local_logs",
+                    stdout_age=None,
+                    cmd_age=None,
+                    max_age=None,
+                    notes=notes,
+                    skipped="non_chair_overlay",
+                ),
+                EXIT_OK,
+            )
+        return (
+            {
+                "ok": False,
+                "services": {"ircJeeves": svc},
+                "health_http_ok": health_http_ok,
+                "health_ok": health_ok,
+                "progress_ok": False,
+                "progress_reason": CHAIR_PROGRESS_INDEX_FP,
+                "findings": findings,
+                "notes": notes,
+                "fingerprint": CHAIR_PROGRESS_INDEX_FP,
+                "error": f"{type(exc).__name__}: {exc}",
+                "marker": "fr9900_chair_progress",
+            },
+            EXIT_FINDING,
+        )
+
+
 def main(argv=None) -> int:
     return run_check(
         "chair_progress",
         "Chair log freshness vs /health ok (FR #9900; exit 0/1/2)",
-        check,
+        _check_guard_index_error,
         argv,
     )
 

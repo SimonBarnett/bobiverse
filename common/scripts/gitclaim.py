@@ -442,14 +442,14 @@ def fr_hold_reason(
     *,
     title: str = "",
     body: str = "",
-    labels: tuple[str, ...] | list[str] = (),
+    labels: tuple[str, ...] | list[str] | list[dict] = (),
 ) -> str | None:
     """FR #4009: why an open issue must not be enqueued/offered as FR, else None.
 
     Label ``hold`` / ``on-hold``, or an owner HOLD body stamp. Does not use
     SKIP_FR_LABELS (held product work still blocks repo UAT until cleared/closed).
     """
-    labs = {str(x).strip().lower() for x in (labels or []) if str(x).strip()}
+    labs = _depend_row_label_names({"labels": labels or ()})
     hit = sorted(labs & HOLD_FR_LABELS)
     if hit:
         return f"hold label: {hit[0]}"
@@ -464,14 +464,11 @@ def row_fr_hold_reason(row: dict) -> str | None:
     """FR #4009: hold gate for a queue FR row; None for non-FR or clear rows."""
     if _canon_task(row) != "FR":
         return None
-    labels = row.get("labels") or ()
-    if isinstance(labels, str):
-        labels = [labels]
     title = str(row.get("title") or "").strip() or str(row.get("line") or "").strip()
     return fr_hold_reason(
         title=title,
         body=str(row.get("body") or ""),
-        labels=tuple(str(x) for x in labels),
+        labels=list(row.get("labels") or ()),
     )
 
 
