@@ -42,7 +42,7 @@ def test_empty_model_does_not_start_and_never_launches_worker(monkeypatch):
     monkeypatch.setattr(
         ecw,
         "resolve_bob_ear_start",
-        lambda env=None: ("", {}, None, "models_empty"),
+        lambda env=None: ("", {}, None, "no_model"),
     )
     lines: list[str] = []
     ecw.run_pair(
@@ -55,7 +55,7 @@ def test_empty_model_does_not_start_and_never_launches_worker(monkeypatch):
         log=lines.append,
     )
     assert len(lines) == 2
-    assert all("step=resolve" in line and "reason=models_empty" in line for line in lines)
+    assert all("step=resolve" in line and "reason=no_model" in line for line in lines)
     assert ecw.starts_bob_worker() is False
 
 
@@ -67,7 +67,8 @@ def test_session_launch_script_drops_api_key(tmp_path):
         tmp_path / "exit.txt",
     )
     assert "GIT_TERMINAL_PROMPT" in script
-    assert "Remove-Item Env:CURSOR_API_KEY" not in script
+    assert "Remove-Item Env:CURSOR_API_KEY" in script
+    assert "Remove-Item Env:CURSOR_API_ENDPOINT" in script
     assert "if ($null -eq $code) { $code = 1 }" in script
     assert "sekret" not in script
 
@@ -114,7 +115,10 @@ def test_agent_error_posts_intake(tmp_path, monkeypatch):
     assert sent["ua"] == "bob-ear-intake"
     doc = json.loads(sent["body"])
     assert doc["repo"] == "SimonBarnett/bobiverse"
-    assert doc["dedupe_key"] == doc["idempotency_key"]
+    assert doc["dedupe_key"] == "cloud-agent:marchhare:gh_auth_missing"
+    assert doc["idempotency_key"] == (
+        "cloud-agent:marchhare-cloud1:SimonBarnett/bobiverse#1:gh_auth_missing"
+    )
     assert "gh_auth_missing" in sent["body"]
     assert any("step=intake" in line for line in lines)
     ecw.append_agent_log(tmp_path / "agent.log", "password=hunter2")
@@ -152,25 +156,49 @@ def test_queued_intake_posts_until_accepted(tmp_path, monkeypatch):
 
 
 def test_agent_cmd_argv_skips_cloud_api(tmp_path, monkeypatch):
+    fixture = tmp_path / "models.json"
+    fixture.write_text(
+        json.dumps(
+            {
+                "agents": [
+                    {
+                        "agent": "Bob",
+                        "cli": "Grok Build",
+                        "model": "composer-2.5",
+                        "mcps": {"bob-mcp": True},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BOB_MODELS_FIXTURE", str(fixture))
+    fake_grok = tmp_path / "agent.exe"
+    fake_grok.write_bytes(b"stub")
+    monkeypatch.setattr(ecw, "_resolve_grok_agent_exe", lambda env=None: fake_grok)
+    agent_cmd = tmp_path / "cursor-agent.cmd"
+    agent_cmd.write_text("@echo off\r\n", encoding="utf-8")
+    monkeypatch.setattr(ecw, "resolve_agent_cmd", lambda env=None: (str(agent_cmd), ""))
     argv = ecw.cursor_worker_argv(
-        r"C:\Users\Administrator\AppData\Local\cursor-agent\agent.cmd",
+        str(agent_cmd),
         str(tmp_path),
         "marchhare-cloud1: FR SimonBarnett/bobiverse#1",
         tmp_path / "run",
     )
     assert argv[0] == "powershell.exe"
     script = (tmp_path / "run" / "launch-cursor.ps1").read_text(encoding="utf-8")
-    assert "--trust --force --approve-mcps --workspace" in script
+    assert "--trust --force --approve-mcps" in script
+    assert "--workspace" in script or "--cwd" in script
     assert " -p " not in script and "--output-format" not in script and "--worktree-base" not in script
     mcp = json.loads((tmp_path / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
     assert mcp["mcpServers"]["skill-dag"]["url"] == "https://bob-mcp.ntsa.uk/mcp"
     prompt = ecw.job_prompt("assign", "MRB", "SimonBarnett/bobiverse", "9", "#marchhare", r"C:\ai\bob\home\cloud-seats\marchhare-cloud1\outbox.txt")
     assert "list_catalog and get_skill" in prompt
     src = Path(ecw.__file__).read_text(encoding="utf-8")
-    prompt_at = src.find("prompt = job_prompt(")
-    give_at = src.find("reason={why}", prompt_at)
-    assert prompt_at != -1 and give_at > prompt_at
-    assert "ACK is already on the wire" in src[prompt_at:give_at]
+    ack_at = src.find("ack_wire = ack_line")
+    prompt_at = src.find("prompt = cloud_mef_job_prompt(")
+    give_at = src.find("GIVEUP", prompt_at)
+    assert ack_at != -1 and prompt_at > ack_at and give_at > prompt_at
     assert "do not GIVEUP skill-dag-mcp-down" in prompt
     assert "GIVEUP with reason skill-dag-mcp-down" not in prompt
     assert "DONE MRB SimonBarnett/bobiverse#9 PASS|FAIL" in prompt
@@ -268,8 +296,25 @@ def test_agent_cmd_argv_skips_cloud_api_cursor_tail(tmp_path, monkeypatch):
     assert ecw.pr_url_from_text("opened https://github.com/SimonBarnett/bobiverse/pull/9") .endswith("/pull/9")
 
 
-def test_fr10600_cloud_seat_skill_catalog_mcp(tmp_path):
+def test_fr10600_cloud_seat_skill_catalog_mcp(tmp_path, monkeypatch):
     """FR #10600: write_skill_dag_mcp and job_prompt use bob.ntsa.uk; no skill-book git clone."""
+    fixture = tmp_path / "models.json"
+    fixture.write_text(
+        json.dumps(
+            {
+                "agents": [
+                    {
+                        "agent": "Bob",
+                        "cli": "Grok Build",
+                        "model": "composer-2.5",
+                        "mcps": {"bob-mcp": True},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BOB_MODELS_FIXTURE", str(fixture))
     mcp_file = ecw.write_skill_dag_mcp(str(tmp_path / "ws"), str(tmp_path / "home"))
     assert mcp_file is not None
     doc = json.loads(mcp_file.read_text(encoding="utf-8"))
@@ -287,7 +332,24 @@ def test_fr10600_cloud_seat_skill_catalog_mcp(tmp_path):
     assert "Do not git clone a skill book" in prompt
 
 
-def test_launch_payload_requires_dag_mcp(tmp_path):
+def test_launch_payload_requires_dag_mcp(tmp_path, monkeypatch):
+    fixture = tmp_path / "models.json"
+    fixture.write_text(
+        json.dumps(
+            {
+                "agents": [
+                    {
+                        "agent": "Bob",
+                        "cli": "Grok Build",
+                        "model": "composer-2.5",
+                        "mcps": {"bob-mcp": True},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BOB_MODELS_FIXTURE", str(fixture))
     body = ecw.launch_payload("composer-2", "SimonBarnett/bobiverse", "marchhare-cloud1: FR SimonBarnett/bobiverse#1")
     servers = body["mcpServers"]
     assert servers == [{"name": "skill-dag", "url": "https://bob-mcp.ntsa.uk/mcp"}]

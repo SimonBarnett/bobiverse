@@ -29,6 +29,7 @@ No webhook keys or secrets in checks. No public DNS changes from this skill.
 | Path | IIS rule | Backend | Expected |
 |---|---|---|---|
 | `/bob/v1/report` | BobReportWebhook | `127.0.0.1:7700/bob/v1/report` | 200 JSON |
+| `/bob/v1/report/ws` | BobReportWsWebhook (FR #14466) | `127.0.0.1:7700/bob/v1/report/ws` | 101 Switching Protocols; digest WS |
 | `/bob/v1/digest` | BobDigestWebhook | redirect to report | 301/200 |
 | `/bob/v1/git` | BobGitWebhook | `.../bob/v1/git` | 200/4xx per auth |
 | `/bob/v1/gitcust` | BobGitcustWebhook | `.../bob/v1/gitcust` | 200 JSON catalog |
@@ -74,3 +75,9 @@ live `web.config` without the script + ROLLBACK.
 - No `!assign`, no `!focus`, no fake `ACK` / `DONE` / `!bored` / `GIVEUP`, never `!build cancel`.
 - Restarts of `ircJeeves`, seats or services only on Si's explicit OK. `ErgoWalrus` needs Si's OK every time. Never restart Jeeves while a build runs.
 - One machine at a time, each with a backup and a ROLLBACK.
+
+## Harvested lessons (intake)
+
+<!-- harvest-tip:intake-in_ens_74cfd108d087 -->
+- BobReportWebhook matches only `bob/v1/report`, so `/bob/v1/report/ws` 404s at IIS until owned rule BobReportWsWebhook rewrites it, and the live webhooks.exe must be a green build that already contains that route. A curl timeout after 101 with received bytes means the socket stayed open (intake in_a71fbf6430d64250).
+<!-- harvest-lessons-eof -->

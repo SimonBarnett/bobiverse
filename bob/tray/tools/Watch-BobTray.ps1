@@ -2331,6 +2331,22 @@ function Test-BobTrayPlanFuelEmpty {
     return $false
 }
 
+function Start-BobTrayHoursExe {
+    # FR #14415: vendored HoursAgent.exe (hours-mcp release); clock icon embedded in exe.
+    $exe = Join-Path $RepoRoot 'vendor\hours\HoursAgent.exe'
+    Write-TrayLog ('Hours: start exe ' + $exe)
+    if (-not (Test-Path -LiteralPath $exe)) {
+        Write-TrayLog ('Hours exe missing: ' + $exe)
+        [void][System.Windows.Forms.MessageBox]::Show(
+            ('HoursAgent.exe not found at:{0}{1}{0}{0}Install or repair the bob MSI (FR #14415 / hours-mcp).' -f [Environment]::NewLine, $exe),
+            'Bob - Hours',
+            [System.Windows.Forms.MessageBoxButtons]::OK,
+            [System.Windows.Forms.MessageBoxIcon]::Warning)
+        return
+    }
+    Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) | Out-Null
+}
+
 function Start-BobTrayJeevesExe {
     # FR #9689 / #11433: vendored JeevesAgent.exe (not bob-worker --mode jeeves).
     $exe = Join-Path $RepoRoot 'vendor\jeeves\JeevesAgent.exe'
@@ -5051,7 +5067,7 @@ $notify.Text = ''
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $miStatus = $menu.Items.Add('Status')
 $miStatus.Font = New-Object System.Drawing.Font($miStatus.Font, [System.Drawing.FontStyle]::Bold)   # t795u: bold = the default item
-# FR #8713 / BOB-06 + FR #11364: Agents{Plan,Priority,Jeeves} only; shop seats start from the bob ear.
+# FR #8713 / BOB-06 + FR #11364: Agents{Plan,Priority,Jeeves,Hours}; shop seats start from the bob ear.
 $miAgents = New-Object System.Windows.Forms.ToolStripMenuItem('Agents')
 [void]$menu.Items.Add($miAgents)
 $miPlan = New-Object System.Windows.Forms.ToolStripMenuItem('Plan')
@@ -5145,9 +5161,29 @@ if (Test-Path -LiteralPath $jeevesExe -PathType Leaf) {
 } else {
     Write-TrayLog ('menu-icon MISSING file=JeevesAgent.exe path=' + $jeevesExe)
 }
+$miHours = New-Object System.Windows.Forms.ToolStripMenuItem('Hours')
+# FR #14415: Agents > Hours uses the clock icon embedded in HoursAgent.exe (not priority.ico).
+$hoursExe = Join-Path $RepoRoot 'vendor\hours\HoursAgent.exe'
+if (Test-Path -LiteralPath $hoursExe -PathType Leaf) {
+    try {
+        $hoursIco = [System.Drawing.Icon]::ExtractAssociatedIcon($hoursExe)
+        if ($hoursIco) {
+            $miHours.Image = $hoursIco.ToBitmap()
+            Write-TrayLog ('menu-icon file=HoursAgent.exe path=' + $hoursExe + ' source=hours-mcp ok=1')
+        } else {
+            Write-TrayLog ('menu-icon MISSING file=HoursAgent.exe path=' + $hoursExe)
+        }
+    } catch {
+        Write-TrayLog ('hours-icon failed: ' + $_.Exception.Message)
+        Write-TrayLog ('menu-icon MISSING file=HoursAgent.exe path=' + $hoursExe)
+    }
+} else {
+    Write-TrayLog ('menu-icon MISSING file=HoursAgent.exe path=' + $hoursExe)
+}
 [void]$miAgents.DropDownItems.Add($miPlan)
 [void]$miAgents.DropDownItems.Add($miPriority)
 [void]$miAgents.DropDownItems.Add($miJeeves)
+[void]$miAgents.DropDownItems.Add($miHours)
 # Seats start from the bob ear service. No Workers submenu.
 $miWeights = $menu.Items.Add('Weights')
 $miAbout = $menu.Items.Add('About')
@@ -5328,6 +5364,9 @@ $miJeeves.Add_Click({
         Write-TrayLog 'jeeves-mcp path=J:\.grok\skills'
         Write-TrayLog 'cwd J:'
         Start-BobTrayJeevesExe
+    })
+$miHours.Add_Click({
+        Start-BobTrayHoursExe
     })
 $miWeights.Add_Click({
         Write-TrayLog 'Weights: menu click (BOB-06 tree; form is BOB-12/13)'

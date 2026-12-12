@@ -442,14 +442,14 @@ def fr_hold_reason(
     *,
     title: str = "",
     body: str = "",
-    labels: tuple[str, ...] | list[str] = (),
+    labels: tuple[str, ...] | list[str] | list[dict] = (),
 ) -> str | None:
     """FR #4009: why an open issue must not be enqueued/offered as FR, else None.
 
     Label ``hold`` / ``on-hold``, or an owner HOLD body stamp. Does not use
     SKIP_FR_LABELS (held product work still blocks repo UAT until cleared/closed).
     """
-    labs = {str(x).strip().lower() for x in (labels or []) if str(x).strip()}
+    labs = _depend_row_label_names({"labels": labels or ()})
     hit = sorted(labs & HOLD_FR_LABELS)
     if hit:
         return f"hold label: {hit[0]}"
@@ -464,14 +464,18 @@ def row_fr_hold_reason(row: dict) -> str | None:
     """FR #4009: hold gate for a queue FR row; None for non-FR or clear rows."""
     if _canon_task(row) != "FR":
         return None
-    labels = row.get("labels") or ()
-    if isinstance(labels, str):
-        labels = [labels]
     title = str(row.get("title") or "").strip() or str(row.get("line") or "").strip()
+    raw_labels = row.get("labels") or ()
+    if isinstance(raw_labels, str):
+        label_list: list[str] | list[dict] = [raw_labels]
+    elif isinstance(raw_labels, (list, tuple)):
+        label_list = list(raw_labels)
+    else:
+        label_list = []
     return fr_hold_reason(
         title=title,
         body=str(row.get("body") or ""),
-        labels=tuple(str(x) for x in labels),
+        labels=label_list,
     )
 
 
@@ -4860,6 +4864,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14396"),
     # FR #14400: repeat offer-gap — #14131 install_provenance_lag offered to flamingo-cursor2; routing meta only.
     ("simonbarnett/bobiverse", "#14400"),
+    # FR #14402: repeat offer-gap — #14131 offered to redqueen-cursor2; routing meta only.
+    ("simonbarnett/bobiverse", "#14402"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
@@ -22223,13 +22229,20 @@ def _release_accepted_for_nick_unlocked(doc: dict, nick: str) -> list[dict]:
 
 
 def _digest_shop_member_union(
-    home: Path, machine: str, base: set[str], *, include_idle_typed: bool = False
+    home: Path,
+    machine: str,
+    base: set[str],
+    *,
+    include_idle_typed: bool = False,
+    idle_typed_cursor_only: bool = False,
 ) -> set[str]:
     """FR #13978 / #14357: merge digest ``shop_irc_nicks`` into a NAMES cache set.
 
     Idle typed ``worker_list`` rows are unioned only when ``include_idle_typed``
-    is true (in-process remembered NAMES path). FR #13213: digest-only paths
-    must not treat ``worker_list`` alone as IRC membership.
+    is true (in-process remembered NAMES path). FR #14406: when digest records an
+    empty ``shop_irc_nicks`` list, union idle *-cursor* rows only so ``offer_to_idle``
+    can run without a monitor bridge. FR #13213: digest-only paths must not treat
+    ``worker_list`` alone as IRC membership when ``shop_irc_nicks`` is missing.
     """
     out = {str(x).strip().lower() for x in base if str(x).strip()}
     try:
@@ -22239,13 +22252,18 @@ def _digest_shop_member_union(
     irc = ent.get("shop_irc_nicks")
     if isinstance(irc, list):
         out |= {str(x).strip().lower() for x in irc if str(x).strip()}
-    if not include_idle_typed:
+    if not include_idle_typed and not idle_typed_cursor_only:
         return out
     for r in bobreport._coerce_worker_list(ent.get("worker_list")):
         if not isinstance(r, dict):
             continue
         row_nick = str(r.get("nick") or "").strip()
-        if not row_nick or not _auto_offer_seat_nick(row_nick):
+        if not row_nick:
+            continue
+        if idle_typed_cursor_only:
+            if not bobreport.parse_cursor_seat_nick(row_nick):
+                continue
+        elif not _auto_offer_seat_nick(row_nick):
             continue
         state = str(r.get("state") or "").strip().lower()
         if state in ("idle", "ready", ""):
@@ -22266,7 +22284,9 @@ def seat_shop_member_snapshot(
     FR #14357: when in-process remembered NAMES lags digest (pid ghosts without
     *-cursorN), union digest ``shop_irc_nicks`` and idle cursor/cloud/copilot
     ``worker_list`` rows into that cache so ``offer_to_idle`` can feed paid
-    Cursor seats without a monitor bridge. Digest-only membership stays IRC-only
+    Cursor seats without a monitor bridge. FR #14406: digest-only path with an
+    empty ``shop_irc_nicks`` list still unions idle *-cursor* ``worker_list``
+    rows (not cloud/copilot ghosts). Missing ``shop_irc_nicks`` stays unknown
     (FR #13213).
     """
     me = (canonical_worker_nick(nick) or nick or "").strip()
@@ -22300,6 +22320,13 @@ def seat_shop_member_snapshot(
                 for x in irc
                 if str(x).strip()
             }
+            if not nicks:
+                nicks = _digest_shop_member_union(
+                    home,
+                    seat_mid[0],
+                    set(),
+                    idle_typed_cursor_only=True,
+                )
             return nicks, members_at or "irc"
         return None, members_at
     except Exception:

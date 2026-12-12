@@ -37,7 +37,7 @@
   before filing a disk-capacity intake (FR #4192 / FR #4212 / FR #4864 / FR #4883 / FR #5154).
 
 .EXAMPLE
-  ..\scripts\Clear-BobiverseSeatDisk.ps1 -Reclaim -KeepSessionId 0ee19a2a-...
+  .\common\scripts\Clear-BobiverseSeatDisk.ps1 -Reclaim -KeepSessionId 0ee19a2a-...
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(

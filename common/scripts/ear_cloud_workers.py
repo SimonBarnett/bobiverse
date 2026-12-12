@@ -316,6 +316,9 @@ def cloud_seat_block_reason(
     env: dict[str, str] | None = None,
 ) -> str:
     """Non-empty when this seat must not join IRC or send HELO."""
+    mef = cloud_mef_block_reason(install_root, env)
+    if mef:
+        return mef
     if agent_exe_unsigned(env):
         return "unsigned"
     exe, _profile = resolve_agent_cmd(env)
@@ -1276,17 +1279,19 @@ def _grok_agent_exe_for_launcher() -> str | None:
     return str(resolved) if resolved is not None else None
 
 
-def ensure_cloud_grok_skill_dag_mcp(workspace: str) -> Path | None:
-    """FR #12403 / #12418 / #12674 / #13104: Grok loads project ``.grok/config.toml``.
-
-    When the Weights Bob row routes a cloud seat to ``agent.exe``, seed the HTTP
-    skill-dag catalog so GetDynamicTools exposes the ``skill-dag`` namespace.
-    """
+def ensure_cloud_grok_skill_dag_mcp(
+    workspace: str, *, env: dict[str, str] | None = None
+) -> Path | None:
+    """FR #12403 / #13104: seed skill-dag only when bob-mcp is enabled on the Bob row."""
     root = (workspace or "").strip()
     if not root:
         return None
+    import agent_start_mcps as asm
     import bob_worker as bw
 
+    enabled = asm.runtime_mcp_names(asm.mcps_on_agent("Bob", env=env))
+    if "skill-dag" not in enabled:
+        return None
     return bw.write_skill_dag_mcp_config(root)
 
 
@@ -1478,12 +1483,13 @@ def cloud_seat_grok_home(install_root: Path | str, nick: str) -> Path:
     return cloud_seat_home(install_root, nick) / "run" / "grok-home"
 
 
-def cloud_seat_start_config_document(agent_name: str = "Bob") -> dict[str, list[dict[str, str]]]:
-    """MCP launch set from agentBase weights row (FR #14277)."""
+def cloud_seat_start_config_document(
+    agent_name: str = "Bob", *, env: dict[str, str] | None = None
+) -> dict[str, list[dict[str, str]]]:
+    """MCP launch set from BaseAgent.Load (FR #14277 / #14437)."""
     import agent_start_mcps as asm
 
-    payload = asm.load_models_document()
-    return {"mcpServers": asm.cloud_seat_start_mcp_servers(payload, agent_name)}
+    return {"mcpServers": asm.cloud_seat_start_mcp_servers(None, agent_name, env=env)}
 
 
 def write_cloud_seat_start_config(install_root: Path | str, nick: str) -> Path | None:
@@ -1492,7 +1498,8 @@ def write_cloud_seat_start_config(install_root: Path | str, nick: str) -> Path |
         dest.mkdir(parents=True, exist_ok=True)
         path = dest / CLOUD_SEAT_START_CONFIG
         path.write_text(
-            json.dumps(cloud_seat_start_config_document("Bob"), indent=2) + "\n",
+            json.dumps(cloud_seat_start_config_document("Bob", env=os.environ), indent=2)
+            + "\n",
             encoding="utf-8",
         )
         import agent_start_mcps as asm
@@ -1502,6 +1509,7 @@ def write_cloud_seat_start_config(install_root: Path | str, nick: str) -> Path |
             workspace=dest,
             grok_home=cloud_seat_grok_home(install_root, nick),
             cursor_home=str(dest),
+            env=os.environ,
         )
         return path
     except OSError:
@@ -1562,9 +1570,15 @@ def cursor_worker_argv(
     for path, text in spec.files.items():
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(text, encoding="utf-8")
-    ensure_cloud_grok_skill_dag_mcp(cwd)
-    bob_worker.write_grok_home_skill_dag_mcp_config(rd / "grok-home")
-    bob_worker.write_cursor_skill_dag_mcp_config_if_agent(spec, home=mcp_home)
+    import agent_start_mcps as asm
+
+    asm.write_agent_mcps_for_start(
+        agent_name="Bob",
+        workspace=cwd,
+        grok_home=rd / "grok-home",
+        cursor_home=mcp_home,
+        env=os.environ,
+    )
     _apply_bob_row_to_cursor_launcher(rd, cwd, row)
     launcher_path = rd / "launch-cursor.ps1"
     if launcher_invokes_bare_agent_exe(launcher_path):
@@ -1822,6 +1836,8 @@ def job_prompt(
     outbox: str = "",
     nick: str = "",
     install_root: Path | str | None = None,
+    *,
+    skill_dag_on: bool = True,
 ) -> str:
     """Program already ACK'd. This nick finishes only its own job."""
     import bob_worker
@@ -1866,20 +1882,25 @@ def job_prompt(
             "do not GIVEUP skill-dag-mcp-down. "
             "Continue from the fallback skill path above. "
         )
+    skill_dag_block = ""
+    if skill_dag_on:
+        skill_dag_block = (
+            f"FIRST use the MCP server skill-dag at {DAG_MCP_URL}. "
+            f"Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path. "
+            f"{bob_worker.skill_dag_join_delay_prose()} Do not POST or Invoke-RestMethod that URL. "
+            f"Do not read a process-local skill-dag-core stub. Do not WebFetch that URL. "
+            f"Do not run skill_dag_mcp.py, do not run a command from .cursor\\mcp.json, "
+            f"and do not read ~/.grok\\skills.{mrb_exempt}{fr_exempt} "
+            f"{dag_down}"
+            f"Do not invent skill bodies. Do not git clone a skill book. "
+        )
     return (
         f"{assign.strip()}\n"
         f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
         f"Do not write ACK or NACK on receipt; the program already did. "
         f"Do not write DONE, NACK, or GIVEUP for any other number. "
         f"The program already wrote ACK {kind} {repo}#{num} to this nick's own outbox. "
-        f"FIRST use the MCP server skill-dag at {DAG_MCP_URL}. "
-        f"Its tools are list_catalog and get_skill. get_skill accepts name, skill, or a SKILL.md path. "
-        f"{bob_worker.skill_dag_join_delay_prose()} Do not POST or Invoke-RestMethod that URL. "
-        f"Do not read a process-local skill-dag-core stub. Do not WebFetch that URL. "
-        f"Do not run skill_dag_mcp.py, do not run a command from .cursor\\mcp.json, "
-        f"and do not read ~/.grok\\skills.{mrb_exempt}{fr_exempt} "
-        f"{dag_down}"
-        f"Do not invent skill bodies. Do not git clone a skill book. "
+        f"{skill_dag_block}"
         f"Finish only by appending to {box}. Never write the ear home outbox. "
         f"Each line is PRIVMSG {channel} :<text>. "
         f"FR: PRIVMSG {channel} :DONE FR {repo}#{num} <pr-url>\n"
@@ -1894,6 +1915,159 @@ def job_prompt(
         "The program posts !bored. Do not post it yourself."
         + (f"\n{agentirc}" if agentirc else "")
     )
+
+
+def cloud_mef_job_prompt(
+    assign: str,
+    task: str,
+    repo: str,
+    num: str,
+    nick: str = "",
+    install_root: Path | str | None = None,
+    *,
+    skill_dag_on: bool = True,
+) -> str:
+    """Cursor cloud agent prompt for the MEF worker (FR #14436). No DONE/GIVEUP wire."""
+    import bob_worker
+    import dotnet_sdk
+
+    kind = (task or "FR").upper()
+    who = nick or "this seat"
+    agentirc = dotnet_sdk.mrb_dotnet_extra_lines(kind, repo)
+
+    def _exempt_prose(attr: str) -> str:
+        fn = getattr(bob_worker, attr, None)
+        if not callable(fn):
+            return ""
+        root = str(install_root) if install_root is not None else None
+        try:
+            return " " + fn(repo, install_root=root)
+        except TypeError:
+            try:
+                return " " + fn(repo)
+            except TypeError:
+                return " " + fn()
+
+    mrb_exempt = _exempt_prose("skill_dag_cloud_mrb_exempt_prose") if kind == "MRB" else ""
+    fr_exempt = _exempt_prose("skill_dag_cloud_fr_exempt_prose") if kind in ("FR", "FIX") else ""
+    dag_down = (
+        "If skill-dag is still missing or dead after those probes, "
+        "do not GIVEUP skill-dag-mcp-down. Continue from the fallback skill path above. "
+    )
+    skill_dag_block = ""
+    if skill_dag_on:
+        skill_dag_block = (
+            f"FIRST use the MCP server skill-dag at {DAG_MCP_URL}. "
+            f"Its tools are list_catalog and get_skill. "
+            f"{bob_worker.skill_dag_join_delay_prose()} "
+            f"Do not git clone a skill book.{mrb_exempt}{fr_exempt} {dag_down}"
+            f"Do not invent skill bodies. "
+        )
+    return (
+        f"{assign.strip()}\n"
+        f"You are {who}. This nick's only job is {kind} {repo}#{num}. "
+        f"Do not write ACK or NACK; the program already did. "
+        f"{skill_dag_block}"
+        f"The program posts shop completion lines; do not append DONE, NACK, or GIVEUP yourself. "
+        f"The program posts !bored. Do not post it yourself."
+        + (f"\n{agentirc}" if agentirc else "")
+    )
+
+
+def write_cloud_mef_job_config(
+    run_dir: Path,
+    *,
+    task: str,
+    repo: str,
+    num: str,
+    model: str,
+    prompt_path: Path,
+    mcp_servers: list[dict[str, str]] | None = None,
+) -> Path:
+    run_dir.mkdir(parents=True, exist_ok=True)
+    path = run_dir / "cloud-mef-job.json"
+    doc = {
+        "task": task,
+        "repo": repo,
+        "num": num,
+        "model": model,
+        "promptPath": str(prompt_path),
+        "mcpServers": mcp_servers or [dag_mcp_server()],
+    }
+    path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+    return path
+
+
+def cloud_mef_worker_argv(
+    host_exe: str,
+    install_root: Path | str,
+    seat_dir: Path | str,
+    job_config: Path | str,
+) -> list[str]:
+    return [
+        host_exe,
+        "--worker",
+        "cloud-cursor",
+        "--install-root",
+        str(install_root),
+        "--seat-dir",
+        str(seat_dir),
+        "--job-config",
+        str(job_config),
+    ]
+
+
+def parse_mef_agent_id(lines: list[str]) -> str:
+    for line in lines:
+        text = (line or "").strip()
+        if text.lower().startswith("cloud-agent-id="):
+            return text.split("=", 1)[-1].strip()
+    return ""
+
+
+def poll_cloud_agent_job(
+    *,
+    api_key: str,
+    agent_id: str,
+    outbox: Path,
+    shop: str,
+    task: str,
+    repo: str,
+    num: str,
+    stop: threading.Event,
+    log: Callable[[str], None],
+    nick: str,
+    opener: Callable | None = None,
+) -> str:
+    """Poll Cursor Cloud Agents until terminal; append shop lines to the seat outbox."""
+    import cloud_seat_shop_wire as csw
+
+    writer = csw.CloudSeatOutboxWriter(outbox, shop, task, repo, num)
+    client = CloudClient(api_key, opener=opener)
+    last_status = ""
+    pr_url = ""
+    while not stop.is_set():
+        try:
+            doc = client.fetch(agent_id)
+        except Exception as exc:  # noqa: BLE001
+            log(log_line("cloud-agent-failure", nick, reason=type(exc).__name__))
+            time.sleep(5.0)
+            continue
+        status = status_from_agent(doc)
+        if status and status != last_status:
+            last_status = status
+            writer.append_monitoring("status", json.dumps({"status": status}))
+        pr_url = pr_url_from_agent(doc) or pr_url
+        terminal = writer.append_terminal(status, pr_url)
+        if terminal:
+            return terminal
+        try:
+            for event, data in client.iter_stream(agent_id, stop):
+                writer.append_monitoring(event, data)
+        except Exception:
+            pass
+        time.sleep(2.0)
+    return ""
 
 
 def finish_url(output: str, code: int | None) -> str:
@@ -1940,6 +2114,38 @@ def read_build(install_root: Path | str) -> str:
     return "unknown"
 
 
+def resolve_seat_worker_host(
+    install_root: Path | str,
+    env: dict[str, str] | None = None,
+) -> str:
+    """seat-worker-host.exe beside the fleet install (FR #14436)."""
+    e = env if env is not None else os.environ
+    override = str(e.get("BOB_SEAT_WORKER_HOST") or "").strip()
+    if override and Path(override).is_file():
+        return override
+    root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
+    for rel in (
+        Path("seat-worker-host") / "seat-worker-host.exe",
+        Path("bob") / "seat-worker-host" / "seat-worker-host.exe",
+    ):
+        path = root / rel
+        if path.is_file():
+            return str(path)
+    return ""
+
+
+def cloud_mef_block_reason(
+    install_root: Path | str,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Non-empty when the MEF cloud worker cannot start (no agent.cmd fallback)."""
+    if not resolve_seat_worker_host(install_root, env):
+        return "no_cloud_host"
+    if not resolve_cursor_cloud_api_key(install_root, env):
+        return "no_cloud_key"
+    return ""
+
+
 def resolve_cursor_cloud_api_key(
     install_root: Path | str,
     env: dict[str, str] | None = None,
@@ -1968,34 +2174,19 @@ def resolve_cursor_cloud_api_key(
 
 
 def weights_agent_row(name: str, env: dict[str, str] | None = None) -> dict[str, str]:
-    """Weights agent row from GET /models: cli, model, context, effort.
+    """Weights agent row via BaseAgent.Load (agentBase-cli); no direct models JSON parse."""
+    import agent_base_cli as abc
 
-    The Bob row is the cloud-worker start. The Copilot row is the copilot-seat start.
-    """
-    import models_webhook as mw
-
-    try:
-        mw.clear_models_webhook_cache()
-        doc = mw.fetch_models_get_document(env=env, force=True) or {}
-    except Exception:
+    row = abc.lookup_agent(name, env=env)
+    if str(row.get("error") or "").strip():
         return {}
-    agents = doc.get("agents") if isinstance(doc, dict) else None
-    rows = []
-    if isinstance(agents, list):
-        rows = [r for r in agents if isinstance(r, dict)]
-    elif isinstance(agents, dict):
-        rows = [r for r in agents.values() if isinstance(r, dict)]
-    want = str(name or "").strip().lower()
-    for row in rows:
-        if str(row.get("agent") or "").strip().lower() != want:
-            continue
-        return {
-            "cli": str(row.get("cli") or "").strip(),
-            "model": str(row.get("model") or "").strip(),
-            "context": str(row.get("context") or "").strip(),
-            "effort": str(row.get("effort") or "").strip(),
-        }
-    return {}
+    return {
+        "cli": str(row.get("cli") or "").strip(),
+        "model": str(row.get("model") or "").strip(),
+        "context": str(row.get("context") or "").strip(),
+        "effort": str(row.get("effort") or "").strip(),
+        "mcpsOn": list(row.get("mcpsOn") or []),
+    }
 
 
 def _cli_is_grok(cli: str) -> bool:
@@ -2021,7 +2212,7 @@ def resolve_bob_ear_start(
         return "", bob, None, f"Bob row cli must be Grok Build, not {got}"
     model = wsm.concrete_model_id(bob.get("model"))
     if not model:
-        return "", bob, None, "models_empty"
+        return "", bob, None, "no_model"
     exe = _resolve_grok_agent_exe(env)
     if exe is None or not exe.is_file():
         return "", bob, None, "Grok Build CLI is missing"
@@ -2386,18 +2577,27 @@ def write_skill_dag_mcp(
     return Path(root) / bob_worker.CURSOR_SKILL_DAG_MCP_RELPATH
 
 
-def launch_payload(model: str, repo: str, prompt: str) -> dict[str, Any]:
-    text = (
-        "You MUST load Bob skills from the skill-dag MCP at "
-        + DAG_MCP_URL
-        + ". Do not git clone a skill book.\n"
-        + prompt
-    )
+def launch_payload(
+    model: str,
+    repo: str,
+    prompt: str,
+    *,
+    mcp_servers: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    servers = mcp_servers if mcp_servers is not None else [dag_mcp_server()]
+    names = {str(s.get("name") or "") for s in servers}
+    prefix = ""
+    if "skill-dag" in names:
+        prefix = (
+            "You MUST load Bob skills from the skill-dag MCP at "
+            + DAG_MCP_URL
+            + ". Do not git clone a skill book.\n"
+        )
     return {
-        "prompt": {"text": text},
+        "prompt": {"text": prefix + prompt},
         "model": {"id": model},
         "repos": [{"url": f"https://github.com/{repo}", "startingRef": "main"}],
-        "mcpServers": [dag_mcp_server()],
+        "mcpServers": servers,
     }
 
 
@@ -3563,6 +3763,22 @@ def run_one_seat(
                             )
                         )
                         continue
+                seat_models_env = key_env if key_env is not None else os.environ
+                bob_row = weights_agent_row("Bob", env=seat_models_env)
+                if not str(bob_row.get("model") or "").strip():
+                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                    _receipt(wire, "outbox")
+                    _receipt("reason=no_model", "outbox")
+                    log(
+                        log_line(
+                            "NACK",
+                            nick,
+                            task=parsed["task"],
+                            job=job,
+                            reason="no_model",
+                        )
+                    )
+                    continue
                 outbox.parent.mkdir(parents=True, exist_ok=True)
                 ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
                 _receipt(ack_wire, "outbox")
@@ -3581,84 +3797,44 @@ def run_one_seat(
                         log=log,
                     )
                     continue
-                exe, profile = resolve_agent_cmd(key_env if key_env is not None else None)
-                _cu = str(
-                    (key_env or os.environ).get("BOB_CLOUD_USER")
-                    or os.environ.get("BOB_CLOUD_USER")
-                    or ""
-                ).strip().lstrip(">")
-                if _cu:
-                    _drive = (os.environ.get("SystemDrive") or "C:").rstrip("\\")
-                    _chome = Path(_drive + "\\Users") / _cu
-                    _acmd = _chome / "AppData" / "Local" / "cursor-agent" / "agent.cmd"
-                    if _acmd.is_file():
-                        exe, profile = str(_acmd), str(_chome)
-
-                if not exe:
+                host_exe = resolve_seat_worker_host(install_root, key_env)
+                mef_block = cloud_mef_block_reason(install_root, key_env)
+                if mef_block:
                     wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
                     _receipt(wire, "outbox")
-                    log(log_line("cloud-agent-failure", nick, job=job, reason="no_agent_cmd"))
+                    _receipt(f"reason={mef_block}", "outbox")
+                    log(log_line("NACK", nick, task=parsed["task"], job=job, reason=mef_block))
                     report_agent_error(
-                        nick=nick, job=job, reason="no_agent_cmd", detail="agent.cmd missing",
-                        install_root=install_root, log=log,
-                    )
-                    continue
-                child_env = agent_child_env(profile, key_env if key_env is not None else None)
-                cloud_user = str(
-                    child_env.get("BOB_CLOUD_USER") or os.environ.get("BOB_CLOUD_USER") or ""
-                ).strip()
-                if cloud_user:
-                    child_env["BOB_CLOUD_USER"] = cloud_user
-                    child_env.pop("CURSOR_API_KEY", None)
-                    child_env.pop("CURSOR_API_ENDPOINT", None)
-                else:
-                    bind_cursor_cloud_api_key(child_env, install_root)
-                prime_cloud_seat_config(child_env, install_root)
-                gh_source = apply_seat_gh(child_env, install_root=install_root)
-                workspace = ""
-                workspace_exc: BaseException | None = None
-                try:
-                    workspace = prepare_seat_workspace(
-                        workspace_for_repo(
-                            parsed["repo"], install_root, env=child_env
-                        ),
-                        nick,
-                        parsed["num"],
-                        repo=parsed["repo"],
-                        mcp_home=child_env.get("USERPROFILE") or None,
+                        nick=nick,
+                        job=job,
+                        reason=mef_block,
+                        detail=f"seat-worker-host={host_exe or 'missing'}",
                         install_root=install_root,
-                        seat_env=child_env,
-                    )
-                except Exception as exc:
-                    workspace_exc = exc
-                why = workspace_failure_reason(workspace_exc, workspace)
-                if why:
-                    wire = (
-                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
-                        f"reason={why}"
-                    )
-                    _receipt(wire, "outbox")
-                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason=why))
-                    report_agent_error(
-                        nick=nick, job=job, reason=why,
-                        detail="git worktree add timed out" if why == "worktree_timeout" else "no local git checkout for the repo; refused empty Cursor workspace",
-                        install_root=install_root, log=log,
+                        log=log,
                     )
                     continue
+                child_env = dict(key_env if key_env is not None else os.environ)
+                child_env.pop("CURSOR_API_KEY", None)
+                workspace = ""
+                run_dir = outbox.parent / "run"
+                run_dir.mkdir(parents=True, exist_ok=True)
+                prompt_path = run_dir / "prompt.txt"
                 try:
-                    prompt = job_prompt(
+                    import agent_start_mcps as _asm
+
+                    _mcp_rt = _asm.runtime_mcp_names(
+                        _asm.mcps_on_agent("Bob", env=seat_models_env)
+                    )
+                    prompt = cloud_mef_job_prompt(
                         trailing.strip(),
                         parsed["task"],
                         parsed["repo"],
                         parsed["num"],
-                        shop,
-                        str(outbox),
                         nick,
                         install_root=install_root,
+                        skill_dag_on="skill-dag" in _mcp_rt,
                     )
                 except Exception as exc:
-                    # ACK is already on the wire. Leaving the exception to the
-                    # seat retry loop offers the same job again with no GIVEUP.
                     why = type(exc).__name__ or "error"
                     wire = (
                         f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
@@ -3676,90 +3852,45 @@ def run_one_seat(
                         exc=exc,
                     )
                     continue
-                if gh_source == "none":
-                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
-                    _receipt(wire, "outbox")
-                    _receipt("reason=no_git_token", "outbox")
-                    log(log_line("NACK", nick, task=parsed["task"], job=job, reason="no_git_token"))
-                    report_agent_error(
-                        nick=nick, job=job, reason="no_git_token",
-                        detail="no GH_TOKEN and no github.token file",
-                        install_root=install_root, log=log,
-                    )
-                    continue
-                token_msg = cursor_tokens_message(exe, install_root)
-                if token_msg:
-                    wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
-                    _receipt(wire, "outbox")
-                    _receipt(f"reason={token_msg}", "outbox")
-                    log(log_line("NACK", nick, task=parsed["task"], job=job, reason="no_tokens_remaining"))
-                    leave_shop(
-                        sock, nick, reason="no_tokens_remaining", detail=token_msg,
-                        install_root=install_root, log=log,
-                    )
-                    return "no_tokens_remaining"
-                run_dir = outbox.parent / "run"
-                launcher = run_dir / "launch-cursor.ps1"
-                argv = cursor_worker_argv(
-                    exe,
-                    workspace,
-                    prompt,
+                prompt_path.write_text(prompt, encoding="utf-8")
+                job_config = write_cloud_mef_job_config(
                     run_dir,
-                    mcp_home=child_env.get("USERPROFILE") or None,
+                    task=parsed["task"],
+                    repo=parsed["repo"],
+                    num=parsed["num"],
+                    model=model,
+                    prompt_path=prompt_path,
                 )
-                if not launcher.is_file():
-                    wire = (
-                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
-                        "reason=launch_failed"
-                    )
-                    _receipt(wire, "outbox")
-                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason="launch_failed"))
-                    report_agent_error(
-                        nick=nick, job=job, reason="launch_failed",
-                        detail="launch-cursor.ps1 missing after build_launch",
-                        install_root=install_root, log=log,
-                    )
-                    continue
-                launch_detail = cloud_launch_invocation_missing_detail(launcher)
-                if launch_detail:
-                    wire = (
-                        f"GIVEUP {parsed['task']} {parsed['repo']}#{parsed['num']} "
-                        "reason=launch_failed"
-                    )
-                    _receipt(wire, "outbox")
-                    log(log_line("GIVEUP", nick, task=parsed["task"], job=job, reason="launch_failed"))
-                    report_agent_error(
-                        nick=nick, job=job, reason="launch_failed",
-                        detail=launch_detail,
-                        install_root=install_root, log=log,
-                    )
-                    continue
-                child_env["BOB_OUTBOX"] = str(outbox)
-                child_env["BOB_SKILL_MCP_URL"] = DAG_MCP_URL
-                write_skill_dag_mcp(
-                    workspace,
-                    child_env.get("USERPROFILE") or "",
-                    grok_home=str(run_dir / "grok-home"),
+                argv = cloud_mef_worker_argv(
+                    host_exe,
+                    install_root,
+                    outbox.parent,
+                    job_config,
                 )
                 agent_log = seat_agent_log(outbox.parent)
                 out_off = outbox.stat().st_size
-                via_path = run_dir / "launch-via.txt"
-                launcher_name = "agent.cmd"
-                if via_path.is_file():
-                    launcher_name = via_path.read_text(encoding="utf-8").strip() or launcher_name
                 log(log_line(
-                    "route", nick, task=parsed["task"], job=job, model=model,
-                    launcher=launcher_name, gh=gh_source,
-                    session=cursor_session_label(child_env),
+                    "route",
+                    nick,
+                    task=parsed["task"],
+                    job=job,
+                    model=model,
+                    launcher="seat-worker-host",
+                    session="api-key",
                 ))
                 _set_cloud_active_job(nick, job)
                 try:
-                    append_agent_log(agent_log, f"launch {parsed['task']} {job}")
-                    proc = start_agent_process(
+                    append_agent_log(agent_log, f"launch-mef {parsed['task']} {job}")
+                    proc = subprocess.Popen(
                         argv,
-                        cwd=workspace or "",
+                        cwd=str(outbox.parent),
                         env=child_env,
-                        seat_dir=outbox.parent,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                        bufsize=1,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )
                     has_work = True
                     finished = False
@@ -3797,6 +3928,33 @@ def run_one_seat(
                                     continue
                                 collected.append(text)
                                 append_agent_log(agent_log, text)
+                            code = proc.wait()
+                            if code == 2:
+                                reader_error["name"] = "no_cloud_key"
+                                wire = nack_line(parsed["task"], parsed["repo"], parsed["num"])
+                                append_seat_outbox(outbox, shop, wire)
+                                append_seat_outbox(outbox, shop, "reason=no_cloud_key")
+                            elif code != 0:
+                                reader_error["name"] = f"seat_worker_exit_{code}"
+                            else:
+                                agent_id = parse_mef_agent_id(collected)
+                                if agent_id:
+                                    api_key = resolve_cursor_cloud_api_key(
+                                        install_root, child_env
+                                    )
+                                    if api_key:
+                                        poll_cloud_agent_job(
+                                            api_key=api_key,
+                                            agent_id=agent_id,
+                                            outbox=outbox,
+                                            shop=shop,
+                                            task=parsed["task"],
+                                            repo=parsed["repo"],
+                                            num=parsed["num"],
+                                            stop=job_stop,
+                                            log=log,
+                                            nick=nick,
+                                        )
                         except Exception as exc:  # noqa: BLE001 - poll still finishes the job
                             err_fields = exception_log_fields(exc)
                             reader_error["name"] = str(err_fields.get("reason") or type(exc).__name__)

@@ -87,6 +87,26 @@ public static class SeatWire
     public static string GiveUp(SeatJob job, string reason) =>
         "GIVEUP " + job.Task + " " + job.Repo + "#" + job.Num + " reason=" + reason;
 
+    static readonly Regex JobTerminal = new(
+        @"^(?<verb>DONE|NACK|GIVEUP)\s+(?<task>[A-Za-z]+)\s+(?<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?<num>\d+)\b",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    /// <summary>Exact task/repo#issue match for cloud seat DONE/NACK/GIVEUP (FR #14438).</summary>
+    public static bool MatchesJobTerminal(string? payload, SeatJob job)
+    {
+        var m = JobTerminal.Match((payload ?? "").Trim());
+        if (!m.Success)
+        {
+            return false;
+        }
+        return m.Groups["task"].Value.Equals(job.Task, StringComparison.OrdinalIgnoreCase)
+            && m.Groups["repo"].Value.Equals(job.Repo, StringComparison.OrdinalIgnoreCase)
+            && m.Groups["num"].Value == job.Num;
+    }
+
+    public static bool IsCloudMonitoringPayload(string? payload) =>
+        (payload ?? "").TrimStart().StartsWith("cloud:", StringComparison.OrdinalIgnoreCase);
+
     public static string FailureSentence(string? blob)
     {
         var text = blob ?? "";
@@ -372,7 +392,7 @@ public static class SeatWire
         var flat = FlattenAgentLogBlob(blob);
         var embedded = Regex.Match(
             flat,
-            $@"(?is)(?:PRIVMSG\s+\S+\s*:)?\s*((?:DONE|GIVEUP)\s+{Regex.Escape(job.Task)}\s+{Regex.Escape(job.Repo)}#{Regex.Escape(job.Num)}\b[^\r\n`]*)",
+            $@"(?is)(?:PRIVMSG\s+\S+\s*:)?\s*((?:DONE|NACK|GIVEUP)\s+{Regex.Escape(job.Task)}\s+{Regex.Escape(job.Repo)}#{Regex.Escape(job.Num)}\b[^\r\n`]*)",
             RegexOptions.CultureInvariant);
         if (embedded.Success)
         {

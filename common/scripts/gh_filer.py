@@ -358,6 +358,56 @@ class GhCliFiler:
             raise GitHubDown(f"gh issue view non-json: {(proc.stdout or '')[:200]}") from exc
         return str(doc.get("state") or "open").lower()
 
+    def get_issue_title(self, repo: str, number: int) -> str:
+        """FR #14455: issue title for closed dedupe keeper checks."""
+        ensure_gh_token_env()
+        if not shutil.which(self.gh_bin) and self.gh_bin == "gh":
+            raise GitHubDown("gh not found")
+        try:
+            proc = self._run_issue(
+                "view",
+                str(int(number)),
+                "-R",
+                str(repo),
+                "--json",
+                "title",
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise GitHubDown(str(exc)) from exc
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "gh issue view failed").strip()
+            raise GitHubDown(err[:500])
+        try:
+            doc = json.loads(proc.stdout or "{}")
+        except json.JSONDecodeError as exc:
+            raise GitHubDown(f"gh issue view non-json: {(proc.stdout or '')[:200]}") from exc
+        return str(doc.get("title") or "")
+
+    def get_issue_locked(self, repo: str, number: int) -> bool:
+        """FR #14455: ``gh issue view --json activeLockReason``."""
+        ensure_gh_token_env()
+        if not shutil.which(self.gh_bin) and self.gh_bin == "gh":
+            raise GitHubDown("gh not found")
+        try:
+            proc = self._run_issue(
+                "view",
+                str(int(number)),
+                "-R",
+                str(repo),
+                "--json",
+                "activeLockReason",
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise GitHubDown(str(exc)) from exc
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "gh issue view failed").strip()
+            raise GitHubDown(err[:500])
+        try:
+            doc = json.loads(proc.stdout or "{}")
+        except json.JSONDecodeError as exc:
+            raise GitHubDown(f"gh issue view non-json: {(proc.stdout or '')[:200]}") from exc
+        return bool(doc.get("activeLockReason"))
+
     def search_issue_by_marker(self, repo: str, marker: str) -> dict[str, Any] | None:
         """FR #4963: ``gh issue list --search '<sha> in:body' --state all``."""
         ensure_gh_token_env()

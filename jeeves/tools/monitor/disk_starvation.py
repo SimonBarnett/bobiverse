@@ -55,7 +55,38 @@ _NOT_DISK_RX = re.compile(
 )
 SEAT_RX = re.compile(r"^([a-z0-9][a-z0-9_.]*?)-(\d+)$", re.I)
 _REQUIRE_MACHINE_LINE = re.compile(r"(?im)^require_machine:\s*([a-z0-9][a-z0-9-]*)\s*$")
+# Intake footer and "flamingo C: disk ..." titles (FR #14431; no require_machine line).
+_INTAKE_SOURCE_MACHINE_RX = re.compile(
+    r"(?im)^_source machine=`([a-z0-9][a-z0-9-]*)`"
+)
+_TITLE_MACHINE_DRIVE_RX = re.compile(
+    r"(?im)^([a-z0-9][a-z0-9-]*)\s+[a-z]:\s"
+)
 _USER_AGENT = "BobiverseJeevesMonitor-disk_starvation/1.0"
+
+
+def disk_intake_issue_blob(title: str, body: str) -> str:
+    """Lowercase title+body for disk-capacity intake class matching."""
+    return f"{title or ''}\n{body or ''}".lower()
+
+
+def is_disk_intake_issue_blob(blob: str) -> bool:
+    """True when an open issue is disk-capacity class (queue giveup or intake)."""
+    text = str(blob or "")
+    if not text:
+        return False
+    if (
+        "disk low" in text
+        or "disk starvation" in text
+        or "worktree-create-failed:disk" in text
+    ):
+        return True
+    # FR #14431: via-intake titles without require_machine (disk under 2GB / MRB worktrees).
+    if "disk under" in text and ("2gb" in text or "minfreegb" in text):
+        return True
+    if "blocks default" in text and "worktree" in text:
+        return True
+    return False
 
 
 def auto_remediate_enabled(env: Optional[dict] = None) -> bool:
@@ -106,18 +137,24 @@ def machine_from_intake_issue(issue: dict[str, Any]) -> str:
     """Parse machine id from a machine-pinned disk intake issue body/title."""
     body = str(issue.get("body") or "")
     title = str(issue.get("title") or "")
+    blob = disk_intake_issue_blob(title, body)
     m = _REQUIRE_MACHINE_LINE.search(body)
     if m:
         mid = str(m.group(1) or "").strip().lower()
         return mid if is_fleet_machine_id(mid) else ""
+    m = _INTAKE_SOURCE_MACHINE_RX.search(body)
+    if m:
+        mid = str(m.group(1) or "").strip().lower()
+        if is_fleet_machine_id(mid) and is_disk_intake_issue_blob(blob):
+            return mid
+    m = _TITLE_MACHINE_DRIVE_RX.match(title.strip())
+    if m:
+        mid = str(m.group(1) or "").strip().lower()
+        if is_fleet_machine_id(mid) and is_disk_intake_issue_blob(blob):
+            return mid
     if ":" in title:
         prefix = title.split(":", 1)[0].strip().lower()
-        blob = f"{title}\n{body}".lower()
-        if is_fleet_machine_id(prefix) and (
-            "disk low" in blob
-            or "disk starvation" in blob
-            or "worktree-create-failed:disk" in blob
-        ):
+        if is_fleet_machine_id(prefix) and is_disk_intake_issue_blob(blob):
             return prefix
     return ""
 
@@ -148,12 +185,11 @@ def list_open_disk_intake_machines(
         mid = machine_from_intake_issue(iss)
         if not mid or mid in out:
             continue
-        blob = f"{iss.get('title') or ''}\n{iss.get('body') or ''}".lower()
-        if (
-            "disk low" in blob
-            or "disk starvation" in blob
-            or "worktree-create-failed:disk" in blob
-        ):
+        blob = disk_intake_issue_blob(
+            str(iss.get("title") or ""),
+            str(iss.get("body") or ""),
+        )
+        if is_disk_intake_issue_blob(blob):
             out.append(mid)
     return out
 

@@ -20,7 +20,7 @@ public class AgentLookupTests
               "model": "composer-2.5",
               "context": "256",
               "effort": "low",
-              "mcps": {"bob": "on", "plan": "off", "priority": "off", "jeeves": "off"}
+              "mcps": {"bob-mcp": true, "plan-mcp": false, "priority-mcp": false, "jeeves-mcp": false}
             }
           ]
         }
@@ -35,7 +35,22 @@ public class AgentLookupTests
         Assert.Equal("256", r.Context);
         Assert.Equal("low", r.Effort);
         Assert.Single(r.McpsOn);
-        Assert.Equal("bob", r.McpsOn[0]);
+        Assert.Equal("bob-mcp", r.McpsOn[0]);
+    }
+
+    [Fact]
+    public void Without_mcp_catalog_uses_row_flags_and_mcpInfo_url()
+    {
+        const string doc = """
+            {"agents":[{"agent":"Plan","cli":"Grok Build","model":"grok-4.7","context":"256","effort":"low",
+              "mcps":{"plan-mcp":true,"hours-mcp":false},
+              "mcpInfo":{"plan-mcp":{"name":"Plan","url":"https://catalog.example/plan-mcp","description":"Plan catalog"}}}]}
+            """;
+        var r = AgentLookup.Resolve(doc, "Plan");
+        Assert.True(r.Ok);
+        Assert.Equal(new[] { "plan-mcp" }, r.McpsOn);
+        Assert.Equal("https://catalog.example/plan-mcp", r.McpUrls["plan-mcp"]);
+        Assert.False(r.McpUrls.ContainsKey("hours-mcp"));
     }
 
     [Fact]

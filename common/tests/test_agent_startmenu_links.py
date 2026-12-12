@@ -29,8 +29,8 @@ def agent_menu_labels() -> list[str]:
     return labels
 
 
-def test_agents_menu_has_plan_priority_jeeves():
-    assert agent_menu_labels() == ["Plan", "Priority", "Jeeves"]
+def test_agents_menu_has_plan_priority_jeeves_hours():
+    assert agent_menu_labels() == ["Plan", "Priority", "Jeeves", "Hours"]
 
 
 def test_each_agents_link_is_a_start_menu_shortcut():
