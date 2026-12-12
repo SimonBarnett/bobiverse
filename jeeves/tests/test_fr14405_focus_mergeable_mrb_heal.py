@@ -168,6 +168,47 @@ def test_fr14405_focus_dual_304_invalidate_etags_before_third_fetch(tmp_path, mo
     assert any(r.get("task") == "MRB" and r.get("id") == "#24" for r in rows)
 
 
+def test_fr14405_empty_live_pull_list_ignores_stale_catalog(tmp_path, monkeypatch):
+    """Hostile: authoritative empty pull snapshot must not fall back to open catalog."""
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    _seed_focus(tmp_path)
+    gitclaim._write_queue(
+        gitclaim.queue_path(tmp_path),
+        {"v": 1, "unaccepted": [], "accepted": [], "done": []},
+    )
+    pr = _mergeable_pr(99)
+    sjs.write_open_catalog(
+        tmp_path,
+        [
+            {
+                "repo": JEEVES_MCP,
+                "id": "#99",
+                "kind": "pr",
+                "task": "MRB",
+                "title": pr["title"],
+                "body": pr["body"],
+                "labels": ["harvest-lesson"],
+                "head_ref": "harvest/tip",
+                "draft": False,
+            }
+        ],
+    )
+
+    def fetch(url: str, force_refresh: bool = False):
+        del force_refresh
+        if "/pulls?" in url and "state=closed" not in url:
+            return []
+        if "/issues?" in url:
+            return []
+        return []
+
+    res = gitclaim.resync_from_github(tmp_path, [JEEVES_MCP], fetch_json=fetch, token="t")
+    assert res["ok"] is True
+    assert int(res.get("mrb_heal_added") or 0) == 0
+    rows = gitclaim.load_unaccepted(tmp_path)
+    assert not any(r.get("task") == "MRB" and r.get("id") == "#99" for r in rows)
+
+
 def test_fr14405_mrb_heal_calls_push_idle_offers(tmp_path, monkeypatch):
     """Hostile: idle offer feed must run when heal adds MRB rows (FR #14405)."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))

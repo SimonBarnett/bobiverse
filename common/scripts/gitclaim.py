@@ -26163,7 +26163,10 @@ def resync_from_github(
         for frepo in repos:
             if _repo_key(frepo) not in focus_repo_keys:
                 continue
-            pulls_snap = focus_pull_heal.get(frepo) or focus_catalog_pulls.get(frepo)
+            if frepo in focus_pull_heal:
+                pulls_snap = focus_pull_heal[frepo]
+            else:
+                pulls_snap = focus_catalog_pulls.get(frepo) or []
             if not pulls_snap:
                 continue
             heal_out = heal_open_prs_missing_mrb(home, pulls_snap, repo=frepo)
@@ -26198,6 +26201,12 @@ def _open_catalog_pull_blobs_for_repo(home: Path, repo: str) -> list[dict]:
         kind = str(item.get("kind") or item.get("task") or "").strip().lower()
         if kind not in ("pr", "pull", "mrb"):
             continue
+        if item.get("draft") is True:
+            continue
+        rule = str(item.get("rule") or "").strip().lower()
+        title_line = str(item.get("title") or item.get("line") or "").strip()
+        if rule in ("draft", "skipped_resync") and not title_line:
+            continue
         ident = item.get("id") or item.get("number")
         if ident is None:
             continue
@@ -26212,7 +26221,7 @@ def _open_catalog_pull_blobs_for_repo(home: Path, repo: str) -> list[dict]:
         out.append(
             {
                 "number": num,
-                "title": str(item.get("title") or ""),
+                "title": title_line,
                 "body": str(item.get("body") or ""),
                 "state": "open",
                 "draft": bool(item.get("draft")),
