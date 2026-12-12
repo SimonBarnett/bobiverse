@@ -4846,7 +4846,9 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14379"),
     # FR #14381: offer-gap meta for #14131 mis-offered to flamingo-cursor1; chair routing not install work.
     ("simonbarnett/bobiverse", "#14381"),
-    # FR #14387: repeat offer-gap — #14131 mis-offered to flamingo-cursor2 after pin gates.
+    # FR #14388: repeat offer-gap meta for #14131 on flamingo-cursor1; chair routing not install work.
+    ("simonbarnett/bobiverse", "#14388"),
+    # FR #14387: repeat offer-gap — #14131 mis-offered to flamingo-cursor2 after pin gates; routing meta only.
     ("simonbarnett/bobiverse", "#14387"),
 }
 
