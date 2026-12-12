@@ -260,4 +260,6 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - build-webhooks-exe pin tests must not glob test_*webhook* (pulls monitor heal); freeze gitcust into webhooks.exe; gitcust _save_sql upserts under Hours FK
 <!-- harvest-tip:intake-in_ens_fa2ea47cd97f -->
 - When heal reports service absent and no updater backup, pass StateDir into Restore-BobiverseServiceAfterFailedInstall and reregister from InstallRoot before intake. Same home as FR #13967 / install recovery (FR #2948 class: fleet-ops, never harvest).
+<!-- harvest-tip:intake-in_ens_2ad6e60678d3 -->
+- Hotpatch ear-net 4.0.0-netseat only with a self-contained publish whose runtimeconfig includedFrameworks version matches the folder (8.0.31).
 <!-- harvest-lessons-eof -->
