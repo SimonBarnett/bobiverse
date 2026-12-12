@@ -2858,28 +2858,80 @@ def _foreign_fr_incident_class(lesson: str) -> str:
     return ""
 
 
+def _covered_tip_marker_for_lesson_incident(
+    main_md: str,
+    lesson: str,
+    incident_class: Callable[[str], str],
+    *,
+    scan_skill_bullets: bool = False,
+) -> str:
+    """First on-main harvest-tip anchor whose bullet shares ``incident_class(lesson)``."""
+    want = incident_class(lesson)
+    if not want:
+        return ""
+    text = str(main_md or "")
+    if HARVEST_LESSONS_EOF_MARKER in text:
+        text = text[: text.index(HARVEST_LESSONS_EOF_MARKER)]
+    blocks = _harvest_tip_blocks_before_eof(main_md)
+    for anchor in harvest_tip_anchor_ids_in_order(text):
+        bullet = _tip_block_lesson_text(blocks.get(anchor, ""))
+        if bullet and incident_class(bullet) == want:
+            return anchor
+    if scan_skill_bullets:
+        for bullet in _iter_skill_bullet_texts(main_md):
+            if incident_class(bullet) == want:
+                return "skill-bullet"
+    return ""
+
+
 def foreign_fr_covered_tip_marker_for_lesson(
     harvest_main_md: str, lesson: str
 ) -> str:
     """First on-main harvest-tip anchor with the same foreign-FR incident class."""
-    want = _foreign_fr_incident_class(lesson)
-    if not want:
+    return _covered_tip_marker_for_lesson_incident(
+        harvest_main_md, lesson, _foreign_fr_incident_class
+    )
+
+
+def _mrb_fr_digest_hold_incident_class(lesson: str) -> str:
+    """Held fr-digest MRB PASS without merge (FR #14501 / MRB #14500 class)."""
+    low = _normalize_lesson_key(lesson)
+    if not low:
         return ""
-    text = str(harvest_main_md or "")
-    if HARVEST_LESSONS_EOF_MARKER in text:
-        text = text[: text.index(HARVEST_LESSONS_EOF_MARKER)]
-    blocks = _harvest_tip_blocks_before_eof(harvest_main_md)
-    for anchor in harvest_tip_anchor_ids_in_order(text):
-        bullet = _tip_block_lesson_text(blocks.get(anchor, ""))
-        if bullet and _foreign_fr_incident_class(bullet) == want:
-            return anchor
-    return ""
+    has_digest_hold = (
+        "fr-digest" in low
+        or ("digest" in low and "hold" in low and "mrb" in low)
+    )
+    if not has_digest_hold or "hold" not in low or "mrb" not in low:
+        return ""
+    if not (
+        "pass" in low
+        or "mrb_merge_gate" in low
+        or "auto-merge" in low
+        or "not merge" in low
+        or "no merge" in low
+    ):
+        return ""
+    return "mrb_fr_digest_hold"
 
 
-def filter_foreign_fr_lessons_by_main_tip_incidents(
-    harvest_main_md: str, lessons: list[str]
+def mrb_fr_digest_hold_covered_tip_marker_for_lesson(
+    main_md: str, lesson: str
+) -> str:
+    """On-main harvest-tip anchor or skill bullet for held fr-digest MRB playbooks."""
+    return _covered_tip_marker_for_lesson_incident(
+        main_md,
+        lesson,
+        _mrb_fr_digest_hold_incident_class,
+        scan_skill_bullets=True,
+    )
+
+
+def _filter_lessons_by_tip_incident_class(
+    main_md: str,
+    lessons: list[str],
+    marker_for_lesson: Callable[[str, str], str],
 ) -> tuple[list[str], list[str]]:
-    """Drop foreign-FR lessons already covered by on-main harvest-tip class."""
     kept: list[str] = []
     markers: list[str] = []
     seen_markers: set[str] = set()
@@ -2887,7 +2939,7 @@ def filter_foreign_fr_lessons_by_main_tip_incidents(
         line = str(raw or "").strip()
         if not line:
             continue
-        marker = foreign_fr_covered_tip_marker_for_lesson(harvest_main_md, line)
+        marker = marker_for_lesson(main_md, line)
         if marker:
             if marker not in seen_markers:
                 seen_markers.add(marker)
@@ -2895,6 +2947,24 @@ def filter_foreign_fr_lessons_by_main_tip_incidents(
             continue
         kept.append(line)
     return kept, markers
+
+
+def filter_foreign_fr_lessons_by_main_tip_incidents(
+    harvest_main_md: str, lessons: list[str]
+) -> tuple[list[str], list[str]]:
+    """Drop foreign-FR lessons already covered by on-main harvest-tip class."""
+    return _filter_lessons_by_tip_incident_class(
+        harvest_main_md, lessons, foreign_fr_covered_tip_marker_for_lesson
+    )
+
+
+def filter_mrb_fr_digest_hold_lessons_by_main_tip_incidents(
+    main_md: str, lessons: list[str]
+) -> tuple[list[str], list[str]]:
+    """Drop held fr-digest MRB lessons already on bobiverse-bob-job-mrb (FR #14501)."""
+    return _filter_lessons_by_tip_incident_class(
+        main_md, lessons, mrb_fr_digest_hold_covered_tip_marker_for_lesson
+    )
 
 
 def filter_lessons_not_on_main_harvest_tip_markers(
@@ -5829,7 +5899,8 @@ def file_submission(
                 )
                 covered_markers: list[str] = list(product_markers)
                 seen_markers = set(covered_markers)
-                if harvest_book and _norm_repo_rel_path(skill_path) == (
+                skill_path_n = _norm_repo_rel_path(skill_path)
+                if harvest_book and skill_path_n == (
                     "common/.grok/skills/harvest/SKILL.md"
                 ):
                     new_lessons, foreign_markers = (
@@ -5838,6 +5909,16 @@ def file_submission(
                         )
                     )
                     for mk in foreign_markers:
+                        if mk not in seen_markers:
+                            seen_markers.add(mk)
+                            covered_markers.append(mk)
+                if skill_path_n == SKILL_BOOK_PATHS.get("bobiverse-bob-job-mrb"):
+                    new_lessons, mrb_markers = (
+                        filter_mrb_fr_digest_hold_lessons_by_main_tip_incidents(
+                            main_branch_md, new_lessons
+                        )
+                    )
+                    for mk in mrb_markers:
                         if mk not in seen_markers:
                             seen_markers.add(mk)
                             covered_markers.append(mk)
