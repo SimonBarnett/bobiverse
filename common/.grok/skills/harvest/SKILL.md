@@ -1390,6 +1390,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When chair_progress IndexError escapes progress_snapshot on shallow paths, wrap check() and retry non_chair_overlay with cached live report like health.py before EXIT 2.
 <!-- harvest-tip:intake-in_ens_246e4ce95513 -->
 - Live /report queue rows use GitHub-shaped label dicts --- fr_hold_reason must use _depend_row_label_names, not str(label).
+<!-- harvest-tip:intake-in_ens_03a68dca4470 -->
+- Late-merged MRB: pytest on origin/main worktree + PASS board @ tip SHA; skip gh pr merge when state is MERGED
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
