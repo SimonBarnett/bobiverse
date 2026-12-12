@@ -18,6 +18,7 @@ TABLE_ROWS = (
     ("plan", "Plan", r"vendor\plan\PlanAgent.exe", "SimonBarnett/skills-visionary", "PlanAgent.exe"),
     ("priority", "Priority", r"vendor\priority\PriorityAgent.exe", "SimonBarnett/priority-mcp", "PriorityAgent.exe"),
     ("jeeves", "Jeeves", r"vendor\jeeves\JeevesAgent.exe", "SimonBarnett/jeeves-mcp", "JeevesAgent.exe"),
+    ("hours", "Hours", r"vendor\hours\HoursAgent.exe", "SimonBarnett/hours-mcp", "HoursAgent.exe"),
 )
 
 
@@ -58,17 +59,19 @@ def test_fr11433_pack_ci_refuses_ci_missing_jeeves_stub():
 
 def test_fr11433_assert_fails_when_vendor_exe_missing(tmp_path: Path):
     stage = tmp_path / "bob-9.9.9"
-    for sub in ("vendor/plan", "vendor/priority", "vendor/jeeves", "plan", "priority", "jeeves"):
+    for sub in ("vendor/plan", "vendor/priority", "vendor/jeeves", "vendor/hours", "plan", "priority", "jeeves", "hours"):
         (stage / sub).mkdir(parents=True)
     repos = {
         "plan": "SimonBarnett/skills-visionary",
         "priority": "SimonBarnett/priority-mcp",
         "jeeves": "SimonBarnett/jeeves-mcp",
+        "hours": "SimonBarnett/hours-mcp",
     }
     for name, folder in (
         ("PlanAgent.exe", "plan"),
         ("PriorityAgent.exe", "priority"),
         ("JeevesAgent.exe", "jeeves"),
+        ("HoursAgent.exe", "hours"),
     ):
         (stage / folder / name).write_bytes(b"MZ")
         (stage / "vendor" / folder / name).write_bytes(b"MZ")
@@ -101,17 +104,19 @@ try {{
 
 def test_fr11433_assert_succeeds_when_stage_complete(tmp_path: Path):
     stage = tmp_path / "bob-9.9.9"
-    for sub in ("vendor/plan", "vendor/priority", "vendor/jeeves", "plan", "priority", "jeeves"):
+    for sub in ("vendor/plan", "vendor/priority", "vendor/jeeves", "vendor/hours", "plan", "priority", "jeeves", "hours"):
         (stage / sub).mkdir(parents=True)
     repos = {
         "plan": "SimonBarnett/skills-visionary",
         "priority": "SimonBarnett/priority-mcp",
         "jeeves": "SimonBarnett/jeeves-mcp",
+        "hours": "SimonBarnett/hours-mcp",
     }
     for name, folder in (
         ("PlanAgent.exe", "plan"),
         ("PriorityAgent.exe", "priority"),
         ("JeevesAgent.exe", "jeeves"),
+        ("HoursAgent.exe", "hours"),
     ):
         (stage / folder / name).write_bytes(b"MZ")
         (stage / "vendor" / folder / name).write_bytes(b"MZ")

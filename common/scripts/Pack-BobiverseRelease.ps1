@@ -27,6 +27,8 @@ param(
     [switch]$SkipPlanAgentExe,
     # Tests only (needs -SkipMsi): skip jeeves-mcp JeevesAgent.exe download (FR #9689); MZ stub / fixture.
     [switch]$SkipJeevesAgentExe,
+    # Tests only (needs -SkipMsi): skip hours-mcp HoursAgent.exe download (FR #14415); MZ stub / fixture.
+    [switch]$SkipHoursAgentExe,
     # Tests only (needs -SkipMsi): skip agentBase.dll + agentBase-cli beside fleet agents (FR #14278).
     [switch]$SkipAgentBase,
     # Tests only (needs -SkipMsi): skip jeeves.exe (FR #2301 / WP3 PyInstaller).
@@ -100,6 +102,7 @@ if ($SkipEarExe -and -not $SkipMsi) { throw '-SkipEarExe is only allowed togethe
 if ($SkipPlanAgentExe -and -not $SkipMsi) { throw '-SkipPlanAgentExe is only allowed together with -SkipMsi (an MSI without PlanAgent.exe must never ship; FR #9354)' }
 if ($SkipPriorityExe -and -not $SkipMsi) { throw '-SkipPriorityExe is only allowed together with -SkipMsi (an MSI without PriorityAgent.exe must never ship; FR #8701)' }
 if ($SkipJeevesAgentExe -and -not $SkipMsi) { throw '-SkipJeevesAgentExe is only allowed together with -SkipMsi (an MSI without JeevesAgent.exe must never ship; FR #9689)' }
+if ($SkipHoursAgentExe -and -not $SkipMsi) { throw '-SkipHoursAgentExe is only allowed together with -SkipMsi (an MSI without HoursAgent.exe must never ship; FR #14415)' }
 if ($SkipAgentBase -and -not $SkipMsi) { throw '-SkipAgentBase is only allowed together with -SkipMsi (an MSI without agentBase must never ship; FR #14278)' }
 if ($SkipJeevesExe -and -not $SkipMsi) { throw '-SkipJeevesExe is only allowed together with -SkipMsi (an MSI without jeeves.exe must never ship; FR #2301)' }
 if ($SkipWebhooksExe -and -not $SkipMsi) { throw '-SkipWebhooksExe is only allowed together with -SkipMsi (an MSI without webhooks.exe must never ship; FR #10096)' }
@@ -412,6 +415,70 @@ function Stage-BobAgentFolders([string]$Stage) {
     $jeevesMan = Join-Path $jeevesDir 'JeevesAgent.MANIFEST.json'
     $null = Write-BobiverseVendoredExeManifest -Path $jeevesMan -Info $jeevesVendor -Fr '9689' -Bob ''
     Write-Host ("INFO bob staged jeeves\JeevesAgent.exe for bob-ear MSI (FR #9689 tag={0})" -f $jeevesVendor.tag)
+    # FR #14415: stage HoursAgent.exe from hours-mcp release for TipForm Agents > Hours.
+    $hoursDir = Join-Path $Stage 'hours'
+    New-Item -ItemType Directory -Force -Path $hoursDir | Out-Null
+    $hoursAgentExe = Join-Path $hoursDir 'HoursAgent.exe'
+    $hoursVendor = $null
+    $hoursSrc = $null
+    foreach ($c in @(
+            [string]$env:BOB_HOURS_AGENT_EXE,
+            (Join-Path $OutDir 'HoursAgent.exe')
+        )) {
+        if ($c -and (Test-Path -LiteralPath $c -PathType Leaf)) { $hoursSrc = $c; break }
+    }
+    if ($SkipHoursAgentExe) {
+        $fix = Get-BobiverseRepoPath -Root $RepoRoot -Rel 'bob\tests\fixtures\HoursAgent.exe'
+        if ($hoursSrc) {
+            Copy-Item -LiteralPath $hoursSrc -Destination $hoursAgentExe -Force
+        } elseif (Test-Path -LiteralPath $fix -PathType Leaf) {
+            Copy-Item -LiteralPath $fix -Destination $hoursAgentExe -Force
+        } else {
+            [IO.File]::WriteAllBytes($hoursAgentExe, [byte[]](0x4D, 0x5A))
+        }
+        $hoursVendor = @{
+            tag = 'skip-test'
+            sha256 = (Get-BobiverseFileSha256 -Path $hoursAgentExe)
+            bytes = [int64](Get-Item -LiteralPath $hoursAgentExe).Length
+            repo = 'local-skip'
+            asset = 'HoursAgent.exe'
+            url = ''
+            path = $hoursAgentExe
+        }
+        Write-Host 'WARN bob pack: -SkipHoursAgentExe (test stage HoursAgent.exe stub)'
+    } elseif ($hoursSrc) {
+        Copy-Item -LiteralPath $hoursSrc -Destination $hoursAgentExe -Force
+        $hoursVendor = @{
+            tag = 'local'
+            sha256 = (Get-BobiverseFileSha256 -Path $hoursAgentExe)
+            bytes = [int64](Get-Item -LiteralPath $hoursAgentExe).Length
+            repo = 'local'
+            asset = 'HoursAgent.exe'
+            url = $hoursSrc
+            path = $hoursAgentExe
+        }
+        Write-Host ("INFO bob staged hours\HoursAgent.exe from {0}" -f $hoursSrc)
+    } else {
+        $hoursTag = [string]$env:BOB_HOURS_AGENT_RELEASE_TAG
+        $cache = Join-Path $OutDir 'vendor\hours-mcp'
+        try {
+            $hoursVendor = Save-BobiverseGhReleaseVerifiedExe `
+                -Repo 'SimonBarnett/hours-mcp' `
+                -AssetName 'HoursAgent.exe' `
+                -Destination $hoursAgentExe `
+                -Tag $hoursTag `
+                -CacheDir $cache `
+                -TimeoutSec 900
+        } catch {
+            throw ("FR #11433 / #14415: hours-mcp release download failed before bob MSI pack: {0}" -f $_.Exception.Message)
+        }
+    }
+    if (-not (Test-Path -LiteralPath $hoursAgentExe -PathType Leaf)) {
+        throw 'FR #14415: bob MSI stage missing hours\HoursAgent.exe'
+    }
+    $hoursMan = Join-Path $hoursDir 'HoursAgent.MANIFEST.json'
+    $null = Write-BobiverseVendoredExeManifest -Path $hoursMan -Info $hoursVendor -Fr '14415' -Bob ''
+    Write-Host ("INFO bob staged hours\HoursAgent.exe for bob-ear MSI (FR #14415 tag={0})" -f $hoursVendor.tag)
     # FR #9468 / #9598: mirror PlanAgent + PriorityAgent into vendor\; never stage bob-plan.exe.
     # TipForm Agents > Plan uses vendor\plan\PlanAgent.exe (FR #9605 / #9641). Release sources:
     # skills-visionary plan-* / priority-mcp launcher-*.
@@ -429,7 +496,7 @@ function Stage-BobAgentFolders([string]$Stage) {
     if (-not (Test-Path -LiteralPath (Join-Path $Stage 'vendor\jeeves\JeevesAgent.exe') -PathType Leaf)) {
         throw 'FR #9689: bob MSI stage missing vendor\jeeves\JeevesAgent.exe'
     }
-    $allowTestManifest = $SkipMsi -and ($SkipPlanAgentExe -or $SkipPriorityExe -or $SkipJeevesAgentExe)
+    $allowTestManifest = $SkipMsi -and ($SkipPlanAgentExe -or $SkipPriorityExe -or $SkipJeevesAgentExe -or $SkipHoursAgentExe)
     $null = Assert-BobiverseBobTrayAgentsVendorGate `
         -RepoRoot $RepoRoot `
         -Stage $Stage `

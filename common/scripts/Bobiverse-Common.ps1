@@ -5252,6 +5252,20 @@ function Resolve-BobiverseJeevesVendorIconLocation {
     return ''
 }
 
+function Resolve-BobiverseHoursVendorIconExe {
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    $exe = Join-Path $InstallRoot 'vendor\hours\HoursAgent.exe'
+    if (Test-Path -LiteralPath $exe -PathType Leaf) { return $exe }
+    return ''
+}
+
+function Resolve-BobiverseHoursVendorIconLocation {
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    $exe = Resolve-BobiverseHoursVendorIconExe -InstallRoot $InstallRoot
+    if ($exe) { return ($exe + ',0') }
+    return ''
+}
+
 # FR #13958: Start Menu Priority target/icon match tray Agents > Priority (FR #13928 resolver).
 function Resolve-BobiverseShortcutPriorityAgentExe {
     param([Parameter(Mandatory)][string]$InstallRoot)
@@ -5501,6 +5515,10 @@ function Get-BobiverseShortcutSpec {
         $jeevesIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot
         if (-not $jeevesIcoLoc) { $jeevesIcoLoc = $butlerIco }
         Add-Spec 'Jeeves' $jeevesExe "--root `"$jeevesRoot`"" $jeevesRoot 'Agents > Jeeves (same JeevesAgent.exe as the systray)' $jeevesIcoLoc
+        $hoursExe = Join-Path $InstallRoot 'vendor\hours\HoursAgent.exe'
+        $hoursIcoLoc = Resolve-BobiverseHoursVendorIconLocation -InstallRoot $InstallRoot
+        if (-not $hoursIcoLoc) { $hoursIcoLoc = $ico }
+        Add-Spec 'Hours' $hoursExe '' (Split-Path -Parent $hoursExe) 'Agents > Hours (HoursAgent.exe embedded clock icon)' $hoursIcoLoc
     }
     if ($Product -eq 'jeeves') {
         $mon = Join-Path $scr 'Start-JeevesMonitor.ps1'
@@ -5766,6 +5784,17 @@ function Get-BobiverseBobTrayAgentsVendorTable {
             EnvReleaseTag = 'BOB_JEEVES_AGENT_RELEASE_TAG'
             CsStartFn    = 'StartJeevesExe'
             WatchStartFn = 'Start-BobTrayJeevesExe'
+        }
+        [pscustomobject]@{
+            Id           = 'hours'
+            MenuLabel    = 'Hours'
+            VendorRel    = 'vendor\hours\HoursAgent.exe'
+            UpstreamRepo = 'SimonBarnett/hours-mcp'
+            ReleaseAsset = 'HoursAgent.exe'
+            ManifestRel  = 'hours\HoursAgent.MANIFEST.json'
+            EnvReleaseTag = 'BOB_HOURS_AGENT_RELEASE_TAG'
+            CsStartFn    = 'StartHoursExe'
+            WatchStartFn = 'Start-BobTrayHoursExe'
         }
     )
 }
@@ -6049,9 +6078,11 @@ function Copy-BobTrayVendorExes {
     $planSrc = Join-Path $Root 'plan\PlanAgent.exe'
     $priSrc = Join-Path $Root 'priority\PriorityAgent.exe'
     $jeevesSrc = Join-Path $Root 'jeeves\JeevesAgent.exe'
+    $hoursSrc = Join-Path $Root 'hours\HoursAgent.exe'
     $vendorPlan = Join-Path $Root 'vendor\plan'
     $vendorPri = Join-Path $Root 'vendor\priority'
     $vendorJeeves = Join-Path $Root 'vendor\jeeves'
+    $vendorHours = Join-Path $Root 'vendor\hours'
     $missing = New-Object System.Collections.Generic.List[string]
 
     # Self-contained sha (Sync loads Common only; Pack also has FetchHelpers Get-BobiverseFileSha256).
@@ -6128,8 +6159,26 @@ function Copy-BobTrayVendorExes {
         [void]$missing.Add('jeeves\JeevesAgent.exe')
     }
 
+    if (Test-Path -LiteralPath $hoursSrc -PathType Leaf) {
+        New-Item -ItemType Directory -Force -Path $vendorHours | Out-Null
+        Copy-Item -LiteralPath $hoursSrc -Destination (Join-Path $vendorHours 'HoursAgent.exe') -Force
+        $hoursMan = Join-Path $Root 'hours\HoursAgent.MANIFEST.json'
+        if (Test-Path -LiteralPath $hoursMan -PathType Leaf) {
+            Copy-Item -LiteralPath $hoursMan -Destination (Join-Path $vendorHours 'HoursAgent.MANIFEST.json') -Force
+        }
+        $sha = & $shaOf (Join-Path $vendorHours 'HoursAgent.exe')
+        [IO.File]::WriteAllText(
+            (Join-Path $vendorHours 'HoursAgent.exe.sha256'),
+            ($sha + '  HoursAgent.exe' + [Environment]::NewLine),
+            (New-Object System.Text.UTF8Encoding $false)
+        )
+        Write-Host ('INFO FR #14415 staged vendor\hours\HoursAgent.exe sha256={0}' -f $sha)
+    } else {
+        [void]$missing.Add('hours\HoursAgent.exe')
+    }
+
     if ($missing.Count -gt 0) {
-        $msg = 'FR #9468/#9689 vendor tray exes missing sources: ' + ($missing -join ', ')
+        $msg = 'FR #9468/#9689/#14415 vendor tray exes missing sources: ' + ($missing -join ', ')
         if ($Require) { throw $msg }
         Write-Host ('WARN ' + $msg)
         return @{ ok = $false; missing = @($missing) }
