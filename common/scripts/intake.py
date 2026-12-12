@@ -3985,6 +3985,12 @@ class GitHubFiler(Protocol):
     def get_issue_state(self, repo: str, number: int) -> str:
         """Return 'open' or 'closed'. May raise GitHubDown."""
 
+    def get_issue_title(self, repo: str, number: int) -> str:
+        """Optional: issue title for closed dedupe decisions (FR #14455)."""
+
+    def get_issue_locked(self, repo: str, number: int) -> bool:
+        """Optional: True when GitHub activeLockReason is set (FR #14455)."""
+
     def search_issue_by_marker(self, repo: str, marker: str) -> dict[str, Any] | None:
         """Find issue by hidden body marker. Return {number, url, state} or None."""
 
@@ -4056,6 +4062,22 @@ class FakeGitHubFiler:
             if str(row.get("repo") or "") == repo and int(row.get("number") or 0) == int(number):
                 return str(row.get("state") or "open")
         return ""
+
+    def get_issue_title(self, repo: str, number: int) -> str:
+        if self.down:
+            raise GitHubDown("github unreachable")
+        for row in self.issues:
+            if str(row.get("repo") or "") == repo and int(row.get("number") or 0) == int(number):
+                return str(row.get("title") or "")
+        return ""
+
+    def get_issue_locked(self, repo: str, number: int) -> bool:
+        if self.down:
+            raise GitHubDown("github unreachable")
+        for row in self.issues:
+            if str(row.get("repo") or "") == repo and int(row.get("number") or 0) == int(number):
+                return bool(row.get("locked"))
+        return False
 
     def search_issue_by_marker(self, repo: str, marker: str) -> dict[str, Any] | None:
         if self.down:
@@ -4765,6 +4787,52 @@ def derive_message_dedupe_key(title: str, body: str) -> str:
     return f"msgfp:{digest}"
 
 
+_SEAT_WIRE_ROLL_CLASSES = frozenset(
+    ("seat_wire", "cloud_seat_giveup", "cloud_seat_exit"),
+)
+
+
+def dedupe_closed_receipt_keep_closed(
+    title: str,
+    body: str,
+    *,
+    keeper_title: str = "",
+) -> bool:
+    """True when a closed dedupe keeper must stay closed (FR #14455).
+
+    Ops closes seat-wire / no-checkout intake receipts; twin fingerprint must not
+    reopen them on the next GIVEUP. ``reap: silent`` closed keepers may still reopen
+    or roll per FR #12491.
+    """
+    import intake_receipt_roll
+
+    for t in (title, keeper_title):
+        ts = (t or "").strip()
+        if not ts:
+            continue
+        if receipt_class(ts) == "seat-wire":
+            return True
+        roll = intake_receipt_roll.receipt_class_for_title(ts)
+        if roll in _SEAT_WIRE_ROLL_CLASSES:
+            return True
+    blob = f"{title or ''}\n{body or ''}\n{keeper_title or ''}".lower()
+    return "no local git checkout" in blob
+
+
+def _issue_title_from_filer(filer: Any, repo: str, number: int) -> str:
+    getter = getattr(filer, "get_issue_title", None)
+    if callable(getter):
+        return str(getter(repo, int(number)) or "")
+    for row in getattr(filer, "issues", None) or []:
+        if (
+            isinstance(row, dict)
+            and str(row.get("repo") or "") == repo
+            and int(row.get("number") or 0) == int(number)
+        ):
+            return str(row.get("title") or "")
+    return ""
+
+
 def intake_dedupe_sha(repo: str, dedupe_key: str) -> str:
     """sha256(repo|dedupe_key) hex - scoped per repo (FR #4963)."""
     blob = f"{str(repo or '').strip()}|{str(dedupe_key or '').strip()}"
@@ -5099,8 +5167,20 @@ def _apply_dedupe_match(
             )
             _save_record(home, rec)
             return rec
-        filer.reopen_issue(repo, number)
-        action = "reopened"
+        locked = False
+        gl = getattr(filer, "get_issue_locked", None)
+        if callable(gl):
+            locked = bool(gl(repo, number))
+        keeper_title = _issue_title_from_filer(filer, repo, number)
+        if locked or dedupe_closed_receipt_keep_closed(
+            str(norm.get("title") or ""),
+            str(norm.get("body") or ""),
+            keeper_title=keeper_title,
+        ):
+            pass
+        else:
+            filer.reopen_issue(repo, number)
+            action = "reopened"
     if not _issue_already_commented(filer, repo, number, iid):
         filer.comment_issue(repo, number, _comment_payload(norm, iid, quarantine=quarantine))
     # FR #14056: reopened/filed install provenance lag FR must gain needs-<machine> same turn.
