@@ -114,7 +114,10 @@ def test_agent_error_posts_intake(tmp_path, monkeypatch):
     assert sent["ua"] == "bob-ear-intake"
     doc = json.loads(sent["body"])
     assert doc["repo"] == "SimonBarnett/bobiverse"
-    assert doc["dedupe_key"] == doc["idempotency_key"]
+    assert doc["dedupe_key"] == "cloud-agent:marchhare:gh_auth_missing"
+    assert doc["idempotency_key"] == (
+        "cloud-agent:marchhare-cloud1:SimonBarnett/bobiverse#1:gh_auth_missing"
+    )
     assert "gh_auth_missing" in sent["body"]
     assert any("step=intake" in line for line in lines)
     ecw.append_agent_log(tmp_path / "agent.log", "password=hunter2")
