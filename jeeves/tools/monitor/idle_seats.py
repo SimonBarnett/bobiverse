@@ -562,6 +562,50 @@ def _drop_stale_worker_machines(machines: dict) -> tuple[dict, list[str]]:
     return kept, dropped
 
 
+def _annotate_local_stale_vs_live(
+    payload: dict,
+    *,
+    digest: Path,
+    live_doc: dict | None,
+) -> None:
+    """FR #9849 / #14404: local digest idle paint contradicted by fresh live /report."""
+    import _common as common
+
+    if not isinstance(live_doc, dict):
+        return
+    dig = _load_json(digest / "digest.json") or {}
+    machines = dig.get("machines") if isinstance(dig, dict) else None
+    local_idle = collect_idle_shop_seats(machines)
+    local_nicks = [str(x.get("nick") or "") for x in local_idle if x.get("nick")]
+    if not local_nicks:
+        return
+    local_stale_nicks: list[str] = []
+    notes = list(payload.get("notes") or [])
+    ghost_keys = common.local_idle_contradicted_by_live(local_nicks, live_doc)
+    if ghost_keys:
+        local_stale_nicks = sorted(ghost_keys)
+        notes.append(
+            f"local_stale: dropped {len(ghost_keys)} idle nick(s) busy on live "
+            f"/bob/v1/report (FR #9849): {','.join(local_stale_nicks)}"
+        )
+    remaining = [
+        n
+        for n in local_nicks
+        if str(n or "").strip().lower() not in ghost_keys
+    ]
+    absent_keys = common.local_idle_absent_on_live(remaining, live_doc)
+    if absent_keys:
+        local_stale_nicks = sorted(set(local_stale_nicks) | set(absent_keys))
+        notes.append(
+            "FR #14404: dropped local idle ghost(s) absent on live /report: "
+            + ",".join(sorted(absent_keys))
+        )
+    if local_stale_nicks:
+        payload["local_stale"] = True
+        payload["local_stale_idle_nicks"] = local_stale_nicks
+        payload["notes"] = notes
+
+
 def _live_report_unusable(doc, overlay) -> bool:
     if doc is None or overlay is None:
         return True
@@ -777,6 +821,7 @@ def check(args):
                 f"stale_local_home={stale_why}; preferred live /bob/v1/report for seats (FR #9557)"
             )
             payload["notes"] = notes
+            _annotate_local_stale_vs_live(payload, digest=digest, live_doc=live_doc)
             return payload, code
         return (
             {
@@ -822,6 +867,7 @@ def check(args):
                 "and queue (not local Admin ~/.jeeves paint)"
             )
             payload["notes"] = notes_pre
+            _annotate_local_stale_vs_live(payload, digest=digest, live_doc=live_doc)
             return payload, code
     findings = []
     notes = []
