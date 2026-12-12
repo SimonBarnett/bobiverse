@@ -125,3 +125,46 @@ def test_fr14405_default_resync_includes_jeeves_mcp():
     import chair_health as ch
 
     assert "SimonBarnett/jeeves-mcp" in ch.DEFAULT_RESYNC_REPOS
+
+
+def test_fr14405_mrb_heal_calls_push_idle_offers(tmp_path, monkeypatch):
+    """Hostile: idle offer feed must run when heal adds MRB rows (FR #14405)."""
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    pr = _mergeable_pr(23)
+    sjs.write_open_catalog(
+        tmp_path,
+        [
+            {
+                "repo": JEEVES_MCP,
+                "id": "#23",
+                "kind": "pr",
+                "task": "MRB",
+                "title": pr["title"],
+                "body": pr["body"],
+                "labels": ["harvest-lesson"],
+                "head_ref": "harvest/tip",
+                "draft": False,
+            }
+        ],
+    )
+    _seed_focus(tmp_path)
+    gitclaim._write_queue(
+        gitclaim.queue_path(tmp_path),
+        {"v": 1, "unaccepted": [], "accepted": [], "done": []},
+    )
+    offered: list[str] = []
+
+    def fetch(url: str, force_refresh: bool = False):
+        del force_refresh
+        if "/pulls?" in url or "/issues?" in url:
+            raise gab.NotModified(url)
+        return []
+
+    monkeypatch.setattr(
+        gitclaim,
+        "push_idle_offers_via_chair_outbox",
+        lambda home: offered.append(str(home)) or True,
+    )
+    res = gitclaim.resync_from_github(tmp_path, [JEEVES_MCP], fetch_json=fetch, token="t")
+    assert int(res.get("mrb_heal_added") or 0) >= 1
+    assert offered == [str(tmp_path)]
