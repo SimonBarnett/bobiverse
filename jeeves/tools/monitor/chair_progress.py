@@ -17,15 +17,17 @@ from pathlib import Path
 from typing import Any
 
 from _common import (
-    EXIT_ERROR,
     EXIT_FINDING,
     EXIT_OK,
+    fetch_live_report,
+    live_report_is_fresh,
     non_chair_overlay,
     resolve_homes,
     run_check,
 )
 
 BOBCALLBACK_PORT = 7700
+CHAIR_PROGRESS_INDEX_FP = "chair_progress_index"
 DEFAULT_HEALTH = "http://127.0.0.1:7700/health"
 CHAIR_LOG_FRESHNESS_MISSING = (
     "chair_log_freshness_not_found: expected chair_log_freshness.py "
@@ -115,6 +117,23 @@ def probe_local_health(
         return False, {"progress_reason": f"probe_error:{type(exc).__name__}:{exc}"}
 
 
+def _resolve_non_chair_overlay(chair: Path, digest: Path) -> dict[str, Any] | None:
+    """Mirror health.py overlay retry when the first fetch missed freshness (FR #14495)."""
+    overlay = non_chair_overlay(chair, digest, require_missing_queue=False)
+    if overlay is not None:
+        return overlay
+    live = fetch_live_report()
+    if not live_report_is_fresh(live):
+        return None
+    return non_chair_overlay(
+        chair,
+        digest,
+        require_missing_queue=False,
+        report=live,
+        fetch=False,
+    )
+
+
 def _soft_payload_non_chair(
     *,
     overlay: dict[str, Any] | None,
@@ -130,6 +149,7 @@ def _soft_payload_non_chair(
     notes: list[str],
     skipped: str = "chair_not_local",
     snap: dict[str, Any] | None = None,
+    fingerprint: str = "",
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "ok": True,
@@ -146,6 +166,8 @@ def _soft_payload_non_chair(
         "notes": notes,
         "marker": "fr9900_chair_progress",
     }
+    if fingerprint:
+        payload["fingerprint"] = fingerprint
     if snap is not None:
         payload["stdout_path"] = snap.get("stdout_path")
         payload["cmd_trace_path"] = snap.get("cmd_trace_path")
@@ -154,17 +176,134 @@ def _soft_payload_non_chair(
     return payload
 
 
+def _handle_progress_index_error(
+    exc: IndexError,
+    *,
+    chair: Path,
+    digest: Path,
+    overlay: dict[str, Any] | None,
+    svc: str,
+    listen: bool,
+    health_http_ok: bool,
+    health_ok: bool,
+    chair_up: bool,
+    notes: list[str],
+) -> tuple[dict[str, Any], int]:
+    """FR #14157 / #14495: shallow parents[N] must not escape as EXIT 2."""
+    ov = overlay or _resolve_non_chair_overlay(chair, digest)
+    live = fetch_live_report()
+    fresh_live = live_report_is_fresh(live)
+    if ov is None and fresh_live:
+        ov = non_chair_overlay(
+            chair,
+            digest,
+            require_missing_queue=False,
+            report=live,
+            fetch=False,
+        )
+    idx = exc.args[0] if exc.args else "?"
+    note = (
+        f"chair_progress_index: IndexError {idx} on shallow path "
+        f"(FR #14495; fingerprint={CHAIR_PROGRESS_INDEX_FP})"
+    )
+    notes.append(note)
+    if ov is not None or not chair_up or fresh_live:
+        notes.append(
+            "soft-ok non_chair_overlay after progress_snapshot IndexError "
+            f"(FR #14157 class); fingerprint={CHAIR_PROGRESS_INDEX_FP}"
+        )
+        return (
+            _soft_payload_non_chair(
+                overlay=ov,
+                svc=svc,
+                listen=listen,
+                health_http_ok=health_http_ok,
+                health_ok=health_ok,
+                progress_ok=True,
+                reason="non_chair_local_logs",
+                stdout_age=None,
+                cmd_age=None,
+                max_age=None,
+                notes=notes,
+                skipped="non_chair_overlay" if ov else "chair_not_local",
+                fingerprint=CHAIR_PROGRESS_INDEX_FP,
+            ),
+            EXIT_OK,
+        )
+    findings = [
+        (
+            "FR #14495 chair_progress shallow index "
+            f"(IndexError: {idx}); fingerprint={CHAIR_PROGRESS_INDEX_FP}"
+        )
+    ]
+    return (
+        {
+            "ok": False,
+            "services": {"ircJeeves": svc},
+            "health_http_ok": health_http_ok,
+            "health_ok": health_ok,
+            "findings": findings,
+            "notes": notes,
+            "fingerprint": CHAIR_PROGRESS_INDEX_FP,
+            "marker": "fr9900_chair_progress",
+        },
+        EXIT_FINDING,
+    )
+
+
 def check(args):
     chair, digest = resolve_homes(args)
     findings: list[str] = []
     notes: list[str] = []
-    overlay = non_chair_overlay(chair, digest, require_missing_queue=False)
     svc = _service_state("ircJeeves")
     listen = _port_listening(BOBCALLBACK_PORT)
     health_http_ok, health_doc = probe_local_health()
     health_ok = bool(health_doc.get("ok")) if "ok" in health_doc else health_http_ok
     chair_up = svc.lower() == "running" or listen or health_http_ok
+    overlay = _resolve_non_chair_overlay(chair, digest)
 
+    try:
+        return _check_body(
+            chair,
+            digest,
+            findings,
+            notes,
+            overlay,
+            svc,
+            listen,
+            health_http_ok,
+            health_doc,
+            health_ok,
+            chair_up,
+        )
+    except IndexError as exc:
+        return _handle_progress_index_error(
+            exc,
+            chair=chair,
+            digest=digest,
+            overlay=overlay,
+            svc=svc,
+            listen=listen,
+            health_http_ok=health_http_ok,
+            health_ok=health_ok,
+            chair_up=chair_up,
+            notes=notes,
+        )
+
+
+def _check_body(
+    chair: Path,
+    digest: Path,
+    findings: list[str],
+    notes: list[str],
+    overlay: dict[str, Any] | None,
+    svc: str,
+    listen: bool,
+    health_http_ok: bool,
+    health_doc: dict[str, Any],
+    health_ok: bool,
+    chair_up: bool,
+) -> tuple[dict[str, Any], int]:
     clf = _try_load_chair_log_freshness()
     if clf is None:
         if overlay is not None:
@@ -213,32 +352,7 @@ def check(args):
             )
         raise FileNotFoundError(CHAIR_LOG_FRESHNESS_MISSING)
 
-    try:
-        snap = clf.progress_snapshot(chair)
-    except IndexError as exc:
-        if overlay is not None:
-            notes.append(
-                "soft-ok non_chair_overlay after progress_snapshot IndexError "
-                f"(FR #14157 class); {type(exc).__name__}: {exc}"
-            )
-            return (
-                _soft_payload_non_chair(
-                    overlay=overlay,
-                    svc=svc,
-                    listen=listen,
-                    health_http_ok=health_http_ok,
-                    health_ok=health_ok,
-                    progress_ok=True,
-                    reason="non_chair_local_logs",
-                    stdout_age=None,
-                    cmd_age=None,
-                    max_age=None,
-                    notes=notes,
-                    skipped="non_chair_overlay",
-                ),
-                EXIT_OK,
-            )
-        raise
+    snap = clf.progress_snapshot(chair)
 
     # Prefer /health progress fields when present; else local snapshot.
     if health_doc.get("progress_ok") is not None:
