@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Bobiverse.SeatWorker.Contracts</AssemblyName>
+    <RootNamespace>Bobiverse.SeatWorker.Contracts</RootNamespace>
+  </PropertyGroup>
+</Project>

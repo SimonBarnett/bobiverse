@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Bobiverse.SeatWorker.Host.csproj" />
+    <ProjectReference Include="..\..\SeatWorker.CloudCursor\Bobiverse.SeatWorker.CloudCursor.csproj" />
+  </ItemGroup>
+  <Target Name="CopyWorkerPlugin" AfterTargets="Build">
+    <ItemGroup>
+      <_WorkerDll Include="$(MSBuildThisFileDirectory)..\..\SeatWorker.CloudCursor\bin\$(Configuration)\net8.0\Bobiverse.SeatWorker.CloudCursor.dll" />
+    </ItemGroup>
+    <MakeDir Directories="$(OutputPath)workers" />
+    <Copy SourceFiles="@(_WorkerDll)" DestinationFolder="$(OutputPath)workers" SkipUnchangedFiles="true" Condition="Exists('%(_WorkerDll.Identity)')" />
+  </Target>
+</Project>
