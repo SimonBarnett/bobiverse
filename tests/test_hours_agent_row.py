@@ -19,3 +19,14 @@ def test_hours_agent_row_when_plan_priority_jeeves_present():
     assert "Hours" in names
     hours = next(row for row in mc.default_agent_rows() if row["agent"] == "Hours")
     assert hours["cli"] == "Grok Build"
+
+
+def test_project_agent_rows_synthesizes_hours_when_store_omits_it():
+    """Stored catalogs without Hours still get a blank Hours row on PUT projection."""
+    rows = mc.project_agent_rows(
+        [{"agent": "Plan", "cli": "Grok Build", "model": "m", "context": "256", "effort": "low"}]
+    )
+    names = [r["agent"] for r in rows]
+    assert "Hours" in names
+    hours = next(r for r in rows if r["agent"] == "Hours")
+    assert hours["cli"] == "Grok Build"
