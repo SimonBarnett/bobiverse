@@ -11,6 +11,7 @@ import pytest
 from repo_layout import REPO
 
 MON = REPO / "jeeves" / "tools" / "monitor"
+CHAIR_PROGRESS_SRC = MON / "chair_progress.py"
 
 
 def _load():
@@ -53,6 +54,14 @@ def test_fr14495_guard_returns_finding_not_error_on_chair_path(tmp_path: Path, m
     assert payload["ok"] is False
     assert payload.get("fingerprint") == m.CHAIR_PROGRESS_INDEX_FP
     assert "IndexError" in str(payload.get("error") or "")
+
+
+def test_fr14495_main_wires_check_guard_index_error():
+    """FR #14495: CLI must not call bare check() (IndexError would become exit 2)."""
+    text = CHAIR_PROGRESS_SRC.read_text(encoding="utf-8")
+    main_slice = text[text.index("def main(") : text.index("if __name__")]
+    assert "_check_guard_index_error" in main_slice
+    assert "run_check(" in main_slice
 
 
 def test_fr14495_guard_soft_ok_with_overlay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

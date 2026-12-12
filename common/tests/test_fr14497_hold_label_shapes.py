@@ -28,3 +28,7 @@ def test_row_fr_hold_reason_string_labels_field():
         "labels": "hold",
     }
     assert gitclaim.row_fr_hold_reason(row) == "hold label: hold"
+
+
+def test_fr_hold_reason_dict_on_hold_label():
+    assert gitclaim.fr_hold_reason(labels=[{"name": "on-hold"}]) == "hold label: on-hold"
