@@ -463,4 +463,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - mrb_merge_gate PASS board must put **Verdict:** PASS within 400 chars of ## MRB board or gate exits 2 --- post a short gate comment first, long evidence can follow
 <!-- harvest-tip:intake-in_ens_950ac9f6f4b2 -->
 - Post hand-back on same cloud seat: when chair re-ACKs MRB after procedural self-MRB GIVEUP, complete hostile review and DONE PASS; late merge while gating still OK when origin/main carries acceptance.
+<!-- harvest-tip:intake-in_ens_88d1bb026205 -->
+- fr-digest child with Depends-on held digest: PASS board, held-not-merged comment, skip mrb_merge_gate --merge, DONE PASS @ assigned PR URL
 <!-- harvest-lessons-eof -->
