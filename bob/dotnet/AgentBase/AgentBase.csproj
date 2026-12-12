@@ -7,4 +7,7 @@
     <AssemblyName>AgentBase</AssemblyName>
     <Description>Weights lookup shared by Plan, Priority, and Jeeves.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="AgentBase.Tests/**" />
+  </ItemGroup>
 </Project>
