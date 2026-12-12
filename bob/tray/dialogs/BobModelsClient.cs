@@ -1232,20 +1232,65 @@ namespace BobDialogs
             return v == "true" || v == "1" || v == "yes" || v == "on";
         }
 
+        static bool McpIdOk(string id)
+        {
+            if (string.IsNullOrEmpty(id) || id.Length > 64) return false;
+            if (!char.IsLetterOrDigit(id[0])) return false;
+            for (int i = 0; i < id.Length; i++)
+            {
+                char c = id[i];
+                if (!char.IsLetterOrDigit(c) && c != '-') return false;
+            }
+            return true;
+        }
+
+        static List<string> McpIdsOn(Dictionary<string, string> row)
+        {
+            List<string> ids = new List<string>();
+            for (int i = 0; i < McpIds.Length; i++) ids.Add(McpIds[i]);
+            if (row == null) return ids;
+            foreach (string key in row.Keys)
+            {
+                if (key == null || key.Length < 5) continue;
+                if (!key.StartsWith("mcp:", StringComparison.OrdinalIgnoreCase)) continue;
+                string id = key.Substring(4).Trim().ToLowerInvariant();
+                if (!McpIdOk(id)) continue;
+                bool seen = false;
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    if (string.Equals(ids[i], id, StringComparison.OrdinalIgnoreCase)) { seen = true; break; }
+                }
+                if (!seen) ids.Add(id);
+            }
+            return ids;
+        }
+
         static void CopyMcpKeys(Dictionary<string, string> dest, Dictionary<string, string> src)
         {
-            for (int i = 0; i < McpIds.Length; i++)
+            List<string> ids = McpIdsOn(src);
+            for (int i = 0; i < ids.Count; i++)
             {
-                string key = "mcp:" + McpIds[i];
+                string key = "mcp:" + ids[i];
                 dest[key] = McpFlag(Get(src, key)) ? "true" : "false";
             }
         }
 
         static bool McpMapsEqual(Dictionary<string, string> a, Dictionary<string, string> b)
         {
-            for (int i = 0; i < McpIds.Length; i++)
+            List<string> ids = McpIdsOn(a);
+            List<string> extra = McpIdsOn(b);
+            for (int i = 0; i < extra.Count; i++)
             {
-                string key = "mcp:" + McpIds[i];
+                bool seen = false;
+                for (int j = 0; j < ids.Count; j++)
+                {
+                    if (string.Equals(ids[j], extra[i], StringComparison.OrdinalIgnoreCase)) { seen = true; break; }
+                }
+                if (!seen) ids.Add(extra[i]);
+            }
+            for (int i = 0; i < ids.Count; i++)
+            {
+                string key = "mcp:" + ids[i];
                 if (McpFlag(Get(a, key)) != McpFlag(Get(b, key))) return false;
             }
             return true;
@@ -1254,8 +1299,9 @@ namespace BobDialogs
         static Dictionary<string, object> McpObject(Dictionary<string, string> row)
         {
             Dictionary<string, object> mcps = new Dictionary<string, object>();
-            for (int i = 0; i < McpIds.Length; i++)
-                mcps[McpIds[i]] = McpFlag(Get(row, "mcp:" + McpIds[i]));
+            List<string> ids = McpIdsOn(row);
+            for (int i = 0; i < ids.Count; i++)
+                mcps[ids[i]] = McpFlag(Get(row, "mcp:" + ids[i]));
             return mcps;
         }
 
@@ -1266,13 +1312,15 @@ namespace BobDialogs
             if (raw == null || !raw.ContainsKey("mcps") || raw["mcps"] == null) return;
             Dictionary<string, object> mcps = Common.Dict(raw["mcps"]);
             if (mcps == null) return;
-            for (int i = 0; i < McpIds.Length; i++)
+            foreach (string key in mcps.Keys)
             {
-                object v;
-                if (!mcps.TryGetValue(McpIds[i], out v) || v == null) continue;
+                string id = (key ?? "").Trim().ToLowerInvariant();
+                if (!McpIdOk(id)) continue;
+                object v = mcps[key];
+                if (v == null) continue;
                 string s = Convert.ToString(v) ?? "";
                 if (v is bool) s = ((bool)v) ? "true" : "false";
-                row["mcp:" + McpIds[i]] = McpFlag(s) ? "true" : "false";
+                row["mcp:" + id] = McpFlag(s) ? "true" : "false";
             }
         }
 

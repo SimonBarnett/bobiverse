@@ -34,6 +34,7 @@ namespace BobDialogs
             new Dictionary<string, Dictionary<string, bool>>(StringComparer.OrdinalIgnoreCase);
         Label status;
         Button refresh;
+        Button addMcp;
         Button save;
         Button close;
         int loadBusy;
@@ -149,12 +150,20 @@ namespace BobDialogs
             refresh.Enabled = false;
             refresh.Click += delegate { BeginRefreshModels(); };
 
+            addMcp = new Button();
+            addMcp.Name = "weightsAddMcp";
+            addMcp.Text = "Add MCP";
+            addMcp.Location = new Point(308, 524);
+            addMcp.Size = new Size(128, 28);
+            addMcp.Enabled = false;
+            addMcp.Click += delegate { AddMcp(); };
+
             save = new Button();
             save.Name = "weightsSave";
             save.Text = "Save";
             save.Location = new Point(580, 524);
             save.Size = new Size(88, 28);
-            save.Enabled = false;
+            save.Enabled = false; addMcp.Enabled = false;
             save.Click += delegate { BeginSave(); };
 
             close = new Button();
@@ -169,6 +178,7 @@ namespace BobDialogs
             Controls.Add(subtitle);
             Controls.Add(status);
             Controls.Add(refresh);
+            Controls.Add(addMcp);
             Controls.Add(save);
             Controls.Add(close);
             AcceptButton = close;
@@ -183,7 +193,7 @@ namespace BobDialogs
         {
             if (Interlocked.Exchange(ref loadBusy, 1) == 1) return;
             status.Text = "Loading…";
-            save.Enabled = false;
+            save.Enabled = false; addMcp.Enabled = false;
             refresh.Enabled = false;
             string rootCopy = installRoot;
             ThreadPool.QueueUserWorkItem(delegate
@@ -209,7 +219,7 @@ namespace BobDialogs
                 int st = r != null ? r.Status : 0;
                 status.Text = "Error: " + err + (st > 0 ? " (" + st + ")" : "");
                 status.ForeColor = Color.Firebrick;
-                save.Enabled = false;
+                save.Enabled = false; addMcp.Enabled = false;
                 refresh.Enabled = true;
                 TrayLifecycle.Write(
                     "weights_get",
@@ -226,7 +236,7 @@ namespace BobDialogs
             int cliN = lastClis != null ? lastClis.Count : 0;
             status.Text = "Loaded " + r.Rows.Count + " row(s) from " + r.UrlHost
                 + (cliN > 0 ? ("; valid clis=" + cliN) : "; valid catalog missing");
-            save.Enabled = true;
+            save.Enabled = true; addMcp.Enabled = true;
             refresh.Enabled = true;
             TrayLifecycle.Write(
                 "weights_get",
@@ -242,7 +252,7 @@ namespace BobDialogs
         {
             if (Interlocked.Exchange(ref refreshBusy, 1) == 1) return;
             refresh.Enabled = false;
-            save.Enabled = false;
+            save.Enabled = false; addMcp.Enabled = false;
             status.ForeColor = SystemColors.ControlText;
             status.Text = "Discovering local CLI models…";
             string rootCopy = installRoot;
@@ -284,7 +294,7 @@ namespace BobDialogs
                 status.ForeColor = Color.Firebrick;
                 status.Text = FormatDiscoverFailureStatus(discovered);
                 refresh.Enabled = true;
-                save.Enabled = grid.Rows.Count > 0;
+                save.Enabled = grid.Rows.Count > 0; addMcp.Enabled = grid.Rows.Count > 0;
                 return;
             }
 
@@ -302,7 +312,7 @@ namespace BobDialogs
                 status.ForeColor = Color.Firebrick;
                 status.Text = "Refresh failed: " + err + (st > 0 ? " (" + st + ")" : "");
                 refresh.Enabled = true;
-                save.Enabled = grid.Rows.Count > 0;
+                save.Enabled = grid.Rows.Count > 0; addMcp.Enabled = grid.Rows.Count > 0;
                 return;
             }
 
@@ -330,7 +340,7 @@ namespace BobDialogs
                 status.Text = "Posted catalog; GET rebind incomplete";
             }
             refresh.Enabled = true;
-            save.Enabled = true;
+            save.Enabled = true; addMcp.Enabled = true;
         }
 
         void BeginSave()
@@ -338,7 +348,7 @@ namespace BobDialogs
             if (Interlocked.Exchange(ref saveBusy, 1) == 1) return;
             List<Dictionary<string, string>> rows = ReadGridRows();
             lastSaved = rows;
-            save.Enabled = false;
+            save.Enabled = false; addMcp.Enabled = false;
             refresh.Enabled = false;
             status.ForeColor = SystemColors.ControlText;
             status.Text = "Saving…";
@@ -380,7 +390,7 @@ namespace BobDialogs
                 int st = put != null ? put.Status : 0;
                 status.ForeColor = Color.Firebrick;
                 status.Text = "Save failed: " + err + (st > 0 ? " (" + st + ")" : "");
-                save.Enabled = true;
+                save.Enabled = true; addMcp.Enabled = true;
                 refresh.Enabled = true;
                 return;
             }
@@ -394,7 +404,7 @@ namespace BobDialogs
             TrayLifecycle.Write("weights_reload_match", "match", match ? "true" : "false");
             status.ForeColor = match ? Color.DarkGreen : Color.DarkOrange;
             status.Text = match ? "Saved" : ("Mismatch: " + FirstDiff(saved, get != null ? get.Rows : null));
-            save.Enabled = true;
+            save.Enabled = true; addMcp.Enabled = true;
             refresh.Enabled = true;
         }
 
@@ -473,6 +483,90 @@ namespace BobDialogs
                 bool on;
                 if (!flags.TryGetValue(id, out on)) on = false;
                 mcpList.Items.Add(id, on);
+            }
+        }
+
+        void AddMcp()
+        {
+            FlushShownMcps();
+            string typed = PromptMcpId();
+            if (typed == null) return;
+            string id = typed.Trim().ToLowerInvariant();
+            if (!McpIdOk(id))
+            {
+                status.ForeColor = Color.Firebrick;
+                status.Text = "MCP id must start with a letter or digit and use only letters, digits, and hyphens";
+                return;
+            }
+            if (mcpIdOrder == null) mcpIdOrder = new List<string>(McpIds);
+            for (int i = 0; i < mcpIdOrder.Count; i++)
+            {
+                if (string.Equals(mcpIdOrder[i], id, StringComparison.OrdinalIgnoreCase))
+                {
+                    status.ForeColor = SystemColors.ControlText;
+                    status.Text = id + " is already listed";
+                    return;
+                }
+            }
+            mcpIdOrder.Add(id);
+            foreach (KeyValuePair<string, Dictionary<string, bool>> pair in mcpByAgent)
+            {
+                if (pair.Value != null) pair.Value[id] = false;
+            }
+            ShowSelectedMcps();
+            status.ForeColor = SystemColors.ControlText;
+            status.Text = "Added " + id + ". Save to keep it.";
+        }
+
+        static bool McpIdOk(string id)
+        {
+            if (string.IsNullOrEmpty(id) || id.Length > 64) return false;
+            if (!char.IsLetterOrDigit(id[0])) return false;
+            for (int i = 0; i < id.Length; i++)
+            {
+                char c = id[i];
+                if (!char.IsLetterOrDigit(c) && c != '-') return false;
+            }
+            return true;
+        }
+
+        string PromptMcpId()
+        {
+            using (Form dlg = new Form())
+            {
+                dlg.Text = "Add MCP";
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.ClientSize = new Size(360, 108);
+                dlg.MinimizeBox = false;
+                dlg.MaximizeBox = false;
+                dlg.ShowInTaskbar = false;
+                Label lab = new Label();
+                lab.Text = "MCP id";
+                lab.Location = new Point(12, 12);
+                lab.AutoSize = true;
+                TextBox box = new TextBox();
+                box.Name = "weightsAddMcpId";
+                box.Location = new Point(12, 32);
+                box.Size = new Size(336, 22);
+                Button ok = new Button();
+                ok.Text = "Add";
+                ok.DialogResult = DialogResult.OK;
+                ok.Location = new Point(188, 68);
+                ok.Size = new Size(75, 28);
+                Button cancel = new Button();
+                cancel.Text = "Cancel";
+                cancel.DialogResult = DialogResult.Cancel;
+                cancel.Location = new Point(272, 68);
+                cancel.Size = new Size(75, 28);
+                dlg.Controls.Add(lab);
+                dlg.Controls.Add(box);
+                dlg.Controls.Add(ok);
+                dlg.Controls.Add(cancel);
+                dlg.AcceptButton = ok;
+                dlg.CancelButton = cancel;
+                if (dlg.ShowDialog(this) != DialogResult.OK) return null;
+                return box.Text;
             }
         }
 
