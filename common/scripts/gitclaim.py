@@ -4850,6 +4850,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14388"),
     # FR #14387: repeat offer-gap — #14131 mis-offered to flamingo-cursor2 after pin gates; routing meta only.
     ("simonbarnett/bobiverse", "#14387"),
+    # FR #14391: chair re-offers #14131 to flamingo cloud seats after ircJeeves restart; routing meta only.
+    ("simonbarnett/bobiverse", "#14391"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
@@ -5011,7 +5013,7 @@ _INSTALL_PROVENANCE_MONITOR_BODY_RE = re.compile(
     r")"
 )
 _BOBIVERSE_INSTALL_PROVENANCE_META_TITLE_RE = re.compile(
-    r"(?i)(?:\boffer[- ]gap\s*:|offered to \w+ monitor\b|chair offered FR\b)"
+    r"(?i)(?:\boffer[- ]gap\s*:|offered to \w+ monitor\b|chair offered FR\b|chair re-offers?\b)"
 )
 
 
