@@ -2901,7 +2901,16 @@ function Write-BobIrcStatus {
     if (Test-Path $peerPath) {
         try { $before = Read-JsonFile $peerPath } catch { }
     }
-    Write-JsonFile $peerPath $doc
+    try {
+        Write-JsonFile $peerPath $doc
+    }
+    catch {
+        # FR #14476: digest peer JSON is best-effort when C: is exhausted after SeatDisk reclaim.
+        if (Get-Command Test-BobExceptionDiskFull -ErrorAction SilentlyContinue) {
+            if (Test-BobExceptionDiskFull $_) { return }
+        }
+        throw
+    }
     # FR #341: never append idle/busy/operational/long-running status to outbox.
     # Keep peer JSON + digest webhook only (Jeeves owns worker busy/idle via ACK/DONE).
     # FR #6141: default is no fuel POST from tray/Write-BobIrcStatus (ear publish_local_peer_fuel).
