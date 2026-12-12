@@ -58,6 +58,8 @@ def test_fr14482_docs_hotpatch_self_contained_playbook():
     assert "self-contained" in docs
     assert RUNTIME_FW in docs
     assert "Assert-BobEarNetPublishFolder" in docs
+    assert "Build-BobEarNet.ps1" in docs
+    assert "pins in `bob/dotnet/BobEar.Host/BobEar.Host.csproj`" not in docs
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="WinPS assert")
