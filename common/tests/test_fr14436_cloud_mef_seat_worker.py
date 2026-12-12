@@ -68,6 +68,14 @@ def test_fr14436_job_config_writes_prompt_path(tmp_path):
     assert doc["mcpServers"][0]["name"] == ecw.DAG_MCP_NAME
 
 
+def test_fr14436_assign_path_uses_mef_not_cursor_worker_argv():
+    text = SRC.read_text(encoding="utf-8")
+    run_body = text.split("def run_one_seat", 1)[1]
+    before_host_launcher = run_body.split('launcher="seat-worker-host"', 1)[0]
+    assert "cloud_mef_worker_argv" in before_host_launcher
+    assert "cursor_worker_argv" not in before_host_launcher
+
+
 def test_fr14436_seat_worker_projects_exist():
     base = ROOT / "bob" / "dotnet"
     assert (base / "SeatWorker.Host" / "Bobiverse.SeatWorker.Host.csproj").is_file()
