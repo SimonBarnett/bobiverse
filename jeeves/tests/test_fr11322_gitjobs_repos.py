@@ -60,7 +60,7 @@ def test_fr11322_default_odbc_driver_prefers_first_installed(monkeypatch):
         def drivers():
             return ["SQL Server", "ODBC Driver 18 for SQL Server"]
 
-    monkeypatch.setattr(gitjobs_conn, "pyodbc", _FakePyodbc())
+    monkeypatch.setattr(gitjobs_conn, "_pyodbc", _FakePyodbc())
     assert gitjobs_conn._default_odbc_driver() == "ODBC Driver 18 for SQL Server"
 
 
