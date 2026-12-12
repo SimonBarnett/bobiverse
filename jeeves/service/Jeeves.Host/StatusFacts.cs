@@ -333,7 +333,11 @@ public static class StatusFacts
                 {
                     continue;
                 }
-                if (InFlightOffer(key, pinKeys))
+                if (AlreadyWithSeat(key))
+                {
+                    continue;
+                }
+                if (pinKeys.Contains(key))
                 {
                     ReleaseOffer(repo, task, number);
                 }
@@ -909,7 +913,11 @@ public static class StatusFacts
             {
                 continue;
             }
-            if (InFlightOffer(handedKey, pinKeys))
+            if (AlreadyWithSeat(handedKey))
+            {
+                continue;
+            }
+            if (pinKeys.Contains(handedKey))
             {
                 ReleaseOffer(repo, task, number);
             }
@@ -1117,8 +1125,17 @@ public static class StatusFacts
     static string BoredText(JsonElement row, string name) =>
         row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
-    static bool InFlightOffer(string key, HashSet<string> pinKeys) =>
-        key.Length > 0 && (Handed.Contains(key) || pinKeys.Contains(key));
+    static bool AlreadyWithSeat(string key)
+    {
+        if (key.Length == 0)
+        {
+            return false;
+        }
+        lock (OfferGate)
+        {
+            return Handed.Contains(key);
+        }
+    }
 
     static string QueueOfferedTo(string repo, string kind, int number)
     {
