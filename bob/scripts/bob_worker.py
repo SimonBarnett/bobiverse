@@ -3588,6 +3588,17 @@ def seat_env_extra(
         existing = (os.environ.get("BOB_JOB_WORKTREE_BASE") or "").strip()
         if existing:
             out["BOB_JOB_WORKTREE_BASE"] = existing
+    # FR #14423: cloud/cursor agents need the install root; never rely on ..\scripts from cwd.
+    inst = (
+        (os.environ.get("BOB_INSTALL_ROOT") or os.environ.get("BOBIVERSE_INSTALL_ROOT") or "").strip()
+    )
+    if not inst:
+        try:
+            inst = resolve_install_root()
+        except Exception:
+            inst = ""
+    if inst:
+        out["BOB_INSTALL_ROOT"] = inst.rstrip("\\/")
     job_wt = (os.environ.get("BOB_JOB_WORKTREE") or "").strip()
     if job_wt:
         out["BOB_JOB_WORKTREE"] = job_wt
@@ -3920,12 +3931,16 @@ def describe_agent_child_launch(
 def _apply_worker_prompt_tokens(text: str, worker_dir: str, home: str, machine: str, nick: str) -> str:
     """Substitute @@TOKEN@@ markers. The template stays free of secrets and machine paths."""
     install = str(Path(worker_dir).parent)
-    intake = str(resolve_bobiverse_intake_script(worker_dir))
+    intake = str(resolve_bobiverse_intake_script(worker_dir, install_root=install))
+    harvest = str(resolve_bobiverse_harvest_script(worker_dir, install_root=install))
+    clear_wt = str(resolve_bobiverse_clear_job_worktrees_script(worker_dir, install_root=install))
     pairs = (
         ("@@WORKER_DIR@@", worker_dir),
         ("@@OUTBOX@@", str(outbox_path_for_run(home))),
         ("@@INSTALL@@", install),
         ("@@INTAKE_SCRIPT@@", intake),
+        ("@@HARVEST_SCRIPT@@", harvest),
+        ("@@CLEAR_JOB_WORKTREES_SCRIPT@@", clear_wt),
         ("@@NICK@@", nick),
         ("@@MACHINE@@", machine),
     )
@@ -4014,7 +4029,8 @@ def _worker_prompt_builtin(worker_dir: str, home: str, machine: str, nick: str) 
         f"(nothing after the URL); if you cannot, append 'NACK <TYPE> owner/repo#N'. After DONE/NACK/GIVEUP, CAST IRON harvest skills and file any separate genuine issue/FR/bug with {resolve_bobiverse_intake_script(worker_dir)} "
         f"in the same turn BEFORE the program's next !bored (the exe holds !bored while you harvest). "
         f"HARVEST REPO (FR #3189): ALWAYS pass the job's repo explicitly: "
-        f"`..\\scripts\\Invoke-BobiverseHarvest.ps1 -Repo <owner/repo from the job id> -Summary ... -Lesson ...` "
+        f"`{resolve_bobiverse_harvest_script(worker_dir)} -Repo <owner/repo from the job id> -Summary ... -Lesson ...` "
+        f"(or `$env:BOB_INSTALL_ROOT\\common\\scripts\\Invoke-BobiverseHarvest.ps1` — FR #14423: never `..\\scripts` from agent cwd). "
         f"(e.g. job `FR SimonBarnett/a-search#637` -> `-Repo SimonBarnett/a-search`; it then lands in a-search "
         f"`.grok/skills/harvest-agent-skills/SKILL.md`). Never run it without -Repo for a product job: a-search lessons "
         f"must never go to SimonBarnett/bobiverse. Only Bob fleet tooling lessons (worker, Jeeves, tray, intake) use -Repo SimonBarnett/bobiverse. "
@@ -4027,6 +4043,8 @@ def _worker_prompt_builtin(worker_dir: str, home: str, machine: str, nick: str) 
         f"CAST IRON (FR #4843): never git checkout/switch/commit/merge in the install root ({Path(worker_dir).parent}). For `git fetch` / `git worktree add`, use `$env:BOB_REPO_CLONE_bobiverse` when set (FR #13581: fleet `.git` is often SYSTEM-only on cloud seats); else use the install root only for linked worktree add: `git -C <clone> worktree add -b fr-N <job-wt> origin/main` (e.g. C:\\ai\\bob-wt-fr-<n> or %TEMP%\\bobiverse-fr-<n>). An install root left on fr-* means live seats read unreviewed skills. FR #8852: before worktree add, Assert-BobiverseJobWorktreePath on $wt (dot common\\scripts\\Bobiverse-Common.ps1, never common\\Bobiverse-Common.ps1); refuse empty/relative paths that would create <install>\\origin\\main. "
         f"FR #8022: open-PR MRB/FIX worktrees must start at gh pr view headRefOid (verify git rev-parse HEAD); never base an open MRB review tree on origin/main. Quote that SHA on the board as MRB PASS @ <sha> or MRB FAIL @ <sha>. "
         f"Windows PowerShell 5.1 only (FR #6341): use Get-ChildItem -Depth (not -MaxDepth); use Select-String. Do not run Unix grep or head. Job worktrees: use $env:BOB_JOB_WORKTREE_BASE (and $env:BOB_JOB_WORKTREE when set); never search drives for ai\\worktrees. "
+        f"FR #9692/#8493/#14423: low C: redirects job trees to D:\\ai\\worktrees when a data disk exists; reclaim with "
+        f"`& {resolve_bobiverse_clear_job_worktrees_script(worker_dir)} -RepoRoot $env:BOB_INSTALL_ROOT` (not ..\\scripts). "
         f"If gh says to run gh auth login, stop and report that. Do not search for tokens, do not read hosts.yml, and do not look in other profiles or password folders. "
         f"Headless opencode run auto-rejects external_directory and has no --interactive flag. Do not pass --auto. "
         f"Do not write an external_directory allow. A denial stays a denial. "
@@ -6293,6 +6311,21 @@ def opencode_fleet_script_roots(worker_cwd: str) -> list[Path]:
     ]
 
 
+def _resolve_bobiverse_install_for_scripts(
+    worker_cwd: str | Path | None = None,
+    *,
+    install_root: str | Path | None = None,
+) -> Path:
+    if install_root is not None:
+        return Path(install_root).resolve()
+    env_root = (os.environ.get("BOB_INSTALL_ROOT") or os.environ.get("BOBIVERSE_INSTALL_ROOT") or "").strip()
+    if env_root:
+        return Path(env_root).resolve()
+    if worker_cwd is not None:
+        return Path(worker_cwd).resolve().parent
+    return Path.cwd().resolve()
+
+
 def resolve_bobiverse_intake_script(
     worker_cwd: str | Path | None = None,
     *,
@@ -6304,12 +6337,7 @@ def resolve_bobiverse_intake_script(
     then ``bob\\scripts``. Falls back to the ``common\\scripts`` path even when the
     file is missing so CAST IRON prompts stay on an allowlisted root.
     """
-    if install_root is not None:
-        install = Path(install_root).resolve()
-    elif worker_cwd is not None:
-        install = Path(worker_cwd).resolve().parent
-    else:
-        install = Path.cwd().resolve()
+    install = _resolve_bobiverse_install_for_scripts(worker_cwd, install_root=install_root)
     name = "Report-BobiverseIntakeIssue.ps1"
     candidates = [
         install / "common" / "scripts" / name,
@@ -6322,6 +6350,59 @@ def resolve_bobiverse_intake_script(
                 return cand.resolve()
         except OSError:
             continue
+    return candidates[0].resolve()
+
+
+def resolve_bobiverse_harvest_script(
+    worker_cwd: str | Path | None = None,
+    *,
+    install_root: str | Path | None = None,
+) -> Path:
+    """Absolute Invoke-BobiverseHarvest.ps1 for seat prompts (FR #14423).
+
+    Cloud/cursor seats often run with a cwd that is not ``<install>\\bob\\worker``;
+  relative ``..\\scripts`` then fails. Prefer the install-root script paths.
+    """
+    install = _resolve_bobiverse_install_for_scripts(worker_cwd, install_root=install_root)
+    name = "Invoke-BobiverseHarvest.ps1"
+    candidates = [
+        install / "common" / "scripts" / name,
+        install / "scripts" / name,
+        install / "bob" / "scripts" / name,
+    ]
+    for cand in candidates:
+        try:
+            if cand.is_file():
+                return cand.resolve()
+        except OSError:
+            continue
+    shipped = resolve_fleet_ps1(name, install_root=install)
+    if shipped is not None:
+        return shipped
+    return candidates[0].resolve()
+
+
+def resolve_bobiverse_clear_job_worktrees_script(
+    worker_cwd: str | Path | None = None,
+    *,
+    install_root: str | Path | None = None,
+) -> Path:
+    """Absolute Clear-BobiverseJobWorktrees.ps1 for seat prompts (FR #14423)."""
+    install = _resolve_bobiverse_install_for_scripts(worker_cwd, install_root=install_root)
+    clear_name = "Clear-BobiverseJobWorktrees.ps1"
+    candidates = [
+        install / "common" / "scripts" / clear_name,
+        install / "scripts" / clear_name,
+    ]
+    for cand in candidates:
+        try:
+            if cand.is_file():
+                return cand.resolve()
+        except OSError:
+            continue
+    shipped = resolve_fleet_ps1(clear_name, install_root=install)
+    if shipped is not None:
+        return shipped
     return candidates[0].resolve()
 
 
