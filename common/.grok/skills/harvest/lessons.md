@@ -360,3 +360,6 @@ Generalised from 81 harvested lessons that never reached this book (audit for FR
 <!-- harvest-tip:intake-in_15ada303df7b40b2 -->
 - When Get-BobiverseJobWorktreeBase already redirects low-full C but job_worktree_base omitted FR 9692/8493/6257, align Python opencode_seat_contract.job_worktree_base with PS and pin cross-volume redirects via assume_free_gb tests (FR #11096).
 
+
+- social@ Flamingo cloud seats POST https://api.cursor.com/v1/agents with model composer-2.5 and config/cursor.api.key. usage_limit_exceeded saying the prepaid balance is used up can still happen while the dashboard shows weekly remaining and a credit balance. Once credit is present, an empty GET /v1/repositories means that Cursor login has no GitHub app connection, so branch main fails verification even on public repos. A git PAT cannot attach those repos. Connect GitHub on that Cursor account, then the same POST returns 201. Do not copy the si@ key onto Flamingo.
+<!-- harvest-tip:intake-in_e8620ffacb594561 -->
