@@ -4965,6 +4965,27 @@ def _lookup_open_receipt_class(
     }
 
 
+def _skip_closed_monitor_idle_dedupe_hit(
+    hit: dict | None,
+    filer: GitHubFiler,
+    repo: str,
+    title: str,
+) -> dict | None:
+    """FR #14142: chair-healed monitor receipts stay closed (no dedupe reopen spam)."""
+    if not hit or not hit.get("number"):
+        return hit
+    if receipt_class(title) != "monitor-idle-open-work":
+        return hit
+    number = int(hit["number"])
+    getter = getattr(filer, "get_issue_state", None)
+    state = str(hit.get("state") or "open")
+    if callable(getter):
+        state = str(getter(repo, number) or state or "open")
+    if (state or "open").lower() == "closed":
+        return None
+    return hit
+
+
 def _apply_receipt_roll(
     home: Path,
     norm: dict,
@@ -5025,6 +5046,30 @@ def _apply_dedupe_match(
     state = (state or "open").lower()
     action = "commented"
     if state == "closed":
+        if receipt_class(str(norm.get("title") or "")) == "monitor-idle-open-work":
+            labels = _labels_for(norm, quarantine=quarantine)
+            title_s = str(norm["title"])
+            body_s = _redact(str(norm.get("body") or ""))
+            body_s = body_s + _provenance_footer(norm, iid, quarantine=quarantine)
+            out = filer.create_issue(repo, title_s, body_s, labels)
+            rec["url"] = out["url"]
+            rec["number"] = out["number"]
+            rec["state"] = "filed"
+            rec["action"] = "filed_after_heal"
+            rec["queued"] = False
+            _save_issue_dedupe_keys(
+                home,
+                repo,
+                number=int(out["number"]),
+                url=str(out["url"]),
+                intake_id=iid,
+                caller_key=key,
+                title=title_s,
+                body=str(norm.get("body") or ""),
+                machine=str(rec.get("machine") or ""),
+            )
+            _save_record(home, rec)
+            return rec
         filer.reopen_issue(repo, number)
         action = "reopened"
     if not _issue_already_commented(filer, repo, number, iid):
@@ -5235,6 +5280,9 @@ def file_submission(
                     if marker not in body:
                         body = body.rstrip() + "\n\n" + marker + "\n"
                     hit = _lookup_dedupe_hit(home, filer, repo, dkey)
+                    hit = _skip_closed_monitor_idle_dedupe_hit(
+                        hit, filer, repo, title
+                    )
                     if hit:
                         return _apply_dedupe_match(
                             home, norm, filer, rec, hit, quarantine=quarantine
