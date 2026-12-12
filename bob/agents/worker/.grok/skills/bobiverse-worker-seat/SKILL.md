@@ -77,16 +77,17 @@ Before the agent starts, `Copy-BobProjectSkills` calls `list_catalog` then `get_
 * On low disk for the job-worktree volume: run `Clear-BobiverseJobWorktrees.ps1` only; never hand-delete. If still low, NACK `worktree-create-failed:disk` or GIVEUP and file a disk intake.
 * Clear keeps dirty, unpushed, or unknown trees and reports them (`kept-dirty` / `kept-unpushed` / `kept-unknown-*`). Never delete those by hand.
 
-## Disk headroom (FR #877 / #890 / #2727)
+## Disk headroom (FR #877 / #890 / #2727 / #14446)
 
 `git worktree add` fails with **No space left on device** when FreeGB is near 0. Before a new job tree / when FreeGB < 2:
 
 ```powershell
 # Linked FR/MRB trees (FR #877) — the ONLY sanctioned worktree reclaim
-..\scripts\Clear-BobiverseJobWorktrees.ps1 -RepoRoot <ai root>\bob -KeepPath <current-job-wt>
+# CWD is <ai root>\bob\worker — use ..\common\scripts (not ..\scripts: wrong from install root; FR #14446)
+..\common\scripts\Clear-BobiverseJobWorktrees.ps1 -RepoRoot <ai root>\bob -KeepPath <current-job-wt>
 
 # Non-worktree seat caches: ~/.grok/sessions|downloads, pip/npm, aged Temp (FR #890)
-..\scripts\Clear-BobiverseSeatDisk.ps1 -Reclaim -KeepSessionId <this-session-guid> -IncludeAiBackups
+..\common\scripts\Clear-BobiverseSeatDisk.ps1 -Reclaim -KeepSessionId <this-session-guid> -IncludeAiBackups
 
 When JobWorktrees leaves FreeGB under MinFreeGB / removed=0, run SeatDisk -Reclaim **before** filing a disk-capacity intake (FR #4192 / FR #5154 KeepTempHoursLow).
 ```

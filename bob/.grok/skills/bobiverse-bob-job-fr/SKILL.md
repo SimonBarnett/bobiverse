@@ -116,8 +116,8 @@ Fleet installs (`C:\ai\bob`, etc.) are sparse git work trees. `.git/info/exclude
 * **StrictMode `.Count`:** wrap `Sort-Object`/`Where-Object` results with `@()` before `.Count` (FR #1664 / Clear-BobiverseJobWorktrees). FreeGB capacity shortfalls are separate FRs - do not close them as duplicates of the StrictMode fix (harvest #1689).
 Leftover `%TEMP%\bobiverse-*` / `fr-*` / `mrb-*` linked worktrees fill `C:` until `git worktree add` fails with **No space left on device**.
 
-* **Before** creating a new job tree, and **after DONE** (once the PR is up): run
-  `..\scripts\Clear-BobiverseJobWorktrees.ps1 -RepoRoot <ai root>\bob -KeepPath <current-job-wt>`
+* **Before** creating a new job tree, and **after DONE** (once the PR is up): run Clear from the **install root** (cloud/Cursor workspace cwd is often `<ai root>\bob`, not `worker` — `..\scripts\` resolves to `<ai root>\scripts` and fails; FR #14446). Use `<ai root>\bob\common\scripts\Clear-BobiverseJobWorktrees.ps1` (or `.\common\scripts\Clear-BobiverseJobWorktrees.ps1` with cwd `<ai root>\bob`):
+  `& '<ai root>\bob\common\scripts\Clear-BobiverseJobWorktrees.ps1' -RepoRoot '<ai root>\bob' -KeepPath <current-job-wt>`
   (or `-Force` for full reclaim even when FreeGB ≥ 2).
 * Default gates (FR #877 / **FR #1661**):
   * **Low disk:** prune when **FreeGB < 2** (`-MinFreeGB 2`) - removes all job trees + orphan `%TEMP%\bobiverse-*`.
@@ -125,8 +125,8 @@ Leftover `%TEMP%\bobiverse-*` / `fr-*` / `mrb-*` linked worktrees fill `C:` unti
 * **CAST IRON (FR #2727 / FR #3641):** `Clear-BobiverseJobWorktrees.ps1` is the **only** sanctioned reclaim path. Never `Remove-Item` or `git worktree remove` a path that Clear did not select. Never hand-delete arbitrary `C:\ai\*` / `wt-*` / operator build trees (`wt-bob-main-*`, `wt-airc-*`, `wt-main`) when Clear prints `removed=0`. Prefer durable job trees on a roomy drive (e.g. `D:\…\job-fr-N`) and write `.bobiverse-seat` **immediately after** `git worktree add` so Clear skips the tree under soft-cap (fresh marker) and under `-Force` while the pid is live.
 * **FR #3698:** Clear measures FreeGB on the **RepoRoot drive**; D: job trees do not raise C: free space. Live seat pids protect only when process CommandLine cites that worktree; heed `WARN FR #3698` / `FR #4192`.
 * **FR #4945:** product job trees like `C:\ai\a-search-*` and `%TEMP%\a-search-*` are listed by the a-search install, not `C:\ai\bob`. Pass `-RepoRoot <ai root>\a-search` so Clear sees them. Same leaf shape for bobiverse/airc (`product-wt-fr-N` / `product-fr-N` / `product-mrb-N` / `product-fix-N`). Never hand-delete those leaves (FR #2727).
-* **FR #4192 (after JobWorktrees still low):** when Clear prints `removed=0` (or FreeGB still under MinFreeGB), run non-worktree reclaim **before** filing intake:
-  `..\scripts\Clear-BobiverseSeatDisk.ps1 -Reclaim -KeepSessionId <this-session-guid> -IncludeAiBackups`
+* **FR #4192 (after JobWorktrees still low):** when Clear prints `removed=0` (or FreeGB still under MinFreeGB), run `Clear-BobiverseSeatDisk.ps1 -Reclaim` **before** filing intake (same install-root `common\scripts` rule as FR #14446):
+  `& '<ai root>\bob\common\scripts\Clear-BobiverseSeatDisk.ps1' -Reclaim -KeepSessionId <this-session-guid> -IncludeAiBackups`
   (aged `~/.grok` sessions/downloads, pip/npm, aged user-`%TEMP%` `bobiverse-*`/`fr-*`/`mrb-*`/`pytest-of-*`). Pair with JobWorktrees; never invent a `C:\ai\*` delete list (FR #2727).
 * **FR #4212 (SeatDisk still low / cursor chats):** SeatDisk also reclaims aged .cursor/chats (-KeepCursorHours, default 24). After reclaim, if FreeGB is still under MinFreeGB it prints a CRITICAL ranked size report (live ~/.grok/sessions and ~/.grok/bin often dominate). Prefer D:\...\job-fr-N; never hand-delete C:\ai\* wt trees (FR #2727).
 * **FR #4226 (nested grok sessions):** Grok nests UUID session dirs under cwd-encoded buckets (`~/.grok/sessions/<cwd-encoded>/<guid>/`). SeatDisk must reclaim **aged nested** UUID dirs (keep `-KeepSessionId`, keep fresh), not only top-level session folders --- a fresh cwd bucket must not shield days-old UUID children that fill C:.
