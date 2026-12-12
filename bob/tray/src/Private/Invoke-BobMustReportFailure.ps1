@@ -10,6 +10,25 @@ function Invoke-BobMustReportFailure {
         $Exception
     )
     try {
+        if (Get-Command Test-BobExceptionDiskFull -ErrorAction SilentlyContinue) {
+            if (Test-BobExceptionDiskFull $Exception) {
+                # FR #14476: ENOSPC is environmental; Write-JsonFile already ran SeatDisk reclaim.
+                $root = $null
+                if ($Event -and $Event.MessageData -and $Event.MessageData.Root) {
+                    $root = [string]$Event.MessageData.Root
+                }
+                if ($root) {
+                    $logDir = Join-Path $root 'logs'
+                    if (-not (Test-Path -LiteralPath $logDir)) {
+                        New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+                    }
+                    Add-Content -LiteralPath (Join-Path $logDir 'tray-lifecycle.log') `
+                        -Value ('{0} WARN FR #14476 disk-full skip intake {1} {2}' -f [datetime]::UtcNow.ToString('o'), $Component, $Site) `
+                        -Encoding utf8
+                }
+                return
+            }
+        }
         if (-not (Get-Command Report-BobRuntimeFailure -ErrorAction SilentlyContinue)) {
             $rfRoots = @()
             if ($Event -and $Event.MessageData -and $Event.MessageData.Root) {
