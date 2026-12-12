@@ -6,7 +6,7 @@ public class BaseAgentTests
 {
     const string Doc = """
         {"agents":[
-          {"agent":"Plan","model":"grok-4.7","context":"256","effort":"low","mcps":{"plan-mcp":true,"bob-mcp":false}},
+          {"agent":"Plan","cli":"Grok Build","model":"grok-4.7","context":"256","effort":"low","mcps":{"plan-mcp":true,"bob-mcp":false}},
           {"agent":"Jeeves","model":"grok-4.7","context":"256","effort":"low","mcps":{"bob-mcp":true}},
           {"agent":"Priority","cli":"Grok Build","model":"grok-4.7","context":"","effort":""}
         ]}

@@ -19,15 +19,17 @@ public sealed class BaseAgent
         };
 
     public string AgentName { get; }
+    public string Cli { get; }
     public string Model { get; }
     public string Context { get; }
     public string Effort { get; }
     /// <summary>Published MCP ids whose weights value is true. Null when the row has no mcps object.</summary>
     public IReadOnlyList<string>? EnabledMcps { get; }
 
-    BaseAgent(string agentName, string model, string context, string effort, IReadOnlyList<string>? enabledMcps)
+    BaseAgent(string agentName, string cli, string model, string context, string effort, IReadOnlyList<string>? enabledMcps)
     {
         AgentName = agentName;
+        Cli = cli;
         Model = model;
         Context = context;
         Effort = effort;
@@ -61,7 +63,13 @@ public sealed class BaseAgent
             string name = Str(row, "agent");
             if (name.Length == 0) name = Str(row, "id");
             if (!name.Equals(agentName ?? "", StringComparison.OrdinalIgnoreCase)) continue;
-            return new BaseAgent(name, Str(row, "model"), Str(row, "context"), Str(row, "effort"), Mcps(row));
+            return new BaseAgent(
+                name,
+                Str(row, "cli"),
+                Str(row, "model"),
+                Str(row, "context"),
+                Str(row, "effort"),
+                Mcps(row));
         }
         return null;
     }

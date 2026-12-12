@@ -38,7 +38,7 @@ def test_mrb14281_all_mcps_off_omits_skill_dag_runtime():
             {
                 "agent": "Bob",
                 "model": "m",
-                "mcps": {"bob": "off", "plan": "off"},
+                "mcps": {"bob-mcp": False, "plan-mcp": False},
             }
         ],
     }

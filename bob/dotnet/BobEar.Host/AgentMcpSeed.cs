@@ -5,16 +5,20 @@ public static class AgentMcpSeed
     static readonly Dictionary<string, string> CatalogToRuntime = new(StringComparer.OrdinalIgnoreCase)
     {
         ["bob"] = "skill-dag",
+        ["bob-mcp"] = "skill-dag",
         ["plan"] = "plan",
+        ["plan-mcp"] = "plan",
         ["priority"] = "priority",
+        ["priority-mcp"] = "priority",
         ["jeeves"] = "jeeves",
+        ["jeeves-mcp"] = "jeeves",
     };
 
     static readonly Dictionary<string, string> RemoteUrls = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["plan"] = "https://plan.ntsa.uk/mcp",
-        ["priority"] = "https://priority.ntsa.uk/mcp",
-        ["jeeves"] = "https://jeeves.ntsa.uk/mcp",
+        ["plan"] = "https://plan-mcp.ntsa.uk/mcp",
+        ["priority"] = "https://priority-mcp.ntsa.uk/mcp",
+        ["jeeves"] = "https://jeeves-mcp.ntsa.uk/mcp",
     };
 
     public static void WriteGrokHomeMcps(string grokHome, IReadOnlyList<string> catalogOn)

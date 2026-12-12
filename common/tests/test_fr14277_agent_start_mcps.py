@@ -9,11 +9,11 @@ import ear_cloud_workers as ecw
 
 
 FIXTURE = {
-    "mcpCatalog": [
-        {"id": "bob", "label": "Bob skill-dag"},
-        {"id": "plan", "label": "Plan"},
-        {"id": "priority", "label": "Priority"},
-        {"id": "jeeves", "label": "Jeeves"},
+    "mcps": [
+        {"id": "plan-mcp"},
+        {"id": "priority-mcp"},
+        {"id": "bob-mcp"},
+        {"id": "jeeves-mcp"},
     ],
     "agents": [
         {
@@ -22,7 +22,12 @@ FIXTURE = {
             "model": "composer-2.5",
             "context": "256",
             "effort": "low",
-            "mcps": {"bob": "on", "plan": "off", "priority": "off", "jeeves": "off"},
+            "mcps": {
+                "bob-mcp": True,
+                "plan-mcp": False,
+                "priority-mcp": False,
+                "jeeves-mcp": False,
+            },
         }
     ],
 }
