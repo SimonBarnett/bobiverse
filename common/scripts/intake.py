@@ -4574,6 +4574,7 @@ def validate_payload(
     if not dedupe and kind in ("issue", "fr"):
         dedupe = (
             derive_monitor_idle_open_work_dedupe_key(title, body)
+            or derive_monitor_idle_seats_missing_queue_dedupe_key(title, body)
             or derive_message_dedupe_key(title, body)
         )
     norm = {
@@ -4775,6 +4776,15 @@ def _idem_path(home: Path, key: str) -> Path:
 
 MONITOR_IDLE_OPEN_WORK_TITLE = "monitor idle_seats: idle_with_open_work"
 IDLE_WITH_OPEN_WORK_FP = "idle_with_open_work"
+MONITOR_IDLE_SEATS_MISSING_QUEUE_TITLE = (
+    "monitor idle_seats: local queue missing; live report unavailable/stale/incomplete"
+)
+IDLE_SEATS_MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP = (
+    "monitor:idle_seats:missing_local_queue_live_unusable"
+)
+_MONITOR_RECEIPT_CLASSES_HEAL_REFILE = frozenset(
+    ("monitor-idle-open-work", "monitor-idle-seats-missing-queue"),
+)
 
 
 def fingerprint_intake_dedupe_key(fp: str) -> str:
@@ -4790,6 +4800,19 @@ def derive_monitor_idle_open_work_dedupe_key(title: str, body: str) -> str | Non
     low = (body or "").lower()
     if IDLE_WITH_OPEN_WORK_FP in low and "ingerprint" in low:
         return fingerprint_intake_dedupe_key(IDLE_WITH_OPEN_WORK_FP)
+    return None
+
+
+def derive_monitor_idle_seats_missing_queue_dedupe_key(title: str, body: str) -> str | None:
+    """FR #14524: intake dedupe for unusable live /report on non-chair idle_seats."""
+    t = (title or "").strip()
+    if t.startswith(MONITOR_IDLE_SEATS_MISSING_QUEUE_TITLE):
+        return fingerprint_intake_dedupe_key(IDLE_SEATS_MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP)
+    low = (body or "").lower()
+    if IDLE_SEATS_MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP in low:
+        return fingerprint_intake_dedupe_key(IDLE_SEATS_MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP)
+    if "local queue missing" in low and "live report unavailable" in low and "idle_seats" in low:
+        return fingerprint_intake_dedupe_key(IDLE_SEATS_MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP)
     return None
 
 
@@ -4891,6 +4914,8 @@ def receipt_class(title: str) -> str | None:
     t = (title or "").strip()
     if t.startswith(MONITOR_IDLE_OPEN_WORK_TITLE):
         return "monitor-idle-open-work"
+    if t.startswith(MONITOR_IDLE_SEATS_MISSING_QUEUE_TITLE):
+        return "monitor-idle-seats-missing-queue"
     if re.match(r"(?i)^reap:\s*silent\b", t):
         return "reap-silent"
     if re.match(r"(?i)^seat\s+(?:GIVEUP|NACK)\b", t):
@@ -5194,7 +5219,7 @@ def _skip_closed_monitor_idle_dedupe_hit(
     """FR #14142: chair-healed monitor receipts stay closed (no dedupe reopen spam)."""
     if not hit or not hit.get("number"):
         return hit
-    if receipt_class(title) != "monitor-idle-open-work":
+    if receipt_class(title) not in _MONITOR_RECEIPT_CLASSES_HEAL_REFILE:
         return hit
     number = int(hit["number"])
     getter = getattr(filer, "get_issue_state", None)
@@ -5266,7 +5291,7 @@ def _apply_dedupe_match(
     state = (state or "open").lower()
     action = "commented"
     if state == "closed":
-        if receipt_class(str(norm.get("title") or "")) == "monitor-idle-open-work":
+        if receipt_class(str(norm.get("title") or "")) in _MONITOR_RECEIPT_CLASSES_HEAL_REFILE:
             labels = _labels_for(norm, quarantine=quarantine)
             title_s = str(norm["title"])
             body_s = _redact(str(norm.get("body") or ""))
