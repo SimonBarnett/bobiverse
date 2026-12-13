@@ -288,6 +288,7 @@ Checks:
 4. Prefer a regression test that asserts a distinctive phrase from the restored bullet remains contiguous.
 5. BEL / C0 control characters can corrupt product names in skill bullets (for example BEL + `"irc.exe"` makes `airc.exe` read as `irc.exe`). Hostile-pin the correct spelling (`airc.exe`) and reject the corrupted form (`irc.exe`) in the same AV / install window (FR #4215 / MRB #4220). Prefer ASCII wording; do not park this playbook under `harvest/SKILL.md` --- fold it here.
 6. **Held vision/docs FAIL on FR #6384 control chars (MRB #11001 / harvest tip #11017 MOVED):** when a held vision or docs PR fails for stray control bytes in `jeeves/docs`, fast-forward the fix tip onto the docs branch and push; gate with `jeeves/tests/test_fr6384_docs_no_control_chars.py` before PASS. Do not park this playbook under `harvest/SKILL.md`.
+7. **Harvest-tip fold / adjacent bullets (FR #14634 / MRB #14623):** when appending or folding a `<!-- harvest-tip:... -->` block next to existing harvested bullets, re-copy **unchanged** neighboring bullets from `origin/main` (`git show origin/main:<path>`) instead of trusting the pre-edit buffer --- tab or partial retypes strip backticks and can eat the first character after a tab (example: `test_fr14568_*` -> tab + `est_fr14568_*`, bare `gh pr view` / `_gh_subprocess_env` on the **Live gh MRB probe skip** bullet). Hostile pin: `common/tests/test_fr14634_harvest_adjacent_bullet_backticks.py`.
 
 ## Harvested MRB discipline
 
@@ -480,8 +481,10 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **PASS SHA advance (FR #14577 / harvest tip #14551 MOVED):** when a human-equivalent PR head advances past a prior PASS SHA, re-run full pin + overlap tests before `MRB PASS @` the new sha. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_7e402d945de3405e -->
 - When child Closes without hold, mrb_merge_gate linked_fr_hold_check_refs must walk Depends-on bodies one hop and label-gate open parents (hold/on-hold).
-<!-- harvest-tip:intake-in_4a8563d5f61b42f7 MOVED from harvest PR #14620 -->
-- **Post-merge MRB child PR (MRB #14540 / intake in_4a8563d5f61b42f7):** after the product PR merges, a child docs/mrb-N pin may still be DIRTY --- fold current `origin/main` keep-both on docs, re-run `jeeves/tests/test_fr14404_idle_seats_overlay_live_only.py` (and related FR #14404 pins), then PASS **held** (board + DONE, no merge) when a linked Depends-on digest issue still carries `hold` / `on-hold`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_d709a9f5504d4fb2 MOVED from harvest PR #14621 -->
 - **Live gh MRB probe skip (FR #14607 / MRB #14618 / PR #14618 / intake in_d709a9f5504d4fb2):** seat live `gh pr view` probes in `test_fr14568_*` must use `_gh_subprocess_env` with forced `GH_FORCE_TTY=0` and `pytest.skip` when the default fixture PR is not OPEN (env override for the probe PR number). Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
+<!-- harvest-tip:intake-in_4a8563d5f61b42f7 MOVED from harvest PR #14620 -->
+- **Post-merge MRB child PR (MRB #14540 / intake in_4a8563d5f61b42f7):** after the product PR merges, a child docs/mrb-N pin may still be DIRTY --- fold current `origin/main` keep-both on docs, re-run `jeeves/tests/test_fr14404_idle_seats_overlay_live_only.py` (and related FR #14404 pins), then PASS **held** (board + DONE, no merge) when a linked Depends-on digest issue still carries `hold` / `on-hold`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_4be3d835b73e476d -->
+- **mrb_merge_gate Depends-on load (intake in_4be3d835b73e476d / Refs #14623):** Depends-on walks in `mrb_merge_gate.py` must call `_load_common_depends_on()`, never bare `import depends_on`, when jeeves monitor tests poison `sys.path`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-lessons-eof -->

@@ -25,15 +25,8 @@ public static class EarBehavior
             + " " + channel + " " + nick + " " + Scrub(text);
     }
 
-    public static bool IsAircReply(string nick, string text)
-    {
-        if (!nick.EndsWith("_console", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-        var body = text.Trim();
-        return body == "out" || body == "err" || body == "DONE" || body.StartsWith("UPDATE ", StringComparison.Ordinal);
-    }
+    public static bool IsAircReply(string nick, string text) =>
+        AircReplies.IsConsoleNick(nick) && AircReplies.IsReplyBody(text);
 
     public static string FileHandshake(string line)
     {

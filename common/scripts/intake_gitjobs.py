@@ -21,10 +21,19 @@ def intake_title_key(title: str, machine: str = "") -> str:
     if machine:
         text = text.replace(machine, " ")
 
+    collapse_stall_pid_digits = text.startswith("stall:")
+
     def _digit_repl(match: re.Match[str]) -> str:
         prefix = text[: match.start()].rstrip()
         prev_word = prefix.rsplit(None, 1)[-1] if prefix else ""
         if prev_word.rstrip(":") in _KEEP_TITLE_COUNTER_AFTER or prev_word == "#":
+            return match.group(0)
+        # FR #14644: ping keys like zmed-alive-1612 must stay distinct from zmed-alive-140211.
+        if (
+            not collapse_stall_pid_digits
+            and match.start() > 0
+            and text[match.start() - 1] == "-"
+        ):
             return match.group(0)
         return " "
 

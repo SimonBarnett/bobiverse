@@ -590,11 +590,12 @@ def _maybe_auto_close(home: Path, entry: dict[str, Any], *, now: datetime | None
     if when - hb <= timeout:
         return entry
     closed = dict(entry)
-    closed["end"] = _iso(hb)
+    start = _parse_iso(str(entry.get("start") or "")) or hb
+    # FR #14645: bill through auto-close time, not the stale last_heartbeat (often
+    # the create stamp when the agent never POSTed heartbeat).
+    closed["end"] = _iso(when)
     closed["status"] = "auto_closed"
-    closed["duration_minutes"] = _derive_duration(
-        _parse_iso(str(entry.get("start") or "")) or hb, hb
-    )
+    closed["duration_minutes"] = _derive_duration(start, when)
     closed["updated_at"] = _iso(when)
     _write_entry(home, closed)
     return closed

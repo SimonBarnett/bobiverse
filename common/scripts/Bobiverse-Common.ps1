@@ -5266,6 +5266,20 @@ function Resolve-BobiverseHoursVendorIconLocation {
     return ''
 }
 
+function Resolve-BobiverseAskVendorIconExe {
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    $exe = Join-Path $InstallRoot 'vendor\ask\AskAgent.exe'
+    if (Test-Path -LiteralPath $exe -PathType Leaf) { return $exe }
+    return ''
+}
+
+function Resolve-BobiverseAskVendorIconLocation {
+    param([Parameter(Mandatory)][string]$InstallRoot)
+    $exe = Resolve-BobiverseAskVendorIconExe -InstallRoot $InstallRoot
+    if ($exe) { return ($exe + ',0') }
+    return ''
+}
+
 # FR #13958: Start Menu Priority target/icon match tray Agents > Priority (FR #13928 resolver).
 function Resolve-BobiverseShortcutPriorityAgentExe {
     param([Parameter(Mandatory)][string]$InstallRoot)
@@ -5515,6 +5529,10 @@ function Get-BobiverseShortcutSpec {
         $jeevesIcoLoc = Resolve-BobiverseJeevesVendorIconLocation -InstallRoot $InstallRoot
         if (-not $jeevesIcoLoc) { $jeevesIcoLoc = $butlerIco }
         Add-Spec 'Jeeves' $jeevesExe "--root `"$jeevesRoot`"" $jeevesRoot 'Agents > Jeeves (same JeevesAgent.exe as the systray)' $jeevesIcoLoc
+        $askExe = Join-Path $InstallRoot 'vendor\ask\AskAgent.exe'
+        $askIcoLoc = Resolve-BobiverseAskVendorIconLocation -InstallRoot $InstallRoot
+        if (-not $askIcoLoc) { $askIcoLoc = $ico }
+        Add-Spec 'Ask' $askExe '' (Split-Path -Parent $askExe) 'Agents > Ask (AskAgent.exe embedded question-mark icon)' $askIcoLoc
         $hoursExe = Join-Path $InstallRoot 'vendor\hours\HoursAgent.exe'
         $hoursIcoLoc = Resolve-BobiverseHoursVendorIconLocation -InstallRoot $InstallRoot
         if (-not $hoursIcoLoc) { $hoursIcoLoc = $ico }
@@ -5784,6 +5802,17 @@ function Get-BobiverseBobTrayAgentsVendorTable {
             EnvReleaseTag = 'BOB_JEEVES_AGENT_RELEASE_TAG'
             CsStartFn    = 'StartJeevesExe'
             WatchStartFn = 'Start-BobTrayJeevesExe'
+        }
+        [pscustomobject]@{
+            Id           = 'ask'
+            MenuLabel    = 'Ask'
+            VendorRel    = 'vendor\ask\AskAgent.exe'
+            UpstreamRepo = 'SimonBarnett/ask-mcp'
+            ReleaseAsset = 'AskAgent.exe'
+            ManifestRel  = 'ask\AskAgent.MANIFEST.json'
+            EnvReleaseTag = 'BOB_ASK_AGENT_RELEASE_TAG'
+            CsStartFn    = 'StartAskExe'
+            WatchStartFn = 'Start-BobTrayAskExe'
         }
         [pscustomobject]@{
             Id           = 'hours'
@@ -6063,8 +6092,9 @@ function Copy-BobTrayVendorExes {
       FR #9468 / #9598 / #9689: mirror Plan/Priority/Jeeves MSI payloads into tray vendor\ paths.
     .DESCRIPTION
       TipForm Agents > Plan starts vendor\plan\PlanAgent.exe (FR #9605 / #9641); Priority starts
-      vendor\priority\PriorityAgent.exe; Jeeves starts vendor\jeeves\JeevesAgent.exe (FR #9689).
-      Pack stages plan\PlanAgent.exe, priority\PriorityAgent.exe, and jeeves\JeevesAgent.exe
+      vendor\priority\PriorityAgent.exe; Jeeves starts vendor\jeeves\JeevesAgent.exe (FR #9689);
+      Ask starts vendor\ask\AskAgent.exe (FR #14538).
+      Pack stages plan\PlanAgent.exe, priority\PriorityAgent.exe, jeeves\JeevesAgent.exe, and ask\AskAgent.exe
       (FR #9354 / #9689). This helper mirrors those into vendor\ (PlanAgent.exe only - never bob-plan.exe;
       FR #9598) plus MANIFEST/sha256 sidecars documenting skills-visionary plan-* / priority-mcp
       launcher-* / jeeves-mcp launcher-* tags. -Require throws when sources are missing (pack/MSI).
@@ -6078,10 +6108,12 @@ function Copy-BobTrayVendorExes {
     $planSrc = Join-Path $Root 'plan\PlanAgent.exe'
     $priSrc = Join-Path $Root 'priority\PriorityAgent.exe'
     $jeevesSrc = Join-Path $Root 'jeeves\JeevesAgent.exe'
+    $askSrc = Join-Path $Root 'ask\AskAgent.exe'
     $hoursSrc = Join-Path $Root 'hours\HoursAgent.exe'
     $vendorPlan = Join-Path $Root 'vendor\plan'
     $vendorPri = Join-Path $Root 'vendor\priority'
     $vendorJeeves = Join-Path $Root 'vendor\jeeves'
+    $vendorAsk = Join-Path $Root 'vendor\ask'
     $vendorHours = Join-Path $Root 'vendor\hours'
     $missing = New-Object System.Collections.Generic.List[string]
 
@@ -6159,6 +6191,24 @@ function Copy-BobTrayVendorExes {
         [void]$missing.Add('jeeves\JeevesAgent.exe')
     }
 
+    if (Test-Path -LiteralPath $askSrc -PathType Leaf) {
+        New-Item -ItemType Directory -Force -Path $vendorAsk | Out-Null
+        Copy-Item -LiteralPath $askSrc -Destination (Join-Path $vendorAsk 'AskAgent.exe') -Force
+        $askMan = Join-Path $Root 'ask\AskAgent.MANIFEST.json'
+        if (Test-Path -LiteralPath $askMan -PathType Leaf) {
+            Copy-Item -LiteralPath $askMan -Destination (Join-Path $vendorAsk 'AskAgent.MANIFEST.json') -Force
+        }
+        $sha = & $shaOf (Join-Path $vendorAsk 'AskAgent.exe')
+        [IO.File]::WriteAllText(
+            (Join-Path $vendorAsk 'AskAgent.exe.sha256'),
+            ($sha + '  AskAgent.exe' + [Environment]::NewLine),
+            (New-Object System.Text.UTF8Encoding $false)
+        )
+        Write-Host ('INFO FR #14538 staged vendor\ask\AskAgent.exe sha256={0}' -f $sha)
+    } else {
+        [void]$missing.Add('ask\AskAgent.exe')
+    }
+
     if (Test-Path -LiteralPath $hoursSrc -PathType Leaf) {
         New-Item -ItemType Directory -Force -Path $vendorHours | Out-Null
         Copy-Item -LiteralPath $hoursSrc -Destination (Join-Path $vendorHours 'HoursAgent.exe') -Force
@@ -6178,7 +6228,7 @@ function Copy-BobTrayVendorExes {
     }
 
     if ($missing.Count -gt 0) {
-        $msg = 'FR #9468/#9689/#14415 vendor tray exes missing sources: ' + ($missing -join ', ')
+        $msg = 'FR #9468/#9689/#14538/#14415 vendor tray exes missing sources: ' + ($missing -join ', ')
         if ($Require) { throw $msg }
         Write-Host ('WARN ' + $msg)
         return @{ ok = $false; missing = @($missing) }
@@ -6210,9 +6260,11 @@ function Get-BobiverseAgentBaseBesideAgentRelativeDirs {
         'plan',
         'priority',
         'jeeves',
+        'ask',
         'vendor\plan',
         'vendor\priority',
-        'vendor\jeeves'
+        'vendor\jeeves',
+        'vendor\ask'
     )
 }
 
@@ -6223,9 +6275,11 @@ function Get-BobiverseAgentExeNameForAgentBaseDir {
         '^plan$' { return 'PlanAgent.exe' }
         '^priority$' { return 'PriorityAgent.exe' }
         '^jeeves$' { return 'JeevesAgent.exe' }
+        '^ask$' { return 'AskAgent.exe' }
         '^vendor\\plan$' { return 'PlanAgent.exe' }
         '^vendor\\priority$' { return 'PriorityAgent.exe' }
         '^vendor\\jeeves$' { return 'JeevesAgent.exe' }
+        '^vendor\\ask$' { return 'AskAgent.exe' }
         default { return '' }
     }
 }

@@ -2837,7 +2837,7 @@ namespace BobDialogs
                 try
                 {
                     MessageBox.Show(
-                        "AskAgent.exe not found at:\r\n" + exe,
+                        "AskAgent.exe not found at:\r\n" + exe + "\r\n\r\nInstall or repair the bob MSI (FR #14538 / ask-mcp).",
                         "Ask - missing exe",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Warning);

@@ -140,6 +140,8 @@ public static class EarSecret
 
 public sealed class EarDialRequest
 {
+    public const int OutboxPollSeconds = 1;
+
     public string Url { get; init; } = "wss://wsirc.ntsa.uk/";
     public string Nick { get; init; } = "";
     public string User { get; init; } = "bob";
@@ -147,6 +149,7 @@ public sealed class EarDialRequest
     public string? ServerPassword { get; init; }
     public string? SaslUser { get; init; }
     public string? SaslPassword { get; init; }
+    public string? Home { get; init; }
     public string? OutboxPath { get; init; }
     public string? PosPath { get; init; }
     public bool StopAfterJoin { get; init; }
@@ -249,7 +252,92 @@ public static class EarDial
         }
         var uri = new Uri(req.Url);
         await socket.ConnectAsync(uri, cancellationToken).ConfigureAwait(false);
-        Task Send(string line) => socket.SendTextAsync(EarWire.Frame(line), cancellationToken);
+        var home = req.Home;
+        if (string.IsNullOrWhiteSpace(home) && !string.IsNullOrWhiteSpace(req.OutboxPath))
+        {
+            home = Path.GetDirectoryName(req.OutboxPath);
+        }
+        var sendLock = new SemaphoreSlim(1, 1);
+        CancellationTokenSource? outboxCts = null;
+        Task? outboxLoopTask = null;
+        var joinedForOutbox = 0;
+        async Task Send(string line)
+        {
+            await sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await socket.SendTextAsync(EarWire.Frame(line), cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                sendLock.Release();
+            }
+        }
+        void DrainOutbox()
+        {
+            if (string.IsNullOrEmpty(req.OutboxPath) || string.IsNullOrEmpty(req.PosPath) || !socket.IsOpen)
+            {
+                return;
+            }
+            sendLock.Wait(cancellationToken);
+            try
+            {
+                var options = new OutboxDrainOptions { Home = home, EarNick = req.Nick };
+                var result = OutboxPump.Drain(req.OutboxPath, req.PosPath, (target, body) =>
+                {
+                    var wire = target.Length == 0 ? body : "PRIVMSG " + target + " :" + body;
+                    socket.SendTextAsync(EarWire.Frame(wire), cancellationToken).GetAwaiter().GetResult();
+                }, options);
+                if (result.Sent > 0 || result.Dropped > 0)
+                {
+                    log("outbox sent=" + result.Sent + " dropped=" + result.Dropped);
+                }
+            }
+            finally
+            {
+                sendLock.Release();
+            }
+        }
+        void StartOutboxLoop()
+        {
+            if (outboxLoopTask != null)
+            {
+                return;
+            }
+            outboxCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var loopToken = outboxCts.Token;
+            outboxLoopTask = Task.Run(async () =>
+            {
+                while (!loopToken.IsCancellationRequested)
+                {
+                    try
+                    {
+                        if (Volatile.Read(ref joinedForOutbox) != 0)
+                        {
+                            DrainOutbox();
+                        }
+                    }
+                    catch (OperationCanceledException) when (loopToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        log("ERROR outbox-loop " + ex.GetType().Name);
+                    }
+                    try
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(EarDialRequest.OutboxPollSeconds), loopToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                }
+            }, loopToken);
+        }
+        try
+        {
         var nickSent = false;
         async Task SendNick()
         {
@@ -360,6 +448,18 @@ public static class EarDial
                 }
                 if (announced && EarInbound.TryPrivmsg(line, req.Nick, out var spoken))
                 {
+                    if (spoken.IsPm && EarBehavior.IsAircReply(spoken.Nick, spoken.Text))
+                    {
+                        try
+                        {
+                            AircReplies.Append(home, spoken.Nick, spoken.Text);
+                        }
+                        catch (Exception)
+                        {
+                            log("WARN airc-replies append failed");
+                        }
+                        continue;
+                    }
                     var pong = EarBehavior.ShopPingReply(spoken.Text, req.Nick, req.Machine);
                     if (pong != null)
                     {
@@ -478,8 +578,10 @@ public static class EarDial
                             log("names-ask " + shop);
                             await Send("NAMES " + shop).ConfigureAwait(false);
                         }
+                        Interlocked.Exchange(ref joinedForOutbox, 1);
+                        StartOutboxLoop();
                     }
-                    Drain(req, socket, log, cancellationToken);
+                    DrainOutbox();
                     if (req.StopAfterJoin)
                     {
                         return;
@@ -487,22 +589,31 @@ public static class EarDial
                 }
             }
         }
-    }
-
-    static void Drain(EarDialRequest req, IEarSocket socket, Action<string> log, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrEmpty(req.OutboxPath) || string.IsNullOrEmpty(req.PosPath))
-        {
-            return;
         }
-        var result = OutboxPump.Drain(req.OutboxPath, req.PosPath, (target, body) =>
+        finally
         {
-            var line = target.Length == 0 ? body : "PRIVMSG " + target + " :" + body;
-            socket.SendTextAsync(EarWire.Frame(line), cancellationToken).GetAwaiter().GetResult();
-        });
-        if (result.Sent > 0 || result.Dropped > 0)
-        {
-            log("outbox sent=" + result.Sent + " dropped=" + result.Dropped);
+            if (outboxCts != null)
+            {
+                try
+                {
+                    outboxCts.Cancel();
+                }
+                catch (Exception)
+                {
+                }
+                outboxCts.Dispose();
+            }
+            if (outboxLoopTask != null)
+            {
+                try
+                {
+                    await outboxLoopTask.ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                }
+            }
+            sendLock.Dispose();
         }
     }
 }

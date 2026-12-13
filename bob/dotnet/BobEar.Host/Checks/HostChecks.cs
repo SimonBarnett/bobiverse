@@ -89,12 +89,18 @@ public static class HostChecks
         var longCmd = new string('x', 500);
         File.WriteAllText(box, "PRIVMSG #redqueen :hello\nPRIVMSG redqueen_console :" + longCmd + "\nPRIVMSG #redqueen :tail");
         var lines = new List<string>();
-        var result = OutboxPump.Drain(box, pos, (target, body) => lines.Add(target + "=" + body));
+        var result = OutboxPump.Drain(
+            box,
+            pos,
+            (target, body) => lines.Add(target + "=" + body),
+            new OutboxDrainOptions { Home = home, EarNick = "Bob-redqueen" });
         Console.WriteLine("sent=" + result.Sent);
         Console.WriteLine("dropped=" + result.Dropped);
         Console.WriteLine(result.Held > 0 ? "held=yes" : "held=no");
         Console.WriteLine("lines=" + lines.Count);
         Console.WriteLine(lines.Contains("#redqueen=hello") ? "hello=yes" : "hello=no");
+        var replies = Path.Combine(home, "airc-replies.jsonl");
+        Console.WriteLine(File.Exists(replies) ? "airc-replies=yes" : "airc-replies=no");
         return 0;
     }
 
@@ -141,6 +147,9 @@ public static class HostChecks
         var sentence = SeatWire.FailureSentence("The term 'agent.exe' is not recognized as the name of a cmdlet, function, script file, or operable program.");
         Console.WriteLine("sentence=" + sentence);
         Console.WriteLine("signin=" + SeatWire.NotStarted("0;grok\nGrok Build\nChoose a sign-in method\nSign in with Grok"));
+        Console.WriteLine("transient-thinking=" + (SeatWire.IsTransientSessionAbort("agent exited while still thinking") ? "yes" : "no"));
+        Console.WriteLine("transient-start=" + (SeatWire.IsTransientSessionAbort("agent exited during session start") ? "yes" : "no"));
+        Console.WriteLine("transient-http=" + (SeatWire.IsTransientSessionAbort("http-400") ? "yes" : "no"));
         var root = Path.Combine(Path.GetTempPath(), "seat-net-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root, "VERSION"), "3.0.2065\n");

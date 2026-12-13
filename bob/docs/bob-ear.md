@@ -108,6 +108,8 @@ Park drafts: `bob/docs/fr/digest-ear-publish/` (Refs, not Closes, for impl FRs).
 
 When `bob-ear` stays up but `home\outbox.txt` grows while `outbox.txt.pos` stops updating for about `BOB_OUTBOX_STALL_S` (default 90s), `watch_outbox_stall` logs `WARN outbox-stall`, reloads the on-disk cursor (`load_outbox_pos`), restarts a dead outbox-loop thread, or calls `recv_idle_reconnect` on a live thread. Monitor `ircbob_ear` reports `outbox-stall` (not frozen `*_console` / airc silence — see FR #14171).
 
+**FR #14642 (net `bob-ear.exe`):** the WSS host drains `home\outbox.txt` on a 1s background loop after JOIN (not only when inbound IRC lines arrive). It appends incoming `*_console` `out`/`err`/`DONE`/`UPDATE` PMs to `home\airc-replies.jsonl` like the Python ear, and writes synthetic `too_long` err/DONE rows when an over-long `*_console` PRIVMSG is dropped.
+
 ## Outbox (send) â€” identical on every machine
 
 UTF-8 **no BOM**. Append one complete line per send to `<bob home>\outbox.txt`. Only lines starting with `PRIVMSG ` are sent raw (same interface on Ionos / MarchHare / Flamingo):

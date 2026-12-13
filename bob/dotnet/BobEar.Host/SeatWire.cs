@@ -190,6 +190,14 @@ public static class SeatWire
         return "";
     }
 
+    /// <summary>FR #14572: TUI session abort is a crash, not a job failure — retry, do not GIVEUP.</summary>
+    public static bool IsTransientSessionAbort(string? reason)
+    {
+        var text = (reason ?? "").Trim();
+        return text.Equals("agent exited while still thinking", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("agent exited during session start", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static string ExitReason(string? blob, string code)
     {
         var stuck = NotStarted(blob);
