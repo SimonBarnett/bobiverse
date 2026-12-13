@@ -34,6 +34,7 @@ def test_fr14016_keep_issued_releases_offer():
     chunk = src.split("public static void KeepIssued", 1)[1].split(
         "public static void ReleaseOffer", 1
     )[0]
+    assert "FinishedByNick" in chunk
     assert "ReleaseOffer(repo, kind, number)" in chunk
 
 

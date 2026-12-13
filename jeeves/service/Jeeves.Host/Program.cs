@@ -350,6 +350,55 @@ public static class Program
                 var pinAfter = File.ReadAllText(Path.Combine(pinDir, "offer-pins.json"));
                 Console.WriteLine("done-pin=" + (pinAfter.Contains("|99", StringComparison.Ordinal) ? "held" : "clear"));
                 return 0;
+            case "bored-already-finished":
+                var afDir = Path.Combine(Path.GetTempPath(), "jeeves-af-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(afDir);
+                File.WriteAllText(
+                    Path.Combine(afDir, "queue.json"),
+                    "{\"unaccepted\":["
+                    + "{\"repo\":\"SimonBarnett/hours-mcp\",\"task\":\"MRB\",\"id\":\"#67\",\"offered_to\":\"marchhare-cursor1\"},"
+                    + "{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#2\"}"
+                    + "],\"done\":[]}");
+                File.WriteAllText(
+                    Path.Combine(afDir, "work.json"),
+                    "{\"work\":["
+                    + "{\"repo\":\"SimonBarnett/hours-mcp\",\"task\":\"MRB\",\"issue_id\":\"#67\"},"
+                    + "{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"issue_id\":\"#3\"}"
+                    + "]}");
+                File.WriteAllText(Path.Combine(afDir, "focus.json"), "{\"strict\":false,\"repos\":{}}");
+                Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", Path.Combine(afDir, "queue.json"));
+                Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(afDir, "work.json"));
+                Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(afDir, "focus.json"));
+                var afQ = StatusFacts.WithDiskCounts(new StubQueue());
+                var mhSeat = new SeatView("marchhare-cursor1", "marchhare", "idle", true, false, "");
+                afQ.Finish(
+                    mhSeat,
+                    "NACK",
+                    "MRB",
+                    "SimonBarnett/hours-mcp",
+                    67,
+                    "reason=already finished SimonBarnett/hours-mcp#67");
+                var queueAfter = File.ReadAllText(Path.Combine(afDir, "queue.json"));
+                Console.WriteLine("pin-clear=" + (queueAfter.Contains("marchhare-cursor1", StringComparison.Ordinal) ? "held" : "clear"));
+                var mhNext = afQ.OfferBored(mhSeat);
+                Console.WriteLine("mh-next=" + (mhNext.Row is null ? "" : mhNext.Row.Kind + "#" + mhNext.Row.Number + "@" + mhNext.Row.Repo));
+                var flNext = afQ.OfferBored(new SeatView("flamingo-cursor1", "flamingo", "idle", true, false, ""));
+                Console.WriteLine("fl-mrb=" + (flNext.Row is null ? "" : flNext.Row.Kind + "#" + flNext.Row.Number));
+                var mhAgain = afQ.OfferBored(mhSeat);
+                Console.WriteLine("mh-again=" + (mhAgain.Row is null ? "" : mhAgain.Row.Kind + "#" + mhAgain.Row.Number));
+                if (mhNext.Row is null || mhNext.Row.Number == 67)
+                {
+                    return 1;
+                }
+                if (flNext.Row is null || flNext.Row.Number != 67)
+                {
+                    return 1;
+                }
+                if (mhAgain.Row is not null && mhAgain.Row.Number == 67)
+                {
+                    return 1;
+                }
+                return 0;
             case "note-done":
                 if (!int.TryParse(args.ElementAtOrDefault(3), out var doneNumber))
                 {
