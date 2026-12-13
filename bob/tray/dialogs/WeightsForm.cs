@@ -16,7 +16,7 @@ namespace BobDialogs
     {
         // Shared with --dump-weights-columns (exact order is BOB-12 S1 acceptance).
         public static readonly string[] McpIds = new string[] {
-            "plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp",
+            "plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp", "hours-mcp",
             "workiq", "aws-mcp", "ionoscloud-docs"
         };
 
@@ -40,6 +40,7 @@ namespace BobDialogs
             { "priority-mcp", new[] { "Priority", "https://priority-mcp.ntsa.uk/mcp", "Priority catalog and skills" } },
             { "bob-mcp", new[] { "Bob", "https://bob-mcp.ntsa.uk/mcp", "Bob fleet skills" } },
             { "jeeves-mcp", new[] { "Jeeves", "https://jeeves-mcp.ntsa.uk/mcp", "Jeeves chair catalog and health" } },
+            { "hours-mcp", new[] { "Hours", "https://hours-mcp.ntsa.uk/mcp", "Hours agent catalog and skills" } },
             { "workiq", new[] { "Work IQ", "https://workiq.svc.cloud.microsoft/mcp", "Outlook mail, calendar, and Teams as the signed-in user" } },
             { "aws-mcp", new[] { "AWS", "https://aws-mcp.us-east-1.api.aws/mcp", "AWS account tools" } },
             { "ionoscloud-docs", new[] { "IONOS Cloud docs", "https://docs.ionos.com/cloud/~gitbook/mcp", "IONOS Cloud public documentation" } },

@@ -1225,7 +1225,7 @@ namespace BobDialogs
 
 
         static readonly string[] McpIds = new string[] {
-            "plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp",
+            "plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp", "hours-mcp",
             "workiq", "aws-mcp", "ionoscloud-docs"
         };
 
