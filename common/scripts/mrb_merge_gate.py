@@ -789,11 +789,17 @@ _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def _gh_subprocess_env() -> dict[str, str]:
-    """Disable gh ANSI coloring when stdout is captured (FR #14562 class)."""
+    """Disable gh ANSI coloring when stdout is captured (FR #14562 / #14568).
+
+    Force overrides: parent shells that export ``GH_FORCE_TTY=1`` (common on Windows
+    cloud seats) still break ``json.loads`` on ``gh pr view --json`` stdout when only
+    ``setdefault`` is used. Fleet ``gh`` 2.x on Windows has no ``--color`` flag;
+    env overrides plus ``json_object_from_gh_stdout`` ANSI strip are the supported path.
+    """
     env = dict(os.environ)
-    env.setdefault("NO_COLOR", "1")
-    env.setdefault("CLICOLOR", "0")
-    env.setdefault("GH_FORCE_TTY", "0")
+    env["NO_COLOR"] = "1"
+    env["CLICOLOR"] = "0"
+    env["GH_FORCE_TTY"] = "0"
     return env
 
 
@@ -825,7 +831,7 @@ def fetch_pr_merge_snapshot(
     attempts: int | None = None,
     sleeper: Callable[[float], None] | None = None,
 ) -> dict[str, Any]:
-    """Live PR merge state via ``gh pr view`` (FR #11168 / #14562 / #14563)."""
+    """Live PR merge state via ``gh pr view`` (FR #11168 / #14562 / #14563 / #14568)."""
     cmd = [
         "gh",
         "pr",
@@ -917,7 +923,16 @@ def invoke_gh_pr_merge(
     if ok_b and why_b in {"merged", "auto_merge_armed"}:
         return 0
 
-    cmd = ["gh", "pr", "merge", str(num), "--repo", str(repo), "--auto", "--merge"]
+    cmd = [
+        "gh",
+        "pr",
+        "merge",
+        str(num),
+        "--repo",
+        str(repo),
+        "--auto",
+        "--merge",
+    ]
     if run is None:
         proc = subprocess.run(
             cmd,
