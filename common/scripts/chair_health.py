@@ -459,6 +459,67 @@ def ensure_default_medium_focus(
     fi.save_focus(home, doc)
 
 
+def ensure_priority_customer_focus(
+    home: Path,
+    *,
+    fetch_json=None,
+    topic_repos: set[str] | frozenset[str] | None = None,
+) -> int:
+    """Union ``priority-customer`` topic repos into focus low and resync list (FR #14669).
+
+    When ``fetch_json`` is set, refresh the topic set once (call before ``discover_repos``).
+    Missing repos get ``low`` (priority 9). Existing high or medium focus is never lowered.
+    Returns how many repos gained a new low focus entry.
+    """
+    import focus_ignore as fi
+    import gitclaim
+    import priority_customer as pc
+
+    home = Path(home)
+    if topic_repos is None:
+        if fetch_json is not None:
+            pc.refresh_topic_repos(home, fetch_json=fetch_json)
+        names = pc.load_topic_repos(home)
+    else:
+        names = set(topic_repos)
+    if not names:
+        return 0
+    canon_names: list[str] = []
+    for raw in names:
+        canon = gitclaim.canonical_queue_repo(str(raw).strip())
+        if gitclaim.REPO_RE.fullmatch(canon):
+            canon_names.append(canon)
+    canon_names = list(dict.fromkeys(canon_names))
+    if canon_names:
+        ensure_resync_repos_file(home, defaults=tuple(canon_names))
+    low = fi.NAMED_PRIORITY["low"]
+    doc = fi.load_focus(home)
+    repos = dict(doc.get("repos") or {})
+    added = 0
+    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    for name in canon_names:
+        norm = fi.normalize_repo(name)
+        if not norm:
+            continue
+        existing = fi.repo_priority(doc, norm)
+        if existing is not None and existing < low:
+            continue
+        if existing == low:
+            continue
+        match_key = None
+        for rk in repos:
+            if fi.repo_match(rk, norm):
+                match_key = rk
+                break
+        key = match_key or norm
+        repos[key] = {"priority": low, "label": "low", "ts": ts}
+        added += 1
+    if added:
+        doc["repos"] = repos
+        fi.save_focus(home, doc)
+    return added
+
+
 def configured_repos(home: Path) -> list[str]:
     import gitclaim
     names: list[str] = []
@@ -647,6 +708,10 @@ def resync_cycle(
         getter = fetch_json
     # FR #180: drop skill/harvest/safe-to-close junk before GitHub merge so they cannot be re-offered.
     pruned = gitclaim.prune_unassignable_queue(home)
+    try:
+        ensure_priority_customer_focus(home, fetch_json=getter)
+    except Exception as exc:  # noqa: BLE001 - never block reconcile
+        _log(f"WARN priority_customer_focus: {type(exc).__name__}: {exc}")
     repos = discover_repos(home, owners, getter, ignored)
     if not repos:
         return {"ok": True, "unaccepted": len(gitclaim.load_unaccepted(home)), "added": 0, "dropped": 0,
