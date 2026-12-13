@@ -474,6 +474,25 @@ public static class StatusFacts
 
     static readonly Dictionary<string, HashSet<string>> FinishedByNick = new(StringComparer.OrdinalIgnoreCase);
 
+    internal static bool IsAlreadyFinishedNackReason(string? detail)
+    {
+        if (string.IsNullOrWhiteSpace(detail))
+        {
+            return false;
+        }
+        var text = detail.Trim().ToLowerInvariant().Replace('_', ' ');
+        if (text.StartsWith("reason=", StringComparison.Ordinal))
+        {
+            text = text["reason=".Length..].Trim();
+        }
+        var token = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        if (token == "already-finished" || token.StartsWith("already-finished", StringComparison.Ordinal))
+        {
+            return true;
+        }
+        return text.Contains("already finished", StringComparison.Ordinal);
+    }
+
     public static HashSet<string> SkipKeys(string nick)
     {
         var copy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1344,16 +1363,18 @@ public static class StatusFacts
         {
             ClearPending(seat.Nick);
             var nack = verb.Equals("NACK", StringComparison.OrdinalIgnoreCase);
+            var alreadyFinished = nack && IsAlreadyFinishedNackReason(detail);
             // FR #14048: never move open MRB/FR rows to done[] from NACK / already-finished / DONE alone.
             if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase))
             {
                 NoteDone(kind, repo, number, "");
             }
-            if (nack)
+            if (nack && !alreadyFinished)
             {
                 DropGitjobs(kind, repo, number);
             }
-            if (verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
+            if (alreadyFinished
+                || verb.Equals("DONE", StringComparison.OrdinalIgnoreCase)
                 || nack
                 || verb.Equals("GIVEUP", StringComparison.OrdinalIgnoreCase))
             {
