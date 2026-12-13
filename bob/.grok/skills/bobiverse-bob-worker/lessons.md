@@ -128,4 +128,6 @@ Moved so SKILL.md stays under the 65536-byte skill-dag cap (MRB #8632).
 - After tray Workers removal, guard VISION S2 + bobiverse-bob-worker Start-it with test_fr11372 string tests; umbrella bobiverse-bob skill is a separate doc FR
 <!-- harvest-tip:intake-in_ens_cafb6fd3bd43 -->
 - Agents>Jeeves: JeevesAgent.exe needs --root J:\ only; bob MCP must be bob-mcp.ntsa.uk not bob.ntsa.uk/mcp (502); vendor jeeves-mcp JeevesAgent >= v1.0.1 (soft doctor, no FATAL on bob down).
+<!-- harvest-tip:intake-in_1562a7327cea4137 -->
+- bob-worker done-miss GIVEUP after ACK
 <!-- harvest-lessons-eof -->
