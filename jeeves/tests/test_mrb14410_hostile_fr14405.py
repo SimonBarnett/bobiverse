@@ -25,3 +25,36 @@ def test_mrb14410_dual_304_invalidate_documented_in_gitclaim():
     text = (root / "common" / "scripts" / "gitclaim.py").read_text(encoding="utf-8")
     assert "FR #14405" in text
     assert "invalidate_repo_list_etags" in text
+
+
+def test_mrb14410_open_catalog_skips_titleless_skipped_resync(tmp_path, monkeypatch):
+    """Hostile: titleless skipped_resync catalog stubs must not heal as open PRs."""
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    import stuck_job_sweep as sjs
+
+    sjs.write_open_catalog(
+        tmp_path,
+        [
+            {
+                "repo": "SimonBarnett/jeeves-mcp",
+                "id": "#55",
+                "kind": "pr",
+                "rule": "skipped_resync",
+                "title": "",
+                "draft": False,
+            },
+            {
+                "repo": "SimonBarnett/jeeves-mcp",
+                "id": "#56",
+                "kind": "pr",
+                "title": "lesson(harvest): real open tip",
+                "draft": False,
+            },
+        ],
+    )
+    blobs = gitclaim._open_catalog_pull_blobs_for_repo(
+        tmp_path, "SimonBarnett/jeeves-mcp"
+    )
+    nums = {b["number"] for b in blobs}
+    assert 55 not in nums
+    assert 56 in nums
