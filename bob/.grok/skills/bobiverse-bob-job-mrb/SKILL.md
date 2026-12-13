@@ -288,6 +288,7 @@ Checks:
 4. Prefer a regression test that asserts a distinctive phrase from the restored bullet remains contiguous.
 5. BEL / C0 control characters can corrupt product names in skill bullets (for example BEL + `"irc.exe"` makes `airc.exe` read as `irc.exe`). Hostile-pin the correct spelling (`airc.exe`) and reject the corrupted form (`irc.exe`) in the same AV / install window (FR #4215 / MRB #4220). Prefer ASCII wording; do not park this playbook under `harvest/SKILL.md` --- fold it here.
 6. **Held vision/docs FAIL on FR #6384 control chars (MRB #11001 / harvest tip #11017 MOVED):** when a held vision or docs PR fails for stray control bytes in `jeeves/docs`, fast-forward the fix tip onto the docs branch and push; gate with `jeeves/tests/test_fr6384_docs_no_control_chars.py` before PASS. Do not park this playbook under `harvest/SKILL.md`.
+7. **Harvest-tip fold / adjacent bullets (FR #14634 / MRB #14623):** when appending or folding a `<!-- harvest-tip:... -->` block next to existing harvested bullets, re-copy **unchanged** neighboring bullets from `origin/main` (`git show origin/main:<path>`) instead of trusting the pre-edit buffer --- tab or partial retypes strip backticks and can eat the first character after a tab (example: `test_fr14568_*` -> tab + `est_fr14568_*`, bare `gh pr view` / `_gh_subprocess_env` on the **Live gh MRB probe skip** bullet). Hostile pin: `common/tests/test_fr14634_harvest_adjacent_bullet_backticks.py`.
 
 ## Harvested MRB discipline
 
