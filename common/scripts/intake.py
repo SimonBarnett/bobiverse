@@ -3170,6 +3170,100 @@ def filter_mrb_fr_digest_hold_lessons_by_main_tip_incidents(
     )
 
 
+_LESSON_CITED_INTAKE_ID_RE = re.compile(r"(?i)\bintake\s+`?(in_[0-9a-fA-F]+)")
+
+
+def cited_intake_ids_in_lesson(lesson: str) -> list[str]:
+    """Intake ids named in a lesson bullet (e.g. MRB #N / intake in_abc)."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for m in _LESSON_CITED_INTAKE_ID_RE.finditer(str(lesson or "")):
+        iid = str(m.group(1) or "").strip().lower()
+        if iid and iid not in seen:
+            seen.add(iid)
+            out.append(iid)
+    return out
+
+
+def harvest_tip_anchor_for_intake_id(intake_id: str) -> str:
+    """Canonical harvest-tip anchor id for a cited intake receipt id."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", str(intake_id or "").strip()).strip("-")
+    if not safe:
+        return ""
+    if safe.startswith("intake-"):
+        return safe
+    return f"intake-{safe}"
+
+
+def cited_intake_covered_tip_marker_for_lesson(
+    main_md: str, lesson: str
+) -> str:
+    """On-main harvest-tip anchor when the lesson cites that intake id (FR #14636)."""
+    blocks = harvest_tip_blocks_in_text(main_md)
+    if not blocks:
+        return ""
+    for iid in cited_intake_ids_in_lesson(lesson):
+        anchor = harvest_tip_anchor_for_intake_id(iid)
+        if not anchor:
+            continue
+        for on_main in blocks:
+            if on_main == anchor or on_main.startswith(anchor):
+                return on_main
+    return ""
+
+
+def filter_lessons_cited_intake_on_main(
+    main_md: str, lessons: list[str]
+) -> tuple[list[str], list[str]]:
+    """Drop lessons whose cited intake id already has a harvest-tip on main."""
+    return _filter_lessons_by_tip_incident_class(
+        main_md, lessons, cited_intake_covered_tip_marker_for_lesson
+    )
+
+
+def _late_merged_mrb_incident_class(lesson: str) -> str:
+    """Late-merge / merges-before-MRB PASS-without-merge playbook (FR #14636)."""
+    t = str(lesson or "")
+    low = _normalize_lesson_key(t)
+    if not low:
+        return ""
+    if re.search(r"(?i)late[- ]merged\s+mrb", t):
+        return "late_merged_mrb_playbook"
+    if re.search(r"(?i)pr\s+merges?\s+before\s+mrb", t):
+        has_pass = "pass board" in low or "passboard" in low.replace(" ", "")
+        has_sha = "head sha" in low or "headsha" in low.replace(" ", "")
+        has_merge_gate = (
+            "mrb_merge_gate" in low
+            or "merge gate" in low
+            or "without merge" in low
+            or "no merge" in low
+        )
+        if has_pass and has_sha and has_merge_gate:
+            return "late_merged_mrb_playbook"
+    return ""
+
+
+def late_merged_mrb_covered_tip_marker_for_lesson(
+    main_md: str, lesson: str
+) -> str:
+    """On-main harvest-tip or skill bullet for late-merged MRB playbooks."""
+    return _covered_tip_marker_for_lesson_incident(
+        main_md,
+        lesson,
+        _late_merged_mrb_incident_class,
+        scan_skill_bullets=True,
+    )
+
+
+def filter_late_merged_mrb_lessons_by_main_tip_incidents(
+    main_md: str, lessons: list[str]
+) -> tuple[list[str], list[str]]:
+    """Drop thin late-merge MRB lessons already on bobiverse-bob-job-mrb (FR #14636)."""
+    return _filter_lessons_by_tip_incident_class(
+        main_md, lessons, late_merged_mrb_covered_tip_marker_for_lesson
+    )
+
+
 def filter_lessons_not_on_main_harvest_tip_markers(
     main_md: str, lessons: list[str]
 ) -> list[str]:
@@ -6248,6 +6342,13 @@ def file_submission(
                         if mk not in seen_markers:
                             seen_markers.add(mk)
                             covered_markers.append(mk)
+                new_lessons, cited_intake_markers = filter_lessons_cited_intake_on_main(
+                    main_branch_md, new_lessons
+                )
+                for mk in cited_intake_markers:
+                    if mk not in seen_markers:
+                        seen_markers.add(mk)
+                        covered_markers.append(mk)
                 if skill_path_n == SKILL_BOOK_PATHS.get("bobiverse-bob-job-mrb"):
                     new_lessons, mrb_markers = (
                         filter_mrb_fr_digest_hold_lessons_by_main_tip_incidents(
@@ -6255,6 +6356,15 @@ def file_submission(
                         )
                     )
                     for mk in mrb_markers:
+                        if mk not in seen_markers:
+                            seen_markers.add(mk)
+                            covered_markers.append(mk)
+                    new_lessons, late_mrb_markers = (
+                        filter_late_merged_mrb_lessons_by_main_tip_incidents(
+                            main_branch_md, new_lessons
+                        )
+                    )
+                    for mk in late_mrb_markers:
                         if mk not in seen_markers:
                             seen_markers.add(mk)
                             covered_markers.append(mk)
