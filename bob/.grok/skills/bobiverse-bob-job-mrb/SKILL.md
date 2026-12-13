@@ -476,4 +476,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Cloud MEF seat-worker-host (FR #14436 / intake in_ens_cd83366f7eb4):** POSTs the Cursor cloud agent and writes DONE or GIVEUP from the run: HTTP 2xx plus FINISHED is DONE, and the pull URL stops at the first non-URL character; non-2xx is GIVEUP reason=http-<code>. Join thinking deltas raw (subword tokens already carry word spaces). Do not relay tool_call or assistant events to the shop. A replaced seat-worker-host DLL loads on the next process only. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-tip:intake-in_491a3e9790704918 -->
 - When install-tree mrb_merge_gate.py lacks --merge, run gate from the PR worktree tip script path before gh pr merge
+<!-- harvest-tip:intake-in_ens_45a93bbc647e MOVED from harvest PR #14551 / FR #14577 -->
+- **PASS SHA advance (FR #14577 / harvest tip #14551 MOVED):** when a human-equivalent PR head advances past a prior PASS SHA, re-run full pin + overlap tests before `MRB PASS @` the new sha. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-lessons-eof -->
