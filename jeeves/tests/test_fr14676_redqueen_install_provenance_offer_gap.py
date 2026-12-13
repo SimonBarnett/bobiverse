@@ -39,6 +39,7 @@ def test_fr14676_in_require_machine_issue_unpins():
 def test_fr14676_unpins_keep_both_with_fr14586_prior_gap():
     unpins = gitclaim._REQUIRE_MACHINE_ISSUE_UNPINS
     assert ("simonbarnett/bobiverse", "#14586") in unpins
+    assert ("simonbarnett/bobiverse", "#14671") in unpins
     assert ("simonbarnett/bobiverse", "#14676") in unpins
 
 
