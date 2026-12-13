@@ -15028,7 +15028,7 @@ def append_outbox_line(path: Path | str, text: str, *, retries: int = 8, delay_s
     FR #4363: drain_outbox uses os.replace while agents append; retry briefly so a
     concurrent replace / recreate does not drop ACK/DONE. Prefer share-safe writers
     (Add-BobiverseOutboxLine.ps1) on the PowerShell side.
-    FR #14578: refuse multiline / control-char payloads so thinking never glues to DONE.
+    FR #14578 / #14677: refuse multiline / non-wire payloads so thinking never glues to or pollutes DONE.
     """
     p = Path(path)
     if str(_common_scripts_dir()) not in sys.path:
