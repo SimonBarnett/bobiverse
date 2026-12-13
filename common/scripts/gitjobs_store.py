@@ -622,6 +622,36 @@ def _delete_mssql_orphans(conn, keep: set[tuple[str, str, str, str]]) -> int:
     return dropped
 
 
+
+def _closed_job_keys(raw, backend: str) -> set[tuple[str, str, str]]:
+    """Jobs already closed or merged. A later resync must not offer them again."""
+    table = "gitjobs.Job" if backend == "mssql" else "Job"
+    try:
+        cur = raw.execute(
+            f"SELECT Repo, Task, IssueId FROM {table} "
+            "WHERE LOWER(RowState) IN ('closed', 'merged')"
+        )
+        return {(str(r[0]), str(r[1]), str(r[2])) for r in cur.fetchall()}
+    except Exception:
+        return set()
+
+
+def _delete_closed_offer_twins(raw, backend: str, closed_keys: set[tuple[str, str, str]]) -> int:
+    """Remove unaccepted/accepted copies of a job SQL already marked closed."""
+    if not closed_keys:
+        return 0
+    table = "gitjobs.Job" if backend == "mssql" else "Job"
+    n = 0
+    for repo, task, issue in closed_keys:
+        cur = raw.execute(
+            f"DELETE FROM {table} WHERE Bucket IN ('unaccepted', 'accepted') "
+            "AND Repo=? AND Task=? AND IssueId=?",
+            (repo, task, issue),
+        )
+        n += int(getattr(cur, "rowcount", 0) or 0)
+    return n
+
+
 def sync_queue_document(doc: dict, *, prune_missing: bool | None = None) -> dict[str, Any]:
     """Upsert all queue buckets to gitjobs SQL.
 
@@ -653,12 +683,17 @@ def sync_queue_document(doc: dict, *, prune_missing: bool | None = None) -> dict
             return {"ok": False, "skipped": "no_connection", "upserted": 0, "deleted": 0}
         raw = store.raw
         backend = store.backend
+        closed_keys = _closed_job_keys(raw, backend)
         for row in tuples:
+            bucket, repo_k, task_k, issue_k = row[0], row[1], row[2], row[3]
+            if bucket in ("unaccepted", "accepted") and (repo_k, task_k, issue_k) in closed_keys:
+                continue
             if backend == "mssql":
                 _upsert_mssql(raw, _mssql_without_job_focus(row))
             else:
                 _upsert_sqlite(raw, row)
             upserted += 1
+        deleted += _delete_closed_offer_twins(raw, backend, closed_keys)
         if prune_missing:
             incoming_open = sum(1 for key in keep if key[0] == "unaccepted")
             try:
