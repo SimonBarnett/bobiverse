@@ -224,7 +224,7 @@ PRIVMSG #<machine> :<nick>: MRB|FIX|FR owner/repo#N <url>
 PRIVMSG #bobiverse :assign: sent <nick>: TASK owner/repo#N <url>
 ```
 
-Helper: `tools/monitor/shop_wire_assign.py` + `scripts/Send-JeevesShopAssign.ps1` + intervene `--prefer-shop-wire-on-mute` (idle_seats default on). Durable tip does **not** need live walrus (path override / fixture). **Live mute incidents** that must write the walrus chair outbox: stamp/honor `require_machine=walrus` (pair with #9871/#9872); do not tip those live ops from redqueen alone.
+Helper: `tools/monitor/shop_wire_assign.py` + `scripts/Send-JeevesShopAssign.ps1` + intervene `--prefer-shop-wire-on-mute` (idle_seats default on). Durable tip does **not** need live walrus (path override / fixture). **Live mute incidents** that must write the walrus chair outbox: stamp/honor `require_machine=walrus` (pair with #9871/#9872); do not tip those live ops from redqueen alone. **Intervene chair outbox (FR #14404):** `idle_seats --intervene` passes `BOB_CHAIR_OUTBOX` or `--chair-outbox` into `intervene_from_report`; when neither is set, intervene uses the seat outbox only (ear-relay path).
 
 **FR #8536:** when idle seats exist and `offerable_for_live_seats==0`, the check stays EXIT 0 and sets `healthy_idle_empty_offerable=true` (and `queue_needs_human_only` when every unaccepted row is needs_human). Notes say do not recycle as hung. Digest `queue` also exposes `offerable_count` / `queue_needs_human_only` for TipForm.
 
