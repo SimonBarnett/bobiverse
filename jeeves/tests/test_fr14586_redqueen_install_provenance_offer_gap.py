@@ -35,6 +35,13 @@ def test_fr14586_in_require_machine_issue_unpins():
     assert ("simonbarnett/bobiverse", "#14586") in gitclaim._REQUIRE_MACHINE_ISSUE_UNPINS
 
 
+def test_fr14586_unpins_keep_both_with_fr14585_flamingo_gap():
+    """MRB fold keep-both: main #14585 unpin must coexist with #14586 on the same set."""
+    unpins = gitclaim._REQUIRE_MACHINE_ISSUE_UNPINS
+    assert ("simonbarnett/bobiverse", "#14585") in unpins
+    assert ("simonbarnett/bobiverse", "#14586") in unpins
+
+
 def test_fr14586_offer_gap_receipt_unpinned():
     title = "offer-gap #14131 offered redqueen-cursor1 cloud seat"
     assert (
