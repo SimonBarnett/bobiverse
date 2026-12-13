@@ -784,13 +784,38 @@ def assert_mrb_merge_allowed(repo: str, num: str, *, token: str | None = None) -
         raise RuntimeError(f"FR #11278 merge refused for {repo}#{num}: {reason_ht}")
 
 
+_GH_VIEW_ATTEMPTS = 3
+
+
+def json_object_from_gh_stdout(raw: str) -> dict[str, Any]:
+    """Parse ``gh --json`` stdout that may have a warning prefix (FR #14562 / #14563)."""
+    text = str(raw or "").strip()
+    if not text:
+        raise json.JSONDecodeError("empty gh stdout", "", 0)
+    try:
+        doc = json.loads(text)
+        if isinstance(doc, dict):
+            return doc
+    except json.JSONDecodeError:
+        pass
+    start = text.find("{")
+    end = text.rfind("}")
+    if start >= 0 and end > start:
+        doc = json.loads(text[start : end + 1])
+        if isinstance(doc, dict):
+            return doc
+    raise json.JSONDecodeError("no JSON object in gh stdout", text[:80], 0)
+
+
 def fetch_pr_merge_snapshot(
     repo: str,
     num: str,
     *,
     run: Callable[..., Any] | None = None,
+    attempts: int | None = None,
+    sleeper: Callable[[float], None] | None = None,
 ) -> dict[str, Any]:
-    """Live PR merge state via ``gh pr view`` (FR #11168)."""
+    """Live PR merge state via ``gh pr view`` (FR #11168 / #14562 / #14563)."""
     cmd = [
         "gh",
         "pr",
@@ -801,28 +826,37 @@ def fetch_pr_merge_snapshot(
         "--json",
         "state,mergedAt,autoMergeRequest",
     ]
-    if run is None:
-        proc = subprocess.run(cmd, capture_output=True, text=True)
-        if proc.returncode != 0:
-            err = (proc.stderr or proc.stdout or "").strip()
-            raise RuntimeError(err or "gh pr view failed")
-        raw = (proc.stdout or "").strip()
-    else:
-        out = run(cmd)
-        if isinstance(out, dict) and "state" in out:
-            return out
-        proc = out
-        if int(getattr(proc, "returncode", 1)) != 0:
-            err = (getattr(proc, "stderr", None) or getattr(proc, "stdout", None) or "")
-            raise RuntimeError(str(err).strip() or "gh pr view failed")
-        raw = str(getattr(proc, "stdout", "") or "").strip()
-    if not raw:
-        return {}
-    try:
-        doc = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("gh pr view returned non-JSON") from exc
-    return doc if isinstance(doc, dict) else {}
+    tries = _GH_VIEW_ATTEMPTS if attempts is None else max(1, int(attempts))
+    pause = sleeper or time.sleep
+    last_err: BaseException | None = None
+    for attempt in range(tries):
+        if run is None:
+            proc = subprocess.run(cmd, capture_output=True, text=True)
+            if proc.returncode != 0:
+                err = (proc.stderr or proc.stdout or "").strip()
+                last_err = RuntimeError(err or "gh pr view failed")
+                pause(0.2 * (attempt + 1))
+                continue
+            raw = (proc.stdout or "").strip()
+        else:
+            out = run(cmd)
+            if isinstance(out, dict) and "state" in out:
+                return out
+            proc = out
+            if int(getattr(proc, "returncode", 1)) != 0:
+                err = (getattr(proc, "stderr", None) or getattr(proc, "stdout", None) or "")
+                last_err = RuntimeError(str(err).strip() or "gh pr view failed")
+                pause(0.2 * (attempt + 1))
+                continue
+            raw = str(getattr(proc, "stdout", "") or "").strip()
+        if not raw:
+            return {}
+        try:
+            return json_object_from_gh_stdout(raw)
+        except json.JSONDecodeError as exc:
+            last_err = exc
+            pause(0.2 * (attempt + 1))
+    raise RuntimeError("gh pr view returned non-JSON") from last_err
 
 
 def classify_auto_merge_outcome(doc: dict[str, Any]) -> tuple[bool, str]:
