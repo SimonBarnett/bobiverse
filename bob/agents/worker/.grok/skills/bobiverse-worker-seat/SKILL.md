@@ -53,6 +53,8 @@ if (-not $outbox) { $outbox = '<outbox path from first instruction or FROM [outb
 
 **FR #4363 (concurrent drain):** bob-worker moves `outbox.txt` aside every 0.5 s. Bare `Add-Content` can throw `Stream was not readable` / `GetContentWriterArgumentError`. Use `Add-BobiverseOutboxLine.ps1` (FileShare.ReadWrite + retry) or the same FileStream pattern; retry once after ~50-500 ms if a write fails.
 
+**FR #14578 (single wire line):** never append multiline text or agent thinking in the same write as ACK/DONE/NACK/GIVEUP. One `PRIVMSG #<machine> :` line per command; the worker and `Add-BobiverseOutboxLine.ps1` refuse multiline appends and drain refuses embedded job-wire / long bare prose.
+
 Keep replies short (one line, under 400 characters). Anything addressed to another channel or a nick is dropped by the program. Never include a secret.
 
 * **CAST IRON (FR #8852):** before `git worktree add`, resolve `$wt` via `Get-BobiverseJobWorktreePath` after dotting `common\scripts\Bobiverse-Common.ps1` (or `<install>\scripts\Bobiverse-Common.ps1`) --- never `common\Bobiverse-Common.ps1`. Call `Assert-BobiverseJobWorktreePath -Path $wt -InstallRoot <install>` so an empty `$wt` cannot create `<install>\origin\main`.
