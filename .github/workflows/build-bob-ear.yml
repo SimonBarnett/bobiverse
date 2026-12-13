@@ -35,6 +35,8 @@ on:
       - bob/tests/test_fr13672_build_bob_ear_net_ci.py
       - bob/tests/test_fr13626_bob_ear_host_dll_hotpatch_version.py
       - bob/tests/test_fr13822_build_bob_ear_hotpatch_ci.py
+      - bob/tests/test_fr14542_bob_ear_net_hotpatch_deps.py
+      - bob/scripts/Install-BobEarNetHostHotpatch.ps1
       - bob/tests/test_fr6254_ear_build_provenance_align.py
       - bob/tests/test_fr7179_ear_tray_ci_main_push.py
       - bob/tests/test_fr7202_ear_ci_frozen_imports.py
@@ -73,6 +75,8 @@ on:
       - bob/tests/test_fr13672_build_bob_ear_net_ci.py
       - bob/tests/test_fr13626_bob_ear_host_dll_hotpatch_version.py
       - bob/tests/test_fr13822_build_bob_ear_hotpatch_ci.py
+      - bob/tests/test_fr14542_bob_ear_net_hotpatch_deps.py
+      - bob/scripts/Install-BobEarNetHostHotpatch.ps1
       - bob/tests/test_fr6254_ear_build_provenance_align.py
       - bob/tests/test_fr7179_ear_tray_ci_main_push.py
       - bob/tests/test_fr7202_ear_ci_frozen_imports.py
@@ -109,7 +113,7 @@ jobs:
       - name: Pin net8 ear publish gates
         run: |
           python -m pip install pytest
-          python -m pytest -q bob/tests/test_bob_ear_net_400_build.py bob/tests/test_fr13672_build_bob_ear_net_ci.py bob/tests/test_fr13626_bob_ear_host_dll_hotpatch_version.py bob/tests/test_fr13822_build_bob_ear_hotpatch_ci.py bob/tests/test_fr14482_bob_ear_net_self_contained_hotpatch.py
+          python -m pytest -q bob/tests/test_bob_ear_net_400_build.py bob/tests/test_fr13672_build_bob_ear_net_ci.py bob/tests/test_fr13626_bob_ear_host_dll_hotpatch_version.py bob/tests/test_fr13822_build_bob_ear_hotpatch_ci.py bob/tests/test_fr14482_bob_ear_net_self_contained_hotpatch.py bob/tests/test_fr14542_bob_ear_net_hotpatch_deps.py
 
       - name: Publish bob-ear net8 with Build-BobEarNet.ps1
         env:
@@ -263,6 +267,11 @@ jobs:
           $staged = & $build -RepoRoot $root -OutDir $hotOut -ExistingEarExe $fixtureExe
           $dll = ($staged | Select-Object -Last 1).ToString().Trim()
           if (-not (Test-Path -LiteralPath $dll)) { throw "hotpatch did not stage bob-ear.dll" }
+          $hpDir = Split-Path -Parent $dll
+          foreach ($sidecar in @('bob-ear.deps.json', 'bob-ear.runtimeconfig.json')) {
+            $p = Join-Path $hpDir $sidecar
+            if (-not (Test-Path -LiteralPath $p)) { throw "hotpatch missing $sidecar (FR #14542)" }
+          }
           $dllInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($dll)
           $dllProduct = $dllInfo.ProductVersion.Trim()
           $plus = $dllProduct.IndexOf('+')
@@ -276,6 +285,11 @@ jobs:
           $staged2 = & $build -RepoRoot $root -OutDir $hotOut2 -ExistingEarExe $artifactExe
           $dll2 = ($staged2 | Select-Object -Last 1).ToString().Trim()
           if (-not (Test-Path -LiteralPath $dll2)) { throw "artifact hotpatch missing dll" }
+          $hpDir2 = Split-Path -Parent $dll2
+          foreach ($sidecar in @('bob-ear.deps.json', 'bob-ear.runtimeconfig.json')) {
+            $p = Join-Path $hpDir2 $sidecar
+            if (-not (Test-Path -LiteralPath $p)) { throw "artifact hotpatch missing $sidecar (FR #14542)" }
+          }
           $artInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($artifactExe)
           $wantProduct = $artInfo.ProductVersion.Trim()
           $plus2 = $wantProduct.IndexOf('+')

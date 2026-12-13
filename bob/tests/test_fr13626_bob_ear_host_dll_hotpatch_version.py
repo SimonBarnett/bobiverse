@@ -38,4 +38,6 @@ def test_build_bob_ear_net_hotpatch_mode_pins():
     assert "ear-net-hotpatch" in text
     assert "IncludeSourceRevisionInInformationalVersion=false" in text
     assert "bob-ear.dll" in text
+    assert "bob-ear.deps.json" in text
+    assert "bob-ear.runtimeconfig.json" in text
     assert "GetVersionInfo" in text or "FileVersionInfo" in text
