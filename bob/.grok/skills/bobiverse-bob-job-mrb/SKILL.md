@@ -484,4 +484,8 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Post-merge MRB child PR (MRB #14540 / intake in_4a8563d5f61b42f7 MOVED from harvest PR #14620):** when a post-merge docs/mrb child tip is DIRTY after the parent product already merged, fold `origin/main` keep-both docs, re-run FR #14404 pins, post `MRB PASS @ <head SHA>`; when a linked digest still has hold, `mrb_merge_gate` exit 2 and DONE PASS without merge until unhold. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-tip:intake-in_d709a9f5504d4fb2 MOVED from harvest PR #14621 -->
 - **Live gh MRB probe skip (FR #14607 / MRB #14618 / PR #14618 / intake in_d709a9f5504d4fb2):** seat live `gh pr view` probes in `test_fr14568_*` must use `_gh_subprocess_env` with forced `GH_FORCE_TTY=0` and `pytest.skip` when the default fixture PR is not OPEN (env override for the probe PR number). Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
+<!-- harvest-tip:intake-in_4a8563d5f61b42f7 MOVED from harvest PR #14620 -->
+- **Post-merge MRB child PR (MRB #14540 / intake in_4a8563d5f61b42f7):** after the product PR merges, a child docs/mrb-N pin may still be DIRTY --- fold current `origin/main` keep-both on docs, re-run `jeeves/tests/test_fr14404_idle_seats_overlay_live_only.py` (and related FR #14404 pins), then PASS **held** (board + DONE, no merge) when a linked Depends-on digest issue still carries `hold` / `on-hold`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_406e736d66234a8d -->
+- When PR merges before MRB finishes, post PASS board @ head SHA and DONE PASS without mrb_merge_gate merge path
 <!-- harvest-lessons-eof -->
