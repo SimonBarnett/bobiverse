@@ -67,3 +67,13 @@ def test_mrb14410_open_catalog_skips_titleless_skipped_resync(tmp_path, monkeypa
     nums = {b["number"] for b in blobs}
     assert 55 not in nums
     assert 56 in nums
+
+
+def test_mrb14410_push_idle_only_after_mrb_heal_added():
+    """Hostile: idle offer feed must stay inside mrb_heal_added guard (FR #14405)."""
+    src = inspect.getsource(gitclaim.resync_from_github)
+    idx = src.index("mrb_heal_added")
+    tail = src[idx : idx + 900]
+    assert "if mrb_heal_added:" in tail
+    assert "push_idle_offers_via_chair_outbox" in tail
+    assert tail.index("if mrb_heal_added:") < tail.index("push_idle_offers_via_chair_outbox")
