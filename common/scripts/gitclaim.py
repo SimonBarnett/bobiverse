@@ -483,14 +483,15 @@ def fr_park_only_reason(
     *,
     title: str = "",
     body: str = "",
-    labels: tuple[str, ...] | list[str] = (),
+    labels: tuple[str, ...] | list[str] | list[dict] = (),
 ) -> str | None:
     """FR #8741: why a park-only anti-omnibus FR must not be offered, else None.
 
     Park cues in title/body block offer until a human dispatch stamp clears them:
     body ``(dispatched)`` or label ``dispatched`` / ``human-dispatch`` / ``bob-dispatched``.
+    FR #14507: GitHub dict labels use ``_depend_row_label_names`` (same as hold).
     """
-    labs = {str(x).strip().lower() for x in (labels or []) if str(x).strip()}
+    labs = _depend_row_label_names({"labels": labels or ()})
     blob = f"{title or ''}\n{body or ''}"
     if labs & FR_DISPATCH_LABELS or FR_DISPATCH_BODY_RE.search(blob):
         return None
@@ -504,14 +505,18 @@ def row_fr_park_only_reason(row: dict) -> str | None:
     """FR #8741: park-only gate for a queue FR row; None for non-FR or clear/dispatched."""
     if _canon_task(row) != "FR":
         return None
-    labels = row.get("labels") or ()
-    if isinstance(labels, str):
-        labels = [labels]
+    raw_labels = row.get("labels") or ()
+    if isinstance(raw_labels, str):
+        label_list: list[str] | list[dict] = [raw_labels]
+    elif isinstance(raw_labels, (list, tuple)):
+        label_list = list(raw_labels)
+    else:
+        label_list = []
     title = str(row.get("title") or "").strip() or str(row.get("line") or "").strip()
     return fr_park_only_reason(
         title=title,
         body=str(row.get("body") or ""),
-        labels=tuple(str(x) for x in labels),
+        labels=label_list,
     )
 
 
