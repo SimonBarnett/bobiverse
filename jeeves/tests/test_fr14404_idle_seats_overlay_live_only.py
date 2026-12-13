@@ -204,3 +204,17 @@ def test_mrb14407_overlay_live_only_note_contiguous():
     assert "FR #14338/#14404: non-chair overlay uses live /bob/v1/report seats" in src
     assert "and queue (not local Admin ~/.jeeves paint)" in src
     assert "def report_idle_shop_nicks" in (MON / "_common.py").read_text(encoding="utf-8")
+
+
+def test_mrb14407_report_idle_shop_nicks_empty_when_not_fresh():
+    """Hostile pin: ghost drop must not trust stale /report machines."""
+    stale = {
+        "stale": True,
+        "ts": "2000-01-01T00:00:00Z",
+        "machines": {
+            "flamingo": {
+                "worker_list": [{"nick": "flamingo-cursor1", "state": "idle"}],
+            }
+        },
+    }
+    assert common.report_idle_shop_nicks(stale) == set()
