@@ -495,13 +495,49 @@ public static class Program
 
 public sealed class ChairWorker : BackgroundService
 {
+    readonly IHostApplicationLifetime _lifetime;
     HostApi? _api;
+
+    public ChairWorker(IHostApplicationLifetime lifetime)
+    {
+        _lifetime = lifetime;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _api = ChairRuntime.Compose();
-        Console.WriteLine("loaded " + _api.CatalogPath);
-        await IrcLink.RunAsync(_api, stoppingToken);
-        return;
+        IDisposable? onStop = null;
+        try
+        {
+            _api = ChairRuntime.Compose();
+            if (ChairBoot.CallbackBindError is Exception bindEx)
+            {
+                FailurePath.ServiceFault(_api, "webhook", bindEx, ircUp: false);
+            }
+            onStop = _lifetime.ApplicationStopping.Register(() =>
+            {
+                if (_api is { } api)
+                {
+                    FailurePath.ServiceStop(api, IrcLink.IrcAnnounceReady);
+                }
+            });
+            Console.WriteLine("loaded " + _api.CatalogPath);
+            await IrcLink.RunAsync(_api, stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (_api is { } api)
+            {
+                FailurePath.ServiceFault(api, "worker", ex, IrcLink.IrcAnnounceReady);
+            }
+            throw;
+        }
+        finally
+        {
+            onStop?.Dispose();
+        }
     }
 }
