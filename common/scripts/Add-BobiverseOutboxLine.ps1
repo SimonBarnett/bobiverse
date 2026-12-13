@@ -1,5 +1,6 @@
 # FR #4363: share-safe append to seat/ear outbox.txt under concurrent drain.
 # FR #13759: leading newline when the file tail has no LF/CR (no glued PRIVMSG lines).
+# FR #14578: refuse multiline appends (agent thinking must not share a write with wire lines).
 # bob-worker drain_outbox does os.replace while agents often Add-Content; WinPS
 # then throws "Stream was not readable" / GetContentWriterArgumentError.
 # Prefer this helper (FileShare.ReadWrite + retry) over bare Add-Content.
@@ -17,6 +18,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ([string]$Line -match '[\r\n]') {
+    throw 'outbox append refused: multiline (FR #14578)'
+}
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $prefix = ''
 if (Test-Path -LiteralPath $Path) {

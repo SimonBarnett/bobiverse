@@ -4875,6 +4875,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14585"),
     # FR #14586: offer-gap — #14131 mis-offered to redqueen-cursor1; routing meta only.
     ("simonbarnett/bobiverse", "#14586"),
+    # FR #14587: offer-gap — #14359 needs-walrus offered to redqueen-cursor1; routing meta only.
+    ("simonbarnett/bobiverse", "#14587"),
     # FR #14591: offer-gap — #14359 sticky re-offer to flamingo-cursor2 despite needs-walrus.
     ("simonbarnett/bobiverse", "#14591"),
 }
