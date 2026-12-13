@@ -301,6 +301,26 @@ public static class Program
                 var fresh = diskQ.OfferBored(new SeatView("flamingo-cursor3", "flamingo", "idle", true, false, ""));
                 Console.WriteLine("fresh=" + (fresh.Row is null ? "" : fresh.Row.Kind + "#" + fresh.Row.Number));
                 return 0;
+            case "bored-one-seat":
+                var oneDir = Path.Combine(Path.GetTempPath(), "jeeves-one-seat-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(oneDir);
+                File.WriteAllText(
+                    Path.Combine(oneDir, "work.json"),
+                    "{\"work\":["
+                    + "{\"repo\":\"SimonBarnett/hours-mcp\",\"task\":\"MRB\",\"issue_id\":\"#2\"},"
+                    + "{\"repo\":\"SimonBarnett/hours-mcp\",\"task\":\"MRB\",\"issue_id\":\"#65\"}"
+                    + "]}");
+                File.WriteAllText(Path.Combine(oneDir, "queue.json"), "{\"unaccepted\":[],\"done\":[]}");
+                File.WriteAllText(Path.Combine(oneDir, "focus.json"), "{\"strict\":false,\"repos\":{}}");
+                Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", Path.Combine(oneDir, "queue.json"));
+                Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(oneDir, "work.json"));
+                Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(oneDir, "focus.json"));
+                var oneQ = StatusFacts.WithDiskCounts(new StubQueue());
+                var first = oneQ.OfferBored(new SeatView("redqueen-cursor1", "redqueen", "idle", true, false, ""));
+                var second = oneQ.OfferBored(new SeatView("redqueen-cursor2", "redqueen", "idle", true, false, ""));
+                Console.WriteLine("first=" + (first.Row is null ? "" : first.Row.Kind + "#" + first.Row.Number));
+                Console.WriteLine("second=" + (second.Row is null ? "" : second.Row.Kind + "#" + second.Row.Number));
+                return first.Row is null || second.Row is null || first.Row.Number == second.Row.Number ? 1 : 0;
             case "bored-stale-pin":
                 var pinDir = Path.Combine(Path.GetTempPath(), "jeeves-stale-pin-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(pinDir);

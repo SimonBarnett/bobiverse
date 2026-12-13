@@ -59,6 +59,8 @@ public interface IQueueEngine
     bool Joined { get; set; }
     AssignMark? Pending { get; }
     string TryAssign(string assigner, string repo, string kind, int number, Func<JobRow, string?> gate);
+    string TryAssignTo(string assigner, string repo, string kind, int number, Func<JobRow, string?> gate, string target)
+        => TryAssign(assigner, repo, kind, number, gate);
     IReadOnlyList<JobRow> Rows { get; }
     void Upsert(JobRow row);
     int ClearGiveup(string repo, int number, string? seat);
