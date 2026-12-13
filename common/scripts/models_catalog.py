@@ -107,7 +107,14 @@ _DEFAULT_ROWS: tuple[tuple[str, str], ...] = (
 _ROW_KEYS = ("agent", "cli", "model", "context", "effort")
 
 # Published MCP catalogs an agent may load. A missing key means off.
-PUBLISHED_MCPS: tuple[str, ...] = ("plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp")
+PUBLISHED_MCPS: tuple[str, ...] = (
+    "plan-mcp",
+    "priority-mcp",
+    "bob-mcp",
+    "jeeves-mcp",
+    "ask-mcp",
+    "hours-mcp",
+)
 # Display name, URL, and one-line description. GET fills these when a stored id has no text.
 # agentBase reads the URL from the payload; it does not keep its own host table.
 KNOWN_MCPS: dict[str, dict[str, str]] = {
@@ -131,6 +138,11 @@ KNOWN_MCPS: dict[str, dict[str, str]] = {
         "url": "https://jeeves-mcp.ntsa.uk/mcp",
         "description": "Jeeves chair catalog and health",
     },
+    "hours-mcp": {
+        "name": "Hours",
+        "url": "https://hours-mcp.ntsa.uk/mcp",
+        "description": "Hours agent catalog and skills",
+    },
     "workiq": {
         "name": "Work IQ",
         "url": "https://workiq.svc.cloud.microsoft/mcp",
@@ -145,6 +157,11 @@ KNOWN_MCPS: dict[str, dict[str, str]] = {
         "name": "IONOS Cloud docs",
         "url": "https://docs.ionos.com/cloud/~gitbook/mcp",
         "description": "IONOS Cloud public documentation",
+    },
+    "ask-mcp": {
+        "name": "Ask",
+        "url": "https://ask-mcp.ntsa.uk/mcp",
+        "description": "Ask support-call processing",
     },
 }
 KNOWN_MCP_URLS: dict[str, str] = {k: v["url"] for k, v in KNOWN_MCPS.items()}
@@ -218,6 +235,8 @@ def mcp_info_public(raw: Any, flags: dict[str, bool] | None = None) -> dict[str,
         description = str(meta.get("description") or "").strip()
         if not description:
             description = str(known.get("description") or "")
+        if not description:
+            continue
         out[kid] = {"name": name, "url": url, "description": description}
     return out
 
@@ -231,6 +250,7 @@ def mcp_document(mcps_raw: Any, info_raw: Any = None) -> str:
         for kid, meta in extra.items():
             if kid not in info or meta.get("url") or meta.get("name"):
                 info[kid] = meta
+    flags = {kid: on for kid, on in flags.items() if kid in info}
     doc: dict[str, Any] = dict(flags)
     if info:
         doc["_info"] = info
@@ -274,13 +294,19 @@ def default_agent_rows() -> list[dict[str, str]]:
 
 
 def _blank_row(agent: str, cli: str) -> dict[str, str]:
+    if agent == "Ask":
+        flags = {"ask-mcp": True, "priority-mcp": True}
+    elif agent == "Hours":
+        flags = {"hours-mcp": True}
+    else:
+        flags = None
     return {
         "agent": agent,
         "cli": cli,
         "model": "",
         "context": "",
         "effort": "",
-        "mcps": mcp_json(None),
+        "mcps": mcp_json(flags),
     }
 
 
@@ -301,6 +327,15 @@ def project_agent_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
         row = {k: str(raw.get(k) or "") for k in _ROW_KEYS}
         row["agent"] = agent
         row["mcps"] = mcp_json(raw.get("mcps"))
+        if agent == "Ask" and "ask-mcp" not in mcp_stored(raw.get("mcps")):
+            flags = mcp_stored(raw.get("mcps"))
+            flags["ask-mcp"] = True
+            flags.setdefault("priority-mcp", True)
+            row["mcps"] = mcp_json(flags)
+        if agent == "Hours" and "hours-mcp" not in mcp_stored(raw.get("mcps")):
+            flags = mcp_stored(raw.get("mcps"))
+            flags["hours-mcp"] = True
+            row["mcps"] = mcp_json(flags)
         if agent == "Grok":
             bob_from_grok = {
                 "agent": "Bob",
@@ -439,6 +474,18 @@ def _load_models_sql() -> dict[str, Any] | None:
             else:
                 a, c, m, ctx, eff = rec
                 mcps_raw = None
+            mcps_text = mcps_raw if isinstance(mcps_raw, str) and mcps_raw.strip() else json.dumps(
+                mcp_stored(mcps_raw), separators=(",", ":"), sort_keys=True
+            )
+            if str(a or "").strip() == "Ask" and "ask-mcp" not in mcp_stored(mcps_text):
+                flags = mcp_stored(mcps_text)
+                flags["ask-mcp"] = True
+                flags.setdefault("priority-mcp", True)
+                mcps_text = mcp_json(flags)
+            if str(a or "").strip() == "Hours" and "hours-mcp" not in mcp_stored(mcps_text):
+                flags = mcp_stored(mcps_text)
+                flags["hours-mcp"] = True
+                mcps_text = mcp_json(flags)
             agents.append(
                 {
                     "agent": a,
@@ -446,9 +493,7 @@ def _load_models_sql() -> dict[str, Any] | None:
                     "model": m,
                     "context": ctx or "",
                     "effort": eff or "",
-                    "mcps": mcps_raw if isinstance(mcps_raw, str) and mcps_raw.strip() else json.dumps(
-                        mcp_stored(mcps_raw), separators=(",", ":"), sort_keys=True
-                    ),
+                    "mcps": mcps_text,
                 }
             )
         clis: dict[str, Any] = {}
@@ -699,8 +744,10 @@ def agents_public_with_stale(
     for row in rows:
         public: dict[str, Any] = {k: str(row.get(k) or "") for k in _ROW_KEYS}
         flags = mcp_stored(row.get("mcps"))
+        info = mcp_info_public(row.get("mcps"), flags)
+        flags = {kid: on for kid, on in flags.items() if kid in info}
         public["mcps"] = flags
-        public["mcpInfo"] = mcp_info_public(row.get("mcps"), flags)
+        public["mcpInfo"] = info
         model = public["model"].strip()
         if model:
             ids = model_ids_for_cli(clis, public["cli"])

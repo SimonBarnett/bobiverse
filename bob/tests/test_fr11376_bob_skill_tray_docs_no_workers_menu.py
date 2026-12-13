@@ -24,7 +24,8 @@ def test_tray_dialogs_menu_inventory_workers_refusal_11393():
         "",
     )
     assert menu_line, "expected Menu inventory bullet"
-    assert "Plan, Priority, Jeeves" in menu_line
+    for label in ("Plan", "Priority", "Jeeves", "Ask", "Hours"):
+        assert label in menu_line, label
     assert "11393" in docs
     assert "Workers** (Grok" not in menu_line
 

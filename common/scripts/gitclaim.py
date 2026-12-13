@@ -483,14 +483,15 @@ def fr_park_only_reason(
     *,
     title: str = "",
     body: str = "",
-    labels: tuple[str, ...] | list[str] = (),
+    labels: tuple[str, ...] | list[str] | list[dict] = (),
 ) -> str | None:
     """FR #8741: why a park-only anti-omnibus FR must not be offered, else None.
 
     Park cues in title/body block offer until a human dispatch stamp clears them:
     body ``(dispatched)`` or label ``dispatched`` / ``human-dispatch`` / ``bob-dispatched``.
+    FR #14507: GitHub dict labels use ``_depend_row_label_names`` (same as hold).
     """
-    labs = {str(x).strip().lower() for x in (labels or []) if str(x).strip()}
+    labs = _depend_row_label_names({"labels": labels or ()})
     blob = f"{title or ''}\n{body or ''}"
     if labs & FR_DISPATCH_LABELS or FR_DISPATCH_BODY_RE.search(blob):
         return None
@@ -504,14 +505,18 @@ def row_fr_park_only_reason(row: dict) -> str | None:
     """FR #8741: park-only gate for a queue FR row; None for non-FR or clear/dispatched."""
     if _canon_task(row) != "FR":
         return None
-    labels = row.get("labels") or ()
-    if isinstance(labels, str):
-        labels = [labels]
+    raw_labels = row.get("labels") or ()
+    if isinstance(raw_labels, str):
+        label_list: list[str] | list[dict] = [raw_labels]
+    elif isinstance(raw_labels, (list, tuple)):
+        label_list = list(raw_labels)
+    else:
+        label_list = []
     title = str(row.get("title") or "").strip() or str(row.get("line") or "").strip()
     return fr_park_only_reason(
         title=title,
         body=str(row.get("body") or ""),
-        labels=tuple(str(x) for x in labels),
+        labels=label_list,
     )
 
 
@@ -4866,6 +4871,14 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14400"),
     # FR #14402: repeat offer-gap — #14131 offered to redqueen-cursor2; routing meta only.
     ("simonbarnett/bobiverse", "#14402"),
+    # FR #14585: offer-gap — #14131 install_provenance_lag offered to flamingo-cursor2; routing meta only.
+    ("simonbarnett/bobiverse", "#14585"),
+    # FR #14586: offer-gap — #14131 mis-offered to redqueen-cursor1; routing meta only.
+    ("simonbarnett/bobiverse", "#14586"),
+    # FR #14587: offer-gap — #14359 needs-walrus offered to redqueen-cursor1; routing meta only.
+    ("simonbarnett/bobiverse", "#14587"),
+    # FR #14591: offer-gap — #14359 sticky re-offer to flamingo-cursor2 despite needs-walrus.
+    ("simonbarnett/bobiverse", "#14591"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
@@ -5029,6 +5042,21 @@ _INSTALL_PROVENANCE_MONITOR_BODY_RE = re.compile(
 _BOBIVERSE_INSTALL_PROVENANCE_META_TITLE_RE = re.compile(
     r"(?i)(?:\boffer[- ]gap\s*:|offered to \w+ monitor\b|chair offered FR\b|chair re-offers?\b)"
 )
+_INSTALL_PROVENANCE_CHAIR_CANONICAL_TITLE_RE = re.compile(
+    r"(?i)\b(?:bob|jeeves)\s+install\s+on\s+([a-z0-9_.-]+)\s+is\s+\d+\s+commits?\s+behind\s+tip\b"
+)
+
+
+def _machine_id_from_install_provenance_capture(raw: str) -> str:
+    mid = fold_chair_host(
+        bobreport.fold_machine_id(
+            bobreport.normalize_machine_id(raw) or str(raw or "").strip().lower()
+        )
+    )
+    mid = str(mid or "").strip().lower()
+    if not mid or mid in _REQUIRE_MACHINE_NON_MACHINE or _is_retired_require_machine(mid):
+        return ""
+    return mid
 
 
 def infer_bobiverse_install_provenance_machine(
@@ -5038,6 +5066,11 @@ def infer_bobiverse_install_provenance_machine(
     title_s = str(title or "")
     if _BOBIVERSE_INSTALL_PROVENANCE_META_TITLE_RE.search(title_s):
         return ""
+    # FR #14585: chair-file canonical title pins even when queue/report rows lack body
+    # (stale gitclaim without hard-pin table still gates flamingo cloud seats).
+    m_canon = _INSTALL_PROVENANCE_CHAIR_CANONICAL_TITLE_RE.search(title_s)
+    if m_canon:
+        return _machine_id_from_install_provenance_capture(m_canon.group(1))
     blob = str(body or "")
     if not re.search(r"(?i)install_provenance_lag", blob):
         return ""
@@ -5058,15 +5091,7 @@ def infer_bobiverse_install_provenance_machine(
             m = tm
     if not m:
         return ""
-    mid = fold_chair_host(
-        bobreport.fold_machine_id(
-            bobreport.normalize_machine_id(m.group(1)) or m.group(1).strip().lower()
-        )
-    )
-    mid = str(mid or "").strip().lower()
-    if not mid or mid in _REQUIRE_MACHINE_NON_MACHINE or _is_retired_require_machine(mid):
-        return ""
-    return mid
+    return _machine_id_from_install_provenance_capture(m.group(1))
 
 
 def infer_require_machine(
@@ -6395,10 +6420,6 @@ def ensure_mrb_requeued_after_head_move(
     pull = str(url or "").strip()
     if not PULL_URL_RE.search(pull):
         pull = f"https://github.com/{repo_c}/pull/{num}"
-    if home is not None:
-        with contextlib.suppress(Exception):
-            clear_mrb_done(home, repo_c, ident)
-    pop_done_mrb_rows(doc, repo_c, ident)
     why = str(reason or "head-move").strip() or "head-move"
 
     snap: dict = {}
@@ -6449,6 +6470,13 @@ def ensure_mrb_requeued_after_head_move(
     if not title_s:
         title_s = f"requeue after {why} (FR #4929)"
 
+    snap_state = str(snap.get("state") or "").strip().lower()
+    if (snap_state and snap_state != "open") or snap.get("merged") is True:
+        return "skipped"
+    if home is not None:
+        with contextlib.suppress(Exception):
+            clear_mrb_done(home, repo_c, ident)
+    pop_done_mrb_rows(doc, repo_c, ident)
     hold = pr_hold_reason(title=title_s, body=body_s, labels=labels_t)
     # FR #9243: linked FR/issue hold (issues-only labels / HOLD: body) blocks
     # head-move requeue the same way dirty-FIX does - only when lookup is passed.
@@ -7350,6 +7378,175 @@ def resolve_done_fr_implementer_seat(
     return nick
 
 
+def _mrb_row_is_harvest_lesson(row: dict) -> bool:
+    labels = row.get("labels") or ()
+    if isinstance(labels, str):
+        labels = [labels]
+    return "harvest-lesson" in {str(x).strip().lower() for x in labels}
+
+
+def collapse_unaccepted_mrb_same_ref(doc: dict) -> int:
+    """Keep one unaccepted MRB per (repo, Closes issue). Lowest PR id wins.
+
+    An accepted MRB that already closes the issue drops every unaccepted twin.
+    Harvest-lesson rows are citations, not a second implementation of that issue.
+    """
+    if not isinstance(doc, dict):
+        return 0
+    accepted_cover: set[tuple[str, str]] = set()
+    for row in doc.get("accepted") or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("task") or "").upper() != "MRB":
+            continue
+        if _mrb_row_is_harvest_lesson(row):
+            continue
+        repo = canonical_queue_repo(str(row.get("repo") or ""))
+        for ref in _row_refs(row):
+            accepted_cover.add((repo, ref))
+
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for row in doc.get("unaccepted") or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("task") or "").upper() != "MRB":
+            continue
+        if _mrb_row_is_harvest_lesson(row):
+            continue
+        repo = canonical_queue_repo(str(row.get("repo") or ""))
+        for ref in _row_refs(row):
+            groups.setdefault((repo, ref), []).append(row)
+
+    drop: set[int] = set()
+    for key, rows in groups.items():
+        if key in accepted_cover:
+            for row in rows:
+                drop.add(id(row))
+            continue
+        ranked: list[tuple[int, dict]] = []
+        for row in rows:
+            raw = str(row.get("id") or "").strip().lstrip("#")
+            ranked.append((int(raw) if raw.isdigit() else 10**12, row))
+        ranked.sort(key=lambda item: item[0])
+        for _num, row in ranked[1:]:
+            drop.add(id(row))
+    if not drop:
+        return 0
+    before = len(doc.get("unaccepted") or [])
+    doc["unaccepted"] = [
+        row for row in (doc.get("unaccepted") or []) if id(row) not in drop
+    ]
+    return before - len(doc["unaccepted"])
+
+
+def list_twin_unaccepted_mrb_same_ref(doc: dict) -> list[dict]:
+    """FR #14570: groups of unaccepted MRB rows sharing (repo, Closes ref).
+
+    Harvest-lesson rows are excluded (citations, not duplicate implementation).
+    Returns one dict per offending group with ``repo``, ``ref``, ``ids``, ``count``.
+    """
+    if not isinstance(doc, dict):
+        return []
+    accepted_cover: set[tuple[str, str]] = set()
+    for row in doc.get("accepted") or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("task") or "").upper() != "MRB":
+            continue
+        if _mrb_row_is_harvest_lesson(row):
+            continue
+        repo = canonical_queue_repo(str(row.get("repo") or ""))
+        for ref in _row_refs(row):
+            accepted_cover.add((repo, ref))
+
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for row in doc.get("unaccepted") or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("task") or "").upper() != "MRB":
+            continue
+        if _mrb_row_is_harvest_lesson(row):
+            continue
+        repo = canonical_queue_repo(str(row.get("repo") or ""))
+        for ref in _row_refs(row):
+            groups.setdefault((repo, ref), []).append(row)
+
+    out: list[dict] = []
+    for key, rows in groups.items():
+        unique: dict[str, dict] = {}
+        for row in rows:
+            ident = str(row.get("id") or "").strip().lstrip("#")
+            if ident:
+                unique[ident] = row
+        if len(unique) < 2:
+            continue
+        repo_s, ref_s = key
+        ids = sorted(unique.keys(), key=lambda x: int(x) if x.isdigit() else 10**12)
+        out.append(
+            {
+                "repo": repo_s,
+                "ref": ref_s,
+                "ids": ids,
+                "count": len(ids),
+                "accepted_mrb": key in accepted_cover,
+            }
+        )
+    out.sort(key=lambda item: (item.get("repo") or "", item.get("ref") or ""))
+    return out
+
+
+def heal_twin_unaccepted_mrb_same_ref(
+    home: Path, *, dry_run: bool = False
+) -> dict:
+    """FR #14570: collapse twin unaccepted MRB rows (lowest PR id wins)."""
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            twins_before = list_twin_unaccepted_mrb_same_ref(doc)
+            collapsed = 0
+            if not dry_run:
+                collapsed = collapse_unaccepted_mrb_same_ref(doc)
+                if collapsed:
+                    _write_queue(queue_path(home), doc)
+                twins_after = list_twin_unaccepted_mrb_same_ref(doc)
+            else:
+                twins_after = list(twins_before)
+            return {
+                "ok": True,
+                "twins_before": len(twins_before),
+                "twins_after": len(twins_after),
+                "collapsed": collapsed,
+                "twins": twins_before,
+                "dry_run": bool(dry_run),
+            }
+    except (TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
+        return {
+            "ok": False,
+            "error": f"{type(exc).__name__}:{exc}",
+            "twins_before": -1,
+            "twins_after": -1,
+            "collapsed": 0,
+            "twins": [],
+            "dry_run": bool(dry_run),
+        }
+
+
+def _finish_mrb_same_issue(doc: dict, claim: GitClaim, result: str) -> str:
+    if str(claim.task or "").upper() != "MRB" or claim.harvest_lesson:
+        return result
+    if _mrb_row_is_harvest_lesson({"labels": claim.labels}):
+        return result
+    collapse_unaccepted_mrb_same_ref(doc)
+    if result != "added":
+        return result
+    store_repo = canonical_queue_repo(claim.repo)
+    still = any(
+        isinstance(row, dict) and _same(row, store_repo, "MRB", claim.id)
+        for row in (doc.get("unaccepted") or [])
+    )
+    return "added" if still else "skipped"
+
+
 def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **extra: str) -> str:
     # FR #6208: never enqueue (or refresh) rows for a persistently ignored repo.
     if home is not None:
@@ -7491,8 +7688,8 @@ def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **e
                     row["mrb_fix_offer"] = "1"
                 _maybe_pin_install_provenance_lag_row(row)
                 _stamp_require_machine(row, claim)
-                return "duplicate"
-        return "duplicate"
+                return _finish_mrb_same_issue(doc, claim, "duplicate")
+        return _finish_mrb_same_issue(doc, claim, "duplicate")
     seq = 1
     for row in doc["unaccepted"]:
         try:
@@ -7535,7 +7732,7 @@ def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **e
     _maybe_pin_install_provenance_lag_row(row)
     _stamp_require_machine(row, claim)
     doc["unaccepted"].append(row)
-    return "added"
+    return _finish_mrb_same_issue(doc, claim, "added")
 
 
 def _maybe_pin_install_provenance_lag_row(row: dict) -> None:
@@ -9455,6 +9652,66 @@ def _resync_focus_repo_keys(home: Path) -> set[str]:
         return {_repo_key(r) for r in _ch.focus_repos(home, owners)}
     except Exception:  # noqa: BLE001
         return set()
+
+
+
+def _resync_mrb_queue_repo_keys(doc: dict | None) -> set[str]:
+    """Repos with MRB rows. Dual ETag 304 must still drop closed pulls (class #6306)."""
+    out: set[str] = set()
+    if not isinstance(doc, dict):
+        return out
+    for bucket in ("unaccepted", "accepted"):
+        for row in doc.get(bucket) or []:
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("task") or "").upper() != "MRB":
+                continue
+            repo_k = _repo_key(str(row.get("repo") or ""))
+            if repo_k:
+                out.add(repo_k)
+    return out
+
+
+def drop_unchanged_resync_closed_rows(doc: dict, repo: str) -> int:
+    """Drop queued rows the last open snapshot does not contain.
+
+    An ETag 304 means the open list did not change. It does not mean a closed
+    pull still queued from an older pass is open (class #6306).
+    """
+    if not isinstance(doc, dict):
+        return 0
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    fetched = {str(x) for x in (doc.get("resync_fetched_repos") or [])}
+    if repo_c not in fetched and str(repo) not in fetched:
+        return 0
+    pulls = doc.get("resync_open_pulls") if isinstance(doc.get("resync_open_pulls"), dict) else {}
+    issues = doc.get("resync_open_issues") if isinstance(doc.get("resync_open_issues"), dict) else {}
+    raw_prs = pulls.get(repo_c) or pulls.get(repo) or []
+    raw_fr = issues.get(repo_c) or issues.get(repo) or []
+    open_prs = {_norm_row_id(x) for x in raw_prs} if isinstance(raw_prs, (list, tuple, set)) else set()
+    open_fr = {_norm_row_id(x) for x in raw_fr} if isinstance(raw_fr, (list, tuple, set)) else set()
+    dropped = 0
+    for bucket in ("unaccepted", "accepted"):
+        kept = []
+        for row in doc.get(bucket) or []:
+            if not isinstance(row, dict):
+                kept.append(row)
+                continue
+            row_repo = str(row.get("repo") or "").strip()
+            if row_repo not in (repo, repo_c):
+                kept.append(row)
+                continue
+            task = str(row.get("task") or "").upper()
+            ident = _norm_row_id(row.get("id"))
+            if task in ("MRB", "FIX") and ident and ident not in open_prs:
+                dropped += 1
+                continue
+            if task == "FR" and ident and ident not in open_fr:
+                dropped += 1
+                continue
+            kept.append(row)
+        doc[bucket] = kept
+    return dropped
 
 
 def _resync_fr_queue_repo_keys(doc: dict | None) -> set[str]:
@@ -24426,6 +24683,8 @@ def resync_from_github(
     except Exception:  # noqa: BLE001
         _queue_peek_for_resync = {}
     fr_queue_repo_keys = _resync_fr_queue_repo_keys(_queue_peek_for_resync)
+    mrb_queue_repo_keys = _resync_mrb_queue_repo_keys(_queue_peek_for_resync)
+    unchanged_closed_repos: list[str] = []
     focus_issue_heal: dict[str, list] = {}
     desired: list[GitClaim] = []
     fetched: list[str] = []
@@ -24500,6 +24759,7 @@ def resync_from_github(
             if (
                 _repo_key(repo) not in focus_repo_keys
                 and _repo_key(repo) not in fr_queue_repo_keys
+                and _repo_key(repo) not in mrb_queue_repo_keys
             ):
                 unchanged.append(repo)
                 continue
@@ -24529,6 +24789,7 @@ def resync_from_github(
                 continue
             # Force refresh also 304: there is no newer snapshot, so keep rows.
             if issues_still and prs_still:
+                unchanged_closed_repos.append(repo)
                 unchanged.append(repo)
                 continue
             if issues_still:
@@ -25509,11 +25770,16 @@ def resync_from_github(
     try:
         with _lock(home):
             doc = _load_queue_unlocked_authoritative(home)
+            for _closed_repo in unchanged_closed_repos:
+                drop_unchanged_resync_closed_rows(doc, _closed_repo)
             # FR #3817: fold SimonBarnett/x vs simonbarnett/x twins before want/drop logic.
             collapsed_n = collapse_case_variant_twins(doc)
             orphan_collapsed = collapse_docs_mrb_orphan_parent_twins(doc)
             if orphan_collapsed:
                 collapsed_n += orphan_collapsed
+            twin_mrb_collapsed = collapse_unaccepted_mrb_same_ref(doc)
+            if twin_mrb_collapsed:
+                collapsed_n += twin_mrb_collapsed
             want = {_job_key(c.repo, c.task, c.id) for c in desired}
             fetched_set = set(fetched)
             fetched_keys = {_repo_key(r) for r in fetched}

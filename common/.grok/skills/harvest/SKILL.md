@@ -1382,6 +1382,9 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When cmd-trace is frozen, ear !assign may spam without ACK; shop-wire PRIVMSG to shop channel can still get seat ACK. Do not assign needs-walrus/#14359 or fr-digest parents to Cursor.
 <!-- harvest-tip:intake-in_ens_ca93b241d3a1 -->
 - Cloud terminal relay: SeatWire.MatchesJobTerminal with word-boundary #num prevents substring job-id collisions in outbox.
+<!-- harvest-tip:intake-in_ens_5c72420d8078 -->
+- After mcps_on_agent uses BaseAgent.load, ear_cloud_workers pytest must set BOB_MODELS_FIXTURE (test_fr14277) and keep FR #14006 machine-scoped dedupe_key pins on report_agent_error (test_fr14006; dedupe_key is cloud-agent:{machine}:{why}, not equal to idempotency_key).
+- GIVEUP no-local-git-checkout: clone the product repo to C:\ai\<repo> on the failing machine, close the intake receipt, leave held-digest children unoffered until unhold.
 <!-- harvest-tip:intake-in_ens_8af21c55f35b -->
 - When harvest invents common/.grok stubs, check intake.SKILL_BOOK_PATHS missing bobiverse-jeeves-* jeeves book before wrong-book MOVED
 <!-- harvest-tip:intake-in_ens_b59238340717 -->
@@ -1390,6 +1393,18 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When chair_progress IndexError escapes progress_snapshot on shallow paths, wrap check() and retry non_chair_overlay with cached live report like health.py before EXIT 2.
 <!-- harvest-tip:intake-in_ens_246e4ce95513 -->
 - Live /report queue rows use GitHub-shaped label dicts --- fr_hold_reason must use _depend_row_label_names, not str(label).
+<!-- harvest-tip:intake-in_3d2552bdacf840a2 -->
+- Thinking/session-start agent exit is a crash: relaunch in-seat, do not GIVEUP. Closed GitHub pulls must leave gitjobs unaccepted even when prune skip fires.
+<!-- harvest-tip:intake-in_0a63a80aab884d46 -->
+- Mirror queue_flow FR #14260 pattern: shared live_report_usable predicate + intake derive dedupe + receipt reconcile on heal.
+<!-- harvest-tip:intake-in_28c4128855f84288 -->
+- Before PASS harvest wrong-book FRs: pin forbidden needles absent from harvest SKILL and MOVED playbook present in job-mrb/jeeves-troubleshooting (test_fr14577 pattern).
+<!-- harvest-tip:intake-in_6c9023400109474d -->
+- When parent GH_FORCE_TTY=1 breaks gh --json, force env overrides in _gh_subprocess_env; fleet gh 2.x has no --color flag.
+<!-- harvest-tip:intake-in_b6657efbb6234503 -->
+- When intake bundles Lessons from multiple owner repos, file_submission dispatches per line before twin gates; Invoke-BobiverseHarvest skips bundle-wide open-twin short-circuit when more than one real lesson line.
+<!-- harvest-tip:intake-in_c81a600a39cc425c -->
+- intake_title_key keeps -suffix digits on non-stall titles; normalize_message_for_dedupe strips trailing machine pid on body only
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

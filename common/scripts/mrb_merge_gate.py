@@ -4,6 +4,9 @@ FR #9114: live linked-issue ``hold`` / ``on-hold`` labels gate merge. Stale PR H
 comments are ignored once linked FRs are checked and none are held. Unit callers that
 do not resolve linked FRs still use owner HOLD comments (FR #3928).
 
+FR #14582: also walk ``Depends-on:`` from each closing issue body and refuse when a
+parent digest (or other depend) still carries ``hold`` / ``on-hold`` (class MRB #14407).
+
 Workers call ``evaluate_merge_gate`` (pure) or ``assert_mrb_merge_allowed`` (live GitHub)
 before ``gh pr merge``. Prefer ``gated_auto_merge`` / CLI ``--merge`` so gate refuse
 never reaches a separate ``gh pr merge`` (FR #9083 / #8977). Chair offer skip lives in
@@ -615,6 +618,54 @@ def fetch_issue_state(repo: str, issue_num: int, *, token: str | None = None) ->
     return ""
 
 
+def fetch_issue_body(repo: str, issue_num: int, *, token: str | None = None) -> str:
+    """Return GitHub issue body text (empty when unavailable)."""
+    data = _gh_api_json(
+        f"https://api.github.com/repos/{repo}/issues/{int(issue_num)}",
+        token=token,
+    )
+    if isinstance(data, dict):
+        return str(data.get("body") or "")
+    return ""
+
+
+def linked_fr_hold_check_refs(
+    repo: str,
+    pr_body: str | None,
+    comments: list[dict] | None,
+    *,
+    token: str | None = None,
+    fetch_body: Callable[..., str] | None = None,
+) -> list[tuple[str, int]]:
+    """FR #14582: closing issues plus ``Depends-on`` parents to scan for hold labels."""
+    from depends_on import parse_depends_on
+
+    nums = linked_fr_issue_numbers(pr_body, comments)
+    if not nums:
+        return []
+    body_getter = fetch_body or fetch_issue_body
+    out: list[tuple[str, int]] = []
+    seen: set[tuple[str, int]] = set()
+
+    def _add(issue_repo: str, num: int) -> None:
+        r = str(issue_repo or "").strip() or repo
+        n = int(num)
+        if n <= 0:
+            return
+        key = (r, n)
+        if key in seen:
+            return
+        seen.add(key)
+        out.append(key)
+
+    for n in nums:
+        _add(repo, n)
+        text = body_getter(repo, n, token=token)
+        for dep_repo, dep_num in parse_depends_on(text, repo=repo):
+            _add(dep_repo or repo, dep_num)
+    return out
+
+
 def resolve_linked_fr_hold(
     repo: str,
     pr_body: str | None,
@@ -623,22 +674,26 @@ def resolve_linked_fr_hold(
     token: str | None = None,
     fetch_labels: Callable[..., list[dict]] | None = None,
     fetch_state: Callable[..., str] | None = None,
+    fetch_body: Callable[..., str] | None = None,
 ) -> tuple[bool, str | None]:
     """FR #9114: (checked, hold_reason). hold_reason set when a linked FR is held.
 
     FR #10105: leftover ``hold`` on a CLOSED linked issue does not block merge.
+    FR #14582: ``Depends-on`` parents of closing issues are scanned too.
     """
-    nums = linked_fr_issue_numbers(pr_body, comments)
-    if not nums:
+    refs = linked_fr_hold_check_refs(
+        repo, pr_body, comments, token=token, fetch_body=fetch_body
+    )
+    if not refs:
         return False, None
     getter = fetch_labels or fetch_issue_labels
     state_getter = fetch_state or fetch_issue_state
-    for n in nums:
-        if state_getter(repo, n, token=token) == "closed":
+    for issue_repo, n in refs:
+        if state_getter(issue_repo, n, token=token) == "closed":
             continue
-        labels = getter(repo, n, token=token)
+        labels = getter(issue_repo, n, token=token)
         if issue_has_hold_label(labels):
-            return True, f"{repo}#{n} label=hold"
+            return True, f"{issue_repo}#{n} label=hold"
     return True, None
 
 
@@ -784,13 +839,54 @@ def assert_mrb_merge_allowed(repo: str, num: str, *, token: str | None = None) -
         raise RuntimeError(f"FR #11278 merge refused for {repo}#{num}: {reason_ht}")
 
 
+_GH_VIEW_ATTEMPTS = 3
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _gh_subprocess_env() -> dict[str, str]:
+    """Disable gh ANSI coloring when stdout is captured (FR #14562 / #14568).
+
+    Force overrides: parent shells that export ``GH_FORCE_TTY=1`` (common on Windows
+    cloud seats) still break ``json.loads`` on ``gh pr view --json`` stdout when only
+    ``setdefault`` is used. Fleet ``gh`` 2.x on Windows has no ``--color`` flag;
+    env overrides plus ``json_object_from_gh_stdout`` ANSI strip are the supported path.
+    """
+    env = dict(os.environ)
+    env["NO_COLOR"] = "1"
+    env["CLICOLOR"] = "0"
+    env["GH_FORCE_TTY"] = "0"
+    return env
+
+
+def json_object_from_gh_stdout(raw: str) -> dict[str, Any]:
+    """Parse ``gh --json`` stdout that may have a warning prefix (FR #14562 / #14563)."""
+    text = _ANSI_ESCAPE_RE.sub("", str(raw or "")).strip()
+    if not text:
+        raise json.JSONDecodeError("empty gh stdout", "", 0)
+    try:
+        doc = json.loads(text)
+        if isinstance(doc, dict):
+            return doc
+    except json.JSONDecodeError:
+        pass
+    start = text.find("{")
+    end = text.rfind("}")
+    if start >= 0 and end > start:
+        doc = json.loads(text[start : end + 1])
+        if isinstance(doc, dict):
+            return doc
+    raise json.JSONDecodeError("no JSON object in gh stdout", text[:80], 0)
+
+
 def fetch_pr_merge_snapshot(
     repo: str,
     num: str,
     *,
     run: Callable[..., Any] | None = None,
+    attempts: int | None = None,
+    sleeper: Callable[[float], None] | None = None,
 ) -> dict[str, Any]:
-    """Live PR merge state via ``gh pr view`` (FR #11168)."""
+    """Live PR merge state via ``gh pr view`` (FR #11168 / #14562 / #14563 / #14568)."""
     cmd = [
         "gh",
         "pr",
@@ -801,28 +897,42 @@ def fetch_pr_merge_snapshot(
         "--json",
         "state,mergedAt,autoMergeRequest",
     ]
-    if run is None:
-        proc = subprocess.run(cmd, capture_output=True, text=True)
-        if proc.returncode != 0:
-            err = (proc.stderr or proc.stdout or "").strip()
-            raise RuntimeError(err or "gh pr view failed")
-        raw = (proc.stdout or "").strip()
-    else:
-        out = run(cmd)
-        if isinstance(out, dict) and "state" in out:
-            return out
-        proc = out
-        if int(getattr(proc, "returncode", 1)) != 0:
-            err = (getattr(proc, "stderr", None) or getattr(proc, "stdout", None) or "")
-            raise RuntimeError(str(err).strip() or "gh pr view failed")
-        raw = str(getattr(proc, "stdout", "") or "").strip()
-    if not raw:
-        return {}
-    try:
-        doc = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("gh pr view returned non-JSON") from exc
-    return doc if isinstance(doc, dict) else {}
+    tries = _GH_VIEW_ATTEMPTS if attempts is None else max(1, int(attempts))
+    pause = sleeper or time.sleep
+    last_err: BaseException | None = None
+    for attempt in range(tries):
+        if run is None:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                env=_gh_subprocess_env(),
+            )
+            if proc.returncode != 0:
+                err = (proc.stderr or proc.stdout or "").strip()
+                last_err = RuntimeError(err or "gh pr view failed")
+                pause(0.2 * (attempt + 1))
+                continue
+            raw = (proc.stdout or "").strip()
+        else:
+            out = run(cmd)
+            if isinstance(out, dict) and "state" in out:
+                return out
+            proc = out
+            if int(getattr(proc, "returncode", 1)) != 0:
+                err = (getattr(proc, "stderr", None) or getattr(proc, "stdout", None) or "")
+                last_err = RuntimeError(str(err).strip() or "gh pr view failed")
+                pause(0.2 * (attempt + 1))
+                continue
+            raw = str(getattr(proc, "stdout", "") or "").strip()
+        if not raw:
+            return {}
+        try:
+            return json_object_from_gh_stdout(raw)
+        except json.JSONDecodeError as exc:
+            last_err = exc
+            pause(0.2 * (attempt + 1))
+    raise RuntimeError("gh pr view returned non-JSON") from last_err
 
 
 def classify_auto_merge_outcome(doc: dict[str, Any]) -> tuple[bool, str]:
@@ -868,9 +978,23 @@ def invoke_gh_pr_merge(
     if ok_b and why_b in {"merged", "auto_merge_armed"}:
         return 0
 
-    cmd = ["gh", "pr", "merge", str(num), "--repo", str(repo), "--auto", "--merge"]
+    cmd = [
+        "gh",
+        "pr",
+        "merge",
+        str(num),
+        "--repo",
+        str(repo),
+        "--auto",
+        "--merge",
+    ]
     if run is None:
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            env=_gh_subprocess_env(),
+        )
         gh_rc = int(proc.returncode)
         if gh_rc != 0:
             err = (proc.stderr or proc.stdout or "").strip()

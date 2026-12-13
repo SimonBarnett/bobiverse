@@ -1006,6 +1006,18 @@ def _maybe_reconcile_idle_with_open_work_receipts() -> list[dict[str, Any]]:
         return []
 
 
+def _maybe_reconcile_idle_seats_missing_queue_receipts() -> list[dict[str, Any]]:
+    """FR #14524: close idle_seats missing-queue monitor receipts when report is usable."""
+    try:
+        _ensure_common_scripts_path()
+        import idle_seats_missing_queue_receipt as ismqr
+
+        return ismqr.reconcile_open_idle_seats_missing_queue_receipts()
+    except Exception as exc:  # noqa: BLE001
+        _log(f"WARN idle-seats-missing-queue-receipt reconcile: {type(exc).__name__}")
+        return []
+
+
 def _maybe_reconcile_ear_cloud_giveup_receipts() -> list[dict[str, Any]]:
     """FR #13708: close open BobEar ReportGiveUp cloud-seat intake receipts."""
     try:
@@ -1226,6 +1238,7 @@ def check(args):
     rate_limit_receipt_close_results: list[dict[str, Any]] = []
     queue_flow_missing_queue_receipt_close_results: list[dict[str, Any]] = []
     idle_with_open_work_receipt_close_results: list[dict[str, Any]] = []
+    idle_seats_missing_queue_receipt_close_results: list[dict[str, Any]] = []
     ear_cloud_giveup_close_results: list[dict[str, Any]] = []
     cloud_seat_agent_close_results: list[dict[str, Any]] = []
     for ev in events:
@@ -1262,6 +1275,9 @@ def check(args):
         )
         idle_with_open_work_receipt_close_results.extend(
             _maybe_reconcile_idle_with_open_work_receipts()
+        )
+        idle_seats_missing_queue_receipt_close_results.extend(
+            _maybe_reconcile_idle_seats_missing_queue_receipts()
         )
         ear_cloud_giveup_close_results.extend(
             _maybe_reconcile_ear_cloud_giveup_receipts()
@@ -1348,6 +1364,10 @@ def check(args):
     if idle_with_open_work_receipt_close_results:
         payload["idle_with_open_work_receipt_auto_close"] = (
             idle_with_open_work_receipt_close_results
+        )
+    if idle_seats_missing_queue_receipt_close_results:
+        payload["idle_seats_missing_queue_receipt_auto_close"] = (
+            idle_seats_missing_queue_receipt_close_results
         )
     if ear_cloud_giveup_close_results:
         payload["ear_cloud_giveup_receipt_auto_close"] = ear_cloud_giveup_close_results

@@ -39,6 +39,14 @@ from _common import (
 # FR #9644: stable stall/monitor fingerprint (chair heal required, not report-only).
 IDLE_WITH_OPEN_WORK_FP = "idle_with_open_work"
 
+# FR #14524: stable intake fingerprint when local queue missing and live /report unusable.
+MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP = (
+    "monitor:idle_seats:missing_local_queue_live_unusable"
+)
+_MISSING_LOCAL_QUEUE_FINDING = (
+    "local queue missing; live report unavailable/stale/incomplete"
+)
+
 
 def _idle_with_open_work_starve(findings: object) -> bool:
     return any(str(f).startswith(IDLE_WITH_OPEN_WORK_FP) for f in (findings or []))
@@ -59,6 +67,36 @@ def _attach_idle_with_open_intake_meta(payload: dict) -> None:
     payload["fingerprints"] = [IDLE_WITH_OPEN_WORK_FP]
     payload["dedupe_key"] = dk
     payload["dedupe_keys"] = [dk]
+
+
+def _missing_local_queue_live_unusable_active(payload: dict) -> bool:
+    if payload.get("fingerprint") == MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP:
+        return True
+    if MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP in (payload.get("fingerprints") or []):
+        return True
+    return any(str(f) == _MISSING_LOCAL_QUEUE_FINDING for f in (payload.get("findings") or []))
+
+
+def _attach_missing_local_queue_intake_meta(payload: dict) -> None:
+    """FR #14524: stable intake dedupe_key for non-chair unusable live /report."""
+    if not _missing_local_queue_live_unusable_active(payload):
+        return
+    from online_zero_workers import intake_dedupe_key_for_fingerprint
+
+    dk = intake_dedupe_key_for_fingerprint(MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP)
+    payload["fingerprint"] = MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP
+    payload["fingerprints"] = [MISSING_LOCAL_QUEUE_LIVE_UNUSABLE_FP]
+    payload["dedupe_key"] = dk
+    payload["dedupe_keys"] = [dk]
+
+
+def live_report_usable_for_idle_seats(doc) -> bool:
+    """FR #14524: shared predicate for detection and ticket_closure reconcile."""
+    import _common as common
+
+    if doc is None or not common.live_report_is_fresh(doc):
+        return False
+    return not _live_report_unusable(doc, {"non_chair_overlay": True})
 
 
 def _chair_clear_idle_with_open_when_healed(
@@ -562,6 +600,50 @@ def _drop_stale_worker_machines(machines: dict) -> tuple[dict, list[str]]:
     return kept, dropped
 
 
+def _annotate_local_stale_vs_live(
+    payload: dict,
+    *,
+    digest: Path,
+    live_doc: dict | None,
+) -> None:
+    """FR #9849 / #14404: local digest idle paint contradicted by fresh live /report."""
+    import _common as common
+
+    if not isinstance(live_doc, dict):
+        return
+    dig = _load_json(digest / "digest.json") or {}
+    machines = dig.get("machines") if isinstance(dig, dict) else None
+    local_idle = collect_idle_shop_seats(machines)
+    local_nicks = [str(x.get("nick") or "") for x in local_idle if x.get("nick")]
+    if not local_nicks:
+        return
+    local_stale_nicks: list[str] = []
+    notes = list(payload.get("notes") or [])
+    ghost_keys = common.local_idle_contradicted_by_live(local_nicks, live_doc)
+    if ghost_keys:
+        local_stale_nicks = sorted(ghost_keys)
+        notes.append(
+            f"local_stale: dropped {len(ghost_keys)} idle nick(s) busy on live "
+            f"/bob/v1/report (FR #9849): {','.join(local_stale_nicks)}"
+        )
+    remaining = [
+        n
+        for n in local_nicks
+        if str(n or "").strip().lower() not in ghost_keys
+    ]
+    absent_keys = common.local_idle_absent_on_live(remaining, live_doc)
+    if absent_keys:
+        local_stale_nicks = sorted(set(local_stale_nicks) | set(absent_keys))
+        notes.append(
+            "FR #14404: dropped local idle ghost(s) absent on live /report: "
+            + ",".join(sorted(absent_keys))
+        )
+    if local_stale_nicks:
+        payload["local_stale"] = True
+        payload["local_stale_idle_nicks"] = local_stale_nicks
+        payload["notes"] = notes
+
+
 def _live_report_unusable(doc, overlay) -> bool:
     if doc is None or overlay is None:
         return True
@@ -598,38 +680,50 @@ def _check_live_report(chair, digest, qpath, *, require_missing_queue: bool = Tr
     )
     url = common.live_report_url()
     if _live_report_unusable(doc, usable_overlay):
-        findings.append("local queue missing; live report unavailable/stale/incomplete")
+        findings.append(_MISSING_LOCAL_QUEUE_FINDING)
         probe = common.probe_live_report(url=url)
         transcript_fb = common.inbound_transcript_fallback(chair, digest)
         if int(probe.get("status") or 0) in (502, 503, 504):
             notes.append("FR #10106: public /report gateway error; use inbound-transcript for shop wire")
         elif transcript_fb:
             notes.append("FR #10106: inbound-transcript fallback while live report unusable")
-        return (
-            {
-                "ok": False,
-                "idle_seats": [],
-                "unaccepted_count": 0,
-                "offerable_for_live_seats": 0,
-                "pending_offer_count": 0,
-                "healthy_idle_empty_offerable": False,
-                "queue_needs_human_only": False,
-                "notes": notes,
-                "digest_path": str(digest / "digest.json"),
-                "queue_path": str(qpath),
-                "findings": findings,
-                "source": "live_report",
-                "live_report_url": url,
-                "report_http_status": int(probe.get("status") or 0),
-                "inbound_transcript": transcript_fb,
-                "offerable_estimate": True,
-                "unverified_gates": list(_UNVERIFIED_GATES),
-            },
-            EXIT_FINDING,
+        notes.append(
+            "non-chair missing local queue; pass payload dedupe_key to intake "
+            "(FR #14524); ticket_closure clears receipt when live /report is usable"
         )
+        payload = {
+            "ok": False,
+            "idle_seats": [],
+            "unaccepted_count": 0,
+            "offerable_for_live_seats": 0,
+            "pending_offer_count": 0,
+            "healthy_idle_empty_offerable": False,
+            "queue_needs_human_only": False,
+            "notes": notes,
+            "digest_path": str(digest / "digest.json"),
+            "queue_path": str(qpath),
+            "findings": findings,
+            "source": "live_report",
+            "live_report_url": url,
+            "report_http_status": int(probe.get("status") or 0),
+            "inbound_transcript": transcript_fb,
+            "offerable_estimate": True,
+            "unverified_gates": list(_UNVERIFIED_GATES),
+        }
+        _attach_missing_local_queue_intake_meta(payload)
+        return payload, EXIT_FINDING
     overlay = usable_overlay
     queue = doc["queue"]
     rows = [r for r in queue["unaccepted"] if isinstance(r, dict)]
+    try:
+        import intervene_assign as ia
+
+        rows = ia.filter_closed_assign_rows(
+            rows,
+            home=ops_home(chair, digest),
+        )
+    except Exception:
+        pass
     machines, dropped = _drop_stale_worker_machines(doc["machines"])
     if dropped:
         notes.append("skipped workers_stale machines: " + ", ".join(dropped))
@@ -768,6 +862,7 @@ def check(args):
                 f"stale_local_home={stale_why}; preferred live /bob/v1/report for seats (FR #9557)"
             )
             payload["notes"] = notes
+            _annotate_local_stale_vs_live(payload, digest=digest, live_doc=live_doc)
             return payload, code
         return (
             {
@@ -798,10 +893,7 @@ def check(args):
         )
     if overlay_meta and live_doc is not None:
         probe_overlay = overlay_meta
-        unaccepted_probe = queue_bucket_rows(_load_json(qpath) or {}, "unaccepted")
-        if not _live_report_unusable(live_doc, probe_overlay) and (
-            stale_why or _local_queue_non_authoritative(unaccepted_probe, live_doc)
-        ):
+        if not _live_report_unusable(live_doc, probe_overlay):
             payload, code = _check_live_report(
                 chair,
                 digest,
@@ -812,10 +904,11 @@ def check(args):
             payload["source"] = "live_report_non_chair_overlay"
             notes_pre = list(payload.get("notes") or [])
             notes_pre.append(
-                "FR #14338: non-chair overlay prefers live /bob/v1/report "
-                "over stale/divergent local queue.json"
+                "FR #14338/#14404: non-chair overlay uses live /bob/v1/report seats "
+                "and queue (not local Admin ~/.jeeves paint)"
             )
             payload["notes"] = notes_pre
+            _annotate_local_stale_vs_live(payload, digest=digest, live_doc=live_doc)
             return payload, code
     findings = []
     notes = []
@@ -843,6 +936,37 @@ def check(args):
             f"local_stale: dropped {len(ghost_keys)} idle nick(s) busy on live "
             f"/bob/v1/report (FR #9849): {','.join(local_stale_nicks)}"
         )
+    if overlay_meta and live_doc is not None:
+        absent_keys = common.local_idle_absent_on_live(
+            [str(x.get("nick") or "") for x in idle if x.get("nick")],
+            live_doc,
+        )
+        if absent_keys:
+            local_stale_nicks = sorted(
+                set(local_stale_nicks) | set(absent_keys)
+            )
+            idle = [
+                x
+                for x in idle
+                if str(x.get("nick") or "").strip().lower() not in absent_keys
+            ]
+            notes.append(
+                "FR #14404: dropped local idle ghost(s) absent on live /report: "
+                + ",".join(sorted(absent_keys))
+            )
+        try:
+            import intervene_assign as ia
+
+            qhome = qpath.parent if qpath.is_file() else ops_home(chair, digest)
+            unaccepted = ia.filter_closed_assign_rows(unaccepted, home=qhome)
+            live_q = live_doc.get("queue") if isinstance(live_doc.get("queue"), dict) else {}
+            live_rows = [
+                r for r in (live_q.get("unaccepted") or []) if isinstance(r, dict)
+            ]
+            if live_rows:
+                unaccepted = ia.filter_closed_assign_rows(live_rows, home=qhome)
+        except Exception:
+            pass
     pending_offers = sum(1 for r in unaccepted if isinstance(r, dict) and row_offer_pending(r))
     if pending_offers:
         notes.append(
@@ -1204,6 +1328,8 @@ def main(argv=None) -> int:
                     "ear-relay only (set BOB_CHAIR_OUTBOX for live walrus outbox)"
                 )
                 payload["notes"] = notes_pre
+            chair_out_env = (os.environ.get("BOB_CHAIR_OUTBOX") or "").strip()
+            chair_out_path = chair_out_raw or chair_out_env
             inter = ia.intervene_from_report(
                 report,
                 outbox=outbox,
@@ -1213,7 +1339,7 @@ def main(argv=None) -> int:
                 truncate=bool(getattr(args, "truncate_outbox", False)),
                 offerable_fn=offerable_fn,
                 chair_home=chair,
-                chair_outbox=Path(chair_out_raw) if chair_out_raw else None,
+                chair_outbox=Path(chair_out_path) if chair_out_path else None,
                 prefer_shop_wire_on_mute=prefer_shop,
                 force_shop_wire=force_shop,
                 cmd_trace_mute_s=mute_s if mute_s > 0 else None,

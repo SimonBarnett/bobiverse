@@ -292,6 +292,10 @@ public static class IrcLink
 
     public static ShopMembers? Shop { get; set; }
 
+    public static bool IrcAnnounceReady { get; private set; }
+
+    static void SetIrcAnnounceReady(bool ready) => IrcAnnounceReady = ready;
+
     public static IReadOnlyList<string> RegistrationLines(string nick)
     {
         return new[]
@@ -369,7 +373,7 @@ public static class IrcLink
         }
         catch (Exception ex)
         {
-            Log("cmd-throw " + ex.GetType().Name);
+            FailurePath.CommandThrew(api, ex);
             return Array.Empty<string>();
         }
         var wires = new List<string>();
@@ -527,6 +531,10 @@ public static class IrcLink
 
     static async Task RunOnceAsync(HostApi api, CancellationToken stoppingToken)
     {
+        var socketOpen = false;
+        var welcomed = false;
+        try
+        {
         var url = Environment.GetEnvironmentVariable("JEEVES_IRC_URL");
         if (string.IsNullOrWhiteSpace(url))
         {
@@ -564,6 +572,7 @@ public static class IrcLink
         ws.Options.AddSubProtocol("binary.ircv3.net");
         Log("connecting " + SafeUrl(url));
         await ws.ConnectAsync(new Uri(url), stoppingToken);
+        socketOpen = true;
         Log("socket-open protocol=" + (ws.SubProtocol ?? "none"));
         var connectPassword = LoadConnectPassword();
         if (!string.IsNullOrEmpty(connectPassword))
@@ -588,7 +597,6 @@ public static class IrcLink
                 await SendAsync(ws, line, stoppingToken);
             }
         }
-        var welcomed = false;
         var fleetOps = new FleetOps();
         var selfOps = new SelfOps(nick);
         var shopMembers = new ShopMembers();
@@ -732,6 +740,7 @@ public static class IrcLink
             if (kind == "welcome" && !welcomed)
             {
                 welcomed = true;
+                SetIrcAnnounceReady(true);
                 foreach (var channel in channels)
                 {
                     await SendAsync(ws, "JOIN " + channel, stoppingToken);
@@ -747,6 +756,21 @@ public static class IrcLink
                     await SendAsync(ws, "OPER " + cred.Name + " " + cred.Password, stoppingToken);
                 }
             }
+        }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            var where = socketOpen ? "reader" : "irc";
+            FailurePath.ServiceFault(api, where, ex, IrcAnnounceReady);
+            throw;
+        }
+        finally
+        {
+            SetIrcAnnounceReady(false);
         }
     }
 

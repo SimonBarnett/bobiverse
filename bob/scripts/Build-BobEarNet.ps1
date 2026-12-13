@@ -7,9 +7,10 @@
   The host project is published on its own. Command and seat plugins are published
   into the same folder afterwards because the host must not ProjectReference them.
 
-  FR #13626: -ExistingEarExe builds only bob-ear.dll for hotpatch. The MSBuild
-  Version is taken from that exe's ProductVersion (+ metadata stripped). Output is
-  <OutDir>\ear-net-hotpatch\bob-ear.dll with matching Windows version resources.
+  FR #13626 / #14542: -ExistingEarExe hotpatch mode. The MSBuild Version is taken
+  from that exe's ProductVersion (+ metadata stripped). Output is
+  <OutDir>\ear-net-hotpatch\ with bob-ear.dll, bob-ear.deps.json, and
+  bob-ear.runtimeconfig.json from the same self-contained publish.
   Do not pass -Version with -ExistingEarExe.
 .OUTPUTS
   Full path of the published bob-ear.exe, or bob-ear.dll in hotpatch mode.
@@ -22,7 +23,8 @@ param(
     [string]$Version = '4.0.0',
     [string]$ExistingEarExe = '',
     [string]$Configuration = 'Release',
-    [string]$Runtime = 'win-x64'
+    [string]$Runtime = 'win-x64',
+    [string]$RuntimeFrameworkVersion = '8.0.31'
 )
 $ErrorActionPreference = 'Stop'
 $cm = Join-Path $PSScriptRoot 'Bobiverse-Common.ps1'
@@ -30,6 +32,7 @@ if (-not (Test-Path -LiteralPath $cm)) {
     $cm = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'common\scripts\Bobiverse-Common.ps1'
 }
 . $cm
+. (Join-Path $PSScriptRoot 'BobEarNet-PublishAssert.ps1')
 if (-not $RepoRoot) { $RepoRoot = Get-BobiverseRepoRoot -ScriptDir $PSScriptRoot }
 
 function Resolve-Proj([string]$Rel) {
@@ -131,15 +134,29 @@ if ($ExistingEarExe) {
             '-p:PublishSingleFile=false',
             "-p:Version=$Version",
             "-p:FileVersion=$fileVer",
-            '-p:IncludeSourceRevisionInInformationalVersion=false'
+            '-p:IncludeSourceRevisionInInformationalVersion=false',
+            "-p:RuntimeFrameworkVersion=$RuntimeFrameworkVersion"
         )
         $builtDll = Join-Path $scratch 'bob-ear.dll'
         if (-not (Test-Path -LiteralPath $builtDll)) { throw "missing bob-ear.dll in scratch publish" }
+        Assert-BobEarNetPublishFolder -PublishDir $scratch -RuntimeFrameworkVersion $RuntimeFrameworkVersion
         Assert-BobEarHostDllVersion -DllPath $builtDll -ProductVersion $Version -FileVersion $fileVer
         New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+        $hotpatchHost = @(
+            'bob-ear.dll',
+            'bob-ear.deps.json',
+            'bob-ear.runtimeconfig.json'
+        )
+        foreach ($leaf in $hotpatchHost) {
+            $src = Join-Path $scratch $leaf
+            if (-not (Test-Path -LiteralPath $src -PathType Leaf)) {
+                throw "missing $leaf in scratch publish (FR #14542)"
+            }
+            $dest = Join-Path $stageDir $leaf
+            Copy-Item -LiteralPath $src -Destination $dest -Force
+            Write-Host ("OK {0} hotpatch -> {1}" -f $leaf, $dest)
+        }
         $staged = Join-Path $stageDir 'bob-ear.dll'
-        Copy-Item -LiteralPath $builtDll -Destination $staged -Force
-        Write-Host ("OK bob-ear.dll hotpatch -> {0}" -f $staged)
         Write-Output $staged
     }
     finally {
@@ -165,7 +182,7 @@ $plugins = @(
     'dotnet\seats\copilot\BobEar.Seat.Copilot.csproj'
 )
 
-Write-Host ("INFO Build-BobEarNet Version={0} Runtime={1}" -f $Version, $Runtime)
+Write-Host ("INFO Build-BobEarNet Version={0} Runtime={1} RuntimeFramework={2}" -f $Version, $Runtime, $RuntimeFrameworkVersion)
 
 Invoke-Dotnet @(
     'publish', $hostProj,
@@ -175,7 +192,8 @@ Invoke-Dotnet @(
     '-o', $publishDir,
     '-p:PublishSingleFile=false',
     "-p:Version=$Version",
-    '-p:IncludeSourceRevisionInInformationalVersion=false'
+    '-p:IncludeSourceRevisionInInformationalVersion=false',
+    "-p:RuntimeFrameworkVersion=$RuntimeFrameworkVersion"
 )
 
 foreach ($rel in $plugins) {
@@ -201,6 +219,8 @@ foreach ($dll in @(
     )) {
     if (-not (Test-Path -LiteralPath (Join-Path $publishDir $dll))) { throw "missing $dll" }
 }
+
+Assert-BobEarNetPublishFolder -PublishDir $publishDir -RuntimeFrameworkVersion $RuntimeFrameworkVersion
 
 Write-Host ("OK bob-ear.exe -> {0}" -f $exe)
 Write-Output $exe

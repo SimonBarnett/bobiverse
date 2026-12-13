@@ -2781,8 +2781,20 @@ class _DigestThreadGate:
             self._cond.notify_all()
             return True
 
+    def is_held(self) -> bool:
+        """True when another live thread currently owns the in-process gate."""
+        with self._cond:
+            self._drop_dead_locked()
+            me = threading.get_ident()
+            return self._holder is not None and self._holder != me
+
 
 _DIGEST_THREAD_LOCK = _DigestThreadGate()
+
+
+def digest_thread_gate_busy() -> bool:
+    """FR #14548 / #14556: GET /report must not wait on a held digest.lock gate."""
+    return bool(_DIGEST_THREAD_LOCK.is_held())
 _LOCK_STATE = threading.local()
 # FR #7896 / #8103: open file handle + holder metadata for true orphan reclaim.
 _OPEN_DIGEST_LOCK: dict[str, object] = {
@@ -5123,13 +5135,35 @@ def _apply_callback_digest(
             )
         fp_after = _machine_fingerprint(_machine_entry(doc, mid))
         pools_after = doc.get("cursor_pools")
+        seen = str(payload.get("lastSeen") or "").strip()
+        mem_seen = str((_machine_entry(doc, mid) or {}).get("lastSeen") or "")
+        before_seen = str(ent_before.get("lastSeen") or "")
         if fp_before == fp_after and pools_before == pools_after:
-            return CallbackOutcome(ok=True, changed=False, actions=[])
+            if not seen or mem_seen == before_seen:
+                return CallbackOutcome(ok=True, changed=False, actions=[])
+            # FR #14557: lastSeen moved but fingerprint missed it — still persist.
+            if briefer_nick:
+                doc["briefer"] = briefer_nick
+            doc["ts"] = _utc_now_iso()
+            _note_event(doc, "merge", machine=mid)
+            save_digest(home, doc)
+            on_disk = str(
+                (_machine_entry(load_digest(home), mid) or {}).get("lastSeen") or ""
+            )
+            if on_disk != seen:
+                return CallbackOutcome(ok=False, err="lastSeen_not_persisted")
+            return CallbackOutcome(ok=True, changed=True, actions=actions)
         if briefer_nick:
             doc["briefer"] = briefer_nick
         doc["ts"] = _utc_now_iso()
         _note_event(doc, "merge", machine=mid)
         save_digest(home, doc)
+        if seen:
+            on_disk = str(
+                (_machine_entry(load_digest(home), mid) or {}).get("lastSeen") or ""
+            )
+            if on_disk != seen:
+                return CallbackOutcome(ok=False, err="lastSeen_not_persisted")
         return CallbackOutcome(ok=True, actions=actions)
     if op in ("worker-upsert", "worker-remove", "worker-work"):
         if not mid:

@@ -49,6 +49,7 @@ public sealed class CloudSnapshot
     public string Status { get; init; } = "";
     public string PrUrl { get; init; } = "";
     public int Code { get; init; }
+    public string ErrorCode { get; init; } = "";
     public IReadOnlyList<string> Events { get; init; } = Array.Empty<string>();
 }
 

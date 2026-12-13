@@ -42,6 +42,7 @@ def test_nick_channels_outbox_and_side_effects():
     assert "dropped=1" in box
     assert "held=yes" in box
     assert "hello=yes" in box
+    assert "airc-replies=yes" in box
     transcript = run("HostChecks", "transcript")
     assert "2026-12-05T14:00:00Z #redqueen simon hello there" in transcript
     assert "airc=yes" in transcript
