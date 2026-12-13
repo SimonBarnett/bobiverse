@@ -6,13 +6,28 @@ Service BobWebhooks runs this executable. ircJeeves runs jeeves.exe.
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import bobcallback
 import jeeves_settings
 
 
+
+def configure_log_stdio() -> None:
+    """FR #14684: cp1252 stdout raises on a non-ASCII log line and drops the resync HTTP response."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            continue
+
+
 def main() -> None:
+    configure_log_stdio()
     p = argparse.ArgumentParser(description="Bob webhooks and API listener")
     p.add_argument("--digest-home", default="", help="Digest home (queue, hours, jira files)")
     p.add_argument("--chair-home", default="", help="Chair home for appliance-settings.json")
