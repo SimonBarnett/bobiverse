@@ -1397,6 +1397,12 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Thinking/session-start agent exit is a crash: relaunch in-seat, do not GIVEUP. Closed GitHub pulls must leave gitjobs unaccepted even when prune skip fires.
 <!-- harvest-tip:intake-in_0a63a80aab884d46 -->
 - Mirror queue_flow FR #14260 pattern: shared live_report_usable predicate + intake derive dedupe + receipt reconcile on heal.
+<!-- harvest-tip:intake-in_28c4128855f84288 -->
+- Before PASS harvest wrong-book FRs: pin forbidden needles absent from harvest SKILL and MOVED playbook present in job-mrb/jeeves-troubleshooting (test_fr14577 pattern).
+<!-- harvest-tip:intake-in_6c9023400109474d -->
+- When parent GH_FORCE_TTY=1 breaks gh --json, force env overrides in _gh_subprocess_env; fleet gh 2.x has no --color flag.
+<!-- harvest-tip:intake-in_b6657efbb6234503 -->
+- When intake bundles Lessons from multiple owner repos, file_submission dispatches per line before twin gates; Invoke-BobiverseHarvest skips bundle-wide open-twin short-circuit when more than one real lesson line.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
