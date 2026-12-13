@@ -629,6 +629,26 @@ def fetch_issue_body(repo: str, issue_num: int, *, token: str | None = None) -> 
     return ""
 
 
+def _load_common_depends_on():
+    """FR #9540: load sibling ``depends_on.py`` (never monitor path shadow)."""
+    import importlib.util
+    import sys as _sys
+    from pathlib import Path
+
+    name = "bobiverse_common_depends_on"
+    cached = _sys.modules.get(name)
+    if cached is not None and hasattr(cached, "parse_depends_on"):
+        return cached
+    path = Path(__file__).resolve().with_name("depends_on.py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load common depends_on from {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _sys.modules[name] = mod
+    return mod
+
+
 def linked_fr_hold_check_refs(
     repo: str,
     pr_body: str | None,
@@ -638,7 +658,7 @@ def linked_fr_hold_check_refs(
     fetch_body: Callable[..., str] | None = None,
 ) -> list[tuple[str, int]]:
     """FR #14582: closing issues plus ``Depends-on`` parents to scan for hold labels."""
-    from depends_on import parse_depends_on
+    parse_depends_on = _load_common_depends_on().parse_depends_on
 
     nums = linked_fr_issue_numbers(pr_body, comments)
     if not nums:
