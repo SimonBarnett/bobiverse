@@ -788,15 +788,13 @@ _GH_VIEW_ATTEMPTS = 3
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
-_GH_NO_COLOR_ARGS = ("--color", "never")
-
-
 def _gh_subprocess_env() -> dict[str, str]:
     """Disable gh ANSI coloring when stdout is captured (FR #14562 / #14568).
 
     Force overrides: parent shells that export ``GH_FORCE_TTY=1`` (common on Windows
-  cloud seats) still break ``json.loads`` on ``gh pr view --json`` stdout when only
-    ``setdefault`` is used.
+    cloud seats) still break ``json.loads`` on ``gh pr view --json`` stdout when only
+    ``setdefault`` is used. Fleet ``gh`` 2.x on Windows has no ``--color`` flag;
+    env overrides plus ``json_object_from_gh_stdout`` ANSI strip are the supported path.
     """
     env = dict(os.environ)
     env["NO_COLOR"] = "1"
@@ -836,7 +834,6 @@ def fetch_pr_merge_snapshot(
     """Live PR merge state via ``gh pr view`` (FR #11168 / #14562 / #14563 / #14568)."""
     cmd = [
         "gh",
-        *_GH_NO_COLOR_ARGS,
         "pr",
         "view",
         str(num),
@@ -928,7 +925,6 @@ def invoke_gh_pr_merge(
 
     cmd = [
         "gh",
-        *_GH_NO_COLOR_ARGS,
         "pr",
         "merge",
         str(num),
