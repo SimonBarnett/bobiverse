@@ -1393,12 +1393,6 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When chair_progress IndexError escapes progress_snapshot on shallow paths, wrap check() and retry non_chair_overlay with cached live report like health.py before EXIT 2.
 <!-- harvest-tip:intake-in_ens_246e4ce95513 -->
 - Live /report queue rows use GitHub-shaped label dicts --- fr_hold_reason must use _depend_row_label_names, not str(label).
-<!-- harvest-tip:intake-in_ens_3857cbb29858 -->
-- hours-mcp rule PRs: owner prose Not for merge until Si approves blocks auto-merge even at MRB PASS @ head SHA.
-<!-- harvest-tip:intake-in_ens_9b2c2078f8ed -->
-- After gitjobs_conn uses import pyodbc as _pyodbc, fr11322 driver test must monkeypatch _pyodbc not pyodbc.
-<!-- harvest-tip:intake-in_ens_45a93bbc647e -->
-- When human-equivalent PR head advances past a prior PASS SHA, re-run full pin + overlap tests before MRB PASS @ new sha.
 <!-- harvest-tip:intake-in_3d2552bdacf840a2 -->
 - Thinking/session-start agent exit is a crash: relaunch in-seat, do not GIVEUP. Closed GitHub pulls must leave gitjobs unaccepted even when prune skip fires.
 <!-- harvest-tip:intake-in_0a63a80aab884d46 -->
