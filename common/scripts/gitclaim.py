@@ -4875,6 +4875,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14585"),
     # FR #14586: offer-gap — #14131 mis-offered to redqueen-cursor1; routing meta only.
     ("simonbarnett/bobiverse", "#14586"),
+    # FR #14671: repeat offer-gap — #14131 offered to redqueen-cursor2; routing meta only.
+    ("simonbarnett/bobiverse", "#14671"),
     # FR #14676: repeat offer-gap — #14131 re-offered to redqueen-cursor1 after PR #14614; routing meta only.
     ("simonbarnett/bobiverse", "#14676"),
     # FR #14587: offer-gap — #14359 needs-walrus offered to redqueen-cursor1; routing meta only.
@@ -5074,6 +5076,14 @@ def infer_bobiverse_install_provenance_machine(
     if m_canon:
         return _machine_id_from_install_provenance_capture(m_canon.group(1))
     blob = str(body or "")
+    # FR #14671: chair-filed lag receipts keep require_machine at body top; honor
+    # with the marker even when QUEUE_BODY_LIMIT drops install_provenance_lag prose.
+    if _INSTALL_PROVENANCE_LAG_CHAIR_MARKER.lower() in blob.lower():
+        m_pin = _REQUIRE_MACHINE_PIN_LINE_RE.search(blob)
+        if m_pin:
+            pinned = _machine_id_from_install_provenance_capture(m_pin.group(1))
+            if pinned:
+                return pinned
     if not re.search(r"(?i)install_provenance_lag", blob):
         return ""
     if not _INSTALL_PROVENANCE_MONITOR_BODY_RE.search(blob):
