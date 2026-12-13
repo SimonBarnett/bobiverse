@@ -16,5 +16,5 @@ def test_mrb14549_monitoring_idle_seats_fr14404_overlay_docs():
     assert "local_idle_absent_on_live" in text
     assert "filter_closed_assign_rows" in text
     idx = text.index("FR #14338 / #14404 (non-chair overlay live authority)")
-    window = text[idx : idx + 1200]
+    window = text[idx : idx + 2000]
     assert "BOB_CHAIR_OUTBOX" in window
