@@ -7,6 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "common" / "scripts"))
 
+import intake  # noqa: E402
+
 from fr_pr_body_gate import (  # noqa: E402
     any_full_form_closes,
     check_product_pr_issue_links,
@@ -61,3 +63,13 @@ def test_bob_worker_doc_mentions_product_issue_links_gate():
     assert "14581" in doc
     assert "Issue links: none" in doc
     assert "--mode product" in doc
+
+
+def test_fr14581_intake_classifier_routes_product_pr_playbook_to_job_fr():
+    """FR #14307 + #14581: harvest intake must land this playbook on bobiverse-bob-job-fr."""
+    lesson = (
+        "Operational product PRs must carry full-form Closes owner/repo#N or "
+        "Issue links: none (reason) — run fr_pr_body_gate.py --mode product"
+    )
+    assert intake.is_fr_process_routing_lesson(lesson)
+    assert not intake.is_mrb_skill_playbook_lesson(lesson)
