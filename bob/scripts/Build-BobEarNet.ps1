@@ -7,10 +7,10 @@
   The host project is published on its own. Command and seat plugins are published
   into the same folder afterwards because the host must not ProjectReference them.
 
-  FR #13626: -ExistingEarExe builds only bob-ear.dll for hotpatch. The MSBuild
-  Version is taken from that exe's ProductVersion (+ metadata stripped). Output is
+  FR #13626 / #14542: -ExistingEarExe hotpatch mode. The MSBuild Version is taken
+  from that exe's ProductVersion (+ metadata stripped). Output is
   <OutDir>\ear-net-hotpatch\ with bob-ear.dll, bob-ear.deps.json, and
-  bob-ear.runtimeconfig.json (FR #14542) beside the same publish.
+  bob-ear.runtimeconfig.json from the same self-contained publish.
   Do not pass -Version with -ExistingEarExe.
 .OUTPUTS
   Full path of the published bob-ear.exe, or bob-ear.dll in hotpatch mode.
