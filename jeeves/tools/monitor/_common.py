@@ -19,10 +19,10 @@ REPORT_OK_DIGEST_HANG_FP = "webhook:report_ok_digest_hang"
 
 
 def non_chair_overlay_may_soft_pass(fingerprint: str, findings: list[str]) -> bool:
-    """FR #12313: public report 200 + digest hang must fail even on non-chair hosts."""
-    if fingerprint == REPORT_OK_DIGEST_HANG_FP:
+    """FR #12313 / #14548: public route XOR must fail even on non-chair hosts."""
+    if fingerprint in (REPORT_OK_DIGEST_HANG_FP, DIGEST_OK_REPORT_HANG_FP):
         return False
-    return not any("FR #12313" in f for f in findings)
+    return not any(("FR #12313" in f or "FR #9864" in f) for f in findings)
 
 
 def append_webhook_route_asymmetry_findings(
@@ -41,17 +41,18 @@ def append_webhook_route_asymmetry_findings(
 ) -> str:
     """FR #9864 / #12313 CAST IRON webhook asymmetry; returns updated fingerprint."""
     fp = fingerprint
-    if chair_up:
-        xor_local = bool(local_dig_ok and not local_ok)
-        xor_public = bool(public_dig_ok and not public_ok)
-        if xor_local or xor_public:
-            fp = DIGEST_OK_REPORT_HANG_FP
-            findings.append(
-                "CAST IRON FR #9864: digest ok but report hang/fail "
-                f"(local digest={local_dig_detail} report={local_detail}; "
-                f"public digest={public_dig_detail} report={public_detail}; "
-                f"fingerprint={DIGEST_OK_REPORT_HANG_FP})"
-            )
+    xor_local = bool(chair_up and local_dig_ok and not local_ok)
+    # FR #14548: public digest 200 + public report hang is a finding even when
+    # this box is not the chair (non-chair monitors read bob.ntsa.uk).
+    xor_public = bool(public_dig_ok and not public_ok)
+    if xor_local or xor_public:
+        fp = DIGEST_OK_REPORT_HANG_FP
+        findings.append(
+            "CAST IRON FR #9864: digest ok but report hang/fail "
+            f"(local digest={local_dig_detail} report={local_detail}; "
+            f"public digest={public_dig_detail} report={public_detail}; "
+            f"fingerprint={DIGEST_OK_REPORT_HANG_FP})"
+        )
     if public_ok and not public_dig_ok:
         fp = REPORT_OK_DIGEST_HANG_FP
         findings.append(
