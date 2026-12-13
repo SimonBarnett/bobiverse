@@ -4871,6 +4871,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14400"),
     # FR #14402: repeat offer-gap — #14131 offered to redqueen-cursor2; routing meta only.
     ("simonbarnett/bobiverse", "#14402"),
+    # FR #14585: offer-gap — #14131 install_provenance_lag offered to flamingo-cursor2; routing meta only.
+    ("simonbarnett/bobiverse", "#14585"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
@@ -5034,6 +5036,21 @@ _INSTALL_PROVENANCE_MONITOR_BODY_RE = re.compile(
 _BOBIVERSE_INSTALL_PROVENANCE_META_TITLE_RE = re.compile(
     r"(?i)(?:\boffer[- ]gap\s*:|offered to \w+ monitor\b|chair offered FR\b|chair re-offers?\b)"
 )
+_INSTALL_PROVENANCE_CHAIR_CANONICAL_TITLE_RE = re.compile(
+    r"(?i)\b(?:bob|jeeves)\s+install\s+on\s+([a-z0-9_.-]+)\s+is\s+\d+\s+commits?\s+behind\s+tip\b"
+)
+
+
+def _machine_id_from_install_provenance_capture(raw: str) -> str:
+    mid = fold_chair_host(
+        bobreport.fold_machine_id(
+            bobreport.normalize_machine_id(raw) or str(raw or "").strip().lower()
+        )
+    )
+    mid = str(mid or "").strip().lower()
+    if not mid or mid in _REQUIRE_MACHINE_NON_MACHINE or _is_retired_require_machine(mid):
+        return ""
+    return mid
 
 
 def infer_bobiverse_install_provenance_machine(
@@ -5043,6 +5060,11 @@ def infer_bobiverse_install_provenance_machine(
     title_s = str(title or "")
     if _BOBIVERSE_INSTALL_PROVENANCE_META_TITLE_RE.search(title_s):
         return ""
+    # FR #14585: chair-file canonical title pins even when queue/report rows lack body
+    # (stale gitclaim without hard-pin table still gates flamingo cloud seats).
+    m_canon = _INSTALL_PROVENANCE_CHAIR_CANONICAL_TITLE_RE.search(title_s)
+    if m_canon:
+        return _machine_id_from_install_provenance_capture(m_canon.group(1))
     blob = str(body or "")
     if not re.search(r"(?i)install_provenance_lag", blob):
         return ""
@@ -5063,15 +5085,7 @@ def infer_bobiverse_install_provenance_machine(
             m = tm
     if not m:
         return ""
-    mid = fold_chair_host(
-        bobreport.fold_machine_id(
-            bobreport.normalize_machine_id(m.group(1)) or m.group(1).strip().lower()
-        )
-    )
-    mid = str(mid or "").strip().lower()
-    if not mid or mid in _REQUIRE_MACHINE_NON_MACHINE or _is_retired_require_machine(mid):
-        return ""
-    return mid
+    return _machine_id_from_install_provenance_capture(m.group(1))
 
 
 def infer_require_machine(
