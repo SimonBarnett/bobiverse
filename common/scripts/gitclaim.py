@@ -25403,11 +25403,11 @@ def resync_from_github(
                         fix_skip_main_red=fix_skip_main_red,
                     )
                     skipped_open_pulls.add((repo, f"#{num}"))
-                    print(
-                        f"resync FR #9924 CI-red reset MRB→FIX {repo}#{num} "
-                        f"holders={','.join(holders_9924)} result={fix_result}",
-                        flush=True,
+                    _line = (
+                        f"resync FR #9924 CI-red reset MRB->FIX {repo}#{num} "
+                        f"holders={','.join(holders_9924)} result={fix_result}"
                     )
+                    print(_line.encode("ascii", "backslashreplace").decode("ascii"), flush=True)
                     continue
             pass_sha = _merge_on_green_pass_sha(home, repo, num)
             # FR #4661: ledger race --- done[] PASS + auto_merge tip still ci-wait.
