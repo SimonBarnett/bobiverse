@@ -22,7 +22,8 @@ param(
     [string]$Version = '4.0.0',
     [string]$ExistingEarExe = '',
     [string]$Configuration = 'Release',
-    [string]$Runtime = 'win-x64'
+    [string]$Runtime = 'win-x64',
+    [string]$RuntimeFrameworkVersion = '8.0.31'
 )
 $ErrorActionPreference = 'Stop'
 $cm = Join-Path $PSScriptRoot 'Bobiverse-Common.ps1'
@@ -30,6 +31,7 @@ if (-not (Test-Path -LiteralPath $cm)) {
     $cm = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'common\scripts\Bobiverse-Common.ps1'
 }
 . $cm
+. (Join-Path $PSScriptRoot 'BobEarNet-PublishAssert.ps1')
 if (-not $RepoRoot) { $RepoRoot = Get-BobiverseRepoRoot -ScriptDir $PSScriptRoot }
 
 function Resolve-Proj([string]$Rel) {
@@ -131,10 +133,12 @@ if ($ExistingEarExe) {
             '-p:PublishSingleFile=false',
             "-p:Version=$Version",
             "-p:FileVersion=$fileVer",
-            '-p:IncludeSourceRevisionInInformationalVersion=false'
+            '-p:IncludeSourceRevisionInInformationalVersion=false',
+            "-p:RuntimeFrameworkVersion=$RuntimeFrameworkVersion"
         )
         $builtDll = Join-Path $scratch 'bob-ear.dll'
         if (-not (Test-Path -LiteralPath $builtDll)) { throw "missing bob-ear.dll in scratch publish" }
+        Assert-BobEarNetPublishFolder -PublishDir $scratch -RuntimeFrameworkVersion $RuntimeFrameworkVersion
         Assert-BobEarHostDllVersion -DllPath $builtDll -ProductVersion $Version -FileVersion $fileVer
         New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
         $staged = Join-Path $stageDir 'bob-ear.dll'
@@ -165,7 +169,7 @@ $plugins = @(
     'dotnet\seats\copilot\BobEar.Seat.Copilot.csproj'
 )
 
-Write-Host ("INFO Build-BobEarNet Version={0} Runtime={1}" -f $Version, $Runtime)
+Write-Host ("INFO Build-BobEarNet Version={0} Runtime={1} RuntimeFramework={2}" -f $Version, $Runtime, $RuntimeFrameworkVersion)
 
 Invoke-Dotnet @(
     'publish', $hostProj,
@@ -175,7 +179,8 @@ Invoke-Dotnet @(
     '-o', $publishDir,
     '-p:PublishSingleFile=false',
     "-p:Version=$Version",
-    '-p:IncludeSourceRevisionInInformationalVersion=false'
+    '-p:IncludeSourceRevisionInInformationalVersion=false',
+    "-p:RuntimeFrameworkVersion=$RuntimeFrameworkVersion"
 )
 
 foreach ($rel in $plugins) {
@@ -201,6 +206,8 @@ foreach ($dll in @(
     )) {
     if (-not (Test-Path -LiteralPath (Join-Path $publishDir $dll))) { throw "missing $dll" }
 }
+
+Assert-BobEarNetPublishFolder -PublishDir $publishDir -RuntimeFrameworkVersion $RuntimeFrameworkVersion
 
 Write-Host ("OK bob-ear.exe -> {0}" -f $exe)
 Write-Output $exe
