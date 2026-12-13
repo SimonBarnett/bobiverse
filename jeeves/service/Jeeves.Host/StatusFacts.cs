@@ -134,7 +134,7 @@ public static class StatusFacts
 
     public static IQueueEngine WithDiskCounts(IQueueEngine inner) => new DiskQueue(inner);
 
-    public static JobRow? NextUnaccepted()
+    public static JobRow? NextUnaccepted(HashSet<string>? skip = null)
     {
         string? queue = null;
         foreach (var path in BoredQueuePaths())
@@ -170,7 +170,7 @@ public static class StatusFacts
             {
             }
         }
-        return PickUnaccepted(queue, focus);
+        return PickUnaccepted(queue, focus, skip);
     }
 
     public static JobRow? RowOfferedToNick(string nick)
@@ -225,7 +225,7 @@ public static class StatusFacts
                     continue;
                 }
                 var key = JobKey(repo, task, number.ToString());
-                if (key.Length > 0 && finished.Contains(key))
+                if (key.Length > 0 && (finished.Contains(key) || SkipKeys(nick).Contains(key)))
                 {
                     continue;
                 }
@@ -278,7 +278,7 @@ public static class StatusFacts
         return null;
     }
 
-    public static JobRow? NextFromWork()
+    public static JobRow? NextFromWork(HashSet<string>? skip = null)
     {
         var json = ReadWorkJson();
         if (json is null)
@@ -329,11 +329,15 @@ public static class StatusFacts
                 {
                     continue;
                 }
-                if (finished.Contains(key))
+                if (finished.Contains(key) || (skip != null && skip.Contains(key)))
                 {
                     continue;
                 }
-                if (InFlightOffer(key, pinKeys))
+                if (AlreadyWithSeat(key))
+                {
+                    continue;
+                }
+                if (pinKeys.Contains(key))
                 {
                     ReleaseOffer(repo, task, number);
                 }
@@ -468,15 +472,44 @@ public static class StatusFacts
         return true;
     }
 
+    static readonly Dictionary<string, HashSet<string>> FinishedByNick = new(StringComparer.OrdinalIgnoreCase);
+
+    public static HashSet<string> SkipKeys(string nick)
+    {
+        var copy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(nick))
+        {
+            return copy;
+        }
+        lock (OfferGate)
+        {
+            if (FinishedByNick.TryGetValue(nick, out var set))
+            {
+                foreach (var key in set)
+                {
+                    copy.Add(key);
+                }
+            }
+        }
+        return copy;
+    }
+
     public static void KeepIssued(string repo, string kind, int number, string nick)
     {
         var key = JobKey(repo, kind, number.ToString());
-        if (key.Length > 0 && DoneKeys().Contains(key))
+        if (key.Length > 0 && !string.IsNullOrWhiteSpace(nick))
         {
-            ReleaseOffer(repo, kind, number);
-            return;
+            lock (OfferGate)
+            {
+                if (!FinishedByNick.TryGetValue(nick, out var set))
+                {
+                    set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    FinishedByNick[nick] = set;
+                }
+                set.Add(key);
+            }
         }
-        HoldOffer(repo, kind, number, nick);
+        ReleaseOffer(repo, kind, number);
     }
 
     public static void ReleaseOffer(string repo, string kind, int number)
@@ -792,7 +825,7 @@ public static class StatusFacts
         return (false, focus);
     }
 
-    public static JobRow? PickUnaccepted(string queueJson, string? focusJson)
+    public static JobRow? PickUnaccepted(string queueJson, string? focusJson, HashSet<string>? skip = null)
     {
         var focus = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var strict = false;
@@ -830,6 +863,13 @@ public static class StatusFacts
                 {
                     finished.Add(key);
                 }
+            }
+        }
+        if (skip != null)
+        {
+            foreach (var key in skip)
+            {
+                finished.Add(key);
             }
         }
         var pinKeys = PinKeys();
@@ -873,7 +913,11 @@ public static class StatusFacts
             {
                 continue;
             }
-            if (InFlightOffer(handedKey, pinKeys))
+            if (AlreadyWithSeat(handedKey))
+            {
+                continue;
+            }
+            if (pinKeys.Contains(handedKey))
             {
                 ReleaseOffer(repo, task, number);
             }
@@ -1081,8 +1125,17 @@ public static class StatusFacts
     static string BoredText(JsonElement row, string name) =>
         row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
-    static bool InFlightOffer(string key, HashSet<string> pinKeys) =>
-        key.Length > 0 && (Handed.Contains(key) || pinKeys.Contains(key));
+    static bool AlreadyWithSeat(string key)
+    {
+        if (key.Length == 0)
+        {
+            return false;
+        }
+        lock (OfferGate)
+        {
+            return Handed.Contains(key);
+        }
+    }
 
     static string QueueOfferedTo(string repo, string kind, int number)
     {
@@ -1241,6 +1294,7 @@ public static class StatusFacts
     sealed class DiskQueue : IQueueEngine
     {
         readonly IQueueEngine _inner;
+        readonly List<(string Target, bool Shop, string Repo, string Kind, int Number)> _aimed = new();
         public DiskQueue(IQueueEngine inner) => _inner = inner;
         public (int Unaccepted, int Accepted, int Busy) Counts()
         {
@@ -1255,13 +1309,20 @@ public static class StatusFacts
                 var own = RowOfferedToNick(seat.Nick) ?? RowHeldByNick(seat.Nick);
                 if (own is not null)
                 {
-                    NotePending(seat.Nick, own.Repo, own.Kind, own.Number);
-                    return new OfferDecision(true, "queue", own);
+                    KeepIssued(own.Repo, own.Kind, own.Number, seat.Nick);
                 }
-                var row = NextFromWork();
+                var aimed = TakeAimed(seat);
+                if (aimed is { } hit)
+                {
+                    HoldOffer(hit.Repo, hit.Kind, hit.Number, seat.Nick);
+                    NotePending(seat.Nick, hit.Repo, hit.Kind, hit.Number);
+                    return new OfferDecision(true, "assign", new JobRow(hit.Repo, hit.Kind, hit.Number, "", "unaccepted", "", "any", false, false, false, "", false, false, "", 0, false, 0, 0, Array.Empty<string>()));
+                }
+                var skip = SkipKeys(seat.Nick);
+                var row = NextFromWork(skip);
                 if (row is null)
                 {
-                    row = NextUnaccepted();
+                    row = NextUnaccepted(skip);
                     if (row is null)
                     {
                         return new OfferDecision(false, "work", null);
@@ -1305,6 +1366,83 @@ public static class StatusFacts
         public bool Joined { get => _inner.Joined; set => _inner.Joined = value; }
         public AssignMark? Pending => _inner.Pending;
         public string TryAssign(string assigner, string repo, string kind, int number, Func<JobRow, string?> gate) => _inner.TryAssign(assigner, repo, kind, number, gate);
+        public string TryAssignTo(string assigner, string repo, string kind, int number, Func<JobRow, string?> gate, string target)
+        {
+            var line = _inner.TryAssign(assigner, repo, kind, number, gate);
+            if (line.Contains("not offerable", StringComparison.Ordinal))
+            {
+                if (DiskAimedOk(repo, kind, number, out var why))
+                    line = "assign: next bored gets " + kind + " " + repo + "#" + number;
+                else
+                    return "assign: refused - " + (why.Length == 0 ? "not offerable" : why);
+            }
+            if (!line.StartsWith("assign: next bored gets ", StringComparison.Ordinal))
+                return line;
+            if (!string.IsNullOrWhiteSpace(target))
+            {
+                var shop = target.StartsWith('#');
+                var key = shop ? target.Trim().TrimStart('#') : target.Trim();
+                lock (OfferGate)
+                {
+                    _aimed.RemoveAll(a => a.Shop == shop && a.Target.Equals(key, StringComparison.OrdinalIgnoreCase));
+                    _aimed.Add((key, shop, repo, kind, number));
+                }
+            }
+            return line;
+        }
+        (string Repo, string Kind, int Number)? TakeAimed(SeatView seat)
+        {
+            var exact = _aimed.FindIndex(a => !a.Shop && a.Target.Equals(seat.Nick, StringComparison.OrdinalIgnoreCase));
+            var index = exact;
+            if (index < 0)
+            {
+                index = _aimed.FindIndex(a => a.Shop && (seat.Machine.Equals(a.Target, StringComparison.OrdinalIgnoreCase) || seat.Nick.StartsWith(a.Target + "-", StringComparison.OrdinalIgnoreCase)));
+            }
+            if (index < 0)
+                return null;
+            var hit = _aimed[index];
+            _aimed.RemoveAt(index);
+            return (hit.Repo, hit.Kind, hit.Number);
+        }
+        static bool DiskAimedOk(string repo, string kind, int number, out string why)
+        {
+            why = "";
+            foreach (var path in BoredQueuePaths())
+            {
+                if (!File.Exists(path))
+                    continue;
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                if (!doc.RootElement.TryGetProperty("unaccepted", out var rows) || rows.ValueKind != JsonValueKind.Array)
+                    return false;
+                foreach (var row in rows.EnumerateArray())
+                {
+                    var rowRepo = BoredText(row, "repo");
+                    var task = BoredText(row, "task");
+                    if (task.Length == 0)
+                        task = BoredText(row, "kind");
+                    if (!rowRepo.Equals(repo, StringComparison.OrdinalIgnoreCase) || !task.Equals(kind, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (!int.TryParse(BoredText(row, "id").Trim().TrimStart('#'), out var id) || id != number)
+                        continue;
+                    if (BoredDigestHeld(row))
+                    {
+                        why = "digest held";
+                        return false;
+                    }
+                    var offered = BoredText(row, "offered_to");
+                    if (offered.Length > 0)
+                    {
+                        why = "already offered to " + offered;
+                        return false;
+                    }
+                    return true;
+                }
+                why = "not offerable";
+                return false;
+            }
+            why = "not offerable";
+            return false;
+        }
         public IReadOnlyList<JobRow> Rows => _inner.Rows;
         public void Upsert(JobRow row) => _inner.Upsert(row);
         public int ClearGiveup(string repo, int number, string? seat) => _inner.ClearGiveup(repo, number, seat);

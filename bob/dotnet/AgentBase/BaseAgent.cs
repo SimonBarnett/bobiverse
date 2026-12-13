@@ -19,6 +19,7 @@ public sealed class BaseAgent
         };
 
     public string AgentName { get; }
+    public string Cli { get; }
     public string Model { get; }
     public string Context { get; }
     public string Effort { get; }
@@ -27,9 +28,17 @@ public sealed class BaseAgent
     /// <summary>MCP id to URL from mcpInfo on the models row. Empty when the endpoint sent no URL.</summary>
     public IReadOnlyDictionary<string, string> McpUrls { get; }
 
-    BaseAgent(string agentName, string model, string context, string effort, IReadOnlyList<string>? enabledMcps, IReadOnlyDictionary<string, string> mcpUrls)
+    BaseAgent(
+        string agentName,
+        string cli,
+        string model,
+        string context,
+        string effort,
+        IReadOnlyList<string>? enabledMcps,
+        IReadOnlyDictionary<string, string> mcpUrls)
     {
         AgentName = agentName;
+        Cli = cli;
         Model = model;
         Context = context;
         Effort = effort;
@@ -64,7 +73,14 @@ public sealed class BaseAgent
             string name = Str(row, "agent");
             if (name.Length == 0) name = Str(row, "id");
             if (!name.Equals(agentName ?? "", StringComparison.OrdinalIgnoreCase)) continue;
-            return new BaseAgent(name, Str(row, "model"), Str(row, "context"), Str(row, "effort"), Mcps(row), McpUrlsFrom(row));
+            return new BaseAgent(
+                name,
+                Str(row, "cli"),
+                Str(row, "model"),
+                Str(row, "context"),
+                Str(row, "effort"),
+                Mcps(row),
+                McpUrlsFrom(row));
         }
         return null;
     }
