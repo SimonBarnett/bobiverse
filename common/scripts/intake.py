@@ -5063,14 +5063,8 @@ def derive_monitor_idle_seats_missing_queue_dedupe_key(title: str, body: str) ->
     return None
 
 
-def normalize_message_for_dedupe(title: str, body: str) -> str:
-    """Deterministic message text for FR #6196 / #8019 fingerprint fallback.
-
-    Strip only known volatile tokens (timestamps, machine-pid nicks, intake/request
-    ids, lag_s, elapsed_ms, job ids). Keep error text, codes, types, paths, and
-    other numbers. Exact match only - no fuzzy merge.
-    """
-    text = f"{title or ''}\n{body or ''}"
+def _normalize_intake_text_volatile(text: str) -> str:
+    """Strip volatile tokens shared by title and body for msgfp dedupe."""
     # Seat GIVEUP/NACK log tails differ per job. The class is the header.
     text = re.sub(
         r"----\s*log tail\s*----.*?(?=\n---|\n_via-intake|\Z)",
@@ -5121,9 +5115,14 @@ def normalize_message_for_dedupe(title: str, body: str) -> str:
         " ",
         text,
     )
+    return text
+
+
+def _normalize_intake_seat_shapes(text: str, *, strip_trailing_machine_pid: bool) -> str:
+    """Normalize stall/seat nick shapes; optional generic -<pid> strip (body only)."""
     # Stall titles: stall:<detector>:<machine>-<pid> -> stall:<detector>:<machine>
     text = re.sub(
-        r"\b(stall:[a-z0-9_-]+:)([a-z0-9_.]+)-(\d+)\b",
+        r"\b(stall:[a-z0-9_-]+:)([a-z0-9_.-]+)-(\d+)\b",
         r"\1\2",
         text,
         flags=re.IGNORECASE,
@@ -5142,14 +5141,36 @@ def normalize_message_for_dedupe(title: str, body: str) -> str:
         text,
         flags=re.IGNORECASE,
     )
-    # Other seat nicks: 4+ digit PID; skip fr/pr/mrb/fix/issue short prefixes
-    text = re.sub(
-        r"\b(?!(?:fr|pr|mrb|fix|issue|cv|wp|v)-)([a-z][a-z0-9_.]{1,})-(\d{4,})\b",
-        r"\1",
-        text,
-        flags=re.IGNORECASE,
+    if strip_trailing_machine_pid:
+        # Other seat nicks: 4+ digit PID; skip fr/pr/mrb/fix/issue short prefixes
+        text = re.sub(
+            r"\b(?!(?:fr|pr|mrb|fix|issue|cv|wp|v)-)([a-z][a-z0-9_.]{1,})-(\d{4,})\b",
+            r"\1",
+            text,
+            flags=re.IGNORECASE,
+        )
+    return text
+
+
+def normalize_message_for_dedupe(title: str, body: str) -> str:
+    """Deterministic message text for FR #6196 / #8019 fingerprint fallback.
+
+    Strip only known volatile tokens (timestamps, machine-pid nicks, intake/request
+    ids, lag_s, elapsed_ms, job ids). Keep error text, codes, types, paths, and
+    other numbers. Exact match only - no fuzzy merge.
+
+    FR #14644: generic trailing -<pid> stripping applies to the body only so
+    intake titles like ``zmed-alive-1612`` stay distinct from ``zmed-alive-140211``.
+    """
+    title_part = _normalize_intake_seat_shapes(
+        _normalize_intake_text_volatile(title or ""),
+        strip_trailing_machine_pid=False,
     )
-    text = re.sub(r"\s+", " ", text).strip().lower()
+    body_part = _normalize_intake_seat_shapes(
+        _normalize_intake_text_volatile(body or ""),
+        strip_trailing_machine_pid=True,
+    )
+    text = re.sub(r"\s+", " ", f"{title_part}\n{body_part}").strip().lower()
     return text
 
 

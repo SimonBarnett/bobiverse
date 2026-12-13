@@ -4,7 +4,12 @@ public static class OutboxPump
 {
     public sealed record Result(int Sent, int Dropped, int Held);
 
-    public static Result Drain(string outboxPath, string posPath, Action<string, string> send, int maxPayload = EarBehavior.MaxPayload)
+    public static Result Drain(
+        string outboxPath,
+        string posPath,
+        Action<string, string> send,
+        OutboxDrainOptions? options = null,
+        int maxPayload = EarBehavior.MaxPayload)
     {
         var text = File.Exists(outboxPath) ? File.ReadAllText(outboxPath) : "";
         var offset = 0;
@@ -40,6 +45,10 @@ public static class OutboxPump
             if (EarBehavior.DropConsoleLine(target, body, maxPayload))
             {
                 dropped++;
+                if (options != null)
+                {
+                    AircReplies.NoteOverlongConsoleDrop(options.Home, options.EarNick, target, body, maxPayload);
+                }
                 continue;
             }
             send(target, body);

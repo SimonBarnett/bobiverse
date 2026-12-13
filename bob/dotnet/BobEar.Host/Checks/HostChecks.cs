@@ -89,12 +89,18 @@ public static class HostChecks
         var longCmd = new string('x', 500);
         File.WriteAllText(box, "PRIVMSG #redqueen :hello\nPRIVMSG redqueen_console :" + longCmd + "\nPRIVMSG #redqueen :tail");
         var lines = new List<string>();
-        var result = OutboxPump.Drain(box, pos, (target, body) => lines.Add(target + "=" + body));
+        var result = OutboxPump.Drain(
+            box,
+            pos,
+            (target, body) => lines.Add(target + "=" + body),
+            new OutboxDrainOptions { Home = home, EarNick = "Bob-redqueen" });
         Console.WriteLine("sent=" + result.Sent);
         Console.WriteLine("dropped=" + result.Dropped);
         Console.WriteLine(result.Held > 0 ? "held=yes" : "held=no");
         Console.WriteLine("lines=" + lines.Count);
         Console.WriteLine(lines.Contains("#redqueen=hello") ? "hello=yes" : "hello=no");
+        var replies = Path.Combine(home, "airc-replies.jsonl");
+        Console.WriteLine(File.Exists(replies) ? "airc-replies=yes" : "airc-replies=no");
         return 0;
     }
 
