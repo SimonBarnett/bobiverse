@@ -1,4 +1,4 @@
-"""FR #14016: !bored must not black-hole MERGEABLE rows behind stale offer-pins/Handed."""
+"""FR #14016 / FR #14589: offered_to gate in NextFromWork; stale pin heal via gitlocal claim."""
 from __future__ import annotations
 
 import re
@@ -10,7 +10,7 @@ STATUS_FACTS = ROOT / "Jeeves.Host" / "StatusFacts.cs"
 
 def _next_from_work_body(src: str) -> str:
     match = re.search(
-        r"public static JobRow\? NextFromWork\(\)\s*\{(.*)\n    \}\n\n    static readonly HashSet<string> Handed",
+        r"public static JobRow\? NextFromWork\(HashSet<string>\? skip = null\)\s*\{(.*)\n    \}\n\n    static readonly HashSet<string> Handed",
         src,
         re.DOTALL,
     )
@@ -27,11 +27,7 @@ def test_fr14016_next_from_work_skips_pins_only_after_offered_to_gate():
     body = _next_from_work_body(src)
     assert 'BoredText(row, "offered_to")' in body
     assert body.index('BoredText(row, "offered_to")') < body.index("finished.Contains(key)")
-    assert "Handed.Contains(key)" not in body or body.index('BoredText(row, "offered_to")') < body.index(
-        "Handed.Contains(key)"
-    )
     assert "pinKeys.Contains(key)" not in body
-    assert "PinKeys()" in body
     assert "BoredDigestHeld(row)" in body
 
 

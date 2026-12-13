@@ -11,7 +11,7 @@ IRC_LINK = ROOT / "Jeeves.Host" / "IrcLink.cs"
 
 def test_fr13843_hold_offer_records_handed_owner():
     src = STATUS_FACTS.read_text(encoding="utf-8")
-    chunk = src.split("public static void HoldOffer", 1)[1].split("\n    public static void NotePending", 1)[0]
+    chunk = src.split("public static bool HoldOffer", 1)[1].split("\n    public static void NotePending", 1)[0]
     assert "HandedOwner[key]" in chunk
 
 

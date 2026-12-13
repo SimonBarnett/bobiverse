@@ -94,12 +94,13 @@ When a worker is assigned a skill-promote / harvest-backlog job, or when finishi
 
 1. **List** open skill receipts:
    `gh issue list -R SimonBarnett/bobiverse --state open --label skill --limit 200 --json number,title,body,labels`
-2. **Consolidate by skill book** - map each issue to one owner book from the table above (title/body/Lesson). Default only to `common/.grok/skills/harvest-agent-skills` when no product book fits. Do **not** open one PR per receipt.
-3. **Dedupe lessons** - for each book, keep unique durable Lesson lines; skip one-off incident noise already present in that `SKILL.md`.
-4. **Close duplicate skill-book requests** - for redundant receipts of the same book/lesson, close as duplicates when the promote PR opens (`gh issue close N --comment "Duplicate of #<canonical> / absorbed by <pr-url>"`). PR body must list `Duplicates closed: #a #b #c`.
-5. **One promote PR per book** (or one PR covering N books with clear file ownership): branch `harvest/…`, edit only those `.grok/skills/**` paths + one `common/docs/skill-harvest-log.md` line. Never `git push origin main`.
-6. **PR body** - `Closes SimonBarnett/bobiverse#N` for issues fully absorbed; `Duplicates closed: …` for the rest; name every book file touched. Implementer never merges.
-7. **DONE** with the PR URL; another seat runs hostile **MRB** to merge.
+2. **Resolve owner per lesson** (FR #14573 / FR #4970) - before filing, map each durable Lesson line to its owner repo and skill book (`intake.py` / `bobiverse-bob-job-mrb` vs product books). A receipt summary must not pick a sibling's owner. MRB process lessons belong in `bobiverse-bob-job-mrb`, not `harvest`.
+3. **One distinct lesson per promote PR** - file or promote one novel lesson per PR in its owning repo/book; group receipts only when they cite the **same** lesson. Do **not** bundle unrelated multi-owner lines in one tip (class PR #14546).
+4. **Dedupe lessons** - for each book, keep unique durable Lesson lines; skip one-off incident noise already present in that `SKILL.md`.
+5. **Close duplicate skill-book requests** - for redundant receipts of the same book/lesson, close as duplicates when the promote PR opens (`gh issue close N --comment "Duplicate of #<canonical> / absorbed by <pr-url>"`). PR body must list `Duplicates closed: #a #b #c`.
+6. **Promote PR scope** - branch `harvest/…`, edit only the owner `.grok/skills/**` paths for lessons in that PR + one `common/docs/skill-harvest-log.md` line when needed. Never `git push origin main`.
+7. **PR body** - `Closes SimonBarnett/bobiverse#N` for issues fully absorbed; `Duplicates closed: …` for the rest; name every book file touched. Implementer never merges.
+8. **DONE** with the PR URL; another seat runs hostile **MRB** to merge.
 
 Product FR jobs stay separate. Do not GIVEUP a real FR just because skill receipts exist. Do not stamp `needs-mrb1` (FORBIDDEN - use `needs-human`) on skill issues.
 

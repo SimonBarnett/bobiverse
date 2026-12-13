@@ -60,8 +60,11 @@ public static class ChairBoot
         }
     }
 
+    public static Exception? CallbackBindError { get; private set; }
+
     public static HttpListener? BindCallback(int port = 7700)
     {
+        CallbackBindError = null;
         try
         {
             var listener = new HttpListener();
@@ -69,8 +72,9 @@ public static class ChairBoot
             listener.Start();
             return listener;
         }
-        catch (HttpListenerException)
+        catch (HttpListenerException ex)
         {
+            CallbackBindError = ex;
             return null;
         }
     }

@@ -264,6 +264,11 @@ public static class SeatWire
         var plus = product.IndexOf('+');
         if (plus >= 0)
         {
+            var rev = SourceRevision(product[(plus + 1)..]);
+            if (rev.Length > 0)
+            {
+                return rev;
+            }
             product = product[..plus].Trim();
         }
         if (product.Length > 0)
@@ -275,6 +280,26 @@ public static class SeatWire
             return "";
         }
         return info.FileMajorPart + "." + info.FileMinorPart + "." + info.FileBuildPart;
+    }
+
+    static string SourceRevision(string raw)
+    {
+        var hex = 0;
+        foreach (var c in (raw ?? "").Trim())
+        {
+            if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))
+            {
+                hex++;
+                continue;
+            }
+            break;
+        }
+        if (hex < 7)
+        {
+            return "";
+        }
+        var take = hex < 12 ? hex : 12;
+        return raw.Trim()[..take].ToLowerInvariant();
     }
 
     public static bool IsGrokBuildCli(string? cli) =>

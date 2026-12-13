@@ -468,7 +468,16 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **FR #14006 cloud-agent test pin drift (MRB #14463 / intake in_ens_579da0b7916f):** when legacy `test_agent_error_posts_intake` in `test_ear_cloud_workers.py` still asserts `dedupe_key==idempotency_key` after FR #14006, update pins to machine-scoped `dedupe_key` vs nick+job `idempotency_key` and pair-run `test_fr14006_cloud_seat_receipt_hygiene.py`. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-tip:intake-in_ens_e8dbf2064ec4 -->
 - Live /report dict labels need _depend_row_label_names in fr_hold_reason; digest parent hold blocks mrb_merge_gate even when the PR fixes the gate
+<!-- harvest-tip:intake-in_ens_c33c58b2f142 -->
+- **resolve_linked_fr_hold skips closed linked issue hold labels (FR #10105 / MRB #14497 / intake in_ens_c33c58b2f142):** when `mrb_merge_gate.resolve_linked_fr_hold` still blocks on leftover `hold` labels for a Closes-linked issue that is **closed**, skip those labels (parity with `gitclaim` depends). Hostile: `test_linked_fr_hold_ignored_when_linked_issue_closed_fr10105` in `common/tests/test_fr9114_mrb_hold_linked_fr.py`. Complements `intake-in_ens_e8dbf2064ec4` (dict labels / digest parent hold). Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-tip:intake-in_ens_5d1728015b6d MOVED from harvest PR #14514 -->
 - **Intake duplicate-line FR during open MRB (MRB #14514 / intake in_ens_5d1728015b6d):** intake duplicate-line FRs filed during open MRB may land in the same MRB fold --- verify origin/main before opening fr-N worktree. Do not park under common/.grok/skills/harvest (CAST IRON line 267).
-
+<!-- harvest-tip:intake-in_ens_cd83366f7eb4 MOVED from harvest PR #14523 -->
+- **Cloud MEF seat-worker-host (FR #14436 / intake in_ens_cd83366f7eb4):** POSTs the Cursor cloud agent and writes DONE or GIVEUP from the run: HTTP 2xx plus FINISHED is DONE, and the pull URL stops at the first non-URL character; non-2xx is GIVEUP reason=http-<code>. Join thinking deltas raw (subword tokens already carry word spaces). Do not relay tool_call or assistant events to the shop. A replaced seat-worker-host DLL loads on the next process only. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
+<!-- harvest-tip:intake-in_491a3e9790704918 -->
+- When install-tree mrb_merge_gate.py lacks --merge, run gate from the PR worktree tip script path before gh pr merge
+<!-- harvest-tip:intake-in_ens_45a93bbc647e MOVED from harvest PR #14551 / FR #14577 -->
+- **PASS SHA advance (FR #14577 / harvest tip #14551 MOVED):** when a human-equivalent PR head advances past a prior PASS SHA, re-run full pin + overlap tests before `MRB PASS @` the new sha. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_7e402d945de3405e -->
+- When child Closes without hold, mrb_merge_gate linked_fr_hold_check_refs must walk Depends-on bodies one hop and label-gate open parents (hold/on-hold).
 <!-- harvest-lessons-eof -->

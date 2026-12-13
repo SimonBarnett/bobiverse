@@ -80,5 +80,6 @@ def test_put_get_keeps_extra_mcp_id(tmp_path: Path):
     assert plan["mcpInfo"]["plan-mcp"]["name"] == "Plan"
     assert plan["mcpInfo"]["plan-mcp"]["url"] == "https://plan-mcp.ntsa.uk/mcp"
     assert plan["mcpInfo"]["plan-mcp"]["description"] == "Plan catalog and skills"
-    assert plan["mcpInfo"]["hours-mcp"]["name"] == "hours-mcp"
-    assert plan["mcpInfo"]["hours-mcp"]["url"] == ""
+    assert plan["mcpInfo"]["hours-mcp"]["name"] == "Hours"
+    assert plan["mcpInfo"]["hours-mcp"]["url"] == "https://hours-mcp.ntsa.uk/mcp"
+    assert plan["mcpInfo"]["hours-mcp"]["description"] == "Hours agent catalog and skills"

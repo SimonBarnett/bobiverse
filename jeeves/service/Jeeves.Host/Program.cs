@@ -301,6 +301,52 @@ public static class Program
                 var fresh = diskQ.OfferBored(new SeatView("flamingo-cursor3", "flamingo", "idle", true, false, ""));
                 Console.WriteLine("fresh=" + (fresh.Row is null ? "" : fresh.Row.Kind + "#" + fresh.Row.Number));
                 return 0;
+            case "bored-one-seat":
+                var oneDir = Path.Combine(Path.GetTempPath(), "jeeves-one-seat-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(oneDir);
+                File.WriteAllText(
+                    Path.Combine(oneDir, "work.json"),
+                    "{\"work\":["
+                    + "{\"repo\":\"SimonBarnett/hours-mcp\",\"task\":\"MRB\",\"issue_id\":\"#2\"},"
+                    + "{\"repo\":\"SimonBarnett/hours-mcp\",\"task\":\"MRB\",\"issue_id\":\"#65\"}"
+                    + "]}");
+                File.WriteAllText(Path.Combine(oneDir, "queue.json"), "{\"unaccepted\":[],\"done\":[]}");
+                File.WriteAllText(Path.Combine(oneDir, "focus.json"), "{\"strict\":false,\"repos\":{}}");
+                Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", Path.Combine(oneDir, "queue.json"));
+                Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(oneDir, "work.json"));
+                Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(oneDir, "focus.json"));
+                var oneQ = StatusFacts.WithDiskCounts(new StubQueue());
+                var first = oneQ.OfferBored(new SeatView("redqueen-cursor1", "redqueen", "idle", true, false, ""));
+                var second = oneQ.OfferBored(new SeatView("redqueen-cursor2", "redqueen", "idle", true, false, ""));
+                Console.WriteLine("first=" + (first.Row is null ? "" : first.Row.Kind + "#" + first.Row.Number));
+                Console.WriteLine("second=" + (second.Row is null ? "" : second.Row.Kind + "#" + second.Row.Number));
+                var fbDir = Path.Combine(Path.GetTempPath(), "jeeves-one-seat-fb-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(fbDir);
+                File.WriteAllText(Path.Combine(fbDir, "work.json"), "{\"work\":[]}");
+                File.WriteAllText(
+                    Path.Combine(fbDir, "queue.json"),
+                    "{\"unaccepted\":["
+                    + "{\"repo\":\"SimonBarnett/hours-mcp-fb\",\"task\":\"MRB\",\"id\":\"#2\"},"
+                    + "{\"repo\":\"SimonBarnett/hours-mcp-fb\",\"task\":\"MRB\",\"id\":\"#65\"}"
+                    + "],\"done\":[]}");
+                File.WriteAllText(Path.Combine(fbDir, "focus.json"), "{\"strict\":false,\"repos\":{}}");
+                Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", Path.Combine(fbDir, "queue.json"));
+                Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(fbDir, "work.json"));
+                Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(fbDir, "focus.json"));
+                var fbQ = StatusFacts.WithDiskCounts(new StubQueue());
+                var fbFirst = fbQ.OfferBored(new SeatView("marchhare-cursor1", "marchhare", "idle", true, false, ""));
+                File.WriteAllText(
+                    Path.Combine(fbDir, "queue.json"),
+                    "{\"unaccepted\":["
+                    + "{\"repo\":\"SimonBarnett/hours-mcp-fb\",\"task\":\"MRB\",\"id\":\"#2\"},"
+                    + "{\"repo\":\"SimonBarnett/hours-mcp-fb\",\"task\":\"MRB\",\"id\":\"#65\"}"
+                    + "],\"done\":[]}");
+                var fbSecond = fbQ.OfferBored(new SeatView("marchhare-cursor2", "marchhare", "idle", true, false, ""));
+                Console.WriteLine("fallback-first=" + (fbFirst.Row is null ? "" : fbFirst.Row.Kind + "#" + fbFirst.Row.Number));
+                Console.WriteLine("fallback-second=" + (fbSecond.Row is null ? "" : fbSecond.Row.Kind + "#" + fbSecond.Row.Number));
+                var workOk = first.Row is not null && second.Row is not null && first.Row.Number != second.Row.Number;
+                var fbOk = fbFirst.Row is not null && fbSecond.Row is not null && fbFirst.Row.Number != fbSecond.Row.Number;
+                return workOk && fbOk ? 0 : 1;
             case "bored-stale-pin":
                 var pinDir = Path.Combine(Path.GetTempPath(), "jeeves-stale-pin-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(pinDir);
@@ -329,6 +375,55 @@ public static class Program
                 StatusFacts.KeepIssued("SimonBarnett/bobiverse", "FR", 99, "marchhare-cursor1");
                 var pinAfter = File.ReadAllText(Path.Combine(pinDir, "offer-pins.json"));
                 Console.WriteLine("done-pin=" + (pinAfter.Contains("|99", StringComparison.Ordinal) ? "held" : "clear"));
+                return 0;
+            case "bored-already-finished":
+                var afDir = Path.Combine(Path.GetTempPath(), "jeeves-af-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(afDir);
+                File.WriteAllText(
+                    Path.Combine(afDir, "queue.json"),
+                    "{\"unaccepted\":["
+                    + "{\"repo\":\"SimonBarnett/hours-mcp\",\"task\":\"MRB\",\"id\":\"#67\",\"offered_to\":\"marchhare-cursor1\"},"
+                    + "{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"id\":\"#2\"}"
+                    + "],\"done\":[]}");
+                File.WriteAllText(
+                    Path.Combine(afDir, "work.json"),
+                    "{\"work\":["
+                    + "{\"repo\":\"SimonBarnett/hours-mcp\",\"task\":\"MRB\",\"issue_id\":\"#67\"},"
+                    + "{\"repo\":\"SimonBarnett/bobiverse\",\"task\":\"FR\",\"issue_id\":\"#3\"}"
+                    + "]}");
+                File.WriteAllText(Path.Combine(afDir, "focus.json"), "{\"strict\":false,\"repos\":{}}");
+                Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", Path.Combine(afDir, "queue.json"));
+                Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(afDir, "work.json"));
+                Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(afDir, "focus.json"));
+                var afQ = StatusFacts.WithDiskCounts(new StubQueue());
+                var mhSeat = new SeatView("marchhare-cursor1", "marchhare", "idle", true, false, "");
+                afQ.Finish(
+                    mhSeat,
+                    "NACK",
+                    "MRB",
+                    "SimonBarnett/hours-mcp",
+                    67,
+                    "reason=already finished SimonBarnett/hours-mcp#67");
+                var queueAfter = File.ReadAllText(Path.Combine(afDir, "queue.json"));
+                Console.WriteLine("pin-clear=" + (queueAfter.Contains("marchhare-cursor1", StringComparison.Ordinal) ? "held" : "clear"));
+                var mhNext = afQ.OfferBored(mhSeat);
+                Console.WriteLine("mh-next=" + (mhNext.Row is null ? "" : mhNext.Row.Kind + "#" + mhNext.Row.Number + "@" + mhNext.Row.Repo));
+                var flNext = afQ.OfferBored(new SeatView("flamingo-cursor1", "flamingo", "idle", true, false, ""));
+                Console.WriteLine("fl-mrb=" + (flNext.Row is null ? "" : flNext.Row.Kind + "#" + flNext.Row.Number));
+                var mhAgain = afQ.OfferBored(mhSeat);
+                Console.WriteLine("mh-again=" + (mhAgain.Row is null ? "" : mhAgain.Row.Kind + "#" + mhAgain.Row.Number));
+                if (mhNext.Row is null || mhNext.Row.Number == 67)
+                {
+                    return 1;
+                }
+                if (flNext.Row is null || flNext.Row.Number != 67)
+                {
+                    return 1;
+                }
+                if (mhAgain.Row is not null && mhAgain.Row.Number == 67)
+                {
+                    return 1;
+                }
                 return 0;
             case "note-done":
                 if (!int.TryParse(args.ElementAtOrDefault(3), out var doneNumber))
@@ -426,13 +521,49 @@ public static class Program
 
 public sealed class ChairWorker : BackgroundService
 {
+    readonly IHostApplicationLifetime _lifetime;
     HostApi? _api;
+
+    public ChairWorker(IHostApplicationLifetime lifetime)
+    {
+        _lifetime = lifetime;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _api = ChairRuntime.Compose();
-        Console.WriteLine("loaded " + _api.CatalogPath);
-        await IrcLink.RunAsync(_api, stoppingToken);
-        return;
+        IDisposable? onStop = null;
+        try
+        {
+            _api = ChairRuntime.Compose();
+            if (ChairBoot.CallbackBindError is Exception bindEx)
+            {
+                FailurePath.ServiceFault(_api, "webhook", bindEx, ircUp: false);
+            }
+            onStop = _lifetime.ApplicationStopping.Register(() =>
+            {
+                if (_api is { } api)
+                {
+                    FailurePath.ServiceStop(api, IrcLink.IrcAnnounceReady);
+                }
+            });
+            Console.WriteLine("loaded " + _api.CatalogPath);
+            await IrcLink.RunAsync(_api, stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (_api is { } api)
+            {
+                FailurePath.ServiceFault(api, "worker", ex, IrcLink.IrcAnnounceReady);
+            }
+            throw;
+        }
+        finally
+        {
+            onStop?.Dispose();
+        }
     }
 }

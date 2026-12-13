@@ -168,6 +168,41 @@ public class CloudWorkerTests
         Assert.Contains("GIVEUP FR SimonBarnett/bob-mcp#10 reason=http-403", text);
     }
 
+    [Theory]
+    [InlineData("""{"error":{"code":"usage_limit_exceeded","message":"prepaid balance used up"}}""", "usage_limit_exceeded")]
+    [InlineData("""{"error":{"code":"validation_error","message":"cannot verify branch main"}}""", "validation_error")]
+    [InlineData("not-json", "")]
+    public void ApiErrorCode_reads_nested_error_code_not_body(string json, string expected)
+    {
+        Assert.Equal(expected, HttpCloudAgents.ApiErrorCode(json));
+    }
+
+    [Fact]
+    public void Http_error_includes_api_error_code_in_giveup_reason()
+    {
+        var worker = new CloudCursorWorker(new ErrorAgentsWithCode(), new StubWeights());
+        var outbox = Path.Combine(Path.GetTempPath(), "seat-worker-" + Guid.NewGuid().ToString("n") + ".txt");
+        worker.Run(new SeatJob
+        {
+            Task = "FR",
+            Repo = "SimonBarnett/bob-mcp",
+            Number = "10",
+            Prompt = "x",
+            Shop = "#flamingo",
+            OutboxPath = outbox,
+            ApiKey = "test-key",
+        });
+        var text = File.ReadAllText(outbox);
+        Assert.Contains("GIVEUP FR SimonBarnett/bob-mcp#10 reason=http-400:usage_limit_exceeded", text);
+        Assert.DoesNotContain("prepaid", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void HttpGiveUpReason_colon_survives_giveup_sanitizer()
+    {
+        Assert.Equal("http-400:validation_error", CloudCursorWorker.HttpGiveUpReason(400, "validation_error"));
+    }
+
     [Fact]
     public void Finished_run_without_pull_is_still_done_on_2xx()
     {
@@ -196,6 +231,20 @@ public class CloudWorkerTests
         var snap = HttpCloudAgents.ApplyRuns(agent, json);
         Assert.Equal("FINISHED", snap.Status);
         Assert.Equal("https://github.com/SimonBarnett/bobiverse/pull/14503", snap.PrUrl);
+    }
+}
+
+public sealed class ErrorAgentsWithCode : ICloudAgents
+{
+    public CloudSnapshot Launch(CloudLaunch launch, string apiKey) =>
+        new() { Code = 400, Status = "HTTP", ErrorCode = "usage_limit_exceeded", AgentId = "" };
+
+    public CloudSnapshot Poll(string agentId, string apiKey) =>
+        new() { Code = 400, Status = "HTTP", AgentId = agentId };
+
+    public IEnumerable<CloudSnapshot> Watch(string agentId, string apiKey)
+    {
+        yield return Poll(agentId, apiKey);
     }
 }
 

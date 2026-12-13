@@ -4,6 +4,7 @@
     <AssemblyName>bob-ear</AssemblyName>
     <RootNamespace>BobEar.Host</RootNamespace>
     <Description>net8 Windows service Bob ear. No compile-time reference to command or seat plugins.</Description>
+    <!-- FR #14482: self-contained win-x64 publish is enforced in Build-BobEarNet.ps1 (not here — ubuntu host CI uses dotnet run). -->
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\agentBase\AgentBase.Core\AgentBase.Core.csproj" />
