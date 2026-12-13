@@ -263,4 +263,6 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 <!-- harvest-tip:intake-in_ens_2ad6e60678d3 -->
 - Hotpatch ear-net 4.0.0-netseat only with a self-contained publish whose runtimeconfig includedFrameworks version matches the folder (8.0.31).
 - Net8 ear host dll hotpatch: stage and copy bob-ear.deps.json + bob-ear.runtimeconfig.json with bob-ear.dll (Build-BobEarNet -ExistingEarExe / Install-BobEarNetHostHotpatch.ps1; FR #14542). Dll-only swaps leave stale deps and cloud seats fail agentBase load.
+<!-- harvest-tip:intake-in_ens_a5ebc4a00454_s2 -->
+- Vendor agent exes live under `<ai root>\bob\vendor\jeeves`, `vendor\plan`, and `vendor\priority`, reachable via the `\\<machine>\vendor` admin share. When an exe is locked, `Move-Item` it to `.held-<stamp>` then copy the replacement; if the move fails, write `.new` beside the target. Remote WinRM and `taskkill /S` often hit RPC unavailable — use the UNC share instead. The Weights tray UI is `tools\bob-tray.exe`, not a vendor exe; the running tray keeps the held image until `Start-BobTray.ps1 -ForceNew`.
 <!-- harvest-lessons-eof -->
