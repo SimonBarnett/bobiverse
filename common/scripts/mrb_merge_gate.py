@@ -4,6 +4,9 @@ FR #9114: live linked-issue ``hold`` / ``on-hold`` labels gate merge. Stale PR H
 comments are ignored once linked FRs are checked and none are held. Unit callers that
 do not resolve linked FRs still use owner HOLD comments (FR #3928).
 
+FR #14582: also walk ``Depends-on:`` from each closing issue body and refuse when a
+parent digest (or other depend) still carries ``hold`` / ``on-hold`` (class MRB #14407).
+
 Workers call ``evaluate_merge_gate`` (pure) or ``assert_mrb_merge_allowed`` (live GitHub)
 before ``gh pr merge``. Prefer ``gated_auto_merge`` / CLI ``--merge`` so gate refuse
 never reaches a separate ``gh pr merge`` (FR #9083 / #8977). Chair offer skip lives in
@@ -615,6 +618,54 @@ def fetch_issue_state(repo: str, issue_num: int, *, token: str | None = None) ->
     return ""
 
 
+def fetch_issue_body(repo: str, issue_num: int, *, token: str | None = None) -> str:
+    """Return GitHub issue body text (empty when unavailable)."""
+    data = _gh_api_json(
+        f"https://api.github.com/repos/{repo}/issues/{int(issue_num)}",
+        token=token,
+    )
+    if isinstance(data, dict):
+        return str(data.get("body") or "")
+    return ""
+
+
+def linked_fr_hold_check_refs(
+    repo: str,
+    pr_body: str | None,
+    comments: list[dict] | None,
+    *,
+    token: str | None = None,
+    fetch_body: Callable[..., str] | None = None,
+) -> list[tuple[str, int]]:
+    """FR #14582: closing issues plus ``Depends-on`` parents to scan for hold labels."""
+    from depends_on import parse_depends_on
+
+    nums = linked_fr_issue_numbers(pr_body, comments)
+    if not nums:
+        return []
+    body_getter = fetch_body or fetch_issue_body
+    out: list[tuple[str, int]] = []
+    seen: set[tuple[str, int]] = set()
+
+    def _add(issue_repo: str, num: int) -> None:
+        r = str(issue_repo or "").strip() or repo
+        n = int(num)
+        if n <= 0:
+            return
+        key = (r, n)
+        if key in seen:
+            return
+        seen.add(key)
+        out.append(key)
+
+    for n in nums:
+        _add(repo, n)
+        text = body_getter(repo, n, token=token)
+        for dep_repo, dep_num in parse_depends_on(text, repo=repo):
+            _add(dep_repo or repo, dep_num)
+    return out
+
+
 def resolve_linked_fr_hold(
     repo: str,
     pr_body: str | None,
@@ -623,22 +674,26 @@ def resolve_linked_fr_hold(
     token: str | None = None,
     fetch_labels: Callable[..., list[dict]] | None = None,
     fetch_state: Callable[..., str] | None = None,
+    fetch_body: Callable[..., str] | None = None,
 ) -> tuple[bool, str | None]:
     """FR #9114: (checked, hold_reason). hold_reason set when a linked FR is held.
 
     FR #10105: leftover ``hold`` on a CLOSED linked issue does not block merge.
+    FR #14582: ``Depends-on`` parents of closing issues are scanned too.
     """
-    nums = linked_fr_issue_numbers(pr_body, comments)
-    if not nums:
+    refs = linked_fr_hold_check_refs(
+        repo, pr_body, comments, token=token, fetch_body=fetch_body
+    )
+    if not refs:
         return False, None
     getter = fetch_labels or fetch_issue_labels
     state_getter = fetch_state or fetch_issue_state
-    for n in nums:
-        if state_getter(repo, n, token=token) == "closed":
+    for issue_repo, n in refs:
+        if state_getter(issue_repo, n, token=token) == "closed":
             continue
-        labels = getter(repo, n, token=token)
+        labels = getter(issue_repo, n, token=token)
         if issue_has_hold_label(labels):
-            return True, f"{repo}#{n} label=hold"
+            return True, f"{issue_repo}#{n} label=hold"
     return True, None
 
 
