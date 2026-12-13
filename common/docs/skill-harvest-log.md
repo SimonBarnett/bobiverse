@@ -908,3 +908,9 @@ mcps_on_agent + BaseAgent.load: ear_cloud_workers tests need BOB_MODELS_FIXTURE 
 
 Books: harvest. Refs: Closes SimonBarnett/bobiverse#14453 intake in_ens_5c72420d8078
 
+## 2026-12-13 harvest #14621 MRB child fold + live gh probe skip
+
+MRB #14618: MOVED post-merge child PR fold/hold playbook to bobiverse-bob-job-mrb; harvest documents BOB_FR14568_LIVE_PROBE_PR pytest.skip when probe PR merged (FR #14607).
+
+Books: harvest, bobiverse-bob-job-mrb. Refs: SimonBarnett/bobiverse#14621 intake in_d709a9f5504d4fb2 intake in_4a8563d5f61b42f7 SimonBarnett/bobiverse#14607 PR #14618
+
