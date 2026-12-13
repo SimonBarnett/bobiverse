@@ -306,31 +306,45 @@ def _announce(home: Path, text: str) -> bool:
     return bobreport.enqueue_chair_fleet_privmsg(home, text)
 
 
+def _last_good_report_or_empty(briefer: str, *, part: str) -> dict:
+    cached = bobreport.last_good_report_doc()
+    if isinstance(cached, dict):
+        doc = dict(cached)
+        doc["degraded"] = True
+        parts = list(doc.get("degraded_parts") or [])
+        if part not in parts:
+            parts.append(part)
+        doc["degraded_parts"] = parts
+        return doc
+    return {
+        "v": 1,
+        "ts": "",
+        "briefer": briefer,
+        "machines": {},
+        "degraded": True,
+        "degraded_parts": [part],
+    }
+
+
 def handle_digest_get(home: Path, briefer_nick: str = "") -> tuple[int, bytes]:
     """Public readable report (#174 / FR #9864). Soft-degrade within build budget."""
     briefer = (briefer_nick or "").strip() or "digest"
     budget = bobreport.report_build_budget_s()
+    if bobreport.digest_thread_gate_busy():
+        print("INFO report last-good digest.lock busy", flush=True)
+        doc = _last_good_report_or_empty(briefer, part="digest.lock")
+        body = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+        return 200, body
     try:
         doc = bobreport.build_digest_object(home, briefer, budget_s=budget)
+    except bobreport.DigestLockBusy as exc:
+        print(f"INFO report last-good digest.lock busy err={exc}", flush=True)
+        doc = _last_good_report_or_empty(briefer, part="digest.lock")
+        body = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+        return 200, body
     except Exception as exc:  # noqa: BLE001 - never hang the listener
         print(f"WARN report build failed err={type(exc).__name__}", flush=True)
-        cached = bobreport.last_good_report_doc()
-        if isinstance(cached, dict):
-            doc = dict(cached)
-            doc["degraded"] = True
-            parts = list(doc.get("degraded_parts") or [])
-            if "build" not in parts:
-                parts.append("build")
-            doc["degraded_parts"] = parts
-        else:
-            doc = {
-                "v": 1,
-                "ts": "",
-                "briefer": briefer,
-                "machines": {},
-                "degraded": True,
-                "degraded_parts": ["build"],
-            }
+        doc = _last_good_report_or_empty(briefer, part="build")
     with contextlib.suppress(Exception):
         import offer_webhooks
 
@@ -2128,6 +2142,18 @@ def serve(
     seed_models_valid_combos(home)
 
     class _BobCallbackHTTPServer(ThreadingHTTPServer):
+        # FR #14552: refuse a second bind on :7700 (Windows SO_REUSEADDR twins).
+        allow_reuse_address = False
+
+        def server_bind(self):  # noqa: N802 — stdlib API
+            import socket as _socket
+
+            if hasattr(_socket, "SO_EXCLUSIVEADDRUSE"):
+                self.socket.setsockopt(
+                    _socket.SOL_SOCKET, _socket.SO_EXCLUSIVEADDRUSE, 1
+                )
+            return super().server_bind()
+
         # FR #9238 / #9236: Thread.start failure must not kill serve_forever (FR #7618 exit).
         def process_request(self, request, client_address):  # noqa: N802 — stdlib API
             try:
