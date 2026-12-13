@@ -4879,6 +4879,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14587"),
     # FR #14591: offer-gap — #14359 sticky re-offer to flamingo-cursor2 despite needs-walrus.
     ("simonbarnett/bobiverse", "#14591"),
+    # FR #14670: offer-gap — #14359 needs-walrus offered to redqueen-cursor2; routing meta only.
+    ("simonbarnett/bobiverse", "#14670"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
@@ -24086,6 +24088,9 @@ def accept_offered(home: Path, nick: str, channel: str) -> tuple[str, dict | Non
                 except OSError:
                     return "error", None
                 return "twin", holding
+            cand = doc["unaccepted"][idx]
+            if row_blocked_for_machine(cand, canon):
+                return "refused", None
             job = dict(doc["unaccepted"].pop(idx))
             job["nick"] = canon
             job["channel"] = bobreport.normalize_channel(channel) if channel else ""
