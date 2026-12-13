@@ -539,6 +539,11 @@ def accept_job_by_ref(
                         break
             if idx is None:
                 return "missing", None
+            cand = doc["unaccepted"][idx]
+            # FR #14670: refuse ACK when inferred/stamped machine pin excludes this seat
+            # (leaked assign / sticky offer_to must not move walrus-only rows to accepted).
+            if gitclaim.row_blocked_for_machine(cand, nick):
+                return "refused", None
             job = dict(doc["unaccepted"].pop(idx))
             # FR #8344: accepting clears a stale busy/timeout give-up for this seat.
             gitclaim.drop_nick_from_giveup_seats(job, nick)
@@ -1254,6 +1259,8 @@ def handle_shop_worker_line(
                     task=parsed.task,
                     ident=parsed.id,
                 )
+            return out
+        if st == "refused":
             return out
         if st == "missing":
             # FR #6208: missing ACK for an ignored repo is still ignored (not ack-missing hold).
