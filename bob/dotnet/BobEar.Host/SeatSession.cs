@@ -675,11 +675,6 @@ public sealed class SeatSession : IDisposable
         var runOutboxEarly = Path.Combine(seatDirEarly, "run", "outbox.txt");
         var runExistingEarly = File.Exists(runOutboxEarly) ? new FileInfo(runOutboxEarly).Length : 0;
         File.WriteAllText(runOutboxEarly + ".seatpos", runExistingEarly.ToString());
-        var logPathEarly = Path.Combine(seatDirEarly, "agent.log");
-        if (!copilot)
-        {
-            return StartCloudHost(installRoot, shop, nick, job, seatDirEarly, outboxEarly, logPathEarly, log);
-        }
         var workspace = SeatWire.Workspace(job.Repo, installRoot);
         if (workspace.Length == 0)
         {
@@ -723,10 +718,6 @@ public sealed class SeatSession : IDisposable
         {
             Say(installRoot, nick, log, "orphan-kill nick=" + nick + " count=" + replaced + " where=launch");
         }
-        if (!copilot)
-        {
-            return StartCloudHost(installRoot, shop, nick, job, seatDir, outbox, logPath, log);
-        }
         var launched = SeatUser.Start(agent, workspace, model, _weights.Effort, copilot, ask, auth.Home, auth.AuthPath);
         if (launched.ErrorText.Length > 0 || launched.Process == null)
         {
@@ -740,16 +731,18 @@ public sealed class SeatSession : IDisposable
             _logMovedUtc = DateTime.UtcNow;
         }
         void OnLine(string line) => Say(installRoot, nick, log, "agent-out nick=" + nick + " text=" + line);
+        var think = new AgentThink(outbox);
+        void Each(string line) => think.Push(line);
         Append(logPath, "--- " + DateTime.Now.ToString("HH:mm:ss") + " pid=" + launched.Process.Id + " job=" + job.Repo + "#" + job.Num + " ---");
         if (launched.Output != null)
         {
             var output = launched.Output;
-            new Thread(() => CopyAgent(output, logPath, OnLine)) { IsBackground = true }.Start();
+            new Thread(() => CopyAgent(output, logPath, OnLine, Each)) { IsBackground = true }.Start();
         }
         if (launched.Error != null)
         {
             var error = launched.Error;
-            new Thread(() => CopyAgent(error, logPath, OnLine)) { IsBackground = true }.Start();
+            new Thread(() => CopyAgent(error, logPath, OnLine, Each)) { IsBackground = true }.Start();
         }
         Say(installRoot, nick, log, "route nick=" + nick + " launcher=" + Path.GetFileName(agent) + " model=" + model + " job=" + job.Repo + "#" + job.Num + " grok-auth=seat agent-log=" + logPath);
         return "";
@@ -1389,7 +1382,7 @@ public sealed class SeatSession : IDisposable
     static readonly Regex AgentControl = new(@"\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007]*\u0007|\u001b.", RegexOptions.Compiled);
     static readonly object LogGate = new();
 
-    static void CopyAgent(Stream stream, string logPath, Action<string> onLine)
+    static void CopyAgent(Stream stream, string logPath, Action<string> onLine, Action<string>? each = null)
     {
         var buf = new byte[4096];
         var pending = new StringBuilder();
@@ -1426,10 +1419,12 @@ public sealed class SeatSession : IDisposable
                 foreach (var line in lines)
                 {
                     var trimmed = line.Trim();
-                    if (trimmed.Length > 0)
+                    if (trimmed.Length == 0)
                     {
-                        last = trimmed;
+                        continue;
                     }
+                    last = trimmed;
+                    each?.Invoke(trimmed);
                 }
                 if (last != null && DateTime.UtcNow - lastSaid > TimeSpan.FromSeconds(1))
                 {
