@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import shutil
 import subprocess
 
@@ -12,6 +13,13 @@ import pytest
 mrb_merge_gate = importlib.import_module("mrb_merge_gate")
 
 GOOD = {"state": "OPEN", "mergedAt": None, "autoMergeRequest": None}
+_LIVE_PROBE_PR_ENV = "BOB_FR14568_LIVE_PROBE_PR"
+_DEFAULT_LIVE_PROBE_PR = "14599"
+
+
+def fr14568_live_probe_pr_number() -> str:
+    """Seat override for the live gh subprocess probe (FR #14607)."""
+    return (os.environ.get(_LIVE_PROBE_PR_ENV) or _DEFAULT_LIVE_PROBE_PR).strip()
 
 
 class _Proc:
@@ -82,9 +90,20 @@ def test_invoke_gh_pr_merge_merge_cmd_has_no_unsupported_color_flag():
     assert "--color" not in merge_cmds[0]
 
 
+def test_fr14607_live_probe_pr_number_env_override(monkeypatch):
+    monkeypatch.setenv(_LIVE_PROBE_PR_ENV, " 14615 ")
+    assert fr14568_live_probe_pr_number() == "14615"
+
+
+def test_fr14607_live_probe_pr_number_default(monkeypatch):
+    monkeypatch.delenv(_LIVE_PROBE_PR_ENV, raising=False)
+    assert fr14568_live_probe_pr_number() == _DEFAULT_LIVE_PROBE_PR
+
+
 @pytest.mark.skipif(not shutil.which("gh"), reason="gh not on PATH")
 def test_live_gh_pr_view_json_with_forced_subprocess_env():
     """Seat probe: gh 2.x on Windows rejects --color; forced env must still return JSON."""
+    pr_number = fr14568_live_probe_pr_number()
     env = mrb_merge_gate._gh_subprocess_env()
     env["GH_FORCE_TTY"] = "1"
     proc = subprocess.run(
@@ -92,7 +111,7 @@ def test_live_gh_pr_view_json_with_forced_subprocess_env():
             "gh",
             "pr",
             "view",
-            "14599",
+            pr_number,
             "--repo",
             "SimonBarnett/bobiverse",
             "--json",
@@ -106,4 +125,10 @@ def test_live_gh_pr_view_json_with_forced_subprocess_env():
     )
     assert proc.returncode == 0, (proc.stderr or proc.stdout or "").strip()
     doc = mrb_merge_gate.json_object_from_gh_stdout(proc.stdout)
-    assert doc.get("state") == "OPEN"
+    state = doc.get("state")
+    assert isinstance(state, str) and state
+    if state != "OPEN":
+        pytest.skip(
+            f"probe PR {pr_number} state is {state!r} "
+            f"(set {_LIVE_PROBE_PR_ENV} to an open PR)"
+        )
