@@ -480,4 +480,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **PASS SHA advance (FR #14577 / harvest tip #14551 MOVED):** when a human-equivalent PR head advances past a prior PASS SHA, re-run full pin + overlap tests before `MRB PASS @` the new sha. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_7e402d945de3405e -->
 - When child Closes without hold, mrb_merge_gate linked_fr_hold_check_refs must walk Depends-on bodies one hop and label-gate open parents (hold/on-hold).
+<!-- harvest-tip:intake-in_4a8563d5f61b42f7 MOVED from harvest PR #14620 -->
+- **Post-merge MRB child PR (MRB #14540 / intake in_4a8563d5f61b42f7):** after the product PR merges, a child docs/mrb-N pin may still be DIRTY --- fold current `origin/main` keep-both on docs, re-run `jeeves/tests/test_fr14404_idle_seats_overlay_live_only.py` (and related FR #14404 pins), then PASS **held** (board + DONE, no merge) when a linked Depends-on digest issue still carries `hold` / `on-hold`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-lessons-eof -->
