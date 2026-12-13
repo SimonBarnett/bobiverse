@@ -375,13 +375,18 @@ public static class SeatDigest
                 return false;
             }
             var cwd = Path.GetDirectoryName(exe) ?? "";
-            var capture = SeatUser.Capture(exe, "usage --json", cwd);
+            var capture = SeatUser.Capture(exe, "usage --json", cwd, timeoutMs: 120000);
             if (capture.ExitCode != 0)
             {
                 error = capture.ErrorText.Length > 0 ? capture.ErrorText : "grok usage exit " + capture.ExitCode.ToString(CultureInfo.InvariantCulture);
                 return false;
             }
             json = capture.Output;
+            var brace = json.IndexOf('{');
+            if (brace > 0)
+            {
+                json = json[brace..];
+            }
         }
         try
         {

@@ -382,14 +382,11 @@ public sealed class SeatSession : IDisposable
                     }
                     if (closed != null && closed.Task == job.Task && closed.Repo.Equals(job.Repo, StringComparison.OrdinalIgnoreCase) && closed.Num == job.Num)
                     {
-                        if (!nackSent)
-                        {
-                            nackSent = true;
-                            var again = closedWhy.Length > 0 ? closedWhy : "already finished " + job.Repo + "#" + job.Num;
-                            await Send("PRIVMSG " + shop + " :NACK " + job.Task + " " + job.Repo + "#" + job.Num + " reason=" + again).ConfigureAwait(false);
-                            Say(installRoot, nick, log, "NACK nick=" + nick + " job=" + job.Repo + "#" + job.Num + " reason=" + again);
-                            await AskBored("after-nack").ConfigureAwait(false);
-                        }
+                        nackSent = true;
+                        var again = closedWhy.Length > 0 ? closedWhy : "already finished " + job.Repo + "#" + job.Num;
+                        await Send("PRIVMSG " + shop + " :NACK " + job.Task + " " + job.Repo + "#" + job.Num + " reason=" + again).ConfigureAwait(false);
+                        Say(installRoot, nick, log, "NACK nick=" + nick + " job=" + job.Repo + "#" + job.Num + " reason=" + again);
+                        await AskBored("after-nack").ConfigureAwait(false);
                         continue;
                     }
                     if (StoppingSeat)
@@ -580,6 +577,79 @@ public sealed class SeatSession : IDisposable
         return text.Length > 160 ? text[..157] + "..." : text;
     }
 
+
+    string StartCloudHost(string installRoot, string shop, string nick, SeatJob job, string seatDir, string outbox, string logPath, Action<string> log)
+    {
+        var hostExe = CloudHostExe(installRoot);
+        if (hostExe.Length == 0)
+        {
+            return "seat-worker-host.exe missing";
+        }
+        var promptPath = Path.Combine(seatDir, "run", "cloud-prompt.txt");
+        File.WriteAllText(promptPath, job.Raw + "\nThis job is " + job.Task + " " + job.Repo + "#" + job.Num + ". Open a pull request against main. Do not merge. Use the MCP servers attached to this agent. Do not write IRC, DONE, NACK, or an outbox file. The seat program posts the result.");
+        var start = new ProcessStartInfo
+        {
+            FileName = hostExe,
+            WorkingDirectory = seatDir,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var arg in new[] { "--task", job.Task, "--repo", job.Repo, "--num", job.Num, "--prompt", promptPath, "--shop", shop, "--outbox", outbox, "--key", CloudKeyFile(installRoot) })
+        {
+            start.ArgumentList.Add(arg);
+        }
+        var process = Process.Start(start);
+        if (process == null)
+        {
+            return "seat-worker-host.exe did not start";
+        }
+        lock (_gate)
+        {
+            _agent = process;
+            _agentOwned = true;
+            _logBytes = -1;
+            _logMovedUtc = DateTime.UtcNow;
+        }
+        void OnLine(string line) => Say(installRoot, nick, log, "agent-out nick=" + nick + " text=" + line);
+        Append(logPath, "--- " + DateTime.Now.ToString("HH:mm:ss") + " pid=" + process.Id + " job=" + job.Repo + "#" + job.Num + " cloud-host ---");
+        new Thread(() => CopyAgent(process.StandardOutput.BaseStream, logPath, OnLine)) { IsBackground = true }.Start();
+        new Thread(() => CopyAgent(process.StandardError.BaseStream, logPath, OnLine)) { IsBackground = true }.Start();
+        Say(installRoot, nick, log, "route nick=" + nick + " launcher=seat-worker-host job=" + job.Repo + "#" + job.Num + " agent-log=" + logPath);
+        return "";
+    }
+
+    static string CloudHostExe(string installRoot)
+    {
+        foreach (var rel in new[]
+        {
+            Path.Combine("bob", "dotnet", "SeatWorker.Host", "bin", "Release", "net8.0", "seat-worker-host.exe"),
+            Path.Combine("bob", "dotnet", "SeatWorker.Host", "bin", "Debug", "net8.0", "seat-worker-host.exe"),
+        })
+        {
+            var path = Path.Combine(installRoot, rel);
+            if (File.Exists(path))
+            {
+                return path;
+            }
+        }
+        return "";
+    }
+
+    static string CloudKeyFile(string installRoot)
+    {
+        foreach (var rel in new[] { Path.Combine("config", "cursor.api.key"), Path.Combine("bob", "config", "cursor.api.key") })
+        {
+            var path = Path.Combine(installRoot, rel);
+            if (File.Exists(path))
+            {
+                return path;
+            }
+        }
+        return Path.Combine(installRoot, "config", "cursor.api.key");
+    }
+
     string Launch(string installRoot, string shop, string nick, string model, SeatJob job, Action<string> log)
     {
         _job = job;
@@ -596,12 +666,20 @@ public sealed class SeatSession : IDisposable
         {
             return forcedUser;
         }
+        var copilot = _weights.Agent.Equals("Copilot", StringComparison.OrdinalIgnoreCase);
+        var seatDirEarly = Path.Combine(installRoot, "home", "cloud-seats", nick);
+        Directory.CreateDirectory(Path.Combine(seatDirEarly, "run"));
+        var outboxEarly = Path.Combine(seatDirEarly, "outbox.txt");
+        var existingEarly = File.Exists(outboxEarly) ? new FileInfo(outboxEarly).Length : 0;
+        File.WriteAllText(outboxEarly + ".seatpos", existingEarly.ToString());
+        var runOutboxEarly = Path.Combine(seatDirEarly, "run", "outbox.txt");
+        var runExistingEarly = File.Exists(runOutboxEarly) ? new FileInfo(runOutboxEarly).Length : 0;
+        File.WriteAllText(runOutboxEarly + ".seatpos", runExistingEarly.ToString());
         var workspace = SeatWire.Workspace(job.Repo, installRoot);
         if (workspace.Length == 0)
         {
             return "no local git checkout for " + job.Repo;
         }
-        var copilot = _weights.Agent.Equals("Copilot", StringComparison.OrdinalIgnoreCase);
         if (!copilot && !SeatWire.IsGrokBuildCli(_weights.Cli))
         {
             var got = _weights.Cli.Length > 0 ? _weights.Cli : "empty";
@@ -653,16 +731,18 @@ public sealed class SeatSession : IDisposable
             _logMovedUtc = DateTime.UtcNow;
         }
         void OnLine(string line) => Say(installRoot, nick, log, "agent-out nick=" + nick + " text=" + line);
+        var think = new AgentThink(outbox);
+        void Each(string line) => think.Push(line);
         Append(logPath, "--- " + DateTime.Now.ToString("HH:mm:ss") + " pid=" + launched.Process.Id + " job=" + job.Repo + "#" + job.Num + " ---");
         if (launched.Output != null)
         {
             var output = launched.Output;
-            new Thread(() => CopyAgent(output, logPath, OnLine)) { IsBackground = true }.Start();
+            new Thread(() => CopyAgent(output, logPath, OnLine, Each)) { IsBackground = true }.Start();
         }
         if (launched.Error != null)
         {
             var error = launched.Error;
-            new Thread(() => CopyAgent(error, logPath, OnLine)) { IsBackground = true }.Start();
+            new Thread(() => CopyAgent(error, logPath, OnLine, Each)) { IsBackground = true }.Start();
         }
         Say(installRoot, nick, log, "route nick=" + nick + " launcher=" + Path.GetFileName(agent) + " model=" + model + " job=" + job.Repo + "#" + job.Num + " grok-auth=seat agent-log=" + logPath);
         return "";
@@ -1302,7 +1382,7 @@ public sealed class SeatSession : IDisposable
     static readonly Regex AgentControl = new(@"\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007]*\u0007|\u001b.", RegexOptions.Compiled);
     static readonly object LogGate = new();
 
-    static void CopyAgent(Stream stream, string logPath, Action<string> onLine)
+    static void CopyAgent(Stream stream, string logPath, Action<string> onLine, Action<string>? each = null)
     {
         var buf = new byte[4096];
         var pending = new StringBuilder();
@@ -1339,10 +1419,12 @@ public sealed class SeatSession : IDisposable
                 foreach (var line in lines)
                 {
                     var trimmed = line.Trim();
-                    if (trimmed.Length > 0)
+                    if (trimmed.Length == 0)
                     {
-                        last = trimmed;
+                        continue;
                     }
+                    last = trimmed;
+                    each?.Invoke(trimmed);
                 }
                 if (last != null && DateTime.UtcNow - lastSaid > TimeSpan.FromSeconds(1))
                 {
