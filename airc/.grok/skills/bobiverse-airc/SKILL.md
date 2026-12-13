@@ -121,6 +121,8 @@ Self-update on start uses **`Update-BobiverseService.ps1`** (detached Apply - ne
 - On airc-service-net, PRIVMSG to {machine}_console runs PowerShell by default, or cmd.exe when the body starts with cmd: (FR #11799). Authenticated +o/+h PRIVMSG on the shop control channel uses the same shell runner; the Write-Output ping-only tip above was pre-cutover AIRC-CS-04 smoke, not current shell behavior.
 <!-- harvest-tip:intake-in_ens_8615774b4806 -->
 - Install-Airc polls Wait-BobiverseAircFleetServiceState -Want RUNNING -Seconds 90 after fleet start and before Set-BobiverseAircServicesMscHide (FR #13966). Post-hide verify uses Invoke-AircServiceControl.ps1 -Action status -QueryName Airc and must report RUNNING via= (FR #11051). Do not hide while STARTPENDING or post-hide status flakes.
+<!-- harvest-tip:intake-in_ens_fcfcaad6821e -->
+- Non-elevated Administrator gets Cannot open ircBob on Restart-Service. Append the PRIVMSG, then Start-Process powershell -Verb RunAs Restart-Service ircBob -Force. The net ear sends the outbox at startup and does not append airc-replies.jsonl. Proof the remote shell ran by a GitHub issue from POST https://bob.ntsa.uk/bob/v1/intake. A hung sqlcmd holds the only apidev shell until Airc is stopped, waited to STOPPED, leftover airc.exe killed, then started. On this apidev the console log was not at C:\ai\airc\logs\airc-console.log.
 <!-- harvest-lessons-eof -->
 ## Do not
 
