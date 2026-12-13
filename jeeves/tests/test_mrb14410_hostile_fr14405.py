@@ -27,6 +27,15 @@ def test_mrb14410_dual_304_invalidate_documented_in_gitclaim():
     assert "invalidate_repo_list_etags" in text
 
 
+def test_mrb14410_focus_pull_heal_key_set_even_when_prs_empty():
+    """Hostile: focus repos always record focus_pull_heal (empty list blocks catalog heal)."""
+    src = inspect.getsource(gitclaim.resync_from_github)
+    assert "focus_pull_heal[repo] = list(prs)" in src
+    heal = inspect.getsource(gitclaim.resync_from_github)
+    assert "if frepo in focus_pull_heal:" in heal
+    assert "if not pulls_snap:" in heal
+
+
 def test_mrb14410_open_catalog_skips_titleless_skipped_resync(tmp_path, monkeypatch):
     """Hostile: titleless skipped_resync catalog stubs must not heal as open PRs."""
     monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
