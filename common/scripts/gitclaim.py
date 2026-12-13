@@ -4871,6 +4871,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14400"),
     # FR #14402: repeat offer-gap — #14131 offered to redqueen-cursor2; routing meta only.
     ("simonbarnett/bobiverse", "#14402"),
+    # FR #14586: offer-gap — #14131 mis-offered to redqueen-cursor1; routing meta only.
+    ("simonbarnett/bobiverse", "#14586"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
