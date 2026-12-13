@@ -19,10 +19,10 @@ REPORT_OK_DIGEST_HANG_FP = "webhook:report_ok_digest_hang"
 
 
 def non_chair_overlay_may_soft_pass(fingerprint: str, findings: list[str]) -> bool:
-    """FR #12313: public report 200 + digest hang must fail even on non-chair hosts."""
-    if fingerprint == REPORT_OK_DIGEST_HANG_FP:
+    """FR #12313 / #14548: public route XOR must fail even on non-chair hosts."""
+    if fingerprint in (REPORT_OK_DIGEST_HANG_FP, DIGEST_OK_REPORT_HANG_FP):
         return False
-    return not any("FR #12313" in f for f in findings)
+    return not any(("FR #12313" in f or "FR #9864" in f) for f in findings)
 
 
 def append_webhook_route_asymmetry_findings(
@@ -41,17 +41,18 @@ def append_webhook_route_asymmetry_findings(
 ) -> str:
     """FR #9864 / #12313 CAST IRON webhook asymmetry; returns updated fingerprint."""
     fp = fingerprint
-    if chair_up:
-        xor_local = bool(local_dig_ok and not local_ok)
-        xor_public = bool(public_dig_ok and not public_ok)
-        if xor_local or xor_public:
-            fp = DIGEST_OK_REPORT_HANG_FP
-            findings.append(
-                "CAST IRON FR #9864: digest ok but report hang/fail "
-                f"(local digest={local_dig_detail} report={local_detail}; "
-                f"public digest={public_dig_detail} report={public_detail}; "
-                f"fingerprint={DIGEST_OK_REPORT_HANG_FP})"
-            )
+    xor_local = bool(chair_up and local_dig_ok and not local_ok)
+    # FR #14548: public digest 200 + public report hang is a finding even when
+    # this box is not the chair (non-chair monitors read bob.ntsa.uk).
+    xor_public = bool(public_dig_ok and not public_ok)
+    if xor_local or xor_public:
+        fp = DIGEST_OK_REPORT_HANG_FP
+        findings.append(
+            "CAST IRON FR #9864: digest ok but report hang/fail "
+            f"(local digest={local_dig_detail} report={local_detail}; "
+            f"public digest={public_dig_detail} report={public_detail}; "
+            f"fingerprint={DIGEST_OK_REPORT_HANG_FP})"
+        )
     if public_ok and not public_dig_ok:
         fp = REPORT_OK_DIGEST_HANG_FP
         findings.append(
@@ -880,6 +881,52 @@ def local_idle_contradicted_by_live(
     for raw in idle_nicks or []:
         key = str(raw or "").strip().lower()
         if key and key in doing:
+            out.add(key)
+    return out
+
+
+def report_idle_shop_nicks(
+    report: dict[str, Any] | None,
+    *,
+    max_age_sec: float = LIVE_REPORT_MAX_AGE_SEC,
+) -> set[str]:
+    """Idle shop-seat nicks on a fresh live /report (FR #14404)."""
+    if not live_report_is_fresh(report, max_age_sec=max_age_sec):
+        return set()
+    machines = report.get("machines") if isinstance(report, dict) else None
+    out: set[str] = set()
+    starve = None
+    with contextlib.suppress(Exception):
+        ensure_script_dir_on_path("bobreport.py")
+        import bobreport as br  # noqa: WPS433
+
+        starve = br.is_shop_starve_nick
+    for w in iter_worker_entries(machines):
+        if str(w.get("state") or "").lower() != "idle":
+            continue
+        nick = str(w.get("nick") or w.get("name") or "").strip().lower()
+        if not nick:
+            continue
+        if starve is not None and not starve(nick):
+            continue
+        out.add(nick)
+    return out
+
+
+def local_idle_absent_on_live(
+    idle_nicks: list[str] | tuple[str, ...] | set[str],
+    report: dict[str, Any] | None,
+    *,
+    max_age_sec: float = LIVE_REPORT_MAX_AGE_SEC,
+) -> set[str]:
+    """FR #14404: local idle nicks that are not idle on a fresh live /report."""
+    live_idle = report_idle_shop_nicks(report, max_age_sec=max_age_sec)
+    if not live_idle:
+        return set()
+    out: set[str] = set()
+    for raw in idle_nicks or []:
+        key = str(raw or "").strip().lower()
+        if key and key not in live_idle:
             out.add(key)
     return out
 

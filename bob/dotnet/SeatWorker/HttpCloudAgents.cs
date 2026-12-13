@@ -32,13 +32,13 @@ public sealed class HttpCloudAgents : ICloudAgents
         var json = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
         var code = (int)resp.StatusCode;
         if (code < 200 || code >= 300)
-            return Fail(agentId, code);
+            return Fail(agentId, code, json);
         var snap = Read(json, agentId, code);
         using var runsResp = http.GetAsync(agentUrl + "/runs").GetAwaiter().GetResult();
         var runsJson = runsResp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
         var runsCode = (int)runsResp.StatusCode;
         if (runsCode < 200 || runsCode >= 300)
-            return Fail(agentId, runsCode);
+            return Fail(agentId, runsCode, runsJson);
         return ApplyRuns(snap, runsJson);
     }
 
@@ -55,7 +55,7 @@ public sealed class HttpCloudAgents : ICloudAgents
             var code = (int)resp.StatusCode;
             if (code < 200 || code >= 300)
             {
-                yield return Fail(agentId, code);
+                yield return Fail(agentId, code, json);
                 yield break;
             }
             using var doc = JsonDocument.Parse(json);
@@ -79,7 +79,8 @@ public sealed class HttpCloudAgents : ICloudAgents
         }
         if (streamCode < 200 || streamCode >= 300)
         {
-            yield return Fail(agentId, streamCode);
+            var streamBody = streamResp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            yield return Fail(agentId, streamCode, streamBody);
             yield break;
         }
         using var body = streamResp.Content.ReadAsStream();
@@ -337,13 +338,13 @@ public sealed class HttpCloudAgents : ICloudAgents
         var json = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
         var code = (int)resp.StatusCode;
         if (code < 200 || code >= 300)
-            return Fail(agentId, code);
+            return Fail(agentId, code, json);
         var snap = Read(json, agentId, code);
         using var runsResp = http.GetAsync(agentUrl + "/runs").GetAwaiter().GetResult();
         var runsJson = runsResp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
         var runsCode = (int)runsResp.StatusCode;
         if (runsCode < 200 || runsCode >= 300)
-            return Fail(agentId, runsCode);
+            return Fail(agentId, runsCode, runsJson);
         var done = ApplyRuns(snap, runsJson);
         return new CloudSnapshot
         {
@@ -364,7 +365,7 @@ public sealed class HttpCloudAgents : ICloudAgents
         var text = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
         var code = (int)resp.StatusCode;
         if (code < 200 || code >= 300)
-            return Fail("", code);
+            return Fail("", code, text);
         return Read(text, "", code);
     }
 
@@ -413,13 +414,35 @@ public sealed class HttpCloudAgents : ICloudAgents
         Events = new[] { "status " + status },
     };
 
-    static CloudSnapshot Fail(string id, int code) => new()
+    static CloudSnapshot Fail(string id, int code, string? body = null) => new()
     {
         AgentId = id,
         Status = "HTTP",
         Code = code,
+        ErrorCode = ApiErrorCode(body),
         Events = new[] { "status HTTP " + code },
     };
+
+    public static string ApiErrorCode(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return "";
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var code = "";
+            if (root.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.Object)
+                code = Text(err, "code");
+            if (code.Length == 0)
+                code = Text(root, "code");
+            var clean = new string(code.Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_').ToArray());
+            return clean;
+        }
+        catch (JsonException)
+        {
+            return "";
+        }
+    }
 
     static HttpClient Client(string apiKey)
     {

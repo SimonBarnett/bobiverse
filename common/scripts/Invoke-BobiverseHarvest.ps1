@@ -1381,16 +1381,25 @@ function Ensure-BobiverseHarvestSkillPr {
     }
 }
 
-# FR #3824: client-side skip when an open tip from this seat already has the lesson.
-$openTwinUrl = Test-HarvestOpenLessonTwin -RepoName $Repo -LessonLines $Lesson -Seat $seatNick -BookName $bookName
-if ($openTwinUrl) {
-    Write-Host "SKIPPED harvest open lesson twin (FR #3824/#4953/#6741): open harvest-lesson PR already covers this lesson $openTwinUrl (any seat; cite existing PR; lesson_already_covered)"
-    return
-}
-$recentTwinUrl = Test-HarvestRecentLessonDedup -RepoName $Repo -LessonLines $Lesson -BookName $bookName
-if ($recentTwinUrl) {
-    Write-Host "SKIPPED harvest recent lesson dedup (FR #4780/#6741): open/closed harvest-lesson PR in last 24h already carries this lesson $recentTwinUrl"
-    return
+# FR #14573: bundle-wide twin checks block unrelated siblings; intake routes per line.
+$lessonCountForTwin = @(
+    $Lesson |
+        ForEach-Object {
+            $t = ([string]$_).Trim()
+            if ($t -and -not (Test-HarvestLessonLineIsNoop $t)) { $t }
+        }
+).Count
+if ($lessonCountForTwin -le 1) {
+    $openTwinUrl = Test-HarvestOpenLessonTwin -RepoName $Repo -LessonLines $Lesson -Seat $seatNick -BookName $bookName
+    if ($openTwinUrl) {
+        Write-Host "SKIPPED harvest open lesson twin (FR #3824/#4953/#6741): open harvest-lesson PR already covers this lesson $openTwinUrl (any seat; cite existing PR; lesson_already_covered)"
+        return
+    }
+    $recentTwinUrl = Test-HarvestRecentLessonDedup -RepoName $Repo -LessonLines $Lesson -BookName $bookName
+    if ($recentTwinUrl) {
+        Write-Host "SKIPPED harvest recent lesson dedup (FR #4780/#6741): open/closed harvest-lesson PR in last 24h already carries this lesson $recentTwinUrl"
+        return
+    }
 }
 
 # FR #3824: prefer seat+normalized-lesson idempotency material so Summary drift /
@@ -1439,7 +1448,7 @@ if (-not $DryRun -and $realLessonLines.Count -gt 0 -and $skillBookPath -and $bob
         }
     }
     if ($ensureCovered) { return }
-    if ($ensureUrl -and $body -notmatch [regex]::Escape($ensureUrl)) {
+    if ($ensureUrl -and $realLessonLines.Count -le 1 -and $body -notmatch [regex]::Escape($ensureUrl)) {
         $body = $body + "`nExisting PR: $ensureUrl`n"
         $body = Protect-HarvestBodyClosesKeywords $body
     }

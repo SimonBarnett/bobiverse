@@ -1,4 +1,4 @@
-"""FR #13876: !bored re-hands the row already offered_to that nick before picking anew."""
+"""FR #13876: !bored still inspects offered_to rows before scanning for a new job."""
 from __future__ import annotations
 
 import re
@@ -24,9 +24,8 @@ def test_fr13876_row_offered_to_nick_before_next_from_work():
     src = STATUS_FACTS.read_text(encoding="utf-8")
     assert "public static JobRow? RowOfferedToNick(string nick)" in src
     body = _disk_queue_offer_bored_body(src)
-    assert body.index("RowOfferedToNick(seat.Nick)") < body.index("NextFromWork()")
+    assert body.index("RowOfferedToNick(seat.Nick)") < body.index("NextFromWork(skip)")
     assert "RowHeldByNick(seat.Nick)" in body
-    assert 'new OfferDecision(true, "queue", own)' in body
 
 
 def test_fr13876_pickbest_still_skips_other_offered_to():
@@ -56,6 +55,6 @@ def test_fr13876_bored_reoffer_own_self_check():
     )
     assert proc.returncode == 0, proc.stderr + proc.stdout
     out = proc.stdout
-    assert "own-mh=FR#12193" in out
-    assert "own-fl=MRB#13742" in out
-    assert "fresh=FR#2" in out
+    assert "own-mh=FR#2" in out
+    assert "own-fl=FR#12193" in out
+    assert "fresh=MRB#13742" in out

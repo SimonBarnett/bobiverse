@@ -79,7 +79,7 @@ def test_seat_wire_terminal_blob_documents_fr13771_class():
     assert "FlattenAgentLogBlob" in text
 
 
-def test_fr13771_marchhare_title_requires_via_intake_label_for_skip_fr():
+def test_fr13771_marchhare_title_skips_fr_without_via_intake_label_fr13834():
     import sys
 
     root = Path(__file__).resolve().parents[4]
@@ -91,4 +91,7 @@ def test_fr13771_marchhare_title_requires_via_intake_label_for_skip_fr():
     title = (
         "GIVEUP MRB SimonBarnett/jeeves-mcp#134 stdout_stopped nick=marchhare-cursor2"
     )
-    assert gitclaim.issue_skip_fr_reason(title=title, body="", labels=()) is None
+    assert (
+        gitclaim.issue_skip_fr_reason(title=title, body="", labels=())
+        == "ear_cloud_giveup_intake_receipt"
+    )

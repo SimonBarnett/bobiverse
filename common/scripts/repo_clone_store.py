@@ -241,6 +241,20 @@ def _try_ensure_writable_dir(path: str) -> bool:
         return False
 
 
+def _base_volume_has_min_free(path: str, env: dict | None = None) -> bool:
+    """True when the volume for *path* meets MinFreeGB (FR #14475 / #8493)."""
+    from opencode_seat_contract import _base_resolve_min_free_gb, _volume_free_gb
+
+    e = env or {}
+    raw = str(path or "").strip().strip('"')
+    if not raw:
+        return False
+    free_gb = _volume_free_gb(raw)
+    if free_gb < 0:
+        return True
+    return free_gb >= _base_resolve_min_free_gb(e)
+
+
 def _install_scripts_dir(install_root: Path) -> Path | None:
     for rel in ("scripts", Path("bob") / "scripts"):
         cand = install_root / rel
@@ -298,13 +312,18 @@ def ensure_writable_job_worktree_base(
     env: dict[str, str],
     install_root: str | Path | None = None,
 ) -> str:
-    """Resolve and pin a seat-writable ``BOB_JOB_WORKTREE_BASE`` (FR #14069 / #14168).
+    """Resolve and pin a seat-writable ``BOB_JOB_WORKTREE_BASE`` (FR #14069 / #14168 / #14475).
 
-    Tries the existing env value, fleet candidates (``job_worktree_base``, data drive,
-    bridge worktrees), then ``%LOCALAPPDATA%\\Bobiverse\\job-worktrees`` (or user TEMP).
+    Tries the existing env value when writable and on a volume with MinFreeGB headroom,
+    else fleet candidates (``job_worktree_base``, data drive, bridge worktrees), then
+    ``%LOCALAPPDATA%\\Bobiverse\\job-worktrees`` (or user TEMP).
     """
     existing = str(env.get("BOB_JOB_WORKTREE_BASE") or "").strip()
-    if existing and _try_ensure_writable_dir(existing):
+    if (
+        existing
+        and _try_ensure_writable_dir(existing)
+        and _base_volume_has_min_free(existing, env)
+    ):
         return existing
 
     root = Path(install_root) if str(install_root or "").strip() else Path(r"C:\ai\bob")
@@ -316,17 +335,17 @@ def ensure_writable_job_worktree_base(
         if sp not in sys.path:
             sys.path.insert(0, sp)
         for base in _cloud_job_worktree_base_candidates(env):
-            if _try_ensure_writable_dir(base):
+            if _try_ensure_writable_dir(base) and _base_volume_has_min_free(base, env):
                 env["BOB_JOB_WORKTREE_BASE"] = base
                 return base
     else:
         for base in _cloud_job_worktree_base_candidates(env):
-            if _try_ensure_writable_dir(base):
+            if _try_ensure_writable_dir(base) and _base_volume_has_min_free(base, env):
                 env["BOB_JOB_WORKTREE_BASE"] = base
                 return base
 
     fallback = _user_temp_job_worktree_base(env)
-    if _try_ensure_writable_dir(fallback):
+    if _try_ensure_writable_dir(fallback) and _base_volume_has_min_free(fallback, env):
         env["BOB_JOB_WORKTREE_BASE"] = fallback
         return fallback
     return ""

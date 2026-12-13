@@ -133,6 +133,40 @@ def _select_sql(backend: str) -> str:
     )
 
 
+def _one_for_update(conn, backend: str, ident: dict) -> dict | None:
+    """Read one job and hold the row until this request commits.
+
+    Two chairs can both see a job with an empty pin. The second pin must
+    wait, then lose, instead of overwriting the first seat.
+    """
+    if backend == "sqlite":
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+        except Exception:
+            pass
+    lock = " WITH (UPDLOCK, ROWLOCK)" if backend == "mssql" else ""
+    sql = (
+        _select_sql(backend).replace(f"FROM {_table(backend)}", f"FROM {_table(backend)}{lock}", 1)
+        + " WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?"
+    )
+    cur = conn.execute(
+        sql, (ident["bucket"], ident["repo"], ident["task"], ident["issue_id"])
+    )
+    rec = cur.fetchone()
+    return None if rec is None else _row_out(tuple(rec))
+
+
+def _pinned_nick(payload) -> str:
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except json.JSONDecodeError:
+            return ""
+    if not isinstance(payload, dict):
+        return ""
+    return str(payload.get("offered_to") or "").strip()
+
+
 def _one(conn, backend: str, ident: dict) -> dict | None:
     sql = (
         _select_sql(backend)
@@ -240,6 +274,21 @@ def _focus_ranks(conn, backend: str) -> dict[str, int]:
         except (TypeError, ValueError):
             out[str(name).lower()] = 9
     return out
+
+
+def _focus_is_strict(conn, backend: str) -> bool:
+    """True when any in-focus repo was stored with FocusStrict."""
+    try:
+        cur = conn.execute(
+            f"SELECT FocusStrict FROM {_repo_table(backend)} WHERE InFocus=1"
+        )
+        rows = cur.fetchall()
+    except Exception:
+        return False
+    for (bit,) in rows:
+        if bit:
+            return True
+    return False
 
 
 def _open_keys(conn, backend: str) -> set[str]:
@@ -474,6 +523,10 @@ def _work_list(conn, backend: str, filt: dict) -> list[dict]:
         row = dict(row)
         row["blocked"] = blocked
         ready.append(row)
+    # Strict focus keeps unfocused repos off the hand-out list. An empty rank
+    # map means InFocus was not loaded; do not hide every job in that case.
+    if focus and _focus_is_strict(conn, backend):
+        ready = [row for row in ready if str(row.get("repo") or "").lower() in focus]
     ready.sort(
         key=lambda row: (
             focus.get(str(row["repo"]).lower(), 100),
@@ -714,10 +767,16 @@ def handle_git_http(verb: str, path: str, body: bytes | str) -> tuple[int, bytes
                 return _json(404, {"error": "not_found"})
             return _json(200, {"ok": True, "deleted": ident})
         if method == "PATCH":
-            current = _one(conn, backend, ident)
+            claiming = "offered_to" in doc and str(doc.get("offered_to") or "").strip()
+            current = _one_for_update(conn, backend, ident) if claiming else _one(conn, backend, ident)
             if current is None:
                 return _json(404, {"error": "not_found"})
             fields = dict(current)
+            if claiming:
+                nick = str(doc.get("offered_to") or "").strip()
+                holder = _pinned_nick(fields.get("payload"))
+                if holder and holder.lower() != nick.lower():
+                    return _json(409, {"error": "already_offered", "offered_to": holder})
             if "payload" in doc:
                 fields["payload"] = doc.get("payload")
             if "offered_to" in doc:

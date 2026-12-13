@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""FR #11460 / FR #13730: implementer checklist before DONE FR (product tip PR body).
+"""FR #11460 / FR #13730 / FR #14581: implementer checklist for product PR bodies.
 
-Product FR PRs must carry the full-form ``Closes owner/repo#N`` for the
-originating issue and a ``Duplicates closed:`` line (t826u / t857u). MRB may
+**FR seat (``--mode fr``):** full-form ``Closes owner/repo#N`` for the
+originating issue plus a ``Duplicates closed:`` line (t826u / t857u). MRB may
 PASS with body-only nits when tests are green (harvest #1647); this gate helps
 implementers catch gaps before ``gh pr create`` / DONE (class of PR #11443).
+
+**Other product tips (``--mode product``):** every non-receipt product PR must
+carry either a full-form ``Closes owner/repo#N`` when it closes a tracker row
+(including via-intake FRs) or an explicit ``Issue links: none (reason)`` when
+no issue should auto-close (class PR #14579 merged without
+``closingIssuesReferences``).
 
 FR #13730: GitHub treats ``Duplicates closed: owner/repo#N`` on one line as a
 ``closed`` closing keyword and adds the dup to ``closingIssuesReferences`` (PR
@@ -29,6 +35,7 @@ _DUPLICATES_CLOSED_SAME_LINE_REF = re.compile(
     r"(?i)(Duplicates\s+closed\s*:\s*)"
     r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<num>\d+)\b"
 )
+_ISSUE_LINKS_NONE = re.compile(r"(?im)^Issue\s+links\s*:\s*none\b")
 
 
 def _norm_repo(repo: str) -> str:
@@ -50,6 +57,21 @@ def full_form_closes_origin(body: str, *, repo: str, issue: int) -> bool:
 def duplicates_closed_present(body: str) -> bool:
     """True when the PR body includes a ``Duplicates closed:`` line."""
     return bool(_DUPLICATES_CLOSED.search(body or ""))
+
+
+def issue_links_explicit_none(body: str) -> bool:
+    """True when the body declares no GitHub issue auto-close (FR #14581)."""
+    return bool(_ISSUE_LINKS_NONE.search(body or ""))
+
+
+def any_full_form_closes(body: str, *, repo: str = "") -> bool:
+    """True when the body has any ``Closes owner/repo#N`` (optional repo filter)."""
+    want = _norm_repo(repo).lower() if repo else ""
+    for m in _FULL_CLOSES.finditer(body or ""):
+        if want and m.group("repo").lower() != want:
+            continue
+        return True
+    return False
 
 
 def duplicate_prose_poison_issue_numbers(body: str) -> list[int]:
@@ -127,6 +149,37 @@ def check_fr_implementer_pr_body(
     return errs
 
 
+def check_product_pr_issue_links(
+    body: str,
+    *,
+    repo: str = "",
+    issue: int = 0,
+) -> list[str]:
+    """FR #14581: product tips need Closes or explicit ``Issue links: none``."""
+    errs: list[str] = []
+    repo_s = _norm_repo(repo)
+    num = int(issue or 0)
+    if repo_s and num > 0:
+        if full_form_closes_origin(body, repo=repo_s, issue=num):
+            return []
+        if issue_links_explicit_none(body):
+            return []
+        errs.append(
+            f"missing full-form Closes {repo_s}#{num} for the tied intake/FR row, "
+            f"or 'Issue links: none (reason)' when this tip must not auto-close an "
+            f"issue (FR #14581; class PR #14579)"
+        )
+        return errs
+    if any_full_form_closes(body, repo=repo_s) or issue_links_explicit_none(body):
+        return []
+    errs.append(
+        "product PR body must carry a full-form Closes owner/repo#N for each "
+        "tracker row it closes, or a line 'Issue links: none (reason)' when no "
+        "issue should close (FR #14581; class PR #14579)"
+    )
+    return errs
+
+
 def format_checklist(errs: list[str]) -> str:
     if not errs:
         return "FR PR body checklist: OK (Closes + Duplicates closed)"
@@ -136,10 +189,30 @@ def format_checklist(errs: list[str]) -> str:
     return "\n".join(lines)
 
 
+def format_product_checklist(errs: list[str]) -> str:
+    if not errs:
+        return "Product PR issue links: OK (Closes or Issue links: none)"
+    lines = ["Product PR issue links (fix before gh pr create / MRB PASS):"]
+    for e in errs:
+        lines.append(f"  - {e}")
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--repo", required=True, help="owner/name of the FR repo")
-    p.add_argument("--issue", type=int, required=True, help="originating issue number")
+    p.add_argument(
+        "--mode",
+        choices=("fr", "product"),
+        default="fr",
+        help="fr=DONE FR checklist; product=operational/FIX tips (FR #14581)",
+    )
+    p.add_argument(
+        "--issue",
+        type=int,
+        default=0,
+        help="originating issue (required for --mode fr; optional for product)",
+    )
     p.add_argument("--body", default="", help="inline PR body text")
     p.add_argument("--body-file", default="", help="UTF-8 PR body file (preferred on WinPS)")
     p.add_argument(
@@ -154,6 +227,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.fix:
         print(neutralize_duplicates_closed_prose(body), end="")
         return 0
+    if args.mode == "product":
+        errs = check_product_pr_issue_links(
+            body, repo=args.repo, issue=int(args.issue or 0)
+        )
+        print(format_product_checklist(errs))
+        return 1 if errs else 0
+    if int(args.issue or 0) <= 0:
+        print("FR PR body checklist: --issue is required for --mode fr", file=sys.stderr)
+        return 2
     errs = check_fr_implementer_pr_body(body, repo=args.repo, issue=args.issue)
     print(format_checklist(errs))
     return 1 if errs else 0
