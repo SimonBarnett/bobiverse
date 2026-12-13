@@ -107,7 +107,13 @@ _DEFAULT_ROWS: tuple[tuple[str, str], ...] = (
 _ROW_KEYS = ("agent", "cli", "model", "context", "effort")
 
 # Published MCP catalogs an agent may load. A missing key means off.
-PUBLISHED_MCPS: tuple[str, ...] = ("plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp")
+PUBLISHED_MCPS: tuple[str, ...] = (
+    "plan-mcp",
+    "priority-mcp",
+    "bob-mcp",
+    "jeeves-mcp",
+    "hours-mcp",
+)
 # Display name, URL, and one-line description. GET fills these when a stored id has no text.
 # agentBase reads the URL from the payload; it does not keep its own host table.
 KNOWN_MCPS: dict[str, dict[str, str]] = {
@@ -130,6 +136,11 @@ KNOWN_MCPS: dict[str, dict[str, str]] = {
         "name": "Jeeves",
         "url": "https://jeeves-mcp.ntsa.uk/mcp",
         "description": "Jeeves chair catalog and health",
+    },
+    "hours-mcp": {
+        "name": "Hours",
+        "url": "https://hours-mcp.ntsa.uk/mcp",
+        "description": "Hours agent catalog and skills",
     },
     "workiq": {
         "name": "Work IQ",
