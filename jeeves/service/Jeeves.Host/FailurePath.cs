@@ -5,6 +5,7 @@ namespace Jeeves.Host;
 public static class FailurePath
 {
     static readonly Dictionary<string, int> Seen = new(StringComparer.Ordinal);
+    static readonly object Gate = new();
 
     public static void CommandThrew(IHostApi api, Exception ex)
     {
@@ -25,8 +26,12 @@ public static class FailurePath
     static void Note(IHostApi api, string signature, string body, bool announce)
     {
         api.Log(signature + " " + body);
-        Seen.TryGetValue(signature, out var n);
-        Seen[signature] = n + 1;
+        int n;
+        lock (Gate)
+        {
+            Seen.TryGetValue(signature, out n);
+            Seen[signature] = n + 1;
+        }
         if (n == 0)
         {
             api.Intake(signature, body);
