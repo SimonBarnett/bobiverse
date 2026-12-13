@@ -7350,6 +7350,83 @@ def resolve_done_fr_implementer_seat(
     return nick
 
 
+def _mrb_row_is_harvest_lesson(row: dict) -> bool:
+    labels = row.get("labels") or ()
+    if isinstance(labels, str):
+        labels = [labels]
+    return "harvest-lesson" in {str(x).strip().lower() for x in labels}
+
+
+def collapse_unaccepted_mrb_same_ref(doc: dict) -> int:
+    """Keep one unaccepted MRB per (repo, Closes issue). Lowest PR id wins.
+
+    An accepted MRB that already closes the issue drops every unaccepted twin.
+    Harvest-lesson rows are citations, not a second implementation of that issue.
+    """
+    if not isinstance(doc, dict):
+        return 0
+    accepted_cover: set[tuple[str, str]] = set()
+    for row in doc.get("accepted") or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("task") or "").upper() != "MRB":
+            continue
+        if _mrb_row_is_harvest_lesson(row):
+            continue
+        repo = canonical_queue_repo(str(row.get("repo") or ""))
+        for ref in _row_refs(row):
+            accepted_cover.add((repo, ref))
+
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for row in doc.get("unaccepted") or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("task") or "").upper() != "MRB":
+            continue
+        if _mrb_row_is_harvest_lesson(row):
+            continue
+        repo = canonical_queue_repo(str(row.get("repo") or ""))
+        for ref in _row_refs(row):
+            groups.setdefault((repo, ref), []).append(row)
+
+    drop: set[int] = set()
+    for key, rows in groups.items():
+        if key in accepted_cover:
+            for row in rows:
+                drop.add(id(row))
+            continue
+        ranked: list[tuple[int, dict]] = []
+        for row in rows:
+            raw = str(row.get("id") or "").strip().lstrip("#")
+            ranked.append((int(raw) if raw.isdigit() else 10**12, row))
+        ranked.sort(key=lambda item: item[0])
+        for _num, row in ranked[1:]:
+            drop.add(id(row))
+    if not drop:
+        return 0
+    before = len(doc.get("unaccepted") or [])
+    doc["unaccepted"] = [
+        row for row in (doc.get("unaccepted") or []) if id(row) not in drop
+    ]
+    return before - len(doc["unaccepted"])
+
+
+def _finish_mrb_same_issue(doc: dict, claim: GitClaim, result: str) -> str:
+    if str(claim.task or "").upper() != "MRB" or claim.harvest_lesson:
+        return result
+    if _mrb_row_is_harvest_lesson({"labels": claim.labels}):
+        return result
+    collapse_unaccepted_mrb_same_ref(doc)
+    if result != "added":
+        return result
+    store_repo = canonical_queue_repo(claim.repo)
+    still = any(
+        isinstance(row, dict) and _same(row, store_repo, "MRB", claim.id)
+        for row in (doc.get("unaccepted") or [])
+    )
+    return "added" if still else "skipped"
+
+
 def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **extra: str) -> str:
     # FR #6208: never enqueue (or refresh) rows for a persistently ignored repo.
     if home is not None:
@@ -7491,8 +7568,8 @@ def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **e
                     row["mrb_fix_offer"] = "1"
                 _maybe_pin_install_provenance_lag_row(row)
                 _stamp_require_machine(row, claim)
-                return "duplicate"
-        return "duplicate"
+                return _finish_mrb_same_issue(doc, claim, "duplicate")
+        return _finish_mrb_same_issue(doc, claim, "duplicate")
     seq = 1
     for row in doc["unaccepted"]:
         try:
@@ -7535,7 +7612,7 @@ def _append_unaccepted(doc: dict, claim: GitClaim, home: Path | None = None, **e
     _maybe_pin_install_provenance_lag_row(row)
     _stamp_require_machine(row, claim)
     doc["unaccepted"].append(row)
-    return "added"
+    return _finish_mrb_same_issue(doc, claim, "added")
 
 
 def _maybe_pin_install_provenance_lag_row(row: dict) -> None:
