@@ -119,3 +119,29 @@ def test_fr14670_accept_offered_refuses_redqueen_cursor2(tmp_path, monkeypatch):
     st, job = gitclaim.accept_offered(home, "redqueen-cursor2", "#redqueen")
     assert st == "refused"
     assert job is None
+
+
+def test_fr14670_handle_shop_ack_refused_keeps_row_unaccepted(tmp_path, monkeypatch):
+    """handle_shop_worker_line must early-return on refused ACK (no ledger busy / no accepted row)."""
+    import registered_machines
+
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    home = tmp_path
+    registered_machines.save_registered(home, {"redqueen", "walrus"})
+    gitclaim._write_queue(
+        gitclaim.queue_path(home),
+        {"v": 1, "unaccepted": [_row_stale_any_needs_walrus_label()], "accepted": [], "done": []},
+    )
+    res = shop_listen.handle_shop_worker_line(
+        home,
+        nick="redqueen-cursor2",
+        channel="#redqueen",
+        body="ACK FR SimonBarnett/bobiverse#14359",
+        post_fn=lambda _p: 204,
+    )
+    assert res.get("handled") is True
+    assert res.get("status") == "refused"
+    assert res.get("webhook") is None
+    doc = gitclaim._load_queue_unlocked(home)
+    assert len(doc.get("unaccepted") or []) == 1
+    assert not doc.get("accepted")
