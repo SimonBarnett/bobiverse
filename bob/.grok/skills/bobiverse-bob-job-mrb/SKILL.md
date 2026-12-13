@@ -480,4 +480,8 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **PASS SHA advance (FR #14577 / harvest tip #14551 MOVED):** when a human-equivalent PR head advances past a prior PASS SHA, re-run full pin + overlap tests before `MRB PASS @` the new sha. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_7e402d945de3405e -->
 - When child Closes without hold, mrb_merge_gate linked_fr_hold_check_refs must walk Depends-on bodies one hop and label-gate open parents (hold/on-hold).
+<!-- harvest-tip:intake-in_4a8563d5f61b42f7 MOVED from harvest PR #14620 / #14621 -->
+- **Post-merge MRB child PR (MRB #14540 / intake in_4a8563d5f61b42f7 MOVED from harvest PR #14620):** when a post-merge docs/mrb child tip is DIRTY after the parent product already merged, fold `origin/main` keep-both docs, re-run FR #14404 pins, post `MRB PASS @ <head SHA>`; when a linked digest still has hold, `mrb_merge_gate` exit 2 and DONE PASS without merge until unhold. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
+<!-- harvest-tip:intake-in_d709a9f5504d4fb2 MOVED from harvest PR #14621 -->
+- **Live gh MRB probe skip (FR #14607 / MRB #14618 / PR #14618 / intake in_d709a9f5504d4fb2):** seat live `gh pr view` probes in `test_fr14568_*` must use `_gh_subprocess_env` with forced `GH_FORCE_TTY=0` and `pytest.skip` when the default fixture PR is not OPEN (env override for the probe PR number). Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-lessons-eof -->
