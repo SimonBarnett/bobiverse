@@ -21,13 +21,14 @@ def _disk_queue_offer_bored_body(src: str) -> str:
 def test_fr13670_offer_bored_falls_back_to_next_unaccepted():
     src = STATUS_FACTS.read_text(encoding="utf-8")
     body = _disk_queue_offer_bored_body(src)
-    assert "NextFromWork()" in body
-    assert "NextUnaccepted()" in body
-    assert body.index("NextFromWork()") < body.index("NextUnaccepted()")
-    assert 'new OfferDecision(true, "queue", row)' in body
+    assert "NextFromWork(skip)" in body
+    assert "NextUnaccepted(skip)" in body
+    assert body.index("NextFromWork(skip)") < body.index("NextUnaccepted(skip)")
+    assert 'fromWork ? "work" : "queue"' in body
     assert "lock (OfferGate)" in body
-    assert "PickBest(rows, finished, focus, false, pinKeys)" in src
-    work = src.split("public static JobRow? NextFromWork()", 1)[1].split("static readonly HashSet<string> Handed", 1)[0]
+    work = src.split("public static JobRow? NextFromWork(HashSet<string>? skip = null)", 1)[1].split(
+        "static readonly HashSet<string> Handed", 1
+    )[0]
     assert "sawInFocus" in work
     assert "if (!sawInFocus && outside is not null)" in work
     assert 'BoredText(row, "offered_to")' in src.split("static JobRow? PickBest", 1)[1].split("static int BoredCompare", 1)[0]

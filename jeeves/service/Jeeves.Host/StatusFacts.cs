@@ -287,7 +287,6 @@ public static class StatusFacts
         }
         var finished = DoneKeys();
         var (strict, focus) = ReadFocusMap();
-        var pinKeys = PinKeys();
         try
         {
             using var doc = JsonDocument.Parse(json);
@@ -337,10 +336,6 @@ public static class StatusFacts
                 {
                     continue;
                 }
-                if (pinKeys.Contains(key))
-                {
-                    ReleaseOffer(repo, task, number);
-                }
                 var hit = new JobRow(repo, task.ToUpperInvariant(), number, "", "unaccepted", "", "any", false, false, false, "", false, false, "", focus.TryGetValue(repo, out var pri) ? pri : 0, false, 0, 0, Array.Empty<string>());
                 if (inFocus)
                 {
@@ -368,12 +363,16 @@ public static class StatusFacts
 
     static readonly object OfferGate = new();
 
-    public static void HoldOffer(string repo, string kind, int number, string nick)
+    public static bool HoldOffer(string repo, string kind, int number, string nick)
     {
         var key = JobKey(repo, kind, number.ToString());
         if (key.Length == 0)
         {
-            return;
+            return false;
+        }
+        if (!PostOfferPin(kind, repo, number, nick))
+        {
+            return false;
         }
         lock (OfferGate)
         {
@@ -384,8 +383,8 @@ public static class StatusFacts
             }
             WritePin(key, true);
             StampQueueOffer(kind, repo, number, nick);
-            PostOfferPin(kind, repo, number, nick);
         }
+        return true;
     }
 
     public static void NotePending(string nick, string repo, string kind, int number)
@@ -647,11 +646,15 @@ public static class StatusFacts
         }
     }
 
-    static void PostOfferPin(string kind, string repo, int number, string nick)
+    static bool PostOfferPin(string kind, string repo, int number, string nick)
     {
+        if (string.IsNullOrWhiteSpace(nick))
+        {
+            return true;
+        }
         if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("JEEVES_WORK_FILE")))
         {
-            return;
+            return true;
         }
         var url = Environment.GetEnvironmentVariable("JEEVES_GITLOCAL_URL");
         if (string.IsNullOrWhiteSpace(url))
@@ -671,10 +674,12 @@ public static class StatusFacts
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
             using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
             using var request = new HttpRequestMessage(HttpMethod.Patch, url) { Content = content };
-            client.Send(request);
+            using var response = client.Send(request);
+            return (int)response.StatusCode == 200;
         }
         catch (Exception)
         {
+            return false;
         }
     }
 
@@ -872,16 +877,15 @@ public static class StatusFacts
                 finished.Add(key);
             }
         }
-        var pinKeys = PinKeys();
-        var picked = PickBest(rows, finished, focus, strict, pinKeys);
+        var picked = PickBest(rows, finished, focus, strict);
         if (picked is null && strict)
         {
-            picked = PickBest(rows, finished, focus, false, pinKeys);
+            picked = PickBest(rows, finished, focus, false);
         }
         return picked;
     }
 
-    static JobRow? PickBest(JsonElement rows, HashSet<string> finished, Dictionary<string, int> focus, bool honorStrict, HashSet<string> pinKeys)
+    static JobRow? PickBest(JsonElement rows, HashSet<string> finished, Dictionary<string, int> focus, bool honorStrict)
     {
         string? bestRepo = null;
         string? bestTask = null;
@@ -916,10 +920,6 @@ public static class StatusFacts
             if (AlreadyWithSeat(handedKey))
             {
                 continue;
-            }
-            if (pinKeys.Contains(handedKey))
-            {
-                ReleaseOffer(repo, task, number);
             }
             if (honorStrict && !focus.ContainsKey(repo))
             {
@@ -1312,28 +1312,34 @@ public static class StatusFacts
                     KeepIssued(own.Repo, own.Kind, own.Number, seat.Nick);
                 }
                 var aimed = TakeAimed(seat);
-                if (aimed is { } hit)
+                if (aimed is { } hit && HoldOffer(hit.Repo, hit.Kind, hit.Number, seat.Nick))
                 {
-                    HoldOffer(hit.Repo, hit.Kind, hit.Number, seat.Nick);
                     NotePending(seat.Nick, hit.Repo, hit.Kind, hit.Number);
                     return new OfferDecision(true, "assign", new JobRow(hit.Repo, hit.Kind, hit.Number, "", "unaccepted", "", "any", false, false, false, "", false, false, "", 0, false, 0, 0, Array.Empty<string>()));
                 }
                 var skip = SkipKeys(seat.Nick);
-                var row = NextFromWork(skip);
-                if (row is null)
+                for (var attempt = 0; attempt < 8; attempt++)
                 {
-                    row = NextUnaccepted(skip);
+                    var fromWork = true;
+                    var row = NextFromWork(skip);
+                    if (row is null)
+                    {
+                        fromWork = false;
+                        row = NextUnaccepted(skip);
+                    }
                     if (row is null)
                     {
                         return new OfferDecision(false, "work", null);
                     }
-                    HoldOffer(row.Repo, row.Kind, row.Number, seat.Nick);
+                    if (!HoldOffer(row.Repo, row.Kind, row.Number, seat.Nick))
+                    {
+                        skip.Add(JobKey(row.Repo, row.Kind, row.Number.ToString()));
+                        continue;
+                    }
                     NotePending(seat.Nick, row.Repo, row.Kind, row.Number);
-                    return new OfferDecision(true, "queue", row);
+                    return new OfferDecision(true, fromWork ? "work" : "queue", row);
                 }
-                HoldOffer(row.Repo, row.Kind, row.Number, seat.Nick);
-                NotePending(seat.Nick, row.Repo, row.Kind, row.Number);
-                return new OfferDecision(true, "work", row);
+                return new OfferDecision(false, "claim", null);
             }
         }
         public string Accept(SeatView seat, string kind, string repo, int number)

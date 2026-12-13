@@ -206,3 +206,18 @@ def test_notes_roundtrip(home: Path) -> None:
         "DELETE", "/gitlocal/notes", json.dumps({"note_id": note_id}).encode()
     )
     assert code == 200
+
+
+def test_second_seat_cannot_take_a_pinned_job(home: Path) -> None:
+    code, _body = gitjobs_http.handle_git_http("PUT", "/gitlocal", json.dumps(ROW).encode())
+    assert code == 200
+    first = {**ROW, "offered_to": "marchhare-cursor1"}
+    code, body = gitjobs_http.handle_git_http("PATCH", "/gitlocal", json.dumps(first).encode())
+    assert code == 200
+    second = {**ROW, "offered_to": "flamingo-cursor2"}
+    code, body = gitjobs_http.handle_git_http("PATCH", "/gitlocal", json.dumps(second).encode())
+    assert code == 409
+    assert json.loads(body)["offered_to"] == "marchhare-cursor1"
+    code, body = gitjobs_http.handle_git_http("GET", "/gitlocal?bucket=unaccepted", b"")
+    job = json.loads(body)["jobs"][0]
+    assert job["offered_to"] == "marchhare-cursor1"
