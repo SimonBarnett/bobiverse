@@ -8388,6 +8388,13 @@ def _sweep_closed_pr_digest_doing(home: Path, repo: str, ident: str) -> int:
     return cleared
 
 
+def _drop_gitjobs_closed_pull(repo: str, ident: str) -> int:
+    """FR #14567: closed GitHub pull must not stay offerable in gitjobs SQL."""
+    import gitjobs_store as _gjs
+
+    return int(_gjs.drop_closed_pull_jobs(repo, ident) or 0)
+
+
 def apply_queue_event(home: Path, claim: GitClaim) -> str:
     """Apply one deterministic queue transition.
 
@@ -8437,6 +8444,9 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                     # FR #10110: a closed PR with no queue row still idles stale digest seats.
                     with contextlib.suppress(Exception):
                         _sweep_closed_pr_digest_doing(home, claim.repo, claim.id)
+                    # FR #14567: drop SQL unaccepted/accepted even when prune skip fired.
+                    with contextlib.suppress(Exception):
+                        _drop_gitjobs_closed_pull(claim.repo, claim.id)
                 elif claim.event == "issues" and claim.action == "closed":
                     # FR #11201 / #4624: ledger stamps even when the queue had no row.
                     with contextlib.suppress(Exception):
@@ -8506,6 +8516,9 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                 # FR #10110: also idle seats whose done/accepted row is gone.
                 with contextlib.suppress(Exception):
                     _sweep_closed_pr_digest_doing(home, claim.repo, claim.id)
+                # FR #14567: SQL offer source must drop the closed pull.
+                with contextlib.suppress(Exception):
+                    _drop_gitjobs_closed_pull(claim.repo, claim.id)
             elif claim.event == "issues" and claim.action == "closed":
                 # FR #4415: same for closed issues (FR/PR rows dropped).
                 with contextlib.suppress(Exception):

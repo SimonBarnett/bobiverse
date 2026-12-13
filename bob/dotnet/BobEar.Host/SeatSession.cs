@@ -21,6 +21,8 @@ public sealed class SeatSession : IDisposable
     int _retire;
     long _logBytes = -1;
     DateTime _logMovedUtc = DateTime.MinValue;
+    int _transientAbortTries;
+    const int TransientAbortMax = 3;
     static readonly TimeSpan StdoutQuiet = TimeSpan.FromMinutes(3);
     static readonly HttpClient IntakeHttp = new() { Timeout = TimeSpan.FromSeconds(8) };
 
@@ -403,6 +405,7 @@ public sealed class SeatSession : IDisposable
                     Say(installRoot, nick, log, "ACK nick=" + nick + " job=" + job.Repo + "#" + job.Num);
                     SeatDigest.Doing(machine, nick, model, seatKind, job.Repo + "#" + job.Num, job.Task, line => Say(installRoot, nick, log, line));
                     Volatile.Write(ref _busy, 1);
+                    _transientAbortTries = 0;
                     string reason;
                     try
                     {
@@ -1036,6 +1039,21 @@ public sealed class SeatSession : IDisposable
         lock (_gate)
         {
             _agent = null;
+        }
+        if (SeatWire.IsTransientSessionAbort(sentence)
+            && _job != null
+            && !StoppingSeat
+            && _transientAbortTries < TransientAbortMax)
+        {
+            _transientAbortTries++;
+            Append(logPath, "agent-retry reason=" + sentence + " try=" + _transientAbortTries);
+            Say(installRoot, nick, log, "agent-retry nick=" + nick + " reason=" + sentence + " try=" + _transientAbortTries);
+            var relaunch = Launch(installRoot, shop, nick, _weights.Model, _job, log);
+            if (relaunch.Length == 0)
+            {
+                return Task.FromResult<string?>(null);
+            }
+            return Task.FromResult<string?>(relaunch);
         }
         return Task.FromResult<string?>(sentence);
     }
