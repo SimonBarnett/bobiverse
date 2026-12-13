@@ -26,6 +26,16 @@ def test_json_object_from_gh_stdout_strips_unstable_prefix():
     assert doc["autoMergeRequest"]["mergeMethod"] == "MERGE"
 
 
+def test_json_object_from_gh_stdout_strips_ansi_color():
+    raw = (
+        "\x1b[1;37m{\x1b[m\n"
+        '  \x1b[1;34m"state"\x1b[m\x1b[1;37m:\x1b[m \x1b[32m"OPEN"\x1b[m\n'
+        "\x1b[1;37m}\x1b[m\n"
+    )
+    doc = mrb_merge_gate.json_object_from_gh_stdout(raw)
+    assert doc["state"] == "OPEN"
+
+
 def test_fetch_pr_merge_snapshot_retries_then_parses(monkeypatch):
     calls = {"n": 0}
 

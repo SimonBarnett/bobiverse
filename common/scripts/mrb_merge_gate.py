@@ -785,11 +785,21 @@ def assert_mrb_merge_allowed(repo: str, num: str, *, token: str | None = None) -
 
 
 _GH_VIEW_ATTEMPTS = 3
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _gh_subprocess_env() -> dict[str, str]:
+    """Disable gh ANSI coloring when stdout is captured (FR #14562 class)."""
+    env = dict(os.environ)
+    env.setdefault("NO_COLOR", "1")
+    env.setdefault("CLICOLOR", "0")
+    env.setdefault("GH_FORCE_TTY", "0")
+    return env
 
 
 def json_object_from_gh_stdout(raw: str) -> dict[str, Any]:
     """Parse ``gh --json`` stdout that may have a warning prefix (FR #14562 / #14563)."""
-    text = str(raw or "").strip()
+    text = _ANSI_ESCAPE_RE.sub("", str(raw or "")).strip()
     if not text:
         raise json.JSONDecodeError("empty gh stdout", "", 0)
     try:
@@ -831,7 +841,12 @@ def fetch_pr_merge_snapshot(
     last_err: BaseException | None = None
     for attempt in range(tries):
         if run is None:
-            proc = subprocess.run(cmd, capture_output=True, text=True)
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                env=_gh_subprocess_env(),
+            )
             if proc.returncode != 0:
                 err = (proc.stderr or proc.stdout or "").strip()
                 last_err = RuntimeError(err or "gh pr view failed")
@@ -904,7 +919,12 @@ def invoke_gh_pr_merge(
 
     cmd = ["gh", "pr", "merge", str(num), "--repo", str(repo), "--auto", "--merge"]
     if run is None:
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            env=_gh_subprocess_env(),
+        )
         gh_rc = int(proc.returncode)
         if gh_rc != 0:
             err = (proc.stderr or proc.stdout or "").strip()
