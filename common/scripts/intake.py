@@ -1670,6 +1670,49 @@ def _lesson_overlaps_product_acceptance(lesson: str, product_blob: str) -> bool:
     return lesson_covered_by_existing_md(product_blob, lesson)
 
 
+# FR #14608 / FR #14577: skip harvest restatements of the wrong-book pin playbook when the
+# acceptance module is on main (lesson line only; summary citations must not qualify).
+_FR14577_REPO = "SimonBarnett/bobiverse"
+_FR14577_ACCEPTANCE_TEST = "common/tests/test_fr14577_harvest_tip_14551_cleanup.py"
+
+
+def _normalize_harvest_lesson_line(text: str) -> str:
+    return re.sub(r"\s+", " ", str(text or "").strip().lower())
+
+
+def _lesson_line_fr14577_wrong_book_restatement(lesson: str) -> bool:
+    """True when the lesson line restates FR #14577 pre-PASS wrong-book pin checks."""
+    line = _normalize_harvest_lesson_line(lesson)
+    if not line:
+        return False
+    if "before pass" not in line:
+        return False
+    if not re.search(r"wrong[-\s]book", line):
+        return False
+    if "forbidden" not in line or "needle" not in line or "absent" not in line:
+        return False
+    if "harvest" not in line or "skill" not in line:
+        return False
+    has_test_ref = bool(
+        re.search(r"\btest_fr14577(?:_harvest_tip_14551_cleanup)?\b", line)
+    )
+    has_moved_playbook = "moved playbook" in line and "job-mrb" in line
+    return has_test_ref or has_moved_playbook
+
+
+def _fr14577_wrong_book_harvest_lesson_covered(
+    filer: Any, repo: str, lesson: str
+) -> bool:
+    if str(repo or "").strip().lower() != _FR14577_REPO.lower():
+        return False
+    if not _lesson_line_fr14577_wrong_book_restatement(lesson):
+        return False
+    body = str(_filer_get_file(filer, repo, _FR14577_ACCEPTANCE_TEST) or "")
+    if not body.strip():
+        return False
+    return "FORBIDDEN_HARVEST" in body
+
+
 def _closed_fr_product_acceptance_on_main(
     filer: Any,
     repo: str,
@@ -1705,11 +1748,13 @@ def harvest_lesson_restates_merged_product_fr(
     filer: Any, repo: str, lesson: str, cite_blob: str
 ) -> bool:
     """True when a closed cited product FR is already on main (FR #13644)."""
-    getter = getattr(filer, "get_issue_state", None)
-    if not callable(getter):
-        return False
     target = str(repo or "").strip()
     if not target:
+        return False
+    if _fr14577_wrong_book_harvest_lesson_covered(filer, target, lesson):
+        return True
+    getter = getattr(filer, "get_issue_state", None)
+    if not callable(getter):
         return False
     blob = f"{lesson}\n{cite_blob}"
     fr_nums = cited_bobiverse_fr_numbers(blob)
@@ -1733,11 +1778,13 @@ def merged_product_fr_covered_tip_markers(
     """On-main product acceptance markers for a merged FR lesson (FR #14044)."""
     markers: list[str] = []
     seen: set[str] = set()
-    getter = getattr(filer, "get_issue_state", None)
-    if not callable(getter):
-        return markers
     target = str(repo or "").strip()
     if not target:
+        return markers
+    if _fr14577_wrong_book_harvest_lesson_covered(filer, target, lesson):
+        return [f"product-fr-14577", f"product-main:{_FR14577_ACCEPTANCE_TEST}"]
+    getter = getattr(filer, "get_issue_state", None)
+    if not callable(getter):
         return markers
     blob = f"{lesson}\n{cite_blob}"
     for num in cited_bobiverse_fr_numbers(blob):
