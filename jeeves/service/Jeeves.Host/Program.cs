@@ -320,7 +320,33 @@ public static class Program
                 var second = oneQ.OfferBored(new SeatView("redqueen-cursor2", "redqueen", "idle", true, false, ""));
                 Console.WriteLine("first=" + (first.Row is null ? "" : first.Row.Kind + "#" + first.Row.Number));
                 Console.WriteLine("second=" + (second.Row is null ? "" : second.Row.Kind + "#" + second.Row.Number));
-                return first.Row is null || second.Row is null || first.Row.Number == second.Row.Number ? 1 : 0;
+                var fbDir = Path.Combine(Path.GetTempPath(), "jeeves-one-seat-fb-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(fbDir);
+                File.WriteAllText(Path.Combine(fbDir, "work.json"), "{\"work\":[]}");
+                File.WriteAllText(
+                    Path.Combine(fbDir, "queue.json"),
+                    "{\"unaccepted\":["
+                    + "{\"repo\":\"SimonBarnett/hours-mcp-fb\",\"task\":\"MRB\",\"id\":\"#2\"},"
+                    + "{\"repo\":\"SimonBarnett/hours-mcp-fb\",\"task\":\"MRB\",\"id\":\"#65\"}"
+                    + "],\"done\":[]}");
+                File.WriteAllText(Path.Combine(fbDir, "focus.json"), "{\"strict\":false,\"repos\":{}}");
+                Environment.SetEnvironmentVariable("JEEVES_QUEUE_FILE", Path.Combine(fbDir, "queue.json"));
+                Environment.SetEnvironmentVariable("JEEVES_WORK_FILE", Path.Combine(fbDir, "work.json"));
+                Environment.SetEnvironmentVariable("JEEVES_FOCUS_FILE", Path.Combine(fbDir, "focus.json"));
+                var fbQ = StatusFacts.WithDiskCounts(new StubQueue());
+                var fbFirst = fbQ.OfferBored(new SeatView("marchhare-cursor1", "marchhare", "idle", true, false, ""));
+                File.WriteAllText(
+                    Path.Combine(fbDir, "queue.json"),
+                    "{\"unaccepted\":["
+                    + "{\"repo\":\"SimonBarnett/hours-mcp-fb\",\"task\":\"MRB\",\"id\":\"#2\"},"
+                    + "{\"repo\":\"SimonBarnett/hours-mcp-fb\",\"task\":\"MRB\",\"id\":\"#65\"}"
+                    + "],\"done\":[]}");
+                var fbSecond = fbQ.OfferBored(new SeatView("marchhare-cursor2", "marchhare", "idle", true, false, ""));
+                Console.WriteLine("fallback-first=" + (fbFirst.Row is null ? "" : fbFirst.Row.Kind + "#" + fbFirst.Row.Number));
+                Console.WriteLine("fallback-second=" + (fbSecond.Row is null ? "" : fbSecond.Row.Kind + "#" + fbSecond.Row.Number));
+                var workOk = first.Row is not null && second.Row is not null && first.Row.Number != second.Row.Number;
+                var fbOk = fbFirst.Row is not null && fbSecond.Row is not null && fbFirst.Row.Number != fbSecond.Row.Number;
+                return workOk && fbOk ? 0 : 1;
             case "bored-stale-pin":
                 var pinDir = Path.Combine(Path.GetTempPath(), "jeeves-stale-pin-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(pinDir);
