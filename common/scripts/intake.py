@@ -40,6 +40,7 @@ DEFAULT_ALLOW_REPOS = frozenset(
         "SimonBarnett/rees",  # FR #4970: priority-customer topic (docs; not the lookup list)
         "SimonBarnett/euroflo",
         "SimonBarnett/jeeves-mcp",  # FR #9690: MCP server for Jeeves
+        "SimonBarnett/hours-mcp",  # FR #14573: product harvest-agent-skills tips
     }
 )
 _ALLOW_OWNER = "simonbarnett"  # FR #3135: case-insensitive owner gate
@@ -278,6 +279,9 @@ def lesson_owner_repo(
         return LessonOwner("SimonBarnett/iphone-text-bridge", missing=True)
     if re.search(r"(?i)skills-visionary|plan-seat|plan\s+xlsx|harvest-skills-visionary", low):
         return LessonOwner("SimonBarnett/skills-visionary", missing=False)
+    # FR #14573: hours-mcp product rule lessons own SimonBarnett/hours-mcp (not bobiverse harvest).
+    if re.search(r"(?i)\bhours-mcp\b", low):
+        return LessonOwner("SimonBarnett/hours-mcp", missing=False)
     if re.search(r"(?i)\ba-search\b|awin\s+local|defaultqueryparts|cdk\s+synth", low):
         return LessonOwner("SimonBarnett/a-search", missing=False)
     if re.search(r"(?i)\btrutex\b", low):
@@ -353,6 +357,10 @@ PRODUCT_DEFAULT_SKILL_BOOK: dict[str, tuple[str, str]] = {
     "simonbarnett/ce-priority": (
         "dayworks-launcher",
         "dayworks/.grok/skills/dayworks-launcher/SKILL.md",
+    ),
+    "simonbarnett/hours-mcp": (
+        "harvest-agent-skills",
+        ".grok/skills/harvest-agent-skills/SKILL.md",
     ),
 }
 
@@ -437,6 +445,8 @@ SKILL_BOOK_PATHS: dict[str, str] = {
     "bobiverse-airc": "airc/.grok/skills/bobiverse-airc/SKILL.md",
     "bobiverse-airc-commands": "airc/.grok/skills/bobiverse-airc-commands/SKILL.md",
     "bobiverse-airc-troubleshooting": "airc/.grok/skills/bobiverse-airc-troubleshooting/SKILL.md",
+    # FR #14573 / gitjobs_conn pyodbc: repo-root gitjobs skill book on bobiverse.
+    "bobiverse-gitjobs": ".grok/skills/bobiverse-gitjobs/SKILL.md",
 }
 # (keywords_all_present_lowercase, book_name) - first match wins.
 # Product-specific cues before bare mrb/uat so "MRB #N PASS" + bob-worker lesson routes right.
@@ -1254,6 +1264,15 @@ def fr_process_routing_already_covered(filer: Any, repo: str) -> bool:
     return False
 
 
+def harvest_is_per_lesson_child(src: Any) -> bool:
+    """True when filing a split sibling lesson (FR #11484 / #14573)."""
+    if not isinstance(src, dict):
+        return False
+    return bool(
+        src.get("per_lesson_dispatch_child") or src.get("promote_split_child")
+    )
+
+
 def partition_harvest_and_mrb_lessons(
     lessons: list[str],
 ) -> tuple[list[str], list[str], list[str]]:
@@ -1274,48 +1293,131 @@ def partition_harvest_and_mrb_lessons(
     return harvest_lines, mrb_lines, fr_lines
 
 
+def resolve_harvest_lesson_line_destination(
+    line: str,
+    *,
+    caller_repo: str,
+    caller_book: str = "",
+    topic_repos=None,
+    home=None,
+) -> tuple[str, str, str]:
+    """FR #14573: per-line owner repo/book/path; bundle summary must not set siblings."""
+    raw = str(line or "").strip()
+    repo_s = str(caller_repo or "").strip()
+    line_title = f"harvest: {raw[:80]}"
+    line_body = f"Lessons:\n- {raw}\n"
+
+    owner_early = lesson_owner_repo(
+        title=line_title,
+        body=line_body,
+        topic_repos=topic_repos,
+        home=home,
+    )
+    if owner_early.repo and owner_early.repo.lower() == "simonbarnett/hours-mcp":
+        product = product_default_skill_book(
+            owner_early.repo.lower(), topic_repos=topic_repos, home=home
+        )
+        if product:
+            return owner_early.repo, product[0], product[1]
+
+    if is_fr_process_routing_lesson(raw):
+        book = "bobiverse-bob-job-fr"
+        path = SKILL_BOOK_PATHS[book]
+        tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book)
+        return tip_repo, book, path
+
+    if is_mrb_skill_playbook_lesson(raw):
+        if re.search(
+            r"(?i)prior pass sha|re-run full pin.*pass|pass @ new sha",
+            raw,
+        ):
+            book = "bobiverse-bob-job-mrb"
+            path = SKILL_BOOK_PATHS[book]
+            tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book)
+            return tip_repo, book, path
+        if is_mrb_process_routing_lesson(raw):
+            book = "bobiverse-bob-job-mrb"
+            path = SKILL_BOOK_PATHS[book]
+            tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book)
+            return tip_repo, book, path
+
+    if re.search(r"(?i)gitjobs_conn|import pyodbc as _pyodbc", raw):
+        book = "bobiverse-gitjobs"
+        path = SKILL_BOOK_PATHS[book]
+        tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book)
+        return tip_repo, book, path
+
+    if re.search(
+        r"(?i)prior pass sha|pass @ new sha|re-run full pin.*overlap tests",
+        raw,
+    ):
+        book = "bobiverse-bob-job-mrb"
+        path = SKILL_BOOK_PATHS[book]
+        tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book)
+        return tip_repo, book, path
+
+    if re.search(r"(?i)mcp-catalog|amplify.*catalog", raw):
+        book = "harvest-skills-visionary"
+        path = PRODUCT_DEFAULT_SKILL_BOOK["simonbarnett/skills-visionary"][1]
+        return "SimonBarnett/skills-visionary", book, path
+
+    owner = lesson_owner_repo(
+        title=line_title,
+        body=line_body,
+        topic_repos=topic_repos,
+        home=home,
+    )
+    repo_for_book = str(owner.repo or repo_s or "").strip()
+    product = product_default_skill_book(
+        repo_for_book.lower(), topic_repos=topic_repos, home=home
+    )
+    if owner.repo and product and owner.repo.lower() != repo_s.lower():
+        book, path = product
+        return owner.repo, book, path
+
+    book, path = resolve_skill_book(
+        skill_book=str(caller_book or "").strip() or "harvest",
+        title=line_title,
+        body=line_body,
+        repo=repo_for_book or repo_s,
+        topic_repos=topic_repos,
+        home=home,
+    )
+    tip_repo = rewrite_harvest_repo_for_skill_book(repo_for_book or repo_s, book)
+    return tip_repo, book, path
+
+
 def partition_harvest_lessons_by_skill_book(
     repo: str,
     lessons: list[str],
     *,
     summary: str = "",
+    topic_repos=None,
+    home=None,
 ) -> list[tuple[str, str, str, list[str]]]:
-    """FR #13858: group lesson lines by owning (tip_repo, book, skill_path)."""
+    """FR #13858 / #14573: one (tip_repo, book, path, [line]) slice per lesson line."""
+    del summary  # bundle summary must not influence per-line routing (FR #14573).
     repo_s = str(repo or "").strip()
-    summary_s = str(summary or "").strip()
-    title_stub = f"harvest: {summary_s}" if summary_s else "harvest"
     kept, mrb_lines, fr_lines = partition_harvest_and_mrb_lessons(lessons)
-    groups: dict[tuple[str, str, str], list[str]] = {}
-    order: list[tuple[str, str, str]] = []
-
-    def _add(tip_repo: str, book: str, path: str, line: str) -> None:
-        key = (tip_repo, book, _norm_repo_rel_path(path))
-        if key not in groups:
-            groups[key] = []
-            order.append(key)
-        groups[key].append(line)
-
-    def _route_process_book(book_key: str, line: str) -> None:
-        path = SKILL_BOOK_PATHS[book_key]
-        tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book_key)
-        _add(tip_repo, book_key, path, line)
-
-    for line in mrb_lines:
-        _route_process_book("bobiverse-bob-job-mrb", line)
-    for line in fr_lines:
-        _route_process_book("bobiverse-bob-job-fr", line)
-
-    for line in kept:
-        book, path = resolve_skill_book(
-            skill_book="harvest",
-            title=title_stub,
-            body=f"Lessons:\n- {line}\n",
-            repo=repo_s,
+    ordered_lines: list[str] = []
+    seen: set[str] = set()
+    for block in (mrb_lines, fr_lines, kept):
+        for line in block:
+            if line in seen:
+                continue
+            seen.add(line)
+            ordered_lines.append(line)
+    out: list[tuple[str, str, str, list[str]]] = []
+    for line in ordered_lines:
+        tip_repo, book, path = resolve_harvest_lesson_line_destination(
+            line,
+            caller_repo=repo_s,
+            caller_book="harvest",
+            topic_repos=topic_repos,
+            home=home,
         )
-        tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book)
-        _add(tip_repo, book, path, line)
-
-    return [(tr, b, p, groups[(tr, b, p)]) for tr, b, p in order]
+        out.append((tip_repo, book, _norm_repo_rel_path(path), [line]))
+    return out
 
 
 def cited_bobiverse_fr_numbers(text: str) -> list[int]:
@@ -5471,6 +5573,99 @@ def store_pending_issue(
     return rec
 
 
+def _dispatch_per_lesson_harvest_submission(
+    home: Path,
+    norm: dict,
+    filer: GitHubFiler,
+    *,
+    rec: dict[str, Any],
+    lessons: list[str],
+    quarantine: bool,
+    intake_id: str,
+) -> dict[str, Any]:
+    """FR #14573: route and file each lesson before bundle-wide twin/coverage gates."""
+    src = norm.get("source") if isinstance(norm.get("source"), dict) else {}
+    child_rows: list[dict[str, Any]] = []
+    split_urls: list[str] = []
+    primary_filed: dict[str, Any] | None = None
+    any_queued = False
+    caller_files = list(norm.get("files") or [])
+    caller_path = str((src or {}).get("skill_book_path") or "").replace("\\", "/")
+
+    for idx, line in enumerate(lessons):
+        tip_repo, book, path = resolve_harvest_lesson_line_destination(
+            line,
+            caller_repo=str(norm.get("repo") or ""),
+            caller_book=str((src or {}).get("skill_book") or ""),
+            home=home,
+        )
+        child_src = dict(src)
+        child_src["per_lesson_dispatch_child"] = True
+        child_src["skill_book"] = book
+        child_src["skill_book_path"] = path
+        child_iid = intake_id if idx == 0 else f"{intake_id}_L{idx + 1}"
+        child_norm = dict(norm)
+        child_norm["repo"] = tip_repo
+        stem = plain_harvest_lesson_line(str(norm.get("title") or ""), line)
+        child_norm["body"] = f"Session summary:\n{stem}\n\nLessons:\n- {line}\n"
+        child_norm["title"] = f"harvest: {line[:80]}"[:200]
+        child_norm["source"] = child_src
+        path_n = path.replace("\\", "/")
+        if idx == 0 and caller_path and path_n == caller_path:
+            child_norm["files"] = caller_files
+        else:
+            child_norm["files"] = []
+        child_rec = file_submission(
+            home,
+            child_norm,
+            filer,
+            intake_id=child_iid,
+            quarantine=quarantine,
+        )
+        child_rows.append(
+            {
+                "intake_id": child_iid,
+                "repo": tip_repo,
+                "book": book,
+                "path": path,
+                "state": child_rec.get("state"),
+                "url": child_rec.get("url"),
+            }
+        )
+        if child_rec.get("queued"):
+            any_queued = True
+        if child_rec.get("state") == "filed" and child_rec.get("url"):
+            url_s = str(child_rec["url"])
+            if primary_filed is None:
+                primary_filed = dict(child_rec)
+            elif url_s != str(primary_filed.get("url") or ""):
+                split_urls.append(url_s)
+
+    if primary_filed:
+        for key, val in primary_filed.items():
+            if key != "intake_id":
+                rec[key] = val
+    elif child_rows:
+        tail = load_record(home, str(child_rows[-1]["intake_id"])) or {}
+        for key, val in tail.items():
+            if key != "intake_id":
+                rec[key] = val
+
+    rec["intake_id"] = intake_id
+    rec["lesson_results"] = child_rows
+    if split_urls:
+        rec["split_promote_urls"] = split_urls
+    rec["queued"] = any_queued
+    if (
+        not primary_filed
+        and child_rows
+        and all(row.get("state") == "lesson_already_covered" for row in child_rows)
+    ):
+        rec["state"] = "lesson_already_covered"
+    _save_record(home, rec)
+    return rec
+
+
 def file_submission(
     home: Path,
     norm: dict,
@@ -5645,6 +5840,21 @@ def file_submission(
                     _save_record(home, rec)
                     return rec
                 src = norm.get("source") if isinstance(norm.get("source"), dict) else {}
+                if (
+                    len(lessons) > 1
+                    and not bool((src or {}).get("promote_split_child"))
+                    and not bool((src or {}).get("ensure_split_book_child"))
+                    and not harvest_is_per_lesson_child(src)
+                ):
+                    return _dispatch_per_lesson_harvest_submission(
+                        home,
+                        norm,
+                        filer,
+                        rec=rec,
+                        lessons=lessons,
+                        quarantine=quarantine,
+                        intake_id=iid,
+                    )
                 # FR #3317: planned/missing owner product -> held bobiverse issue (no PR).
                 owner = lesson_owner_repo(
                     title=title,
@@ -5866,7 +6076,7 @@ def file_submission(
                 if (
                     not bool((src or {}).get("mrb_reroute"))
                     and not bool((src or {}).get("fr_reroute"))
-                    and not bool((src or {}).get("promote_split_child"))
+                    and not harvest_is_per_lesson_child(src)
                 ):
                     twin = find_open_harvest_lesson_twin(
                         filer,
@@ -5896,7 +6106,7 @@ def file_submission(
                 if (
                     not bool((src or {}).get("mrb_reroute"))
                     and not bool((src or {}).get("fr_reroute"))
-                    and not bool((src or {}).get("promote_split_child"))
+                    and not harvest_is_per_lesson_child(src)
                 ):
                     recent = find_recent_harvest_lesson_twin(
                         filer, repo, lessons, new_title=title, book=book
@@ -5916,8 +6126,8 @@ def file_submission(
                     _save_record(home, rec)
                     return rec
                 main_branch_md = _filer_get_file(filer, repo, skill_path)
-                skip_sibling_overlay = bool(
-                    (src or {}).get("promote_split_child")
+                skip_sibling_overlay = harvest_is_per_lesson_child(
+                    src
                 ) or len(lessons) > 1
                 existing_md = main_branch_md
                 # FR #9180: -SkillFile targeting the book path is the base content.
@@ -6023,7 +6233,7 @@ def file_submission(
                     return rec
                 # FR #11484: one lesson tip PR per intake anchor; never bundle siblings.
                 split_tail_lessons: list[str] = []
-                if len(new_lessons) > 1 and not bool((src or {}).get("promote_split_child")):
+                if len(new_lessons) > 1 and not harvest_is_per_lesson_child(src):
                     split_tail_lessons = new_lessons[1:]
                     new_lessons = [new_lessons[0]]
                 # FR #9915: unique tip_anchor so parallel tips differ before union merge.
@@ -6903,6 +7113,7 @@ def ensure_bobiverse_harvest_skill_pr(
         )
     split_urls: list[str] = []
     primary: dict[str, Any] | None = None
+    lesson_rows: list[dict[str, Any]] = []
     for idx, (tip_repo, book_name, path, group_lessons) in enumerate(book_groups):
         group_files: list[dict] = []
         if caller_path and path == caller_path:
@@ -6910,18 +7121,33 @@ def ensure_bobiverse_harvest_skill_pr(
         elif not caller_path and idx == 0:
             group_files = list(files or [])
         child_iid = base_iid if idx == 0 else f"{base_iid}_bk{idx + 1}"
+        line_summary = (
+            str(group_lessons[0] or "")[:120]
+            if len(book_groups) > 1
+            else summary
+        )
         rec = _ensure_harvest_skill_pr_one_book(
             home,
             tip_repo=tip_repo,
             book_name=book_name,
             path=path,
             lessons=group_lessons,
-            summary=summary,
+            summary=line_summary,
             files=group_files,
             seat=seat,
             filer=active,
             intake_id=child_iid,
             ensure_split_book_child=(idx > 0),
+        )
+        lesson_rows.append(
+            {
+                "intake_id": child_iid,
+                "repo": tip_repo,
+                "book": book_name,
+                "path": path,
+                "state": rec.get("state"),
+                "url": rec.get("url"),
+            }
         )
         if idx == 0:
             primary = rec
@@ -6929,6 +7155,8 @@ def ensure_bobiverse_harvest_skill_pr(
             split_urls.append(str(rec["url"]))
     if primary and split_urls:
         primary["split_book_urls"] = split_urls
+    if primary and len(lesson_rows) > 1:
+        primary["lesson_results"] = lesson_rows
     return primary or rec
 
 
