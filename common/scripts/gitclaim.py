@@ -7419,6 +7419,98 @@ def collapse_unaccepted_mrb_same_ref(doc: dict) -> int:
     return before - len(doc["unaccepted"])
 
 
+def list_twin_unaccepted_mrb_same_ref(doc: dict) -> list[dict]:
+    """FR #14570: groups of unaccepted MRB rows sharing (repo, Closes ref).
+
+    Harvest-lesson rows are excluded (citations, not duplicate implementation).
+    Returns one dict per offending group with ``repo``, ``ref``, ``ids``, ``count``.
+    """
+    if not isinstance(doc, dict):
+        return []
+    accepted_cover: set[tuple[str, str]] = set()
+    for row in doc.get("accepted") or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("task") or "").upper() != "MRB":
+            continue
+        if _mrb_row_is_harvest_lesson(row):
+            continue
+        repo = canonical_queue_repo(str(row.get("repo") or ""))
+        for ref in _row_refs(row):
+            accepted_cover.add((repo, ref))
+
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for row in doc.get("unaccepted") or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("task") or "").upper() != "MRB":
+            continue
+        if _mrb_row_is_harvest_lesson(row):
+            continue
+        repo = canonical_queue_repo(str(row.get("repo") or ""))
+        for ref in _row_refs(row):
+            groups.setdefault((repo, ref), []).append(row)
+
+    out: list[dict] = []
+    for key, rows in groups.items():
+        unique: dict[str, dict] = {}
+        for row in rows:
+            ident = str(row.get("id") or "").strip().lstrip("#")
+            if ident:
+                unique[ident] = row
+        if len(unique) < 2:
+            continue
+        repo_s, ref_s = key
+        ids = sorted(unique.keys(), key=lambda x: int(x) if x.isdigit() else 10**12)
+        out.append(
+            {
+                "repo": repo_s,
+                "ref": ref_s,
+                "ids": ids,
+                "count": len(ids),
+                "accepted_mrb": key in accepted_cover,
+            }
+        )
+    out.sort(key=lambda item: (item.get("repo") or "", item.get("ref") or ""))
+    return out
+
+
+def heal_twin_unaccepted_mrb_same_ref(
+    home: Path, *, dry_run: bool = False
+) -> dict:
+    """FR #14570: collapse twin unaccepted MRB rows (lowest PR id wins)."""
+    try:
+        with _lock(home):
+            doc = _load_queue_unlocked(home)
+            twins_before = list_twin_unaccepted_mrb_same_ref(doc)
+            collapsed = 0
+            if not dry_run:
+                collapsed = collapse_unaccepted_mrb_same_ref(doc)
+                if collapsed:
+                    _write_queue(queue_path(home), doc)
+                twins_after = list_twin_unaccepted_mrb_same_ref(doc)
+            else:
+                twins_after = list(twins_before)
+            return {
+                "ok": True,
+                "twins_before": len(twins_before),
+                "twins_after": len(twins_after),
+                "collapsed": collapsed,
+                "twins": twins_before,
+                "dry_run": bool(dry_run),
+            }
+    except (TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
+        return {
+            "ok": False,
+            "error": f"{type(exc).__name__}:{exc}",
+            "twins_before": -1,
+            "twins_after": -1,
+            "collapsed": 0,
+            "twins": [],
+            "dry_run": bool(dry_run),
+        }
+
+
 def _finish_mrb_same_issue(doc: dict, claim: GitClaim, result: str) -> str:
     if str(claim.task or "").upper() != "MRB" or claim.harvest_lesson:
         return result
@@ -25665,6 +25757,9 @@ def resync_from_github(
             orphan_collapsed = collapse_docs_mrb_orphan_parent_twins(doc)
             if orphan_collapsed:
                 collapsed_n += orphan_collapsed
+            twin_mrb_collapsed = collapse_unaccepted_mrb_same_ref(doc)
+            if twin_mrb_collapsed:
+                collapsed_n += twin_mrb_collapsed
             want = {_job_key(c.repo, c.task, c.id) for c in desired}
             fetched_set = set(fetched)
             fetched_keys = {_repo_key(r) for r in fetched}

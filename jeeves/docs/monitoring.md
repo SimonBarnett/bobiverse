@@ -95,6 +95,13 @@ Operator fallback: `gh pr ready <n>` and retitle to `lesson(<book>):` so resync 
 - Shared classification: `common/scripts/gitclaim.py` `open_pr_expects_mrb_or_fix_row` / `list_open_prs_missing_mrb` (drafts, intake harvest receipts, stacked `fix(mrb-N)` tips, `docs/mrb-*` pins and lesson-of-lesson tips are ignored). A `fix(mrb-N)` on `main`/`master` is expected MRB work (FR #8475); the higher-numbered twin of an open parent is not. `lesson(...)` / harvest-lesson tips **are** expected (same as `!resync` / `!assign`).
 - **FR #9635 heal (default ON):** when findings exist and `queue.json` is writable, `heal_open_prs_missing_mrb` enqueues the missing MRB rows in the same check cycle; EXIT 0 when the queue covers afterward. Report-only: `--no-heal`. Plan without write: `--heal-dry-run`.
 
+## mrb_twin_unaccepted_closes (FR #14570)
+
+`Test-JeevesMonitorMrbTwinUnacceptedCloses.ps1` / `tools/monitor/mrb_twin_unaccepted_closes.py` EXIT 1 when two or more unaccepted non-harvest-lesson MRB rows share the same repo and Closes target (class of #14534). FR #14535 refuses new duplicates at enqueue; `resync_from_github` also runs `collapse_unaccepted_mrb_same_ref` to sweep legacy piles.
+
+- Shared helpers: `gitclaim.list_twin_unaccepted_mrb_same_ref` / `heal_twin_unaccepted_mrb_same_ref` / `collapse_unaccepted_mrb_same_ref`.
+- **Heal (default ON):** collapse twin rows in the same check cycle (lowest PR id wins); report-only: `--no-heal`.
+
 ## depends_on (FR #8848)
 
 `Test-JeevesMonitorDependsOn.ps1` / `tools/monitor/depends_on.py` exits 1 when an offered or accepted queue row has a `Depends-on:` ref that is still OPEN in the local queue (chair missed BOB-D3). A skipped row (`status=skipped`, `depends_skipped`, or `skip_reason`) exits 0. No Depends-on rows is a soft-ok. Live runs without `--chair-home` stay soft-ok until `common/scripts/depends_on_parse.py` exists or `gitclaim.py` contains `bob_d3_skip_open`. No GitHub token. Distinct from the hold label and from `fr_digest`. BOB-G3: an **unheld** digest (`digest` / `fr-digest` label or body `Kind: fr-digest`) does not count as a blocking OPEN depend.
