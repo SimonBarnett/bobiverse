@@ -68,7 +68,7 @@ public sealed class CloudCursorWorker : ISeatWorker
         }
         if (snap.Code >= 400)
         {
-            GiveUp(job, "http-" + snap.Code);
+            GiveUp(job, HttpGiveUpReason(snap.Code, snap.ErrorCode));
             return;
         }
         var seen = 0;
@@ -77,6 +77,7 @@ public sealed class CloudCursorWorker : ISeatWorker
         var pr = snap.PrUrl;
         var id = snap.AgentId;
         var code = snap.Code;
+        var httpError = snap.ErrorCode;
         Beat(status);
         if (!string.IsNullOrWhiteSpace(id))
         {
@@ -85,6 +86,7 @@ public sealed class CloudCursorWorker : ISeatWorker
                 Relay(_talk, job, step.Events, 0);
                 if (!string.IsNullOrWhiteSpace(step.Status)) status = step.Status;
                 if (step.Code > 0) code = step.Code;
+                if (!string.IsNullOrWhiteSpace(step.ErrorCode)) httpError = step.ErrorCode;
                 if (!string.IsNullOrWhiteSpace(step.PrUrl)) pr = step.PrUrl;
                 Beat(string.IsNullOrWhiteSpace(step.Status) ? status : step.Status);
                 if (code >= 400 || !StillGoing(status)) break;
@@ -93,7 +95,7 @@ public sealed class CloudCursorWorker : ISeatWorker
         if (code >= 400)
         {
             Flush(job);
-            GiveUp(job, "http-" + code);
+            GiveUp(job, HttpGiveUpReason(code, httpError));
             return;
         }
         Flush(job);
@@ -216,9 +218,17 @@ public sealed class CloudCursorWorker : ISeatWorker
 
     static string Nack(SeatJob job) => $"NACK {job.Task.ToUpperInvariant()} {job.Repo}#{job.Number}";
 
+    public static string HttpGiveUpReason(int statusCode, string? errorCode)
+    {
+        var reason = "http-" + statusCode;
+        if (!string.IsNullOrWhiteSpace(errorCode))
+            reason += ":" + errorCode.Trim();
+        return reason;
+    }
+
     static void GiveUp(SeatJob job, string reason)
     {
-        var clean = new string((reason ?? "").Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_').ToArray());
+        var clean = new string((reason ?? "").Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or ':').ToArray());
         if (clean.Length == 0) clean = "error";
         Write(job, $"GIVEUP {job.Task.ToUpperInvariant()} {job.Repo}#{job.Number} reason={clean}");
     }
