@@ -39,6 +39,7 @@ EAR_CI_STATIC_PATHS = [
     "bob/tests/test_fr13626_bob_ear_host_dll_hotpatch_version.py",
     "bob/tests/test_fr13822_build_bob_ear_hotpatch_ci.py",
     "bob/tests/test_fr14542_bob_ear_net_hotpatch_deps.py",
+    "bob/tests/test_mrb14596_hostile_ear_net_hotpatch_rollback_bundle.py",
     "common/scripts/bob_ear_host_version.py",
     "bob/tests/test_fr6254_ear_build_provenance_align.py",
     "bob/tests/test_fr7179_ear_tray_ci_main_push.py",
