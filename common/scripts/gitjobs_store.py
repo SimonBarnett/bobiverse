@@ -488,6 +488,83 @@ def _upsert_sqlite(conn: sqlite3.Connection, row: tuple) -> None:
     _replace_depends_sqlite(conn, bucket, repo, task, issue_id, depends_json)
 
 
+_CLOSED_PULL_TASKS = ("MRB", "FIX", "UAT")
+_OPEN_BUCKETS = ("unaccepted", "accepted")
+
+
+def _drop_unaccepted_covered_by_done(
+    conn, backend: str, keep: set[tuple[str, str, str, str]]
+) -> int:
+    done = {
+        (repo, task, issue_id)
+        for bucket, repo, task, issue_id in keep
+        if bucket == "done"
+    }
+    if not done:
+        return 0
+    dropped = 0
+    table = "gitjobs.Job" if backend == "mssql" else "Job"
+    depend = "gitjobs.JobDepend" if backend == "mssql" else "JobDepend"
+    for repo, task, issue_id in done:
+        for bucket in _OPEN_BUCKETS:
+            cur = conn.execute(
+                f"SELECT 1 FROM {table} WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
+                (bucket, repo, task, issue_id),
+            )
+            if cur.fetchone() is None:
+                continue
+            conn.execute(
+                f"DELETE FROM {depend} WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
+                (bucket, repo, task, issue_id),
+            )
+            conn.execute(
+                f"DELETE FROM {table} WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
+                (bucket, repo, task, issue_id),
+            )
+            dropped += 1
+    return dropped
+
+
+def drop_closed_pull_jobs(repo: str, ident: str) -> int:
+    """FR #14567: closed GitHub pull must leave gitjobs unaccepted/accepted.
+
+    The half-size prune skip in ``sync_queue_document`` can keep a closed PR
+    RowState=open in SQL, which ``project_queue_document`` then re-offers.
+    """
+    if not writers_configured():
+        return 0
+    repo_n = str(repo or "").strip()
+    issue_id = normalize_gitjobs_issue_id(ident)
+    if not repo_n or not issue_id:
+        return 0
+    dropped = 0
+    with open_store() as store:
+        if store is None:
+            return 0
+        backend = store.backend
+        table = "gitjobs.Job" if backend == "mssql" else "Job"
+        depend = "gitjobs.JobDepend" if backend == "mssql" else "JobDepend"
+        raw = store.raw
+        for bucket in _OPEN_BUCKETS:
+            for task in _CLOSED_PULL_TASKS:
+                cur = raw.execute(
+                    f"SELECT 1 FROM {table} WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
+                    (bucket, repo_n, task, issue_id),
+                )
+                if cur.fetchone() is None:
+                    continue
+                raw.execute(
+                    f"DELETE FROM {depend} WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
+                    (bucket, repo_n, task, issue_id),
+                )
+                raw.execute(
+                    f"DELETE FROM {table} WHERE Bucket=? AND Repo=? AND Task=? AND IssueId=?",
+                    (bucket, repo_n, task, issue_id),
+                )
+                dropped += 1
+    return dropped
+
+
 def _delete_sqlite_orphans(conn: sqlite3.Connection, keep: set[tuple[str, str, str, str]]) -> int:
     rows = conn.execute(
         "SELECT Bucket, Repo, Task, IssueId FROM Job"
@@ -682,6 +759,9 @@ def sync_queue_document(doc: dict, *, prune_missing: bool | None = None) -> dict
                 deleted = _delete_mssql_orphans(raw, keep)
             else:
                 deleted = _delete_sqlite_orphans(raw, keep)
+        # FR #14567: even when bulk prune is skipped, unaccepted must not
+        # survive the same job already written into done[] (closed PR).
+        deleted += _drop_unaccepted_covered_by_done(raw, backend, keep)
         if backend == "mssql":
             _link_job_repos_mssql(raw)
             _sync_focus_repos_mssql(raw)

@@ -1097,6 +1097,15 @@ def agent_session_abort_reason(blob: str) -> str:
     return ""
 
 
+def is_transient_session_abort(reason: str) -> bool:
+    """FR #14572: thinking / session-start exits retry in-seat; they are not GIVEUP."""
+    text = (reason or "").strip().lower()
+    return text in (
+        "agent exited while still thinking",
+        "agent exited during session start",
+    )
+
+
 def agent_failure_sentence(blob: str) -> str:
     """The error the program printed. Empty when the log has no sentence."""
     text = blob or ""

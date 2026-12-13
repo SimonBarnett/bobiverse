@@ -141,6 +141,9 @@ public static class HostChecks
         var sentence = SeatWire.FailureSentence("The term 'agent.exe' is not recognized as the name of a cmdlet, function, script file, or operable program.");
         Console.WriteLine("sentence=" + sentence);
         Console.WriteLine("signin=" + SeatWire.NotStarted("0;grok\nGrok Build\nChoose a sign-in method\nSign in with Grok"));
+        Console.WriteLine("transient-thinking=" + (SeatWire.IsTransientSessionAbort("agent exited while still thinking") ? "yes" : "no"));
+        Console.WriteLine("transient-start=" + (SeatWire.IsTransientSessionAbort("agent exited during session start") ? "yes" : "no"));
+        Console.WriteLine("transient-http=" + (SeatWire.IsTransientSessionAbort("http-400") ? "yes" : "no"));
         var root = Path.Combine(Path.GetTempPath(), "seat-net-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         File.WriteAllText(Path.Combine(root, "VERSION"), "3.0.2065\n");
