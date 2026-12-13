@@ -49,7 +49,7 @@ def test_put_get_keeps_extra_mcp_id(tmp_path: Path):
     home = tmp_path
     rows = mc.default_agent_rows()
     for row in rows:
-        row["mcps"] = json.dumps({"plan-mcp": False, "hours-mcp": True})
+        row["mcps"] = json.dumps({"plan-mcp": False, "scratch-mcp": True})
     body = json.dumps({"agents": rows}).encode("utf-8")
     code, _ = handle_request(
         "PUT",
@@ -74,12 +74,16 @@ def test_put_get_keeps_extra_mcp_id(tmp_path: Path):
     assert code2 == 200
     doc = json.loads(payload.decode("utf-8"))
     plan = next(r for r in doc["agents"] if r["agent"] == "Plan")
-    assert plan["mcps"]["hours-mcp"] is True
+    assert "scratch-mcp" not in plan["mcps"]
+    assert "scratch-mcp" not in plan["mcpInfo"]
+    assert "hours-mcp" in mc.PUBLISHED_MCPS
+    assert mc.KNOWN_MCPS["hours-mcp"]["url"] == "https://hours-mcp.ntsa.uk/mcp"
+    hours = next(r for r in mc.default_agent_rows() if r["agent"] == "Hours")
+    assert json.loads(hours["mcps"])["hours-mcp"] is True
     assert plan["mcps"]["plan-mcp"] is False
     assert "priority-mcp" not in plan["mcps"]
     assert plan["mcpInfo"]["plan-mcp"]["name"] == "Plan"
     assert plan["mcpInfo"]["plan-mcp"]["url"] == "https://plan-mcp.ntsa.uk/mcp"
     assert plan["mcpInfo"]["plan-mcp"]["description"] == "Plan catalog and skills"
-    assert plan["mcpInfo"]["hours-mcp"]["name"] == "Hours"
-    assert plan["mcpInfo"]["hours-mcp"]["url"] == "https://hours-mcp.ntsa.uk/mcp"
-    assert plan["mcpInfo"]["hours-mcp"]["description"] == "Hours agent catalog and skills"
+    assert "ask-mcp" in mc.PUBLISHED_MCPS
+    assert mc.KNOWN_MCPS["ask-mcp"]["url"] == "https://ask-mcp.ntsa.uk/mcp"
