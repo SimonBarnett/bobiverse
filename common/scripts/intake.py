@@ -1994,6 +1994,65 @@ def _token_in_haystack(token: str, hay: str) -> bool:
     return False
 
 
+_FR_REOFFER_DONE_PLAYBOOK_RE = re.compile(
+    r"(?i)(?:"
+    r"re[- ]?offered(?:\s+or\s+already[- ]covered|\s+covered)?\s+fr\b|"
+    r"re[- ]?offered\s+fr\b|"
+    r"already[- ]covered\s+fr\b"
+    r")"
+)
+
+
+def _fr_reoffer_done_playbook_lesson(text: str) -> bool:
+    """FR #14661: re-offered FR + Closes/closingIssuesReferences + DONE playbooks."""
+    t = _normalize_lesson_key(text)
+    if not _FR_REOFFER_DONE_PLAYBOOK_RE.search(t):
+        return False
+    if "done" not in t:
+        return False
+    return bool(
+        "closingissuesreferences" in t
+        or ("closes" in t and ("merged" in t or " pr" in f" {t} "))
+        or "already-covered" in t
+        or "already covered" in t
+    )
+
+
+def _fr_reoffer_playbook_lessons_match(left: str, right: str) -> bool:
+    """FR #14661: abbreviated twins for re-offered FR DONE-without-re-implement lessons."""
+    if not _fr_reoffer_done_playbook_lesson(left) and not _fr_reoffer_done_playbook_lesson(
+        right
+    ):
+        return False
+    s = _normalize_lesson_key(left)
+    L = _normalize_lesson_key(right)
+    if not re.search(r"(?i)re[- ]?offered|already[- ]covered", s) or not re.search(
+        r"(?i)re[- ]?offered|already[- ]covered", L
+    ):
+        return False
+    anchors = (
+        "closingissuesreferences",
+        "closes",
+        "merged",
+        "done",
+        "implement",
+        "verify",
+    )
+    sa = {a for a in anchors if a in s}
+    sb = {a for a in anchors if a in L}
+    if "done" not in sa or "done" not in sb:
+        return False
+    close_ok = (
+        ("closingissuesreferences" in sa and "closingissuesreferences" in sb)
+        or ("closes" in sa and "closes" in sb)
+        or ("closingissuesreferences" in sa and "closes" in sb)
+        or ("closes" in sa and "closingissuesreferences" in sb)
+    )
+    if not close_ok:
+        return False
+    return len(sa & sb) >= 3
+
+
 def _shorter_lesson_covered_by_longer(shorter: str, longer: str) -> bool:
     """FR #4865: abbreviated restatement of a longer bullet already on main."""
     s = _normalize_lesson_key(shorter)
@@ -2001,6 +2060,8 @@ def _shorter_lesson_covered_by_longer(shorter: str, longer: str) -> bool:
     if not s or not L:
         return False
     if s in L:
+        return True
+    if _fr_reoffer_playbook_lessons_match(shorter, longer):
         return True
     tokens = _lesson_sig_tokens(s)
     if not tokens:
@@ -2047,6 +2108,8 @@ def lesson_covered_by_existing_md(existing_md: str, lesson: str) -> bool:
         if len(key) <= len(bkey):
             if _shorter_lesson_covered_by_longer(lesson, bullet):
                 return True
+        elif _fr_reoffer_playbook_lessons_match(lesson, bullet):
+            return True
         # Do not drop a more-specific (longer) new lesson when main only has
         # a short form --- that is a real upgrade, not a twin.
     return False
@@ -2244,6 +2307,10 @@ def filter_harvest_wrong_book_lessons(
                 and "fr #13967" in fleet_key
             ):
                 continue
+        if _fr_reoffer_done_playbook_lesson(line):
+            fr_path = SKILL_BOOK_PATHS["bobiverse-bob-job-fr"]
+            if lesson_covered_on_skill_book_path(filer, repo, fr_path, line):
+                continue
         alt_book, alt_path = resolve_skill_book(
             skill_book="harvest",
             title="",
@@ -2438,6 +2505,10 @@ def harvest_lesson_title_stems_match(title_a: str, title_b: str) -> bool:
     """True when two harvest-lesson titles share a long stem (not a short substring)."""
     sa = harvest_lesson_title_stem(title_a)
     sb = harvest_lesson_title_stem(title_b)
+    if sa.startswith("re-offered fr") and sb.startswith("re-offered fr"):
+        if "closingissuesreferences" in sa and "closingissuesreferences" in sb:
+            n = min(len(sa), len(sb), 40)
+            return n >= 24 and sa[:n] == sb[:n]
     if len(sa) < 28 or len(sb) < 28:
         return False
     if sa in sb or sb in sa:
