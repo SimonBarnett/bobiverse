@@ -87,3 +87,44 @@ def test_put_get_keeps_extra_mcp_id(tmp_path: Path):
     assert plan["mcpInfo"]["plan-mcp"]["description"] == "Plan catalog and skills"
     assert "ask-mcp" in mc.PUBLISHED_MCPS
     assert mc.KNOWN_MCPS["ask-mcp"]["url"] == "https://ask-mcp.ntsa.uk/mcp"
+
+
+def test_mrb14622_ask_agent_defaults_ask_and_priority_mcp():
+    """docs/mrb-14622: Ask row defaults ask-mcp and priority-mcp on (_blank_row)."""
+    ask = next(r for r in mc.default_agent_rows() if r["agent"] == "Ask")
+    flags = mc.mcp_stored(ask["mcps"])
+    assert flags["ask-mcp"] is True
+    assert flags["priority-mcp"] is True
+    hours = next(r for r in mc.default_agent_rows() if r["agent"] == "Hours")
+    assert mc.mcp_stored(hours["mcps"])["hours-mcp"] is True
+
+
+def test_mrb14622_mcp_info_public_omits_empty_description():
+    """docs/mrb-14622: GET mcpInfo drops MCP ids with no describable text."""
+    flags = {"scratch-mcp": True, "plan-mcp": True}
+    raw = {
+        "scratch-mcp": True,
+        "plan-mcp": True,
+        "mcpInfo": {
+            "scratch-mcp": {
+                "name": "Scratch",
+                "url": "https://scratch.example/mcp",
+                "description": "",
+            }
+        },
+    }
+    info = mc.mcp_info_public(raw, flags)
+    assert "scratch-mcp" not in info
+    assert info["plan-mcp"]["description"] == "Plan catalog and skills"
+    public = mc.agents_public_with_stale(mc.default_agent_rows(), {})
+    ask = next(r for r in public if r["agent"] == "Ask")
+    assert ask["mcps"]["ask-mcp"] is True
+    assert "ask-mcp" in ask["mcpInfo"]
+
+
+def test_mrb14622_weights_form_mcp_ids_ask_mcp_after_jeeves_before_hours():
+    """docs/mrb-14622: Weights McpIds lists ask-mcp after jeeves-mcp and before hours-mcp."""
+    root = Path(__file__).resolve().parents[2]
+    form = (root / "bob" / "tray" / "dialogs" / "WeightsForm.cs").read_text(encoding="utf-8-sig")
+    assert '"plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp", "ask-mcp", "hours-mcp"' in form
+    assert 'if (!mcpDescs.TryGetValue(id, out shown) || shown.Length == 0) continue' in form
