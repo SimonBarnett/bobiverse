@@ -1,7 +1,6 @@
 """FR #14016: stale offer-pins/Handed with empty offered_to must not black-hole !bored."""
 from __future__ import annotations
 
-import re
 import subprocess
 from pathlib import Path
 
@@ -12,26 +11,25 @@ STATUS_FACTS = ROOT / "Jeeves.Host" / "StatusFacts.cs"
 HOST = ROOT / "Jeeves.Host"
 
 
-def test_fr14016_next_from_work_heals_stale_pin_when_offered_to_empty():
+def test_fr14016_next_from_work_skips_live_offered_to_without_local_heal():
     src = STATUS_FACTS.read_text(encoding="utf-8")
-    work = src.split("public static JobRow? NextFromWork()", 1)[1].split(
+    work = src.split("public static JobRow? NextFromWork(HashSet<string>? skip = null)", 1)[1].split(
         "static readonly HashSet<string> Handed", 1
     )[0]
-    assert "InFlightOffer(key, pinKeys)" in work
-    assert "ReleaseOffer(repo, task, number)" in work
-    assert "|| Handed.Contains(key) || (key.Length > 0 && pinKeys.Contains(key))" not in work
+    assert 'BoredText(row, "offered_to")' in work
+    assert "InFlightOffer" not in work
+    assert "ReleaseOffer(repo, task, number)" not in work
 
 
-def test_fr14016_pickbest_skips_digest_held_and_heals_stale_pin():
+def test_fr14016_pickbest_skips_live_offered_to_without_local_heal():
     src = STATUS_FACTS.read_text(encoding="utf-8")
     pick = src.split("static JobRow? PickBest", 1)[1].split("static int BoredCompare", 1)[0]
     assert "BoredDigestHeld(row)" in pick
-    assert "InFlightOffer(handedKey, pinKeys)" in pick
-    assert "ReleaseOffer(repo, task, number)" in pick
-    assert not re.search(r"Handed\.Contains\(handedKey\)\)\s*\{\s*continue;", pick)
+    assert 'BoredText(row, "offered_to")' in pick
+    assert "InFlightOffer" not in pick
 
 
-def test_fr14016_keep_issued_releases_when_done():
+def test_fr14016_keep_issued_releases_offer():
     src = STATUS_FACTS.read_text(encoding="utf-8")
     chunk = src.split("public static void KeepIssued", 1)[1].split(
         "public static void ReleaseOffer", 1
