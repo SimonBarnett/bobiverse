@@ -87,6 +87,21 @@ records that describe the same defect). For every duplicate (never the originati
 * No duplicate found: write `Duplicates closed: none (searched: <keywords>)` in the PR body. The MRB checks this line.
 * Before `gh pr create` / DONE run `python common/scripts/fr_pr_body_gate.py --repo <owner/name> --issue N --body-file <prbody>` (FR #11460); if the duplicates prose check fails, rerun with `--fix` and re-check (FR #13730).
 
+## Operational product PRs (FR #14581)
+
+Intake-driven fixes that are **not** a Jeeves `FR` assign (for example an MRB `fix/*` tip or operator gitjobs repair) still need an explicit issue-link declaration in the PR body so `closingIssuesReferences` is never empty by accident (class PR #14579):
+
+* **`Closes <owner>/<repo>#N`** (full form) when the tip should close a tracker row (including a filed via-intake FR).
+* **`Issue links: none (reason)`** on its own line when no issue should auto-close.
+
+Before `gh pr create` or MRB PASS on such a tip:
+
+```powershell
+python common/scripts/fr_pr_body_gate.py --mode product --repo owner/name --body-file <prbody>
+```
+
+When the work is tied to one intake issue, add `--issue N` so the gate requires `Closes owner/repo#N` or explicit none.
+
 ## Install work tree / sparse exclude (FR #132)
 
 Skill-intake consolidation: when a worker takes an FR from skill intake (label:skill / harvest), it must close all open issues for that skill book (every harvest/skill issue targeting the same book), open one consolidated PR for them, and cite every issue it closes (Closes #N for each); no per-issue PRs for the same skill book; the worker closes the issues itself as part of DONE.

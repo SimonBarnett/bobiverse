@@ -1192,7 +1192,11 @@ _FR_SKILL_PLAYBOOK_RE = re.compile(
     r"issue-closed-not-offerable-fr|"
     r"pre-worktree.{0,160}\bopen\b|"
     r"chair offered closed intake|"
-    r"seat_wire_intake_receipt"
+    r"seat_wire_intake_receipt|"
+    # FR #14581: product tip must carry Closes or Issue links: none (class PR #14579).
+    r"product\s+pr.{0,80}(?:Closes|issue\s+links)|"
+    r"fr_pr_body_gate\.py.{0,40}--mode\s+product|"
+    r"Issue\s+links\s*:\s*none"
     r")"
 )
 
