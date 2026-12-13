@@ -540,9 +540,26 @@ def accept_job_by_ref(
             if idx is None:
                 return "missing", None
             cand = doc["unaccepted"][idx]
-            # FR #14670: refuse ACK when inferred/stamped machine pin excludes this seat
-            # (leaked assign / sticky offer_to must not move walrus-only rows to accepted).
+            # FR #14670 / #14680: refuse ACK when machine pin excludes this seat; stamp pins
+            # and drop a wrong-shop sticky offer so walrus can take the row after leaked assign.
+            _rm_before = str(cand.get("require_machine") or "")
+            had_sticky_offer = bool(str(cand.get("offered_to") or "").strip())
+            gitclaim._stamp_require_machine(cand)
             if gitclaim.row_blocked_for_machine(cand, nick):
+                persisted = _rm_before != str(cand.get("require_machine") or "")
+                if had_sticky_offer:
+                    gitclaim.clear_sticky_offer_fields(cand)
+                    persisted = True
+                    with contextlib.suppress(Exception):
+                        gitclaim._clear_job_seat_holds_unlocked(
+                            home,
+                            str(cand.get("repo") or repo),
+                            str(cand.get("task") or task),
+                            str(cand.get("id") or ident),
+                        )
+                if persisted:
+                    with contextlib.suppress(OSError):
+                        gitclaim._write_queue(gitclaim.queue_path(home), doc)
                 return "refused", None
             job = dict(doc["unaccepted"].pop(idx))
             # FR #8344: accepting clears a stale busy/timeout give-up for this seat.
