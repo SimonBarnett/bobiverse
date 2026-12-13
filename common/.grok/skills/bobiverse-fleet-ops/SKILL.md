@@ -262,4 +262,5 @@ Generalised from 32 harvested lessons that never reached this book (audit for FR
 - When heal reports service absent and no updater backup, pass StateDir into Restore-BobiverseServiceAfterFailedInstall and reregister from InstallRoot before intake. Same home as FR #13967 / install recovery (FR #2948 class: fleet-ops, never harvest).
 <!-- harvest-tip:intake-in_ens_2ad6e60678d3 -->
 - Hotpatch ear-net 4.0.0-netseat only with a self-contained publish whose runtimeconfig includedFrameworks version matches the folder (8.0.31).
+- Net8 ear host dll hotpatch: stage and copy bob-ear.deps.json + bob-ear.runtimeconfig.json with bob-ear.dll (Build-BobEarNet -ExistingEarExe / Install-BobEarNetHostHotpatch.ps1; FR #14542). Dll-only swaps leave stale deps and cloud seats fail agentBase load.
 <!-- harvest-lessons-eof -->

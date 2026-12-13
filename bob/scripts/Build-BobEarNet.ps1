@@ -7,9 +7,10 @@
   The host project is published on its own. Command and seat plugins are published
   into the same folder afterwards because the host must not ProjectReference them.
 
-  FR #13626: -ExistingEarExe builds only bob-ear.dll for hotpatch. The MSBuild
-  Version is taken from that exe's ProductVersion (+ metadata stripped). Output is
-  <OutDir>\ear-net-hotpatch\bob-ear.dll with matching Windows version resources.
+  FR #13626 / #14542: -ExistingEarExe hotpatch mode. The MSBuild Version is taken
+  from that exe's ProductVersion (+ metadata stripped). Output is
+  <OutDir>\ear-net-hotpatch\ with bob-ear.dll, bob-ear.deps.json, and
+  bob-ear.runtimeconfig.json from the same self-contained publish.
   Do not pass -Version with -ExistingEarExe.
 .OUTPUTS
   Full path of the published bob-ear.exe, or bob-ear.dll in hotpatch mode.
@@ -141,9 +142,21 @@ if ($ExistingEarExe) {
         Assert-BobEarNetPublishFolder -PublishDir $scratch -RuntimeFrameworkVersion $RuntimeFrameworkVersion
         Assert-BobEarHostDllVersion -DllPath $builtDll -ProductVersion $Version -FileVersion $fileVer
         New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+        $hotpatchHost = @(
+            'bob-ear.dll',
+            'bob-ear.deps.json',
+            'bob-ear.runtimeconfig.json'
+        )
+        foreach ($leaf in $hotpatchHost) {
+            $src = Join-Path $scratch $leaf
+            if (-not (Test-Path -LiteralPath $src -PathType Leaf)) {
+                throw "missing $leaf in scratch publish (FR #14542)"
+            }
+            $dest = Join-Path $stageDir $leaf
+            Copy-Item -LiteralPath $src -Destination $dest -Force
+            Write-Host ("OK {0} hotpatch -> {1}" -f $leaf, $dest)
+        }
         $staged = Join-Path $stageDir 'bob-ear.dll'
-        Copy-Item -LiteralPath $builtDll -Destination $staged -Force
-        Write-Host ("OK bob-ear.dll hotpatch -> {0}" -f $staged)
         Write-Output $staged
     }
     finally {
