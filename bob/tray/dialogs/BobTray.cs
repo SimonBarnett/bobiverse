@@ -1210,6 +1210,12 @@ namespace BobDialogs
             };
             miAgents.DropDownItems.Add(miJeeves);
             MenuItems.Add("Jeeves");
+            ToolStripMenuItem miAsk = new ToolStripMenuItem("Ask");
+            string askExeIcon = Path.Combine(root, "vendor", "ask", "AskAgent.exe");
+            TryApplyTrayMenuIconFromVendorExe(miAsk, askExeIcon, "ask");
+            miAsk.Click += delegate { StartAskExe(); };
+            miAgents.DropDownItems.Add(miAsk);
+            MenuItems.Add("Ask");
             ToolStripMenuItem miHours = new ToolStripMenuItem("Hours");
             string hoursExeIcon = Path.Combine(root, "vendor", "hours", "HoursAgent.exe");
             TryApplyTrayMenuIconFromVendorExe(miHours, hoursExeIcon, "hours");
@@ -2821,6 +2827,37 @@ namespace BobDialogs
             }
         }
 
+        void StartAskExe()
+        {
+            string exe = Path.Combine(root, "vendor", "ask", "AskAgent.exe");
+            TrayLifecycle.Write("ask", "via", "bob-tray-Ask", "action", "start exe", "path", exe);
+            if (!File.Exists(exe))
+            {
+                TrayLifecycle.Write("ask", "action", "start exe missing", "path", exe);
+                try
+                {
+                    MessageBox.Show(
+                        "AskAgent.exe not found at:\r\n" + exe,
+                        "Ask - missing exe",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
+                catch { }
+                return;
+            }
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = exe;
+                psi.WorkingDirectory = Path.GetDirectoryName(exe);
+                psi.UseShellExecute = false;
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                TrayLifecycle.Write("ask", "action", "start exe failed", "error", ex.Message);
+            }
+        }
         // FR #14415: Agents > Hours starts vendor\hours\HoursAgent.exe (hours-mcp release).
         void StartHoursExe()
         {

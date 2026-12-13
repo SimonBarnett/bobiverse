@@ -206,7 +206,7 @@ public static class SeatUser
         }
         var command = copilot
             ? Quote(exe) + " --model " + Quote(model) + (effort.Length > 0 ? " --reasoning-effort " + Quote(effort) : "") + " -i " + Quote(prompt)
-            : Quote(exe) + " --cwd " + Quote(workspace) + " --trust --model " + Quote(model) + (effort.Length > 0 ? " --reasoning-effort " + Quote(effort) : "") + " -- " + Quote(prompt);
+            : Quote(exe) + " --cwd " + Quote(workspace) + " --trust --model " + Quote(model) + (effort.Length > 0 ? " --reasoning-effort " + Quote(effort) : "") + " --output-format stream-json --include-partial-messages -p " + Quote(prompt);
         var info = new StartupInfo
         {
             cb = Marshal.SizeOf<StartupInfo>(),
