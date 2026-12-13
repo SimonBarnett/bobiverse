@@ -6395,10 +6395,6 @@ def ensure_mrb_requeued_after_head_move(
     pull = str(url or "").strip()
     if not PULL_URL_RE.search(pull):
         pull = f"https://github.com/{repo_c}/pull/{num}"
-    if home is not None:
-        with contextlib.suppress(Exception):
-            clear_mrb_done(home, repo_c, ident)
-    pop_done_mrb_rows(doc, repo_c, ident)
     why = str(reason or "head-move").strip() or "head-move"
 
     snap: dict = {}
@@ -6449,6 +6445,13 @@ def ensure_mrb_requeued_after_head_move(
     if not title_s:
         title_s = f"requeue after {why} (FR #4929)"
 
+    snap_state = str(snap.get("state") or "").strip().lower()
+    if (snap_state and snap_state != "open") or snap.get("merged") is True:
+        return "skipped"
+    if home is not None:
+        with contextlib.suppress(Exception):
+            clear_mrb_done(home, repo_c, ident)
+    pop_done_mrb_rows(doc, repo_c, ident)
     hold = pr_hold_reason(title=title_s, body=body_s, labels=labels_t)
     # FR #9243: linked FR/issue hold (issues-only labels / HOLD: body) blocks
     # head-move requeue the same way dirty-FIX does - only when lookup is passed.
@@ -9532,6 +9535,66 @@ def _resync_focus_repo_keys(home: Path) -> set[str]:
         return {_repo_key(r) for r in _ch.focus_repos(home, owners)}
     except Exception:  # noqa: BLE001
         return set()
+
+
+
+def _resync_mrb_queue_repo_keys(doc: dict | None) -> set[str]:
+    """Repos with MRB rows. Dual ETag 304 must still drop closed pulls (class #6306)."""
+    out: set[str] = set()
+    if not isinstance(doc, dict):
+        return out
+    for bucket in ("unaccepted", "accepted"):
+        for row in doc.get(bucket) or []:
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("task") or "").upper() != "MRB":
+                continue
+            repo_k = _repo_key(str(row.get("repo") or ""))
+            if repo_k:
+                out.add(repo_k)
+    return out
+
+
+def drop_unchanged_resync_closed_rows(doc: dict, repo: str) -> int:
+    """Drop queued rows the last open snapshot does not contain.
+
+    An ETag 304 means the open list did not change. It does not mean a closed
+    pull still queued from an older pass is open (class #6306).
+    """
+    if not isinstance(doc, dict):
+        return 0
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    fetched = {str(x) for x in (doc.get("resync_fetched_repos") or [])}
+    if repo_c not in fetched and str(repo) not in fetched:
+        return 0
+    pulls = doc.get("resync_open_pulls") if isinstance(doc.get("resync_open_pulls"), dict) else {}
+    issues = doc.get("resync_open_issues") if isinstance(doc.get("resync_open_issues"), dict) else {}
+    raw_prs = pulls.get(repo_c) or pulls.get(repo) or []
+    raw_fr = issues.get(repo_c) or issues.get(repo) or []
+    open_prs = {_norm_row_id(x) for x in raw_prs} if isinstance(raw_prs, (list, tuple, set)) else set()
+    open_fr = {_norm_row_id(x) for x in raw_fr} if isinstance(raw_fr, (list, tuple, set)) else set()
+    dropped = 0
+    for bucket in ("unaccepted", "accepted"):
+        kept = []
+        for row in doc.get(bucket) or []:
+            if not isinstance(row, dict):
+                kept.append(row)
+                continue
+            row_repo = str(row.get("repo") or "").strip()
+            if row_repo not in (repo, repo_c):
+                kept.append(row)
+                continue
+            task = str(row.get("task") or "").upper()
+            ident = _norm_row_id(row.get("id"))
+            if task in ("MRB", "FIX") and ident and ident not in open_prs:
+                dropped += 1
+                continue
+            if task == "FR" and ident and ident not in open_fr:
+                dropped += 1
+                continue
+            kept.append(row)
+        doc[bucket] = kept
+    return dropped
 
 
 def _resync_fr_queue_repo_keys(doc: dict | None) -> set[str]:
@@ -24503,6 +24566,8 @@ def resync_from_github(
     except Exception:  # noqa: BLE001
         _queue_peek_for_resync = {}
     fr_queue_repo_keys = _resync_fr_queue_repo_keys(_queue_peek_for_resync)
+    mrb_queue_repo_keys = _resync_mrb_queue_repo_keys(_queue_peek_for_resync)
+    unchanged_closed_repos: list[str] = []
     focus_issue_heal: dict[str, list] = {}
     desired: list[GitClaim] = []
     fetched: list[str] = []
@@ -24577,6 +24642,7 @@ def resync_from_github(
             if (
                 _repo_key(repo) not in focus_repo_keys
                 and _repo_key(repo) not in fr_queue_repo_keys
+                and _repo_key(repo) not in mrb_queue_repo_keys
             ):
                 unchanged.append(repo)
                 continue
@@ -24606,6 +24672,7 @@ def resync_from_github(
                 continue
             # Force refresh also 304: there is no newer snapshot, so keep rows.
             if issues_still and prs_still:
+                unchanged_closed_repos.append(repo)
                 unchanged.append(repo)
                 continue
             if issues_still:
@@ -25586,6 +25653,8 @@ def resync_from_github(
     try:
         with _lock(home):
             doc = _load_queue_unlocked_authoritative(home)
+            for _closed_repo in unchanged_closed_repos:
+                drop_unchanged_resync_closed_rows(doc, _closed_repo)
             # FR #3817: fold SimonBarnett/x vs simonbarnett/x twins before want/drop logic.
             collapsed_n = collapse_case_variant_twins(doc)
             orphan_collapsed = collapse_docs_mrb_orphan_parent_twins(doc)
