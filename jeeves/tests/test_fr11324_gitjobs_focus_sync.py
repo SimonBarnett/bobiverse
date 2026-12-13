@@ -126,3 +126,45 @@ def test_fr11324_empty_focus_clears_all_infocus(tmp_path, monkeypatch):
     clear_sql = " ".join(str(c.args[0]) for c in cur.execute.call_args_list)
     assert "WHERE InFocus = 1" in clear_sql
     assert "NOT IN" not in clear_sql
+
+def test_missing_focus_file_does_not_clear_infocus(tmp_path, monkeypatch):
+    """Service account with no focus.json must not wipe gitjobs.Repo.InFocus."""
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(tmp_path))
+    monkeypatch.setattr(gitjobs_store, "_focus_candidate_homes", lambda: [tmp_path])
+    conn = MagicMock()
+    cur = MagicMock()
+    conn.cursor.return_value = cur
+    cur.fetchone.return_value = (1,)
+    gitjobs_store._sync_focus_repos_mssql(conn)
+    sql = " ".join(str(c.args[0]) for c in cur.execute.call_args_list)
+    assert "InFocus = 0" not in sql
+    assert "MERGE gitjobs.Repo" not in sql
+
+
+def test_focus_falls_back_when_digest_home_has_no_file(tmp_path, monkeypatch):
+    """BOB_DIGEST_HOME empty, real file on a later candidate home."""
+    digest = tmp_path / "empty-digest"
+    chair = tmp_path / "administrator" / ".bobiverse"
+    digest.mkdir()
+    chair.mkdir(parents=True)
+    (chair / "focus.json").write_text(
+        json.dumps(
+            {
+                "v": 1,
+                "strict": True,
+                "repos": {REPO: {"priority": 1, "label": "high"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BOB_DIGEST_HOME", str(digest))
+    monkeypatch.setattr(
+        gitjobs_store,
+        "_focus_candidate_homes",
+        lambda: [digest, chair],
+    )
+    entries, strict = gitjobs_store.focus_entries_from_digest()
+    assert strict is True
+    assert entries[0][0] == REPO
+    assert entries[0][1]["priority"] == 1
+
