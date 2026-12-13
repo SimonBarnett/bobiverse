@@ -242,6 +242,21 @@ def _focus_ranks(conn, backend: str) -> dict[str, int]:
     return out
 
 
+def _focus_is_strict(conn, backend: str) -> bool:
+    """True when any in-focus repo was stored with FocusStrict."""
+    try:
+        cur = conn.execute(
+            f"SELECT FocusStrict FROM {_repo_table(backend)} WHERE InFocus=1"
+        )
+        rows = cur.fetchall()
+    except Exception:
+        return False
+    for (bit,) in rows:
+        if bit:
+            return True
+    return False
+
+
 def _open_keys(conn, backend: str) -> set[str]:
     cur = conn.execute(
         f"SELECT Repo, IssueId FROM {_job_table_id(backend)} "
@@ -474,6 +489,10 @@ def _work_list(conn, backend: str, filt: dict) -> list[dict]:
         row = dict(row)
         row["blocked"] = blocked
         ready.append(row)
+    # Strict focus keeps unfocused repos off the hand-out list. An empty rank
+    # map means InFocus was not loaded; do not hide every job in that case.
+    if focus and _focus_is_strict(conn, backend):
+        ready = [row for row in ready if str(row.get("repo") or "").lower() in focus]
     ready.sort(
         key=lambda row: (
             focus.get(str(row["repo"]).lower(), 100),

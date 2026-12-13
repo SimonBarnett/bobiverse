@@ -573,9 +573,81 @@ def _gitjobs_digest_home() -> Path:
     return Path.home() / ".bobiverse"
 
 
+def _focus_candidate_homes() -> list[Path]:
+    """Places a chair focus.json may live.
+
+    BobWebhooks is started with a digest home and a chair home. The service
+    account profile often has neither file. A missing file must not be read as
+    an explicit empty focus: that wipe is what cleared bobiverse priority 1.
+    The fleet file is under the Administrator .bobiverse home.
+    """
+    homes: list[Path] = []
+    for key in ("BOB_DIGEST_HOME", "JEEVES_HOME", "JEEVES_CHAIR_HOME"):
+        raw = os.environ.get(key, "").strip()
+        if raw:
+            homes.append(Path(raw))
+    homes.append(Path.home() / ".bobiverse")
+    homes.append(Path.home() / ".jeeves")
+    drive = os.environ.get("SystemDrive", "C:")
+    admin = Path(drive) / "Users" / "Administrator"
+    homes.append(admin / ".bobiverse")
+    homes.append(admin / ".jeeves")
+    return homes
+
+
+def _focus_json_path(home: Path) -> Path | None:
+    """focus.json in this directory. Do not follow BOB_DIGEST_HOME redirection.
+
+    ``focus_ignore._root`` sends every home to ``BOB_DIGEST_HOME`` when that
+    variable is set. A service whose digest home has no file would then miss
+    the Administrator profile copy and look like an empty focus.
+    """
+    path = Path(home) / focus_ignore.FOCUS_FILE
+    if path.is_file():
+        return path
+    return None
+
+
+def focus_source_home() -> Path | None:
+    """First home whose focus.json exists. None when every candidate is missing."""
+    seen: set[str] = set()
+    for home in _focus_candidate_homes():
+        path = _focus_json_path(home)
+        if path is None:
+            continue
+        key = str(path).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        return path.parent
+    return None
+
+
+def _load_focus_at(home: Path) -> dict:
+    """Read focus.json in ``home`` even when BOB_DIGEST_HOME points elsewhere."""
+    key = "BOB_DIGEST_HOME"
+    saved = os.environ.get(key)
+    os.environ[key] = str(home)
+    try:
+        return focus_ignore.load_focus(home)
+    finally:
+        if saved is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = saved
+
+
 def focus_entries_from_digest() -> tuple[list[tuple[str, dict[str, Any]]], bool]:
-    """Chair ``focus.json`` repos for gitjobs.Repo upsert (FR #11324)."""
-    doc = focus_ignore.load_focus(_gitjobs_digest_home())
+    """Chair ``focus.json`` repos for gitjobs.Repo upsert (FR #11324).
+
+    Returns ``([], False)`` both when the file is missing and when it exists
+    but lists no repos. Callers that clear InFocus must use ``focus_source_home``
+    so a missing file is not treated as an explicit empty focus.
+    """
+    home = focus_source_home()
+    if home is None:
+        return [], False
+    doc = _load_focus_at(home)
     repos = doc.get("repos") if isinstance(doc.get("repos"), dict) else {}
     strict = bool(doc.get("strict"))
     entries: list[tuple[str, dict[str, Any]]] = []
@@ -809,6 +881,10 @@ def _sync_focus_repos_mssql(conn) -> None:
     """Upsert ``focus.json`` onto ``gitjobs.Repo``; clear stale InFocus rows (FR #11324)."""
     cur = conn.cursor()
     if not _repos_table_exists_mssql(cur):
+        return
+    # A missing focus.json means the chair file was not visible. An existing
+    # file with repos:{} still clears every InFocus row (MRB #11331).
+    if focus_source_home() is None:
         return
     entries, strict = focus_entries_from_digest()
     focused_names: list[str] = []
