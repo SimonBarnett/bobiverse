@@ -1144,6 +1144,38 @@ public static class StatusFacts
     static string BoredText(JsonElement row, string name) =>
         row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
+    static bool ReleaseUnpinnedHanded()
+    {
+        var keys = new List<string>();
+        lock (OfferGate)
+        {
+            foreach (var key in Handed)
+            {
+                keys.Add(key);
+            }
+        }
+        var pins = PinKeys();
+        var released = false;
+        foreach (var key in keys)
+        {
+            if (pins.Contains(key))
+            {
+                continue;
+            }
+            if (!TryParseJobKey(key, out var repo, out var kind, out var number))
+            {
+                continue;
+            }
+            if (QueueOfferedTo(repo, kind, number).Length > 0)
+            {
+                continue;
+            }
+            ReleaseOffer(repo, kind, number);
+            released = true;
+        }
+        return released;
+    }
+
     static bool AlreadyWithSeat(string key)
     {
         if (key.Length == 0)
@@ -1348,6 +1380,10 @@ public static class StatusFacts
                     }
                     if (row is null)
                     {
+                        if (attempt == 0 && ReleaseUnpinnedHanded())
+                        {
+                            continue;
+                        }
                         return new OfferDecision(false, "work", null);
                     }
                     if (!HoldOffer(row.Repo, row.Kind, row.Number, seat.Nick))
