@@ -193,6 +193,22 @@ def find_active_owner_hold(comments: list[dict] | None) -> str | None:
     return hold_body
 
 
+def closes_issue_numbers(pr_body: str | None) -> list[int]:
+    """Issue numbers from ``Closes`` lines in the PR body (FR #14668 / #14582)."""
+    found: list[int] = []
+    seen: set[int] = set()
+    for m in CLOSES_ISSUE_RE.finditer(str(pr_body or "")):
+        try:
+            n = int(m.group(1))
+        except (TypeError, ValueError):
+            continue
+        if n <= 0 or n in seen:
+            continue
+        seen.add(n)
+        found.append(n)
+    return found
+
+
 def linked_fr_issue_numbers(pr_body: str | None, comments: list[dict] | None = None) -> list[int]:
     """FR #9114: issue numbers from Closes lines and FR/issue mentions in body/comments."""
     found: list[int] = []
@@ -656,11 +672,29 @@ def linked_fr_hold_check_refs(
     token: str | None = None,
     fetch_body: Callable[..., str] | None = None,
 ) -> list[tuple[str, int]]:
-    """FR #14582: closing issues plus ``Depends-on`` parents to scan for hold labels."""
+    """FR #14582: closing issues plus ``Depends-on`` parents to scan for hold labels.
+
+    FR #14668: ``Depends-on`` walks start only from PR-body ``Closes`` issues. FR/issue
+    mentions in the PR body (harvest-lesson prose) do not hop ``Depends-on``. Comment
+    FR/issue mentions still add hold-label scans (FR #9114 / #11510) without a depends walk.
+    """
     parse_depends_on = _load_common_depends_on().parse_depends_on
 
-    nums = linked_fr_issue_numbers(pr_body, comments)
-    if not nums:
+    closing = closes_issue_numbers(pr_body)
+    comment_mentions: list[int] = []
+    mention_seen: set[int] = set()
+    for c in comments or []:
+        for m in FR_ISSUE_MENTION_RE.finditer(_body(c)):
+            try:
+                n = int(m.group(1))
+            except (TypeError, ValueError):
+                continue
+            if n <= 0 or n in mention_seen:
+                continue
+            mention_seen.add(n)
+            comment_mentions.append(n)
+
+    if not closing and not comment_mentions:
         return []
     body_getter = fetch_body or fetch_issue_body
     out: list[tuple[str, int]] = []
@@ -677,11 +711,13 @@ def linked_fr_hold_check_refs(
         seen.add(key)
         out.append(key)
 
-    for n in nums:
+    for n in closing:
         _add(repo, n)
         text = body_getter(repo, n, token=token)
         for dep_repo, dep_num in parse_depends_on(text, repo=repo):
             _add(dep_repo or repo, dep_num)
+    for n in comment_mentions:
+        _add(repo, n)
     return out
 
 
