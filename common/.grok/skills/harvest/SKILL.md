@@ -1405,6 +1405,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When intake bundles Lessons from multiple owner repos, file_submission dispatches per line before twin gates; Invoke-BobiverseHarvest skips bundle-wide open-twin short-circuit when more than one real lesson line.
 <!-- harvest-tip:intake-in_c81a600a39cc425c -->
 - intake_title_key keeps -suffix digits on non-stall titles; normalize_message_for_dedupe strips trailing machine pid on body only
+<!-- harvest-tip:intake-in_ens_a5ebc4a00454_s3 -->
+- Plan and Priority csproj Version is a 1.0.0 placeholder. Bare dotnet publish stamps InformationalVersion 1.0.0. Publish with -p:Version, FileVersion, AssemblyVersion, and InformationalVersion taken from the tag (plan-v, launcher-v, or v) and set IncludeSourceRevisionInInformationalVersion=false. The banner strips at +. MarchHare vendor is Administrators write; a medium token gets Access denied. Start-Process -Verb RunAs copies the exes; schtasks /RL HIGHEST did not.
 <!-- harvest-tip:intake-in_ens_a5ebc4a00454 -->
 - Plan, Priority, and Jeeves register only weights MCP ids whose flag is true. Take the URL from mcpInfo. Known hosts keep short grok names (jeeves, plan, bob or skill-dag, priority or priority-catalog). Any other ticked id uses its own id and the mcpInfo URL. Unticked ids and a null enabled list register nothing. Inject those servers into GROK_CONFIG even when context tokens are 0.
 <!-- harvest-lessons-eof -->
