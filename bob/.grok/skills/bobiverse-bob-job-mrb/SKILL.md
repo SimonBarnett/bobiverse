@@ -491,4 +491,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **mrb_merge_gate Depends-on load (intake in_4be3d835b73e476d / Refs #14623):** Depends-on walks in `mrb_merge_gate.py` must call `_load_common_depends_on()`, never bare `import depends_on`, when jeeves monitor tests poison `sys.path`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_8d9ee72835504a08 -->
 - When the assigned MRB seat already pushed on the PR tip, GIVEUP self-MRB even if a sibling seat posted PASS on an older SHA.
+<!-- harvest-tip:intake-in_b7efcc19e9d54dd5 -->
+- Depends-on parent with label hold blocks MRB merge even when the child FR test tip is green - PASS board + held comment + DONE PASS without mrb_merge_gate --merge.
 <!-- harvest-lessons-eof -->
