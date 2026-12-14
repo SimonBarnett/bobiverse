@@ -4797,6 +4797,8 @@ _REQUIRE_MACHINE_ISSUE_PINS: dict[tuple[str, str], str] = {
     ("simonbarnett/bobiverse", "#9526"): "marchhare",
     # FR #14361 / #14359: walrus ircJeeves install/restart deploy (mis-offered to flamingo).
     ("simonbarnett/bobiverse", "#14359"): "walrus",
+    # FR #14765: airc IIS rewrite on walrus irc-ntsa (mis-offered to redqueen without labels).
+    ("simonbarnett/bobiverse", "#14734"): "walrus",
     # FR #13981 / #12193: live bob install_provenance_lag on marchhare (not redqueen monitor).
     ("simonbarnett/bobiverse", "#12193"): "marchhare",
     # FR #14252 / #14131 (#14241 class): jeeves install_provenance_lag on marchhare (mis-offered to redqueen).
@@ -4889,6 +4891,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14670"),
     # FR #14680: repeat offer-gap — #14359 needs-walrus offered to redqueen-cursor1; routing meta only.
     ("simonbarnett/bobiverse", "#14680"),
+    # FR #14765: offer-gap — #14734 needs-walrus offered to redqueen-cursor2; routing meta only.
+    ("simonbarnett/bobiverse", "#14765"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
