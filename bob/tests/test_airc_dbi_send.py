@@ -102,3 +102,10 @@ def test_child_walk_uses_priority_link_columns(src_text: str):
     assert "FORMJOINS.TFORM" in src_text
     assert "FORMJOINS.OFORM" in src_text
     assert "FORMTRIGTEXT" in src_text
+
+
+def test_fr14758_queue_seed_not_formlinks_exec(src_text: str):
+    """MRB #14739: queue walk must not seed QEXEC from FORMLINKS/FORMJOINS EXEC."""
+    lower = src_text.lower()
+    assert "formlinks.exec" not in lower
+    assert "formjoins.exec" not in lower
