@@ -1403,6 +1403,18 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When parent GH_FORCE_TTY=1 breaks gh --json, force env overrides in _gh_subprocess_env; fleet gh 2.x has no --color flag.
 <!-- harvest-tip:intake-in_b6657efbb6234503 -->
 - When intake bundles Lessons from multiple owner repos, file_submission dispatches per line before twin gates; Invoke-BobiverseHarvest skips bundle-wide open-twin short-circuit when more than one real lesson line.
+<!-- harvest-tip:intake-in_c81a600a39cc425c -->
+- intake_title_key keeps -suffix digits on non-stall titles; normalize_message_for_dedupe strips trailing machine pid on body only
+<!-- harvest-tip:intake-in_ens_a5ebc4a00454_s3 -->
+- Plan and Priority csproj Version is a 1.0.0 placeholder. Bare dotnet publish stamps InformationalVersion 1.0.0. Publish with -p:Version, FileVersion, AssemblyVersion, and InformationalVersion taken from the tag (plan-v, launcher-v, or v) and set IncludeSourceRevisionInInformationalVersion=false. The banner strips at +. MarchHare vendor is Administrators write; a medium token gets Access denied. Start-Process -Verb RunAs copies the exes; schtasks /RL HIGHEST did not.
+<!-- harvest-tip:intake-in_ens_a5ebc4a00454 -->
+- Plan, Priority, and Jeeves register only weights MCP ids whose flag is true. Take the URL from mcpInfo. Known hosts keep short grok names (jeeves, plan, bob or skill-dag, priority or priority-catalog). Any other ticked id uses its own id and the mcpInfo URL. Unticked ids and a null enabled list register nothing. Inject those servers into GROK_CONFIG even when context tokens are 0.
+<!-- harvest-tip:intake-in_07f679eb354649ba -->
+- When BobWebhooks runs on cp1252 stdout, resync debug prints must be ASCII-safe or stdio reconfigured UTF-8 before serve --- one Unicode arrow can kill wait=true /bob/v1/resync.
+<!-- harvest-tip:intake-in_660b0b5da29c4dda -->
+- Repeat offer-gap intake receipts: add receipt issue to _REQUIRE_MACHINE_ISSUE_UNPINS and mirror #14671 infer/stamp/report tests for the wrong-machine seat
+<!-- harvest-tip:intake-in_ebed31932d5e441f -->
+- When build-webhooks-exe push paths lag pull_request, mirror gitjobs+freeze on push and pin with jeeves path-filter test like FR #13762.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

@@ -27,12 +27,12 @@ def test_fr9558_accept_clears_other_nicks_hold(tmp_path: Path, monkeypatch):
     row = {
         "repo": REPO,
         "task": "FR",
-        "id": "#9526",
-        "title": "host heal",
+        "id": "#9558",
+        "title": "FR #9558 seat-hold clears when ACC moves",
         "offered_to": NICK_B,
         "offered_ts": _iso(now),
         "offered_channel": "#redqueen",
-        "line": f"FR {REPO}#9526",
+        "line": f"FR {REPO}#9558",
     }
     gitclaim._write_queue(
         gitclaim.queue_path(home),
@@ -40,13 +40,13 @@ def test_fr9558_accept_clears_other_nicks_hold(tmp_path: Path, monkeypatch):
     )
     # Orphan offer hold for A while B is the current offered_to.
     gitclaim.note_seat_hold(
-        home, NICK_A, {"repo": REPO, "task": "FR", "id": "#9526"}, via="offer"
+        home, NICK_A, {"repo": REPO, "task": "FR", "id": "#9558"}, via="offer"
     )
     assert gitclaim._seat_key(NICK_A) in gitclaim._load_seat_holds_unlocked(home)
 
     st, job = gitclaim.accept_offered(home, NICK_B, "#redqueen")
     assert st == "ok"
-    assert job and job.get("id") == "#9526"
+    assert job and job.get("id") == "#9558"
 
     holds = gitclaim._load_seat_holds_unlocked(home)
     assert gitclaim._seat_key(NICK_A) not in holds
@@ -54,7 +54,7 @@ def test_fr9558_accept_clears_other_nicks_hold(tmp_path: Path, monkeypatch):
     assert gitclaim._seat_key(NICK_B) not in holds
     assert gitclaim.seat_open_job(home, NICK_A, now) == ""
     busy_b = gitclaim.seat_open_job(home, NICK_B, now)
-    assert "9526" in busy_b or "FR" in busy_b
+    assert "9558" in busy_b or "FR" in busy_b
 
 
 def test_fr9558_purge_orphan_hold_when_acc_other_nick(tmp_path: Path, monkeypatch):
@@ -64,17 +64,17 @@ def test_fr9558_purge_orphan_hold_when_acc_other_nick(tmp_path: Path, monkeypatc
     accepted = {
         "repo": REPO,
         "task": "FR",
-        "id": "#9526",
+        "id": "#9558",
         "nick": NICK_B,
         "accepted_ts": _iso(now),
-        "line": f"FR {REPO}#9526",
+        "line": f"FR {REPO}#9558",
     }
     gitclaim._write_queue(
         gitclaim.queue_path(home),
         {"v": 1, "unaccepted": [], "accepted": [accepted], "done": []},
     )
     gitclaim.note_seat_hold(
-        home, NICK_A, {"repo": REPO, "task": "FR", "id": "#9526"}, via="offer"
+        home, NICK_A, {"repo": REPO, "task": "FR", "id": "#9558"}, via="offer"
     )
     assert gitclaim._seat_key(NICK_A) in gitclaim._load_seat_holds_unlocked(home)
 
@@ -93,7 +93,7 @@ def test_fr9558_note_hold_clears_other_nicks_for_same_job(tmp_path: Path):
         gitclaim.queue_path(home),
         {"v": 1, "unaccepted": [], "accepted": [], "done": []},
     )
-    job = {"repo": REPO, "task": "FR", "id": "#9526"}
+    job = {"repo": REPO, "task": "FR", "id": "#9558"}
     gitclaim.note_seat_hold(home, NICK_A, job, via="offer")
     gitclaim.note_seat_hold(home, NICK_B, job, via="offer")
     holds = gitclaim._load_seat_holds_unlocked(home)

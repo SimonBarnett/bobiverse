@@ -16,7 +16,7 @@ namespace BobDialogs
     {
         // Shared with --dump-weights-columns (exact order is BOB-12 S1 acceptance).
         public static readonly string[] McpIds = new string[] {
-            "plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp", "hours-mcp",
+            "plan-mcp", "priority-mcp", "bob-mcp", "jeeves-mcp", "ask-mcp", "hours-mcp",
             "workiq", "aws-mcp", "ionoscloud-docs"
         };
 
@@ -44,6 +44,7 @@ namespace BobDialogs
             { "workiq", new[] { "Work IQ", "https://workiq.svc.cloud.microsoft/mcp", "Outlook mail, calendar, and Teams as the signed-in user" } },
             { "aws-mcp", new[] { "AWS", "https://aws-mcp.us-east-1.api.aws/mcp", "AWS account tools" } },
             { "ionoscloud-docs", new[] { "IONOS Cloud docs", "https://docs.ionos.com/cloud/~gitbook/mcp", "IONOS Cloud public documentation" } },
+            { "ask-mcp", new[] { "Ask", "https://ask-mcp.ntsa.uk/mcp", "Ask support-call processing" } },
         };
         Dictionary<string, Dictionary<string, bool>> mcpByAgent =
             new Dictionary<string, Dictionary<string, bool>>(StringComparer.OrdinalIgnoreCase);
@@ -531,12 +532,12 @@ namespace BobDialogs
             for (int m = 0; m < mcpIdOrder.Count; m++)
             {
                 string id = mcpIdOrder[m];
+                string shown;
+                if (!mcpDescs.TryGetValue(id, out shown) || shown.Length == 0) continue;
                 bool on;
                 if (!flags.TryGetValue(id, out on)) on = false;
                 string name;
                 if (!mcpNames.TryGetValue(id, out name) || name.Length == 0) name = id;
-                string desc;
-                if (!mcpDescs.TryGetValue(id, out desc)) desc = "";
                 CheckBox box = new CheckBox();
                 box.Name = "weightsMcpCheck";
                 box.Tag = id;
@@ -548,7 +549,7 @@ namespace BobDialogs
                 y += 22;
                 Label descLab = new Label();
                 descLab.Name = "weightsMcpDescription";
-                descLab.Text = desc;
+                descLab.Text = shown;
                 descLab.AutoSize = true;
                 descLab.MaximumSize = new Size(720, 0);
                 descLab.ForeColor = Color.FromArgb(90, 106, 122);
@@ -579,6 +580,12 @@ namespace BobDialogs
             {
                 status.ForeColor = Color.Firebrick;
                 status.Text = "MCP URL must start with http:// or https://";
+                return;
+            }
+            if (desc.Length == 0)
+            {
+                status.ForeColor = Color.Firebrick;
+                status.Text = "MCP description is required";
                 return;
             }
             if (mcpIdOrder == null) mcpIdOrder = new List<string>(McpIds);
@@ -907,7 +914,7 @@ namespace BobDialogs
                 string url;
                 if (!mcpUrls.TryGetValue(ids[m], out url)) url = "";
                 string desc;
-                if (!mcpDescs.TryGetValue(ids[m], out desc)) desc = "";
+                if (!mcpDescs.TryGetValue(ids[m], out desc) || desc.Length == 0) continue;
                 row["mcp-name:" + ids[m]] = name;
                 row["mcp-url:" + ids[m]] = url;
                 row["mcp-desc:" + ids[m]] = desc;

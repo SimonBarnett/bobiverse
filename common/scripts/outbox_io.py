@@ -1,11 +1,69 @@
-"""Shared outbox.txt append helpers (FR #13759 / #14135)."""
+"""Shared outbox.txt append helpers (FR #13759 / #14135 / #14578 / #14677)."""
 from __future__ import annotations
 
 import contextlib
 import errno
 import os
+import re
 import time
 from pathlib import Path
+
+_ACK_RX = re.compile(r"(?i)^ACK\b")
+_DONE_RX = re.compile(r"(?i)^DONE\b")
+_FREE_RX = re.compile(r"(?i)^(NACK|GIVEUP)\b")
+_JOB_VERB_RX = re.compile(r"(?i)\b(ACK|DONE|NACK|GIVEUP)\b")
+_PRIVMSG_RX = re.compile(r"(?is)^PRIVMSG\s+\S+\s+:(.*)$")
+_BARE_REASON_RX = re.compile(
+    r"(?i)^(reason=|require_machine=|duplicate of #|busy, holding )"
+)
+
+
+def outbox_extract_payload(line: str) -> str:
+    """Chat payload from a drain line (strip optional ``PRIVMSG <target> :``)."""
+    t = (line or "").strip()
+    m = _PRIVMSG_RX.match(t)
+    return (m.group(1) if m else t).strip()
+
+
+def _bare_shop_wire_allowed(payload: str) -> bool:
+    """True for program/agent bare lines that are valid shop wire (not prose). FR #14677."""
+    if _ACK_RX.match(payload) or _DONE_RX.match(payload) or _FREE_RX.match(payload):
+        return True
+    if _BARE_REASON_RX.match(payload):
+        return True
+    return False
+
+
+def outbox_append_refuse_reason(text: str) -> str | None:
+    """Why an append must not be written (multiline / polluted wire). FR #14578 / #14677."""
+    raw = "" if text is None else str(text)
+    if not raw.strip():
+        return "empty"
+    if "\n" in raw or "\r" in raw:
+        return "multiline"
+    return outbox_send_refuse_reason(raw.strip())
+
+
+def outbox_send_refuse_reason(line: str) -> str | None:
+    """Why a drained outbox line must not hit IRC (polluted wire). FR #14578 / #14677."""
+    ln = (line or "").strip()
+    if not ln:
+        return "empty"
+    payload = outbox_extract_payload(ln)
+    if re.match(r"(?i)^PRIVMSG\s+\S+\s*:", ln) is None:
+        # Bare lines are program job-wire or chair reason tags only (FR #14677).
+        if _bare_shop_wire_allowed(payload):
+            return None
+        if len(payload) > 400:
+            return "overlong bare line"
+        return "non-wire bare line"
+    if any(ord(c) < 32 and c not in "\t" for c in payload):
+        return "control-char"
+    if _JOB_VERB_RX.search(payload) and not (
+        _ACK_RX.match(payload) or _DONE_RX.match(payload) or _FREE_RX.match(payload)
+    ):
+        return "embedded job-wire"
+    return None
 
 
 def outbox_needs_leading_newline(path: Path) -> bool:

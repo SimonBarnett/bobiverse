@@ -1670,6 +1670,49 @@ def _lesson_overlaps_product_acceptance(lesson: str, product_blob: str) -> bool:
     return lesson_covered_by_existing_md(product_blob, lesson)
 
 
+# FR #14608 / FR #14577: skip harvest restatements of the wrong-book pin playbook when the
+# acceptance module is on main (lesson line only; summary citations must not qualify).
+_FR14577_REPO = "SimonBarnett/bobiverse"
+_FR14577_ACCEPTANCE_TEST = "common/tests/test_fr14577_harvest_tip_14551_cleanup.py"
+
+
+def _normalize_harvest_lesson_line(text: str) -> str:
+    return re.sub(r"\s+", " ", str(text or "").strip().lower())
+
+
+def _lesson_line_fr14577_wrong_book_restatement(lesson: str) -> bool:
+    """True when the lesson line restates FR #14577 pre-PASS wrong-book pin checks."""
+    line = _normalize_harvest_lesson_line(lesson)
+    if not line:
+        return False
+    if "before pass" not in line:
+        return False
+    if not re.search(r"wrong[-\s]book", line):
+        return False
+    if "forbidden" not in line or "needle" not in line or "absent" not in line:
+        return False
+    if "harvest" not in line or "skill" not in line:
+        return False
+    has_test_ref = bool(
+        re.search(r"\btest_fr14577(?:_harvest_tip_14551_cleanup)?\b", line)
+    )
+    has_moved_playbook = "moved playbook" in line and "job-mrb" in line
+    return has_test_ref or has_moved_playbook
+
+
+def _fr14577_wrong_book_harvest_lesson_covered(
+    filer: Any, repo: str, lesson: str
+) -> bool:
+    if str(repo or "").strip().lower() != _FR14577_REPO.lower():
+        return False
+    if not _lesson_line_fr14577_wrong_book_restatement(lesson):
+        return False
+    body = str(_filer_get_file(filer, repo, _FR14577_ACCEPTANCE_TEST) or "")
+    if not body.strip():
+        return False
+    return "FORBIDDEN_HARVEST" in body
+
+
 def _closed_fr_product_acceptance_on_main(
     filer: Any,
     repo: str,
@@ -1705,11 +1748,13 @@ def harvest_lesson_restates_merged_product_fr(
     filer: Any, repo: str, lesson: str, cite_blob: str
 ) -> bool:
     """True when a closed cited product FR is already on main (FR #13644)."""
-    getter = getattr(filer, "get_issue_state", None)
-    if not callable(getter):
-        return False
     target = str(repo or "").strip()
     if not target:
+        return False
+    if _fr14577_wrong_book_harvest_lesson_covered(filer, target, lesson):
+        return True
+    getter = getattr(filer, "get_issue_state", None)
+    if not callable(getter):
         return False
     blob = f"{lesson}\n{cite_blob}"
     fr_nums = cited_bobiverse_fr_numbers(blob)
@@ -1733,11 +1778,13 @@ def merged_product_fr_covered_tip_markers(
     """On-main product acceptance markers for a merged FR lesson (FR #14044)."""
     markers: list[str] = []
     seen: set[str] = set()
-    getter = getattr(filer, "get_issue_state", None)
-    if not callable(getter):
-        return markers
     target = str(repo or "").strip()
     if not target:
+        return markers
+    if _fr14577_wrong_book_harvest_lesson_covered(filer, target, lesson):
+        return [f"product-fr-14577", f"product-main:{_FR14577_ACCEPTANCE_TEST}"]
+    getter = getattr(filer, "get_issue_state", None)
+    if not callable(getter):
         return markers
     blob = f"{lesson}\n{cite_blob}"
     for num in cited_bobiverse_fr_numbers(blob):
@@ -1947,6 +1994,65 @@ def _token_in_haystack(token: str, hay: str) -> bool:
     return False
 
 
+_FR_REOFFER_DONE_PLAYBOOK_RE = re.compile(
+    r"(?i)(?:"
+    r"re[- ]?offered(?:\s+or\s+already[- ]covered|\s+covered)?\s+fr\b|"
+    r"re[- ]?offered\s+fr\b|"
+    r"already[- ]covered\s+fr\b"
+    r")"
+)
+
+
+def _fr_reoffer_done_playbook_lesson(text: str) -> bool:
+    """FR #14661: re-offered FR + Closes/closingIssuesReferences + DONE playbooks."""
+    t = _normalize_lesson_key(text)
+    if not _FR_REOFFER_DONE_PLAYBOOK_RE.search(t):
+        return False
+    if "done" not in t:
+        return False
+    return bool(
+        "closingissuesreferences" in t
+        or ("closes" in t and ("merged" in t or " pr" in f" {t} "))
+        or "already-covered" in t
+        or "already covered" in t
+    )
+
+
+def _fr_reoffer_playbook_lessons_match(left: str, right: str) -> bool:
+    """FR #14661: abbreviated twins for re-offered FR DONE-without-re-implement lessons."""
+    if not _fr_reoffer_done_playbook_lesson(left) and not _fr_reoffer_done_playbook_lesson(
+        right
+    ):
+        return False
+    s = _normalize_lesson_key(left)
+    L = _normalize_lesson_key(right)
+    if not re.search(r"(?i)re[- ]?offered|already[- ]covered", s) or not re.search(
+        r"(?i)re[- ]?offered|already[- ]covered", L
+    ):
+        return False
+    anchors = (
+        "closingissuesreferences",
+        "closes",
+        "merged",
+        "done",
+        "implement",
+        "verify",
+    )
+    sa = {a for a in anchors if a in s}
+    sb = {a for a in anchors if a in L}
+    if "done" not in sa or "done" not in sb:
+        return False
+    close_ok = (
+        ("closingissuesreferences" in sa and "closingissuesreferences" in sb)
+        or ("closes" in sa and "closes" in sb)
+        or ("closingissuesreferences" in sa and "closes" in sb)
+        or ("closes" in sa and "closingissuesreferences" in sb)
+    )
+    if not close_ok:
+        return False
+    return len(sa & sb) >= 3
+
+
 def _shorter_lesson_covered_by_longer(shorter: str, longer: str) -> bool:
     """FR #4865: abbreviated restatement of a longer bullet already on main."""
     s = _normalize_lesson_key(shorter)
@@ -1954,6 +2060,8 @@ def _shorter_lesson_covered_by_longer(shorter: str, longer: str) -> bool:
     if not s or not L:
         return False
     if s in L:
+        return True
+    if _fr_reoffer_playbook_lessons_match(shorter, longer):
         return True
     tokens = _lesson_sig_tokens(s)
     if not tokens:
@@ -2000,6 +2108,8 @@ def lesson_covered_by_existing_md(existing_md: str, lesson: str) -> bool:
         if len(key) <= len(bkey):
             if _shorter_lesson_covered_by_longer(lesson, bullet):
                 return True
+        elif _fr_reoffer_playbook_lessons_match(lesson, bullet):
+            return True
         # Do not drop a more-specific (longer) new lesson when main only has
         # a short form --- that is a real upgrade, not a twin.
     return False
@@ -2197,6 +2307,10 @@ def filter_harvest_wrong_book_lessons(
                 and "fr #13967" in fleet_key
             ):
                 continue
+        if _fr_reoffer_done_playbook_lesson(line):
+            fr_path = SKILL_BOOK_PATHS["bobiverse-bob-job-fr"]
+            if lesson_covered_on_skill_book_path(filer, repo, fr_path, line):
+                continue
         alt_book, alt_path = resolve_skill_book(
             skill_book="harvest",
             title="",
@@ -2391,6 +2505,10 @@ def harvest_lesson_title_stems_match(title_a: str, title_b: str) -> bool:
     """True when two harvest-lesson titles share a long stem (not a short substring)."""
     sa = harvest_lesson_title_stem(title_a)
     sb = harvest_lesson_title_stem(title_b)
+    if sa.startswith("re-offered fr") and sb.startswith("re-offered fr"):
+        if "closingissuesreferences" in sa and "closingissuesreferences" in sb:
+            n = min(len(sa), len(sb), 40)
+            return n >= 24 and sa[:n] == sb[:n]
     if len(sa) < 28 or len(sb) < 28:
         return False
     if sa in sb or sb in sa:
@@ -3120,6 +3238,100 @@ def filter_mrb_fr_digest_hold_lessons_by_main_tip_incidents(
     """Drop held fr-digest MRB lessons already on bobiverse-bob-job-mrb (FR #14501)."""
     return _filter_lessons_by_tip_incident_class(
         main_md, lessons, mrb_fr_digest_hold_covered_tip_marker_for_lesson
+    )
+
+
+_LESSON_CITED_INTAKE_ID_RE = re.compile(r"(?i)\bintake\s+`?(in_[0-9a-fA-F]+)")
+
+
+def cited_intake_ids_in_lesson(lesson: str) -> list[str]:
+    """Intake ids named in a lesson bullet (e.g. MRB #N / intake in_abc)."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for m in _LESSON_CITED_INTAKE_ID_RE.finditer(str(lesson or "")):
+        iid = str(m.group(1) or "").strip().lower()
+        if iid and iid not in seen:
+            seen.add(iid)
+            out.append(iid)
+    return out
+
+
+def harvest_tip_anchor_for_intake_id(intake_id: str) -> str:
+    """Canonical harvest-tip anchor id for a cited intake receipt id."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", str(intake_id or "").strip()).strip("-")
+    if not safe:
+        return ""
+    if safe.startswith("intake-"):
+        return safe
+    return f"intake-{safe}"
+
+
+def cited_intake_covered_tip_marker_for_lesson(
+    main_md: str, lesson: str
+) -> str:
+    """On-main harvest-tip anchor when the lesson cites that intake id (FR #14636)."""
+    blocks = harvest_tip_blocks_in_text(main_md)
+    if not blocks:
+        return ""
+    for iid in cited_intake_ids_in_lesson(lesson):
+        anchor = harvest_tip_anchor_for_intake_id(iid)
+        if not anchor:
+            continue
+        for on_main in blocks:
+            if on_main == anchor or on_main.startswith(anchor):
+                return on_main
+    return ""
+
+
+def filter_lessons_cited_intake_on_main(
+    main_md: str, lessons: list[str]
+) -> tuple[list[str], list[str]]:
+    """Drop lessons whose cited intake id already has a harvest-tip on main."""
+    return _filter_lessons_by_tip_incident_class(
+        main_md, lessons, cited_intake_covered_tip_marker_for_lesson
+    )
+
+
+def _late_merged_mrb_incident_class(lesson: str) -> str:
+    """Late-merge / merges-before-MRB PASS-without-merge playbook (FR #14636)."""
+    t = str(lesson or "")
+    low = _normalize_lesson_key(t)
+    if not low:
+        return ""
+    if re.search(r"(?i)late[- ]merged\s+mrb", t):
+        return "late_merged_mrb_playbook"
+    if re.search(r"(?i)pr\s+merges?\s+before\s+mrb", t):
+        has_pass = "pass board" in low or "passboard" in low.replace(" ", "")
+        has_sha = "head sha" in low or "headsha" in low.replace(" ", "")
+        has_merge_gate = (
+            "mrb_merge_gate" in low
+            or "merge gate" in low
+            or "without merge" in low
+            or "no merge" in low
+        )
+        if has_pass and has_sha and has_merge_gate:
+            return "late_merged_mrb_playbook"
+    return ""
+
+
+def late_merged_mrb_covered_tip_marker_for_lesson(
+    main_md: str, lesson: str
+) -> str:
+    """On-main harvest-tip or skill bullet for late-merged MRB playbooks."""
+    return _covered_tip_marker_for_lesson_incident(
+        main_md,
+        lesson,
+        _late_merged_mrb_incident_class,
+        scan_skill_bullets=True,
+    )
+
+
+def filter_late_merged_mrb_lessons_by_main_tip_incidents(
+    main_md: str, lessons: list[str]
+) -> tuple[list[str], list[str]]:
+    """Drop thin late-merge MRB lessons already on bobiverse-bob-job-mrb (FR #14636)."""
+    return _filter_lessons_by_tip_incident_class(
+        main_md, lessons, late_merged_mrb_covered_tip_marker_for_lesson
     )
 
 
@@ -4922,14 +5134,8 @@ def derive_monitor_idle_seats_missing_queue_dedupe_key(title: str, body: str) ->
     return None
 
 
-def normalize_message_for_dedupe(title: str, body: str) -> str:
-    """Deterministic message text for FR #6196 / #8019 fingerprint fallback.
-
-    Strip only known volatile tokens (timestamps, machine-pid nicks, intake/request
-    ids, lag_s, elapsed_ms, job ids). Keep error text, codes, types, paths, and
-    other numbers. Exact match only - no fuzzy merge.
-    """
-    text = f"{title or ''}\n{body or ''}"
+def _normalize_intake_text_volatile(text: str) -> str:
+    """Strip volatile tokens shared by title and body for msgfp dedupe."""
     # Seat GIVEUP/NACK log tails differ per job. The class is the header.
     text = re.sub(
         r"----\s*log tail\s*----.*?(?=\n---|\n_via-intake|\Z)",
@@ -4980,9 +5186,14 @@ def normalize_message_for_dedupe(title: str, body: str) -> str:
         " ",
         text,
     )
+    return text
+
+
+def _normalize_intake_seat_shapes(text: str, *, strip_trailing_machine_pid: bool) -> str:
+    """Normalize stall/seat nick shapes; optional generic -<pid> strip (body only)."""
     # Stall titles: stall:<detector>:<machine>-<pid> -> stall:<detector>:<machine>
     text = re.sub(
-        r"\b(stall:[a-z0-9_-]+:)([a-z0-9_.]+)-(\d+)\b",
+        r"\b(stall:[a-z0-9_-]+:)([a-z0-9_.-]+)-(\d+)\b",
         r"\1\2",
         text,
         flags=re.IGNORECASE,
@@ -5001,14 +5212,36 @@ def normalize_message_for_dedupe(title: str, body: str) -> str:
         text,
         flags=re.IGNORECASE,
     )
-    # Other seat nicks: 4+ digit PID; skip fr/pr/mrb/fix/issue short prefixes
-    text = re.sub(
-        r"\b(?!(?:fr|pr|mrb|fix|issue|cv|wp|v)-)([a-z][a-z0-9_.]{1,})-(\d{4,})\b",
-        r"\1",
-        text,
-        flags=re.IGNORECASE,
+    if strip_trailing_machine_pid:
+        # Other seat nicks: 4+ digit PID; skip fr/pr/mrb/fix/issue short prefixes
+        text = re.sub(
+            r"\b(?!(?:fr|pr|mrb|fix|issue|cv|wp|v)-)([a-z][a-z0-9_.]{1,})-(\d{4,})\b",
+            r"\1",
+            text,
+            flags=re.IGNORECASE,
+        )
+    return text
+
+
+def normalize_message_for_dedupe(title: str, body: str) -> str:
+    """Deterministic message text for FR #6196 / #8019 fingerprint fallback.
+
+    Strip only known volatile tokens (timestamps, machine-pid nicks, intake/request
+    ids, lag_s, elapsed_ms, job ids). Keep error text, codes, types, paths, and
+    other numbers. Exact match only - no fuzzy merge.
+
+    FR #14644: generic trailing -<pid> stripping applies to the body only so
+    intake titles like ``zmed-alive-1612`` stay distinct from ``zmed-alive-140211``.
+    """
+    title_part = _normalize_intake_seat_shapes(
+        _normalize_intake_text_volatile(title or ""),
+        strip_trailing_machine_pid=False,
     )
-    text = re.sub(r"\s+", " ", text).strip().lower()
+    body_part = _normalize_intake_seat_shapes(
+        _normalize_intake_text_volatile(body or ""),
+        strip_trailing_machine_pid=True,
+    )
+    text = re.sub(r"\s+", " ", f"{title_part}\n{body_part}").strip().lower()
     return text
 
 
@@ -6201,6 +6434,13 @@ def file_submission(
                         if mk not in seen_markers:
                             seen_markers.add(mk)
                             covered_markers.append(mk)
+                new_lessons, cited_intake_markers = filter_lessons_cited_intake_on_main(
+                    main_branch_md, new_lessons
+                )
+                for mk in cited_intake_markers:
+                    if mk not in seen_markers:
+                        seen_markers.add(mk)
+                        covered_markers.append(mk)
                 if skill_path_n == SKILL_BOOK_PATHS.get("bobiverse-bob-job-mrb"):
                     new_lessons, mrb_markers = (
                         filter_mrb_fr_digest_hold_lessons_by_main_tip_incidents(
@@ -6208,6 +6448,15 @@ def file_submission(
                         )
                     )
                     for mk in mrb_markers:
+                        if mk not in seen_markers:
+                            seen_markers.add(mk)
+                            covered_markers.append(mk)
+                    new_lessons, late_mrb_markers = (
+                        filter_late_merged_mrb_lessons_by_main_tip_incidents(
+                            main_branch_md, new_lessons
+                        )
+                    )
+                    for mk in late_mrb_markers:
                         if mk not in seen_markers:
                             seen_markers.add(mk)
                             covered_markers.append(mk)

@@ -57,3 +57,17 @@ def test_fr13881_unknown_without_tui_gets_missing_exit_file():
         _exit_reason("ok\nstill working\n", "unknown")
         == "agent exited before exit code was recorded (agent.exit missing)"
     )
+
+
+def _is_transient(reason: str) -> bool:
+    text = (reason or "").strip().lower()
+    return text in (
+        "agent exited while still thinking",
+        "agent exited during session start",
+    )
+
+
+def test_fr14572_session_abort_is_transient_not_giveup_class():
+    assert _is_transient(_session_abort_reason("Thinking about it"))
+    assert _is_transient(_exit_reason(ISSUE_13881_BLOB, "unknown"))
+    assert not _is_transient("http-400")

@@ -444,6 +444,15 @@ def _norm_sha(sha: str) -> str:
     return (sha or "").strip().lower()
 
 
+GIT_OID_HEX_LEN = 40
+
+
+def is_full_git_oid(sha: str) -> bool:
+    """True when ``sha`` is exactly 40 lowercase/uppercase hex digits (FR #14700)."""
+    s = _norm_sha(sha)
+    return len(s) == GIT_OID_HEX_LEN and all(c in "0123456789abcdef" for c in s)
+
+
 def shas_match(a: str, b: str) -> bool:
     """True when full SHAs equal or one is a matching short prefix of the other."""
     x, y = _norm_sha(a), _norm_sha(b)
@@ -459,20 +468,33 @@ def parse_pass_sha_from_text(text: str) -> str | None:
     """Extract the PASSed head SHA from an MRB PASS / merge-on-green comment."""
     if not text:
         return None
+    board = list(PASS_BOARD_RE.finditer(text))
+    if board:
+        # Last explicit ``MRB PASS @ sha`` line in the comment wins (FR #14700).
+        return _norm_sha(board[-1].group(1))
     m = PASS_SHA_RE.search(text)
-    if m:
-        return _norm_sha(m.group(1))
+    if not m:
+        return None
+    sha = _norm_sha(m.group(1))
+    # Secondary patterns (headOid, passed sha, merge-on-green pending) require full OID.
+    if is_full_git_oid(sha):
+        return sha
     return None
 
 
 def parse_pass_sha_from_comments(comments: list[dict] | None) -> str | None:
     """Prefer the newest comment that names an MRB PASS / merge-on-green SHA."""
     ordered = sorted(list(comments or []), key=mrb_merge_gate._created, reverse=True)
+    fallback = ""
     for c in ordered:
         sha = parse_pass_sha_from_text(mrb_merge_gate._body(c))
-        if sha:
+        if not sha:
+            continue
+        if is_full_git_oid(sha):
             return sha
-    return None
+        if not fallback:
+            fallback = sha
+    return fallback or None
 
 
 def newest_mrb_board(comments: list[dict] | None) -> tuple[str, str] | None:
@@ -486,9 +508,9 @@ def newest_mrb_board(comments: list[dict] | None) -> tuple[str, str] | None:
         fail = FAIL_SHA_RE.search(text or "")
         if fail:
             return ("FAIL", _norm_sha(fail.group(1)))
-        ok = PASS_BOARD_RE.search(text or "")
-        if ok:
-            return ("PASS", _norm_sha(ok.group(1)))
+        boards = list(PASS_BOARD_RE.finditer(text or ""))
+        if boards:
+            return ("PASS", _norm_sha(boards[-1].group(1)))
     return None
 
 

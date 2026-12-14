@@ -15028,8 +15028,16 @@ def append_outbox_line(path: Path | str, text: str, *, retries: int = 8, delay_s
     FR #4363: drain_outbox uses os.replace while agents append; retry briefly so a
     concurrent replace / recreate does not drop ACK/DONE. Prefer share-safe writers
     (Add-BobiverseOutboxLine.ps1) on the PowerShell side.
+    FR #14578 / #14677: refuse multiline / non-wire payloads so thinking never glues to or pollutes DONE.
     """
     p = Path(path)
+    if str(_common_scripts_dir()) not in sys.path:
+        sys.path.insert(0, str(_common_scripts_dir()))
+    from outbox_io import outbox_append_refuse_reason
+
+    refuse = outbox_append_refuse_reason(text)
+    if refuse:
+        return False
     line = text.rstrip("\r\n") + "\n"
     for i in range(max(1, int(retries))):
         try:
@@ -22912,6 +22920,10 @@ def drain_outbox(
     ensure_outbox(path)
     n = 0
     unsent: list[str] = []
+    if str(_common_scripts_dir()) not in sys.path:
+        sys.path.insert(0, str(_common_scripts_dir()))
+    from outbox_io import outbox_send_refuse_reason
+
     try:
         for ln in tmp.read_text(encoding="utf-8-sig", errors="replace").splitlines():
             ln = ln.strip()
@@ -22935,6 +22947,11 @@ def drain_outbox(
                         ln = payload
             if _OUT_BORED_RX.match(payload):  # t770u: !bored is posted by the exe ONLY, never by the model
                 log("outbox: refused agent-written !bored (the exe posts it)")
+                continue
+            pollute = outbox_send_refuse_reason(ln)
+            if pollute:
+                preview = _scrub(one_line(payload, 80))
+                log(f"outbox: refused {pollute} ({len(payload)} chars): {preview}")
                 continue
             # FR #4730: drop replayed ACK for a finished job before it hits IRC; still bookkeep.
             if may_send is not None:

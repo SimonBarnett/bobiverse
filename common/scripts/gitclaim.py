@@ -4875,6 +4875,20 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14585"),
     # FR #14586: offer-gap — #14131 mis-offered to redqueen-cursor1; routing meta only.
     ("simonbarnett/bobiverse", "#14586"),
+    # FR #14671: repeat offer-gap — #14131 offered to redqueen-cursor2; routing meta only.
+    ("simonbarnett/bobiverse", "#14671"),
+    # FR #14672: repeat offer-gap — #14131 re-offered to flamingo-cursor1; routing meta only.
+    ("simonbarnett/bobiverse", "#14672"),
+    # FR #14676: repeat offer-gap — #14131 re-offered to redqueen-cursor1 after PR #14614; routing meta only.
+    ("simonbarnett/bobiverse", "#14676"),
+    # FR #14587: offer-gap — #14359 needs-walrus offered to redqueen-cursor1; routing meta only.
+    ("simonbarnett/bobiverse", "#14587"),
+    # FR #14591: offer-gap — #14359 sticky re-offer to flamingo-cursor2 despite needs-walrus.
+    ("simonbarnett/bobiverse", "#14591"),
+    # FR #14670: offer-gap — #14359 needs-walrus offered to redqueen-cursor2; routing meta only.
+    ("simonbarnett/bobiverse", "#14670"),
+    # FR #14680: repeat offer-gap — #14359 needs-walrus offered to redqueen-cursor1; routing meta only.
+    ("simonbarnett/bobiverse", "#14680"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
@@ -5068,6 +5082,14 @@ def infer_bobiverse_install_provenance_machine(
     if m_canon:
         return _machine_id_from_install_provenance_capture(m_canon.group(1))
     blob = str(body or "")
+    # FR #14671: chair-filed lag receipts keep require_machine at body top; honor
+    # with the marker even when QUEUE_BODY_LIMIT drops install_provenance_lag prose.
+    if _INSTALL_PROVENANCE_LAG_CHAIR_MARKER.lower() in blob.lower():
+        m_pin = _REQUIRE_MACHINE_PIN_LINE_RE.search(blob)
+        if m_pin:
+            pinned = _machine_id_from_install_provenance_capture(m_pin.group(1))
+            if pinned:
+                return pinned
     if not re.search(r"(?i)install_provenance_lag", blob):
         return ""
     if not _INSTALL_PROVENANCE_MONITOR_BODY_RE.search(blob):
@@ -8384,6 +8406,13 @@ def _sweep_closed_pr_digest_doing(home: Path, repo: str, ident: str) -> int:
     return cleared
 
 
+def _drop_gitjobs_closed_pull(repo: str, ident: str) -> int:
+    """FR #14567: closed GitHub pull must not stay offerable in gitjobs SQL."""
+    import gitjobs_store as _gjs
+
+    return int(_gjs.drop_closed_pull_jobs(repo, ident) or 0)
+
+
 def apply_queue_event(home: Path, claim: GitClaim) -> str:
     """Apply one deterministic queue transition.
 
@@ -8433,6 +8462,9 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                     # FR #10110: a closed PR with no queue row still idles stale digest seats.
                     with contextlib.suppress(Exception):
                         _sweep_closed_pr_digest_doing(home, claim.repo, claim.id)
+                    # FR #14567: drop SQL unaccepted/accepted even when prune skip fired.
+                    with contextlib.suppress(Exception):
+                        _drop_gitjobs_closed_pull(claim.repo, claim.id)
                 elif claim.event == "issues" and claim.action == "closed":
                     # FR #11201 / #4624: ledger stamps even when the queue had no row.
                     with contextlib.suppress(Exception):
@@ -8502,6 +8534,9 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                 # FR #10110: also idle seats whose done/accepted row is gone.
                 with contextlib.suppress(Exception):
                     _sweep_closed_pr_digest_doing(home, claim.repo, claim.id)
+                # FR #14567: SQL offer source must drop the closed pull.
+                with contextlib.suppress(Exception):
+                    _drop_gitjobs_closed_pull(claim.repo, claim.id)
             elif claim.event == "issues" and claim.action == "closed":
                 # FR #4415: same for closed issues (FR/PR rows dropped).
                 with contextlib.suppress(Exception):
@@ -24069,6 +24104,9 @@ def accept_offered(home: Path, nick: str, channel: str) -> tuple[str, dict | Non
                 except OSError:
                     return "error", None
                 return "twin", holding
+            cand = doc["unaccepted"][idx]
+            if row_blocked_for_machine(cand, canon):
+                return "refused", None
             job = dict(doc["unaccepted"].pop(idx))
             job["nick"] = canon
             job["channel"] = bobreport.normalize_channel(channel) if channel else ""
@@ -25367,11 +25405,11 @@ def resync_from_github(
                         fix_skip_main_red=fix_skip_main_red,
                     )
                     skipped_open_pulls.add((repo, f"#{num}"))
-                    print(
-                        f"resync FR #9924 CI-red reset MRB→FIX {repo}#{num} "
-                        f"holders={','.join(holders_9924)} result={fix_result}",
-                        flush=True,
+                    _line = (
+                        f"resync FR #9924 CI-red reset MRB->FIX {repo}#{num} "
+                        f"holders={','.join(holders_9924)} result={fix_result}"
                     )
+                    print(_line.encode("ascii", "backslashreplace").decode("ascii"), flush=True)
                     continue
             pass_sha = _merge_on_green_pass_sha(home, repo, num)
             # FR #4661: ledger race --- done[] PASS + auto_merge tip still ci-wait.

@@ -30,15 +30,15 @@ def test_drain_logs_sent_line_with_char_count(tmp_path):
     assert "password=" not in hit[0].lower()
 
 
-def test_drain_logs_plain_line_as_shop_privmsg(tmp_path):
+def test_drain_refuses_non_wire_bare_prose(tmp_path):
+    """FR #14677: bare agent thinking must not ship as shop PRIVMSG."""
     path = tmp_path / "outbox.txt"
     path.write_text("hello shop\n", encoding="utf-8")
     logs: list[str] = []
-    assert bw.drain_outbox(path, FakeIrc(), logs.append) == 1
-    assert any(
-        m.startswith("outbox: sent PRIVMSG #win-mpre8vi4u6u (10 chars)") and "hello shop" in m
-        for m in logs
-    ), logs
+    irc = FakeIrc()
+    assert bw.drain_outbox(path, irc, logs.append) == 0
+    assert irc.sent == []
+    assert any("refused non-wire bare line" in m for m in logs), logs
 
 
 def test_drain_redacts_secrets_in_sent_log(tmp_path):

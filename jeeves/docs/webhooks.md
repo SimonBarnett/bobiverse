@@ -229,7 +229,7 @@ curl -sS -X POST "https://bob.ntsa.uk/bob/v1/jira" \
 
 ### Hours webhook (FR #3450) — no secret
 
-Agents POST partial work-time entries as source material for Priority timesheets. Nothing here writes to Priority. Day filters use **Europe/London**. Open entries with no heartbeat past `BOB_HOURS_OPEN_TIMEOUT_MIN` (default 120) become `auto_closed`. Store lives under digest home `hours/`. Canonical field names live here (FR #3673); agent skill books must match this schema.
+Agents POST partial work-time entries as source material for Priority timesheets. Nothing here writes to Priority. Day filters use **Europe/London**. Open entries with no heartbeat past `BOB_HOURS_OPEN_TIMEOUT_MIN` (default 120) become `auto_closed` with `end` at auto-close time and `duration_minutes` from `start` through that time (FR #14645; not the create-time `last_heartbeat` when the agent never heartbeats). Store lives under digest home `hours/`. Canonical field names live here (FR #3673); agent skill books must match this schema.
 
 **Agent field map (accepted vs rejected):**
 

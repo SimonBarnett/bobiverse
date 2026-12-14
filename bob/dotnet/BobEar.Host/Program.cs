@@ -135,6 +135,7 @@ public sealed class EarWorker : BackgroundService
             ServerPassword = EarSecret.Read(Path.Combine(root, "config", "ergo.password")),
             SaslUser = "bob-" + machine.Trim().ToLowerInvariant(),
             SaslPassword = EarSecret.Read(Path.Combine(home, "nickserv.password")),
+            Home = home,
             OutboxPath = Path.Combine(home, "outbox.txt"),
             PosPath = Path.Combine(home, "outbox.txt.pos"),
             CommandCount = catalog.Commands.Count,
