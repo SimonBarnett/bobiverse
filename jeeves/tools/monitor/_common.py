@@ -459,11 +459,16 @@ def resolve_chair_heal_home(
     fleet = accepted_digest_home_override()
     if local_thin and fleet is not None and (fleet / "queue.json").is_file():
         return Path(fleet), None
+    # FR #14702: non-chair overlay may still have a stale local queue.json; heal
+    # must use the live-report snapshot, not Admin ~/.jeeves ghosts.
+    prefer_live_stage = local_thin and (
+        not qpath.is_file() or overlay or source.startswith("live_report")
+    )
+    if prefer_live_stage and stage_parent is not None:
+        staged = stage_live_report_ops_home(stage_parent, payload)
+        if staged is not None:
+            return staged, None
     if local_thin and not qpath.is_file():
-        if stage_parent is not None:
-            staged = stage_live_report_ops_home(stage_parent, payload)
-            if staged is not None:
-                return staged, None
         return home, "non_chair_no_fleet_home"
     return home, None
 

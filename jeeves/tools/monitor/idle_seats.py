@@ -1390,17 +1390,6 @@ def main(argv=None) -> int:
             payload["findings"] = findings
     else:
         payload["intervene"] = None
-    if starve:
-        try:
-            import stall_filer as sf
-
-            chair, digest = resolve_homes(args)
-            heal = payload.get("chair_heal") if isinstance(payload.get("chair_heal"), dict) else {}
-            inter = payload.get("intervene") if isinstance(payload.get("intervene"), dict) else {}
-            if int(heal.get("pushed") or 0) > 0 or int(inter.get("written_count") or 0) > 0:
-                sf.clear_fingerprint_state(ops_home(chair, digest), IDLE_WITH_OPEN_WORK_FP)
-        except Exception:
-            pass
     return emit(payload, code)
 
 
