@@ -252,11 +252,16 @@ SELECT STRCAT(',"tform":', ITOA(TFORM), ',"tname":"', TNAME, '","oname":"', ONAM
 FROM FORMJOINS
 WHERE OFORM = :CUR AND TFORM = :TF
 ASCII ADDTO :BODY;
-SELECT STRCAT('","tcol":"', TCOL, '","weight":', ITOA(WEIGHT),
-',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
-FROM FORMJOINS
-WHERE OFORM = :CUR AND TFORM = :TF
-ASCII ADDTO :BODY;
+:JTCOL = '';
+:WGT = 0;
+SELECT TCOL INTO :JTCOL FROM FORMJOINS
+WHERE OFORM = :CUR AND TFORM = :TF;
+SELECT WEIGHT INTO :WGT FROM FORMJOINS
+WHERE OFORM = :CUR AND TFORM = :TF;
+SELECT STRCAT('","tcol":"', :JTCOL, '","weight":', ITOA(:WGT))
+FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
+FROM DUMMY ASCII ADDTO :BODY;
 :KIND = '/links';
 :BACK = 508;
 GOTO 200;
@@ -309,8 +314,8 @@ WHERE COLUMNS.TABLE = CATALOG.TABLE
 AND CATALOG.TNAME = (SELECT ENAME FROM EXEC WHERE EXEC = :CUR)
 AND COLUMNS.CNAME = :CNAME
 ASCII ADDTO :BODY;
-SELECT STRCAT('","width":', ITOA(COLUMNS.WIDTH), ',"size":', ITOA(COLUMNS.SIZE),
-',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
+/* COLUMNS has CNAME, TITLE, TYPE. WIDTH and SIZE are not columns, so those JSON numbers are 0. */
+SELECT STRCAT('","width":0,"size":0,"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
 FROM DUMMY ASCII ADDTO :BODY;
 :KIND = '/columns';
 :BACK = 515;
