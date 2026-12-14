@@ -207,3 +207,6 @@ def test_service_tests_do_not_call_command_suites():
     text = workflow.read_text(encoding="utf-8")
     assert "jeeves/service/tests" in text
     assert "commands/" not in text.split("pytest")[-1]
+    assert "dotnet publish" in text
+    assert "jeeves-service.dll" in text
+    assert "upload-artifact" in text
