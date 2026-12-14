@@ -14,9 +14,22 @@ META = {
 
 
 def test_all_ten_kinds_accepted_by_router():
+    assert len(bobairc.KINDS) == 10
     for kind in sorted(bobairc.KINDS):
         assert bobairc.is_airc_post_route(f"/bob/v1/airc/{kind}")
     assert not bobairc.is_airc_post_route("/bob/v1/airc/not-a-kind")
+
+
+def test_kind_type_defaults_for_exec_kinds():
+    store = bobairc.MemoryStore()
+    for kind, want in [("procedure", "P"), ("form", "F"), ("interface", "I")]:
+        code, raw = bobairc.handle_post(
+            f"/bob/v1/airc/{kind}",
+            json.dumps({**META, "exec": 100, "ename": kind.upper(), "title": "t"}).encode(),
+            store,
+        )
+        assert code == 200 and json.loads(raw) == {"error": ""}
+        assert store.rows["exec"][-1]["type"] == want
 
 
 def test_report_action_include_write_exec_rows():
