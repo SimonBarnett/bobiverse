@@ -6,7 +6,7 @@ Install this procedure on Priority. It is the send.
 How to POST is the WSCLIENT example: POST, Content-Type application/json,
 30 second timeout, JSON field error copied into PAR1 (64 characters).
 ERRMSG on a non-empty error. Empty error ends as WRNMSG "Agent Accepted."
-There is no service-call number. installation_url is NETDEFS.SERVERURL.
+There is no service-call number. installation_url is the procedure variable :NETDEFS_SERVERURL.
 
 What to walk is the WindBI entity dump, starting at :ENAME / :TYPE
 (sample ZMER_WWWSHOWSERIAL / P). Change those two lines for another root.
@@ -37,7 +37,7 @@ SELECT USERLOGIN INTO :TAKEN FROM USERS WHERE USER = SQL.USER;
 ERRMSG 1 WHERE :TAKEN = '' OR :TAKEN = '\0';
 /* ERROR: current user has no USERLOGIN */
 :WEBURL = '';
-SELECT MIN(SERVERURL) INTO :WEBURL FROM NETDEFS WHERE SERVERURL <> '';
+SELECT :NETDEFS_SERVERURL INTO :WEBURL FROM DUMMY;
 GOTO 8 WHERE :WEBURL LIKE 'http%';
 SELECT STRCAT('https://', :WEBURL) INTO :WEBURL FROM DUMMY;
 LABEL 8;
