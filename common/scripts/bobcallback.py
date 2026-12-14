@@ -191,7 +191,11 @@ def resolve_listen_port(port: int) -> int:
 def _is_allowed_post_route(route: str) -> bool:
     if route in POST_ROUTES:
         return True
-    return bobhours.is_hours_post_route(route)
+    if bobhours.is_hours_post_route(route):
+        return True
+    import airc_webhook
+
+    return airc_webhook.is_airc_post_route(route)
 
 
 def _check_post_route(
@@ -1473,6 +1477,12 @@ def handle_request(
         return handle_intake_post(headers, body, home, peer_ip, filer=filer, rate=None)
     if route == JIRA_PATH:
         return handle_jira_post(headers, body, home, filer=filer, rate=report_rate)
+    import airc_webhook
+
+    if airc_webhook.is_airc_post_route(route):
+        code, payload = airc_webhook.handle_airc_post(route, body)
+        stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
+        return code, payload
     return handle_report_post(headers, body, home, briefer_nick, filer=filer, rate=report_rate)
 
 
