@@ -11,6 +11,7 @@ from common.scripts import repo_layout
 
 ROOT = repo_layout.REPO
 SRC = ROOT / "airc" / "priority-dbi" / "BOBAIRC_SEND.w"
+FR14732_TXT = ROOT / "bob" / "docs" / "airc-priority-send.txt"
 POST_SRC = ROOT / "airc" / "priority-dbi" / "BOBAIRC_SEND_POST.w"
 INSTALL_PS1 = ROOT / "airc" / "scripts" / "Install-AircPriorityDbiSend.ps1"
 QUEUE_SQL = ROOT / "airc" / "priority-dbi" / "BOBAIRC_SEND_QUEUE.sql"
@@ -88,3 +89,16 @@ def test_install_script_references_source():
     text = INSTALL_PS1.read_text(encoding="utf-8-sig")
     assert "BOBAIRC_SEND.w" in text
     assert "PriorityRoot" in text
+
+
+def test_fr14732_deliverable_txt_matches_install_source(src_text: str):
+    assert FR14732_TXT.is_file(), f"missing {FR14732_TXT}"
+    assert FR14732_TXT.read_text(encoding="utf-8") == src_text
+
+
+def test_child_walk_uses_priority_link_columns(src_text: str):
+    assert "FORMLINKS.SONFORM" in src_text
+    assert "FORMLINKS.FATFORM" in src_text
+    assert "FORMJOINS.TFORM" in src_text
+    assert "FORMJOINS.OFORM" in src_text
+    assert "FORMTRIGTEXT" in src_text
