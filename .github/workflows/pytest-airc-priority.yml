@@ -9,8 +9,12 @@ on:
       - "airc/scripts/airc_priority_cli.py"
       - "airc/scripts/priority_wcf.py"
       - "airc/priority-worker/**"
+      - "airc/priority-dbi/**"
+      - "airc/scripts/Install-AircPriorityDbiSend.ps1"
       - "airc/tests/test_*priority*"
       - "airc/tests/test_fr10027_*.py"
+      - "bob/tests/test_airc_dbi_send.py"
+      - "bob/tests/test_fr14740_airc_dbi_send_ci_path.py"
       - "common/scripts/Bobiverse-Common.ps1"
       - ".github/workflows/pytest-airc-priority.yml"
   push:
@@ -21,8 +25,12 @@ on:
       - "airc/scripts/airc_priority_cli.py"
       - "airc/scripts/priority_wcf.py"
       - "airc/priority-worker/**"
+      - "airc/priority-dbi/**"
+      - "airc/scripts/Install-AircPriorityDbiSend.ps1"
       - "airc/tests/test_*priority*"
       - "airc/tests/test_fr10027_*.py"
+      - "bob/tests/test_airc_dbi_send.py"
+      - "bob/tests/test_fr14740_airc_dbi_send_ci_path.py"
       - "common/scripts/Bobiverse-Common.ps1"
 
 jobs:
@@ -47,3 +55,11 @@ jobs:
             airc/tests/test_fr5286_priority_prepare.py `
             airc/tests/test_fr6003_form_prepare_direct_proc.py `
             airc/tests/test_fr6060_wcf_prepare_form.py
+      - name: FR #14732/#14740 Priority DBI send static gates
+        run: |
+          $env:PYTHONPATH = "$((Get-Location).Path)\common\scripts;$((Get-Location).Path)"
+          python -m pytest -p no:cacheprovider `
+            bob/tests/test_fr14740_airc_dbi_send_ci_path.py
+          if (Test-Path -LiteralPath bob/tests/test_airc_dbi_send.py) {
+            python -m pytest -p no:cacheprovider bob/tests/test_airc_dbi_send.py
+          }
