@@ -90,29 +90,26 @@ public class CloudWorkerTests
         Assert.Equal("https://bob-mcp.ntsa.uk/mcp", agents.Seen.McpServers[0].Url);
         var text = File.ReadAllText(outbox);
         Assert.Contains("PRIVMSG #marchhare :status RUNNING", text);
-        Assert.Contains("PRIVMSG #marchhare :thinking looking at the queue", text);
+        Assert.DoesNotContain("thinking looking at the queue", text);
         Assert.Contains("PRIVMSG #marchhare :editing docs/cloud-weekly-probe.txt", text);
         Assert.Contains("PRIVMSG #marchhare :DONE FR SimonBarnett/bob-mcp#10 https://github.com/SimonBarnett/bob-mcp/pull/11", text);
         Assert.DoesNotContain("test-key", text);
     }
 
     [Fact]
-    public void Repeated_shop_lines_are_shown_once()
+    public void Thinking_lines_are_not_relayed_to_shop()
     {
         var talk = new CloudCursorWorker.ShopTalk();
         var shown = new List<string>();
         foreach (var line in new[]
         {
-            "tool read_file running",
-            "tool read_file running",
-            "tool read_file completed",
-            "tool read_file completed",
             "thinking I",
             "thinking need",
             "thinking to.",
         })
             shown.AddRange(talk.Push(line));
-        Assert.Equal(new[] { "thinking I need to." }, shown);
+        Assert.Empty(shown);
+        Assert.Empty(talk.Flush());
     }
 
     [Fact]

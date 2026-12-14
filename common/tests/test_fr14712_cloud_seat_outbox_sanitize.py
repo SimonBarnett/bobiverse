@@ -18,7 +18,7 @@ THINKING = "thinking The user wants me to read the failure output first."
 
 
 def test_cloud_outbox_line_refuse_thinking():
-    assert ecw.cloud_outbox_line_refuse(THINKING) == "non-wire bare line"
+    assert ecw.cloud_outbox_line_refuse(THINKING) == "agent-thinking"
     assert ecw.cloud_outbox_line_refuse(DONE) is None
 
 

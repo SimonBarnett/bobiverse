@@ -26,7 +26,8 @@ def test_append_refuses_each_thinking_line(tmp_path: Path):
     path = tmp_path / "outbox.txt"
     bw.ensure_outbox(path)
     for line in THINKING_LINES:
-        assert outbox_append_refuse_reason(line) == "non-wire bare line"
+        expected = "agent-thinking" if line.lower().startswith("thinking ") else "non-wire bare line"
+        assert outbox_append_refuse_reason(line) == expected
         assert bw.append_outbox_line(path, line) is False
     assert path.read_text(encoding="utf-8") == ""
 
@@ -48,7 +49,7 @@ def test_drain_skips_thinking_keeps_done(tmp_path: Path):
     assert n == 1
     assert len(sent) == 1
     assert "DONE FR" in sent[0]
-    refused = [m for m in logs if "refused non-wire bare line" in m]
+    refused = [m for m in logs if "refused non-wire bare line" in m or "refused agent-thinking" in m]
     assert len(refused) == len(THINKING_LINES)
 
 
