@@ -246,14 +246,15 @@ def issue_has_hold_label(labels: list[dict] | None) -> bool:
 
 
 def find_mrb_pass_board(comments: list[dict] | None) -> str | None:
-    """Return first comment body that looks like an MRB PASS board.
+    """Return the newest comment body that looks like an MRB PASS board.
 
     FR #8893: match ``**Verdict:** PASS`` anywhere after the board header in
     the same comment, or ``MRB PASS @ <sha>`` anywhere after that header.
     MRB #8108: never treat a board with ``**Verdict:** FAIL`` as PASS via the
-    ``MRB PASS @`` alternate marker.
+    ``MRB PASS @`` alternate marker. FR #14700: prefer newest board comment.
     """
-    for c in comments or []:
+    ordered = sorted(list(comments or []), key=_created, reverse=True)
+    for c in ordered:
         text = _body(c)
         if MRB_PASS_BOARD_RE.search(text):
             return text.strip().splitlines()[0][:240]
