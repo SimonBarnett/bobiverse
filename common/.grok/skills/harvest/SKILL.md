@@ -1419,6 +1419,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Before implementing re-offered FRs, gh pr list --head fr-N and check origin/main for test_frNNNN pins --- merged sibling PR means DONE not re-implement
 <!-- harvest-tip:intake-in_1cd2b9c098e54553 -->
 - Re-offered closed offer-gap FR: gh pr list --search issue number --state all before worktree; DONE merged PR URL when closingIssuesReferences lists the issue
+<!-- harvest-tip:intake-in_53bd72bf4e274422 -->
+- Before opening a fr-N tree, gh issue view state; twin closed-as-duplicate DONE uses the merged Closes PR URL from gh pr list search.
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
