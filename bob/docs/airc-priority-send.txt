@@ -1,11 +1,6 @@
 /* Install this text as trigger ZMED_AIRC on form func. */
-/* Form activation, then a dot, then the include: */
-/* LINK EFORM TO PAR; */
-/* :ENAME = 'ZMER_WWWSHOWSERIAL'; */
-/* :TYPE = 'P'; */
-/* . */
-/* #INCLUDE func/ZMED_AIRC */
-/* The activation sets :ENAME and :TYPE. This trigger does not. */
+/* Activation: . then #INCLUDE func/ZMED_AIRC */
+/* PAR is the current EXEC line. */
 /* POST: WSCLIENT, application/json, 30s, error into PAR1. */
 /* ERRMSG on a non-empty error. Success warning is the GUID. */
 /* installation_url is :NETDEFS_SERVERURL. No service call. */
@@ -14,10 +9,18 @@
 /* include triggers columns steps links. */
 /* A double quote in a title or trigger text breaks that JSON. */
 /* trigger_code_id is form-trig-textline. */
+LINK EXEC TO :$.PAR;
+ERRMSG 10 WHERE :RETVAL <= 0;
+/* ERROR: EXEC record was not linked */
+:ENAME = '';
+:TYPE = '';
+SELECT ENAME INTO :ENAME FROM EXEC WHERE EXEC <> 0;
+SELECT TYPE INTO :TYPE FROM EXEC WHERE EXEC <> 0;
+UNLINK EXEC;
 ERRMSG 4 WHERE :ENAME = '' OR :ENAME = '\0';
-/* ERROR: activation did not set :ENAME */
+/* ERROR: linked EXEC has no ENAME */
 ERRMSG 4 WHERE :TYPE = '' OR :TYPE = '\0';
-/* ERROR: activation did not set :TYPE */
+/* ERROR: linked EXEC has no TYPE */
 :TAKEN = '';
 SELECT USERLOGIN INTO :TAKEN FROM USERS WHERE USER = SQL.USER;
 ERRMSG 1 WHERE :TAKEN = '' OR :TAKEN = '\0';
