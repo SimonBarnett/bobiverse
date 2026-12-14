@@ -4,7 +4,7 @@ Depends-on: #14730
 
 ## Goal
 
-Install `bob/sql/airc/001_airc.sql` on the walrus `\bob` git database (the same MSSQL database as `gitjobs`, schema `airc`). That file is the `CREATE TABLE` script. Every kind table has `installation_url`, `snapshot_at`, and `taken_by`. Trigger bodies live only in `airc.trigger_code`.
+Install `bob/sql/airc/001_airc.sql` on the walrus `\bob` SQL Server. The script creates database `airc` (not the `gitjobs` database) and the tables in `dbo`. That file is the install script. Every kind table has `installation_url`, `snapshot_at`, and `taken_by`. Trigger bodies live only in `dbo.trigger_code` inside database `airc`.
 
 ## Success
 
