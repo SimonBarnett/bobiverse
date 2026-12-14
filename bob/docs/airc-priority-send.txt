@@ -1,15 +1,23 @@
-/* ZBOB_AIRC_SEND. Install on Priority. This is the send. */
+/* Install this text as trigger ZMED_AIRC on form func. */
+/* Form activation, then a dot, then the include: */
+/* LINK EFORM TO PAR; */
+/* :ENAME = 'ZMER_WWWSHOWSERIAL'; */
+/* :TYPE = 'P'; */
+/* . */
+/* #INCLUDE func/ZMED_AIRC */
+/* The activation sets :ENAME and :TYPE. This trigger does not. */
 /* POST: WSCLIENT, application/json, 30s, error into PAR1. */
 /* ERRMSG on a non-empty error. Success warning is the GUID. */
 /* installation_url is :NETDEFS_SERVERURL. No service call. */
-/* Walk starts at :ENAME / :TYPE. Sample ZMER_WWWSHOWSERIAL / P. */
 /* Whole tree. No step cap. STACK2 is local and is not sent. */
 /* One POST per kind: procedure form interface report action */
 /* include triggers columns steps links. */
 /* A double quote in a title or trigger text breaks that JSON. */
 /* trigger_code_id is form-trig-textline. */
-:ENAME = 'ZMER_WWWSHOWSERIAL';
-:TYPE = 'P';
+ERRMSG 4 WHERE :ENAME = '' OR :ENAME = '\0';
+/* ERROR: activation did not set :ENAME */
+ERRMSG 4 WHERE :TYPE = '' OR :TYPE = '\0';
+/* ERROR: activation did not set :TYPE */
 :TAKEN = '';
 SELECT USERLOGIN INTO :TAKEN FROM USERS WHERE USER = SQL.USER;
 ERRMSG 1 WHERE :TAKEN = '' OR :TAKEN = '\0';
