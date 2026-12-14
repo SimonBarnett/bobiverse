@@ -27,6 +27,7 @@ Auth: **report / intake / jira / hours need no password** (v0.1.16). Nothing to 
 | POST | `/bob/v1/intake` | Harvest/intake (`kind`: issue\|fr\|skill\|harvest); **`repo` required** (`owner/name`) — **open, no secret** — **not** `/bob/v1/harvest` |
 | GET, HEAD | `/bob/v1/intake/{id}` | Intake receipt probe. HEAD is an empty body. |
 | POST, GET, HEAD | `/bob/v1/jira` | Jira-style intake — **open, no secret**. HEAD is an empty body. |
+| POST | `/bob/v1/airc/{kind}` | One Priority envelope (`procedure`, `form`, `interface`, `report`, `action`, `include`, `triggers`, `columns`, `steps`, `links`) into database `airc` on `walrus\BOB`. JSON `{"error":""}` accepts. No shared secret (FR #14731). |
 | POST | `/bob/v1/hours` | Create a work-time entry (open or closed); needs `idempotency_key` — **open, no secret** (FR #3450) |
 | POST | `/bob/v1/hours/{id}/heartbeat\|close\|withdraw` | Heartbeat, close, or soft-withdraw an entry |
 | GET, HEAD | `/bob/v1/hours?user=…&from=…&to=…` | List entries (Europe/London days); optional `agent`/`customer`/`project`/`ticket`/`status`. HEAD is an empty body. |
