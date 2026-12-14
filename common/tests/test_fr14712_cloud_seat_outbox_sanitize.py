@@ -40,3 +40,11 @@ def test_compact_skips_clean_small_file(tmp_path: Path):
     stats = compact_outbox_wire_lines(box)
     assert stats["rotated"] is False
     assert stats["dropped"] == 0
+
+
+def test_cloud_relay_and_assign_wire_compact_in_ear_cloud_workers():
+    """Relay drain and post-assign paths must call the shared refuse gate (FR #14712)."""
+    src = (ROOT / "common" / "scripts" / "ear_cloud_workers.py").read_text(encoding="utf-8")
+    assert src.count("cloud_outbox_line_refuse(line)") >= 2
+    assert "maybe_compact_seat_outbox(outbox, log, nick)" in src
+    assert "outbox-refused" in src
