@@ -61,6 +61,18 @@ _CREDENTIAL_KEYS = frozenset(
 _ACTION_RE = re.compile(
     r"^/bob/v1/hours/([A-Za-z0-9._-]{1,64})/(heartbeat|close|withdraw)$"
 )
+# FR priority-mcp#1229: same-key replay may correct classification on an open entry.
+_IDEMP_OPEN_REPLAY_FIELDS = (
+    "customer",
+    "project",
+    "description",
+    "repo_url",
+    "tickets",
+    "billable_hint",
+    "priority_project",
+    "wbs",
+    "evidence",
+)
 
 
 def hours_rate_per_min() -> int:
@@ -553,6 +565,28 @@ def validate_create_payload(payload: dict[str, Any]) -> tuple[str | None, dict[s
     return None, norm
 
 
+def _merge_open_idempotent_replay(
+    home: Path, existing: dict[str, Any], norm: dict[str, Any]
+) -> dict[str, Any]:
+    if str(existing.get("status") or "") != "open":
+        return existing
+    merged = dict(existing)
+    changed = False
+    for key in _IDEMP_OPEN_REPLAY_FIELDS:
+        if key not in norm:
+            continue
+        new_val = norm[key]
+        if merged.get(key) != new_val:
+            merged[key] = new_val
+            changed = True
+    if not changed:
+        return existing
+    when = _utc_now()
+    merged["updated_at"] = _iso(when)
+    _write_entry(home, merged)
+    return merged
+
+
 def create_entry(home: Path, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     err, norm = validate_create_payload(payload)
     if err:
@@ -562,7 +596,8 @@ def create_entry(home: Path, payload: dict[str, Any]) -> tuple[int, dict[str, An
         return 400, {"error": err}
     existing = _find_by_idempotency(home, norm["idempotency_key"])
     if existing is not None:
-        return 200, existing
+        entry = _merge_open_idempotent_replay(home, existing, norm)
+        return 200, entry
     eid = f"h_{uuid.uuid4().hex[:16]}"
     entry = dict(norm)
     entry["id"] = eid

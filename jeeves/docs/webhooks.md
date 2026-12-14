@@ -27,6 +27,7 @@ Auth: **report / intake / jira / hours need no password** (v0.1.16). Nothing to 
 | POST | `/bob/v1/intake` | Harvest/intake (`kind`: issue\|fr\|skill\|harvest); **`repo` required** (`owner/name`) — **open, no secret** — **not** `/bob/v1/harvest` |
 | GET, HEAD | `/bob/v1/intake/{id}` | Intake receipt probe. HEAD is an empty body. |
 | POST, GET, HEAD | `/bob/v1/jira` | Jira-style intake — **open, no secret**. HEAD is an empty body. |
+| POST | `/bob/v1/airc/{kind}` | One Priority envelope (`procedure`, `form`, `interface`, `report`, `action`, `include`, `triggers`, `columns`, `steps`, `links`) into database `airc` on `walrus\BOB`. JSON `{"error":""}` accepts. No shared secret (FR #14731). |
 | POST | `/bob/v1/hours` | Create a work-time entry (open or closed); needs `idempotency_key` — **open, no secret** (FR #3450) |
 | POST | `/bob/v1/hours/{id}/heartbeat\|close\|withdraw` | Heartbeat, close, or soft-withdraw an entry |
 | GET, HEAD | `/bob/v1/hours?user=…&from=…&to=…` | List entries (Europe/London days); optional `agent`/`customer`/`project`/`ticket`/`status`. HEAD is an empty body. |
@@ -230,6 +231,8 @@ curl -sS -X POST "https://bob.ntsa.uk/bob/v1/jira" \
 ### Hours webhook (FR #3450) — no secret
 
 Agents POST partial work-time entries as source material for Priority timesheets. Nothing here writes to Priority. Day filters use **Europe/London**. Open entries with no heartbeat past `BOB_HOURS_OPEN_TIMEOUT_MIN` (default 120) become `auto_closed` with `end` at auto-close time and `duration_minutes` from `start` through that time (FR #14645; not the create-time `last_heartbeat` when the agent never heartbeats). Store lives under digest home `hours/`. Canonical field names live here (FR #3673); agent skill books must match this schema.
+
+**Idempotent create:** Repeating `POST /bob/v1/hours` with the same `idempotency_key` returns HTTP **200** and the stored entry (no second row). For an **`open`** entry only, the replay body may update `customer`, `project`, `description`, `repo_url`, `tickets`, `billable_hint`, `priority_project`, `wbs`, or `evidence` when those values differ from the first create (FR SimonBarnett/priority-mcp#1229). `start`, `end`, `agent`, `on_behalf_of`, and `username` from the first create are not changed on replay. **`closed`**, **`auto_closed`**, and **`withdrawn`** entries are not modified on replay; use `supersedes` or `POST .../withdraw` then a new key per `hours-correct`. There is no `PATCH /bob/v1/hours/{id}`.
 
 **Agent field map (accepted vs rejected):**
 

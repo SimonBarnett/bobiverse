@@ -89,7 +89,9 @@ def test_fr11446_mixed_product_and_merge_gate_opens_two_books(tmp_path: Path):
     rec = intake.file_submission(tmp_path, norm, filer, intake_id="in_11446_mixed")
     assert rec["state"] == "filed"
     assert rec.get("skill_book") == "harvest"
-    assert rec.get("mrb_reroute_url")
+    rows = rec.get("lesson_results") or []
+    assert len(rows) == 2
+    assert {row["book"] for row in rows} == {"harvest", "bobiverse-bob-job-mrb"}
     harvest_pr = [p for p in filer.prs if HARVEST_SKILL in [f.get("path") for f in p.get("files") or []]]
     mrb_pr = [p for p in filer.prs if MRB_SKILL in [f.get("path") for f in p.get("files") or []]]
     assert len(harvest_pr) == 1

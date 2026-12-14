@@ -4797,6 +4797,8 @@ _REQUIRE_MACHINE_ISSUE_PINS: dict[tuple[str, str], str] = {
     ("simonbarnett/bobiverse", "#9526"): "marchhare",
     # FR #14361 / #14359: walrus ircJeeves install/restart deploy (mis-offered to flamingo).
     ("simonbarnett/bobiverse", "#14359"): "walrus",
+    # FR #14765: airc IIS rewrite on walrus irc-ntsa (mis-offered to redqueen without labels).
+    ("simonbarnett/bobiverse", "#14734"): "walrus",
     # FR #13981 / #12193: live bob install_provenance_lag on marchhare (not redqueen monitor).
     ("simonbarnett/bobiverse", "#12193"): "marchhare",
     # FR #14252 / #14131 (#14241 class): jeeves install_provenance_lag on marchhare (mis-offered to redqueen).
@@ -4889,6 +4891,8 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14670"),
     # FR #14680: repeat offer-gap — #14359 needs-walrus offered to redqueen-cursor1; routing meta only.
     ("simonbarnett/bobiverse", "#14680"),
+    # FR #14765: offer-gap — #14734 needs-walrus offered to redqueen-cursor2; routing meta only.
+    ("simonbarnett/bobiverse", "#14765"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
@@ -14072,6 +14076,16 @@ def summarize_empty_offer(home: Path, nick: str = "") -> dict:
                         elif kind == "fix":
                             stamp_fix += 1
                     continue
+                if mrb_implementer_blocked_after_sibling_pass(
+                    raw if isinstance(raw, dict) else {},
+                    cand,
+                    me,
+                    home=home,
+                ):
+                    self_mrb += 1
+                    stamp_implementer += 1
+                    _record_empty_skip(r, "self-mrb")
+                    continue
                 why = ledger_blocks(ledger, cand, me, live)
                 if why:
                     if is_repo_uat(cand) and ledger_why_is_self_uat(why):
@@ -19075,6 +19089,13 @@ def offer_focus_top(
                     doc, me, str(cand.get("repo") or ""), str(cand.get("id") or "")
                 ):
                     return None  # FR #4661: same seat does not re-review after PASS
+                if _canon_task(cand) == "MRB" and mrb_implementer_blocked_after_sibling_pass(
+                    doc,
+                    enrich_review_author_fields(doc, cand),
+                    me,
+                    home=home,
+                ):
+                    return None  # FR #14753: implementer after sibling PASS
                 if ledger_blocks(ledger, cand, me, live):
                     if is_repo_uat(cand):
                         with contextlib.suppress(Exception):
@@ -23953,6 +23974,13 @@ def assign_row(
             if not mrb_row_offerable(cand, pr_exists=pr_exists, doc=doc):
                 return "refused", "MRB has no real open pull URL"
             cand_eff = enrich_review_author_fields(doc, cand)
+            if task_u == "MRB" and mrb_implementer_blocked_after_sibling_pass(
+                doc, cand_eff, me, home=home
+            ):
+                return (
+                    "refused",
+                    f"{me} FR implementer after sibling MRB PASS (FR #14753)",
+                )
             if review_blocked_for_author(
                 cand_eff, me, live, ledger=ledger_load(home), free=free
             ):
@@ -24270,6 +24298,27 @@ def open_pr_mrb_checks_pending(checks: str | None) -> bool:
     state = _normalize_ci_checks(checks)
     return state in _CI_WAIT_PENDING
 
+
+
+def mrb_implementer_blocked_after_sibling_pass(
+    doc: dict,
+    row: dict,
+    nick: str,
+    *,
+    home: Path | None = None,
+) -> bool:
+    """FR #14753: after a sibling PASS, never offer merge-wait MRB to implementer seat."""
+    if _canon_task(row) != "MRB":
+        return False
+    repo = str(row.get("repo") or "").strip()
+    ident = str(row.get("id") or "").strip()
+    if not repo or not ident:
+        return False
+    if classify_mrb_author_stamp(row, nick) != "implementer":
+        return False
+    if not isinstance(doc, dict):
+        return False
+    return _mrb_pass_verdict_on_record(doc, home, repo, ident)
 
 
 def _nick_done_mrb_pass_in_doc(doc: dict, nick: str, repo: str, ident: str) -> bool:

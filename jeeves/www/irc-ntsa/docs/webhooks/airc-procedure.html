@@ -43,7 +43,7 @@ a.brand:focus{outline:2px solid #0645ad;outline-offset:2px}
 <p><strong>Retry / idempotency:</strong> Upserts are idempotent per installation_url keys; safe to retry after transport errors.</p>
 <p><strong>Rate limits:</strong> Body max 1 MiB; no per-kind HTTP rate cap beyond allow-list.</p>
 <p><strong>Reachability:</strong> Public via IIS rewrite to loopback :7700 (FR #14734).</p>
-<p><strong>Source:</strong> <code>common/scripts/airc_webhook.py, common/scripts/bobcallback.py</code> · <strong>Related:</strong> FR #14731</p>
+<p><strong>Source:</strong> <code>common/scripts/bobairc.py, common/scripts/bobcallback.py</code> · <strong>Related:</strong> FR #14731</p>
 <p><strong>Redacted example</strong></p>
 <pre>POST https://bob.ntsa.uk/bob/v1/airc/procedure
 Content-Type: application/json

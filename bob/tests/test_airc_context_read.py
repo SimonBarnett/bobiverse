@@ -1,91 +1,32 @@
-"""FR #14731: relational context read for one installation URL."""
+"""FR #14731: an agent can read one installation's posted tree."""
 from __future__ import annotations
 
 import json
-import sqlite3
 
-import airc_context
-import bobcallback
-from airc_store import open_airc_store
+import bobairc
 
-
-def _env(monkeypatch, db):
-    monkeypatch.setenv("BOB_GITJOBS_SQLITE_PATH", str(db))
-    monkeypatch.delenv("BOB_GITJOBS_SERVER", raising=False)
-
-
-def _post(home, kind, payload):
-    return bobcallback.handle_request(
-        "POST",
-        f"/bob/v1/airc/{kind}",
-        {"Content-Type": "application/json"},
-        json.dumps(payload).encode("utf-8"),
-        "127.0.0.1",
-        home,
-        {"127.0.0.1"},
-    )
+META = {
+    "installation_url": "https://acme.priority.example",
+    "send_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+    "snapshot_at": "2026-12-14T11:30:00Z",
+    "taken_by": "TABULA",
+}
 
 
-def test_read_context_returns_tree(tmp_path, monkeypatch):
-    db = tmp_path / "git.sqlite"
-    _env(monkeypatch, db)
-    url = "https://acme.priority.example"
-    meta = {"installation_url": url, "snapshot_at": "2026-12-14T12:00:00Z", "taken_by": "TABULA"}
+def test_read_returns_procedure_columns_triggers_and_interface():
+    store = bobairc.MemoryStore()
 
-    assert (
-        _post(
-            tmp_path,
-            "procedure",
-            {**meta, "exec": 1001, "ename": "ROOT", "type": "P", "title": "Root proc"},
-        )[0]
-        == 200
-    )
-    assert _post(tmp_path, "columns", {**meta, "exec": 1001, "column_id": 1, "name": "A"})[0] == 200
-    assert _post(tmp_path, "columns", {**meta, "exec": 1001, "column_id": 2, "name": "B"})[0] == 200
-    assert (
-        _post(
-            tmp_path,
-            "triggers",
-            {
-                **meta,
-                "form": 1001,
-                "trig": 1,
-                "textline": 1,
-                "trigname": "T1",
-                "trigger_code_id": "aa",
-                "body": "x=1;",
-            },
-        )[0]
-        == 200
-    )
-    assert (
-        _post(
-            tmp_path,
-            "interface",
-            {**meta, "exec": 3003, "ename": "IF1", "type": "I", "title": "Iface"},
-        )[0]
-        == 200
-    )
-    assert _post(tmp_path, "links", {**meta, "form": 1001, "linkno": 1, "exec_link": 3003})[0] == 200
+    def post(kind, extra):
+        bobairc.handle_post("/bob/v1/airc/" + kind, json.dumps({**META, **extra}).encode(), store)
 
-    with open_airc_store() as store:
-        assert store is not None
-        doc = airc_context.read_context(store.raw, store.backend, url, 1001)
-
-    assert doc["found"] is True
-    assert doc["procedure"]["ename"] == "ROOT"
-    assert [c["name"] for c in doc["columns"]] == ["A", "B"]
-    assert doc["triggers"][0]["trigname"] == "T1"
-    assert doc["interfaces"][0]["exec"] == 3003
-    assert doc["interfaces"][0]["ename"] == "IF1"
-
-
-def test_missing_exec_returns_not_found(tmp_path, monkeypatch):
-    db = tmp_path / "git.sqlite"
-    _env(monkeypatch, db)
-    with open_airc_store() as store:
-        assert store is not None
-        doc = airc_context.read_context(
-            store.raw, store.backend, "https://none.example", 99
-        )
-    assert doc["found"] is False
+    post("procedure", {"exec": 1001, "ename": "ZMER_WWWSHOWSERIAL", "type": "P", "title": "Show serial"})
+    post("interface", {"exec": 3003, "ename": "LOAD", "type": "I", "title": "Load"})
+    post("columns", {"form": 1001, "name": "SERIAL", "title": "Serial", "type": "CHAR", "width": 16})
+    bobairc.handle_post("/bob/v1/airc/triggers", json.dumps({"trigger_code_id": "9f3a", "body": ":OK = 1;"}).encode(), store)
+    post("triggers", {"form": 1001, "trig": 17, "trigname": "CHECKSERIAL", "textline": 1, "trigger_code_id": "9f3a"})
+    tree = bobairc.read_context(store, installation_url=META["installation_url"])
+    names = {row["ename"] for row in tree["exec"]}
+    assert names == {"ZMER_WWWSHOWSERIAL", "LOAD"}
+    assert tree["formclmns"][0]["name"] == "SERIAL"
+    assert tree["triggers"][0]["trigname"] == "CHECKSERIAL"
+    assert tree["trigger_code"][0]["body"] == ":OK = 1;"

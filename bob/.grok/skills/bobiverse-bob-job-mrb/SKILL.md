@@ -481,6 +481,8 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **PASS SHA advance (FR #14577 / harvest tip #14551 MOVED):** when a human-equivalent PR head advances past a prior PASS SHA, re-run full pin + overlap tests before `MRB PASS @` the new sha. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_7e402d945de3405e -->
 - When child Closes without hold, mrb_merge_gate linked_fr_hold_check_refs must walk Depends-on bodies one hop and label-gate open parents (hold/on-hold).
+<!-- harvest-tip:intake-in_524d04b51bba4241 -->
+- **Depends-on parent hold rewrite-only child (MRB #14738 / harvest tip #14745 MOVED / intake in_524d04b51bba4241):** Depends-on parent with label hold blocks mrb_merge_gate even when the child FR is rewrite-only; post PASS board + held comment then DONE PASS without auto-merge. Pin: `common/tests/test_mrb14745_harvest_depends_on_hold_lesson.py`. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-tip:intake-in_d709a9f5504d4fb2 MOVED from harvest PR #14621 -->
 - **Live gh MRB probe skip (FR #14607 / MRB #14618 / PR #14618 / intake in_d709a9f5504d4fb2):** seat live `gh pr view` probes in `test_fr14568_*` must use `_gh_subprocess_env` with forced `GH_FORCE_TTY=0` and `pytest.skip` when the default fixture PR is not OPEN (env override for the probe PR number). Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-tip:intake-in_4a8563d5f61b42f7 MOVED from harvest PR #14620 -->
@@ -489,4 +491,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **mrb_merge_gate Depends-on load (intake in_4be3d835b73e476d / Refs #14623):** Depends-on walks in `mrb_merge_gate.py` must call `_load_common_depends_on()`, never bare `import depends_on`, when jeeves monitor tests poison `sys.path`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_8d9ee72835504a08 -->
 - When the assigned MRB seat already pushed on the PR tip, GIVEUP self-MRB even if a sibling seat posted PASS on an older SHA.
+<!-- harvest-tip:intake-in_b7efcc19e9d54dd5 -->
+- Depends-on parent with label hold blocks MRB merge even when the child FR test tip is green - PASS board + held comment + DONE PASS without mrb_merge_gate --merge.
 <!-- harvest-lessons-eof -->

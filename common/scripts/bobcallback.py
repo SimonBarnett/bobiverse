@@ -37,6 +37,7 @@ from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+import bobairc
 import bobhours
 import bobreport
 import builds_catalog
@@ -85,7 +86,7 @@ ALLOW_TEST_INTAKE_ENV = "BOB_CALLBACK_ALLOW_TEST_INTAKE"
 # fast last-good alias (not a 301) so digest-ok XOR report-hang is observable.
 PUBLIC_DIGEST_PATH = REPORT_PATH
 CLI_DESCRIPTION = (
-    "POST /bob/v1/report|/bob/v1/git|/bob/v1/intake|/bob/v1/jira|/bob/v1/hours; "
+    "POST /bob/v1/report|/bob/v1/git|/bob/v1/intake|/bob/v1/jira|/bob/v1/hours|/bob/v1/airc; "
     "front-door GET is /bob/v1/report|/bob/v1/digest|/jeeves "
     "(digest=fast last-good; report=full soft-degrade FR #9864); "
     "GET /bob/v1/jira; GET|PUT|PATCH|POST|DELETE /bob/v1/builds; GET /bob/v1/models; POST /bob/v1/models/refresh; GET|POST /bob/v1/hours"
@@ -191,11 +192,7 @@ def resolve_listen_port(port: int) -> int:
 def _is_allowed_post_route(route: str) -> bool:
     if route in POST_ROUTES:
         return True
-    if bobhours.is_hours_post_route(route):
-        return True
-    import airc_webhook
-
-    return airc_webhook.is_airc_post_route(route)
+    return bobhours.is_hours_post_route(route) or bobairc.is_airc_post_route(route)
 
 
 def _check_post_route(
@@ -1463,6 +1460,10 @@ def handle_request(
         code, payload = ctl.handle(body)
         stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
         return code, payload
+    if bobairc.is_airc_post_route(route):
+        code, payload = bobairc.handle_post(route, body)
+        stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
+        return code, payload
     if bobhours.is_hours_post_route(route):
         hours_rate = report_rate or intake.RateLimiter(per_min=bobhours.hours_rate_per_min())
         code, payload, _ctype = bobhours.handle_hours_request(
@@ -1477,12 +1478,6 @@ def handle_request(
         return handle_intake_post(headers, body, home, peer_ip, filer=filer, rate=None)
     if route == JIRA_PATH:
         return handle_jira_post(headers, body, home, filer=filer, rate=report_rate)
-    import airc_webhook
-
-    if airc_webhook.is_airc_post_route(route):
-        code, payload = airc_webhook.handle_airc_post(route, body)
-        stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
-        return code, payload
     return handle_report_post(headers, body, home, briefer_nick, filer=filer, rate=report_rate)
 
 

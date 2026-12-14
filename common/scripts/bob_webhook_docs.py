@@ -655,7 +655,7 @@ def _inbound() -> list[DocEntry]:
             retry_idempotency="Upserts are idempotent per installation_url keys; safe to retry after transport errors.",
             rate_limits="Body max 1 MiB; no per-kind HTTP rate cap beyond allow-list.",
             reachability="Public via IIS rewrite to loopback :7700 (FR #14734).",
-            source="common/scripts/airc_webhook.py, common/scripts/bobcallback.py",
+            source="common/scripts/bobairc.py, common/scripts/bobcallback.py",
             fr="FR #14731",
             html_rel="docs/webhooks/airc-procedure.html",
         ),
