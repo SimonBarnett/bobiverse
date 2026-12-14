@@ -51,7 +51,7 @@ def test_wsclient_json_post_timeout(proc_text: str):
 def test_response_error_field_parsed_to_par1(proc_text: str):
     assert "XMLPARSE" in proc_text
     assert "TAG = 'error'" in proc_text
-    assert "ERRMSG 5 WHERE :PAR1" in proc_text
+    assert "ERRMSG 910 WHERE :PAR1" in proc_text
 
 
 def test_send_id_on_envelopes(proc_text: str):
