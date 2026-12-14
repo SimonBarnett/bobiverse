@@ -1,35 +1,13 @@
-/*
-ZBOB_AIRC_SEND
-
-Install this procedure on Priority. It is the send.
-
-How to POST is the WSCLIENT example: POST, Content-Type application/json,
-30 second timeout, JSON field error copied into PAR1 (64 characters).
-ERRMSG on a non-empty error. Empty error ends as WRNMSG "Agent Accepted."
-There is no service-call number. installation_url is the procedure variable :NETDEFS_SERVERURL.
-
-What to walk is the WindBI entity dump, starting at :ENAME / :TYPE
-(sample ZMER_WWWSHOWSERIAL / P). Change those two lines for another root.
-
-Changes from that dump:
-- The walk is the whole tree. There is no step cap.
-- STACK2 is only the local work list. It is unlinked at the end.
-  It is not posted and not written to a file.
-- No ASCII file. No "=== form ===" lines. No "=== done ===".
-- Each kind is its own POST to https://bob.ntsa.uk/bob/v1/airc/<kind>.
-- One SQL.GUID (:SEND) is stamped on every envelope. After every post
-  has succeeded, that GUID is the success warning. An error does not
-  show it.
-
-Kind paths: /procedure /form /interface /report /action /include
-/triggers /columns /steps /links.
-
-Trigger text is appended into the JSON body. A double quote inside
-trigger text or a title breaks that envelope. Procedure variables hold
-at most 120 characters, so the body is a temp file, not a variable.
-trigger_code_id is form-trig-textline. The same source line posted
-twice sends the same id.
-*/
+/* ZBOB_AIRC_SEND. Install on Priority. This is the send. */
+/* POST: WSCLIENT, application/json, 30s, error into PAR1. */
+/* ERRMSG on a non-empty error. Success warning is the GUID. */
+/* installation_url is :NETDEFS_SERVERURL. No service call. */
+/* Walk starts at :ENAME / :TYPE. Sample ZMER_WWWSHOWSERIAL / P. */
+/* Whole tree. No step cap. STACK2 is local and is not sent. */
+/* One POST per kind: procedure form interface report action */
+/* include triggers columns steps links. */
+/* A double quote in a title or trigger text breaks that JSON. */
+/* trigger_code_id is form-trig-textline. */
 :ENAME = 'ZMER_WWWSHOWSERIAL';
 :TYPE = 'P';
 :TAKEN = '';
