@@ -89,3 +89,16 @@ def test_fr14733_trigtext_tables_reference_trigger_code_id():
         block = _create_table_block(text, table)
         assert "trigger_code_id" in block
         assert "REFERENCES airc.trigger_code (trigger_code_id)" in block
+
+
+def test_mrb14748_installation_table_uses_url_registry_only():
+    """Hostile: installation is the url registry; not a per-snapshot table."""
+    block = _create_table_block(_sql_text(), "installation")
+    assert " url " in block or "\n        url " in block
+    assert "installation_url" not in block
+    assert "snapshot_at" not in block
+    assert "taken_by" not in block
+
+
+def test_mrb14748_deliverable_table_count_is_seventeen():
+    assert len(AIRC_TABLES) == 17
