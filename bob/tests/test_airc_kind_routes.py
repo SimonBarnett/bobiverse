@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
+import airc_webhook
 import bobcallback
 
 
@@ -31,6 +32,13 @@ def _base(url="https://acme.priority.example"):
         "snapshot_at": "2026-12-14T11:30:00Z",
         "taken_by": "TABULA",
     }
+
+
+def test_is_airc_post_route_rejects_unknown_and_nested_paths():
+    """MRB #14741: only single-segment known kinds are airc snapshot routes."""
+    assert airc_webhook.is_airc_post_route("/bob/v1/airc/procedure")
+    assert not airc_webhook.is_airc_post_route("/bob/v1/airc/notakind")
+    assert not airc_webhook.is_airc_post_route("/bob/v1/airc/procedure/extra")
 
 
 def test_procedure_accepts_and_inserts_exec(tmp_path, monkeypatch):
