@@ -18,8 +18,8 @@ Changes from that dump:
 - No ASCII file. No "=== form ===" lines. No "=== done ===".
 - Each kind is its own POST to https://bob.ntsa.uk/bob/v1/airc/<kind>.
 - One SQL.GUID (:SEND) is stamped on every envelope. After every post
-  has succeeded, that GUID is written to the screen. An error does not
-  print it.
+  has succeeded, that GUID is the success warning. An error does not
+  show it.
 
 Kind paths: /procedure /form /interface /report /action /include
 /triggers /columns /steps /links.
@@ -537,10 +537,9 @@ LOOP 10;
 
 LABEL 90;
 UNLINK AND REMOVE STACK2;
-SELECT STRCAT(:SEND, '') FROM DUMMY ASCII SCREEN;
-:PAR1 = 'Agent Accepted.';
+:PAR1 = :SEND;
 WRNMSG 6;
-/* WARNING: Agent Accepted. */
+/* WARNING: <P1> */
 GOTO 92;
 LABEL 91;
 ERRMSG 7;
