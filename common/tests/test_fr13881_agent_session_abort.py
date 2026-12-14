@@ -29,3 +29,6 @@ def test_fr13881_agent_exit_detail_prefers_session_start(tmp_path: Path):
     assert ecw.agent_exit_detail(None, [], log, launcher) == (
         "agent exited during session start"
     )
+    assert ecw.is_transient_session_abort(
+        ecw.agent_exit_detail(1, [], log, launcher)
+    )

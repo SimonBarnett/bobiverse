@@ -26,6 +26,7 @@ ACK = "PRIVMSG #redqueen :ACK FR SimonBarnett/bobiverse#14578 title"
         ("line one\nline two", "multiline"),
         ("PRIVMSG #x :before DONE FR o/r#1 url", "embedded job-wire"),
         ("PRIVMSG #x :\x07bell", "control-char"),
+        ("Still thinking about the fix.", "non-wire bare line"),
     ],
 )
 def test_append_refuse_reason(text: str, reason: str | None):
@@ -42,7 +43,8 @@ def test_append_refuse_reason(text: str, reason: str | None):
         ("reason=require_machine=walrus", None),
         ("duplicate of #99", None),
         ("NACK FR SimonBarnett/bobiverse#1", None),
-        ("# Heading prose dump that should never ship to IRC on bare shop lines", "prose bare line"),
+        ("# Heading prose dump that should never ship to IRC on bare shop lines", "non-wire bare line"),
+        ("Let me think through this step by step.", "non-wire bare line"),
         ("x" * 500, "overlong bare line"),
     ],
 )

@@ -1,4 +1,4 @@
-"""Shared outbox.txt append helpers (FR #13759 / #14135 / #14578)."""
+"""Shared outbox.txt append helpers (FR #13759 / #14135 / #14578 / #14677 / #14712)."""
 from __future__ import annotations
 
 import contextlib
@@ -25,36 +25,38 @@ def outbox_extract_payload(line: str) -> str:
     return (m.group(1) if m else t).strip()
 
 
+def _bare_shop_wire_allowed(payload: str) -> bool:
+    """True for program/agent bare lines that are valid shop wire (not prose). FR #14677."""
+    if _ACK_RX.match(payload) or _DONE_RX.match(payload) or _FREE_RX.match(payload):
+        return True
+    if _BARE_REASON_RX.match(payload):
+        return True
+    return False
+
+
 def outbox_append_refuse_reason(text: str) -> str | None:
-    """Why an append must not be written (multiline / polluted wire). FR #14578."""
+    """Why an append must not be written (multiline / polluted wire). FR #14578 / #14677."""
     raw = "" if text is None else str(text)
     if not raw.strip():
         return "empty"
     if "\n" in raw or "\r" in raw:
         return "multiline"
-    refuse = outbox_send_refuse_reason(raw.strip())
-    if refuse in ("embedded job-wire", "control-char"):
-        return refuse
-    return None
+    return outbox_send_refuse_reason(raw.strip())
 
 
 def outbox_send_refuse_reason(line: str) -> str | None:
-    """Why a drained outbox line must not hit IRC (polluted wire). FR #14578."""
+    """Why a drained outbox line must not hit IRC (polluted wire). FR #14578 / #14677."""
     ln = (line or "").strip()
     if not ln:
         return "empty"
     payload = outbox_extract_payload(ln)
     if re.match(r"(?i)^PRIVMSG\s+\S+\s*:", ln) is None:
-        # Bare shop line (GIVEUP reason, etc.) — refuse agent prose dumps.
-        if _ACK_RX.match(payload) or _DONE_RX.match(payload) or _FREE_RX.match(payload):
-            return None
-        if _BARE_REASON_RX.match(payload):
+        # Bare lines are program job-wire or chair reason tags only (FR #14677).
+        if _bare_shop_wire_allowed(payload):
             return None
         if len(payload) > 400:
             return "overlong bare line"
-        if "```" in payload or payload.startswith("# "):
-            return "prose bare line"
-        return None
+        return "non-wire bare line"
     if any(ord(c) < 32 and c not in "\t" for c in payload):
         return "control-char"
     if _JOB_VERB_RX.search(payload) and not (
@@ -246,3 +248,53 @@ def append_outbox_payload(
     if last_err is not None:
         raise last_err
     raise OSError(errno.EIO, "append_outbox_payload failed")
+
+
+def compact_outbox_wire_lines(
+    path: Path,
+    *,
+    max_bytes: int = 65_536,
+) -> dict[str, int | bool]:
+    """Drop refused lines; rotate the file when polluted or over ``max_bytes`` (FR #14712).
+
+    Cloud agents sometimes append bare thinking/prose directly to ``outbox.txt``.
+    Relay refuses those lines, but the file still grows without compaction.
+    """
+    p = Path(path)
+    if not p.is_file():
+        return {"rotated": False, "kept": 0, "dropped": 0, "before_bytes": 0}
+    try:
+        raw = p.read_bytes()
+    except OSError:
+        return {"rotated": False, "kept": 0, "dropped": 0, "before_bytes": 0}
+    before = len(raw)
+    if before <= 0:
+        return {"rotated": False, "kept": 0, "dropped": 0, "before_bytes": 0}
+    text = raw.decode("utf-8-sig", errors="replace")
+    kept_lines: list[str] = []
+    dropped = 0
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if outbox_send_refuse_reason(line):
+            dropped += 1
+            continue
+        kept_lines.append(line)
+    need = dropped > 0 or before > max(4096, int(max_bytes))
+    if not need:
+        return {"rotated": False, "kept": len(kept_lines), "dropped": dropped, "before_bytes": before}
+    stamp = time.strftime("%Y%m%d%H%M%S")
+    backup = p.with_name(f"{p.name}.polluted-{stamp}")
+    try:
+        p.replace(backup)
+    except OSError:
+        return {"rotated": False, "kept": len(kept_lines), "dropped": dropped, "before_bytes": before}
+    body = "\n".join(kept_lines)
+    if body:
+        body += "\n"
+    try:
+        p.write_text(body, encoding="utf-8")
+    except OSError:
+        return {"rotated": False, "kept": 0, "dropped": dropped, "before_bytes": before}
+    return {"rotated": True, "kept": len(kept_lines), "dropped": dropped, "before_bytes": before}

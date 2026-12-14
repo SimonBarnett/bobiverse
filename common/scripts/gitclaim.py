@@ -4875,10 +4875,20 @@ _REQUIRE_MACHINE_ISSUE_UNPINS: set[tuple[str, str]] = {
     ("simonbarnett/bobiverse", "#14585"),
     # FR #14586: offer-gap — #14131 mis-offered to redqueen-cursor1; routing meta only.
     ("simonbarnett/bobiverse", "#14586"),
+    # FR #14671: repeat offer-gap — #14131 offered to redqueen-cursor2; routing meta only.
+    ("simonbarnett/bobiverse", "#14671"),
+    # FR #14672: repeat offer-gap — #14131 re-offered to flamingo-cursor1; routing meta only.
+    ("simonbarnett/bobiverse", "#14672"),
+    # FR #14676: repeat offer-gap — #14131 re-offered to redqueen-cursor1 after PR #14614; routing meta only.
+    ("simonbarnett/bobiverse", "#14676"),
     # FR #14587: offer-gap — #14359 needs-walrus offered to redqueen-cursor1; routing meta only.
     ("simonbarnett/bobiverse", "#14587"),
     # FR #14591: offer-gap — #14359 sticky re-offer to flamingo-cursor2 despite needs-walrus.
     ("simonbarnett/bobiverse", "#14591"),
+    # FR #14670: offer-gap — #14359 needs-walrus offered to redqueen-cursor2; routing meta only.
+    ("simonbarnett/bobiverse", "#14670"),
+    # FR #14680: repeat offer-gap — #14359 needs-walrus offered to redqueen-cursor1; routing meta only.
+    ("simonbarnett/bobiverse", "#14680"),
 }
 
 # FR #6407: CE-PRIORITY-DEV1 seat retired; never stamp/infer this machine again.
@@ -5072,6 +5082,14 @@ def infer_bobiverse_install_provenance_machine(
     if m_canon:
         return _machine_id_from_install_provenance_capture(m_canon.group(1))
     blob = str(body or "")
+    # FR #14671: chair-filed lag receipts keep require_machine at body top; honor
+    # with the marker even when QUEUE_BODY_LIMIT drops install_provenance_lag prose.
+    if _INSTALL_PROVENANCE_LAG_CHAIR_MARKER.lower() in blob.lower():
+        m_pin = _REQUIRE_MACHINE_PIN_LINE_RE.search(blob)
+        if m_pin:
+            pinned = _machine_id_from_install_provenance_capture(m_pin.group(1))
+            if pinned:
+                return pinned
     if not re.search(r"(?i)install_provenance_lag", blob):
         return ""
     if not _INSTALL_PROVENANCE_MONITOR_BODY_RE.search(blob):
@@ -8388,6 +8406,13 @@ def _sweep_closed_pr_digest_doing(home: Path, repo: str, ident: str) -> int:
     return cleared
 
 
+def _drop_gitjobs_closed_pull(repo: str, ident: str) -> int:
+    """FR #14567: closed GitHub pull must not stay offerable in gitjobs SQL."""
+    import gitjobs_store as _gjs
+
+    return int(_gjs.drop_closed_pull_jobs(repo, ident) or 0)
+
+
 def apply_queue_event(home: Path, claim: GitClaim) -> str:
     """Apply one deterministic queue transition.
 
@@ -8437,6 +8462,9 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                     # FR #10110: a closed PR with no queue row still idles stale digest seats.
                     with contextlib.suppress(Exception):
                         _sweep_closed_pr_digest_doing(home, claim.repo, claim.id)
+                    # FR #14567: drop SQL unaccepted/accepted even when prune skip fired.
+                    with contextlib.suppress(Exception):
+                        _drop_gitjobs_closed_pull(claim.repo, claim.id)
                 elif claim.event == "issues" and claim.action == "closed":
                     # FR #11201 / #4624: ledger stamps even when the queue had no row.
                     with contextlib.suppress(Exception):
@@ -8506,6 +8534,9 @@ def apply_queue_event(home: Path, claim: GitClaim) -> str:
                 # FR #10110: also idle seats whose done/accepted row is gone.
                 with contextlib.suppress(Exception):
                     _sweep_closed_pr_digest_doing(home, claim.repo, claim.id)
+                # FR #14567: SQL offer source must drop the closed pull.
+                with contextlib.suppress(Exception):
+                    _drop_gitjobs_closed_pull(claim.repo, claim.id)
             elif claim.event == "issues" and claim.action == "closed":
                 # FR #4415: same for closed issues (FR/PR rows dropped).
                 with contextlib.suppress(Exception):
@@ -24073,6 +24104,9 @@ def accept_offered(home: Path, nick: str, channel: str) -> tuple[str, dict | Non
                 except OSError:
                     return "error", None
                 return "twin", holding
+            cand = doc["unaccepted"][idx]
+            if row_blocked_for_machine(cand, canon):
+                return "refused", None
             job = dict(doc["unaccepted"].pop(idx))
             job["nick"] = canon
             job["channel"] = bobreport.normalize_channel(channel) if channel else ""
@@ -24686,6 +24720,14 @@ def resync_from_github(
     mrb_queue_repo_keys = _resync_mrb_queue_repo_keys(_queue_peek_for_resync)
     unchanged_closed_repos: list[str] = []
     focus_issue_heal: dict[str, list] = {}
+    focus_pull_heal: dict[str, list] = {}
+    focus_catalog_pulls: dict[str, list] = {}
+    for _frepo in repos:
+        if _repo_key(_frepo) not in focus_repo_keys:
+            continue
+        _cat = _open_catalog_pull_blobs_for_repo(home, _frepo)
+        if _cat:
+            focus_catalog_pulls[_frepo] = _cat
     desired: list[GitClaim] = []
     fetched: list[str] = []
     failed: list[str] = []
@@ -24788,10 +24830,33 @@ def resync_from_github(
                 failed.append(repo)
                 continue
             # Force refresh also 304: there is no newer snapshot, so keep rows.
+            # FR #14405: focus repos must not strand open MERGEABLE PRs missing MRB rows
+            # behind dual ETag 304 (invalidate and re-GET once before giving up).
             if issues_still and prs_still:
-                unchanged_closed_repos.append(repo)
-                unchanged.append(repo)
-                continue
+                if _repo_key(repo) in focus_repo_keys:
+                    with contextlib.suppress(Exception):
+                        gab.invalidate_repo_list_etags(home, repo)
+                    try:
+                        prs = _fetch_all_pages(pulls_url, force=True)
+                        issues = _fetch_all_pages(issues_url, force=True)
+                        issues_still = False
+                        prs_still = False
+                        issues_nm = False
+                        pulls_nm = False
+                    except gab.NotModified:
+                        unchanged_closed_repos.append(repo)
+                        unchanged.append(repo)
+                        continue
+                    except Exception as e:  # noqa: BLE001
+                        if _github_http_status(e) == 404:
+                            missing_repos.add(repo)
+                            note_repo_github_missing(repo)
+                        failed.append(repo)
+                        continue
+                else:
+                    unchanged_closed_repos.append(repo)
+                    unchanged.append(repo)
+                    continue
             if issues_still:
                 issues = []
                 issues_nm = False
@@ -25371,11 +25436,11 @@ def resync_from_github(
                         fix_skip_main_red=fix_skip_main_red,
                     )
                     skipped_open_pulls.add((repo, f"#{num}"))
-                    print(
-                        f"resync FR #9924 CI-red reset MRB→FIX {repo}#{num} "
-                        f"holders={','.join(holders_9924)} result={fix_result}",
-                        flush=True,
+                    _line = (
+                        f"resync FR #9924 CI-red reset MRB->FIX {repo}#{num} "
+                        f"holders={','.join(holders_9924)} result={fix_result}"
                     )
+                    print(_line.encode("ascii", "backslashreplace").decode("ascii"), flush=True)
                     continue
             pass_sha = _merge_on_green_pass_sha(home, repo, num)
             # FR #4661: ledger race --- done[] PASS + auto_merge tip still ci-wait.
@@ -25766,6 +25831,8 @@ def resync_from_github(
             )
         if _repo_key(repo) in focus_repo_keys and isinstance(issues, list):
             focus_issue_heal[repo] = list(issues)
+        if _repo_key(repo) in focus_repo_keys and isinstance(prs, list):
+            focus_pull_heal[repo] = list(prs)
 
     try:
         with _lock(home):
@@ -26418,9 +26485,83 @@ def resync_from_github(
         if fr_heal_added:
             result["fr_heal_added"] = fr_heal_added
             result["unaccepted"] = len(load_unaccepted(home))
+        mrb_heal_added = 0
+        for frepo in repos:
+            if _repo_key(frepo) not in focus_repo_keys:
+                continue
+            if frepo in focus_pull_heal:
+                pulls_snap = focus_pull_heal[frepo]
+            else:
+                pulls_snap = focus_catalog_pulls.get(frepo) or []
+            if not pulls_snap:
+                continue
+            heal_out = heal_open_prs_missing_mrb(home, pulls_snap, repo=frepo)
+            if heal_out.get("ok"):
+                mrb_heal_added += int(heal_out.get("added") or 0)
+        if mrb_heal_added:
+            result["mrb_heal_added"] = mrb_heal_added
+            result["unaccepted"] = len(load_unaccepted(home))
+            with contextlib.suppress(Exception):
+                push_idle_offers_via_chair_outbox(home)
         return result
     except (TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
         return {"ok": False, "error": str(exc)}
+
+
+def _open_catalog_pull_blobs_for_repo(home: Path, repo: str) -> list[dict]:
+    """Build minimal GitHub pull dicts from stuck-sweep open catalog (FR #14405)."""
+    try:
+        import stuck_job_sweep as _sjs
+    except Exception:  # noqa: BLE001
+        return []
+    repo_c = canonical_queue_repo(repo) or str(repo or "").strip()
+    repo_k = _repo_key(repo_c)
+    if not repo_k:
+        return []
+    out: list[dict] = []
+    for item in _sjs.load_open_catalog(home):
+        if not isinstance(item, dict):
+            continue
+        if _repo_key(str(item.get("repo") or "")) != repo_k:
+            continue
+        kind = str(item.get("kind") or item.get("task") or "").strip().lower()
+        if kind not in ("pr", "pull", "mrb"):
+            continue
+        if item.get("draft") is True:
+            continue
+        rule = str(item.get("rule") or "").strip().lower()
+        title_line = str(item.get("title") or item.get("line") or "").strip()
+        if rule in ("draft", "skipped_resync") and not title_line:
+            continue
+        ident = item.get("id") or item.get("number")
+        if ident is None:
+            continue
+        num_s = str(ident).strip().lstrip("#")
+        if not num_s.isdigit():
+            continue
+        num = int(num_s)
+        labels = item.get("labels") or ()
+        if isinstance(labels, str):
+            labels = [labels]
+        labels_t = [str(x) for x in labels]
+        out.append(
+            {
+                "number": num,
+                "title": title_line,
+                "body": str(item.get("body") or ""),
+                "state": "open",
+                "draft": bool(item.get("draft")),
+                "html_url": str(
+                    item.get("html_url")
+                    or f"https://github.com/{repo_c}/pull/{num}"
+                ),
+                "labels": [{"name": n} for n in labels_t],
+                "user": {"login": str(item.get("user_login") or "unknown")},
+                "head": {"ref": str(item.get("head_ref") or ""), "sha": ""},
+                "base": {"ref": "main", "repo": {"full_name": repo_c}},
+            }
+        )
+    return out
 
 
 def _unparseable_offer_age_s() -> float:

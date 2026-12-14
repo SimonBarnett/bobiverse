@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/build-jeeves-service.yml
+      - jeeves/service/Directory.Build.props
       - jeeves/service/Jeeves.Host/**
       - jeeves/service/Jeeves.Contracts/**
       - jeeves/service/tests/**
@@ -12,6 +13,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/build-jeeves-service.yml
+      - jeeves/service/Directory.Build.props
       - jeeves/service/Jeeves.Host/**
       - jeeves/service/Jeeves.Contracts/**
       - jeeves/service/tests/**
@@ -34,3 +36,43 @@ jobs:
         run: python -m pip install pytest
       - name: pytest jeeves/service/tests
         run: python -m pytest jeeves/service/tests -q
+
+  publish:
+    needs: service
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Publish jeeves-service.dll
+        shell: pwsh
+        env:
+          WORKFLOW_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'jeeves-service-out'
+          dotnet publish jeeves/service/Jeeves.Host/Jeeves.Host.csproj -c Release -o $out --no-self-contained -p:DebugType=none -p:DebugSymbols=false
+          if ($LASTEXITCODE -ne 0) { throw "publish exit $LASTEXITCODE" }
+          $dll = Join-Path $out 'jeeves-service.dll'
+          if (-not (Test-Path -LiteralPath $dll)) { throw 'missing jeeves-service.dll' }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $dll).Hash.ToLowerInvariant()
+          $size = (Get-Item -LiteralPath $dll).Length
+          $manifest = [ordered]@{
+            source_commit    = $env:WORKFLOW_COMMIT
+            assembly_name    = 'jeeves-service.dll'
+            assembly_sha256  = $hash
+            assembly_size    = $size
+            configuration    = 'Release'
+            self_contained   = $false
+            target_framework = 'net8.0'
+          }
+          ($manifest | ConvertTo-Json) | Set-Content -Encoding utf8 (Join-Path $out 'MANIFEST.json')
+          "dll_sha256=$hash size=$size commit=$env:WORKFLOW_COMMIT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jeeves-service
+          path: ${{ runner.temp }}/jeeves-service-out
+          if-no-files-found: error

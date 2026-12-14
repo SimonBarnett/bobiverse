@@ -28,7 +28,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Iterable
 
-from depends_on import parse_depends_on
+from fr_digest_auto_close import parse_depends_on
 
 try:
     from fr_digest_gate import DIGEST_LABELS, is_digest_filing

@@ -44,7 +44,6 @@ public static class Program
             ChairBoot.Exit(6);
             return 6;
         }
-        using var callback = ChairBoot.BindCallback();
         var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(args);
         builder.Services.AddWindowsService(o => o.ServiceName = "ircJeeves");
         builder.Services.AddHostedService<ChairWorker>();
@@ -535,10 +534,6 @@ public sealed class ChairWorker : BackgroundService
         try
         {
             _api = ChairRuntime.Compose();
-            if (ChairBoot.CallbackBindError is Exception bindEx)
-            {
-                FailurePath.ServiceFault(_api, "webhook", bindEx, ircUp: false);
-            }
             onStop = _lifetime.ApplicationStopping.Register(() =>
             {
                 if (_api is { } api)

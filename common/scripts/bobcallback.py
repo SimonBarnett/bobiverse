@@ -1795,6 +1795,30 @@ def probe_listener_local_get(url: str, timeout_s: float) -> dict[str, Any]:
     return doc
 
 
+def listener_fault_exc_detail(exc: BaseException | None, *, url: str = "") -> str:
+    """FR #14555: URLError often has empty str(); surface .reason for intake triage."""
+    if exc is None:
+        return ""
+    parts: list[str] = []
+    if url:
+        parts.append(f"url={url}")
+    if isinstance(exc, URLError):
+        reason = exc.reason
+        if isinstance(reason, OSError):
+            parts.append(f"reason=OSError errno={reason.errno} {reason.strerror}")
+        elif reason is not None:
+            parts.append(f"reason={reason!r}")
+        else:
+            text = str(exc).strip()
+            parts.append(text if text else "URLError")
+    elif isinstance(exc, OSError):
+        parts.append(f"errno={exc.errno} {exc.strerror}")
+    else:
+        text = str(exc).strip()
+        parts.append(text if text else type(exc).__name__)
+    return " ".join(parts)[:400]
+
+
 def report_http_listener_fault(
     *,
     why: str,
@@ -1813,6 +1837,8 @@ def report_http_listener_fault(
     if free_mb is None:
         with contextlib.suppress(Exception):
             free_mb = free_memory_mb()
+    if not (detail or "").strip() and exc is not None:
+        detail = listener_fault_exc_detail(exc)
     if report_fn is not None:
         return report_fn(
             why=why,
@@ -1940,7 +1966,7 @@ def listener_self_probe_tick(
         try:
             report_http_listener_fault(
                 why=why,
-                detail=str(exc)[:400],
+                detail=listener_fault_exc_detail(exc, url=url),
                 host=host,
                 port=int(port),
                 exc=exc,
@@ -1982,7 +2008,7 @@ def serve_forever_guarded(
         why = "accept-serve-low-memory" if isinstance(exc, MemoryError) else "accept-serve"
         report_http_listener_fault(
             why=why,
-            detail=str(exc)[:400],
+            detail=listener_fault_exc_detail(exc),
             host=str(getattr(httpd, "server_address", ("", 0))[0] or ""),
             port=int(getattr(httpd, "server_address", ("", 0))[1] or 0),
             exc=exc,
@@ -1998,6 +2024,27 @@ def serve_forever_guarded(
     while True:
         try:
             httpd.serve_forever()
+            if _httpd_shut_down(httpd):
+                return
+            # FR #14555: accept loop ended without shutdown_request (jeeves-http daemon
+            # thread) — exit immediately instead of waiting for self-probe URLError.
+            exc = RuntimeError("serve_forever ended without clean shutdown")
+            free_mb = None
+            with contextlib.suppress(Exception):
+                free_mb = free_memory_mb()
+            print(
+                f"ERROR http accept loop stopped unexpectedly free_mb="
+                f"{f'{free_mb:.1f}' if isinstance(free_mb, (int, float)) else '-'} "
+                f"(FR #7618 / #14555)",
+                flush=True,
+            )
+            try:
+                _report(exc, free_mb=free_mb)
+            except Exception:
+                pass
+            with contextlib.suppress(Exception):
+                httpd.server_close()
+            _exit(LISTENER_EXIT_CODE)
             return
         except KeyboardInterrupt:
             return
