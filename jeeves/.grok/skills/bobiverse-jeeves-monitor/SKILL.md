@@ -210,8 +210,9 @@ On **walrus** (Ergo/chair host; ionos deprecated), NSSM `ircJeeves` may use `-Ch
 - CAST IRON FR #9708: implement-anywhere ⇒ remove every `needs-*` **and** `!unpin` same turn; host-action ⇒ keep label+pin; never `needs-*` + `rm=any`.
 <!-- harvest-tip:intake-in_ens_950fc411f9a8 -->
 - On a non-chair host, a missing queue.json may soft-pass the file probe only. If the live report has unaccepted rows and idle seats, queue_flow must exit 1. Saying nothing is queued while tasks are waiting is a bug. Intake in_queue_flow_soft_ok_20261209.
+<!-- harvest-tip:intake-in_38ed8bc6b8c54eb2 -->
+- When jeeves/tools/monitor shadows depends_on, production gates must import parse_depends_on via fr_digest_auto_close or _load_common_depends_on path loaders---not bare from depends_on import
 <!-- harvest-lessons-eof -->
-
 ## Harvested monitor playbook (skill records #1215-#1456)
 
 - **FR #7182:** digest-idle ready seats get offers in one `offer_to_idle_seats` tick without a prior nothing-queued note; `summarize_empty_offer` logs per-job skips (PR #7210).

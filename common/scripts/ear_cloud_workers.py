@@ -1836,6 +1836,34 @@ def read_new_outbox(path: Path | str, offset: int, flush: bool = False) -> tuple
     return lines, offset + len(complete)
 
 
+def cloud_outbox_line_refuse(line: str) -> str | None:
+    """FR #14712: same gate as bob-worker drain (FR #14578 / #14677)."""
+    from outbox_io import outbox_send_refuse_reason
+
+    return outbox_send_refuse_reason((line or "").strip())
+
+
+def maybe_compact_seat_outbox(path: Path, log: Callable[[str], None], nick: str) -> None:
+    """Rotate polluted or oversized seat outbox files (FR #14712)."""
+    from outbox_io import compact_outbox_wire_lines
+
+    try:
+        stats = compact_outbox_wire_lines(path)
+    except Exception as exc:  # noqa: BLE001
+        log(log_line("outbox-compact", nick, reason=type(exc).__name__))
+        return
+    if stats.get("rotated"):
+        log(
+            log_line(
+                "outbox-compact",
+                nick,
+                kept=int(stats.get("kept") or 0),
+                dropped=int(stats.get("dropped") or 0),
+                before_bytes=int(stats.get("before_bytes") or 0),
+            )
+        )
+
+
 def job_prompt(
     assign: str,
     task: str,
@@ -3789,6 +3817,8 @@ def run_one_seat(
                     )
                     continue
                 outbox.parent.mkdir(parents=True, exist_ok=True)
+                if outbox.is_file() and outbox.stat().st_size > 0:
+                    maybe_compact_seat_outbox(outbox, log, nick)
                 ack_wire = ack_line(parsed["task"], parsed["repo"], parsed["num"])
                 _receipt(ack_wire, "outbox")
                 _publish_cloud_seat_work(install_root, nick, ack_wire, log)
@@ -4001,6 +4031,20 @@ def run_one_seat(
                         code = proc.poll()
                         fresh, out_off = read_new_outbox(outbox, out_off)
                         for line in fresh:
+                            refuse = cloud_outbox_line_refuse(line)
+                            if refuse:
+                                preview = outbox_payload(line)[:120]
+                                log(
+                                    log_line(
+                                        "outbox-refused",
+                                        nick,
+                                        task=parsed["task"],
+                                        job=job,
+                                        reason=refuse,
+                                        text=preview,
+                                    )
+                                )
+                                continue
                             payload = outbox_payload(line)
                             if not payload:
                                 continue
@@ -4072,6 +4116,20 @@ def run_one_seat(
                         reader.join(timeout=5)
                         fresh, out_off = read_new_outbox(outbox, out_off, flush=True)
                         for line in fresh:
+                            refuse = cloud_outbox_line_refuse(line)
+                            if refuse:
+                                preview = outbox_payload(line)[:120]
+                                log(
+                                    log_line(
+                                        "outbox-refused",
+                                        nick,
+                                        task=parsed["task"],
+                                        job=job,
+                                        reason=refuse,
+                                        text=preview,
+                                    )
+                                )
+                                continue
                             payload = outbox_payload(line)
                             if not payload:
                                 continue
