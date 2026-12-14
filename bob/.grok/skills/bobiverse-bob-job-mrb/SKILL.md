@@ -487,4 +487,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **Post-merge MRB child PR (MRB #14540 / intake in_4a8563d5f61b42f7):** after the product PR merges, a child docs/mrb-N pin may still be DIRTY --- fold current `origin/main` keep-both on docs, re-run `jeeves/tests/test_fr14404_idle_seats_overlay_live_only.py` (and related FR #14404 pins), then PASS **held** (board + DONE, no merge) when a linked Depends-on digest issue still carries `hold` / `on-hold`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_4be3d835b73e476d -->
 - **mrb_merge_gate Depends-on load (intake in_4be3d835b73e476d / Refs #14623):** Depends-on walks in `mrb_merge_gate.py` must call `_load_common_depends_on()`, never bare `import depends_on`, when jeeves monitor tests poison `sys.path`. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_8d9ee72835504a08 -->
+- When the assigned MRB seat already pushed on the PR tip, GIVEUP self-MRB even if a sibling seat posted PASS on an older SHA.
 <!-- harvest-lessons-eof -->
