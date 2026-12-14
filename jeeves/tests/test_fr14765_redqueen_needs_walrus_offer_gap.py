@@ -63,6 +63,13 @@ def test_fr14765_in_require_machine_issue_unpins():
     assert ("simonbarnett/bobiverse", "#14765") in gitclaim._REQUIRE_MACHINE_ISSUE_UNPINS
 
 
+def test_fr14765_14734_in_require_machine_issue_pins():
+    assert (
+        gitclaim._REQUIRE_MACHINE_ISSUE_PINS[("simonbarnett/bobiverse", "#14734")]
+        == "walrus"
+    )
+
+
 def test_fr14765_hard_pin_14734_walrus():
     assert gitclaim.infer_require_machine(
         title=TITLE_14734,
