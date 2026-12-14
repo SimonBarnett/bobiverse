@@ -1058,6 +1058,7 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"net-new\s+locked|"
     r"locked\s+bullet|"
     r"mrb_merge_gate|"
+    r"\bmrb_merge\b|"  # FR #14750: shorthand without _gate suffix
     r"mrb[-_]head[-_]closed|"
     r"gated_auto_merge|"
     r"evaluate_merge_gate|"
@@ -1344,6 +1345,10 @@ def resolve_harvest_lesson_line_destination(
             path = SKILL_BOOK_PATHS[book]
             tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book)
             return tip_repo, book, path
+        book = "bobiverse-bob-job-mrb"
+        path = SKILL_BOOK_PATHS[book]
+        tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book)
+        return tip_repo, book, path
 
     if re.search(r"(?i)gitjobs_conn|import pyodbc as _pyodbc", raw):
         book = "bobiverse-gitjobs"
