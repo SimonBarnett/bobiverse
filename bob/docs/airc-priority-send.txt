@@ -1,50 +1,40 @@
-/*
-ZBOB_AIRC_SEND
-
-Install this procedure on Priority. It is the send.
-
-How to POST is the WSCLIENT example: POST, Content-Type application/json,
-30 second timeout, JSON field error copied into PAR1 (64 characters).
-ERRMSG on a non-empty error. Empty error ends as WRNMSG "Agent Accepted."
-There is no service-call number. installation_url is NETDEFS_SERVERURL.
-
-What to walk is the WindBI entity dump, starting at :ENAME / :TYPE
-(sample ZMER_WWWSHOWSERIAL / P). Change those two lines for another root.
-
-Changes from that dump:
-- The walk is the whole tree. There is no step cap.
-- STACK2 is only the local work list. It is unlinked at the end.
-  It is not posted and not written to a file.
-- No ASCII file. No "=== form ===" lines. No "=== done ===".
-- Each kind is its own POST to https://bob.ntsa.uk/bob/v1/airc/<kind>.
-- One SQL.GUID (:SEND) is stamped on every envelope. After every post
-  has succeeded, that GUID is written to the screen. An error does not
-  print it.
-
-Kind paths: /procedure /form /interface /report /action /include
-/triggers /columns /steps /links.
-
-Trigger text is appended into the JSON body. A double quote inside
-trigger text or a title breaks that envelope. Procedure variables hold
-at most 120 characters, so the body is a temp file, not a variable.
-trigger_code_id is form-trig-textline. The same source line posted
-twice sends the same id.
-*/
-:ENAME = 'ZMER_WWWSHOWSERIAL';
-:TYPE = 'P';
+/* Install this text as trigger ZMED_AIRC on form func. */
+/* Activation: . then #INCLUDE func/ZMED_AIRC */
+/* PAR is the current EXEC line. */
+/* POST: WSCLIENT, application/json, 30s, error into PAR1. */
+/* ERRMSG on a non-empty error. Success warning is the GUID. */
+/* installation_url is :NETDEFS_SERVERURL. No service call. */
+/* Whole tree. No step cap. STACK2 is local and is not sent. */
+/* One POST per kind: procedure form interface report action */
+/* include triggers columns steps links. */
+/* A double quote in a title or trigger text breaks that JSON. */
+/* trigger_code_id is form-trig-textline. */
+LINK EXEC TO :$.PAR;
+ERRMSG 901 WHERE :RETVAL <= 0;
+/* ERROR: EXEC record was not linked */
+:ENAME = '';
+:TYPE = '';
+SELECT ENAME INTO :ENAME FROM EXEC WHERE EXEC <> 0;
+SELECT TYPE INTO :TYPE FROM EXEC WHERE EXEC <> 0;
+UNLINK EXEC;
+ERRMSG 902 WHERE :ENAME = '' OR :ENAME = '\0';
+/* ERROR: linked EXEC has no ENAME */
+ERRMSG 903 WHERE :TYPE = '' OR :TYPE = '\0';
+/* ERROR: linked EXEC has no TYPE */
 :TAKEN = '';
 SELECT USERLOGIN INTO :TAKEN FROM USERS WHERE USER = SQL.USER;
-ERRMSG 1 WHERE :TAKEN = '' OR :TAKEN = '\0';
+ERRMSG 904 WHERE :TAKEN = '' OR :TAKEN = '\0';
 /* ERROR: current user has no USERLOGIN */
-:WEBURL = :NETDEFS_SERVERURL;
+:WEBURL = '';
+SELECT :NETDEFS_SERVERURL INTO :WEBURL FROM DUMMY;
 GOTO 8 WHERE :WEBURL LIKE 'http%';
 SELECT STRCAT('https://', :WEBURL) INTO :WEBURL FROM DUMMY;
 LABEL 8;
-ERRMSG 2 WHERE :WEBURL = '' OR :WEBURL = '\0';
+ERRMSG 905 WHERE :WEBURL = '' OR :WEBURL = '\0';
 /* ERROR: NETDEFS_SERVERURL is empty */
-SELECT SQL.DATE INTO :SNAP FROM DUMMY;
+SELECT DTOA(SQL.DATE, 'YYYY-MM-DD hh:mm') INTO :SNAP FROM DUMMY;
 SELECT SQL.GUID INTO :SEND FROM DUMMY;
-ERRMSG 9 WHERE :SEND = '' OR :SEND = '\0';
+ERRMSG 906 WHERE :SEND = '' OR :SEND = '\0';
 /* ERROR: SQL.GUID is empty */
 SELECT SQL.TMPFILE, SQL.TMPFILE, SQL.TMPFILE, SQL.TMPFILE
 INTO :BODY, :RESPONSE, :MSGFILE, :PARSEMSG
@@ -54,14 +44,14 @@ SELECT SQL.TMPFILE INTO :ST2 FROM DUMMY;
 LINK STACK2 TO :ST2;
 GOTO 91 WHERE :RETVAL <= 0;
 SELECT EXEC INTO :ROOT FROM EXEC WHERE ENAME = :ENAME AND TYPE = :TYPE;
-ERRMSG 3 WHERE :ROOT = 0;
+ERRMSG 907 WHERE :ROOT = 0;
 /* ERROR: EXEC row not found */
 :RTYPE = 'F';
 SELECT TYPE INTO :RTYPE FROM EXEC WHERE EXEC = :ROOT;
 INSERT INTO STACK2 (ELEMENT, TYPE) VALUES (:ROOT, 1);
 GOTO 10 WHERE :RTYPE = 'F';
 UPDATE STACK2 SET TYPE = 5 WHERE ELEMENT = :ROOT AND TYPE = 1;
-
+/* */
 LABEL 10;
 :CUR = 0;
 SELECT MIN(ELEMENT) INTO :CUR FROM STACK2 WHERE TYPE = 1;
@@ -69,7 +59,7 @@ GOTO 40 WHERE :CUR = 0;
 :KIND = '/form';
 :BACK = 50;
 GOTO 210;
-
+/* */
 LABEL 40;
 :CUR = 0;
 SELECT MIN(ELEMENT) INTO :CUR FROM STACK2 WHERE TYPE = 5;
@@ -94,7 +84,7 @@ LABEL 44;
 :KIND = '/interface';
 :BACK = 43;
 GOTO 210;
-
+/* */
 LABEL 43;
 :PREV = 0;
 LABEL 430;
@@ -104,12 +94,15 @@ WHERE PROG = :CUR AND POS > :PREV;
 GOTO 431 WHERE :POS = 0;
 :PREV = :POS;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","prog":', ITOA(:CUR),
-',"pos":', ITOA(POS), ',"name":"', NAME, '","type":"', TYPE,
-'","expr":"', EXPR, '","snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
-FROM PROGPARAM
-WHERE PROG = :CUR AND POS = :POS
-ASCII :BODY;
+SELECT STRCAT('{"send_id":"', :SEND, '"') FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"installation_url":"', :WEBURL, '"') FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"prog":', ITOA(:CUR)) FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"pos":', ITOA(POS)) FROM PROGPARAM WHERE PROG = :CUR AND POS = :POS ASCII ADDTO :BODY;
+SELECT STRCAT(',"name":"', NAME, '"') FROM PROGPARAM WHERE PROG = :CUR AND POS = :POS ASCII ADDTO :BODY;
+SELECT STRCAT(',"type":"', TYPE, '"') FROM PROGPARAM WHERE PROG = :CUR AND POS = :POS ASCII ADDTO :BODY;
+SELECT STRCAT(',"expr":"', EXPR, '"') FROM PROGPARAM WHERE PROG = :CUR AND POS = :POS ASCII ADDTO :BODY;
+SELECT STRCAT(',"snapshot_at":"', :SNAP, '"') FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"taken_by":"', :TAKEN, '"}') FROM DUMMY ASCII ADDTO :BODY;
 :KIND = '/steps';
 :BACK = 432;
 GOTO 200;
@@ -134,17 +127,47 @@ AND PROGRAMS.POS = :POS
 AND PROGRAMSTEXT.PROG = PROGRAMS.PROG
 AND PROGRAMSTEXT.TEXT <> '/* skip */';
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","prog":', ITOA(PROGRAMS.PROG),
-',"pos":', ITOA(PROGRAMS.POS), ',"textline":', ITOA(PROGRAMSTEXT.TEXTLINE),
-',"text":"', PROGRAMSTEXT.TEXT, '","snapshot_at":"', :SNAP,
-'","taken_by":"', :TAKEN, '"}')
-FROM PROGRAMS, PROGRAMSTEXT
+SELECT '{"send_id":"' FROM DUMMY ASCII :BODY;
+SELECT :SEND FROM DUMMY ASCII ADDTO :BODY;
+SELECT '","installation_url":"' FROM DUMMY ASCII ADDTO :BODY;
+SELECT :WEBURL FROM DUMMY ASCII ADDTO :BODY;
+SELECT '","prog":' FROM DUMMY ASCII ADDTO :BODY;
+SELECT ITOA(PROGRAMS.PROG) FROM PROGRAMS, PROGRAMSTEXT
 WHERE PROGRAMS.EXEC = :CUR
 AND PROGRAMS.POS = :POS
 AND PROGRAMSTEXT.PROG = PROGRAMS.PROG
 AND PROGRAMSTEXT.TEXTLINE = :LINE
 AND PROGRAMSTEXT.TEXT <> '/* skip */'
-ASCII :BODY;
+ASCII ADDTO :BODY;
+SELECT ',"pos":' FROM DUMMY ASCII ADDTO :BODY;
+SELECT ITOA(PROGRAMS.POS) FROM PROGRAMS, PROGRAMSTEXT
+WHERE PROGRAMS.EXEC = :CUR
+AND PROGRAMS.POS = :POS
+AND PROGRAMSTEXT.PROG = PROGRAMS.PROG
+AND PROGRAMSTEXT.TEXTLINE = :LINE
+AND PROGRAMSTEXT.TEXT <> '/* skip */'
+ASCII ADDTO :BODY;
+SELECT ',"textline":' FROM DUMMY ASCII ADDTO :BODY;
+SELECT ITOA(PROGRAMSTEXT.TEXTLINE) FROM PROGRAMS, PROGRAMSTEXT
+WHERE PROGRAMS.EXEC = :CUR
+AND PROGRAMS.POS = :POS
+AND PROGRAMSTEXT.PROG = PROGRAMS.PROG
+AND PROGRAMSTEXT.TEXTLINE = :LINE
+AND PROGRAMSTEXT.TEXT <> '/* skip */'
+ASCII ADDTO :BODY;
+SELECT ',"text":"' FROM DUMMY ASCII ADDTO :BODY;
+SELECT PROGRAMSTEXT.TEXT FROM PROGRAMS, PROGRAMSTEXT
+WHERE PROGRAMS.EXEC = :CUR
+AND PROGRAMS.POS = :POS
+AND PROGRAMSTEXT.PROG = PROGRAMS.PROG
+AND PROGRAMSTEXT.TEXTLINE = :LINE
+AND PROGRAMSTEXT.TEXT <> '/* skip */'
+ASCII ADDTO :BODY;
+SELECT '","snapshot_at":"' FROM DUMMY ASCII ADDTO :BODY;
+SELECT :SNAP FROM DUMMY ASCII ADDTO :BODY;
+SELECT '","taken_by":"' FROM DUMMY ASCII ADDTO :BODY;
+SELECT :TAKEN FROM DUMMY ASCII ADDTO :BODY;
+SELECT '"}' FROM DUMMY ASCII ADDTO :BODY;
 :KIND = '/steps';
 :BACK = 435;
 GOTO 200;
@@ -176,11 +199,12 @@ WHERE EXEC = :CUR AND POS > :PREV;
 GOTO 471 WHERE :POS = 0;
 :PREV = :POS;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","exec":', ITOA(:CUR),
-',"pos":', ITOA(POS), ',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
-FROM REPCLMNS
-WHERE EXEC = :CUR AND POS = :POS
-ASCII :BODY;
+SELECT STRCAT('{"send_id":"', :SEND, '"') FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"installation_url":"', :WEBURL, '"') FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"exec":', ITOA(:CUR)) FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"pos":', ITOA(POS)) FROM REPCLMNS WHERE EXEC = :CUR AND POS = :POS ASCII ADDTO :BODY;
+SELECT STRCAT(',"snapshot_at":"', :SNAP, '"') FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"taken_by":"', :TAKEN, '"}') FROM DUMMY ASCII ADDTO :BODY;
 :KIND = '/columns';
 :BACK = 472;
 GOTO 200;
@@ -188,7 +212,7 @@ LABEL 472;
 LOOP 470;
 LABEL 471;
 GOTO 60;
-
+/* */
 LABEL 45;
 :CUR = 0;
 SELECT MIN(ELEMENT) INTO :CUR FROM STACK2 WHERE TYPE = 3;
@@ -196,7 +220,7 @@ GOTO 90 WHERE :CUR = 0;
 :KIND = '/include';
 :BACK = 50;
 GOTO 210;
-
+/* */
 LABEL 50;
 :PREV = 0;
 LABEL 500;
@@ -206,12 +230,13 @@ WHERE SONFORM = :CUR AND POS > :PREV;
 GOTO 501 WHERE :POS = 0;
 :PREV = :POS;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","fatform":', ITOA(FATFORM),
-',"sonform":', ITOA(SONFORM), ',"pos":', ITOA(POS),
-',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
-FROM FORMLINKS
-WHERE SONFORM = :CUR AND POS = :POS
-ASCII :BODY;
+SELECT STRCAT('{"send_id":"', :SEND, '"') FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"installation_url":"', :WEBURL, '"') FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"fatform":', ITOA(FATFORM)) FROM FORMLINKS WHERE SONFORM = :CUR AND POS = :POS ASCII ADDTO :BODY;
+SELECT STRCAT(',"sonform":', ITOA(SONFORM)) FROM FORMLINKS WHERE SONFORM = :CUR AND POS = :POS ASCII ADDTO :BODY;
+SELECT STRCAT(',"pos":', ITOA(POS)) FROM FORMLINKS WHERE SONFORM = :CUR AND POS = :POS ASCII ADDTO :BODY;
+SELECT STRCAT(',"snapshot_at":"', :SNAP, '"') FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"taken_by":"', :TAKEN, '"}') FROM DUMMY ASCII ADDTO :BODY;
 :KIND = '/links';
 :BACK = 502;
 GOTO 200;
@@ -226,12 +251,13 @@ WHERE FATFORM = :CUR AND POS > :PREV;
 GOTO 504 WHERE :POS = 0;
 :PREV = :POS;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","fatform":', ITOA(FATFORM),
-',"sonform":', ITOA(SONFORM), ',"pos":', ITOA(POS),
-',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
-FROM FORMLINKS
-WHERE FATFORM = :CUR AND POS = :POS
-ASCII :BODY;
+SELECT STRCAT('{"send_id":"', :SEND, '"') FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"installation_url":"', :WEBURL, '"') FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"fatform":', ITOA(FATFORM)) FROM FORMLINKS WHERE FATFORM = :CUR AND POS = :POS ASCII ADDTO :BODY;
+SELECT STRCAT(',"sonform":', ITOA(SONFORM)) FROM FORMLINKS WHERE FATFORM = :CUR AND POS = :POS ASCII ADDTO :BODY;
+SELECT STRCAT(',"pos":', ITOA(POS)) FROM FORMLINKS WHERE FATFORM = :CUR AND POS = :POS ASCII ADDTO :BODY;
+SELECT STRCAT(',"snapshot_at":"', :SNAP, '"') FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"taken_by":"', :TAKEN, '"}') FROM DUMMY ASCII ADDTO :BODY;
 :KIND = '/links';
 :BACK = 505;
 GOTO 200;
@@ -246,61 +272,77 @@ WHERE OFORM = :CUR AND TFORM > :PREV;
 GOTO 507 WHERE :TF = 0;
 :PREV = :TF;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","oform":', ITOA(:CUR),
-',"tform":', ITOA(TFORM), ',"tname":"', TNAME, '","oname":"', ONAME,
-'","tcol":"', TCOL, '","weight":', ITOA(WEIGHT),
-',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","oform":', ITOA(:CUR))
+FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"tform":', ITOA(TFORM), ',"tname":"', TNAME, '","oname":"', ONAME)
 FROM FORMJOINS
 WHERE OFORM = :CUR AND TFORM = :TF
-ASCII :BODY;
+ASCII ADDTO :BODY;
+:JTCOL = 0;
+:WGT = 0;
+SELECT TCOL INTO :JTCOL FROM FORMJOINS
+WHERE OFORM = :CUR AND TFORM = :TF;
+SELECT WEIGHT INTO :WGT FROM FORMJOINS
+WHERE OFORM = :CUR AND TFORM = :TF;
+SELECT STRCAT('","tcol":"', ITOA(:JTCOL), '","weight":', ITOA(:WGT))
+FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
+FROM DUMMY ASCII ADDTO :BODY;
 :KIND = '/links';
 :BACK = 508;
 GOTO 200;
 LABEL 508;
 LOOP 506;
 LABEL 507;
-:PREV = '';
+/* FORMCLMNS has NAME, TITLE, WIDTH. TYPE is not a column, so the JSON type is blank. */
+:SPREV = '';
 LABEL 510;
 :CNAME = '';
 SELECT MIN(NAME) INTO :CNAME FROM FORMCLMNS
-WHERE FORM = :CUR AND NAME > :PREV;
+WHERE FORM = :CUR AND NAME > :SPREV;
 GOTO 511 WHERE :CNAME = '' OR :CNAME = '\0';
-:PREV = :CNAME;
+:SPREV = :CNAME;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR),
-',"name":"', NAME, '","title":"', TITLE, '","type":"', TYPE,
-'","width":', ITOA(WIDTH), ',"snapshot_at":"', :SNAP,
-'","taken_by":"', :TAKEN, '"}')
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR))
+FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"name":"', NAME, '","title":"', TITLE, '","type":""')
 FROM FORMCLMNS
 WHERE FORM = :CUR AND NAME = :CNAME
-ASCII :BODY;
+ASCII ADDTO :BODY;
+SELECT STRCAT(',"width":', ITOA(WIDTH), ',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
+FROM FORMCLMNS
+WHERE FORM = :CUR AND NAME = :CNAME
+ASCII ADDTO :BODY;
 :KIND = '/columns';
 :BACK = 512;
 GOTO 200;
 LABEL 512;
 LOOP 510;
 LABEL 511;
-:PREV = '';
+:SPREV = '';
 LABEL 513;
 :CNAME = '';
 SELECT MIN(COLUMNS.CNAME) INTO :CNAME
 FROM CATALOG, COLUMNS
 WHERE COLUMNS.TABLE = CATALOG.TABLE
 AND CATALOG.TNAME = (SELECT ENAME FROM EXEC WHERE EXEC = :CUR)
-AND COLUMNS.CNAME > :PREV;
+AND COLUMNS.CNAME > :SPREV;
 GOTO 514 WHERE :CNAME = '' OR :CNAME = '\0';
-:PREV = :CNAME;
+:SPREV = :CNAME;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","table":"', CATALOG.TNAME,
-'","cname":"', COLUMNS.CNAME, '","title":"', COLUMNS.TITLE,
-'","type":"', COLUMNS.TYPE, '","width":', ITOA(COLUMNS.WIDTH),
-',"size":', ITOA(COLUMNS.SIZE), ',"snapshot_at":"', :SNAP,
-'","taken_by":"', :TAKEN, '"}')
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","table":"', CATALOG.TNAME)
+FROM CATALOG
+WHERE CATALOG.TNAME = (SELECT ENAME FROM EXEC WHERE EXEC = :CUR)
+ASCII :BODY;
+SELECT STRCAT('","cname":"', COLUMNS.CNAME, '","title":"', COLUMNS.TITLE, '","type":"', COLUMNS.TYPE)
 FROM CATALOG, COLUMNS
 WHERE COLUMNS.TABLE = CATALOG.TABLE
 AND CATALOG.TNAME = (SELECT ENAME FROM EXEC WHERE EXEC = :CUR)
 AND COLUMNS.CNAME = :CNAME
-ASCII :BODY;
+ASCII ADDTO :BODY;
+/* COLUMNS has CNAME, TITLE, TYPE. WIDTH and SIZE are not columns, so those JSON numbers are 0. */
+SELECT STRCAT('","width":0,"size":0,"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
+FROM DUMMY ASCII ADDTO :BODY;
 :KIND = '/columns';
 :BACK = 515;
 GOTO 200;
@@ -340,13 +382,15 @@ SELECT '"}' FROM DUMMY ASCII ADDTO :BODY;
 GOTO 200;
 LABEL 66;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR),
-',"trig":', ITOA(:TRIG), ',"trigname":"', :TNAME, '","textline":', ITOA(:LINE),
-',"incform":', ITOA(INCFORM), ',"trigger_code_id":"', :TID,
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR))
+FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"trig":', ITOA(:TRIG), ',"trigname":"', :TNAME, '","textline":', ITOA(:LINE))
+FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"incform":', ITOA(INCFORM), ',"trigger_code_id":"', :TID,
 '","snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
 FROM FORMTRIGTEXT
 WHERE FORM = :CUR AND TRIG = :TRIG AND TEXTLINE = :LINE
-ASCII :BODY;
+ASCII ADDTO :BODY;
 :KIND = '/triggers';
 :BACK = 67;
 GOTO 200;
@@ -394,14 +438,16 @@ SELECT '"}' FROM DUMMY ASCII ADDTO :BODY;
 GOTO 200;
 LABEL 685;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR),
-',"name":"', :CLNAME, '","trig":', ITOA(:TRIG), ',"trigname":"', :TNAME,
-'","textline":', ITOA(:LINE), ',"incform":', ITOA(INCFORM),
-',"trigger_code_id":"', :TID, '","snapshot_at":"', :SNAP,
-'","taken_by":"', :TAKEN, '"}')
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR))
+FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"name":"', :CLNAME, '","trig":', ITOA(:TRIG), ',"trigname":"', :TNAME)
+FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT('","textline":', ITOA(:LINE), ',"trigger_code_id":"', :TID)
+FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"incform":', ITOA(INCFORM), ',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
 FROM FORMCLTRIGTEXT
 WHERE FORM = :CUR AND TRIG = :TRIG AND NAME = :CLNAME AND TEXTLINE = :LINE
-ASCII :BODY;
+ASCII ADDTO :BODY;
 :KIND = '/triggers';
 :BACK = 686;
 GOTO 200;
@@ -412,7 +458,7 @@ LOOP 681;
 LABEL 682;
 LOOP 68;
 LABEL 69;
-
+/* */
 LABEL 80;
 SELECT TYPE INTO :SK FROM STACK2 WHERE ELEMENT = :CUR;
 GOTO 70 WHERE :SK = 3;
@@ -482,7 +528,7 @@ LOOP 28 WHERE :HAS > 0;
 INSERT INTO STACK2 (ELEMENT, TYPE) VALUES (:ACT, 5);
 LOOP 28;
 LABEL 29;
-
+/* */
 LABEL 70;
 :PREV = 0;
 LABEL 30;
@@ -514,29 +560,30 @@ UPDATE STACK2 SET TYPE = 2 WHERE ELEMENT = :CUR AND TYPE = 1;
 UPDATE STACK2 SET TYPE = 6 WHERE ELEMENT = :CUR AND TYPE = 5;
 UPDATE STACK2 SET TYPE = 4 WHERE ELEMENT = :CUR AND TYPE = 3;
 LOOP 10;
-
+/* */
 LABEL 90;
 UNLINK AND REMOVE STACK2;
-SELECT :SEND FROM DUMMY ASCII SCREEN;
-:PAR1 = 'Agent Accepted.';
-WRNMSG 6;
-/* WARNING: Agent Accepted. */
+:PAR1 = :SEND;
+WRNMSG 908;
+/* WARNING: <P1> */
 GOTO 92;
 LABEL 91;
-ERRMSG 7;
+ERRMSG 909;
 /* ERROR: STACK2 link failed */
 LABEL 92;
-
+/* */
 /* Build the exec envelope for :CUR and POST :KIND. */
 LABEL 210;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","exec":', ITOA(EXEC),
-',"ename":"', ENAME, '","type":"', TYPE, '","title":"', TITLE,
-'","snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
-FROM EXEC
-WHERE EXEC = :CUR
-ASCII :BODY;
-
+SELECT STRCAT('{"send_id":"', :SEND, '"') FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"installation_url":"', :WEBURL, '"') FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"exec":', ITOA(EXEC)) FROM EXEC WHERE EXEC = :CUR ASCII ADDTO :BODY;
+SELECT STRCAT(',"ename":"', ENAME, '"') FROM EXEC WHERE EXEC = :CUR ASCII ADDTO :BODY;
+SELECT STRCAT(',"type":"', TYPE, '"') FROM EXEC WHERE EXEC = :CUR ASCII ADDTO :BODY;
+SELECT STRCAT(',"title":"', TITLE, '"') FROM EXEC WHERE EXEC = :CUR ASCII ADDTO :BODY;
+SELECT STRCAT(',"snapshot_at":"', :SNAP, '"') FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"taken_by":"', :TAKEN, '"}') FROM DUMMY ASCII ADDTO :BODY;
+/* */
 /* POST :BODY to https://bob.ntsa.uk/bob/v1/airc + :KIND. */
 LABEL 200;
 :ASKURL = '';
@@ -551,21 +598,24 @@ EXECUTE XMLPARSE :RESPONSE, :LINK, 0, :PARSEMSG, '', 'Y';
 LINK INTERFXMLTAGS TO :LINK;
 SELECT VALUE INTO :PAR1 FROM INTERFXMLTAGS WHERE TAG = 'error';
 UNLINK INTERFXMLTAGS;
-ERRMSG 5 WHERE :PAR1 <> '' AND :PAR1 <> '\0';
+ERRMSG 910 WHERE :PAR1 <> '' AND :PAR1 <> '\0';
 /* ERROR: <P1> */
-GOTO 50 WHERE :BACK = 50;
-GOTO 43 WHERE :BACK = 43;
-GOTO 432 WHERE :BACK = 432;
-GOTO 435 WHERE :BACK = 435;
-GOTO 502 WHERE :BACK = 502;
-GOTO 505 WHERE :BACK = 505;
-GOTO 508 WHERE :BACK = 508;
-GOTO 512 WHERE :BACK = 512;
-GOTO 515 WHERE :BACK = 515;
-GOTO 472 WHERE :BACK = 472;
-GOTO 66 WHERE :BACK = 66;
-GOTO 67 WHERE :BACK = 67;
-GOTO 685 WHERE :BACK = 685;
-GOTO 686 WHERE :BACK = 686;
-ERRMSG 8;
+LOOP 50 WHERE :BACK = 50;
+LOOP 43 WHERE :BACK = 43;
+LOOP 432 WHERE :BACK = 432;
+LOOP 435 WHERE :BACK = 435;
+LOOP 502 WHERE :BACK = 502;
+LOOP 505 WHERE :BACK = 505;
+LOOP 508 WHERE :BACK = 508;
+LOOP 512 WHERE :BACK = 512;
+LOOP 515 WHERE :BACK = 515;
+LOOP 472 WHERE :BACK = 472;
+LOOP 66 WHERE :BACK = 66;
+LOOP 67 WHERE :BACK = 67;
+LOOP 685 WHERE :BACK = 685;
+LOOP 686 WHERE :BACK = 686;
+ERRMSG 911;
 /* ERROR: send return label missing */
+/* */
+/* */
+/* */

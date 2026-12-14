@@ -1417,6 +1417,14 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When build-webhooks-exe push paths lag pull_request, mirror gitjobs+freeze on push and pin with jeeves path-filter test like FR #13762.
 <!-- harvest-tip:intake-in_a702e343caa74309 -->
 - Before implementing re-offered FRs, gh pr list --head fr-N and check origin/main for test_frNNNN pins --- merged sibling PR means DONE not re-implement
+<!-- harvest-tip:intake-in_1cd2b9c098e54553 -->
+- Re-offered closed offer-gap FR: gh pr list --search issue number --state all before worktree; DONE merged PR URL when closingIssuesReferences lists the issue
+<!-- harvest-tip:intake-in_53bd72bf4e274422 -->
+- Before opening a fr-N tree, gh issue view state; twin closed-as-duplicate DONE uses the merged Closes PR URL from gh pr list search.
+<!-- harvest-tip:intake-in_ad49cc2b3ee34667 -->
+- Procedure-only merges need bob/docs/airc-priority-send.txt in pytest-airc-priority paths or ERRMSG renumbers can drift undetected.
+<!-- harvest-tip:intake-in_213273f043d146b1 -->
+- When Priority proc uses one STRCAT per JSON field, hostile pins must count multi-key blobs via comma-quote heuristic not blanket STRCAT ban
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.

@@ -43,6 +43,50 @@ public static class SeatWire
         return text.Length > 0 && BareHttpShopPayload.IsMatch(text);
     }
 
+    static readonly Regex OutboxThinkingPrefix = new(
+        @"^thinking\b",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    static readonly Regex OutboxThinkingGlued = new(
+        @"(?<=[a-z0-9.])thinking\b",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    static readonly Regex OutboxBareReason = new(
+        @"^(reason=|require_machine=|duplicate of #|busy, holding )",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public static string? OutboxSendRefuseReason(string? line)
+    {
+        var ln = (line ?? "").Trim();
+        if (ln.Length == 0)
+        {
+            return "empty";
+        }
+        var payload = (PrivmsgBody(ln) ?? ln).Trim();
+        if (OutboxThinkingPrefix.IsMatch(payload) || OutboxThinkingGlued.IsMatch(payload))
+        {
+            return "agent-thinking";
+        }
+        var privmsg = ln.StartsWith("PRIVMSG ", StringComparison.OrdinalIgnoreCase);
+        var jobWire = payload.StartsWith("ACK ", StringComparison.OrdinalIgnoreCase)
+            || payload.StartsWith("DONE ", StringComparison.OrdinalIgnoreCase)
+            || payload.StartsWith("NACK ", StringComparison.OrdinalIgnoreCase)
+            || payload.StartsWith("GIVEUP ", StringComparison.OrdinalIgnoreCase);
+        if (!privmsg)
+        {
+            if (jobWire || OutboxBareReason.IsMatch(payload))
+            {
+                return null;
+            }
+            return payload.Length > 400 ? "overlong bare line" : "non-wire bare line";
+        }
+        if (!jobWire && !OutboxBareReason.IsMatch(payload))
+        {
+            return "non-wire privmsg";
+        }
+        return null;
+    }
+
     public static SeatJob? ParseAssign(string? body, string nick)
     {
         var text = (body ?? "").Trim();

@@ -146,7 +146,6 @@ public sealed class CloudCursorWorker : ISeatWorker
     public sealed class ShopTalk
     {
         string _last = "";
-        readonly StringBuilder _hold = new();
 
         public IReadOnlyList<string> Push(string line)
         {
@@ -154,30 +153,14 @@ public sealed class CloudCursorWorker : ISeatWorker
             if (line.Length == 0) return found;
             if (line.StartsWith("tool ", StringComparison.Ordinal))
                 return found;
-            if (line.StartsWith("thinking ", StringComparison.Ordinal) || _hold.Length > 0 && !line.StartsWith("status ", StringComparison.Ordinal) && !line.StartsWith("error ", StringComparison.Ordinal))
-            {
-                var chunk = line.StartsWith("thinking ", StringComparison.Ordinal) ? line["thinking ".Length..] : line;
-                if (_hold.Length == 0)
-                    _hold.Append(line.StartsWith("thinking ", StringComparison.Ordinal) ? "thinking " + chunk.TrimStart() : chunk.TrimStart());
-                else
-                    HttpCloudAgents.AppendDelta(_hold, chunk.Trim());
-                if (!Ends(_hold)) return found;
-                Emit(_hold.ToString(), found);
-                _hold.Clear();
+            // FR #14794: model thinking never goes to the seat outbox / shop wire.
+            if (line.StartsWith("thinking ", StringComparison.Ordinal))
                 return found;
-            }
             Emit(line, found);
             return found;
         }
 
-        public IReadOnlyList<string> Flush()
-        {
-            var found = new List<string>();
-            if (_hold.Length == 0) return found;
-            Emit(_hold.ToString(), found);
-            _hold.Clear();
-            return found;
-        }
+        public IReadOnlyList<string> Flush() => Array.Empty<string>();
 
         void Emit(string line, List<string> found)
         {
@@ -185,16 +168,6 @@ public sealed class CloudCursorWorker : ISeatWorker
             if (text.Length == 0 || text == _last) return;
             _last = text;
             found.Add(text);
-        }
-
-        static bool Ends(StringBuilder text)
-        {
-            for (var i = text.Length - 1; i >= 0; i--)
-            {
-                if (char.IsWhiteSpace(text[i])) continue;
-                return text[i] is '.' or '!' or '?';
-            }
-            return false;
         }
     }
 

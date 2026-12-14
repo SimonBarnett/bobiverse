@@ -37,6 +37,7 @@ from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+import bobairc
 import bobhours
 import bobreport
 import builds_catalog
@@ -85,7 +86,7 @@ ALLOW_TEST_INTAKE_ENV = "BOB_CALLBACK_ALLOW_TEST_INTAKE"
 # fast last-good alias (not a 301) so digest-ok XOR report-hang is observable.
 PUBLIC_DIGEST_PATH = REPORT_PATH
 CLI_DESCRIPTION = (
-    "POST /bob/v1/report|/bob/v1/git|/bob/v1/intake|/bob/v1/jira|/bob/v1/hours; "
+    "POST /bob/v1/report|/bob/v1/git|/bob/v1/intake|/bob/v1/jira|/bob/v1/hours|/bob/v1/airc; "
     "front-door GET is /bob/v1/report|/bob/v1/digest|/jeeves "
     "(digest=fast last-good; report=full soft-degrade FR #9864); "
     "GET /bob/v1/jira; GET|PUT|PATCH|POST|DELETE /bob/v1/builds; GET /bob/v1/models; POST /bob/v1/models/refresh; GET|POST /bob/v1/hours"
@@ -191,7 +192,7 @@ def resolve_listen_port(port: int) -> int:
 def _is_allowed_post_route(route: str) -> bool:
     if route in POST_ROUTES:
         return True
-    return bobhours.is_hours_post_route(route)
+    return bobhours.is_hours_post_route(route) or bobairc.is_airc_post_route(route)
 
 
 def _check_post_route(
@@ -1457,6 +1458,10 @@ def handle_request(
         if ctl is None:
             ctl = models_refresh.ModelsRefreshController(home)
         code, payload = ctl.handle(body)
+        stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
+        return code, payload
+    if bobairc.is_airc_post_route(route):
+        code, payload = bobairc.handle_post(route, body)
         stash_response_headers([("Content-Type", "application/json; charset=utf-8")])
         return code, payload
     if bobhours.is_hours_post_route(route):
