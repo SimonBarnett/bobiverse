@@ -1,0 +1,211 @@
+/* BOBAIRC_SEND - FR #14732 airc webhook DBI send
+   Walk the selected exec subtree via LOOP (no stack step cap). One POST per kind.
+   Priority stack is never sent in JSON. */
+
+:INSTURL = '';
+:ROOTEXEC = 0;
+:GOTERR = '';
+:SNAPSHOT = '';
+:TAKENBY = '';
+:KIND = '';
+:BODY = '';
+:CUR = 0;
+:ETYPE = '';
+:ENAME = '';
+:ETITLE = '';
+
+SELECT SQL.USER INTO :TAKENBY FROM DUMMY;
+SELECT CONVERT(VARCHAR(24), GETUTCDATE(), 127) FROM DUMMY FORMAT :SNAPSHOT;
+SELECT STRCAT(LEFT(:SNAPSHOT, 10), 'T', SUBSTR(:SNAPSHOT, 12, 8), 'Z') FROM DUMMY FORMAT :SNAPSHOT;
+
+GOTO 99 WHERE :INSTURL = '';
+
+/* Seed work queue (:BOBAIRC_SEND_QUEUE is created with the procedure install). */
+DELETE FROM BOBAIRC_SEND_QUEUE;
+GOTO 10 WHERE :ROOTEXEC > 0;
+INSERT INTO BOBAIRC_SEND_QUEUE (QEXEC, DONE) SELECT :_EXEC, ' ' FROM DUMMY;
+GOTO 11;
+LABEL 10;
+INSERT INTO BOBAIRC_SEND_QUEUE (QEXEC, DONE) VALUES (:ROOTEXEC, ' ');
+
+LABEL 11;
+LABEL 1;
+SELECT 0 INTO :CUR FROM DUMMY;
+SELECT MIN(QEXEC) INTO :CUR FROM BOBAIRC_SEND_QUEUE WHERE DONE <> 'Y';
+GOTO 90 WHERE :CUR = 0 OR :CUR IS NULL;
+
+SELECT TYPE, ENAME, TITLE INTO :ETYPE, :ENAME, :ETITLE FROM EXEC WHERE EXEC = :CUR;
+
+GOTO 20 WHERE :ETYPE = 'P';
+GOTO 21 WHERE :ETYPE = 'F';
+GOTO 22 WHERE :ETYPE = 'R';
+GOTO 23 WHERE :ETYPE = 'I';
+GOTO 24 WHERE :ETYPE = 'A';
+GOTO 30;
+
+LABEL 20;
+SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
+SELECT STRCAT(
+  '{"installation_url":"', :INSTURL,
+  '","exec":', STR(:CUR),
+  ',"ename":"', :ENAME,
+  '","type":"', :ETYPE,
+  '","title":"', :ETITLE,
+  '","snapshot_at":"', :SNAPSHOT,
+  '","taken_by":"', :TAKENBY, '"}') FROM DUMMY ASCII :BODY;
+SELECT 'procedure' INTO :KIND FROM DUMMY;
+GOTO 80;
+
+LABEL 21;
+SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
+SELECT STRCAT(
+  '{"installation_url":"', :INSTURL,
+  '","exec":', STR(:CUR),
+  ',"form":', STR(:CUR),
+  ',"ename":"', :ENAME,
+  '","type":"', :ETYPE,
+  '","title":"', :ETITLE,
+  '","snapshot_at":"', :SNAPSHOT,
+  '","taken_by":"', :TAKENBY, '"}') FROM DUMMY ASCII :BODY;
+SELECT 'form' INTO :KIND FROM DUMMY;
+EXECUTE BOBAIRC_SEND_POST :KIND, :BODY, :GOTERR;
+GOTO 81 WHERE :GOTERR <> '';
+
+SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
+SELECT STRCAT(
+  '{"installation_url":"', :INSTURL,
+  '","form":', STR(:CUR),
+  ',"exec":', STR(:CUR),
+  ',"column":', STR(FORMCLMNS.COLUMN),
+  ',"ord":', STR(FORMCLMNS.ORD),
+  ',"snapshot_at":"', :SNAPSHOT,
+  '","taken_by":"', :TAKENBY, '"}')
+FROM FORMCLMNS WHERE FORM = :CUR ASCII :BODY;
+SELECT 'columns' INTO :KIND FROM DUMMY;
+EXECUTE BOBAIRC_SEND_POST :KIND, :BODY, :GOTERR;
+GOTO 81 WHERE :GOTERR <> '';
+
+SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
+SELECT STRCAT(
+  '{"installation_url":"', :INSTURL,
+  '","form":', STR(:CUR),
+  ',"trig":', STR(TRIGGERS.TRIG),
+  ',"exec":', STR(:CUR),
+  ',"trigname":"', TRIGGERS.TRIGNAME,
+  '","textline":', STR(TRIGGERS.TEXTLINE),
+  ',"incform":', STR(TRIGGERS.INCFORM),
+  ',"trigger_code_id":"', LEFT(TRIGGERS.TRIGNAME, 4),
+  '","snapshot_at":"', :SNAPSHOT,
+  '","taken_by":"', :TAKENBY, '"}')
+FROM TRIGGERS WHERE FORM = :CUR ASCII :BODY;
+SELECT 'triggers' INTO :KIND FROM DUMMY;
+EXECUTE BOBAIRC_SEND_POST :KIND, :BODY, :GOTERR;
+GOTO 81 WHERE :GOTERR <> '';
+
+SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
+SELECT STRCAT(
+  '{"installation_url":"', :INSTURL,
+  '","form":', STR(:CUR),
+  ',"exec":', STR(:CUR),
+  ',"link":', STR(FORMLINKS.LINK),
+  ',"snapshot_at":"', :SNAPSHOT,
+  '","taken_by":"', :TAKENBY, '"}')
+FROM FORMLINKS WHERE FORM = :CUR ASCII :BODY;
+SELECT 'links' INTO :KIND FROM DUMMY;
+EXECUTE BOBAIRC_SEND_POST :KIND, :BODY, :GOTERR;
+GOTO 30;
+
+LABEL 22;
+SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
+SELECT STRCAT(
+  '{"installation_url":"', :INSTURL,
+  '","exec":', STR(:CUR),
+  ',"prog":', STR(:CUR),
+  ',"ename":"', :ENAME,
+  '","type":"', :ETYPE,
+  '","title":"', :ETITLE,
+  '","snapshot_at":"', :SNAPSHOT,
+  '","taken_by":"', :TAKENBY, '"}') FROM DUMMY ASCII :BODY;
+SELECT 'report' INTO :KIND FROM DUMMY;
+GOTO 80;
+
+LABEL 23;
+SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
+SELECT STRCAT(
+  '{"installation_url":"', :INSTURL,
+  '","exec":', STR(:CUR),
+  ',"prog":', STR(:CUR),
+  ',"ename":"', :ENAME,
+  '","type":"', :ETYPE,
+  '","title":"', :ETITLE,
+  '","snapshot_at":"', :SNAPSHOT,
+  '","taken_by":"', :TAKENBY, '"}') FROM DUMMY ASCII :BODY;
+SELECT 'interface' INTO :KIND FROM DUMMY;
+GOTO 80;
+
+LABEL 24;
+SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
+SELECT STRCAT(
+  '{"installation_url":"', :INSTURL,
+  '","exec":', STR(:CUR),
+  ',"ename":"', :ENAME,
+  '","type":"', :ETYPE,
+  '","title":"', :ETITLE,
+  '","snapshot_at":"', :SNAPSHOT,
+  '","taken_by":"', :TAKENBY, '"}') FROM DUMMY ASCII :BODY;
+SELECT 'action' INTO :KIND FROM DUMMY;
+GOTO 80;
+
+LABEL 80;
+EXECUTE BOBAIRC_SEND_POST :KIND, :BODY, :GOTERR;
+GOTO 81 WHERE :GOTERR <> '';
+
+SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
+SELECT STRCAT(
+  '{"installation_url":"', :INSTURL,
+  '","exec":', STR(:CUR),
+  ',"prog":', STR(PROGRAMS.PROG),
+  ',"trig":0,"include":"', PROGRAMS.ENAME,
+  '","snapshot_at":"', :SNAPSHOT,
+  '","taken_by":"', :TAKENBY, '"}')
+FROM PROGRAMS WHERE EXEC = :CUR ASCII :BODY;
+SELECT 'include' INTO :KIND FROM DUMMY;
+EXECUTE BOBAIRC_SEND_POST :KIND, :BODY, :GOTERR;
+GOTO 81 WHERE :GOTERR <> '';
+
+SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
+SELECT STRCAT(
+  '{"installation_url":"', :INSTURL,
+  '","exec":', STR(:CUR),
+  ',"prog":', STR(PROGRAMS.PROG),
+  ',"step":', STR(PROGRAMS.STEP),
+  ',"snapshot_at":"', :SNAPSHOT,
+  '","taken_by":"', :TAKENBY, '"}')
+FROM PROGRAMS WHERE EXEC = :CUR ASCII :BODY;
+SELECT 'steps' INTO :KIND FROM DUMMY;
+EXECUTE BOBAIRC_SEND_POST :KIND, :BODY, :GOTERR;
+GOTO 81 WHERE :GOTERR <> '';
+
+LABEL 30;
+INSERT INTO BOBAIRC_SEND_QUEUE (QEXEC, DONE)
+SELECT FORMLINKS.EXEC, ' '
+FROM FORMLINKS
+WHERE FORMLINKS.FORM = :CUR
+  AND FORMLINKS.EXEC > 0
+  AND NOT EXISTS (SELECT 'X' FROM BOBAIRC_SEND_QUEUE Q WHERE Q.QEXEC = FORMLINKS.EXEC);
+INSERT INTO BOBAIRC_SEND_QUEUE (QEXEC, DONE)
+SELECT FORMJOINS.EXEC, ' '
+FROM FORMJOINS
+WHERE FORMJOINS.FORM = :CUR
+  AND FORMJOINS.EXEC > 0
+  AND NOT EXISTS (SELECT 'X' FROM BOBAIRC_SEND_QUEUE Q WHERE Q.QEXEC = FORMJOINS.EXEC);
+UPDATE BOBAIRC_SEND_QUEUE SET DONE = 'Y' WHERE QEXEC = :CUR;
+LOOP 1;
+
+LABEL 81;
+GOTO 99 WHERE :GOTERR <> '';
+
+LABEL 90;
+SELECT '' INTO :GOTERR FROM DUMMY;
+
+LABEL 99;
