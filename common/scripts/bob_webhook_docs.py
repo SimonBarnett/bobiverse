@@ -634,27 +634,34 @@ def _inbound() -> list[DocEntry]:
             direction="in",
             purpose=(
                 "FR #14731: one JSON envelope per Priority kind; writes relational rows to the "
-                "walrus git database. Stack is never stored."
+                "database airc on walrus\\BOB (DATABASE=airc). Stack is never stored."
             ),
-            callers="Priority DBI walk on fleet installations (via IIS rewrite FR #14734).",
+            callers="Priority DBI walk on fleet installations (public path needs IIS rewrite FR #14734).",
             auth="No shared secret. Peer allow-list BOB_REPORT_ALLOW (same as other BobCallback POST).",
             request_schema=(
-                "JSON object with installation_url, snapshot_at, taken_by, and kind-specific "
+                "JSON object with installation_url, send_id, snapshot_at, taken_by, and kind-specific "
                 "linking keys (exec, form, trig, ...). Kinds: procedure, form, interface, report, "
-                "action, include, triggers, columns, steps, links."
+                "action, include, triggers, columns, steps, links. A field named stack is rejected."
             ),
             response_schema='JSON {"error":""} on accept; non-empty error at most 64 characters on reject.',
             example_request=(
                 "POST https://bob.ntsa.uk/bob/v1/airc/procedure\n"
                 "Content-Type: application/json\n\n"
-                '{"installation_url":"https://acme.priority.example","exec":1001,'
+                '{"installation_url":"https://acme.priority.example",'
+                '"send_id":"00000000-0000-0000-0000-000000000001","exec":1001,'
                 '"ename":"PROC","type":"P","title":"Demo","snapshot_at":"2026-12-14T11:30:00Z",'
                 '"taken_by":"TABULA"}'
             ),
-            status_codes="200 accept; 400 reject; 403 peer; 413 too large; 404 unknown kind path.",
-            retry_idempotency="Upserts are idempotent per installation_url keys; safe to retry after transport errors.",
+            status_codes=(
+                "200 with JSON body on accept and on schema reject (non-empty error; inspect error). "
+                "403 peer not on BOB_REPORT_ALLOW; 413 too large; 404 unknown kind path."
+            ),
+            retry_idempotency="Upserts are idempotent per installation_url and send_id keys; safe to retry after transport errors.",
             rate_limits="Body max 1 MiB; no per-kind HTTP rate cap beyond allow-list.",
-            reachability="Public via IIS rewrite to loopback :7700 (FR #14734).",
+            reachability=(
+                "Loopback :7700 on walrus. Public https://bob.ntsa.uk/bob/v1/airc/* needs the IIS "
+                "rewrite from FR #14734 deployed on the digest host."
+            ),
             source="common/scripts/bobairc.py, common/scripts/bobcallback.py",
             fr="FR #14731",
             html_rel="docs/webhooks/airc-procedure.html",

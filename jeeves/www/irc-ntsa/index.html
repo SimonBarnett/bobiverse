@@ -162,7 +162,7 @@
       <article class="card">
         <span class="pill">Airc</span>
         <h3>Airc</h3>
-        <p><code>POST /bob/v1/airc/{kind}</code> — one Priority envelope per kind into database airc. Empty JSON <code>error</code> accepts.</p>
+        <p><code>POST /bob/v1/airc/{kind}</code> — one Priority envelope per kind into database airc. JSON <code>{"error":""}</code> on accept; non-empty <code>error</code> is at most 64 characters.</p>
         <a class="btn btn-primary" href="docs/webhooks/airc.html">Airc docs</a>
       </article>
       <article class="card">
@@ -204,7 +204,7 @@
       <article class="card">
         <span class="pill">Airc</span>
         <h3>Priority airc</h3>
-        <p><code>POST /bob/v1/airc/procedure</code> — Priority snapshot ingest for procedure, form, interface, report, action, include, triggers, columns, steps, and links. JSON <code>{&quot;error&quot;:&quot;&quot;}</code> on accept; stack is never stored (FR #14731).</p>
+        <p><code>POST /bob/v1/airc/procedure</code> — Priority snapshot ingest for procedure, form, interface, report, action, include, triggers, columns, steps, and links. JSON <code>{&quot;error&quot;:&quot;&quot;}</code> on accept; non-empty <code>error</code> is at most 64 characters; stack is never stored (FR #14731).</p>
         <a class="btn btn-primary" href="docs/webhooks/airc-procedure.html">Airc docs</a>
       </article>
       <article class="card">

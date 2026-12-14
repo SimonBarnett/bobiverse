@@ -30,25 +30,25 @@ a.brand:focus{outline:2px solid #0645ad;outline-offset:2px}
 <a class="brand" href="/"><img class="brand-logo" src="/jeeves/assets/ntsa-gut-logo.png" alt="NTSA" width="36" height="36"/><span class="brand-text"><strong>bob.ntsa.uk</strong><span>Webhooks</span></span></a> <span class="meta">· <a href="index.html">Webhooks</a> · Priority airc snapshot (POST /bob/v1/airc/&lt;kind&gt;)</span>
 <h1>Priority airc snapshot (POST /bob/v1/airc/&lt;kind&gt;)</h1>
 </header>
-<p><code>POST /bob/v1/airc/procedure</code> — Priority snapshot ingest for procedure, form, interface, report, action, include, triggers, columns, steps, and links. JSON <code>{&quot;error&quot;:&quot;&quot;}</code> on accept; stack is never stored (FR #14731).</p>
+<p><code>POST /bob/v1/airc/procedure</code> — Priority snapshot ingest for procedure, form, interface, report, action, include, triggers, columns, steps, and links. JSON <code>{&quot;error&quot;:&quot;&quot;}</code> on accept; non-empty <code>error</code> is at most 64 characters; stack is never stored (FR #14731).</p>
 <p class="nav"><a href="index.html">Webhooks &amp; API index</a></p>
 <section id="airc-kind-post">
 <h2>Priority airc snapshot (POST /bob/v1/airc/&lt;kind&gt;) <span class="badge">POST /bob/v1/airc/procedure</span></h2>
-<p><strong>Direction:</strong> in · <strong>Purpose:</strong> FR #14731: one JSON envelope per Priority kind; writes relational rows to the walrus git database. Stack is never stored.</p>
-<p><strong>Who calls it:</strong> Priority DBI walk on fleet installations (via IIS rewrite FR #14734).</p>
+<p><strong>Direction:</strong> in · <strong>Purpose:</strong> FR #14731: one JSON envelope per Priority kind; writes relational rows to the database airc on walrus\BOB (DATABASE=airc). Stack is never stored.</p>
+<p><strong>Who calls it:</strong> Priority DBI walk on fleet installations (public path needs IIS rewrite FR #14734).</p>
 <p><strong>Auth (named only):</strong> No shared secret. Peer allow-list BOB_REPORT_ALLOW (same as other BobCallback POST).</p>
-<p><strong>Request schema:</strong> JSON object with installation_url, snapshot_at, taken_by, and kind-specific linking keys (exec, form, trig, ...). Kinds: procedure, form, interface, report, action, include, triggers, columns, steps, links.</p>
+<p><strong>Request schema:</strong> JSON object with installation_url, send_id, snapshot_at, taken_by, and kind-specific linking keys (exec, form, trig, ...). Kinds: procedure, form, interface, report, action, include, triggers, columns, steps, links. A field named stack is rejected.</p>
 <p><strong>Response schema:</strong> JSON {&quot;error&quot;:&quot;&quot;} on accept; non-empty error at most 64 characters on reject.</p>
-<p><strong>Status codes:</strong> 200 accept; 400 reject; 403 peer; 413 too large; 404 unknown kind path.</p>
-<p><strong>Retry / idempotency:</strong> Upserts are idempotent per installation_url keys; safe to retry after transport errors.</p>
+<p><strong>Status codes:</strong> 200 with JSON body on accept and on schema reject (non-empty error; inspect error). 403 peer not on BOB_REPORT_ALLOW; 413 too large; 404 unknown kind path.</p>
+<p><strong>Retry / idempotency:</strong> Upserts are idempotent per installation_url and send_id keys; safe to retry after transport errors.</p>
 <p><strong>Rate limits:</strong> Body max 1 MiB; no per-kind HTTP rate cap beyond allow-list.</p>
-<p><strong>Reachability:</strong> Public via IIS rewrite to loopback :7700 (FR #14734).</p>
+<p><strong>Reachability:</strong> Loopback :7700 on walrus. Public https://bob.ntsa.uk/bob/v1/airc/* needs the IIS rewrite from FR #14734 deployed on the digest host.</p>
 <p><strong>Source:</strong> <code>common/scripts/bobairc.py, common/scripts/bobcallback.py</code> · <strong>Related:</strong> FR #14731</p>
 <p><strong>Redacted example</strong></p>
 <pre>POST https://bob.ntsa.uk/bob/v1/airc/procedure
 Content-Type: application/json
 
-{&quot;installation_url&quot;:&quot;https://acme.priority.example&quot;,&quot;exec&quot;:1001,&quot;ename&quot;:&quot;PROC&quot;,&quot;type&quot;:&quot;P&quot;,&quot;title&quot;:&quot;Demo&quot;,&quot;snapshot_at&quot;:&quot;2026-12-14T11:30:00Z&quot;,&quot;taken_by&quot;:&quot;TABULA&quot;}</pre>
+{&quot;installation_url&quot;:&quot;https://acme.priority.example&quot;,&quot;send_id&quot;:&quot;00000000-0000-0000-0000-000000000001&quot;,&quot;exec&quot;:1001,&quot;ename&quot;:&quot;PROC&quot;,&quot;type&quot;:&quot;P&quot;,&quot;title&quot;:&quot;Demo&quot;,&quot;snapshot_at&quot;:&quot;2026-12-14T11:30:00Z&quot;,&quot;taken_by&quot;:&quot;TABULA&quot;}</pre>
 </section>
 
 <footer class="meta" style="margin-top:2.5rem">FR #6453 · static read-only docs · no secrets</footer>
