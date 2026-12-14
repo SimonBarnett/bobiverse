@@ -966,6 +966,49 @@ function Test-HarvestLessonPrBookMatches {
     return ($got -eq $want)
 }
 
+function Get-HarvestLessonPrTitle {
+    param(
+        [string]$BookName,
+        [string]$FirstLesson
+    )
+    $book = if ($BookName) { [string]$BookName } else { 'harvest' }
+    $tip = ([string]$FirstLesson).Trim()
+    if ($tip.Length -gt 72) { $tip = $tip.Substring(0, 72) + '...' }
+    return "lesson($book): $tip"
+}
+
+function Test-HarvestExactLessonPrTitleTwin {
+    param(
+        [string]$RepoName,
+        [string[]]$LessonLines,
+        [string]$BookName = ''
+    )
+    # FR #14751: identical truncated lesson(<book>): titles must not open twin tips.
+    if (-not $RepoName) { return '' }
+    $lessons = @(
+        $LessonLines |
+            ForEach-Object { ([string]$_).Trim() } |
+            Where-Object { $_ -and $_ -ne '(no new playbook line)' }
+    )
+    if (-not $lessons.Count) { return '' }
+    $want = (Get-HarvestLessonPrTitle -BookName $BookName -FirstLesson $lessons[0]).ToLowerInvariant()
+    $ghCmd = Get-Command gh -ErrorAction SilentlyContinue
+    if (-not $ghCmd) { return '' }
+    try {
+        $raw = & gh pr list --repo $RepoName --state open --label harvest-lesson --limit 40 --json title,url 2>$null
+        if (-not $raw) { return '' }
+        $prs = $raw | ConvertFrom-Json
+        foreach ($pr in @($prs)) {
+            if (-not (Test-HarvestLessonPrBookMatches -BookName $BookName -PrTitle ([string]$pr.title))) { continue }
+            $got = ([string]$pr.title).Trim().ToLowerInvariant()
+            if ($got -eq $want) { return [string]$pr.url }
+        }
+    } catch {
+        return ''
+    }
+    return ''
+}
+
 function Test-HarvestOpenLessonTwin {
     param(
         [string]$RepoName,
@@ -980,6 +1023,8 @@ function Test-HarvestOpenLessonTwin {
             Where-Object { $_ -and $_ -ne '(no new playbook line)' }
     )
     if (-not $lessons.Count) { return $false }
+    $exactUrl = Test-HarvestExactLessonPrTitleTwin -RepoName $RepoName -LessonLines $lessons -BookName $BookName
+    if ($exactUrl) { return $exactUrl }
     $ghCmd = Get-Command gh -ErrorAction SilentlyContinue
     if (-not $ghCmd) { return $false }
     try {
