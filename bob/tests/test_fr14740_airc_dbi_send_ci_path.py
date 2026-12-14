@@ -15,6 +15,7 @@ WF = ROOT / ".github" / "workflows" / "pytest-airc-priority.yml"
 PATH_PINS = (
     "airc/priority-dbi/**",
     "airc/scripts/Install-AircPriorityDbiSend.ps1",
+    "bob/docs/airc-priority-send.txt",
     "bob/tests/test_airc_dbi_send.py",
 )
 
