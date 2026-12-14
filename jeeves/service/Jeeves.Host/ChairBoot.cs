@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 
 namespace Jeeves.Host;
@@ -60,22 +59,4 @@ public static class ChairBoot
         }
     }
 
-    public static Exception? CallbackBindError { get; private set; }
-
-    public static HttpListener? BindCallback(int port = 7700)
-    {
-        CallbackBindError = null;
-        try
-        {
-            var listener = new HttpListener();
-            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-            listener.Start();
-            return listener;
-        }
-        catch (HttpListenerException ex)
-        {
-            CallbackBindError = ex;
-            return null;
-        }
-    }
 }
