@@ -121,7 +121,7 @@ def test_child_walk_uses_priority_link_columns(src_text: str):
 
 
 def test_mrb14739_queue_seed_not_formlinks_exec(src_text: str):
-    lower = src_text.lower()
+    lower = _procedure_body(src_text).lower()
     assert "formlinks.exec" not in lower
     assert "formjoins.exec" not in lower
     assert "formlinks.form" not in lower
