@@ -1,9 +1,10 @@
 """FR #14643: RUNNING Airc must write the fleet console log at the documented path."""
 from __future__ import annotations
 
-import os
+import importlib.util
 from pathlib import Path
 
+import airc_console_service as svc
 from repo_layout import ROOT
 
 SERVICE = ROOT / "airc" / "scripts" / "airc_console_service.py"
@@ -22,13 +23,48 @@ def test_fr14643_service_defines_default_fleet_log_helper():
     assert 'logs" / "airc-console.log"' in t or "logs' / 'airc-console.log'" in t
 
 
-def test_fr14643_main_opens_default_log_when_arg_missing():
-    t = _t(SERVICE)
-    assert "FR #14643" in t
-    assert "resolve_default_fleet_console_log()" in t
-    idx = t.index("FR #14643: always open the documented fleet log")
-    window = t[idx : idx + 400]
-    assert "configure_log_file" in window
+def test_fr14643_main_uses_default_log_when_arg_missing(tmp_path, monkeypatch):
+    default_log = tmp_path / "logs" / "airc-console.log"
+    captured: dict[str, str | None] = {}
+
+    real_configure = svc.configure_log_file
+
+    def _track(path):
+        captured["path"] = None if path is None else str(path)
+        return real_configure(path)
+
+    monkeypatch.setattr(svc, "configure_log_file", _track)
+    monkeypatch.setattr(svc, "resolve_default_fleet_console_log", lambda: default_log)
+    monkeypatch.setattr(svc, "selftest", lambda: 0)
+
+    rc = svc.main(["--selftest"])
+    assert rc == 0
+    assert captured["path"] == str(default_log)
+    assert default_log.is_file()
+
+
+def test_fr14643_main_honors_explicit_log_file(tmp_path, monkeypatch):
+    explicit = tmp_path / "custom-airc-console.log"
+    captured: dict[str, str | None] = {}
+
+    real_configure = svc.configure_log_file
+
+    def _track(path):
+        captured["path"] = None if path is None else str(path)
+        return real_configure(path)
+
+    monkeypatch.setattr(svc, "configure_log_file", _track)
+
+    def _no_default():
+        raise AssertionError("resolve_default_fleet_console_log must not run when --log-file is set")
+
+    monkeypatch.setattr(svc, "resolve_default_fleet_console_log", _no_default)
+    monkeypatch.setattr(svc, "selftest", lambda: 0)
+
+    rc = svc.main(["--selftest", "--log-file", str(explicit)])
+    assert rc == 0
+    assert captured["path"] == str(explicit)
+    assert explicit.is_file()
 
 
 def test_fr14643_start_airc_console_passes_log_file_in_service_mode():
@@ -39,10 +75,11 @@ def test_fr14643_start_airc_console_passes_log_file_in_service_mode():
     assert "airc-console.log" in t
 
 
-def test_fr14643_install_verifies_log_after_running():
+def test_fr14643_install_verifies_log_leaf_file_after_running():
     t = _t(INSTALL)
     assert "FR #14643" in t
     assert "fleet console log missing" in t
+    assert "-PathType Leaf" in t
 
 
 def test_fr14643_default_log_uses_install_root(tmp_path: Path, monkeypatch):
@@ -53,8 +90,6 @@ def test_fr14643_default_log_uses_install_root(tmp_path: Path, monkeypatch):
     (scripts / "airc_console_service.py").write_text(SERVICE.read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.chdir(scripts)
     monkeypatch.setenv("AIRC_LOG_FILE", "")
-    import importlib.util
-
     spec = importlib.util.spec_from_file_location("airc_cs_test", scripts / "airc_console_service.py")
     mod = importlib.util.module_from_spec(spec)
     assert spec and spec.loader

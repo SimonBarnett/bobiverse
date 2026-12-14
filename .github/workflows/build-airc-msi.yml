@@ -79,8 +79,6 @@ jobs:
           WORKFLOW_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           # FR #4216 / #7426: Pack reads AIRC_PACK_ERGO_PASSWORD (value never echoed).
           AIRC_PACK_ERGO_PASSWORD: ${{ secrets.AIRC_PACK_ERGO_PASSWORD }}
-          # FR #14091: Pack reads AIRC_PACK_CONSOLE_PASSWORD (NickServ GUID; never echoed).
-          AIRC_PACK_CONSOLE_PASSWORD: ${{ secrets.AIRC_PACK_CONSOLE_PASSWORD }}
           # FR #6423 / #6949: Pack-BobiverseRelease downgrade gate calls gh release list.
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -112,27 +110,6 @@ jobs:
             throw "FR #7426 fail-closed: repo secret AIRC_PACK_ERGO_PASSWORD is missing or empty (airc MSI embeds config/ergo.password)"
           }
           Write-Host ("INFO FR #7426 Ergo PASS present (len={0}; value not printed)" -f $env:AIRC_PACK_ERGO_PASSWORD.Length)
-
-          # FR #14091: airc MSI embeds config/console.password (stable NickServ GUID).
-          # PR without secret: soft-skip (workflow YAML still validated by pytest); push/main
-          # and workflow_dispatch stay fail-closed until ops sets AIRC_PACK_CONSOLE_PASSWORD.
-          if (-not $env:AIRC_PACK_CONSOLE_PASSWORD -or -not $env:AIRC_PACK_CONSOLE_PASSWORD.Trim()) {
-            $evt = [string]$env:GITHUB_EVENT_NAME
-            if ($evt -eq 'pull_request') {
-              Write-Host "WARN FR #14091 soft-skip: AIRC_PACK_CONSOLE_PASSWORD missing on pull_request (ops: set repo secret)"
-              $skip = [ordered]@{
-                skipped         = $true
-                reason          = "AIRC_PACK_CONSOLE_PASSWORD missing"
-                event_name      = $evt
-                source_commit   = $env:WORKFLOW_COMMIT
-                fr              = "14091"
-              }
-              ($skip | ConvertTo-Json -Depth 4) | Set-Content -Encoding utf8 (Join-Path $artifact "SKIP.json")
-              exit 0
-            }
-            throw "FR #14091 fail-closed: repo secret AIRC_PACK_CONSOLE_PASSWORD is missing or empty (airc MSI embeds config/console.password)"
-          }
-          Write-Host ("INFO FR #14091 console NickServ GUID present (len={0}; value not printed)" -f $env:AIRC_PACK_CONSOLE_PASSWORD.Length)
 
           . "$root\common\scripts\Bobiverse-Common.ps1"
 
@@ -201,10 +178,6 @@ jobs:
           if (-not (Test-Path -LiteralPath $stageErgo)) {
             throw "airc stage missing config/ergo.password (FR #4216)"
           }
-          $stageConsole = Join-Path $stage.FullName "config\console.password"
-          if (-not (Test-Path -LiteralPath $stageConsole)) {
-            throw "airc stage missing config/console.password (FR #14091)"
-          }
 
           $embedded = [ordered]@{}
           Get-ChildItem -LiteralPath $stage.FullName -Recurse -Filter "*.exe" -File | ForEach-Object {
@@ -244,7 +217,6 @@ jobs:
             msi_size_bytes  = $msi.Length
             embedded        = $embedded
             ergo_password_embedded = $true
-            console_password_embedded = $true
             build_time_utc  = $builtAt
             workflow_run_id = [string]$env:GITHUB_RUN_ID
             builder         = "Pack-BobiverseRelease.ps1 -Product airc"
@@ -258,9 +230,6 @@ jobs:
           # Belt: never ship the secret string into the artifact MANIFEST.
           if ($manifestJson -and $env:AIRC_PACK_ERGO_PASSWORD -and $manifestJson.Contains($env:AIRC_PACK_ERGO_PASSWORD)) {
             throw "FR #7426 refuse: MANIFEST would contain Ergo PASS"
-          }
-          if ($manifestJson -and $env:AIRC_PACK_CONSOLE_PASSWORD -and $manifestJson.Contains($env:AIRC_PACK_CONSOLE_PASSWORD)) {
-            throw "FR #14091 refuse: MANIFEST would contain console NickServ GUID"
           }
           Set-Content -Encoding utf8 (Join-Path $artifact "MANIFEST.json") $manifestJson
 

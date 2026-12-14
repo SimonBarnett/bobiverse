@@ -967,13 +967,13 @@ if ($NoStart) {
     Write-Host "INFO $ServiceName Running"
     # FR #14643: RUNNING must leave the documented fleet console log for shell/auth diagnosis.
     $logDeadline = (Get-Date).AddSeconds(30)
-    $logReady = Test-Path -LiteralPath $log
+    $logReady = Test-Path -LiteralPath $log -PathType Leaf
     while (-not $logReady -and (Get-Date) -lt $logDeadline) {
         Start-Sleep -Seconds 2
-        $logReady = Test-Path -LiteralPath $log
+        $logReady = Test-Path -LiteralPath $log -PathType Leaf
     }
     if (-not $logReady) {
-        throw ("FR #14643: $ServiceName is RUNNING but fleet console log missing: $log (re-run Install-Airc or check ImagePath --log-file)")
+        throw ("FR #14643: $ServiceName is RUNNING but fleet console log missing or not a file: $log (re-run Install-Airc or check ImagePath --log-file)")
     }
     Write-Host "INFO FR #14643 fleet console log present $log"
 }
