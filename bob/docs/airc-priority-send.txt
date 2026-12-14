@@ -246,61 +246,72 @@ WHERE OFORM = :CUR AND TFORM > :PREV;
 GOTO 507 WHERE :TF = 0;
 :PREV = :TF;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","oform":', ITOA(:CUR),
-',"tform":', ITOA(TFORM), ',"tname":"', TNAME, '","oname":"', ONAME,
-'","tcol":"', TCOL, '","weight":', ITOA(WEIGHT),
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","oform":', ITOA(:CUR))
+FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"tform":', ITOA(TFORM), ',"tname":"', TNAME, '","oname":"', ONAME)
+FROM FORMJOINS
+WHERE OFORM = :CUR AND TFORM = :TF
+ASCII ADDTO :BODY;
+SELECT STRCAT('","tcol":"', TCOL, '","weight":', ITOA(WEIGHT),
 ',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
 FROM FORMJOINS
 WHERE OFORM = :CUR AND TFORM = :TF
-ASCII :BODY;
+ASCII ADDTO :BODY;
 :KIND = '/links';
 :BACK = 508;
 GOTO 200;
 LABEL 508;
 LOOP 506;
 LABEL 507;
-:PREV = '';
+/* FORMCLMNS has NAME, TITLE, WIDTH. TYPE is not a column, so the JSON type is blank. */
+:SPREV = '';
 LABEL 510;
 :CNAME = '';
 SELECT MIN(NAME) INTO :CNAME FROM FORMCLMNS
-WHERE FORM = :CUR AND NAME > :PREV;
+WHERE FORM = :CUR AND NAME > :SPREV;
 GOTO 511 WHERE :CNAME = '' OR :CNAME = '\0';
-:PREV = :CNAME;
+:SPREV = :CNAME;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR),
-',"name":"', NAME, '","title":"', TITLE, '","type":"', TYPE,
-'","width":', ITOA(WIDTH), ',"snapshot_at":"', :SNAP,
-'","taken_by":"', :TAKEN, '"}')
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR))
+FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"name":"', NAME, '","title":"', TITLE, '","type":""')
 FROM FORMCLMNS
 WHERE FORM = :CUR AND NAME = :CNAME
-ASCII :BODY;
+ASCII ADDTO :BODY;
+SELECT STRCAT(',"width":', ITOA(WIDTH), ',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
+FROM FORMCLMNS
+WHERE FORM = :CUR AND NAME = :CNAME
+ASCII ADDTO :BODY;
 :KIND = '/columns';
 :BACK = 512;
 GOTO 200;
 LABEL 512;
 LOOP 510;
 LABEL 511;
-:PREV = '';
+:SPREV = '';
 LABEL 513;
 :CNAME = '';
 SELECT MIN(COLUMNS.CNAME) INTO :CNAME
 FROM CATALOG, COLUMNS
 WHERE COLUMNS.TABLE = CATALOG.TABLE
 AND CATALOG.TNAME = (SELECT ENAME FROM EXEC WHERE EXEC = :CUR)
-AND COLUMNS.CNAME > :PREV;
+AND COLUMNS.CNAME > :SPREV;
 GOTO 514 WHERE :CNAME = '' OR :CNAME = '\0';
-:PREV = :CNAME;
+:SPREV = :CNAME;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","table":"', CATALOG.TNAME,
-'","cname":"', COLUMNS.CNAME, '","title":"', COLUMNS.TITLE,
-'","type":"', COLUMNS.TYPE, '","width":', ITOA(COLUMNS.WIDTH),
-',"size":', ITOA(COLUMNS.SIZE), ',"snapshot_at":"', :SNAP,
-'","taken_by":"', :TAKEN, '"}')
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","table":"', CATALOG.TNAME)
+FROM CATALOG
+WHERE CATALOG.TNAME = (SELECT ENAME FROM EXEC WHERE EXEC = :CUR)
+ASCII :BODY;
+SELECT STRCAT('","cname":"', COLUMNS.CNAME, '","title":"', COLUMNS.TITLE, '","type":"', COLUMNS.TYPE)
 FROM CATALOG, COLUMNS
 WHERE COLUMNS.TABLE = CATALOG.TABLE
 AND CATALOG.TNAME = (SELECT ENAME FROM EXEC WHERE EXEC = :CUR)
 AND COLUMNS.CNAME = :CNAME
-ASCII :BODY;
+ASCII ADDTO :BODY;
+SELECT STRCAT('","width":', ITOA(COLUMNS.WIDTH), ',"size":', ITOA(COLUMNS.SIZE),
+',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
+FROM DUMMY ASCII ADDTO :BODY;
 :KIND = '/columns';
 :BACK = 515;
 GOTO 200;
@@ -340,13 +351,15 @@ SELECT '"}' FROM DUMMY ASCII ADDTO :BODY;
 GOTO 200;
 LABEL 66;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR),
-',"trig":', ITOA(:TRIG), ',"trigname":"', :TNAME, '","textline":', ITOA(:LINE),
-',"incform":', ITOA(INCFORM), ',"trigger_code_id":"', :TID,
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR))
+FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"trig":', ITOA(:TRIG), ',"trigname":"', :TNAME, '","textline":', ITOA(:LINE))
+FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"incform":', ITOA(INCFORM), ',"trigger_code_id":"', :TID,
 '","snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
 FROM FORMTRIGTEXT
 WHERE FORM = :CUR AND TRIG = :TRIG AND TEXTLINE = :LINE
-ASCII :BODY;
+ASCII ADDTO :BODY;
 :KIND = '/triggers';
 :BACK = 67;
 GOTO 200;
@@ -394,14 +407,17 @@ SELECT '"}' FROM DUMMY ASCII ADDTO :BODY;
 GOTO 200;
 LABEL 685;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR),
-',"name":"', :CLNAME, '","trig":', ITOA(:TRIG), ',"trigname":"', :TNAME,
-'","textline":', ITOA(:LINE), ',"incform":', ITOA(INCFORM),
-',"trigger_code_id":"', :TID, '","snapshot_at":"', :SNAP,
-'","taken_by":"', :TAKEN, '"}')
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR))
+FROM DUMMY ASCII :BODY;
+SELECT STRCAT(',"name":"', :CLNAME, '","trig":', ITOA(:TRIG), ',"trigname":"', :TNAME)
+FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT('","textline":', ITOA(:LINE), ',"incform":', ITOA(INCFORM),
+',"trigger_code_id":"', :TID)
+FROM DUMMY ASCII ADDTO :BODY;
+SELECT STRCAT(',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
 FROM FORMCLTRIGTEXT
 WHERE FORM = :CUR AND TRIG = :TRIG AND NAME = :CLNAME AND TEXTLINE = :LINE
-ASCII :BODY;
+ASCII ADDTO :BODY;
 :KIND = '/triggers';
 :BACK = 686;
 GOTO 200;
