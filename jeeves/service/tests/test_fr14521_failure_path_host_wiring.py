@@ -31,13 +31,13 @@ def test_fr14521_run_once_reader_and_irc_faults_use_service_fault():
     assert '"irc"' in src or "'irc'" in src
 
 
-def test_fr14521_callback_bind_error_surfaces_webhook_fault():
+def test_fr14521_chair_service_does_not_bind_bobcallback_port():
+    """FR #14559: :7700 is BobWebhooks / http-only jeeves.exe, not jeeves-service."""
     boot = CHAIR_BOOT.read_text(encoding="utf-8")
-    assert "CallbackBindError" in boot
+    assert "BindCallback" not in boot
     src = PROGRAM.read_text(encoding="utf-8")
-    worker = src.split("class ChairWorker", 1)[1]
-    assert "CallbackBindError" in worker
-    assert '"webhook"' in worker or "'webhook'" in worker
+    main = src.split("public static int Main", 1)[1].split("static int SelfCheck", 1)[0]
+    assert "BindCallback" not in main
 
 
 def test_fr14521_self_check_failure_still_exercises_helper():
