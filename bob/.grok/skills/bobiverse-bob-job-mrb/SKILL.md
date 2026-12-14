@@ -493,4 +493,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - When the assigned MRB seat already pushed on the PR tip, GIVEUP self-MRB even if a sibling seat posted PASS on an older SHA.
 <!-- harvest-tip:intake-in_b7efcc19e9d54dd5 -->
 - Depends-on parent with label hold blocks MRB merge even when the child FR test tip is green - PASS board + held comment + DONE PASS without mrb_merge_gate --merge.
+<!-- harvest-tip:intake-in_f351679692064077 -->
+- Intake FRs filed during MRB can duplicate an already-merged mrb follow-up; verify origin/main before opening a second implement PR.
 <!-- harvest-lessons-eof -->
