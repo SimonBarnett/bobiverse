@@ -1,6 +1,6 @@
 # FR-C Priority DBI send
 
-Depends-on: (none)
+Depends-on: #14730
 
 ## Goal
 

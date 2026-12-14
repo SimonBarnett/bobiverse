@@ -1,6 +1,6 @@
 # FR-A airc kind routes
 
-Depends-on: (none)
+Depends-on: #14730
 
 ## Goal
 

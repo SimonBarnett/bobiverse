@@ -101,7 +101,7 @@ No product UI. Stub HTML is in `bob/docs/mocks/airc-webhook/` so the vision-pack
 
 ## Children
 
-- FR-A kind routes and row insert
-- FR-B IIS rewrite
-- FR-C Priority DBI send
-- FR-D SQL table install
+- #14731 FR-A kind routes and row insert
+- #14734 FR-B IIS rewrite
+- #14732 FR-C Priority DBI send
+- #14733 FR-D SQL table install

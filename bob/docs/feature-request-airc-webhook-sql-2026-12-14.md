@@ -1,6 +1,6 @@
 # FR-D SQL table install
 
-Depends-on: (none)
+Depends-on: #14730
 
 ## Goal
 

@@ -1,6 +1,6 @@
 # FR-B IIS rewrite for airc
 
-Depends-on: (none)
+Depends-on: #14730 #14731
 
 ## Goal
 
