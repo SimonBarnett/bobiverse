@@ -1058,6 +1058,7 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     r"net-new\s+locked|"
     r"locked\s+bullet|"
     r"mrb_merge_gate|"
+    r"\bmrb_merge\b|"  # FR #14750: shorthand without _gate suffix
     r"mrb[-_]head[-_]closed|"
     r"gated_auto_merge|"
     r"evaluate_merge_gate|"
@@ -1344,6 +1345,10 @@ def resolve_harvest_lesson_line_destination(
             path = SKILL_BOOK_PATHS[book]
             tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book)
             return tip_repo, book, path
+        book = "bobiverse-bob-job-mrb"
+        path = SKILL_BOOK_PATHS[book]
+        tip_repo = rewrite_harvest_repo_for_skill_book(repo_s, book)
+        return tip_repo, book, path
 
     if re.search(r"(?i)gitjobs_conn|import pyodbc as _pyodbc", raw):
         book = "bobiverse-gitjobs"
@@ -2739,12 +2744,16 @@ def find_open_harvest_lesson_twin(
     (a-search #4866-#4877 flood). ``seat`` is kept for callers; it no longer
     excludes a covering tip from another seat.
     FR #13674: ``book`` must match ``lesson(<book>):`` on the open tip title.
+    FR #14751: identical truncated ``lesson(<book>):`` titles must not twin-open.
     """
     _ = seat
     lesson_rows = [str(x or "").strip() for x in (lessons or []) if str(x or "").strip()]
     keys = [_normalize_lesson_key(x) for x in lesson_rows]
     keys = [k for k in keys if k and k != "(no new playbook line)"]
-    if not keys:
+    proposed_title = (
+        build_lesson_pr_title(book, lesson_rows) if book and lesson_rows else ""
+    )
+    if not keys and not proposed_title:
         return None
     for pr in _filer_list_open_pulls(filer, repo):
         # FR #5569: live list_open_pulls is every open PR. Never treat a
@@ -2753,7 +2762,11 @@ def find_open_harvest_lesson_twin(
             continue
         if not harvest_lesson_pr_matches_book(book, pr):
             continue
-        if _harvest_pr_matches_lessons(pr, lesson_rows, new_title=new_title):
+        if proposed_title and harvest_lesson_pr_titles_exact_match(
+            str(pr.get("title") or ""), proposed_title
+        ):
+            return pr
+        if keys and _harvest_pr_matches_lessons(pr, lesson_rows, new_title=new_title):
             return pr
     return None
 
@@ -4198,6 +4211,39 @@ def build_lesson_pr_title(book: str, lessons: list[str]) -> str:
     first = (lessons[0] if lessons else "harvest lesson").strip()
     tip = first[:72] + ("..." if len(first) > 72 else "")
     return f"lesson({book}): {tip}"
+
+
+def harvest_lesson_pr_title_normalized(title: str) -> str:
+    """Case-folded lesson(harvest) PR title for exact twin checks (FR #14751)."""
+    return str(title or "").strip().casefold()
+
+
+def harvest_lesson_pr_titles_exact_match(title_a: str, title_b: str) -> bool:
+    """True when two harvest-lesson PR titles are identical (FR #14751)."""
+    a = harvest_lesson_pr_title_normalized(title_a)
+    b = harvest_lesson_pr_title_normalized(title_b)
+    return bool(a and b and a == b)
+
+
+def find_open_harvest_lesson_exact_pr_title(
+    filer: Any,
+    repo: str,
+    lesson_pr_title: str,
+    *,
+    book: str = "",
+) -> dict[str, Any] | None:
+    """Open harvest-lesson PR with the same ``lesson(<book>):`` title (FR #14751)."""
+    want = str(lesson_pr_title or "").strip()
+    if not want.lower().startswith("lesson("):
+        return None
+    for pr in _filer_list_open_pulls(filer, repo):
+        if not _is_harvest_lesson_pr(pr):
+            continue
+        if not harvest_lesson_pr_matches_book(book, pr):
+            continue
+        if harvest_lesson_pr_titles_exact_match(str(pr.get("title") or ""), want):
+            return pr
+    return None
 
 
 # FR a-search #3907: GitHub closes the named issue when a harvest tip body says
@@ -6310,10 +6356,8 @@ def file_submission(
                 if not src_seat:
                     src_seat = extract_seat_from_text(raw_body, title)
                 twin = None
-                if (
-                    not bool((src or {}).get("mrb_reroute"))
-                    and not bool((src or {}).get("fr_reroute"))
-                    and not harvest_is_per_lesson_child(src)
+                if not bool((src or {}).get("mrb_reroute")) and not bool(
+                    (src or {}).get("fr_reroute")
                 ):
                     twin = find_open_harvest_lesson_twin(
                         filer,
@@ -6340,10 +6384,8 @@ def file_submission(
                 # FR #4953: recently closed harvest-lesson PR (any seat) covering
                 # this title stem / distinctive lesson -> lesson_already_covered.
                 recent = None
-                if (
-                    not bool((src or {}).get("mrb_reroute"))
-                    and not bool((src or {}).get("fr_reroute"))
-                    and not harvest_is_per_lesson_child(src)
+                if not bool((src or {}).get("mrb_reroute")) and not bool(
+                    (src or {}).get("fr_reroute")
                 ):
                     recent = find_recent_harvest_lesson_twin(
                         filer, repo, lessons, new_title=title, book=book
@@ -6556,6 +6598,20 @@ def file_submission(
                 )
                 body_lessons = pr_lessons if pr_lessons else new_lessons
                 lesson_title = build_lesson_pr_title(book, body_lessons)
+                # FR #14751: promote race - re-check exact title before create_pr.
+                title_twin = find_open_harvest_lesson_exact_pr_title(
+                    filer, repo, lesson_title, book=book
+                )
+                if title_twin and title_twin.get("url"):
+                    rec["url"] = title_twin.get("url")
+                    rec["number"] = title_twin.get("number")
+                    rec["state"] = "open_lesson_twin"
+                    rec["skill_book"] = book
+                    rec["lesson_count"] = len(body_lessons)
+                    rec["queued"] = False
+                    rec["twin_of"] = title_twin.get("url")
+                    _save_record(home, rec)
+                    return rec
                 lesson_body = build_lesson_pr_body(
                     book=book,
                     path=append_path,

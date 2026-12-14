@@ -14072,6 +14072,16 @@ def summarize_empty_offer(home: Path, nick: str = "") -> dict:
                         elif kind == "fix":
                             stamp_fix += 1
                     continue
+                if mrb_implementer_blocked_after_sibling_pass(
+                    raw if isinstance(raw, dict) else {},
+                    cand,
+                    me,
+                    home=home,
+                ):
+                    self_mrb += 1
+                    stamp_implementer += 1
+                    _record_empty_skip(r, "self-mrb")
+                    continue
                 why = ledger_blocks(ledger, cand, me, live)
                 if why:
                     if is_repo_uat(cand) and ledger_why_is_self_uat(why):
@@ -19075,6 +19085,13 @@ def offer_focus_top(
                     doc, me, str(cand.get("repo") or ""), str(cand.get("id") or "")
                 ):
                     return None  # FR #4661: same seat does not re-review after PASS
+                if _canon_task(cand) == "MRB" and mrb_implementer_blocked_after_sibling_pass(
+                    doc,
+                    enrich_review_author_fields(doc, cand),
+                    me,
+                    home=home,
+                ):
+                    return None  # FR #14753: implementer after sibling PASS
                 if ledger_blocks(ledger, cand, me, live):
                     if is_repo_uat(cand):
                         with contextlib.suppress(Exception):
@@ -23953,6 +23970,13 @@ def assign_row(
             if not mrb_row_offerable(cand, pr_exists=pr_exists, doc=doc):
                 return "refused", "MRB has no real open pull URL"
             cand_eff = enrich_review_author_fields(doc, cand)
+            if task_u == "MRB" and mrb_implementer_blocked_after_sibling_pass(
+                doc, cand_eff, me, home=home
+            ):
+                return (
+                    "refused",
+                    f"{me} FR implementer after sibling MRB PASS (FR #14753)",
+                )
             if review_blocked_for_author(
                 cand_eff, me, live, ledger=ledger_load(home), free=free
             ):
@@ -24270,6 +24294,27 @@ def open_pr_mrb_checks_pending(checks: str | None) -> bool:
     state = _normalize_ci_checks(checks)
     return state in _CI_WAIT_PENDING
 
+
+
+def mrb_implementer_blocked_after_sibling_pass(
+    doc: dict,
+    row: dict,
+    nick: str,
+    *,
+    home: Path | None = None,
+) -> bool:
+    """FR #14753: after a sibling PASS, never offer merge-wait MRB to implementer seat."""
+    if _canon_task(row) != "MRB":
+        return False
+    repo = str(row.get("repo") or "").strip()
+    ident = str(row.get("id") or "").strip()
+    if not repo or not ident:
+        return False
+    if classify_mrb_author_stamp(row, nick) != "implementer":
+        return False
+    if not isinstance(doc, dict):
+        return False
+    return _mrb_pass_verdict_on_record(doc, home, repo, ident)
 
 
 def _nick_done_mrb_pass_in_doc(doc: dict, nick: str, repo: str, ident: str) -> bool:
