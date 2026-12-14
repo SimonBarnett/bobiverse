@@ -1,4 +1,4 @@
-"""Shared outbox.txt append helpers (FR #13759 / #14135 / #14578 / #14677)."""
+"""Shared outbox.txt append helpers (FR #13759 / #14135 / #14578 / #14677 / #14712)."""
 from __future__ import annotations
 
 import contextlib
@@ -248,3 +248,53 @@ def append_outbox_payload(
     if last_err is not None:
         raise last_err
     raise OSError(errno.EIO, "append_outbox_payload failed")
+
+
+def compact_outbox_wire_lines(
+    path: Path,
+    *,
+    max_bytes: int = 65_536,
+) -> dict[str, int | bool]:
+    """Drop refused lines; rotate the file when polluted or over ``max_bytes`` (FR #14712).
+
+    Cloud agents sometimes append bare thinking/prose directly to ``outbox.txt``.
+    Relay refuses those lines, but the file still grows without compaction.
+    """
+    p = Path(path)
+    if not p.is_file():
+        return {"rotated": False, "kept": 0, "dropped": 0, "before_bytes": 0}
+    try:
+        raw = p.read_bytes()
+    except OSError:
+        return {"rotated": False, "kept": 0, "dropped": 0, "before_bytes": 0}
+    before = len(raw)
+    if before <= 0:
+        return {"rotated": False, "kept": 0, "dropped": 0, "before_bytes": 0}
+    text = raw.decode("utf-8-sig", errors="replace")
+    kept_lines: list[str] = []
+    dropped = 0
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if outbox_send_refuse_reason(line):
+            dropped += 1
+            continue
+        kept_lines.append(line)
+    need = dropped > 0 or before > max(4096, int(max_bytes))
+    if not need:
+        return {"rotated": False, "kept": len(kept_lines), "dropped": dropped, "before_bytes": before}
+    stamp = time.strftime("%Y%m%d%H%M%S")
+    backup = p.with_name(f"{p.name}.polluted-{stamp}")
+    try:
+        p.replace(backup)
+    except OSError:
+        return {"rotated": False, "kept": len(kept_lines), "dropped": dropped, "before_bytes": before}
+    body = "\n".join(kept_lines)
+    if body:
+        body += "\n"
+    try:
+        p.write_text(body, encoding="utf-8")
+    except OSError:
+        return {"rotated": False, "kept": 0, "dropped": dropped, "before_bytes": before}
+    return {"rotated": True, "kept": len(kept_lines), "dropped": dropped, "before_bytes": before}
