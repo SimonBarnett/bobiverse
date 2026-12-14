@@ -4,7 +4,7 @@ Depends-on: #14730
 
 ## Goal
 
-Install the 3NF tables in the walrus `\bob` git database. Every kind table has `installation_url`, `snapshot_at`, and `taken_by`. Trigger bodies live only in `trigger_code`.
+Install `bob/sql/airc/001_airc.sql` on the walrus `\bob` git database (the same MSSQL database as `gitjobs`, schema `airc`). That file is the `CREATE TABLE` script. Every kind table has `installation_url`, `snapshot_at`, and `taken_by`. Trigger bodies live only in `airc.trigger_code`.
 
 ## Success
 
@@ -20,4 +20,4 @@ LOCKED
 
 ## Testable
 
-`pytest bob/tests/test_airc_schema.py` in CI.
+`pytest bob/tests/test_airc_schema.py` in CI. The test reads `bob/sql/airc/001_airc.sql`. Run that script on walrus.
