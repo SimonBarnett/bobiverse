@@ -6,7 +6,7 @@ Install this procedure on Priority. It is the send.
 How to POST is the WSCLIENT example: POST, Content-Type application/json,
 30 second timeout, JSON field error copied into PAR1 (64 characters).
 ERRMSG on a non-empty error. Empty error ends as WRNMSG "Agent Accepted."
-There is no service-call number. installation_url is NETDEFS_SERVERURL.
+There is no service-call number. installation_url is NETDEFS.SERVERURL.
 
 What to walk is the WindBI entity dump, starting at :ENAME / :TYPE
 (sample ZMER_WWWSHOWSERIAL / P). Change those two lines for another root.
@@ -36,13 +36,14 @@ twice sends the same id.
 SELECT USERLOGIN INTO :TAKEN FROM USERS WHERE USER = SQL.USER;
 ERRMSG 1 WHERE :TAKEN = '' OR :TAKEN = '\0';
 /* ERROR: current user has no USERLOGIN */
-:WEBURL = :NETDEFS_SERVERURL;
+:WEBURL = '';
+SELECT MIN(SERVERURL) INTO :WEBURL FROM NETDEFS WHERE SERVERURL <> '';
 GOTO 8 WHERE :WEBURL LIKE 'http%';
 SELECT STRCAT('https://', :WEBURL) INTO :WEBURL FROM DUMMY;
 LABEL 8;
 ERRMSG 2 WHERE :WEBURL = '' OR :WEBURL = '\0';
 /* ERROR: NETDEFS_SERVERURL is empty */
-SELECT SQL.DATE INTO :SNAP FROM DUMMY;
+SELECT DTOA(SQL.DATE) INTO :SNAP FROM DUMMY;
 SELECT SQL.GUID INTO :SEND FROM DUMMY;
 ERRMSG 9 WHERE :SEND = '' OR :SEND = '\0';
 /* ERROR: SQL.GUID is empty */
@@ -252,13 +253,13 @@ SELECT STRCAT(',"tform":', ITOA(TFORM), ',"tname":"', TNAME, '","oname":"', ONAM
 FROM FORMJOINS
 WHERE OFORM = :CUR AND TFORM = :TF
 ASCII ADDTO :BODY;
-:JTCOL = '';
+:JTCOL = 0;
 :WGT = 0;
 SELECT TCOL INTO :JTCOL FROM FORMJOINS
 WHERE OFORM = :CUR AND TFORM = :TF;
 SELECT WEIGHT INTO :WGT FROM FORMJOINS
 WHERE OFORM = :CUR AND TFORM = :TF;
-SELECT STRCAT('","tcol":"', :JTCOL, '","weight":', ITOA(:WGT))
+SELECT STRCAT('","tcol":"', ITOA(:JTCOL), '","weight":', ITOA(:WGT))
 FROM DUMMY ASCII ADDTO :BODY;
 SELECT STRCAT(',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
 FROM DUMMY ASCII ADDTO :BODY;
