@@ -6593,7 +6593,7 @@ def file_submission(
                 )
                 body_lessons = pr_lessons if pr_lessons else new_lessons
                 lesson_title = build_lesson_pr_title(book, body_lessons)
-                # FR #14751: promote race — re-check exact title before create_pr.
+                # FR #14751: promote race - re-check exact title before create_pr.
                 title_twin = find_open_harvest_lesson_exact_pr_title(
                     filer, repo, lesson_title, book=book
                 )
