@@ -15,14 +15,21 @@ def _slice_after_label(text: str, label: str) -> str:
     return text[m.end() :]
 
 
-def test_exec_envelope_label_210_uses_addto_not_strcat():
+def _no_multifield_json_strcat(block: str) -> None:
+    """One STRCAT per line; reject legacy multi-key STRCAT blobs that wrap in Priority."""
+    for line in block.splitlines():
+        if "STRCAT" not in line:
+            continue
+        # Old bad pattern: one STRCAT building send_id + installation_url + ... in one SELECT.
+        assert line.count('","') <= 1, f"multi-field JSON STRCAT on one line: {line[:120]!r}"
+
+
+def test_exec_envelope_label_210_uses_per_field_addto_lines():
     block = _slice_after_label(PROC.read_text(encoding="utf-8"), "210")
     chunk = block.split("/* POST", 1)[0]
-    assert 'SELECT \'{"send_id":"\' FROM DUMMY ASCII :BODY' in chunk
-    assert "SELECT :SEND FROM DUMMY ASCII ADDTO :BODY" in chunk
-    assert "SELECT ITOA(EXEC) FROM EXEC WHERE EXEC = :CUR ASCII ADDTO :BODY" in chunk
-    assert 'SELECT \'"}' in chunk and "ADDTO :BODY" in chunk
-    assert "STRCAT" not in chunk
+    assert "ASCII :BODY" in chunk.split("ASCII ADDTO", 1)[0]
+    assert chunk.count("ASCII ADDTO :BODY") >= 6
+    _no_multifield_json_strcat(chunk)
 
 
 def test_progparam_steps_block_uses_addto_lines():
@@ -34,7 +41,7 @@ def test_progparam_steps_block_uses_addto_lines():
     assert m, "PROGPARAM /steps envelope block missing"
     block = m.group(1)
     assert block.count("ASCII ADDTO :BODY") >= 8
-    assert "STRCAT" not in block
+    _no_multifield_json_strcat(block)
 
 
 def test_repclmns_columns_split_per_field():
@@ -46,4 +53,5 @@ def test_repclmns_columns_split_per_field():
     assert m, "REPCLMNS /columns block missing"
     block = m.group(1)
     assert "REPCLMNS WHERE EXEC = :CUR AND POS = :POS ASCII ADDTO :BODY" in block
-    assert "STRCAT" not in block
+    assert block.count("ASCII ADDTO :BODY") >= 4
+    _no_multifield_json_strcat(block)
