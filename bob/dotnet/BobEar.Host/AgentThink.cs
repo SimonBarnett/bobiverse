@@ -3,15 +3,16 @@ using System.Text.RegularExpressions;
 
 namespace BobEar.Host;
 
-/// <summary>Turns agent.exe stream-json thinking deltas into shop lines the ear already relays.</summary>
+/// <summary>Absorb agent.exe stream-json thinking deltas; never write them to seat outbox (FR #14794).</summary>
 sealed class AgentThink
 {
     static readonly Regex Field = new("\"(?:thinking|thinking_delta)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"", RegexOptions.Compiled);
-    readonly string _outbox;
     readonly StringBuilder _hold = new();
-    string _last = "";
 
-    public AgentThink(string outbox) => _outbox = outbox;
+    public AgentThink(string outbox)
+    {
+        _ = outbox;
+    }
 
     static readonly Regex TextField = new("\"text\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"", RegexOptions.Compiled);
 
@@ -64,24 +65,7 @@ sealed class AgentThink
 
     void Emit()
     {
-        var text = string.Join(' ', _hold.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         _hold.Clear();
-        if (text.Length == 0 || text == _last || text == "thinking")
-        {
-            return;
-        }
-        if (text.Length > 180)
-        {
-            text = text[..177] + "...";
-        }
-        _last = text;
-        try
-        {
-            File.AppendAllText(_outbox, text + Environment.NewLine);
-        }
-        catch (Exception)
-        {
-        }
     }
 
     static bool Ends(StringBuilder text)

@@ -1,4 +1,4 @@
-"""Shared outbox.txt append helpers (FR #13759 / #14135 / #14578 / #14677 / #14712)."""
+"""Shared outbox.txt append helpers (FR #13759 / #14135 / #14578 / #14677 / #14712 / #14794)."""
 from __future__ import annotations
 
 import contextlib
@@ -16,6 +16,18 @@ _PRIVMSG_RX = re.compile(r"(?is)^PRIVMSG\s+\S+\s+:(.*)$")
 _BARE_REASON_RX = re.compile(
     r"(?i)^(reason=|require_machine=|duplicate of #|busy, holding )"
 )
+_THINKING_PREFIX_RX = re.compile(r"(?i)^thinking\b")
+_THINKING_GLUED_RX = re.compile(r"(?i)(?<=[a-z0-9.])thinking\b")
+
+
+def _agent_thinking_pollution(payload: str) -> bool:
+    """Model reasoning must never ship on the shop outbox wire (FR #14794)."""
+    text = (payload or "").strip()
+    if not text:
+        return False
+    if _THINKING_PREFIX_RX.match(text):
+        return True
+    return bool(_THINKING_GLUED_RX.search(text))
 
 
 def outbox_extract_payload(line: str) -> str:
@@ -45,25 +57,34 @@ def outbox_append_refuse_reason(text: str) -> str | None:
 
 
 def outbox_send_refuse_reason(line: str) -> str | None:
-    """Why a drained outbox line must not hit IRC (polluted wire). FR #14578 / #14677."""
+    """Why a drained outbox line must not hit IRC (polluted wire). FR #14578 / #14677 / #14794."""
     ln = (line or "").strip()
     if not ln:
         return "empty"
     payload = outbox_extract_payload(ln)
-    if re.match(r"(?i)^PRIVMSG\s+\S+\s*:", ln) is None:
-        # Bare lines are program job-wire or chair reason tags only (FR #14677).
-        if _bare_shop_wire_allowed(payload):
-            return None
-        if len(payload) > 400:
-            return "overlong bare line"
-        return "non-wire bare line"
+    is_privmsg = re.match(r"(?i)^PRIVMSG\s+\S+\s*:", ln) is not None
     if any(ord(c) < 32 and c not in "\t" for c in payload):
         return "control-char"
-    if _JOB_VERB_RX.search(payload) and not (
+    job_at_start = bool(
         _ACK_RX.match(payload) or _DONE_RX.match(payload) or _FREE_RX.match(payload)
-    ):
-        return "embedded job-wire"
-    return None
+    )
+    if job_at_start and _agent_thinking_pollution(payload):
+        return "agent-thinking"
+    if is_privmsg:
+        if job_at_start or _BARE_REASON_RX.match(payload):
+            return None
+        if _JOB_VERB_RX.search(payload):
+            return "embedded job-wire"
+        if _agent_thinking_pollution(payload):
+            return "agent-thinking"
+        return "non-wire privmsg"
+    if _agent_thinking_pollution(payload):
+        return "agent-thinking"
+    if _bare_shop_wire_allowed(payload):
+        return None
+    if len(payload) > 400:
+        return "overlong bare line"
+    return "non-wire bare line"
 
 
 def outbox_needs_leading_newline(path: Path) -> bool:

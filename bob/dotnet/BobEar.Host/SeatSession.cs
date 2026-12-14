@@ -1311,6 +1311,12 @@ public sealed class SeatSession : IDisposable
                 ? SeatWire.PrivmsgBody(body) ?? body
                 : body;
             payload = payload.Replace('\r', ' ');
+            var refuse = SeatWire.OutboxSendRefuseReason(body);
+            if (refuse is not null)
+            {
+                Say(installRoot, nick, log, "relay-skip outbox-refused nick=" + nick + " reason=" + refuse + " text=" + payload);
+                continue;
+            }
             if (SeatWire.IsBareHttpShopPayload(payload))
             {
                 Say(installRoot, nick, log, "relay-skip bare-http nick=" + nick + " text=" + payload);
