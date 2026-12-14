@@ -109,3 +109,19 @@ def test_fr14758_queue_seed_not_formlinks_exec(src_text: str):
     lower = src_text.lower()
     assert "formlinks.exec" not in lower
     assert "formjoins.exec" not in lower
+
+
+def test_mrb14746_label30_queue_walk_inserts(src_text: str):
+    """Hostile pin: LABEL 30 child enqueue uses Priority link exec ids only."""
+    m = re.search(
+        r"LABEL 30;(.*?)UPDATE BOBAIRC_SEND_QUEUE SET DONE = 'Y'",
+        src_text,
+        re.S,
+    )
+    assert m, "LABEL 30 queue-walk block missing"
+    block = m.group(1)
+    assert "SELECT FORMLINKS.SONFORM" in block
+    assert "SELECT FORMJOINS.TFORM" in block
+    bl = block.lower()
+    assert "formlinks.exec" not in bl
+    assert "formjoins.exec" not in bl
