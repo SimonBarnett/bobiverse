@@ -17,6 +17,9 @@ Changes from that dump:
   It is not posted and not written to a file.
 - No ASCII file. No "=== form ===" lines. No "=== done ===".
 - Each kind is its own POST to https://bob.ntsa.uk/bob/v1/airc/<kind>.
+- One SQL.GUID (:SEND) is stamped on every envelope. After every post
+  has succeeded, that GUID is written to the screen. An error does not
+  print it.
 
 Kind paths: /procedure /form /interface /report /action /include
 /triggers /columns /steps /links.
@@ -40,6 +43,9 @@ LABEL 8;
 ERRMSG 2 WHERE :WEBURL = '' OR :WEBURL = '\0';
 /* ERROR: NETDEFS_SERVERURL is empty */
 SELECT SQL.DATE INTO :SNAP FROM DUMMY;
+SELECT SQL.GUID INTO :SEND FROM DUMMY;
+ERRMSG 9 WHERE :SEND = '' OR :SEND = '\0';
+/* ERROR: SQL.GUID is empty */
 SELECT SQL.TMPFILE, SQL.TMPFILE, SQL.TMPFILE, SQL.TMPFILE
 INTO :BODY, :RESPONSE, :MSGFILE, :PARSEMSG
 FROM DUMMY;
@@ -98,7 +104,7 @@ WHERE PROG = :CUR AND POS > :PREV;
 GOTO 431 WHERE :POS = 0;
 :PREV = :POS;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"installation_url":"', :WEBURL, '","prog":', ITOA(:CUR),
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","prog":', ITOA(:CUR),
 ',"pos":', ITOA(POS), ',"name":"', NAME, '","type":"', TYPE,
 '","expr":"', EXPR, '","snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
 FROM PROGPARAM
@@ -128,7 +134,7 @@ AND PROGRAMS.POS = :POS
 AND PROGRAMSTEXT.PROG = PROGRAMS.PROG
 AND PROGRAMSTEXT.TEXT <> '/* skip */';
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"installation_url":"', :WEBURL, '","prog":', ITOA(PROGRAMS.PROG),
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","prog":', ITOA(PROGRAMS.PROG),
 ',"pos":', ITOA(PROGRAMS.POS), ',"textline":', ITOA(PROGRAMSTEXT.TEXTLINE),
 ',"text":"', PROGRAMSTEXT.TEXT, '","snapshot_at":"', :SNAP,
 '","taken_by":"', :TAKEN, '"}')
@@ -170,7 +176,7 @@ WHERE EXEC = :CUR AND POS > :PREV;
 GOTO 471 WHERE :POS = 0;
 :PREV = :POS;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"installation_url":"', :WEBURL, '","exec":', ITOA(:CUR),
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","exec":', ITOA(:CUR),
 ',"pos":', ITOA(POS), ',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
 FROM REPCLMNS
 WHERE EXEC = :CUR AND POS = :POS
@@ -200,7 +206,7 @@ WHERE SONFORM = :CUR AND POS > :PREV;
 GOTO 501 WHERE :POS = 0;
 :PREV = :POS;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"installation_url":"', :WEBURL, '","fatform":', ITOA(FATFORM),
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","fatform":', ITOA(FATFORM),
 ',"sonform":', ITOA(SONFORM), ',"pos":', ITOA(POS),
 ',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
 FROM FORMLINKS
@@ -220,7 +226,7 @@ WHERE FATFORM = :CUR AND POS > :PREV;
 GOTO 504 WHERE :POS = 0;
 :PREV = :POS;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"installation_url":"', :WEBURL, '","fatform":', ITOA(FATFORM),
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","fatform":', ITOA(FATFORM),
 ',"sonform":', ITOA(SONFORM), ',"pos":', ITOA(POS),
 ',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
 FROM FORMLINKS
@@ -240,7 +246,7 @@ WHERE OFORM = :CUR AND TFORM > :PREV;
 GOTO 507 WHERE :TF = 0;
 :PREV = :TF;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"installation_url":"', :WEBURL, '","oform":', ITOA(:CUR),
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","oform":', ITOA(:CUR),
 ',"tform":', ITOA(TFORM), ',"tname":"', TNAME, '","oname":"', ONAME,
 '","tcol":"', TCOL, '","weight":', ITOA(WEIGHT),
 ',"snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
@@ -261,7 +267,7 @@ WHERE FORM = :CUR AND NAME > :PREV;
 GOTO 511 WHERE :CNAME = '' OR :CNAME = '\0';
 :PREV = :CNAME;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"installation_url":"', :WEBURL, '","form":', ITOA(:CUR),
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR),
 ',"name":"', NAME, '","title":"', TITLE, '","type":"', TYPE,
 '","width":', ITOA(WIDTH), ',"snapshot_at":"', :SNAP,
 '","taken_by":"', :TAKEN, '"}')
@@ -285,7 +291,7 @@ AND COLUMNS.CNAME > :PREV;
 GOTO 514 WHERE :CNAME = '' OR :CNAME = '\0';
 :PREV = :CNAME;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"installation_url":"', :WEBURL, '","table":"', CATALOG.TNAME,
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","table":"', CATALOG.TNAME,
 '","cname":"', COLUMNS.CNAME, '","title":"', COLUMNS.TITLE,
 '","type":"', COLUMNS.TYPE, '","width":', ITOA(COLUMNS.WIDTH),
 ',"size":', ITOA(COLUMNS.SIZE), ',"snapshot_at":"', :SNAP,
@@ -334,7 +340,7 @@ SELECT '"}' FROM DUMMY ASCII ADDTO :BODY;
 GOTO 200;
 LABEL 66;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"installation_url":"', :WEBURL, '","form":', ITOA(:CUR),
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR),
 ',"trig":', ITOA(:TRIG), ',"trigname":"', :TNAME, '","textline":', ITOA(:LINE),
 ',"incform":', ITOA(INCFORM), ',"trigger_code_id":"', :TID,
 '","snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
@@ -388,7 +394,7 @@ SELECT '"}' FROM DUMMY ASCII ADDTO :BODY;
 GOTO 200;
 LABEL 685;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"installation_url":"', :WEBURL, '","form":', ITOA(:CUR),
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","form":', ITOA(:CUR),
 ',"name":"', :CLNAME, '","trig":', ITOA(:TRIG), ',"trigname":"', :TNAME,
 '","textline":', ITOA(:LINE), ',"incform":', ITOA(INCFORM),
 ',"trigger_code_id":"', :TID, '","snapshot_at":"', :SNAP,
@@ -511,6 +517,7 @@ LOOP 10;
 
 LABEL 90;
 UNLINK AND REMOVE STACK2;
+SELECT :SEND FROM DUMMY ASCII SCREEN;
 :PAR1 = 'Agent Accepted.';
 WRNMSG 6;
 /* WARNING: Agent Accepted. */
@@ -523,7 +530,7 @@ LABEL 92;
 /* Build the exec envelope for :CUR and POST :KIND. */
 LABEL 210;
 SELECT SQL.TMPFILE INTO :BODY FROM DUMMY;
-SELECT STRCAT('{"installation_url":"', :WEBURL, '","exec":', ITOA(EXEC),
+SELECT STRCAT('{"send_id":"', :SEND, '","installation_url":"', :WEBURL, '","exec":', ITOA(EXEC),
 ',"ename":"', ENAME, '","type":"', TYPE, '","title":"', TITLE,
 '","snapshot_at":"', :SNAP, '","taken_by":"', :TAKEN, '"}')
 FROM EXEC
