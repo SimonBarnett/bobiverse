@@ -495,4 +495,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - Depends-on parent with label hold blocks MRB merge even when the child FR test tip is green - PASS board + held comment + DONE PASS without mrb_merge_gate --merge.
 <!-- harvest-tip:intake-in_f351679692064077 -->
 - Intake FRs filed during MRB can duplicate an already-merged mrb follow-up; verify origin/main before opening a second implement PR.
+<!-- harvest-tip:intake-in_a86f71f3103b47b0 -->
+- When gh pr view shows CLOSED and mergedAt null, do not PASS---GIVEUP mrb-head-closed same turn.
 <!-- harvest-lessons-eof -->
