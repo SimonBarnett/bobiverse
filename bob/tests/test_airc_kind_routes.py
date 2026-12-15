@@ -56,6 +56,33 @@ def test_trigger_body_is_one_row_and_line_stores_id():
     assert "text" not in store.rows["formtrigtext"][0]
 
 
+def test_long_trigger_code_id_is_stored():
+    store = bobairc.MemoryStore()
+    tid = "1001-" + ("COL" * 30) + "-17-1"
+    assert len(tid) > 64
+    code, payload = bobairc.handle_post(
+        "/bob/v1/airc/triggers",
+        json.dumps({"trigger_code_id": tid, "body": ":OK = 1;"}).encode(),
+        store,
+    )
+    assert code == 200 and json.loads(payload)["error"] == ""
+    assert store.rows["trigger_code"][0]["trigger_code_id"] == tid
+
+
+def test_store_error_is_a_json_body():
+    class Boom(bobairc.MemoryStore):
+        def add(self, table, row):
+            raise RuntimeError("truncation")
+
+    code, payload = bobairc.handle_post(
+        "/bob/v1/airc/triggers",
+        json.dumps({"trigger_code_id": "1", "body": "X"}).encode(),
+        Boom(),
+    )
+    err = json.loads(payload)["error"]
+    assert code == 200 and err == "truncation" and len(err) <= 64
+
+
 def test_stack_is_rejected():
     store = bobairc.MemoryStore()
     code, payload = bobairc.handle_post(
@@ -66,6 +93,17 @@ def test_stack_is_rejected():
     err = json.loads(payload)["error"]
     assert code == 200 and err and len(err) <= 64
     assert "exec" not in store.rows
+
+
+def test_column_tsize_is_catalog_size_and_size_is_column_size():
+    store = bobairc.MemoryStore()
+    _post(store, "columns", {"table": "ZMED_RPTOUTPUT", "cname": "ID", "width": 13, "size": 8, "tsize": 28, "type": "CHAR", "title": "ID"})
+    _post(store, "columns", {"table": "ZMED_RPTOUTPUT", "cname": "PROCNAME", "width": 20, "size": 20, "tsize": 28, "type": "CHAR", "title": "Name"})
+    assert store.rows["catalog"][0]["size"] == 28
+    assert store.rows["catalog"][1]["size"] == 28
+    assert store.rows["columns"][0]["size"] == 8
+    assert store.rows["columns"][1]["size"] == 20
+    assert store.rows["columns"][0]["width"] == 13
 
 
 def test_callback_route_is_allowed(monkeypatch):

@@ -123,8 +123,10 @@ def insert_envelope(store: MemoryStore, kind: str, payload: dict) -> None:
         _need(payload, "table", "cname")
         tid = payload["table"] if isinstance(payload["table"], int) else _table_id(str(payload["table"]))
         tname = str(payload.get("tname") or payload["table"])
-        store.add("catalog", {**meta, "table_id": int(tid), "tname": tname, "size": int(payload.get("size") or 0)})
-        store.add("columns", {**meta, "table_id": int(tid), "cname": str(payload["cname"]), "title": str(payload.get("title") or ""), "type": str(payload.get("type") or ""), "width": int(payload.get("width") or 0), "size": int(payload.get("size") or 0)})
+        col_size = int(payload.get("size") or 0)
+        table_size = int(payload["tsize"]) if payload.get("tsize") not in (None, "") else col_size
+        store.add("catalog", {**meta, "table_id": int(tid), "tname": tname, "size": table_size})
+        store.add("columns", {**meta, "table_id": int(tid), "cname": str(payload["cname"]), "title": str(payload.get("title") or ""), "type": str(payload.get("type") or ""), "width": int(payload.get("width") or 0), "size": col_size})
         return
     if kind == "steps":
         _need(payload, "prog", "pos")
@@ -174,7 +176,7 @@ def handle_post(route: str, body: bytes, store: MemoryStore | None = None) -> tu
     target = store if store is not None else SqlStore()
     try:
         insert_envelope(target, kind, payload)
-    except (ValueError, TypeError) as exc:
+    except Exception as exc:
         return _err(str(exc) or "rejected")
     return _ok()
 
@@ -256,9 +258,9 @@ class SqlStore:
             )
         elif table == "catalog":
             cur.execute(
-                "IF NOT EXISTS (SELECT 1 FROM dbo.catalog WHERE installation_url=? AND snapshot_at=? AND [table]=?) "
-                "INSERT INTO dbo.catalog(installation_url, snapshot_at, taken_by, send_id, [table], tname, size) VALUES (?,?,?,?,?,?,?)",
-                row["installation_url"], row["snapshot_at"], row["table_id"],
+                "UPDATE dbo.catalog SET size=? WHERE installation_url=? AND snapshot_at=? AND [table]=?; "
+                "IF @@ROWCOUNT=0 INSERT INTO dbo.catalog(installation_url, snapshot_at, taken_by, send_id, [table], tname, size) VALUES (?,?,?,?,?,?,?)",
+                row["size"], row["installation_url"], row["snapshot_at"], row["table_id"],
                 row["installation_url"], row["snapshot_at"], row["taken_by"], row["send_id"], row["table_id"], row["tname"], row["size"],
             )
         elif table == "columns":
