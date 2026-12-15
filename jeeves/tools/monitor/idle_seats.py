@@ -99,6 +99,29 @@ def live_report_usable_for_idle_seats(doc) -> bool:
     return not _live_report_unusable(doc, {"non_chair_overlay": True})
 
 
+def idle_with_open_starve_still_active(payload: dict, code: int) -> bool:
+    """FR #14810: True while starve may persist or idle_seats observation is uncertain.
+
+    Used by ticket_closure receipt reconcile so skipped/failed checks and unusable
+    live /report do not close open monitor receipts (class of repeat ``filed_after_heal``).
+    """
+    if code == EXIT_ERROR:
+        return True
+    if payload.get("skipped"):
+        return True
+    if _missing_local_queue_live_unusable_active(payload):
+        return True
+    if code != EXIT_FINDING:
+        return False
+    if _idle_with_open_work_starve(payload.get("findings") or []):
+        return True
+    if str(payload.get("fingerprint") or "") == IDLE_WITH_OPEN_WORK_FP:
+        return True
+    offerable = int(payload.get("offerable_for_live_seats") or 0)
+    idle_n = len(payload.get("idle_seats") or [])
+    return idle_n > 0 and offerable > 0
+
+
 def _chair_clear_idle_with_open_when_healed(
     chair: Path, digest: Path, findings: object
 ) -> list[dict]:
