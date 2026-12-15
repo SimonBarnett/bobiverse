@@ -41,7 +41,7 @@ GO
 IF OBJECT_ID(N'dbo.trigger_code', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.trigger_code (
-        trigger_code_id NVARCHAR(64) NOT NULL,
+        trigger_code_id NVARCHAR(200) NOT NULL,
         body NVARCHAR(MAX) NOT NULL,
         CONSTRAINT PK_airc_trigger_code PRIMARY KEY (trigger_code_id)
     );
@@ -374,16 +374,13 @@ BEGIN
         trig INT NOT NULL,
         textline INT NOT NULL,
         incform INT NOT NULL,
-        trigger_code_id NVARCHAR(64) NOT NULL,
+        trigger_code_id NVARCHAR(200) NOT NULL,
         CONSTRAINT PK_airc_formtrigtext PRIMARY KEY (installation_url, snapshot_at, form, trig, textline),
         CONSTRAINT FK_airc_formtrigtext_installation
             FOREIGN KEY (installation_url) REFERENCES dbo.installation (url),
         CONSTRAINT FK_airc_formtrigtext_form
             FOREIGN KEY (installation_url, snapshot_at, form)
             REFERENCES dbo.[exec] (installation_url, snapshot_at, [exec]),
-        CONSTRAINT FK_airc_formtrigtext_code
-            FOREIGN KEY (trigger_code_id) REFERENCES dbo.trigger_code (trigger_code_id)
-,
         CONSTRAINT FK_airc_formtrigtext_send
             FOREIGN KEY (send_id) REFERENCES dbo.send (send_id)
     );
@@ -403,16 +400,13 @@ BEGIN
         trig INT NOT NULL,
         textline INT NOT NULL,
         incform INT NOT NULL,
-        trigger_code_id NVARCHAR(64) NOT NULL,
+        trigger_code_id NVARCHAR(200) NOT NULL,
         CONSTRAINT PK_airc_formcltrigtext PRIMARY KEY (installation_url, snapshot_at, form, name, trig, textline),
         CONSTRAINT FK_airc_formcltrigtext_installation
             FOREIGN KEY (installation_url) REFERENCES dbo.installation (url),
         CONSTRAINT FK_airc_formcltrigtext_form
             FOREIGN KEY (installation_url, snapshot_at, form)
             REFERENCES dbo.[exec] (installation_url, snapshot_at, [exec]),
-        CONSTRAINT FK_airc_formcltrigtext_code
-            FOREIGN KEY (trigger_code_id) REFERENCES dbo.trigger_code (trigger_code_id)
-,
         CONSTRAINT FK_airc_formcltrigtext_send
             FOREIGN KEY (send_id) REFERENCES dbo.send (send_id)
     );
@@ -555,4 +549,26 @@ BEGIN
         FOREIGN KEY (send_id) REFERENCES dbo.send (send_id);
     CREATE INDEX IX_airc_formcltrigtext_send ON dbo.formcltrigtext (send_id);
 END;
+GO
+
+/* form-column-trig-line ids are longer than 64. A truncated insert was
+   escaping the webhook and IIS answered 502. */
+IF COL_LENGTH(N'dbo.trigger_code', N'trigger_code_id') < 400
+BEGIN
+    IF OBJECT_ID(N'FK_airc_formtrigtext_code', N'F') IS NOT NULL
+        ALTER TABLE dbo.formtrigtext DROP CONSTRAINT FK_airc_formtrigtext_code;
+    IF OBJECT_ID(N'FK_airc_formcltrigtext_code', N'F') IS NOT NULL
+        ALTER TABLE dbo.formcltrigtext DROP CONSTRAINT FK_airc_formcltrigtext_code;
+    ALTER TABLE dbo.trigger_code DROP CONSTRAINT PK_airc_trigger_code;
+    ALTER TABLE dbo.trigger_code ALTER COLUMN trigger_code_id NVARCHAR(200) NOT NULL;
+    ALTER TABLE dbo.formtrigtext ALTER COLUMN trigger_code_id NVARCHAR(200) NOT NULL;
+    ALTER TABLE dbo.formcltrigtext ALTER COLUMN trigger_code_id NVARCHAR(200) NOT NULL;
+    ALTER TABLE dbo.trigger_code ADD CONSTRAINT PK_airc_trigger_code PRIMARY KEY (trigger_code_id);
+END;
+GO
+
+IF OBJECT_ID(N'FK_airc_formtrigtext_code', N'F') IS NOT NULL
+    ALTER TABLE dbo.formtrigtext DROP CONSTRAINT FK_airc_formtrigtext_code;
+IF OBJECT_ID(N'FK_airc_formcltrigtext_code', N'F') IS NOT NULL
+    ALTER TABLE dbo.formcltrigtext DROP CONSTRAINT FK_airc_formcltrigtext_code;
 GO
