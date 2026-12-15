@@ -298,7 +298,7 @@ def maybe_close_healed_idle_with_open_work_intakes(
                 actions.append(
                     {"action": "close_error", "issue": num, "error": type(exc).__name__}
                 )
-        if actions:
+        if any(a.get("action") == "closed" for a in actions):
             clear_fingerprint_state(home, IDLE_WITH_OPEN_WORK_FP)
     except Exception as exc:  # noqa: BLE001
         actions.append({"action": "fatal", "error": type(exc).__name__})
@@ -365,7 +365,7 @@ def maybe_close_healed_non_chair_health_intakes(
                 actions.append(
                     {"action": "close_error", "issue": num, "error": type(exc).__name__}
                 )
-        if actions:
+        if any(a.get("action") == "closed" for a in actions):
             clear_fingerprint_state(home, NON_CHAIR_HEALTH_FP)
     except Exception as exc:  # noqa: BLE001
         actions.append({"action": "fatal", "error": type(exc).__name__})

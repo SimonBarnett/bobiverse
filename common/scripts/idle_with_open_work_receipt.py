@@ -48,15 +48,7 @@ def default_probe_idle_with_open_starve_active() -> bool:
             chair_heal=False,
         )
         payload, code = idle_seats.check(args)
-        if code == idle_seats.EXIT_ERROR:
-            return True
-        if payload.get("skipped"):
-            return True
-        if code != idle_seats.EXIT_FINDING:
-            return False
-        offerable = int(payload.get("offerable_for_live_seats") or 0)
-        idle_n = len(payload.get("idle_seats") or [])
-        return idle_n > 0 and offerable > 0
+        return idle_seats.idle_with_open_starve_still_active(payload, code)
     except Exception:
         return True
 
