@@ -99,6 +99,48 @@ def live_report_usable_for_idle_seats(doc) -> bool:
     return not _live_report_unusable(doc, {"non_chair_overlay": True})
 
 
+_LIVE_REPORT_IDLE_SOURCES = frozenset(
+    ("live_report", "live_report_stale_local", "live_report_non_chair_overlay")
+)
+
+
+def _maybe_mark_observation_uncertain_local(
+    payload: dict, digest: Path, *, overlay_meta: object
+) -> None:
+    """FR #14816: incomplete local paint must not close idle_with_open receipts."""
+    src = str(payload.get("source") or "")
+    if src in _LIVE_REPORT_IDLE_SOURCES:
+        return
+    digest_file = digest / "digest.json"
+    uncertain = False
+    reason = ""
+    if not digest_file.is_file():
+        uncertain = True
+        reason = "missing local digest.json"
+    elif overlay_meta and payload.get("machines") is None:
+        uncertain = True
+        reason = "non-chair overlay without machine paint"
+    if not uncertain:
+        return
+    payload["observation_uncertain"] = True
+    notes = list(payload.get("notes") or [])
+    notes.append(
+        f"FR #14816: {reason}; defer idle_with_open_work receipt close"
+    )
+    payload["notes"] = notes
+
+
+def maybe_clear_idle_with_open_receipt_when_verified(
+    chair: Path, digest: Path, payload: dict, code: int
+) -> list[dict]:
+    """FR #14816: reconcile receipts only after a verified idle_seats observation."""
+    if idle_with_open_starve_still_active(payload, code):
+        return []
+    return _chair_clear_idle_with_open_when_healed(
+        chair, digest, payload.get("findings")
+    )
+
+
 def idle_with_open_starve_still_active(payload: dict, code: int) -> bool:
     """FR #14810: True while starve may persist or idle_seats observation is uncertain.
 
@@ -108,6 +150,8 @@ def idle_with_open_starve_still_active(payload: dict, code: int) -> bool:
     if code == EXIT_ERROR:
         return True
     if payload.get("skipped"):
+        return True
+    if payload.get("observation_uncertain"):
         return True
     if _missing_local_queue_live_unusable_active(payload):
         return True
@@ -806,12 +850,6 @@ def _check_live_report(chair, digest, qpath, *, require_missing_queue: bool = Tr
         payload["fingerprint"] = IDLE_WITH_OPEN_WORK_FP
         payload["fingerprints"] = [IDLE_WITH_OPEN_WORK_FP]
     _attach_idle_with_open_intake_meta(payload)
-    cleared = _chair_clear_idle_with_open_when_healed(chair, digest, payload.get("findings"))
-    if cleared:
-        notes = list(payload.get("notes") or [])
-        notes.append(f"FR #14142 cleared idle_with_open_work intake: {len(cleared)} action(s)")
-        payload["notes"] = notes
-        payload["idle_with_open_work_cleared"] = cleared
     if isinstance(overlay, dict):
         payload.update(overlay)
     return (payload, EXIT_OK if ok else EXIT_FINDING)
@@ -1060,13 +1098,10 @@ def check(args):
         payload["fingerprints"] = [IDLE_WITH_OPEN_WORK_FP]
     if overlay_meta:
         payload.update(overlay_meta)
+    _maybe_mark_observation_uncertain_local(
+        payload, digest, overlay_meta=overlay_meta
+    )
     _attach_idle_with_open_intake_meta(payload)
-    cleared = _chair_clear_idle_with_open_when_healed(chair, digest, payload.get("findings"))
-    if cleared:
-        notes = list(payload.get("notes") or [])
-        notes.append(f"FR #14142 cleared idle_with_open_work intake: {len(cleared)} action(s)")
-        payload["notes"] = notes
-        payload["idle_with_open_work_cleared"] = cleared
     return (payload, EXIT_OK if ok else EXIT_FINDING)
 
 
@@ -1413,6 +1448,20 @@ def main(argv=None) -> int:
             payload["findings"] = findings
     else:
         payload["intervene"] = None
+    try:
+        chair, digest = resolve_homes(args)
+        cleared = maybe_clear_idle_with_open_receipt_when_verified(
+            chair, digest, payload, code
+        )
+        if cleared:
+            notes = list(payload.get("notes") or [])
+            notes.append(
+                f"FR #14142 cleared idle_with_open_work intake: {len(cleared)} action(s)"
+            )
+            payload["notes"] = notes
+            payload["idle_with_open_work_cleared"] = cleared
+    except Exception:
+        pass
     return emit(payload, code)
 
 
