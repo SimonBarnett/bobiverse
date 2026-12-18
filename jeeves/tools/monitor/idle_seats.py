@@ -1304,7 +1304,9 @@ def main(argv=None) -> int:
                     getattr(args, "chair_outbox", "") or ""
                 ).strip() or (os.environ.get("BOB_CHAIR_OUTBOX") or "").strip()
                 fleet_out = (
-                    common.resolve_chair_fleet_outbox_path()
+                    common.resolve_chair_fleet_outbox_path(
+                        chair_outbox=chair_out_raw or None
+                    )
                     if chair_out_raw or common.live_report_staged_home(home)
                     else None
                 )

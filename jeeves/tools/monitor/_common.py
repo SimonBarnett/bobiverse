@@ -331,20 +331,31 @@ def _machine_from_idle_seat(ent: dict) -> str:
     return nick.lower()
 
 
-def resolve_chair_fleet_outbox_path(env: Optional[dict] = None) -> Path | None:
-    """Remote ``chair-outbox.txt`` for non-chair live-report heal (FR #14075)."""
+def resolve_chair_fleet_outbox_path(
+    env: Optional[dict] = None,
+    *,
+    chair_outbox: str | None = None,
+) -> Path | None:
+    """Remote ``chair-outbox.txt`` for non-chair live-report heal (FR #14075 / #14818)."""
     env = os.environ if env is None else env
     for key in ("BOB_CHAIR_FLEET_OUTBOX", "BOB_CHAIR_HEAL_OUTBOX"):
         raw = (env.get(key) or "").strip()
         if raw:
             return Path(raw)
-    raw = (env.get("BOB_CHAIR_OUTBOX") or "").strip()
-    if not raw:
+
+    def _map_chair_outbox(raw: str) -> Path:
+        path = Path(raw)
+        if path.name.lower() == "outbox.txt":
+            return path.parent / "chair-outbox.txt"
+        return path
+
+    cli_raw = (chair_outbox or "").strip()
+    if cli_raw:
+        return _map_chair_outbox(cli_raw)
+    env_raw = (env.get("BOB_CHAIR_OUTBOX") or "").strip()
+    if not env_raw:
         return None
-    path = Path(raw)
-    if path.name.lower() == "outbox.txt":
-        return path.parent / "chair-outbox.txt"
-    return path
+    return _map_chair_outbox(env_raw)
 
 
 def stage_live_report_ops_home(parent: Path, payload: dict) -> Path | None:
@@ -468,6 +479,8 @@ def resolve_chair_heal_home(
         staged = stage_live_report_ops_home(stage_parent, payload)
         if staged is not None:
             return staged, None
+        # FR #14818: never heal from a stale local queue when live snapshot was required.
+        return home, "live_report_stage_failed"
     if local_thin and not qpath.is_file():
         return home, "non_chair_no_fleet_home"
     return home, None
