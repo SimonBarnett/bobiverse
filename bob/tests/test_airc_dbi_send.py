@@ -9,6 +9,8 @@ import pytest
 from repo_layout import ROOT
 
 PROC = ROOT / "bob" / "docs" / "airc-priority-send.txt"
+INSTALL_SRC = ROOT / "airc" / "priority-dbi" / "BOBAIRC_SEND.w"
+INSTALL_PS1 = ROOT / "airc" / "scripts" / "Install-AircPriorityDbiSend.ps1"
 BASE = "https://bob.ntsa.uk/bob/v1/airc"
 KINDS = (
     "/procedure",
@@ -32,6 +34,11 @@ def proc_text() -> str:
 
 def test_deliverable_procedure_source_present():
     assert PROC.is_file()
+    assert INSTALL_SRC.is_file()
+
+
+def test_install_pack_matches_deliverable():
+    assert INSTALL_SRC.read_text(encoding="utf-8") == PROC.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -94,3 +101,9 @@ def test_trigger_code_posts_exclude_send_id(proc_text: str):
     assert body_starts, "expected trigger_code_id body STRCAT"
     for ln in body_starts:
         assert "send_id" not in ln
+
+
+def test_install_script_references_source():
+    text = INSTALL_PS1.read_text(encoding="utf-8-sig")
+    assert "BOBAIRC_SEND.w" in text
+    assert "PriorityRoot" in text

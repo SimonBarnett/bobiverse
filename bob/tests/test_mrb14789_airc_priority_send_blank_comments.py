@@ -13,7 +13,7 @@ ANCHORS = (
     "GOTO 210;\n/* */\nLABEL 43;",
     "GOTO 60;\n/* */\nLABEL 45;",
     "LABEL 92;\n/* */\n/* Build the exec envelope",
-    "ASCII :BODY;\n/* */\n/* POST :BODY",
+    "'\"}') FROM DUMMY ASCII ADDTO :BODY;\n/* */\n/* POST :BODY",
 )
 
 
