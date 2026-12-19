@@ -141,6 +141,42 @@ def maybe_clear_idle_with_open_receipt_when_verified(
     )
 
 
+def probe_idle_with_open_starve_for_receipt_reconcile(args=None) -> bool:
+    """FR #14821: receipt reconcile must not trust chair-local silence alone.
+
+    Non-chair monitors file from live ``/bob/v1/report`` estimates. ``ticket_closure``
+    on the chair can look healed locally while the public report still shows idle seats
+    with offerable rows -- premature receipt close then ``filed_after_heal`` intakes.
+    """
+    from types import SimpleNamespace
+
+    if args is None:
+        args = SimpleNamespace(chair_home="", digest_home="")
+    payload, code = check(args)
+    if idle_with_open_starve_still_active(payload, code):
+        return True
+    import _common as common
+
+    doc = None
+    with contextlib.suppress(Exception):
+        doc = common.fetch_live_report()
+    if doc is None or not common.live_report_is_fresh(doc):
+        return True
+    overlay = {"non_chair_overlay": True}
+    if _live_report_unusable(doc, overlay):
+        return True
+    chair, digest = resolve_homes(args)
+    qpath = resolve_queue_path(chair, digest)
+    live_payload, live_code = _check_live_report(
+        chair,
+        digest,
+        qpath,
+        require_missing_queue=not qpath.is_file(),
+        report=doc,
+    )
+    return idle_with_open_starve_still_active(live_payload, live_code)
+
+
 def idle_with_open_starve_still_active(payload: dict, code: int) -> bool:
     """FR #14810: True while starve may persist or idle_seats observation is uncertain.
 

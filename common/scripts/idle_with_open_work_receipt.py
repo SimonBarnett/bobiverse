@@ -47,8 +47,7 @@ def default_probe_idle_with_open_starve_active() -> bool:
             truncate_outbox=False,
             chair_heal=False,
         )
-        payload, code = idle_seats.check(args)
-        return idle_seats.idle_with_open_starve_still_active(payload, code)
+        return idle_seats.probe_idle_with_open_starve_for_receipt_reconcile(args)
     except Exception:
         return True
 
