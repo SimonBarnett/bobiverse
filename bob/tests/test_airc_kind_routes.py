@@ -14,6 +14,13 @@ META = {
 }
 
 
+def test_is_airc_post_route_rejects_unknown_and_nested_paths():
+    """MRB #14741: only single-segment known kinds are airc snapshot routes."""
+    assert bobairc.is_airc_post_route("/bob/v1/airc/procedure")
+    assert not bobairc.is_airc_post_route("/bob/v1/airc/notakind")
+    assert not bobairc.is_airc_post_route("/bob/v1/airc/procedure/extra")
+
+
 def _post(store, kind, extra):
     body = json.dumps({**META, **extra}).encode()
     code, payload = bobairc.handle_post(f"/bob/v1/airc/{kind}", body, store)
