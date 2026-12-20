@@ -1425,6 +1425,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - Procedure-only merges need bob/docs/airc-priority-send.txt in pytest-airc-priority paths or ERRMSG renumbers can drift undetected.
 <!-- harvest-tip:intake-in_213273f043d146b1 -->
 - When Priority proc uses one STRCAT per JSON field, hostile pins must count multi-key blobs via comma-quote heuristic not blanket STRCAT ban
+<!-- harvest-tip:intake-in_dcac0933d2a74fd2 -->
+- Closed via-intake FR re-offers: gh pr list --search N for merged Closes PR before new worktree; DONE existing URL not NACK
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
