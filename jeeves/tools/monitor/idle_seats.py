@@ -131,10 +131,28 @@ def _maybe_mark_observation_uncertain_local(
 
 
 def maybe_clear_idle_with_open_receipt_when_verified(
-    chair: Path, digest: Path, payload: dict, code: int
+    chair: Path,
+    digest: Path,
+    payload: dict,
+    code: int,
+    args=None,
 ) -> list[dict]:
-    """FR #14816: reconcile receipts only after a verified idle_seats observation."""
+    """FR #14816 / #14823: verified idle_seats (+ live /report) before receipt close."""
     if idle_with_open_starve_still_active(payload, code):
+        return []
+    from types import SimpleNamespace
+
+    probe_args = args
+    if probe_args is None or not str(getattr(probe_args, "chair_home", "") or "").strip():
+        extra = vars(probe_args) if probe_args is not None else {}
+        for key in ("chair_home", "digest_home"):
+            extra.pop(key, None)
+        probe_args = SimpleNamespace(
+            chair_home=str(chair),
+            digest_home=str(digest),
+            **extra,
+        )
+    if probe_idle_with_open_starve_for_receipt_reconcile(probe_args):
         return []
     return _chair_clear_idle_with_open_when_healed(
         chair, digest, payload.get("findings")
@@ -1489,7 +1507,7 @@ def main(argv=None) -> int:
     try:
         chair, digest = resolve_homes(args)
         cleared = maybe_clear_idle_with_open_receipt_when_verified(
-            chair, digest, payload, code
+            chair, digest, payload, code, args=args
         )
         if cleared:
             notes = list(payload.get("notes") or [])

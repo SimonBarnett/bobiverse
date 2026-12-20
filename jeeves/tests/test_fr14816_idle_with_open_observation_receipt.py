@@ -94,6 +94,11 @@ def test_fr14816_maybe_clear_when_verified_healed(tmp_path, monkeypatch):
         return []
 
     monkeypatch.setattr(idle_seats, "_chair_clear_idle_with_open_when_healed", _fake_clear)
+    monkeypatch.setattr(
+        idle_seats,
+        "probe_idle_with_open_starve_for_receipt_reconcile",
+        lambda _a: False,
+    )
     payload = {
         "ok": True,
         "source": "live_report",
