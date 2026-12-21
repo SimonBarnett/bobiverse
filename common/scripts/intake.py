@@ -5595,6 +5595,52 @@ def _lookup_open_receipt_class(
     }
 
 
+def monitor_idle_open_work_starve_still_active_for_intake() -> bool:
+    """FR #14827: live idle_seats probe for intake reopen vs filed_after_heal."""
+    try:
+        import idle_with_open_work_receipt as iwowr
+
+        return bool(iwowr.default_probe_idle_with_open_starve_active())
+    except Exception:
+        return True
+
+
+def _maybe_reopen_monitor_idle_open_work_keeper_while_starved(
+    home: Path,
+    norm: dict,
+    filer: GitHubFiler,
+    rec: dict[str, Any],
+    *,
+    quarantine: bool,
+) -> dict[str, Any] | None:
+    """FR #14827: reopen closed keeper when starve persists (no twin each cycle)."""
+    title = str(norm.get("title") or "")
+    if receipt_class(title) != "monitor-idle-open-work":
+        return None
+    if not monitor_idle_open_work_starve_still_active_for_intake():
+        return None
+    repo = str(norm["repo"])
+    class_key = "receipt-class:monitor-idle-open-work"
+    hit = _lookup_dedupe_hit(home, filer, repo, class_key)
+    if not hit or not hit.get("number"):
+        return None
+    number = int(hit["number"])
+    getter = getattr(filer, "get_issue_state", None)
+    state = str(hit.get("state") or "open")
+    if callable(getter):
+        state = str(getter(repo, number) or state or "open")
+    if (state or "open").lower() != "closed":
+        return None
+    filer.reopen_issue(repo, number)
+    hit["state"] = "open"
+    out = _apply_dedupe_match(
+        home, norm, filer, rec, hit, quarantine=quarantine
+    )
+    if out.get("action") == "commented":
+        out["action"] = "reopened_starve_still_active"
+    return out
+
+
 def _skip_closed_monitor_idle_dedupe_hit(
     hit: dict | None,
     filer: GitHubFiler,
@@ -5677,29 +5723,35 @@ def _apply_dedupe_match(
     action = "commented"
     if state == "closed":
         if receipt_class(str(norm.get("title") or "")) in _MONITOR_RECEIPT_CLASSES_HEAL_REFILE:
-            labels = _labels_for(norm, quarantine=quarantine)
-            title_s = str(norm["title"])
-            body_s = _redact(str(norm.get("body") or ""))
-            body_s = body_s + _provenance_footer(norm, iid, quarantine=quarantine)
-            out = filer.create_issue(repo, title_s, body_s, labels)
-            rec["url"] = out["url"]
-            rec["number"] = out["number"]
-            rec["state"] = "filed"
-            rec["action"] = "filed_after_heal"
-            rec["queued"] = False
-            _save_issue_dedupe_keys(
-                home,
-                repo,
-                number=int(out["number"]),
-                url=str(out["url"]),
-                intake_id=iid,
-                caller_key=key,
-                title=title_s,
-                body=str(norm.get("body") or ""),
-                machine=str(rec.get("machine") or ""),
-            )
-            _save_record(home, rec)
-            return rec
+            if monitor_idle_open_work_starve_still_active_for_intake():
+                filer.reopen_issue(repo, number)
+                state = "open"
+                action = "reopened_starve_still_active"
+            else:
+                labels = _labels_for(norm, quarantine=quarantine)
+                title_s = str(norm["title"])
+                body_s = _redact(str(norm.get("body") or ""))
+                body_s = body_s + _provenance_footer(norm, iid, quarantine=quarantine)
+                out = filer.create_issue(repo, title_s, body_s, labels)
+                rec["url"] = out["url"]
+                rec["number"] = out["number"]
+                rec["state"] = "filed"
+                rec["action"] = "filed_after_heal"
+                rec["queued"] = False
+                _save_issue_dedupe_keys(
+                    home,
+                    repo,
+                    number=int(out["number"]),
+                    url=str(out["url"]),
+                    intake_id=iid,
+                    caller_key=key,
+                    title=title_s,
+                    body=str(norm.get("body") or ""),
+                    machine=str(rec.get("machine") or ""),
+                )
+                _save_record(home, rec)
+                return rec
+    if state == "closed":
         locked = False
         gl = getattr(filer, "get_issue_locked", None)
         if callable(gl):
@@ -6066,6 +6118,11 @@ def file_submission(
                     return _apply_dedupe_match(
                         home, norm, filer, rec, hit_class, quarantine=quarantine
                     )
+                reopened = _maybe_reopen_monitor_idle_open_work_keeper_while_starved(
+                    home, norm, filer, rec, quarantine=quarantine
+                )
+                if reopened is not None:
+                    return reopened
                 landed_err = verify_landed_on_pr_claims(raw_body, filer)
                 if landed_err:
                     rec["state"] = landed_err
