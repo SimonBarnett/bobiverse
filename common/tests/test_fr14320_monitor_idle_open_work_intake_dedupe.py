@@ -69,6 +69,8 @@ def test_fr14320_second_cycle_comments_not_twins(tmp_path: Path):
 
 def test_fr14142_healed_closed_receipt_files_fresh_not_reopen(tmp_path: Path):
     """After chair heal closes the keeper, a new starve cycle files fresh (no reopen)."""
+    from unittest.mock import patch
+
     filer = intake.FakeGitHubFiler()
     first = _process(
         tmp_path,
@@ -84,17 +86,20 @@ def test_fr14142_healed_closed_receipt_files_fresh_not_reopen(tmp_path: Path):
     assert first.body.get("action") == "filed"
     first_num = int(first.body["number"])
     filer.close_issue(REPO, first_num, "healed")
-    second = _process(
-        tmp_path,
-        {
-            "kind": "fr",
-            "repo": REPO,
-            "title": TITLE,
-            "body": _body("2026-12-12 00:02 Europe/London"),
-            "idempotency_key": "heal-b",
-        },
-        filer,
-    )
+    with patch.object(
+        intake, "monitor_idle_open_work_starve_still_active_for_intake", return_value=False
+    ):
+        second = _process(
+            tmp_path,
+            {
+                "kind": "fr",
+                "repo": REPO,
+                "title": TITLE,
+                "body": _body("2026-12-12 00:02 Europe/London"),
+                "idempotency_key": "heal-b",
+            },
+            filer,
+        )
     assert second.body.get("action") == "filed_after_heal"
     assert int(second.body["number"]) != first_num
     assert filer.get_issue_state(REPO, first_num) == "closed"
