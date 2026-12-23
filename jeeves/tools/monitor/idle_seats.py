@@ -1174,21 +1174,45 @@ def _chair_heal_idle_offers(home: Path, *, chair_fleet_outbox: Path | None = Non
                 out["live_report_staged"] = True
                 return out
 
+            skipped_meta: list[dict] = []
+
             def _say(channel: str, text: str) -> bool:
                 body = (text or "").replace("\r", " ").replace("\n", " ").strip()
                 if not body:
                     return False
-                line = f"PRIVMSG {channel} :{body}\n"
+                line = f"PRIVMSG {channel} :{body}"
+                common.ensure_script_dir_on_path(
+                    "assign_outbox_dedupe.py", "outbox_io.py", "gitclaim.py"
+                )
+                import assign_outbox_dedupe as dedupe
+                import outbox_io
+
+                parsed = dedupe.parse_assign_privmsg_line(line)
+                undrained = (
+                    dedupe.job_key(*parsed) in dedupe.undrained_assign_keys(remote)
+                    if parsed
+                    else False
+                )
+                if undrained:
+                    skipped_meta.append(
+                        {"reason": "undrained_outbox", "line": line}
+                    )
+                    # Undrained duplicate: chair already has this offer queued.
+                    return True
                 try:
                     remote.parent.mkdir(parents=True, exist_ok=True)
-                    with remote.open("a", encoding="utf-8") as fh:
-                        fh.write(line)
+                    payload = (
+                        line if line.endswith("\n") else line + "\n"
+                    ).encode("utf-8")
+                    outbox_io.append_outbox_payload(remote, payload)
                     return True
                 except OSError:
                     return False
 
             pushed = int(gc.offer_to_idle_seats(home, say=_say) or 0)
             out["pushed"] = pushed
+            if skipped_meta:
+                out["assign_dedupe_skipped"] = skipped_meta
             out["chair_outbox"] = str(remote)
             out["live_report_staged"] = True
         else:

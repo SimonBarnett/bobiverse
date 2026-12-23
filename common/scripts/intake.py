@@ -5658,6 +5658,10 @@ def _skip_closed_monitor_idle_dedupe_hit(
     if callable(getter):
         state = str(getter(repo, number) or state or "open")
     if (state or "open").lower() == "closed":
+        # FR #14827 / #14831: closed keeper may reopen when starve persists;
+        # otherwise intake files fresh after verified heal (filed_after_heal).
+        if monitor_idle_open_work_starve_still_active_for_intake():
+            return hit
         return None
     return hit
 
