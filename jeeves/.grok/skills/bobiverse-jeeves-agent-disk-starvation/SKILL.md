@@ -64,6 +64,7 @@ Never invent a hand `Remove-Item` list of `C:\ai\*` wt trees (FR #2727). Prefer 
 - Candidate FR: warn before the disk fills; prune stale worktrees after DONE without waiting for starvation.
 <!-- harvest-tip:intake-in_ens_2d93d20b21ca -->
 - **FR #14431:** when disk intake lacks `require_machine:`, `disk_starvation` parses `_source machine=` footer and `<machine> C:` title only when `is_disk_intake_issue_blob` passes, before the FR #14109 queue probe.
+- **FR #14830:** `is_disk_intake_issue_blob` treats `disk under 1GB` titles (e.g. job worktree disk under 1GB free) like the FR #14431 2GB class so open keeper issues trigger FreeGB probe + auto-remediate.
 
 ## Stop rules
 

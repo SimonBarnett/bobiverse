@@ -81,8 +81,8 @@ def is_disk_intake_issue_blob(blob: str) -> bool:
         or "worktree-create-failed:disk" in text
     ):
         return True
-    # FR #14431: via-intake titles without require_machine (disk under 2GB / MRB worktrees).
-    if "disk under" in text and ("2gb" in text or "minfreegb" in text):
+    # FR #14431 / #14830: via-intake titles without require_machine (disk under 1GB/2GB).
+    if "disk under" in text and ("1gb" in text or "2gb" in text or "minfreegb" in text):
         return True
     if "blocks default" in text and "worktree" in text:
         return True
