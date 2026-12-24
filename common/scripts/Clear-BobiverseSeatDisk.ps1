@@ -30,6 +30,9 @@
   - FR #5154: when FreeGB is still under MinFreeGB after that, third pass:
     reclaim known user-%TEMP% leftovers with KeepTempHoursLow (default 6) plus
     extra pip/pytest dir names. Never wipe vscode/Outlook/NVIDIA TEMP trees.
+  - FR #14843: pytest basetemp on some fleet boxes uses C:\pt\p<pid> on C: while
+    user TEMP is on another drive (e.g. D:\Temp). Reclaim aged C:\pt\p* dirs
+    whose pid is not live. C:\pt is not an install root; never delete AiRoot.
 
   Never touches Ergo, ircd.yaml, secrets, the current seat session id, or
   running services. Pair with Clear-BobiverseJobWorktrees.ps1 for linked trees.
@@ -51,6 +54,7 @@ param(
     [string]$GrokHome = '',
     [string]$AiRoot = 'C:\ai',
     [string]$TempRoot = '',
+    [string]$PtRoot = 'C:\pt',
     [string]$CursorChatsRoot = '',
     [switch]$IncludeAiBackups,
     [switch]$Reclaim,
@@ -74,6 +78,27 @@ function Get-FolderGB([string]$Path) {
     } catch {
         return $null
     }
+}
+
+function Remove-AgedPtPytestLeftovers {
+    param(
+        [string]$Root,
+        [datetime]$Cut,
+        [string]$PassLabel
+    )
+    if (-not $Root -or -not (Test-Path -LiteralPath $Root)) { return 0 }
+    $n = 0
+    Get-ChildItem -LiteralPath $Root -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        if ($_.Name -notmatch '^p(\d+)$') { return }
+        $pidVal = [int]$Matches[1]
+        if (Get-Process -Id $pidVal -ErrorAction SilentlyContinue) {
+            Write-Host ("FR #14843 skip live pytest pid {0} at {1}" -f $pidVal, $_.FullName)
+            return
+        }
+        if ($_.LastWriteTime -gt $Cut) { return }
+        $n += Remove-TreeSafe $_.FullName ("aged C:\pt\p dead pytest pid ($PassLabel)")
+    }
+    return $n
 }
 
 function Remove-TreeSafe([string]$Path, [string]$Why) {
@@ -118,6 +143,9 @@ $report = @(
 )
 if ($AiRoot) {
     $report += $AiRoot
+}
+if ($PtRoot -and (Test-Path -LiteralPath $PtRoot)) {
+    $report += $PtRoot
 }
 
 Write-Host '--- size report (GB) ---'
@@ -223,6 +251,8 @@ if ($TempRoot -and (Test-Path -LiteralPath $TempRoot)) {
             }
     }
 }
+
+$removed += Remove-AgedPtPytestLeftovers -Root $PtRoot -Cut $tempCut -PassLabel 'KeepTempHours'
 
 if ($IncludeAiBackups -and $AiRoot -and (Test-Path -LiteralPath $AiRoot)) {
     Get-ChildItem -LiteralPath $AiRoot -Directory -Filter 'backup-*' -ErrorAction SilentlyContinue |
@@ -393,12 +423,13 @@ if ($freeNow -lt $MinFreeGB -and $TempRoot -and (Test-Path -LiteralPath $TempRoo
                 $removed += Remove-TreeSafe $_.FullName ('aged Windows\\Temp dir (low) ' + $pat)
             }
     }
+    $removed += Remove-AgedPtPytestLeftovers -Root $PtRoot -Cut $tempCutLow -PassLabel 'KeepTempHoursLow'
 }
 
 $freeNow = Get-FreeGB
 Write-Host ("Done removed_ops={0} FreeGB_now={1}" -f $removed, $freeNow)
 if ($freeNow -lt $MinFreeGB) {
-    Write-Warning ("FR #4192 / FR #4212 / FR #4226 / FR #4864 / FR #4883 / FR #5154: FreeGB={0} still below MinFreeGB={1} after SeatDisk reclaim (removed_ops={2}). Prefer a roomy drive for the job tree (e.g. D:\\...\\job-fr-N) or expand C: capacity; do not hand-delete C:\\ai\\* wt trees (FR #2727)." -f $freeNow, $MinFreeGB, $removed)
+    Write-Warning ("FR #4192 / FR #4212 / FR #4226 / FR #4864 / FR #4883 / FR #5154 / FR #14843: FreeGB={0} still below MinFreeGB={1} after SeatDisk reclaim (removed_ops={2}). Prefer a roomy drive for the job tree (e.g. D:\\...\\job-fr-N) or expand C: capacity; do not hand-delete C:\\ai\\* wt trees (FR #2727)." -f $freeNow, $MinFreeGB, $removed)
 
     # Ranked consumers so the next seat knows what still fills C: (live session / bin may remain).
     Write-Host '--- CRITICAL remaining consumers (GB) ---'
