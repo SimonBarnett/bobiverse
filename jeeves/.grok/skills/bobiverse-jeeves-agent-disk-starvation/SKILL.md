@@ -72,3 +72,9 @@ Never invent a hand `Remove-Item` list of `C:\ai\*` wt trees (FR #2727). Prefer 
 - Stop if the next step would touch a live job tree, a seat process, a repo install root, or Ergo.
 - One intake issue per machine per incident; comment on twins.
 - Detect-only when `BOB_DISK_STARVATION_AUTO=0`.
+
+## Harvested lessons (intake)
+
+<!-- harvest-tip:intake-in_ens_29394a3f2032 -->
+- On flamingo, when C: stays under MinFreeGB after Clear/SeatDisk, check locked NVIDIA NvBackend backend.log and dead-pid C:\pt pytest leftovers; disk_starvation must run the installed copy that probes local FreeGB, and merged monitor fixes are not live until walrus/bob trees sync.
+<!-- harvest-lessons-eof -->
