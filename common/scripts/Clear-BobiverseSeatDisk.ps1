@@ -33,6 +33,8 @@
   - FR #14843: pytest basetemp on some fleet boxes uses C:\pt\p<pid> on C: while
     user TEMP is on another drive (e.g. D:\Temp). Reclaim aged C:\pt\p* dirs
     whose pid is not live. C:\pt is not an install root; never delete AiRoot.
+  - FR #14846: -LocalAppData and -WindowsTempRoot override pip/npm and
+    Windows\Temp reclaim targets (pytest harnesses must pass disposable roots).
 
   Never touches Ergo, ircd.yaml, secrets, the current seat session id, or
   running services. Pair with Clear-BobiverseJobWorktrees.ps1 for linked trees.
@@ -55,6 +57,8 @@ param(
     [string]$AiRoot = 'C:\ai',
     [string]$TempRoot = '',
     [string]$PtRoot = 'C:\pt',
+    [string]$LocalAppData = '',
+    [string]$WindowsTempRoot = '',
     [string]$CursorChatsRoot = '',
     [switch]$IncludeAiBackups,
     [switch]$Reclaim,
@@ -126,6 +130,13 @@ if (-not $TempRoot) {
 if (-not $CursorChatsRoot) {
     $CursorChatsRoot = Join-Path $env:USERPROFILE '.cursor\chats'
 }
+if (-not $LocalAppData) {
+    if ($env:LOCALAPPDATA) { $LocalAppData = $env:LOCALAPPDATA }
+    else { $LocalAppData = Join-Path $env:USERPROFILE 'AppData\Local' }
+}
+if (-not $WindowsTempRoot) {
+    $WindowsTempRoot = 'C:\Windows\Temp'
+}
 
 $free = Get-FreeGB
 Write-Host ("FreeGB={0} MinFreeGB={1} Reclaim={2} Force={3}" -f $free, $MinFreeGB, [bool]$Reclaim, [bool]$Force)
@@ -135,10 +146,10 @@ $report = @(
     (Join-Path $GrokHome 'downloads'),
     (Join-Path $GrokHome 'pr-merge-clones'),
     (Join-Path $GrokHome 'bin'),
-    (Join-Path $env:LOCALAPPDATA 'pip\Cache'),
-    (Join-Path $env:LOCALAPPDATA 'npm-cache'),
+    (Join-Path $LocalAppData 'pip\Cache'),
+    (Join-Path $LocalAppData 'npm-cache'),
     $CursorChatsRoot,
-    'C:\Windows\Temp',
+    $WindowsTempRoot,
     $TempRoot
 )
 if ($AiRoot) {
@@ -183,13 +194,13 @@ if (Test-Path -LiteralPath $clones) {
     }
 }
 
-$pip = Join-Path $env:LOCALAPPDATA 'pip\Cache'
+$pip = Join-Path $LocalAppData 'pip\Cache'
 if (Test-Path -LiteralPath $pip) {
     Get-ChildItem -LiteralPath $pip -Force -ErrorAction SilentlyContinue | ForEach-Object {
         $removed += Remove-TreeSafe $_.FullName 'pip cache'
     }
 }
-$npm = Join-Path $env:LOCALAPPDATA 'npm-cache'
+$npm = Join-Path $LocalAppData 'npm-cache'
 if (Test-Path -LiteralPath $npm) {
     Get-ChildItem -LiteralPath $npm -Force -ErrorAction SilentlyContinue | ForEach-Object {
         $removed += Remove-TreeSafe $_.FullName 'npm-cache'
@@ -224,11 +235,13 @@ if (Test-Path -LiteralPath $sessRoot) {
     }
 }
 
-Get-ChildItem -LiteralPath 'C:\Windows\Temp' -File -Force -ErrorAction SilentlyContinue |
-    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-3) } |
-    ForEach-Object {
-        $removed += Remove-TreeSafe $_.FullName 'aged Windows\\Temp file'
-    }
+if ($WindowsTempRoot -and (Test-Path -LiteralPath $WindowsTempRoot)) {
+    Get-ChildItem -LiteralPath $WindowsTempRoot -File -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-3) } |
+        ForEach-Object {
+            $removed += Remove-TreeSafe $_.FullName 'aged Windows\\Temp file'
+        }
+}
 
 # FR #4192: aged user-%TEMP% seat leftovers (pytest / bobiverse / fr / mrb / gh-pr).
 # Never wipe arbitrary TEMP trees (vscode, Diagnostics, Outlook, NVIDIA, ...).
@@ -411,17 +424,19 @@ if ($freeNow -lt $MinFreeGB -and $TempRoot -and (Test-Path -LiteralPath $TempRoo
                 $removed += Remove-TreeSafe $_.FullName ('aged user-TEMP (low) ' + $pat)
             }
     }
-    Get-ChildItem -LiteralPath 'C:\Windows\Temp' -File -Force -ErrorAction SilentlyContinue |
-        Where-Object { $_.LastWriteTime -lt (Get-Date).AddHours(-24) } |
-        ForEach-Object {
-            $removed += Remove-TreeSafe $_.FullName 'aged Windows\\Temp file (low 24h)'
-        }
-    foreach ($pat in $lowPats) {
-        Get-ChildItem -LiteralPath 'C:\Windows\Temp' -Directory -Force -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -like $pat -and $_.LastWriteTime -lt $tempCutLow } |
+    if ($WindowsTempRoot -and (Test-Path -LiteralPath $WindowsTempRoot)) {
+        Get-ChildItem -LiteralPath $WindowsTempRoot -File -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -lt (Get-Date).AddHours(-24) } |
             ForEach-Object {
-                $removed += Remove-TreeSafe $_.FullName ('aged Windows\\Temp dir (low) ' + $pat)
+                $removed += Remove-TreeSafe $_.FullName 'aged Windows\\Temp file (low 24h)'
             }
+        foreach ($pat in $lowPats) {
+            Get-ChildItem -LiteralPath $WindowsTempRoot -Directory -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -like $pat -and $_.LastWriteTime -lt $tempCutLow } |
+                ForEach-Object {
+                    $removed += Remove-TreeSafe $_.FullName ('aged Windows\\Temp dir (low) ' + $pat)
+                }
+        }
     }
     $removed += Remove-AgedPtPytestLeftovers -Root $PtRoot -Cut $tempCutLow -PassLabel 'KeepTempHoursLow'
 }
