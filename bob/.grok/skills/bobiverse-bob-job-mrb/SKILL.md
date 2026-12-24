@@ -497,4 +497,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - Depends-on parent with label hold blocks MRB merge even when the child FR test tip is green - PASS board + held comment + DONE PASS without mrb_merge_gate --merge.
 <!-- harvest-tip:intake-in_f351679692064077 -->
 - Intake FRs filed during MRB can duplicate an already-merged mrb follow-up; verify origin/main before opening a second implement PR.
+<!-- harvest-tip:intake-in_6e20c6aebeeb4ad3 MOVED from harvest PR #14837 -->
+- **build-jeeves webhook_leads mismatch (MRB #14835 / intake in_6e20c6aebeeb4ad3):** when build-jeeves fails on test_webhook_leads for one product, diff home_card_leads vs webhook opening paragraph and index doc column together. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-lessons-eof -->
