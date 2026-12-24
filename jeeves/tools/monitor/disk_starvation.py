@@ -15,7 +15,9 @@ Env:
   BOB_DISK_STARVATION_AUTO=0     detect-only (default 1 = auto remediate)
   BOB_DISK_STARVATION_FILE=0     skip intake file (default 1)
   BOB_DISK_STARVATION_MIN_FREE_GB=8
-  BOB_DISK_STARVATION_PROBE_FREEGB=1   probe open disk-intake machines (FR #14109)
+  BOB_DISK_STARVATION_PROBE_FREEGB=1   probe C: FreeGB (FR #14109 / #14839)
+  BOB_DISK_STARVATION_PROBE_LOCAL=1    include this host (default on; FR #14839)
+  BOB_DISK_STARVATION_PROBE_REPORT_ONLINE=1  online digest machines (FR #14839)
   JEEVES_DISK_STARVATION_FIXTURE=/path/to.json
   BOB_REPORT_URL / BOB_MONITOR_REPORT_URL
 """
@@ -78,6 +80,7 @@ def is_disk_intake_issue_blob(blob: str) -> bool:
     if (
         "disk low" in text
         or "disk starvation" in text
+        or "disk_starvation" in text
         or "worktree-create-failed:disk" in text
     ):
         return True
@@ -85,6 +88,11 @@ def is_disk_intake_issue_blob(blob: str) -> bool:
     if "disk under" in text and ("1gb" in text or "2gb" in text or "minfreegb" in text):
         return True
     if "blocks default" in text and "worktree" in text:
+        return True
+    # FR #14839: "flamingo C: at 0.07 GB free" / critically low C: without give-up rows.
+    if "gb free" in text and "c:" in text:
+        return True
+    if "critically low" in text and "c:" in text:
         return True
     return False
 
@@ -113,10 +121,86 @@ def min_free_gb(env: Optional[dict] = None) -> float:
 
 
 def probe_free_gb_enabled(env: Optional[dict] = None) -> bool:
-    """FR #14109: probe C: FreeGB for open disk-intake machines (default on)."""
+    """FR #14109 / #14839: probe C: FreeGB for configured machine targets (default on)."""
     env = os.environ if env is None else env
     raw = (env.get("BOB_DISK_STARVATION_PROBE_FREEGB") or "1").strip().lower()
     return raw not in ("0", "false", "no", "off")
+
+
+def probe_local_freegb_enabled(env: Optional[dict] = None) -> bool:
+    """FR #14839: probe this host's C: FreeGB even without report disk give-ups."""
+    env = os.environ if env is None else env
+    raw = (env.get("BOB_DISK_STARVATION_PROBE_LOCAL") or "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def probe_report_online_freegb_enabled(env: Optional[dict] = None) -> bool:
+    """FR #14839: probe online machines from live digest (WinRM/local C: on each)."""
+    env = os.environ if env is None else env
+    raw = (env.get("BOB_DISK_STARVATION_PROBE_REPORT_ONLINE") or "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def local_machine_id() -> str:
+    """Folded fleet machine id for this monitor host."""
+    raw = (
+        os.environ.get("DIGEST_ID")
+        or os.environ.get("BOB_MACHINE_ID")
+        or os.environ.get("COMPUTERNAME")
+        or ""
+    ).strip()
+    if not raw:
+        return ""
+    try:
+        import bobreport
+
+        return bobreport.fold_machine_id(raw) or raw.lower()
+    except Exception:
+        return re.sub(r"[^a-z0-9]+", "", raw.lower())
+
+
+def online_machines_from_report(doc: dict) -> list[str]:
+    """Machine ids with digest ``online`` true on a live report document."""
+    machines = doc.get("machines") if isinstance(doc, dict) else None
+    if not isinstance(machines, dict):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for mid, ent in machines.items():
+        if not isinstance(ent, dict) or not ent.get("online"):
+            continue
+        mid_s = str(mid).strip().lower()
+        if not is_fleet_machine_id(mid_s) or mid_s in seen:
+            continue
+        seen.add(mid_s)
+        out.append(mid_s)
+    return out
+
+
+def machines_for_freegb_probe(
+    doc: dict,
+    *,
+    list_open: Optional[Callable[[], list[dict[str, Any]]]] = None,
+) -> list[str]:
+    """Union of disk-intake machines, local host, and online digest machines (FR #14839)."""
+    seen: set[str] = set()
+    out: list[str] = []
+
+    def add(mid: str) -> None:
+        mid_s = str(mid or "").strip().lower()
+        if not mid_s or not is_fleet_machine_id(mid_s) or mid_s in seen:
+            return
+        seen.add(mid_s)
+        out.append(mid_s)
+
+    for mid in list_open_disk_intake_machines(list_open):
+        add(mid)
+    if probe_local_freegb_enabled():
+        add(local_machine_id())
+    if probe_report_online_freegb_enabled() and isinstance(doc, dict):
+        for mid in online_machines_from_report(doc):
+            add(mid)
+    return out
 
 
 def _ensure_common_scripts_on_path() -> None:
@@ -199,11 +283,10 @@ def default_probe_free_gb(machine: str) -> Optional[float]:
     mach = str(machine or "").strip().lower()
     if not mach or not is_fleet_machine_id(mach):
         return None
-    raw_local = (os.environ.get("BOB_MACHINE_ID") or os.environ.get("COMPUTERNAME") or "")
-    local_id = re.sub(r"[^a-z0-9]+", "", raw_local.lower())
+    local_id = local_machine_id()
     ps_expr = "[math]::Round((Get-PSDrive C).Free / 1GB, 3)"
     try:
-        if local_id == mach:
+        if local_id and local_id == mach:
             cmd = ["powershell.exe", "-NoProfile", "-Command", ps_expr]
         else:
             cmd = [
@@ -243,7 +326,7 @@ def merge_low_freegb_hits(
             "jobs": [],
             "seats": [],
             "reasons": [
-                f"free_gb_probe:{gb}GB below min {min_gb}GB (open disk intake; FR #14109)"
+                f"free_gb_probe:{gb}GB below min {min_gb}GB (C: probe; FR #14109/#14839)"
             ],
             "sample_ts": "",
             "free_gb_probe": gb,
@@ -672,16 +755,41 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
 
     min_gb = min_free_gb()
     freegb_probes: dict[str, Any] = {}
+    open_intake_machines: set[str] = set()
     if probe_free_gb_enabled() and not getattr(args, "dry_run", False):
-        probe_machines: list[str] = []
-        if isinstance(doc, dict) and isinstance(doc.get("open_disk_intake_machines"), list):
+
+        def _fixture_list_open() -> list[dict[str, Any]]:
+            if not isinstance(doc, dict):
+                return []
+            mids = doc.get("open_disk_intake_machines")
+            if not isinstance(mids, list):
+                return []
+            issues: list[dict[str, Any]] = []
+            for raw in mids:
+                mid = str(raw or "").strip().lower()
+                if not mid:
+                    continue
+                issues.append(
+                    {
+                        "title": f"{mid} C: disk low",
+                        "body": f"require_machine: {mid}\n",
+                    }
+                )
+            return issues
+
+        if fix and isinstance(doc, dict) and isinstance(doc.get("probe_machines"), list):
             probe_machines = [
-                str(x).strip().lower()
-                for x in doc["open_disk_intake_machines"]
-                if str(x).strip()
+                str(x).strip().lower() for x in doc["probe_machines"] if str(x).strip()
             ]
-        elif not fix:
-            probe_machines = list_open_disk_intake_machines()
+            open_intake_machines = set(probe_machines)
+        elif fix and isinstance(doc, dict):
+            probe_machines = machines_for_freegb_probe(doc, list_open=_fixture_list_open)
+            open_intake_machines = set(list_open_disk_intake_machines(_fixture_list_open))
+        else:
+            probe_machines = machines_for_freegb_probe(
+                doc if isinstance(doc, dict) else {},
+            )
+            open_intake_machines = set(list_open_disk_intake_machines())
         if probe_machines:
             if isinstance(doc, dict) and isinstance(doc.get("probe_free_gb"), dict):
 
@@ -727,7 +835,11 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
                 rem = run_remediator(mach, dry_run=False, min_gb=min_gb, remediator=remediator)
                 remediations[mach] = rem
                 if file_intake_enabled():
-                    if hit.get("free_gb_probe") is not None and not (hit.get("jobs")):
+                    if (
+                        hit.get("free_gb_probe") is not None
+                        and not (hit.get("jobs"))
+                        and mach in open_intake_machines
+                    ):
                         filings[mach] = {
                             "ok": True,
                             "skipped": "open_intake_probe",
@@ -741,7 +853,11 @@ def check(args: Any) -> tuple[dict[str, Any], int]:
                     )
     elif hits and file_intake_enabled() and not getattr(args, "dry_run", False):
         for mach, hit in sorted(hits.items()):
-            if hit.get("free_gb_probe") is not None and not (hit.get("jobs")):
+            if (
+                hit.get("free_gb_probe") is not None
+                and not (hit.get("jobs"))
+                and mach in open_intake_machines
+            ):
                 filings[mach] = {
                     "ok": True,
                     "skipped": "open_intake_probe",
