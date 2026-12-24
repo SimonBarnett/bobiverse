@@ -421,6 +421,8 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **MRB bobairc columns (MRB #14813 / intake in_750270fca784468b):** Priority `columns` payloads use `tsize` for catalog table size and `size` for the column row; keep catalog.size and columns.size separate when reviewing DDL widen (trigger_code_id NVARCHAR(200) when COL_LENGTH under 400). Product landed in PR #14813. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_bea43795f524 MOVED from harvest PR #13796 -->
 - Pin resync enqueue reconcile with inspect.getsource anchor before the force-refresh merge block when offer-gap class #11390 fixes land in gitclaim.
+<!-- harvest-tip:intake-in_ee6a8da9f31e4572 MOVED from harvest PR #14850 -->
+- **Offer-gap MRB (MRB #14849 / intake in_ee6a8da9f31e4572):** mirror FR #14765 pin+unpin pair when a needs-walrus deploy FR mis-offers to the wrong cloud seat (hard-pin walrus on the deploy issue, unpin the offer-gap receipt). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_474fe9882798 MOVED from harvest PR #13804 -->
 - **MRB dead-code stub between real defs (MRB #13800 / intake in_ens_474fe9882798):** orphaned docstring-only lines between real `def` bodies (for example a removed `_load_clf` stub in `cmd_trace_stall.py`) are FAIL-class hygiene; deleting a two-line stub is PASS when `test_fr12177_monitor_chair_log_path.py` and `test_fr8580_monitor_shallow_install_root.py` stay green. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_9ab93a5acc23 MOVED from harvest PR #13818 -->
