@@ -58,6 +58,15 @@ def test_mrb4195_warn_list_includes_fr14843():
     )
 
 
+def test_seat_disk_pt_reclaim_wired_on_fr5154_low_pass():
+    """FR #14843 must run on KeepTempHoursLow third pass too (not only 24h TEMP cut)."""
+    text = SEAT.read_text(encoding="utf-8")
+    assert (
+        "Remove-AgedPtPytestLeftovers -Root $PtRoot -Cut $tempCutLow -PassLabel 'KeepTempHoursLow'"
+        in text
+    )
+
+
 @WIN
 def test_seat_disk_pt_drops_dead_pid_keeps_live_pid(tmp_path: Path):
     grok = tmp_path / ".grok"
