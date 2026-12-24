@@ -74,6 +74,24 @@ def test_check_fixture_online_probe_without_giveups(monkeypatch, tmp_path):
     assert payload.get("freegb_probes", {}).get("flamingo") == 0.07
 
 
+def test_fr14839_default_probe_local_when_digest_id_matches(monkeypatch):
+    """default_probe_free_gb must use local_machine_id(), not raw COMPUTERNAME (FR #14839)."""
+    monkeypatch.setenv("DIGEST_ID", "flamingo")
+    monkeypatch.delenv("BOB_MACHINE_ID", raising=False)
+    monkeypatch.setenv("COMPUTERNAME", "SOMEOTHER")
+    seen: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        seen.append(cmd)
+        return SimpleNamespace(returncode=0, stdout="1.5\n", stderr="")
+
+    monkeypatch.setattr(ds.subprocess, "run", fake_run)
+    gb = ds.default_probe_free_gb("flamingo")
+    assert gb == 1.5
+    assert len(seen) == 1
+    assert "Invoke-Command" not in " ".join(seen[0])
+
+
 def test_check_fixture_local_probe_without_intake(monkeypatch, tmp_path):
     fix = tmp_path / "fix.json"
     fix.write_text(

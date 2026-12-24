@@ -283,11 +283,10 @@ def default_probe_free_gb(machine: str) -> Optional[float]:
     mach = str(machine or "").strip().lower()
     if not mach or not is_fleet_machine_id(mach):
         return None
-    raw_local = (os.environ.get("BOB_MACHINE_ID") or os.environ.get("COMPUTERNAME") or "")
-    local_id = re.sub(r"[^a-z0-9]+", "", raw_local.lower())
+    local_id = local_machine_id()
     ps_expr = "[math]::Round((Get-PSDrive C).Free / 1GB, 3)"
     try:
-        if local_id == mach:
+        if local_id and local_id == mach:
             cmd = ["powershell.exe", "-NoProfile", "-Command", ps_expr]
         else:
             cmd = [
