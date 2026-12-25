@@ -27,6 +27,14 @@ function Report-BobRuntimeFailure {
     if ($inner -and $msg -notlike ('*' + $inner + '*')) {
         $msg = $msg + ' | ' + $inner
     }
+    # FR #14852: truncated PS WriteAllText disk-full must not intake (site=is mangling).
+    $skipDisk = $false
+    if ($msg -match '(?i)not enough space on the disk|no space left on device|disk full') { $skipDisk = $true }
+    if ($msg -match '(?i)WriteAllText.*:\s*There\s*\.?\s*$') { $skipDisk = $true }
+    if ($Site -eq 'is' -and $msg -match '(?i)WriteAllText') { $skipDisk = $true }
+    if ($skipDisk) {
+        return [pscustomobject]@{ ok = $true; via = 'disk_full_skip'; skipped = 'disk_full' }
+    }
     $here = $PSScriptRoot
     $py = Join-Path $here 'runtime_failure.py'
     $python = $null
