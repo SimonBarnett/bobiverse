@@ -85,5 +85,5 @@ def test_callback_routes_mcp_and_home_card(tmp_path: Path):
     assert code != 404 or b"agents" in body or code in (200, 503)
     text = HOME.read_text(encoding="utf-8")
     assert "https://bob-mcp.ntsa.uk/mcp" in text
-    assert "Bob DAG" in text
+    assert "SimonBarnett/bob-mcp" in text
     assert "https://mcp.ntsa.uk" in text
