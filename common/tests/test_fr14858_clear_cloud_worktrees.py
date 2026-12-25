@@ -20,6 +20,17 @@ WIN = pytest.mark.skipif(
 )
 
 
+def _load_functions_ps(script: Path, body: str) -> str:
+    """Load only function definitions; dot-sourcing the script runs a full Clear pass."""
+    return (
+        "$ErrorActionPreference='Stop'; "
+        f"$raw = Get-Content -LiteralPath '{script}' -Raw; "
+        "$fn = ($raw -split '(?m)^if \\(-not \\$RepoRoot\\)')[0]; "
+        "Invoke-Expression $fn; "
+        + body
+    )
+
+
 def test_fr14858_clear_script_cloud_seat_helpers_pinned():
     text = SCRIPT.read_text(encoding="utf-8")
     assert "function Test-IsCloudSeatWorktreePath" in text
@@ -85,17 +96,67 @@ def test_fr14858_force_removes_registered_cloud_worktree_with_fresh_marker(tmp_p
 
 @WIN
 def test_fr14858_cloud_seat_path_matches_job_tree_helper():
-    script_path = str(SCRIPT).replace("'", "''")
     body = (
-        f". '{script_path}'\n"
-        + "$p = 'C:\\ai\\cloud-worktrees\\flamingo-cloud1-14858'\n"
-        + "if (-not (Test-IsCloudSeatWorktreePath $p)) { exit 5 }\n"
-        + "Write-Output ok\n"
+        "$p = 'C:\\ai\\cloud-worktrees\\flamingo-cloud1-14858'\n"
+        "if (-not (Test-IsCloudSeatWorktreePath $p)) { exit 5 }\n"
+        "$root = 'C:\\ai\\bob'\n"
+        "$keep = ''\n"
+        "if (-not (Test-IsJobWorktreePath $p $root $keep)) { exit 6 }\n"
+        "Write-Output ok\n"
     )
     run = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", body],
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            _load_functions_ps(SCRIPT, body),
+        ],
         capture_output=True,
         text=True,
         timeout=60,
     )
     assert run.returncode == 0, (run.stdout or "") + (run.stderr or "")
+
+
+@WIN
+def test_fr14858_force_keeps_dirty_cloud_worktree(tmp_path: Path):
+    ai = tmp_path / "ai"
+    install = ai / "bob"
+    cloud = ai / "cloud-worktrees" / "flamingo-cloud1-dirty"
+    install.mkdir(parents=True)
+    subprocess.run(["git", "init", "-b", "main", str(install)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(install), "commit", "--allow-empty", "-m", "init"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(install), "worktree", "add", "--detach", str(cloud), "main"],
+        check=True,
+        capture_output=True,
+    )
+    (cloud / "local-edit.txt").write_text("dirty", encoding="utf-8")
+
+    r = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(SCRIPT),
+            "-RepoRoot",
+            str(install),
+            "-Force",
+            "-MinFreeGB",
+            "0",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    out = (r.stdout or "") + (r.stderr or "")
+    assert r.returncode == 0, out
+    assert cloud.exists(), out
