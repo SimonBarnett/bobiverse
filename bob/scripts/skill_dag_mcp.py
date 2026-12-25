@@ -412,11 +412,14 @@ class SkillDagServer:
             },
             {
                 "name": "get_skill",
-                "description": "Return one SKILL.md body if the path is under configured roots.",
+                "description": "Return one SKILL.md body by skill id (name/skill) or path under configured roots.",
                 "inputSchema": {
                     "type": "object",
-                    "properties": {"path": {"type": "string"}},
-                    "required": ["path"],
+                    "properties": {
+                        "path": {"type": "string"},
+                        "name": {"type": "string"},
+                        "skill": {"type": "string"},
+                    },
                 },
             },
             {
@@ -526,14 +529,33 @@ class SkillDagServer:
             matched.append(item)
         return {"matched": matched, "skipped": skipped}
 
+    def _skill_arg(self, raw: str) -> str:
+        text = str(raw or "").strip().replace("\\", "/").rstrip("/")
+        if text.lower().endswith("/skill.md"):
+            text = text[: -len("/skill.md")]
+        if "/" in text:
+            text = text.rsplit("/", 1)[-1]
+        return text
+
     def get_skill(self, path: str) -> dict[str, Any]:
-        try:
-            p = Path(path)
-            if not p.exists():
-                return {"ok": False, "reason": "not_found"}
-            resolved = p.resolve()
-        except OSError:
+        raw = str(path or "").strip()
+        if not raw:
             return {"ok": False, "reason": "not_found"}
+        skill_id = self._skill_arg(raw)
+        resolved: Path | None = None
+        if skill_id and skill_id in self.nodes:
+            try:
+                resolved = Path(self.nodes[skill_id]["path"]).resolve()
+            except OSError:
+                resolved = None
+        if resolved is None:
+            try:
+                p = Path(raw)
+                if not p.exists():
+                    return {"ok": False, "reason": "not_found"}
+                resolved = p.resolve()
+            except OSError:
+                return {"ok": False, "reason": "not_found"}
         if not _under_roots(resolved, self.roots):
             return {"ok": False, "reason": "path_refused"}
         try:
@@ -564,7 +586,8 @@ class SkillDagServer:
         if name == "resolve":
             return self.resolve(str(args.get("seed") or args.get("job") or ""))
         if name == "get_skill":
-            return self.get_skill(str(args.get("path") or ""))
+            pick = str(args.get("path") or args.get("name") or args.get("skill") or "")
+            return self.get_skill(pick)
         if name == "status":
             return self.status()
         return {"ok": False, "reason": "unknown_tool"}
