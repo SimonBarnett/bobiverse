@@ -33,6 +33,9 @@ def test_fr14857_seatdisk_reclaims_stale_mei_pin():
     assert "FR #14861" in text
     assert "function Remove-AgedMeiExtractDirs" in text
     assert "function Test-MeiPathCitedByLiveProcess" in text
+    assert "function Get-Win32ProcessCommandLines" in text
+    mei = text.split("function Remove-AgedMeiExtractDirs", 1)[1].split("function ", 2)[0]
+    assert mei.count("Get-CimInstance Win32_Process") == 0
 
 
 def test_fr14860_remediator_dryrun_strictmode_json():

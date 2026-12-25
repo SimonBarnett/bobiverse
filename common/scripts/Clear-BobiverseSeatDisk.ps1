@@ -86,14 +86,23 @@ function Get-FolderGB([string]$Path) {
     }
 }
 
-function Test-MeiPathCitedByLiveProcess {
-    param([Parameter(Mandatory)][string]$FullPath)
-    if (-not $FullPath) { return $false }
+function Get-Win32ProcessCommandLines {
+    $lines = New-Object System.Collections.Generic.List[string]
     foreach ($proc in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
         $cl = [string]$proc.CommandLine
-        if ($cl -and $cl.IndexOf($FullPath, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-            return $true
-        }
+        if ($cl) { [void]$lines.Add($cl) }
+    }
+    return ,$lines.ToArray()
+}
+
+function Test-MeiPathCitedByLiveProcess {
+    param(
+        [Parameter(Mandatory)][string]$FullPath,
+        [string[]]$CommandLines
+    )
+    if (-not $FullPath) { return $false }
+    foreach ($cl in $CommandLines) {
+        if ($cl.IndexOf($FullPath, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
     }
     return $false
 }
@@ -106,11 +115,12 @@ function Remove-AgedMeiExtractDirs {
     )
     if (-not $TempDir -or -not (Test-Path -LiteralPath $TempDir)) { return 0 }
     $n = 0
+    $commandLines = Get-Win32ProcessCommandLines
     Get-ChildItem -LiteralPath $TempDir -Directory -Force -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -like '_MEI*' -and $_.LastWriteTime -lt $Cut } |
         ForEach-Object {
             $full = $_.FullName
-            if (Test-MeiPathCitedByLiveProcess -FullPath $full) {
+            if (Test-MeiPathCitedByLiveProcess -FullPath $full -CommandLines $commandLines) {
                 Write-Host ("FR #14861 skip live _MEI {0}" -f $full)
                 return
             }
