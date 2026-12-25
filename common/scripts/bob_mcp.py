@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 
+import bob_mcp_job_seeds as job_seeds
 import bob_skill_catalog as catalog
 
 MCP_PATH = "/mcp"
@@ -63,7 +64,7 @@ def describe() -> dict:
         "origin": HOST,
         "transport": "POST JSON-RPC to /mcp",
         "protocolVersion": "2024-11-05",
-        "tools": ["list_catalog", "get_skill"],
+        "tools": ["list_catalog", "get_skill", "resolve_skills"],
         "note": "Bob agent skill catalog. No secrets. stdio is not served here.",
     }
 
@@ -93,9 +94,27 @@ def _skill_arg(args: dict | None) -> str:
     return raw
 
 
+def _resolve_names(args: dict | None) -> list[str]:
+    data = args or {}
+    if isinstance(data.get("skills"), list):
+        return [job_seeds.map_job_seed(str(x)) for x in data["skills"]]
+    one = _skill_arg(data)
+    if one:
+        return [job_seeds.map_job_seed(one)]
+    return []
+
+
 def _call(name: str, args: dict, roots: list[Path]) -> dict:
     if name == "list_catalog":
         return _tool_text(catalog.build_catalog(roots))
+    if name == "resolve_skills":
+        names = _resolve_names(args)
+        if not names:
+            return {"isError": True, "content": [{"type": "text", "text": "unknown skill ''"}]}
+        order, err = catalog.resolve_skill_order(roots, names)
+        if err:
+            return {"isError": True, "content": [{"type": "text", "text": err}]}
+        return _tool_text({"order": order or []})
     if name == "get_skill":
         skill = catalog.load_skill(roots, _skill_arg(args))
         if skill is None:
@@ -157,6 +176,20 @@ def handle_mcp(verb: str, body: bytes | str, roots: list[Path] | None = None) ->
                                 "name": {"type": "string"},
                                 "skill": {"type": "string"},
                                 "path": {"type": "string"},
+                            },
+                        },
+                    },
+                    {
+                        "name": "resolve_skills",
+                        "description": "Depends_on closure for job seeds (FR/MRB/UAT/FIX) and skill ids.",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "skills": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                },
                             },
                         },
                     },

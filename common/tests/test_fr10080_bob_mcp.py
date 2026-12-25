@@ -26,7 +26,7 @@ def test_get_describes_without_a_token():
     code, body = bob_mcp.handle_mcp("GET", b"")
     doc = json.loads(body)
     assert code == 200
-    assert doc["tools"] == ["list_catalog", "get_skill"]
+    assert doc["tools"] == ["list_catalog", "get_skill", "resolve_skills"]
     assert "token" not in json.dumps(doc).lower()
 
 
