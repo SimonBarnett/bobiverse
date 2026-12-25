@@ -269,7 +269,8 @@ _DO_NOT_FILE_RE = re.compile(r"(?i)do-not-file|probe-shape-only")
 # that follows when the spool write also fails, only opens another crash issue.
 _DISK_FULL_RE = re.compile(
     r"(?i)not enough space on the disk|no space left on device|\bENOSPC\b|"
-    r"WinError 112|Win32Error\(112\)|errno 28"
+    r"WinError 112|Win32Error\(112\)|errno 28|"
+    r"writealltext.*:\s*there\s*\.?\s*$"
 )
 
 

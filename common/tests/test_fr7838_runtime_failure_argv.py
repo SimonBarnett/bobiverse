@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PS1 = ROOT / "scripts" / "Report-BobRuntimeFailure.ps1"
 MSG = (
     'Exception calling "WriteAllText" with "2" argument(s): '
-    '"There is not enough space on the disk."'
+    '"The process cannot access the file because it is being used by another process."'
 )
 
 
@@ -56,5 +56,5 @@ def test_fr7838_quoted_message_stays_intact_and_site_is_kept(tmp_path):
     body = out.read_text(encoding="utf-8", errors="replace")
     assert "COMPONENT=tray" in body
     assert "SITE=Write-BobIrcStatus" in body
-    assert "There is not enough space on the disk." in body
+    assert "being used by another process" in body
     assert "SITE=is" not in body

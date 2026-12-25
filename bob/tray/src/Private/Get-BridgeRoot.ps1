@@ -93,6 +93,7 @@ function Test-BobExceptionDiskFull {
     }
     else { $msg = [string]$ErrorRecordOrException }
     if ($msg -match '(?i)not enough space on the disk|no space left on device|disk full') { return $true }
+    if ($msg -match '(?i)WriteAllText.*:\s*There\s*\.?\s*$') { return $true }
     if ($ex -is [System.IO.IOException]) {
         $code = $ex.HResult -band 0xFFFF
         if ($code -eq 0x70 -or $code -eq 112) { return $true }
