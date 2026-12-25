@@ -503,4 +503,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **build-jeeves webhook_leads mismatch (MRB #14835 / intake in_6e20c6aebeeb4ad3):** when build-jeeves fails on test_webhook_leads for one product, diff home_card_leads vs webhook opening paragraph and index doc column together. Do not park under `common/.grok/skills/harvest` (CAST IRON line 267).
 <!-- harvest-tip:intake-in_d5b06505fda7447e -->
 - Before implementing mrb_merge_gate Depends-on hold FRs, run gate on the cited PR and grep test_fr14582_mrb_hold_depends_parent on main
+<!-- harvest-tip:intake-in_f7dd63bb34d0409c MOVED from harvest PR #14876 -->
+- **Stale vendored HTML asserts (MRB #14875 / SimonBarnett/bob-mcp#14875):** grep vendored `index.html` (or the page under test) for the string you assert, not retired section labels, before PASS on one-line test fixes (class `test_fr10080` HOME card). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-lessons-eof -->
