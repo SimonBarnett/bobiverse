@@ -35,6 +35,9 @@
     whose pid is not live. C:\pt is not an install root; never delete AiRoot.
   - FR #14846: -LocalAppData and -WindowsTempRoot override pip/npm and
     Windows\Temp reclaim targets (pytest harnesses must pass disposable roots).
+  - FR #14861: reclaim stale PyInstaller _MEI* dirs under Windows\Temp older than
+    -KeepTempHours when no live process module path cites the extract. Skip dirs
+    still mapped by a running frozen onefile (bob-ear, jeeves, airc, ...).
 
   Never touches Ergo, ircd.yaml, secrets, the current seat session id, or
   running services. Pair with Clear-BobiverseJobWorktrees.ps1 for linked trees.
@@ -117,6 +120,59 @@ function Remove-TreeSafe([string]$Path, [string]$Why) {
         return 1
     }
     return 0
+}
+
+function Get-LiveProcessModuleFileSet {
+    $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($proc in Get-Process -ErrorAction SilentlyContinue) {
+        try {
+            foreach ($mod in $proc.Modules) {
+                $fp = $mod.FileName
+                if ($fp) { [void]$set.Add($fp) }
+            }
+        } catch {
+            continue
+        }
+    }
+    return $set
+}
+
+function Test-MeiDirCitedByLiveModule {
+    param(
+        [string]$MeiDir,
+        [System.Collections.Generic.HashSet[string]]$ModuleFiles
+    )
+    $root = $MeiDir.TrimEnd('\')
+    $prefix = $root + '\'
+    foreach ($fp in $ModuleFiles) {
+        if ($fp.Equals($root, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+        if ($fp.Length -gt $root.Length -and $fp.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Remove-AgedWindowsTempMeiExtracts {
+    param(
+        [string]$Root,
+        [datetime]$Cut,
+        [string]$PassLabel
+    )
+    if (-not $Root -or -not (Test-Path -LiteralPath $Root)) { return 0 }
+    $candidates = @(Get-ChildItem -LiteralPath $Root -Directory -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like '_MEI*' -and $_.LastWriteTime -lt $Cut })
+    if ($candidates.Count -eq 0) { return 0 }
+    $moduleFiles = Get-LiveProcessModuleFileSet
+    $n = 0
+    foreach ($mei in $candidates) {
+        if (Test-MeiDirCitedByLiveModule -MeiDir $mei.FullName -ModuleFiles $moduleFiles) {
+            Write-Host ("FR #14861 skip live _MEI {0} ($PassLabel)" -f $mei.FullName)
+            continue
+        }
+        $n += Remove-TreeSafe $mei.FullName ("aged Windows\\Temp _MEI extract ($PassLabel)")
+    }
+    return $n
 }
 
 if (-not $GrokHome) {
@@ -266,6 +322,7 @@ if ($TempRoot -and (Test-Path -LiteralPath $TempRoot)) {
 }
 
 $removed += Remove-AgedPtPytestLeftovers -Root $PtRoot -Cut $tempCut -PassLabel 'KeepTempHours'
+$removed += Remove-AgedWindowsTempMeiExtracts -Root $WindowsTempRoot -Cut $tempCut -PassLabel 'FR #14861 KeepTempHours'
 
 if ($IncludeAiBackups -and $AiRoot -and (Test-Path -LiteralPath $AiRoot)) {
     Get-ChildItem -LiteralPath $AiRoot -Directory -Filter 'backup-*' -ErrorAction SilentlyContinue |
@@ -437,6 +494,7 @@ if ($freeNow -lt $MinFreeGB -and $TempRoot -and (Test-Path -LiteralPath $TempRoo
                     $removed += Remove-TreeSafe $_.FullName ('aged Windows\\Temp dir (low) ' + $pat)
                 }
         }
+        $removed += Remove-AgedWindowsTempMeiExtracts -Root $WindowsTempRoot -Cut $tempCutLow -PassLabel 'FR #14861 KeepTempHoursLow'
     }
     $removed += Remove-AgedPtPytestLeftovers -Root $PtRoot -Cut $tempCutLow -PassLabel 'KeepTempHoursLow'
 }
@@ -444,7 +502,7 @@ if ($freeNow -lt $MinFreeGB -and $TempRoot -and (Test-Path -LiteralPath $TempRoo
 $freeNow = Get-FreeGB
 Write-Host ("Done removed_ops={0} FreeGB_now={1}" -f $removed, $freeNow)
 if ($freeNow -lt $MinFreeGB) {
-    Write-Warning ("FR #4192 / FR #4212 / FR #4226 / FR #4864 / FR #4883 / FR #5154 / FR #14843: FreeGB={0} still below MinFreeGB={1} after SeatDisk reclaim (removed_ops={2}). Prefer a roomy drive for the job tree (e.g. D:\\...\\job-fr-N) or expand C: capacity; do not hand-delete C:\\ai\\* wt trees (FR #2727)." -f $freeNow, $MinFreeGB, $removed)
+    Write-Warning ("FR #4192 / FR #4212 / FR #4226 / FR #4864 / FR #4883 / FR #5154 / FR #14843 / FR #14861: FreeGB={0} still below MinFreeGB={1} after SeatDisk reclaim (removed_ops={2}). Prefer a roomy drive for the job tree (e.g. D:\\...\\job-fr-N) or expand C: capacity; do not hand-delete C:\\ai\\* wt trees (FR #2727)." -f $freeNow, $MinFreeGB, $removed)
 
     # Ranked consumers so the next seat knows what still fills C: (live session / bin may remain).
     Write-Host '--- CRITICAL remaining consumers (GB) ---'

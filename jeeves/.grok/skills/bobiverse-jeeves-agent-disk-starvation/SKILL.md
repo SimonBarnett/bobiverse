@@ -43,7 +43,7 @@ LLM / Slab path remains valid when WinRM is down or FreeGB stays critical after 
 | Allowed | Forbidden |
 |---|---|
 | Stale job worktrees no running job uses (`Clear-BobiverseJobWorktrees.ps1`) | Worktrees for running jobs / live `.bobiverse-seat` with live pid (fresh marker) |
-| Aged TEMP leftovers (`bobiverse-*` / `fr-*` / `mrb-*` / `pytest-of-*` via SeatDisk) and aged dead-pid `C:\pt\p*` pytest trees on C: (FR #14843) | Seats themselves (`bob-worker.exe`, shop processes) |
+| Aged TEMP leftovers (`bobiverse-*` / `fr-*` / `mrb-*` / `pytest-of-*` via SeatDisk), stale Windows\Temp `_MEI*` PyInstaller extracts (FR #14861), and aged dead-pid `C:\pt\p*` pytest trees on C: (FR #14843) | Seats themselves (`bob-worker.exe`, shop processes) |
 | Orphan `cdk.out` under job trees (FR #3717 `cmd rmdir`) | Install roots / product repos (`C:\ai\bob`, `C:\ai\jeeves`, ...) |
 | Orphan `Users\*\.grok\bob-bridge\worktrees\...\(fr|mrb|fix|uat|job)-*` leaves | `D:\ai` config trees the operator did not name |
 | | Ergo / `BobIrcd` / unrelated services |
@@ -78,5 +78,5 @@ Never invent a hand `Remove-Item` list of `C:\ai\*` wt trees (FR #2727). Prefer 
 <!-- harvest-tip:intake-in_ens_29394a3f2032 -->
 - On flamingo, when C: stays under MinFreeGB after Clear/SeatDisk, check locked NVIDIA NvBackend backend.log and dead-pid C:\pt pytest leftovers; disk_starvation must run the installed copy that probes local FreeGB, and merged monitor fixes are not live until walrus/bob trees sync.
 <!-- harvest-tip:intake-in_a8bd458c407b417e -->
-- When C: is critically low, measure Windows\Temp _MEI dirs, C:\pt pytest leftovers, and C:\ai\cloud-worktrees first; SeatDisk/Clear miss those classes, and disk_starvation can still return ok without a live FreeGB probe.
+- When C: is critically low, measure Windows\Temp _MEI dirs, C:\pt pytest leftovers, and C:\ai\cloud-worktrees first; run SeatDisk -Reclaim (FR #14861 _MEI* plus FR #14843 C:\pt) before filing capacity intake.
 <!-- harvest-lessons-eof -->
