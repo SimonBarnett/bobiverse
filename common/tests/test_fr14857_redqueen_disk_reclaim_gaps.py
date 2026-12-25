@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import subprocess
 from pathlib import Path
 
 from repo_layout import ROOT
+
+
+def _local_machine_id() -> str:
+    raw = os.environ.get("BOB_MACHINE_ID") or os.environ.get("COMPUTERNAME") or "localhost"
+    return re.sub(r"[^A-Za-z0-9]+", "", raw).lower()
 
 CLEAR = ROOT / "common" / "scripts" / "Clear-BobiverseJobWorktrees.ps1"
 SEAT = ROOT / "common" / "scripts" / "Clear-BobiverseSeatDisk.ps1"
@@ -39,7 +46,7 @@ def test_fr14860_remediator_dryrun_strictmode_json():
             "-File",
             str(REMED),
             "-Machine",
-            "redqueen",
+            _local_machine_id(),
             "-LocalOnly",
             "-DryRun",
         ],
