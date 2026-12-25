@@ -1,0 +1,101 @@
+"""FR #14858: Clear must reclaim stale registered cloud-worktrees seats."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "common" / "scripts" / "Clear-BobiverseJobWorktrees.ps1"
+
+WIN = pytest.mark.skipif(
+    sys.platform != "win32" or not shutil.which("powershell"),
+    reason="needs Windows PowerShell",
+)
+
+
+def test_fr14858_clear_script_cloud_seat_helpers_pinned():
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert "function Test-IsCloudSeatWorktreePath" in text
+    assert "FR #14858" in text
+    assert "cloud-seat-clean" in text
+
+
+@WIN
+def test_fr14858_force_removes_registered_cloud_worktree_with_fresh_marker(tmp_path: Path):
+    ai = tmp_path / "ai"
+    install = ai / "bob"
+    cloud = ai / "cloud-worktrees" / "flamingo-cloud1-14858"
+    install.mkdir(parents=True)
+    subprocess.run(["git", "init", "-b", "main", str(install)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(install), "commit", "--allow-empty", "-m", "init"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(install), "worktree", "add", "--detach", str(cloud), "main"],
+        check=True,
+        capture_output=True,
+    )
+    marker = cloud / ".bobiverse-seat"
+    marker.write_text(
+        json.dumps({"nick": "flamingo-cloud1", "pid": 999999, "issue": 1, "repo": "SimonBarnett/bobiverse"}),
+        encoding="utf-8",
+    )
+    fresh = datetime.now(timezone.utc)
+    os.utime(marker, (fresh.timestamp(), fresh.timestamp()))
+
+    r = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(SCRIPT),
+            "-RepoRoot",
+            str(install),
+            "-Force",
+            "-MinFreeGB",
+            "0",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    out = (r.stdout or "") + (r.stderr or "")
+    assert r.returncode == 0, out
+    assert "removed=" in out
+    assert not cloud.exists(), out
+    listed = subprocess.run(
+        ["git", "-C", str(install), "worktree", "list", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert "flamingo-cloud1-14858" not in listed
+
+
+@WIN
+def test_fr14858_cloud_seat_path_matches_job_tree_helper():
+    script_path = str(SCRIPT).replace("'", "''")
+    body = (
+        f". '{script_path}'\n"
+        + "$p = 'C:\\ai\\cloud-worktrees\\flamingo-cloud1-14858'\n"
+        + "if (-not (Test-IsCloudSeatWorktreePath $p)) { exit 5 }\n"
+        + "Write-Output ok\n"
+    )
+    run = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", body],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert run.returncode == 0, (run.stdout or "") + (run.stderr or "")
