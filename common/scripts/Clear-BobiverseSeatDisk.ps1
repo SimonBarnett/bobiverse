@@ -33,6 +33,8 @@
   - FR #14843: pytest basetemp on some fleet boxes uses C:\pt\p<pid> on C: while
     user TEMP is on another drive (e.g. D:\Temp). Reclaim aged C:\pt\p* dirs
     whose pid is not live. C:\pt is not an install root; never delete AiRoot.
+  - FR #14861: reclaim aged C:\Windows\Temp\_MEI* PyInstaller extracts when no
+    live process CommandLine cites the path (KeepTempHours / third-pass low cut).
   - FR #14846: -LocalAppData and -WindowsTempRoot override pip/npm and
     Windows\Temp reclaim targets (pytest harnesses must pass disposable roots).
 
@@ -82,6 +84,39 @@ function Get-FolderGB([string]$Path) {
     } catch {
         return $null
     }
+}
+
+function Test-MeiPathCitedByLiveProcess {
+    param([Parameter(Mandatory)][string]$FullPath)
+    if (-not $FullPath) { return $false }
+    foreach ($proc in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
+        $cl = [string]$proc.CommandLine
+        if ($cl -and $cl.IndexOf($FullPath, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Remove-AgedMeiExtractDirs {
+    param(
+        [string]$TempDir,
+        [datetime]$Cut,
+        [string]$PassLabel
+    )
+    if (-not $TempDir -or -not (Test-Path -LiteralPath $TempDir)) { return 0 }
+    $n = 0
+    Get-ChildItem -LiteralPath $TempDir -Directory -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like '_MEI*' -and $_.LastWriteTime -lt $Cut } |
+        ForEach-Object {
+            $full = $_.FullName
+            if (Test-MeiPathCitedByLiveProcess -FullPath $full) {
+                Write-Host ("FR #14861 skip live _MEI {0}" -f $full)
+                return
+            }
+            $n += Remove-TreeSafe $full ("aged Windows Temp _MEI extract ($PassLabel)")
+        }
+    return $n
 }
 
 function Remove-AgedPtPytestLeftovers {
@@ -243,10 +278,12 @@ if ($WindowsTempRoot -and (Test-Path -LiteralPath $WindowsTempRoot)) {
         }
 }
 
+$tempCut = (Get-Date).AddHours(-1 * [Math]::Abs($KeepTempHours))
+$removed += Remove-AgedMeiExtractDirs -TempDir $WindowsTempRoot -Cut $tempCut -PassLabel 'KeepTempHours'
+
 # FR #4192: aged user-%TEMP% seat leftovers (pytest / bobiverse / fr / mrb / gh-pr).
 # Never wipe arbitrary TEMP trees (vscode, Diagnostics, Outlook, NVIDIA, ...).
 # FR #8023: never delete an aged TEMP dir that contains .git (may be a worktree).
-$tempCut = (Get-Date).AddHours(-1 * [Math]::Abs($KeepTempHours))
 $tempPatterns = @('bobiverse-*', 'fr-*', 'mrb-*', 'pytest-of-*', 'gh-pr*', 'pr-*')
 if ($TempRoot -and (Test-Path -LiteralPath $TempRoot)) {
     foreach ($pat in $tempPatterns) {
@@ -438,6 +475,7 @@ if ($freeNow -lt $MinFreeGB -and $TempRoot -and (Test-Path -LiteralPath $TempRoo
                 }
         }
     }
+    $removed += Remove-AgedMeiExtractDirs -TempDir $WindowsTempRoot -Cut $tempCutLow -PassLabel 'KeepTempHoursLow'
     $removed += Remove-AgedPtPytestLeftovers -Root $PtRoot -Cut $tempCutLow -PassLabel 'KeepTempHoursLow'
 }
 
