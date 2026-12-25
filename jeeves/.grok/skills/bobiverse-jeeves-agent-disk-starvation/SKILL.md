@@ -77,4 +77,6 @@ Never invent a hand `Remove-Item` list of `C:\ai\*` wt trees (FR #2727). Prefer 
 
 <!-- harvest-tip:intake-in_ens_29394a3f2032 -->
 - On flamingo, when C: stays under MinFreeGB after Clear/SeatDisk, check locked NVIDIA NvBackend backend.log and dead-pid C:\pt pytest leftovers; disk_starvation must run the installed copy that probes local FreeGB, and merged monitor fixes are not live until walrus/bob trees sync.
+<!-- harvest-tip:intake-in_a8bd458c407b417e -->
+- When C: is critically low, measure Windows\Temp _MEI dirs, C:\pt pytest leftovers, and C:\ai\cloud-worktrees first; SeatDisk/Clear miss those classes, and disk_starvation can still return ok without a live FreeGB probe.
 <!-- harvest-lessons-eof -->
