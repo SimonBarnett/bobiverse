@@ -20,6 +20,25 @@ WIN = pytest.mark.skipif(
 )
 
 
+def _run_clear(repo: Path, env: dict[str, str] | None = None, *extra: str) -> subprocess.CompletedProcess[str]:
+    merged = os.environ.copy()
+    if env:
+        merged.update(env)
+    cmd = [
+        "powershell",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(SCRIPT),
+        "-RepoRoot",
+        str(repo),
+        "-SkipSeatDisk",
+        *extra,
+    ]
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=merged)
+
+
 def _load_functions_ps(script: Path, body: str) -> str:
     """Load only function definitions; dot-sourcing the script runs a full Clear pass."""
     return (
@@ -63,24 +82,11 @@ def test_fr14858_force_removes_registered_cloud_worktree_with_fresh_marker(tmp_p
     fresh = datetime.now(timezone.utc)
     os.utime(marker, (fresh.timestamp(), fresh.timestamp()))
 
-    r = subprocess.run(
-        [
-            "powershell",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(SCRIPT),
-            "-RepoRoot",
-            str(install),
-            "-Force",
-            "-MinFreeGB",
-            "0",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    env = {
+        "BOB_JOB_WORKTREE_BASE": str(tmp_path / "worktrees"),
+        "BOB_AI_ROOT": str(ai),
+    }
+    r = _run_clear(install, env, "-Force", "-MinFreeGB", "0")
     out = (r.stdout or "") + (r.stderr or "")
     assert r.returncode == 0, out
     assert "removed=" in out
@@ -139,24 +145,11 @@ def test_fr14858_force_keeps_dirty_cloud_worktree(tmp_path: Path):
     )
     (cloud / "local-edit.txt").write_text("dirty", encoding="utf-8")
 
-    r = subprocess.run(
-        [
-            "powershell",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(SCRIPT),
-            "-RepoRoot",
-            str(install),
-            "-Force",
-            "-MinFreeGB",
-            "0",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    env = {
+        "BOB_JOB_WORKTREE_BASE": str(tmp_path / "worktrees"),
+        "BOB_AI_ROOT": str(ai),
+    }
+    r = _run_clear(install, env, "-Force", "-MinFreeGB", "0")
     out = (r.stdout or "") + (r.stderr or "")
     assert r.returncode == 0, out
     assert cloud.exists(), out
