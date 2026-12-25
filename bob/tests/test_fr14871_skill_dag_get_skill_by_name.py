@@ -25,3 +25,18 @@ def test_fr14871_get_skill_empty_name_not_path_refused(server):
     result = server.get_skill("")
     assert result.get("ok") is False
     assert result.get("reason") == "not_found"
+
+
+def test_fr14871_get_skill_skill_key_not_path_refused(server):
+    """stdio tools/call uses name or skill; both must resolve catalog ids."""
+    result = server.call_tool("get_skill", {"skill": "bobiverse-bob-job-fr"})
+    assert result.get("ok") is True
+    assert result.get("reason") != "path_refused"
+    assert "job-fr fixture" in result.get("body", "")
+
+
+def test_fr14871_unknown_id_not_path_refused(server):
+    """A missing catalog id is not_found, not path_refused (FR #14871)."""
+    result = server.call_tool("get_skill", {"name": "no-such-skill-id"})
+    assert result.get("ok") is False
+    assert result.get("reason") == "not_found"

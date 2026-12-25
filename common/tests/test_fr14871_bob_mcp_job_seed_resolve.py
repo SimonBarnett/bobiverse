@@ -32,6 +32,15 @@ def test_fr14871_map_job_seed_mrb_and_fr():
     assert seeds.map_job_seed("bobiverse-bob-job-mrb") == "bobiverse-bob-job-mrb"
 
 
+def test_fr14871_job_seeds_match_skill_dag_mcp():
+    """Hosted bob_mcp and stdio skill_dag_mcp must map job kinds the same way."""
+    bob_scripts = ROOT / "bob" / "scripts"
+    sys.path.insert(0, str(bob_scripts))
+    import skill_dag_mcp as stdio  # noqa: E402
+
+    assert stdio.JOB_SEEDS == seeds.JOB_SEEDS
+
+
 def test_fr14871_resolve_skills_mrb_seed_includes_job_mrb():
     roots = bob_mcp.default_roots()
     order = _resolve(roots, "MRB")["order"]
