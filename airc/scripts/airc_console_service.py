@@ -2457,6 +2457,21 @@ def resolve_airc_install_root() -> Path | None:
     return here
 
 
+def resolve_default_fleet_console_log() -> Path | None:
+    """FR #14643 / #11631: fleet console log under ``<ai root>\\airc\\logs\\airc-console.log``.
+
+    Matches ``AircServiceOptions.ResolveDefaultFleetConsoleLog`` when ``--log-file`` is
+    omitted from SCM ImagePath (legacy NSSM or broken AppStdout).
+    """
+    env_log = (os.environ.get("AIRC_LOG_FILE") or "").strip()
+    if env_log:
+        return Path(env_log)
+    root = resolve_airc_install_root()
+    if root is None:
+        return None
+    return root / "logs" / "airc-console.log"
+
+
 def _resolve_powershell() -> str | None:
     found = shutil.which("powershell.exe")
     if found:
@@ -2597,7 +2612,14 @@ def main(argv: list[str] | None = None) -> int:
         pass
     args = build_arg_parser().parse_args(argv)
     # FR #5079: open before selftest/service so info() tees even under broken parent pipes.
-    configure_log_file(getattr(args, "log_file", None))
+    # FR #14643: always open the documented fleet log when --log-file omitted (apidev class).
+    log_path = getattr(args, "log_file", None)
+    if not log_path:
+        default_log = resolve_default_fleet_console_log()
+        if default_log is not None:
+            log_path = str(default_log)
+            args.log_file = log_path
+    configure_log_file(log_path)
     if args.selftest:
         return selftest()
     if getattr(args, "connect_selftest", False):
