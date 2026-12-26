@@ -15,8 +15,8 @@ def test_mrb14762_procedure_stamps_send_id_on_every_envelope():
     text = PROC.read_text(encoding="utf-8")
     assert "SELECT SQL.GUID INTO :SEND FROM DUMMY" in text
     assert ":PAR1 = :SEND;" in text
-    assert "WRNMSG 6;" in text
-    assert "ERRMSG 9 WHERE :SEND = ''" in text
+    assert "WRNMSG 908;" in text
+    assert "ERRMSG 906 WHERE :SEND = ''" in text
     for line in text.splitlines():
         if '{"installation_url":"' in line and "STRCAT" in line:
             assert '"send_id":"' in line and ":SEND" in line

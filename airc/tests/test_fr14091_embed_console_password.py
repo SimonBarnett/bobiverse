@@ -9,6 +9,7 @@ from repo_layout import ROOT
 PACK = ROOT / "common" / "scripts" / "Pack-BobiverseRelease.ps1"
 INSTALL = ROOT / "airc" / "scripts" / "Install-Airc.ps1"
 OPS = ROOT / "airc" / "docs" / "airc-ops.md"
+WF = ROOT / ".github" / "workflows" / "build-airc-msi.yml"
 
 
 def test_fr14091_pack_airc_embeds_console_password():
@@ -46,3 +47,14 @@ def test_fr14091_docs_mention_embed():
     ops = OPS.read_text(encoding="utf-8")
     assert "FR #14091" in ops
     assert "console.password" in ops
+
+
+def test_fr14091_build_airc_msi_ci_wires_console_secret():
+    """FIX #14739: workflow must pass AIRC_PACK_CONSOLE_PASSWORD before Pack (FR #14091)."""
+    text = WF.read_text(encoding="utf-8")
+    assert "secrets.AIRC_PACK_CONSOLE_PASSWORD" in text
+    assert "FR #14091" in text
+    assert "soft-skip" in text
+    idx_env = text.index("secrets.AIRC_PACK_CONSOLE_PASSWORD")
+    idx_pack = text.index("& \"$root\\common\\scripts\\Pack-BobiverseRelease.ps1\"")
+    assert idx_env < idx_pack
