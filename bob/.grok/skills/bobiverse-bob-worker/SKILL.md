@@ -267,4 +267,6 @@ Intake bullets for this book are the second lesson, `lessons.md`, beside this fi
 - When removing a tray submenu, update ctor-level menu contract tests in the same PR, not only absence asserts in the menu block.
 <!-- harvest-tip:intake-in_ens_7f4d63f25fc3 MOVED from harvest PR #13757/#13758 -->
 - **Jeeves seat child (intake in_ens_7f4d63f25fc3 / FR #125):** default Jeeves shop seat child is `agent-host.exe` beside `grok`; use the `grok` CLI only for MCP bootstrap, not as the long-running seat process.
+<!-- harvest-tip:intake-in_e61cb47a30e14a12 -->
+- Linux Watch-AgentHealth launcher crash (FR #14881): pin resolve_powershell and exit 127 before subprocess; hostile assert subprocess.call is not reached when resolve returns None.
 <!-- harvest-lessons-eof -->
