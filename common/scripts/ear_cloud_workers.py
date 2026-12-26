@@ -2695,8 +2695,8 @@ def feedback_texts(event: str, data: str) -> list[str]:
     if kind == "assistant":
         return shop_chunks(str(doc.get("text") or ""))
     if kind == "thinking":
-        thought = str(doc.get("text") or "").strip()
-        return shop_chunks("thinking " + thought) if thought else []
+        # FR #14884: model reasoning must never land in seat outbox.txt (extends FR #14794).
+        return []
     if kind == "tool_call":
         name = str(doc.get("name") or "tool").strip()
         st = str(doc.get("status") or "").strip()
@@ -4204,6 +4204,7 @@ def run_one_seat(
                                 )
                         if proc.poll() is None:
                             proc.terminate()
+                        maybe_compact_seat_outbox(outbox, log, nick)
                         release_seat_workspace(workspace)
                         has_work = False
                         # Say !bored 1s after the agent process exits.
@@ -4237,6 +4238,7 @@ def run_one_seat(
                         exc=exc,
                         stdout=model_stdout_tail(locals().get("collected")),
                     )
+                    maybe_compact_seat_outbox(outbox, log, nick)
                     has_work = False
                     next_bored_at = time.monotonic() + BORED_AFTER_END_S
                 finally:

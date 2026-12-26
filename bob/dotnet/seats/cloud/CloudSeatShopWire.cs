@@ -100,8 +100,8 @@ public sealed class CloudSeatOutboxWriter
         }
         if (kind == "thinking")
         {
-            var thought = JsonString(root, "text").Trim();
-            return thought.Length == 0 ? Array.Empty<string>() : ShopChunks("thinking " + thought);
+            // FR #14884: model reasoning must never land in seat outbox.txt (extends FR #14794).
+            return Array.Empty<string>();
         }
         if (kind == "tool_call")
         {
