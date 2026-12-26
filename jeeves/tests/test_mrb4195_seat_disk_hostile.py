@@ -35,7 +35,7 @@ def test_seat_disk_warn_after_reclaim_contiguous():
     text = SEAT.read_text(encoding="utf-8")
     # Contiguous post-reclaim WARN (FR list grew; FreeGB= format-string remains).
     assert (
-        "FR #4192 / FR #4212 / FR #4226 / FR #4864 / FR #4883 / FR #5154 / FR #14843: FreeGB={"
+        "FR #4192 / FR #4212 / FR #4226 / FR #4864 / FR #4883 / FR #5154 / FR #14843 / FR #14856: FreeGB={"
         in text
     )
     # PS double-quoted WARN escapes backslashes as C:\\ai\\* in source.

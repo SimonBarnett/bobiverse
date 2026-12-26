@@ -26,6 +26,7 @@ WIN = pytest.mark.skipif(
 
 SEAT_DISK_FORCE_RECLAIM_MODULES = (
     "test_fr14843_seat_disk_pt_pytest.py",
+    "test_fr14856_seat_disk_pt_low_pass_no_temp.py",
     "test_fr4192_seat_disk_after_worktrees.py",
     "test_fr4212_seat_disk_cursor_chats.py",
     "test_fr4226_seat_disk_nested_sessions.py",
