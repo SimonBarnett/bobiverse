@@ -36,6 +36,9 @@
   - FR #4197: when a registered tree is missing or its `.git` is gone, warn, keep
     unverifiable dirs, prune metadata, and continue.
   - FR #4988: job trees also live under Get-BobiverseJobWorktreeBase.
+  - FR #14858: registered ``cloud-worktrees`` shop seats are removable when
+    porcelain-clean (cloud-seat-clean) and not protected by a live seat pid on
+    the path; stale seat markers do not block cloud reclaim.
   - FR #8023: fail-closed local-work predicate (safe|has-work|unknown). Only
     `safe` trees are removable. Publication requires a successful
     `git fetch --prune origin` then HEAD reachable from refs/remotes/origin/*
@@ -137,9 +140,21 @@ function Test-IsJobWorktreePath([string]$Path, [string]$RootFull, [string]$KeepF
             }
         }
     } catch { }
-    # FR #12192: ear prepare_seat_workspace trees live beside the product install.
+    if (Test-IsCloudSeatWorktreePath $full) { return $true }
+    return $false
+}
+
+function Test-IsCloudSeatWorktreePath([string]$Path) {
+    if (-not $Path) { return $false }
+    try {
+        $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+    } catch {
+        return $false
+    }
+    # FR #12192 / FR #14858: ear prepare_seat_workspace trees live beside the product install.
     $parent = Split-Path -Leaf (Split-Path -Parent $full)
     if ($parent -eq 'cloud-worktrees') { return $true }
+    $leaf = Split-Path -Leaf $full
     if ($leaf -match '(?i)^[a-z0-9][a-z0-9_.-]*-cloud\d+-\d+$') { return $true }
     return $false
 }
@@ -212,6 +227,13 @@ function Get-WorktreeLocalWorkState {
         }
     } catch {
         $result.Reason = 'exception'
+        return [pscustomobject]$result
+    }
+
+    # FR #14858: cloud shop workspaces are detached ephemeral seats, not publishable FR branches.
+    if (Test-IsCloudSeatWorktreePath $Path) {
+        $result.State = 'safe'
+        $result.Reason = 'cloud-seat-clean'
         return [pscustomobject]$result
     }
 
@@ -303,6 +325,7 @@ function Test-WorktreeProtected {
     } catch {
         return $false
     }
+    $isCloudSeat = Test-IsCloudSeatWorktreePath $full
     $marker = Join-Path $full '.bobiverse-seat'
     if (Test-Path -LiteralPath $marker) {
         $seatPid = 0
@@ -326,21 +349,25 @@ function Test-WorktreeProtected {
                 }
             }
         }
-        try {
-            $mtime = (Get-Item -LiteralPath $marker).LastWriteTimeUtc
-            $ageHours = ([datetime]::UtcNow - $mtime).TotalHours
-            $staleHours = 48
-            if ($null -ne $script:ClearStaleSeatHours) {
-                $staleHours = [double]$script:ClearStaleSeatHours
-            }
-            if ($ageHours -lt $staleHours) {
+        if ($isCloudSeat) {
+            # FR #14858: stale cloud markers must not block Clear; live pid+path still protects above.
+        } else {
+            try {
+                $mtime = (Get-Item -LiteralPath $marker).LastWriteTimeUtc
+                $ageHours = ([datetime]::UtcNow - $mtime).TotalHours
+                $staleHours = 48
+                if ($null -ne $script:ClearStaleSeatHours) {
+                    $staleHours = [double]$script:ClearStaleSeatHours
+                }
+                if ($ageHours -lt $staleHours) {
+                    return $true
+                }
+                if (-not $parseOk) {
+                    return $false
+                }
+            } catch {
                 return $true
             }
-            if (-not $parseOk) {
-                return $false
-            }
-        } catch {
-            return $true
         }
     }
     $selfPid = [int]$PID
