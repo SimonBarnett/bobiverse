@@ -5605,6 +5605,55 @@ def monitor_idle_open_work_starve_still_active_for_intake() -> bool:
         return True
 
 
+def _finish_skipped_open_monitor_receipt(
+    home: Path,
+    rec: dict[str, Any],
+    *,
+    url: str,
+    number: int,
+) -> dict[str, Any]:
+    """FR #14836: open monitor heal receipt already tracks the incident."""
+    rec["url"] = url
+    rec["number"] = number
+    rec["state"] = "filed"
+    rec["action"] = "skipped_open_monitor_receipt"
+    rec["queued"] = False
+    _save_record(home, rec)
+    return rec
+
+
+def _maybe_skip_open_monitor_heal_receipt_intake(
+    home: Path,
+    rec: dict[str, Any],
+    *,
+    title: str,
+    state: str,
+    url: str,
+    number: int,
+) -> dict[str, Any] | None:
+    """FR #14836: do not comment on an open monitor keeper each monitor cycle."""
+    rc = receipt_class(title)
+    st = (state or "open").lower()
+    if st != "open" or rc not in _MONITOR_RECEIPT_CLASSES_HEAL_REFILE:
+        return None
+    if rc == "monitor-idle-open-work":
+        if not monitor_idle_open_work_starve_still_active_for_intake():
+            return None
+    elif rc == "monitor-idle-seats-missing-queue":
+        try:
+            import idle_seats_missing_queue_receipt as ismqr
+
+            if ismqr.default_probe_live_report_usable():
+                return None
+        except Exception:
+            return None
+    else:
+        return None
+    return _finish_skipped_open_monitor_receipt(
+        home, rec, url=url, number=number
+    )
+
+
 def _maybe_reopen_monitor_idle_open_work_keeper_while_starved(
     home: Path,
     norm: dict,
@@ -5724,6 +5773,7 @@ def _apply_dedupe_match(
     if callable(getter):
         state = str(getter(repo, number) or state or "open")
     state = (state or "open").lower()
+    initial_state = state
     action = "commented"
     if state == "closed":
         if receipt_class(str(norm.get("title") or "")) in _MONITOR_RECEIPT_CLASSES_HEAL_REFILE:
@@ -5755,6 +5805,17 @@ def _apply_dedupe_match(
                 )
                 _save_record(home, rec)
                 return rec
+    if initial_state == "open":
+        skipped_open = _maybe_skip_open_monitor_heal_receipt_intake(
+            home,
+            rec,
+            title=str(norm.get("title") or ""),
+            state=state,
+            url=url,
+            number=number,
+        )
+        if skipped_open is not None:
+            return skipped_open
     if state == "closed":
         locked = False
         gl = getattr(filer, "get_issue_locked", None)
