@@ -509,4 +509,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - A skip regression test must distinguish an operation that was not called from an operation that failed and reached the same fallback; use a valid distinct result or a call counter.
 <!-- harvest-tip:intake-in_98798553ee584793 -->
 - docs_mrb orphan on already-merged head: re-verify pytest on origin/main, skip mrb_merge_gate merge, DONE PASS with assigned PR URL
+<!-- harvest-tip:intake-in_abbc3e1f10f54749 -->
+- When gh pr view state=MERGED mid-MRB, post PASS board at headRefOid and DONE PASS without mrb_merge_gate merge (FR #3948 / job-mrb late-merged bullet)
 <!-- harvest-lessons-eof -->
