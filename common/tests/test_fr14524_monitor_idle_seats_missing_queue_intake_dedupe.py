@@ -68,6 +68,10 @@ def test_fr14524_second_cycle_comments_not_twins(tmp_path: Path):
 
 
 def test_fr14524_healed_closed_receipt_files_fresh_not_reopen(tmp_path: Path):
+    from unittest.mock import patch
+
+    import idle_seats_missing_queue_receipt as ismqr
+
     filer = intake.FakeGitHubFiler()
     first = _process(
         tmp_path,
@@ -83,17 +87,18 @@ def test_fr14524_healed_closed_receipt_files_fresh_not_reopen(tmp_path: Path):
     assert first.body.get("action") == "filed"
     first_num = int(first.body["number"])
     filer.close_issue(REPO, first_num, "healed")
-    second = _process(
-        tmp_path,
-        {
-            "kind": "fr",
-            "repo": REPO,
-            "title": TITLE,
-            "body": _body("2026-12-13 00:07 Europe/London"),
-            "idempotency_key": "heal-b",
-        },
-        filer,
-    )
+    with patch.object(ismqr, "missing_queue_monitor_healed", return_value=True):
+        second = _process(
+            tmp_path,
+            {
+                "kind": "fr",
+                "repo": REPO,
+                "title": TITLE,
+                "body": _body("2026-12-13 00:07 Europe/London"),
+                "idempotency_key": "heal-b",
+            },
+            filer,
+        )
     assert second.body.get("action") == "filed_after_heal"
     assert int(second.body["number"]) != first_num
     assert filer.get_issue_state(REPO, first_num) == "closed"
