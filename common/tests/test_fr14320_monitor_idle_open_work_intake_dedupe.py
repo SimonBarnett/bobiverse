@@ -37,7 +37,7 @@ def test_fr14320_stable_dedupe_key_matches_fingerprint_sha():
     assert dk == _stall_dedupe(intake.IDLE_WITH_OPEN_WORK_FP)
 
 
-def test_fr14320_second_cycle_comments_not_twins(tmp_path: Path):
+def test_fr14320_second_cycle_skips_open_keeper_not_twins(tmp_path: Path):
     filer = intake.FakeGitHubFiler()
     first = _process(
         tmp_path,
@@ -62,7 +62,7 @@ def test_fr14320_second_cycle_comments_not_twins(tmp_path: Path):
         },
         filer,
     )
-    assert second.body.get("action") == "commented"
+    assert second.body.get("action") == "skipped_open_monitor_receipt"
     assert second.body.get("number") == first.body["number"]
     assert len(filer.issues) == 1
 
@@ -133,5 +133,5 @@ def test_fr14320_receipt_class_rolls_to_same_open_issue(tmp_path: Path):
         },
         filer,
     )
-    assert second.body.get("action") == "commented"
+    assert second.body.get("action") == "skipped_open_monitor_receipt"
     assert second.body["number"] == first.body["number"]
