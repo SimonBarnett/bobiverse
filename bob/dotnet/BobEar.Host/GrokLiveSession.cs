@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace BobEar.Host;
 
@@ -7,6 +8,7 @@ namespace BobEar.Host;
 public static class GrokLiveSession
 {
     const string SkipReason = "live-cli-session";
+    static readonly Regex PartialSessionPid = new("\"pid\"\\s*:\\s*(\\d+)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>True when a live Grok CLI session would be disrupted by grok usage --json.</summary>
     public static bool InteractiveCliSessionLive(out string reason)
@@ -80,9 +82,38 @@ public static class GrokLiveSession
                 }
             }
         }
+        catch (JsonException)
+        {
+            // FR #14895: a partly written active_sessions.json must not allow grok usage --json.
+            if (AnyLivePidInPartialSessionsJson(json))
+            {
+                return true;
+            }
+            if (json.Contains("\"pid\"", StringComparison.Ordinal))
+            {
+                return true;
+            }
+            return false;
+        }
         catch (Exception)
         {
             return false;
+        }
+        return false;
+    }
+
+    static bool AnyLivePidInPartialSessionsJson(string json)
+    {
+        foreach (Match match in PartialSessionPid.Matches(json))
+        {
+            if (!int.TryParse(match.Groups[1].Value, out var pid) || pid <= 0)
+            {
+                continue;
+            }
+            if (IsLiveGrokCliPid(pid))
+            {
+                return true;
+            }
         }
         return false;
     }
@@ -129,6 +160,13 @@ public static class GrokLiveSession
 
     static bool IsLiveGrokCliPid(int pid)
     {
+        var treat = Environment.GetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE");
+        if (!string.IsNullOrWhiteSpace(treat)
+            && int.TryParse(treat.Trim(), out var forced)
+            && forced == pid)
+        {
+            return true;
+        }
         try
         {
             using var proc = Process.GetProcessById(pid);
