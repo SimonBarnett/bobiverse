@@ -1,4 +1,4 @@
-"""Shared outbox.txt append helpers (FR #13759 / #14135 / #14578 / #14677 / #14712 / #14794)."""
+"""Shared outbox.txt append helpers (FR #13759 / #14135 / #14578 / #14677 / #14712 / #14794 / #14913)."""
 from __future__ import annotations
 
 import contextlib
@@ -44,6 +44,24 @@ def _bare_shop_wire_allowed(payload: str) -> bool:
     if _BARE_REASON_RX.match(payload):
         return True
     return False
+
+
+def outbox_program_append_refuse_reason(text: str) -> str | None:
+    """Why the ear program must refuse a seat outbox append (FR #14913).
+
+    Narrower than outbox_append_refuse_reason: program paths may still write
+    ``cloud:`` monitoring payloads that drain refuses for IRC; agent thinking must
+    never be appended by the program.
+    """
+    raw = "" if text is None else str(text)
+    if not raw.strip():
+        return "empty"
+    if "\n" in raw or "\r" in raw:
+        return "multiline"
+    payload = outbox_extract_payload(raw.strip())
+    if _agent_thinking_pollution(payload):
+        return "agent-thinking"
+    return None
 
 
 def outbox_append_refuse_reason(text: str) -> str | None:

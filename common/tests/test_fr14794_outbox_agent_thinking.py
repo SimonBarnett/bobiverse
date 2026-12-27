@@ -67,9 +67,14 @@ def test_drain_skips_thinking_privmsg(tmp_path: Path):
 
 
 def test_agent_think_never_appends_to_outbox():
-    src = (ROOT / "bob" / "dotnet" / "BobEar.Host" / "AgentThink.cs").read_text(encoding="utf-8")
-    assert "AppendAllText" not in src
-    assert "File.AppendAllText" not in src
+    """FR #14913: remove AgentThink outbox mirroring; legacy file must not append."""
+    seat = (ROOT / "bob" / "dotnet" / "BobEar.Host" / "SeatSession.cs").read_text(encoding="utf-8")
+    assert "AgentThink" not in seat
+    path = ROOT / "bob" / "dotnet" / "BobEar.Host" / "AgentThink.cs"
+    if path.is_file():
+        src = path.read_text(encoding="utf-8")
+        assert "AppendAllText" not in src
+        assert "File.AppendAllText" not in src
 
 
 def test_cloud_worker_shop_talk_skips_thinking():
