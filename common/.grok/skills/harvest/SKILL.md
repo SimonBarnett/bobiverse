@@ -1433,6 +1433,8 @@ Do not land a second copy of a harvest-lesson MRB playbook in this book. Those p
 - When heal-refile frozenset has multiple receipt classes, closed reopen and skip probes must be class-specific --- not idle_with_open_starve for missing-queue keepers.
 <!-- harvest-tip:intake-in_922ab7b4e60c4789 -->
 - GrokLiveSession live-cli skip is grok.exe pid only; orphan agent-host in active_sessions.json no longer blocks usage polls after carry
+<!-- harvest-tip:intake-in_54a89240b35b4cc2 -->
+- Before implementing an FR, gh issue view state and gh pr list --search issue number; closed plus merged Closes PR means DONE the existing URL only
 <!-- harvest-lessons-eof -->
 - Two PowerShell statements pasted as one line bind the second token to the first cmdlet. A Cursor seat on this machine's login is two statements: Remove-Item Env:CURSOR_API_KEY, then bob-worker.exe --mode agent --agent cursor. Do not set CURSOR_API_KEY when the seat must spend the machine login.
 - WINDBI cannot start PowerShell. ACTIVATE only accepts {P|r|d|c|L} plus an entity name. xp_cmdshell CreateProcess error 5 and SQL Agent "process could not be created" for NT SERVICE\SQLAgent$instance are the service account. CREATE CREDENTIAL is server-level; msdb has no dbo.sp_add_credential. Grant the proxy to CmdExec subsystem 3 before the job step.
