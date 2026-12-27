@@ -499,6 +499,52 @@ def fr_assign_elevated_fleet_install_giveup_line(task: str, repo: str, num: str)
     return f"GIVEUP {task} {repo}#{num} reason=elevated_fleet_install_ops"
 
 
+def fr_assign_require_machine_gate_reason(
+    repo: str,
+    num: str,
+    nick: str,
+    *,
+    token: str = "",
+    install_root: Path | str | None = None,
+) -> str | None:
+    """FR #14915: cloud seats refuse FR assign when the issue pins another machine."""
+    repo_c = (repo or "").strip()
+    num_c = str(num or "").strip().lstrip("#")
+    seat = str(nick or "").strip()
+    tok = (token or "").strip()
+    if not repo_c or not num_c.isdigit() or not seat:
+        return None
+    if not tok and install_root is not None:
+        env: dict[str, str] = {}
+        apply_seat_gh(env, install_root=install_root)
+        tok = (env.get("GH_TOKEN") or "").strip()
+    if not tok:
+        return None
+    issue = fr_assign_fetch_issue(repo_c, num_c, token=tok)
+    if not issue:
+        return None
+    import gitclaim
+
+    row = fr_assign_issue_to_gate_row(issue)
+    row["repo"] = repo_c
+    row["id"] = f"#{num_c}"
+    row["task"] = "FR"
+    if not gitclaim.row_blocked_for_machine(row, seat):
+        return None
+    req = gitclaim.row_require_machine(row)
+    if not req:
+        return None
+    return f"require_machine={req}"
+
+
+def fr_assign_require_machine_giveup_line(task: str, repo: str, num: str, req: str) -> str:
+    """Shop wire when a cloud seat receives a machine-pinned FR it cannot run (FR #14915)."""
+    mid = (req or "").strip()
+    if mid.lower().startswith("require_machine="):
+        mid = mid.split("=", 1)[1].strip()
+    return f"GIVEUP {task} {repo}#{num} reason=require_machine={mid}"
+
+
 def _github_origin_url(repo: str) -> str:
     full = (repo or "").replace("\\", "/").strip().strip("/")
     if "/" not in full:
@@ -3799,6 +3845,32 @@ def run_one_seat(
                                 task=parsed["task"],
                                 job=job,
                                 reason=ops_gate,
+                            )
+                        )
+                        continue
+                    rm_gate = fr_assign_require_machine_gate_reason(
+                        parsed["repo"],
+                        parsed["num"],
+                        nick,
+                        token=preflight_env.get("GH_TOKEN", ""),
+                        install_root=install_root,
+                    )
+                    if rm_gate:
+                        wire = fr_assign_require_machine_giveup_line(
+                            parsed["task"],
+                            parsed["repo"],
+                            parsed["num"],
+                            rm_gate,
+                        )
+                        _receipt(wire, "outbox")
+                        _publish_cloud_seat_work(install_root, nick, wire, log)
+                        log(
+                            log_line(
+                                "GIVEUP",
+                                nick,
+                                task=parsed["task"],
+                                job=job,
+                                reason=rm_gate,
                             )
                         )
                         continue
