@@ -5675,6 +5675,21 @@ def monitor_idle_open_work_starve_still_active_for_intake() -> bool:
         return True
 
 
+def monitor_heal_receipt_incident_still_active_for_intake(title: str) -> bool:
+    """FR #14902: per-class live probe for closed heal reopen vs filed_after_heal."""
+    rc = receipt_class(title)
+    if rc == "monitor-idle-open-work":
+        return monitor_idle_open_work_starve_still_active_for_intake()
+    if rc == "monitor-idle-seats-missing-queue":
+        try:
+            import idle_seats_missing_queue_receipt as ismqr
+
+            return not bool(ismqr.missing_queue_monitor_healed())
+        except Exception:
+            return True
+    return False
+
+
 def _finish_skipped_open_monitor_receipt(
     home: Path,
     rec: dict[str, Any],
@@ -5779,7 +5794,7 @@ def _skip_closed_monitor_idle_dedupe_hit(
     if (state or "open").lower() == "closed":
         # FR #14827 / #14831: closed keeper may reopen when starve persists;
         # otherwise intake files fresh after verified heal (filed_after_heal).
-        if monitor_idle_open_work_starve_still_active_for_intake():
+        if monitor_heal_receipt_incident_still_active_for_intake(title):
             return hit
         return None
     return hit
@@ -5846,8 +5861,9 @@ def _apply_dedupe_match(
     initial_state = state
     action = "commented"
     if state == "closed":
-        if receipt_class(str(norm.get("title") or "")) in _MONITOR_RECEIPT_CLASSES_HEAL_REFILE:
-            if monitor_idle_open_work_starve_still_active_for_intake():
+        title_s_probe = str(norm.get("title") or "")
+        if receipt_class(title_s_probe) in _MONITOR_RECEIPT_CLASSES_HEAL_REFILE:
+            if monitor_heal_receipt_incident_still_active_for_intake(title_s_probe):
                 filer.reopen_issue(repo, number)
                 state = "open"
                 action = "reopened_starve_still_active"
