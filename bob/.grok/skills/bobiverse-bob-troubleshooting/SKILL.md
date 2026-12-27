@@ -115,4 +115,6 @@ Finish every session with the harvest step.
 - Hold one Global mutex for the systray icon in both bob-tray.exe and Watch-BobTray.ps1. A second host must exit already-running and must not paint another NotifyIcon. A Local mutex is per logon session, so an elevated host and a user host can both paint. If the Global mutex already exists, do not fall through and create a Local one.
 <!-- harvest-tip:intake-in_f747d33a98d34f7a -->
 - Scoped vision/skill FRs: pytest pinning Watch-BobTray labels catches doc drift; stale bob-tray-dialogs is follow-up intake not FAIL
+<!-- harvest-tip:intake-in_3c51224038924e24 -->
+- bob-ear grok usage --json about every 60 seconds can drop a live Grok session; BOB_EAR_SKIP_GROK_USAGE=1 stops that poll
 <!-- harvest-lessons-eof -->

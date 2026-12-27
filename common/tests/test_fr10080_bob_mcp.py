@@ -26,7 +26,7 @@ def test_get_describes_without_a_token():
     code, body = bob_mcp.handle_mcp("GET", b"")
     doc = json.loads(body)
     assert code == 200
-    assert doc["tools"] == ["list_catalog", "get_skill"]
+    assert doc["tools"] == ["list_catalog", "get_skill", "resolve_skills"]
     assert "token" not in json.dumps(doc).lower()
 
 
@@ -85,5 +85,5 @@ def test_callback_routes_mcp_and_home_card(tmp_path: Path):
     assert code != 404 or b"agents" in body or code in (200, 503)
     text = HOME.read_text(encoding="utf-8")
     assert "https://bob-mcp.ntsa.uk/mcp" in text
-    assert "Bob DAG" in text
+    assert "SimonBarnett/bob-mcp" in text
     assert "https://mcp.ntsa.uk" in text

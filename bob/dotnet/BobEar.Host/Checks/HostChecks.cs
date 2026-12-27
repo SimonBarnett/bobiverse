@@ -71,6 +71,12 @@ public static class HostChecks
                 return PoolGrokUsage();
             case "pool-grok-usage-carry":
                 return PoolGrokUsageCarry();
+            case "pool-grok-usage-live-skip":
+                return PoolGrokUsageLiveSkip();
+            case "pool-grok-usage-partial-sessions":
+                return PoolGrokUsagePartialSessions();
+            case "pool-grok-usage-idle-agent-host":
+                return PoolGrokUsageIdleAgentHost();
             case "remove-roster":
                 return RemoveRosterGuard();
             case "seat-reconnect-remove":
@@ -411,12 +417,14 @@ public static class HostChecks
         var savedNoAgent = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT");
         var savedUsageFixture = Environment.GetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE");
         var savedSkipGrok = Environment.GetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE");
+        var savedLive = Environment.GetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE");
         Environment.SetEnvironmentVariable("BOB_GROK_AUTH_PATH", auth);
         Environment.SetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE", null);
         Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", "1");
         Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
         Environment.SetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE", usageFixture);
         Environment.SetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE", null);
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", "0");
         SeatDigest.ResetPool();
         SeatDigest.Captured.Clear();
         SeatDigest.CapturedMerges.Clear();
@@ -436,6 +444,7 @@ public static class HostChecks
             Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", savedNoAgent);
             Environment.SetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE", savedUsageFixture);
             Environment.SetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE", savedSkipGrok);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", savedLive);
         }
         Dictionary<string, object>? meter = null;
         if (merge != null && merge.TryGetValue("xai_weekly", out var mObj) && mObj is Dictionary<string, object> md)
@@ -485,6 +494,7 @@ public static class HostChecks
         var savedUsageFixture = Environment.GetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE");
         var savedSkipGrok = Environment.GetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE");
         var savedPoolEvery = Environment.GetEnvironmentVariable("BOB_EAR_POOL_EVERY_S");
+        var savedLive = Environment.GetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE");
         Environment.SetEnvironmentVariable("BOB_GROK_AUTH_PATH", auth);
         Environment.SetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE", null);
         Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", "1");
@@ -492,6 +502,7 @@ public static class HostChecks
         Environment.SetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE", usageFixture);
         Environment.SetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE", null);
         Environment.SetEnvironmentVariable("BOB_EAR_POOL_EVERY_S", "1");
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", "0");
         SeatDigest.ResetPool();
         SeatDigest.Captured.Clear();
         SeatDigest.CapturedMerges.Clear();
@@ -520,6 +531,7 @@ public static class HostChecks
             Environment.SetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE", savedUsageFixture);
             Environment.SetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE", savedSkipGrok);
             Environment.SetEnvironmentVariable("BOB_EAR_POOL_EVERY_S", savedPoolEvery);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", savedLive);
         }
         Dictionary<string, object>? meter = null;
         if (merge != null && merge.TryGetValue("xai_weekly", out var mObj) && mObj is Dictionary<string, object> md)
@@ -542,6 +554,165 @@ public static class HostChecks
         Console.WriteLine(remainOk ? "pool-grok-carry-remaining=68" : "pool-grok-carry-remaining=no");
         Console.WriteLine(freshOk ? "pool-grok-carry-fresh=yes" : "pool-grok-carry-fresh=no");
         return ok ? 0 : 1;
+    }
+
+    static int PoolGrokUsageLiveSkip()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-grok-usage-live-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var auth = Path.Combine(root, "auth.json");
+        File.WriteAllText(
+            auth,
+            "{\"https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828\":{\"expires_at\":\"2020-01-01T00:00:00Z\",\"key\":\"tok\",\"access_token\":\"tok\"}}"
+                + Environment.NewLine);
+        var usageFixture = Path.Combine(root, "usage.json");
+        File.WriteAllText(
+            usageFixture,
+            "{\"usedPercent\":32.233956,\"resetsAt\":\"2026-12-12T12:58:59.000Z\"}" + Environment.NewLine);
+        var badUsageFixture = Path.Combine(root, "usage-bad.json");
+        File.WriteAllText(badUsageFixture, "not-json" + Environment.NewLine);
+        var savedAuth = Environment.GetEnvironmentVariable("BOB_GROK_AUTH_PATH");
+        var savedBill = Environment.GetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE");
+        var savedCapture = Environment.GetEnvironmentVariable("BOB_DIGEST_CAPTURE");
+        var savedNoAgent = Environment.GetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT");
+        var savedUsageFixture = Environment.GetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE");
+        var savedSkipGrok = Environment.GetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE");
+        var savedPoolEvery = Environment.GetEnvironmentVariable("BOB_EAR_POOL_EVERY_S");
+        var savedLive = Environment.GetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE");
+        Environment.SetEnvironmentVariable("BOB_GROK_AUTH_PATH", auth);
+        Environment.SetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE", null);
+        Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", "1");
+        Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", "1");
+        Environment.SetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE", usageFixture);
+        Environment.SetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE", null);
+        Environment.SetEnvironmentVariable("BOB_EAR_POOL_EVERY_S", "1");
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", "0");
+        SeatDigest.ResetPool();
+        SeatDigest.Captured.Clear();
+        SeatDigest.CapturedMerges.Clear();
+        var poolAt = DateTime.UnixEpoch.AddSeconds(1_700_000_000);
+        Dictionary<string, object>? merge = null;
+        var skipLog = false;
+        try
+        {
+            if (!SeatDigest.PublishPool("marchhare", poolAt, _ => { }))
+            {
+                return 1;
+            }
+            Environment.SetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE", badUsageFixture);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", "1");
+            SeatDigest.Captured.Clear();
+            if (!SeatDigest.PublishPool("marchhare", poolAt.AddSeconds(2), line => skipLog = skipLog || line.Contains("skip=live-cli-session", StringComparison.Ordinal)))
+            {
+                return 1;
+            }
+            merge = SeatDigest.CapturedMerges.LastOrDefault();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BOB_GROK_AUTH_PATH", savedAuth);
+            Environment.SetEnvironmentVariable("BOB_XAI_WEEKLY_FIXTURE", savedBill);
+            Environment.SetEnvironmentVariable("BOB_DIGEST_CAPTURE", savedCapture);
+            Environment.SetEnvironmentVariable("BOB_EAR_SEAT_NO_AGENT", savedNoAgent);
+            Environment.SetEnvironmentVariable("BOB_GROK_USAGE_FIXTURE", savedUsageFixture);
+            Environment.SetEnvironmentVariable("BOB_EAR_SKIP_GROK_USAGE", savedSkipGrok);
+            Environment.SetEnvironmentVariable("BOB_EAR_POOL_EVERY_S", savedPoolEvery);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", savedLive);
+        }
+        Dictionary<string, object>? meter = null;
+        if (merge != null && merge.TryGetValue("xai_weekly", out var mObj) && mObj is Dictionary<string, object> md)
+        {
+            meter = md;
+        }
+        var remainOk = meter != null
+            && meter.TryGetValue("remaining_pct", out var rem)
+            && rem is int ri
+            && ri == 68;
+        var carryLog = SeatDigest.Captured.Any(line => line.Contains("grok-usage carry", StringComparison.Ordinal));
+        var ok = skipLog && carryLog && remainOk;
+        Console.WriteLine(ok ? "pool-grok-usage-live-skip=yes" : "pool-grok-usage-live-skip=no");
+        Console.WriteLine(skipLog ? "pool-grok-live-skip-log=yes" : "pool-grok-live-skip-log=no");
+        Console.WriteLine(carryLog ? "pool-grok-live-carry=yes" : "pool-grok-live-carry=no");
+        return ok ? 0 : 1;
+    }
+
+    static int PoolGrokUsagePartialSessions()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-grok-partial-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var sessions = Path.Combine(root, "active_sessions.json");
+        File.WriteAllText(sessions, "[{\"pid\":424242" + Environment.NewLine);
+        var savedFixture = Environment.GetEnvironmentVariable("BOB_EAR_GROK_ACTIVE_SESSIONS_FIXTURE");
+        var savedTreat = Environment.GetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE");
+        var savedLive = Environment.GetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE");
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_ACTIVE_SESSIONS_FIXTURE", sessions);
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE", "424242");
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", null);
+        var listedPidLive = false;
+        var inflightLive = false;
+        try
+        {
+            listedPidLive = GrokLiveSession.InteractiveCliSessionLive(out var reason)
+                && reason.Contains("live-cli-session", StringComparison.Ordinal);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE", null);
+            inflightLive = GrokLiveSession.InteractiveCliSessionLive(out _);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_ACTIVE_SESSIONS_FIXTURE", savedFixture);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE", savedTreat);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", savedLive);
+        }
+        var ok = listedPidLive && inflightLive;
+        Console.WriteLine(ok ? "pool-grok-partial-sessions=yes" : "pool-grok-partial-sessions=no");
+        Console.WriteLine(listedPidLive ? "pool-grok-partial-listed-pid=yes" : "pool-grok-partial-listed-pid=no");
+        Console.WriteLine(inflightLive ? "pool-grok-partial-inflight=yes" : "pool-grok-partial-inflight=no");
+        return ok ? 0 : 1;
+    }
+
+    static int PoolGrokUsageIdleAgentHost()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-grok-idle-ah-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var sessions = Path.Combine(root, "active_sessions.json");
+        File.WriteAllText(sessions, "[]" + Environment.NewLine);
+        var savedFixture = Environment.GetEnvironmentVariable("BOB_EAR_GROK_ACTIVE_SESSIONS_FIXTURE");
+        var savedLive = Environment.GetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE");
+        var savedTreat = Environment.GetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE");
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_ACTIVE_SESSIONS_FIXTURE", sessions);
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", null);
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE", null);
+        var idleAgentHostListed = false;
+        try
+        {
+            foreach (var proc in System.Diagnostics.Process.GetProcessesByName("agent-host"))
+            {
+                idleAgentHostListed = true;
+                File.WriteAllText(
+                    sessions,
+                    "[{\"session_id\":\"fr14896\",\"pid\":" + proc.Id + "}]" + Environment.NewLine);
+                break;
+            }
+            var skipped = GrokLiveSession.InteractiveCliSessionLive(out var reason);
+            var ok = !skipped && reason.Length == 0;
+            Console.WriteLine(ok ? "pool-grok-idle-agent-host=yes" : "pool-grok-idle-agent-host=no");
+            Console.WriteLine(idleAgentHostListed ? "pool-grok-idle-agent-host-seen=yes" : "pool-grok-idle-agent-host-seen=no");
+            Console.WriteLine(skipped ? "pool-grok-idle-agent-host-skip=yes" : "pool-grok-idle-agent-host-skip=no");
+            return ok ? 0 : 1;
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_ACTIVE_SESSIONS_FIXTURE", savedFixture);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", savedLive);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE", savedTreat);
+            try
+            {
+                Directory.Delete(root, true);
+            }
+            catch (Exception)
+            {
+            }
+        }
     }
 
     static int RemoveRosterGuard()

@@ -37,11 +37,15 @@
     existing (redqueen regression when TempRoot path was missing).
   - FR #14846: -LocalAppData and -WindowsTempRoot override pip/npm and
     Windows\Temp reclaim targets (pytest harnesses must pass disposable roots).
+  - FR #14889: when FreeGB is still under MinFreeGB after that, truncate
+    LocalAppData\NVIDIA\NvBackend\backend.log in place (SetLength 0) when the
+    file exceeds NvidiaBackendLogMinMB (default 256). Does not remove NVIDIA
+    trees or TEMP dirs.
 
   Never touches Ergo, ircd.yaml, secrets, the current seat session id, or
   running services. Pair with Clear-BobiverseJobWorktrees.ps1 for linked trees.
   When JobWorktrees prints FreeGB still low / removed=0, run this with -Reclaim
-  before filing a disk-capacity intake (FR #4192 / FR #4212 / FR #4864 / FR #4883 / FR #5154).
+  before filing a disk-capacity intake (FR #4192 / FR #4212 / FR #4864 / FR #4883 / FR #5154 / FR #14889).
 
 .EXAMPLE
   .\common\scripts\Clear-BobiverseSeatDisk.ps1 -Reclaim -KeepSessionId 0ee19a2a-...
@@ -63,6 +67,8 @@ param(
     [string]$WindowsTempRoot = '',
     [string]$CursorChatsRoot = '',
     [switch]$IncludeAiBackups,
+    [int]$NvidiaBackendLogMinMB = 256,
+    [string]$NvidiaNvBackendLog = '',
     [switch]$Reclaim,
     [switch]$Force
 )
@@ -118,6 +124,38 @@ function Remove-AgedPtPytestLeftovers {
     return $n
 }
 
+function Truncate-FileSafe([string]$Path, [string]$Why) {
+    if (-not (Test-Path -LiteralPath $Path)) { return 0 }
+    $item = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if (-not $item) { return 0 }
+    if ($item.PSIsContainer) { return 0 }
+    if ($item.Length -lt 1) { return 0 }
+    if ($WhatIfPreference) {
+        Write-Host "WhatIf: truncate $Path ($Why)"
+        return 1
+    }
+    if ($PSCmdlet.ShouldProcess($Path, "truncate ($Why)")) {
+        Write-Host "Truncating $Path ($Why)"
+        $fs = $null
+        try {
+            $fs = [System.IO.File]::Open(
+                ([System.IO.Path]::GetFullPath($Path)),
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::Write,
+                [System.IO.FileShare]::ReadWrite)
+            $fs.SetLength(0)
+            $fs.Flush()
+            return 1
+        } catch {
+            Write-Warning ("truncate failed {0}: {1}" -f $Path, $_.Exception.Message)
+            return 0
+        } finally {
+            if ($fs) { $fs.Dispose() }
+        }
+    }
+    return 0
+}
+
 function Remove-TreeSafe([string]$Path, [string]$Why) {
     if (-not (Test-Path -LiteralPath $Path)) { return 0 }
     if ($WhatIfPreference) {
@@ -150,6 +188,10 @@ if (-not $LocalAppData) {
 if (-not $WindowsTempRoot) {
     $WindowsTempRoot = 'C:\Windows\Temp'
 }
+$nvidiaBackendLog = $NvidiaNvBackendLog
+if (-not $nvidiaBackendLog) {
+    $nvidiaBackendLog = Join-Path $LocalAppData 'NVIDIA\NvBackend\backend.log'
+}
 
 $free = Get-FreeGB
 Write-Host ("FreeGB={0} MinFreeGB={1} Reclaim={2} Force={3}" -f $free, $MinFreeGB, [bool]$Reclaim, [bool]$Force)
@@ -165,6 +207,9 @@ $report = @(
     $WindowsTempRoot,
     $TempRoot
 )
+if ($nvidiaBackendLog) {
+    $report += (Split-Path -Parent $nvidiaBackendLog)
+}
 if ($AiRoot) {
     $report += $AiRoot
 }
@@ -458,10 +503,21 @@ if ($freeNow -lt $MinFreeGB) {
     }
 }
 
+# FR #14889: truncate unbounded NVIDIA NvBackend backend.log (keep file, drop bytes).
+$freeNow = Get-FreeGB
+$nvMinBytes = [Math]::Max(1, [int]$NvidiaBackendLogMinMB) * 1MB
+if ($freeNow -lt $MinFreeGB -and $nvidiaBackendLog -and (Test-Path -LiteralPath $nvidiaBackendLog)) {
+    $nvItem = Get-Item -LiteralPath $nvidiaBackendLog -ErrorAction SilentlyContinue
+    if ($nvItem -and -not $nvItem.PSIsContainer -and $nvItem.Length -ge $nvMinBytes) {
+        Write-Host ("FR #14889 truncate NVIDIA backend.log bytes={0} minMB={1}" -f $nvItem.Length, $NvidiaBackendLogMinMB)
+        $removed += Truncate-FileSafe $nvidiaBackendLog 'NVIDIA NvBackend backend.log (FR #14889)'
+    }
+}
+
 $freeNow = Get-FreeGB
 Write-Host ("Done removed_ops={0} FreeGB_now={1}" -f $removed, $freeNow)
 if ($freeNow -lt $MinFreeGB) {
-    Write-Warning ("FR #4192 / FR #4212 / FR #4226 / FR #4864 / FR #4883 / FR #5154 / FR #14843 / FR #14856: FreeGB={0} still below MinFreeGB={1} after SeatDisk reclaim (removed_ops={2}). Prefer a roomy drive for the job tree (e.g. D:\\...\\job-fr-N) or expand C: capacity; do not hand-delete C:\\ai\\* wt trees (FR #2727)." -f $freeNow, $MinFreeGB, $removed)
+    Write-Warning ("FR #4192 / FR #4212 / FR #4226 / FR #4864 / FR #4883 / FR #5154 / FR #14843 / FR #14856 / FR #14889: FreeGB={0} still below MinFreeGB={1} after SeatDisk reclaim (removed_ops={2}). Prefer a roomy drive for the job tree (e.g. D:\\...\\job-fr-N) or expand C: capacity; do not hand-delete C:\\ai\\* wt trees (FR #2727)." -f $freeNow, $MinFreeGB, $removed)
 
     # Ranked consumers so the next seat knows what still fills C: (live session / bin may remain).
     Write-Host '--- CRITICAL remaining consumers (GB) ---'

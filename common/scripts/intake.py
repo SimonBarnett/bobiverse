@@ -805,8 +805,12 @@ def resolve_skill_book(
     if raw:
         lower = raw.lower()
         if lower.endswith("skill.md") or "/.grok/skills/" in lower:
-            path = raw.lstrip("/")
+            path = _norm_repo_rel_path(raw)
             name = Path(path).parent.name or DEFAULT_SKILL_BOOK
+            key = str(name).lower()
+            # FR #14891: full skill_book paths must not keep common/ stubs for known books.
+            if key in SKILL_BOOK_PATHS:
+                return _product_or_bobiverse(key, SKILL_BOOK_PATHS[key])
             return _product_or_bobiverse(name, path)
         key = lower
         if key in SKILL_BOOK_PATHS:
@@ -3774,6 +3778,72 @@ def _norm_repo_rel_path(path: str) -> str:
     return p.lstrip("/")
 
 
+_COMMON_SKILL_STUB_RE = re.compile(
+    r"^common/\.grok/skills/([^/]+)/SKILL\.md$",
+    re.IGNORECASE,
+)
+
+
+def canonical_harvest_skill_book_path(
+    book: str,
+    path: str,
+    *,
+    repo: str = "",
+    title: str = "",
+    body: str = "",
+) -> tuple[str, str]:
+    """FR #14891: harvest promote paths must match ``resolve_skill_book`` (no common/ stubs)."""
+    book_s = str(book or "").strip()
+    book_l = book_s.lower()
+    path_n = _norm_repo_rel_path(path)
+    if book_l in SKILL_BOOK_PATHS:
+        canon = _norm_repo_rel_path(SKILL_BOOK_PATHS[book_l])
+        if path_n and path_n != canon:
+            return book_l, canon
+        if not path_n:
+            return book_l, canon
+    stub = _COMMON_SKILL_STUB_RE.match(path_n)
+    if stub:
+        stub_book = stub.group(1).lower()
+        if stub_book in SKILL_BOOK_PATHS:
+            canon = _norm_repo_rel_path(SKILL_BOOK_PATHS[stub_book])
+            if canon != path_n:
+                return stub_book, canon
+    resolved_book, resolved_path = resolve_skill_book(
+        skill_book=book_s or path_n,
+        title=title,
+        body=body,
+        repo=str(repo or ""),
+    )
+    resolved_n = _norm_repo_rel_path(resolved_path)
+    if path_n and resolved_n and path_n != resolved_n:
+        return resolved_book, resolved_n
+    return (resolved_book or book_s or book_l), path_n or resolved_n
+
+
+def remap_harvest_skill_file_paths(
+    files: list[dict] | None,
+    *,
+    old_path: str,
+    new_path: str,
+) -> list[dict]:
+    """Rewrite payload ``files[]`` when a caller stub path was canonicalized (FR #14891)."""
+    old_n = _norm_repo_rel_path(old_path)
+    new_n = _norm_repo_rel_path(new_path)
+    if not files or old_n == new_n:
+        return list(files or [])
+    out: list[dict] = []
+    for item in files or []:
+        if not isinstance(item, dict):
+            continue
+        row = dict(item)
+        p = _norm_repo_rel_path(str(row.get("path") or ""))
+        if p == old_n:
+            row["path"] = new_n
+        out.append(row)
+    return out
+
+
 def is_skill_tree_path(path: str) -> bool:
     """True when path is under a product ``.grok/skills/`` tree (FR #9180)."""
     p = _norm_repo_rel_path(path)
@@ -5605,6 +5675,70 @@ def monitor_idle_open_work_starve_still_active_for_intake() -> bool:
         return True
 
 
+def monitor_heal_receipt_incident_still_active_for_intake(title: str) -> bool:
+    """FR #14902: per-class live probe for closed heal reopen vs filed_after_heal."""
+    rc = receipt_class(title)
+    if rc == "monitor-idle-open-work":
+        return monitor_idle_open_work_starve_still_active_for_intake()
+    if rc == "monitor-idle-seats-missing-queue":
+        try:
+            import idle_seats_missing_queue_receipt as ismqr
+
+            return not bool(ismqr.missing_queue_monitor_healed())
+        except Exception:
+            return True
+    return False
+
+
+def _finish_skipped_open_monitor_receipt(
+    home: Path,
+    rec: dict[str, Any],
+    *,
+    url: str,
+    number: int,
+) -> dict[str, Any]:
+    """FR #14836: open monitor heal receipt already tracks the incident."""
+    rec["url"] = url
+    rec["number"] = number
+    rec["state"] = "filed"
+    rec["action"] = "skipped_open_monitor_receipt"
+    rec["queued"] = False
+    _save_record(home, rec)
+    return rec
+
+
+def _maybe_skip_open_monitor_heal_receipt_intake(
+    home: Path,
+    rec: dict[str, Any],
+    *,
+    title: str,
+    state: str,
+    url: str,
+    number: int,
+) -> dict[str, Any] | None:
+    """FR #14836: do not comment on an open monitor keeper each monitor cycle."""
+    rc = receipt_class(title)
+    st = (state or "open").lower()
+    if st != "open" or rc not in _MONITOR_RECEIPT_CLASSES_HEAL_REFILE:
+        return None
+    if rc == "monitor-idle-open-work":
+        if not monitor_idle_open_work_starve_still_active_for_intake():
+            return None
+    elif rc == "monitor-idle-seats-missing-queue":
+        try:
+            import idle_seats_missing_queue_receipt as ismqr
+
+            if ismqr.default_probe_live_report_usable():
+                return None
+        except Exception:
+            return None
+    else:
+        return None
+    return _finish_skipped_open_monitor_receipt(
+        home, rec, url=url, number=number
+    )
+
+
 def _maybe_reopen_monitor_idle_open_work_keeper_while_starved(
     home: Path,
     norm: dict,
@@ -5660,7 +5794,7 @@ def _skip_closed_monitor_idle_dedupe_hit(
     if (state or "open").lower() == "closed":
         # FR #14827 / #14831: closed keeper may reopen when starve persists;
         # otherwise intake files fresh after verified heal (filed_after_heal).
-        if monitor_idle_open_work_starve_still_active_for_intake():
+        if monitor_heal_receipt_incident_still_active_for_intake(title):
             return hit
         return None
     return hit
@@ -5724,10 +5858,12 @@ def _apply_dedupe_match(
     if callable(getter):
         state = str(getter(repo, number) or state or "open")
     state = (state or "open").lower()
+    initial_state = state
     action = "commented"
     if state == "closed":
-        if receipt_class(str(norm.get("title") or "")) in _MONITOR_RECEIPT_CLASSES_HEAL_REFILE:
-            if monitor_idle_open_work_starve_still_active_for_intake():
+        title_s_probe = str(norm.get("title") or "")
+        if receipt_class(title_s_probe) in _MONITOR_RECEIPT_CLASSES_HEAL_REFILE:
+            if monitor_heal_receipt_incident_still_active_for_intake(title_s_probe):
                 filer.reopen_issue(repo, number)
                 state = "open"
                 action = "reopened_starve_still_active"
@@ -5755,6 +5891,17 @@ def _apply_dedupe_match(
                 )
                 _save_record(home, rec)
                 return rec
+    if initial_state == "open":
+        skipped_open = _maybe_skip_open_monitor_heal_receipt_intake(
+            home,
+            rec,
+            title=str(norm.get("title") or ""),
+            state=state,
+            url=url,
+            number=number,
+        )
+        if skipped_open is not None:
+            return skipped_open
     if state == "closed":
         locked = False
         gl = getattr(filer, "get_issue_locked", None)
@@ -6247,6 +6394,13 @@ def file_submission(
                     title=title,
                     body=raw_body,
                     repo=str(repo or ""),
+                )
+                book, skill_path = canonical_harvest_skill_book_path(
+                    book,
+                    skill_path,
+                    repo=str(repo or ""),
+                    title=title,
+                    body=raw_body,
                 )
                 # FR #3959: bobiverse-* books tip on bobiverse, never ADD bob/ into product repos.
                 tip_repo = rewrite_harvest_repo_for_skill_book(str(repo or ""), book)
@@ -6847,6 +7001,13 @@ def file_submission(
                             title=title,
                             body=raw_body,
                             repo=str(repo or ""),
+                        )
+                        book, skill_path = canonical_harvest_skill_book_path(
+                            book,
+                            skill_path,
+                            repo=str(repo or ""),
+                            title=title,
+                            body=raw_body,
                         )
                         line = skill_source_lesson_line(title, raw_body)
                         if harvest_lesson_line_ends_with_ellipsis(line):
@@ -7468,7 +7629,19 @@ def ensure_bobiverse_harvest_skill_pr(
                 repo=str(repo or ""),
             )
             book_name = _b or book_name
+        lesson_body = "Lessons:\n- " + "\n- ".join(group_lessons)
+        book_name, path = canonical_harvest_skill_book_path(
+            book_name,
+            path,
+            repo=str(repo or ""),
+            title=f"harvest: {summary}",
+            body=lesson_body,
+        )
         group_files = list(files or []) if (not caller_path or path == caller_path) else []
+        if caller_path and caller_path != path:
+            group_files = remap_harvest_skill_file_paths(
+                files, old_path=caller_path, new_path=path
+            )
         return _ensure_harvest_skill_pr_one_book(
             home,
             tip_repo=tip_repo,
@@ -7485,11 +7658,23 @@ def ensure_bobiverse_harvest_skill_pr(
     primary: dict[str, Any] | None = None
     lesson_rows: list[dict[str, Any]] = []
     for idx, (tip_repo, book_name, path, group_lessons) in enumerate(book_groups):
+        lesson_body = "Lessons:\n- " + "\n- ".join(group_lessons)
+        book_name, path = canonical_harvest_skill_book_path(
+            book_name,
+            path,
+            repo=str(repo or ""),
+            title=f"harvest: {summary}",
+            body=lesson_body,
+        )
         group_files: list[dict] = []
         if caller_path and path == caller_path:
             group_files = list(files or [])
         elif not caller_path and idx == 0:
             group_files = list(files or [])
+        elif caller_path and caller_path != path and idx == 0:
+            group_files = remap_harvest_skill_file_paths(
+                files, old_path=caller_path, new_path=path
+            )
         child_iid = base_iid if idx == 0 else f"{base_iid}_bk{idx + 1}"
         line_summary = (
             str(group_lessons[0] or "")[:120]
