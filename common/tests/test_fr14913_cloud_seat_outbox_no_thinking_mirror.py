@@ -51,3 +51,11 @@ def test_append_seat_outbox_refuses_thinking(tmp_path: Path):
     wire = ecw.append_seat_outbox(box, "#flamingo", "ACK FR SimonBarnett/bobiverse#14913")
     assert "ACK FR" in wire
     assert "ACK FR" in box.read_text(encoding="utf-8")
+
+
+def test_append_seat_outbox_allows_cloud_monitoring(tmp_path: Path):
+    """Program cloud monitoring must still append; drain gate is separate (FR #14438)."""
+    box = tmp_path / "outbox.txt"
+    wire = ecw.append_seat_outbox(box, "#flamingo", "cloud: status RUNNING")
+    assert wire == "cloud: status RUNNING"
+    assert "cloud: status RUNNING" in box.read_text(encoding="utf-8")

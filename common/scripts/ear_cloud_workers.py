@@ -1610,10 +1610,10 @@ def seat_outbox_path(install_root: Path | str, nick: str) -> Path:
 
 def append_seat_outbox(path: Path, shop: str, payload: str) -> str:
     """Program ACK/NACK on receipt. Same file the ear relays."""
-    from outbox_io import outbox_append_refuse_reason, outbox_leading_newline_prefix
+    from outbox_io import outbox_leading_newline_prefix, outbox_program_append_refuse_reason
 
     text = (payload or "").strip()
-    if outbox_append_refuse_reason(text):
+    if outbox_program_append_refuse_reason(text):
         return ""
     path.parent.mkdir(parents=True, exist_ok=True)
     prefix = outbox_leading_newline_prefix(path)
