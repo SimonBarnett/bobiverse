@@ -73,6 +73,8 @@ public static class HostChecks
                 return PoolGrokUsageCarry();
             case "pool-grok-usage-live-skip":
                 return PoolGrokUsageLiveSkip();
+            case "pool-grok-usage-partial-sessions":
+                return PoolGrokUsagePartialSessions();
             case "remove-roster":
                 return RemoveRosterGuard();
             case "seat-reconnect-remove":
@@ -629,6 +631,40 @@ public static class HostChecks
         Console.WriteLine(ok ? "pool-grok-usage-live-skip=yes" : "pool-grok-usage-live-skip=no");
         Console.WriteLine(skipLog ? "pool-grok-live-skip-log=yes" : "pool-grok-live-skip-log=no");
         Console.WriteLine(carryLog ? "pool-grok-live-carry=yes" : "pool-grok-live-carry=no");
+        return ok ? 0 : 1;
+    }
+
+    static int PoolGrokUsagePartialSessions()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-grok-partial-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var sessions = Path.Combine(root, "active_sessions.json");
+        File.WriteAllText(sessions, "[{\"pid\":424242" + Environment.NewLine);
+        var savedFixture = Environment.GetEnvironmentVariable("BOB_EAR_GROK_ACTIVE_SESSIONS_FIXTURE");
+        var savedTreat = Environment.GetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE");
+        var savedLive = Environment.GetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE");
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_ACTIVE_SESSIONS_FIXTURE", sessions);
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE", "424242");
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", null);
+        var listedPidLive = false;
+        var inflightLive = false;
+        try
+        {
+            listedPidLive = GrokLiveSession.InteractiveCliSessionLive(out var reason)
+                && reason.Contains("live-cli-session", StringComparison.Ordinal);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE", null);
+            inflightLive = GrokLiveSession.InteractiveCliSessionLive(out _);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_ACTIVE_SESSIONS_FIXTURE", savedFixture);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE", savedTreat);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", savedLive);
+        }
+        var ok = listedPidLive && inflightLive;
+        Console.WriteLine(ok ? "pool-grok-partial-sessions=yes" : "pool-grok-partial-sessions=no");
+        Console.WriteLine(listedPidLive ? "pool-grok-partial-listed-pid=yes" : "pool-grok-partial-listed-pid=no");
+        Console.WriteLine(inflightLive ? "pool-grok-partial-inflight=yes" : "pool-grok-partial-inflight=no");
         return ok ? 0 : 1;
     }
 
