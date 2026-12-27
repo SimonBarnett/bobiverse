@@ -509,4 +509,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - A skip regression test must distinguish an operation that was not called from an operation that failed and reached the same fallback; use a valid distinct result or a call counter.
 <!-- harvest-tip:intake-in_98798553ee584793 -->
 - docs_mrb orphan on already-merged head: re-verify pytest on origin/main, skip mrb_merge_gate merge, DONE PASS with assigned PR URL
+<!-- harvest-tip:intake-in_52de5a203b1c40c2 MOVED from harvest PR #14921 -->
+- **DIRTY FIX fold post-reclaim WARN (MRB #14865 / intake in_52de5a203b1c40c2):** when folding `origin/main` into a DIRTY conflict-FIX tip, keep-both on `Clear-BobiverseSeatDisk.ps1` post-reclaim WARN FR lists (example keep #14856 + #14889); refresh contiguous `FreeGB=` hostile pins in `test_mrb4195_seat_disk_hostile.py` when main adds a sibling FR. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-lessons-eof -->
