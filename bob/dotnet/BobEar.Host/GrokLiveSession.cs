@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace BobEar.Host;
 
-/// <summary>FR #14887: detect interactive Grok CLI sessions so pool polls skip grok usage --json.</summary>
+/// <summary>FR #14887 / #14896: detect interactive Grok CLI sessions so pool polls skip grok usage --json.</summary>
 public static class GrokLiveSession
 {
     const string SkipReason = "live-cli-session";
@@ -28,17 +28,6 @@ public static class GrokLiveSession
         {
             reason = SkipReason;
             return true;
-        }
-        try
-        {
-            if (Process.GetProcessesByName("agent-host").Length > 0)
-            {
-                reason = SkipReason;
-                return true;
-            }
-        }
-        catch (Exception)
-        {
         }
         return false;
     }
@@ -171,11 +160,8 @@ public static class GrokLiveSession
         {
             using var proc = Process.GetProcessById(pid);
             var name = proc.ProcessName;
+            // FR #14896: idle agent-host.exe may persist after the last interactive session; only grok.exe blocks.
             if (name.Equals("grok", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            if (name.Equals("agent-host", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

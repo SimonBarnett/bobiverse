@@ -75,6 +75,8 @@ public static class HostChecks
                 return PoolGrokUsageLiveSkip();
             case "pool-grok-usage-partial-sessions":
                 return PoolGrokUsagePartialSessions();
+            case "pool-grok-usage-idle-agent-host":
+                return PoolGrokUsageIdleAgentHost();
             case "remove-roster":
                 return RemoveRosterGuard();
             case "seat-reconnect-remove":
@@ -666,6 +668,51 @@ public static class HostChecks
         Console.WriteLine(listedPidLive ? "pool-grok-partial-listed-pid=yes" : "pool-grok-partial-listed-pid=no");
         Console.WriteLine(inflightLive ? "pool-grok-partial-inflight=yes" : "pool-grok-partial-inflight=no");
         return ok ? 0 : 1;
+    }
+
+    static int PoolGrokUsageIdleAgentHost()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-grok-idle-ah-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var sessions = Path.Combine(root, "active_sessions.json");
+        File.WriteAllText(sessions, "[]" + Environment.NewLine);
+        var savedFixture = Environment.GetEnvironmentVariable("BOB_EAR_GROK_ACTIVE_SESSIONS_FIXTURE");
+        var savedLive = Environment.GetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE");
+        var savedTreat = Environment.GetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE");
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_ACTIVE_SESSIONS_FIXTURE", sessions);
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", null);
+        Environment.SetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE", null);
+        var idleAgentHostListed = false;
+        try
+        {
+            foreach (var proc in System.Diagnostics.Process.GetProcessesByName("agent-host"))
+            {
+                idleAgentHostListed = true;
+                File.WriteAllText(
+                    sessions,
+                    "[{\"session_id\":\"fr14896\",\"pid\":" + proc.Id + "}]" + Environment.NewLine);
+                break;
+            }
+            var skipped = GrokLiveSession.InteractiveCliSessionLive(out var reason);
+            var ok = !skipped && reason.Length == 0;
+            Console.WriteLine(ok ? "pool-grok-idle-agent-host=yes" : "pool-grok-idle-agent-host=no");
+            Console.WriteLine(idleAgentHostListed ? "pool-grok-idle-agent-host-seen=yes" : "pool-grok-idle-agent-host-seen=no");
+            Console.WriteLine(skipped ? "pool-grok-idle-agent-host-skip=yes" : "pool-grok-idle-agent-host-skip=no");
+            return ok ? 0 : 1;
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_ACTIVE_SESSIONS_FIXTURE", savedFixture);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_CLI_SESSION_LIVE", savedLive);
+            Environment.SetEnvironmentVariable("BOB_EAR_GROK_TREAT_PID_AS_LIVE", savedTreat);
+            try
+            {
+                Directory.Delete(root, true);
+            }
+            catch (Exception)
+            {
+            }
+        }
     }
 
     static int RemoveRosterGuard()
