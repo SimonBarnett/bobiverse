@@ -44,6 +44,8 @@ def test_seat_disk_script_pins_fr14861_mei_reclaim():
         "Remove-AgedWindowsTempMeiExtracts",
         "Get-LiveProcessModuleFileSet",
         "Test-MeiDirCitedByLiveModule",
+        "MeiModuleReadFailed",
+        "skip _MEI reclaim: process module list unreadable",
         "skip live _MEI",
     ):
         assert needle in text, needle
@@ -61,6 +63,8 @@ def test_seat_disk_reclaims_aged_mei_keeps_fresh(tmp_path: Path):
     (grok / "sessions").mkdir(parents=True)
     (grok / "downloads").mkdir()
     (grok / "bin").mkdir()
+    local = tmp_path / "LocalAppData"
+    local.mkdir()
     win_temp = tmp_path / "WinTemp"
     win_temp.mkdir()
 
@@ -95,6 +99,10 @@ def test_seat_disk_reclaims_aged_mei_keeps_fresh(tmp_path: Path):
             str(win_temp),
             "-CursorChatsRoot",
             str(tmp_path / "cursor-chats"),
+            "-LocalAppData",
+            str(local),
+            "-PtRoot",
+            str(tmp_path / "pt"),
             "-MinFreeGB",
             "1000",
             "-KeepSessionHours",

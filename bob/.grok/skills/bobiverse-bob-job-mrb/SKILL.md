@@ -505,4 +505,8 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - Before implementing mrb_merge_gate Depends-on hold FRs, run gate on the cited PR and grep test_fr14582_mrb_hold_depends_parent on main
 <!-- harvest-tip:intake-in_f7dd63bb34d0409c MOVED from harvest PR #14876 -->
 - **Stale vendored HTML asserts (MRB #14875 / SimonBarnett/bob-mcp#14875):** grep vendored `index.html` (or the page under test) for the string you assert, not retired section labels, before PASS on one-line test fixes (class `test_fr10080` HOME card). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_c47ba566532b44fc -->
+- A skip regression test must distinguish an operation that was not called from an operation that failed and reached the same fallback; use a valid distinct result or a call counter.
+<!-- harvest-tip:intake-in_98798553ee584793 -->
+- docs_mrb orphan on already-merged head: re-verify pytest on origin/main, skip mrb_merge_gate merge, DONE PASS with assigned PR URL
 <!-- harvest-lessons-eof -->

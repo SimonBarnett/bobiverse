@@ -43,7 +43,8 @@ LLM / Slab path remains valid when WinRM is down or FreeGB stays critical after 
 | Allowed | Forbidden |
 |---|---|
 | Stale job worktrees no running job uses (`Clear-BobiverseJobWorktrees.ps1`) | Worktrees for running jobs / live `.bobiverse-seat` with live pid (fresh marker) |
-| Aged TEMP leftovers (`bobiverse-*` / `fr-*` / `mrb-*` / `pytest-of-*` via SeatDisk), stale Windows\Temp `_MEI*` PyInstaller extracts (FR #14861), and aged dead-pid `C:\pt\p*` pytest trees on C: (FR #14843) | Seats themselves (`bob-worker.exe`, shop processes) |
+| Aged TEMP leftovers (`bobiverse-*` / `fr-*` / `mrb-*` / `pytest-of-*` via SeatDisk), stale Windows\Temp `_MEI*` PyInstaller extracts (FR #14861; fail closed when process modules unreadable), and aged dead-pid `C:\pt\p*` pytest trees on C: (FR #14843) | Seats themselves (`bob-worker.exe`, shop processes) |
+| Truncate `%LOCALAPPDATA%\NVIDIA\NvBackend\backend.log` when huge and FreeGB low (FR #14889) | Arbitrary NVIDIA TEMP trees (vscode/Outlook/NVIDIA dirs) |
 | Orphan `cdk.out` under job trees (FR #3717 `cmd rmdir`) | Install roots / product repos (`C:\ai\bob`, `C:\ai\jeeves`, ...) |
 | Orphan `Users\*\.grok\bob-bridge\worktrees\...\(fr|mrb|fix|uat|job)-*` leaves | `D:\ai` config trees the operator did not name |
 | | Ergo / `BobIrcd` / unrelated services |

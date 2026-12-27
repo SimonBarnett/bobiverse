@@ -1267,6 +1267,17 @@ switch -Regex ($bookName) {
         }
     }
 }
+# FR #14891: default common/ invent must not stub jeeves/bob/airc product books.
+if ($skillBookPath -match '(?i)^common/\.grok/skills/bobiverse-jeeves') {
+    $skillBookPath = "jeeves/.grok/skills/$bookName/SKILL.md"
+    Write-Host 'INFO FR #14891 redirect skill path to jeeves/ (was common/ stub)'
+} elseif ($skillBookPath -match '(?i)^common/\.grok/skills/bobiverse-airc') {
+    $skillBookPath = "airc/.grok/skills/$bookName/SKILL.md"
+    Write-Host 'INFO FR #14891 redirect skill path to airc/ (was common/ stub)'
+} elseif ($skillBookPath -match '(?i)^common/\.grok/skills/bobiverse-') {
+    $skillBookPath = "bob/.grok/skills/$bookName/SKILL.md"
+    Write-Host 'INFO FR #14891 redirect skill path to bob/ (was common/ stub)'
+}
 
 # FR #9180: -SkillFile -> owning skill_book_path (companions share the book directory).
 $files = @()

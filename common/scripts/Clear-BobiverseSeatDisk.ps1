@@ -38,11 +38,16 @@
   - FR #14861: reclaim stale PyInstaller _MEI* dirs under Windows\Temp older than
     -KeepTempHours when no live process module path cites the extract. Skip dirs
     still mapped by a running frozen onefile (bob-ear, jeeves, airc, ...).
+    Fail closed: skip all _MEI reclaim when any process Modules list is unreadable.
+  - FR #14889: when FreeGB is still under MinFreeGB after that, truncate
+    LocalAppData\NVIDIA\NvBackend\backend.log in place (SetLength 0) when the
+    file exceeds NvidiaBackendLogMinMB (default 256). Does not remove NVIDIA
+    trees or TEMP dirs.
 
   Never touches Ergo, ircd.yaml, secrets, the current seat session id, or
   running services. Pair with Clear-BobiverseJobWorktrees.ps1 for linked trees.
   When JobWorktrees prints FreeGB still low / removed=0, run this with -Reclaim
-  before filing a disk-capacity intake (FR #4192 / FR #4212 / FR #4864 / FR #4883 / FR #5154).
+  before filing a disk-capacity intake (FR #4192 / FR #4212 / FR #4864 / FR #4883 / FR #5154 / FR #14889).
 
 .EXAMPLE
   .\common\scripts\Clear-BobiverseSeatDisk.ps1 -Reclaim -KeepSessionId 0ee19a2a-...
@@ -64,6 +69,8 @@ param(
     [string]$WindowsTempRoot = '',
     [string]$CursorChatsRoot = '',
     [switch]$IncludeAiBackups,
+    [int]$NvidiaBackendLogMinMB = 256,
+    [string]$NvidiaNvBackendLog = '',
     [switch]$Reclaim,
     [switch]$Force
 )
@@ -108,6 +115,38 @@ function Remove-AgedPtPytestLeftovers {
     return $n
 }
 
+function Truncate-FileSafe([string]$Path, [string]$Why) {
+    if (-not (Test-Path -LiteralPath $Path)) { return 0 }
+    $item = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if (-not $item) { return 0 }
+    if ($item.PSIsContainer) { return 0 }
+    if ($item.Length -lt 1) { return 0 }
+    if ($WhatIfPreference) {
+        Write-Host "WhatIf: truncate $Path ($Why)"
+        return 1
+    }
+    if ($PSCmdlet.ShouldProcess($Path, "truncate ($Why)")) {
+        Write-Host "Truncating $Path ($Why)"
+        $fs = $null
+        try {
+            $fs = [System.IO.File]::Open(
+                ([System.IO.Path]::GetFullPath($Path)),
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::Write,
+                [System.IO.FileShare]::ReadWrite)
+            $fs.SetLength(0)
+            $fs.Flush()
+            return 1
+        } catch {
+            Write-Warning ("truncate failed {0}: {1}" -f $Path, $_.Exception.Message)
+            return 0
+        } finally {
+            if ($fs) { $fs.Dispose() }
+        }
+    }
+    return 0
+}
+
 function Remove-TreeSafe([string]$Path, [string]$Why) {
     if (-not (Test-Path -LiteralPath $Path)) { return 0 }
     if ($WhatIfPreference) {
@@ -123,6 +162,7 @@ function Remove-TreeSafe([string]$Path, [string]$Why) {
 }
 
 function Get-LiveProcessModuleFileSet {
+    $script:MeiModuleReadFailed = $false
     $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($proc in Get-Process -ErrorAction SilentlyContinue) {
         try {
@@ -131,7 +171,7 @@ function Get-LiveProcessModuleFileSet {
                 if ($fp) { [void]$set.Add($fp) }
             }
         } catch {
-            continue
+            $script:MeiModuleReadFailed = $true
         }
     }
     return $set
@@ -164,6 +204,10 @@ function Remove-AgedWindowsTempMeiExtracts {
         Where-Object { $_.Name -like '_MEI*' -and $_.LastWriteTime -lt $Cut })
     if ($candidates.Count -eq 0) { return 0 }
     $moduleFiles = Get-LiveProcessModuleFileSet
+    if ($script:MeiModuleReadFailed) {
+        Write-Host ("FR #14861 skip _MEI reclaim: process module list unreadable ($PassLabel)")
+        return 0
+    }
     $n = 0
     foreach ($mei in $candidates) {
         if (Test-MeiDirCitedByLiveModule -MeiDir $mei.FullName -ModuleFiles $moduleFiles) {
@@ -193,6 +237,10 @@ if (-not $LocalAppData) {
 if (-not $WindowsTempRoot) {
     $WindowsTempRoot = 'C:\Windows\Temp'
 }
+$nvidiaBackendLog = $NvidiaNvBackendLog
+if (-not $nvidiaBackendLog) {
+    $nvidiaBackendLog = Join-Path $LocalAppData 'NVIDIA\NvBackend\backend.log'
+}
 
 $free = Get-FreeGB
 Write-Host ("FreeGB={0} MinFreeGB={1} Reclaim={2} Force={3}" -f $free, $MinFreeGB, [bool]$Reclaim, [bool]$Force)
@@ -208,6 +256,9 @@ $report = @(
     $WindowsTempRoot,
     $TempRoot
 )
+if ($nvidiaBackendLog) {
+    $report += (Split-Path -Parent $nvidiaBackendLog)
+}
 if ($AiRoot) {
     $report += $AiRoot
 }
@@ -453,7 +504,7 @@ if ($freeNow -lt $MinFreeGB -and $CursorChatsRoot -and (Test-Path -LiteralPath $
 # Apply KeepTempHoursLow to known seat leftovers plus pip/pytest names.
 # Never wipe vscode / Outlook / NVIDIA / Diagnostics trees.
 $freeNow = Get-FreeGB
-if ($freeNow -lt $MinFreeGB -and $TempRoot -and (Test-Path -LiteralPath $TempRoot)) {
+if ($freeNow -lt $MinFreeGB) {
     $lowTemp = [Math]::Abs([int]$KeepTempHoursLow)
     if ($lowTemp -lt 1) { $lowTemp = 1 }
     $keepTempHi = [Math]::Abs([int]$KeepTempHours)
@@ -461,25 +512,27 @@ if ($freeNow -lt $MinFreeGB -and $TempRoot -and (Test-Path -LiteralPath $TempRoo
         $lowTemp = [Math]::Max(1, $keepTempHi - 1)
     }
     $tempCutLow = (Get-Date).AddHours(-1 * $lowTemp)
-    Write-Host ("FR #5154 third-pass user-TEMP KeepTempHoursLow={0}" -f $lowTemp)
     $lowPats = @(
         'bobiverse-*', 'fr-*', 'mrb-*', 'pytest-of-*', 'gh-pr*', 'pr-*',
         'pytest-*', 'pip-build-*', 'pip-install-*', 'pip-unpack*',
         'pip-ephem-wheel-cache-*', 'a-search-*', 'priority-branding-*'
     )
-    foreach ($pat in $lowPats) {
-        Get-ChildItem -LiteralPath $TempRoot -Directory -Force -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -like $pat -and $_.LastWriteTime -lt $tempCutLow } |
-            ForEach-Object {
-                $gitMarker = Join-Path $_.FullName '.git'
-                if (Test-Path -LiteralPath $gitMarker) {
-                    $sz = 0
-                    try { $sz = [math]::Round((Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1MB, 1) } catch { }
-                    Write-Host ("FR #8023 skip aged TEMP (low) with .git {0} (~{1} MB)" -f $_.FullName, $sz)
-                    return
+    if ($TempRoot -and (Test-Path -LiteralPath $TempRoot)) {
+        Write-Host ("FR #5154 third-pass user-TEMP KeepTempHoursLow={0}" -f $lowTemp)
+        foreach ($pat in $lowPats) {
+            Get-ChildItem -LiteralPath $TempRoot -Directory -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -like $pat -and $_.LastWriteTime -lt $tempCutLow } |
+                ForEach-Object {
+                    $gitMarker = Join-Path $_.FullName '.git'
+                    if (Test-Path -LiteralPath $gitMarker) {
+                        $sz = 0
+                        try { $sz = [math]::Round((Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1MB, 1) } catch { }
+                        Write-Host ("FR #8023 skip aged TEMP (low) with .git {0} (~{1} MB)" -f $_.FullName, $sz)
+                        return
+                    }
+                    $removed += Remove-TreeSafe $_.FullName ('aged user-TEMP (low) ' + $pat)
                 }
-                $removed += Remove-TreeSafe $_.FullName ('aged user-TEMP (low) ' + $pat)
-            }
+        }
     }
     if ($WindowsTempRoot -and (Test-Path -LiteralPath $WindowsTempRoot)) {
         Get-ChildItem -LiteralPath $WindowsTempRoot -File -Force -ErrorAction SilentlyContinue |
@@ -499,10 +552,21 @@ if ($freeNow -lt $MinFreeGB -and $TempRoot -and (Test-Path -LiteralPath $TempRoo
     $removed += Remove-AgedPtPytestLeftovers -Root $PtRoot -Cut $tempCutLow -PassLabel 'KeepTempHoursLow'
 }
 
+# FR #14889: truncate unbounded NVIDIA NvBackend backend.log (keep file, drop bytes).
+$freeNow = Get-FreeGB
+$nvMinBytes = [Math]::Max(1, [int]$NvidiaBackendLogMinMB) * 1MB
+if ($freeNow -lt $MinFreeGB -and $nvidiaBackendLog -and (Test-Path -LiteralPath $nvidiaBackendLog)) {
+    $nvItem = Get-Item -LiteralPath $nvidiaBackendLog -ErrorAction SilentlyContinue
+    if ($nvItem -and -not $nvItem.PSIsContainer -and $nvItem.Length -ge $nvMinBytes) {
+        Write-Host ("FR #14889 truncate NVIDIA backend.log bytes={0} minMB={1}" -f $nvItem.Length, $NvidiaBackendLogMinMB)
+        $removed += Truncate-FileSafe $nvidiaBackendLog 'NVIDIA NvBackend backend.log (FR #14889)'
+    }
+}
+
 $freeNow = Get-FreeGB
 Write-Host ("Done removed_ops={0} FreeGB_now={1}" -f $removed, $freeNow)
 if ($freeNow -lt $MinFreeGB) {
-    Write-Warning ("FR #4192 / FR #4212 / FR #4226 / FR #4864 / FR #4883 / FR #5154 / FR #14843 / FR #14861: FreeGB={0} still below MinFreeGB={1} after SeatDisk reclaim (removed_ops={2}). Prefer a roomy drive for the job tree (e.g. D:\\...\\job-fr-N) or expand C: capacity; do not hand-delete C:\\ai\\* wt trees (FR #2727)." -f $freeNow, $MinFreeGB, $removed)
+    Write-Warning ("FR #4192 / FR #4212 / FR #4226 / FR #4864 / FR #4883 / FR #5154 / FR #14843 / FR #14861 / FR #14889: FreeGB={0} still below MinFreeGB={1} after SeatDisk reclaim (removed_ops={2}). Prefer a roomy drive for the job tree (e.g. D:\\...\\job-fr-N) or expand C: capacity; do not hand-delete C:\\ai\\* wt trees (FR #2727)." -f $freeNow, $MinFreeGB, $removed)
 
     # Ranked consumers so the next seat knows what still fills C: (live session / bin may remain).
     Write-Host '--- CRITICAL remaining consumers (GB) ---'
