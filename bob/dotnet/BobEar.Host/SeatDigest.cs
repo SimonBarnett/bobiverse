@@ -248,6 +248,11 @@ public static class SeatDigest
         {
             return false;
         }
+        if (GrokLiveSession.InteractiveCliSessionLive(out var liveReason))
+        {
+            note("pool grok-usage skip=" + liveReason);
+            return false;
+        }
         if (!TryReadGrokUsageJson(out var usedPercent, out var resetsAt, out var readErr))
         {
             if (!string.IsNullOrWhiteSpace(readErr))
