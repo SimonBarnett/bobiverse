@@ -701,7 +701,8 @@ public sealed class SeatSession : IDisposable
         var runOutbox = Path.Combine(seatDir, "run", "outbox.txt");
         var runExisting = File.Exists(runOutbox) ? new FileInfo(runOutbox).Length : 0;
         File.WriteAllText(runOutbox + ".seatpos", runExisting.ToString());
-        var prompt = job.Raw + "\nYou are " + nick + ". The program already sent ACK " + job.Task + " " + job.Repo + "#" + job.Num + ". Do not send ACK. Finish by appending one line to " + outbox + ": PRIVMSG " + shop + " :DONE " + job.Task + " " + job.Repo + "#" + job.Num + " <pr-url> or PRIVMSG " + shop + " :GIVEUP " + job.Task + " " + job.Repo + "#" + job.Num + " reason=<the actual error>. Use the skill-dag MCP at https://bob-mcp.ntsa.uk/mcp.";
+        var outboxHelper = Path.Combine(installRoot, "scripts", "Add-BobiverseOutboxLine.ps1");
+        var prompt = job.Raw + "\nYou are " + nick + ". The program already sent ACK " + job.Task + " " + job.Repo + "#" + job.Num + ". Do not send ACK. Never append thinking, assistant prose, or chat summaries to the outbox. Append exactly one shop-wire line via " + outboxHelper + " -Path " + outbox + " -Line \"PRIVMSG " + shop + " :DONE " + job.Task + " " + job.Repo + "#" + job.Num + " <pr-url>\" (or GIVEUP with reason=). Use the skill-dag MCP at https://bob-mcp.ntsa.uk/mcp.";
         File.WriteAllText(Path.Combine(seatDir, "run", "prompt.txt"), prompt);
         var auth = SeatAuth.Provision(seatDir);
         if (auth.Error.Length > 0)
@@ -734,18 +735,16 @@ public sealed class SeatSession : IDisposable
             _logMovedUtc = DateTime.UtcNow;
         }
         void OnLine(string line) => Say(installRoot, nick, log, "agent-out nick=" + nick + " text=" + line);
-        var think = new AgentThink(outbox);
-        void Each(string line) => think.Push(line);
         Append(logPath, "--- " + DateTime.Now.ToString("HH:mm:ss") + " pid=" + launched.Process.Id + " job=" + job.Repo + "#" + job.Num + " ---");
         if (launched.Output != null)
         {
             var output = launched.Output;
-            new Thread(() => CopyAgent(output, logPath, OnLine, Each)) { IsBackground = true }.Start();
+            new Thread(() => CopyAgent(output, logPath, OnLine)) { IsBackground = true }.Start();
         }
         if (launched.Error != null)
         {
             var error = launched.Error;
-            new Thread(() => CopyAgent(error, logPath, OnLine, Each)) { IsBackground = true }.Start();
+            new Thread(() => CopyAgent(error, logPath, OnLine)) { IsBackground = true }.Start();
         }
         Say(installRoot, nick, log, "route nick=" + nick + " launcher=" + Path.GetFileName(agent) + " model=" + model + " job=" + job.Repo + "#" + job.Num + " grok-auth=seat agent-log=" + logPath);
         return "";
