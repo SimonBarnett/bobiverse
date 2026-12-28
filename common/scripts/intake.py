@@ -1111,7 +1111,13 @@ _MRB_SKILL_PLAYBOOK_RE = re.compile(
     # FR #14307: Weights/models_catalog MRB fold playbooks (class MRB #14284 / PR #14302).
     r"folding copilot-mrb.{0,160}copilot mcps map|"
     r"copilot mcps map.{0,120}all-false|"
-    r"project_agent_rows.{0,160}copilot.{0,120}mcps"
+    r"project_agent_rows.{0,160}copilot.{0,120}mcps|"
+    # FR #14924: FIX/MRB-seat wire lessons (class harvest tip in_bbda3ce87dbd40e8).
+    r"FIX after MRB FAIL|"
+    r"headRefOid matches worktree|"
+    r"confirm headRefOid.{0,80}worktree|"
+    r"push corrections on assigned PR tip.{0,160}DONE FIX|"
+    r"headRefOid.{0,160}targeted pytest.{0,80}DONE FIX"
     r")"
 )
 
