@@ -421,6 +421,8 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - **MRB bobairc columns (MRB #14813 / intake in_750270fca784468b):** Priority `columns` payloads use `tsize` for catalog table size and `size` for the column row; keep catalog.size and columns.size separate when reviewing DDL widen (trigger_code_id NVARCHAR(200) when COL_LENGTH under 400). Product landed in PR #14813. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_bea43795f524 MOVED from harvest PR #13796 -->
 - Pin resync enqueue reconcile with inspect.getsource anchor before the force-refresh merge block when offer-gap class #11390 fixes land in gitclaim.
+<!-- harvest-tip:intake-in_b515503420424486 MOVED from harvest PR #14929 -->
+- **idle_with_open_work clear_fingerprint (MRB #14928 / intake in_b515503420424486):** after PASS on idle_with_open_work receipt FRs, pin `clear_fingerprint_state` only on successful close with ops home wired from `ticket_closure` `ops_home(chair,digest)` (`test_fr14320_ticket_closure_idle_with_open_work_receipt`, `test_fr14702_idle_with_open_work_lifecycle`). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ee6a8da9f31e4572 MOVED from harvest PR #14850 -->
 - **Offer-gap MRB (MRB #14849 / intake in_ee6a8da9f31e4572):** mirror FR #14765 pin+unpin pair when a needs-walrus deploy FR mis-offers to the wrong cloud seat (hard-pin walrus on the deploy issue, unpin the offer-gap receipt). Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
 <!-- harvest-tip:intake-in_ens_474fe9882798 MOVED from harvest PR #13804 -->
