@@ -511,4 +511,6 @@ Generalised from 372 harvested lessons that never reached this book (audit for F
 - docs_mrb orphan on already-merged head: re-verify pytest on origin/main, skip mrb_merge_gate merge, DONE PASS with assigned PR URL
 <!-- harvest-tip:intake-in_52de5a203b1c40c2 MOVED from harvest PR #14921 -->
 - **DIRTY FIX fold post-reclaim WARN (MRB #14865 / intake in_52de5a203b1c40c2):** when folding `origin/main` into a DIRTY conflict-FIX tip, keep-both on `Clear-BobiverseSeatDisk.ps1` post-reclaim WARN FR lists (example keep #14856 + #14889); refresh contiguous `FreeGB=` hostile pins in `test_mrb4195_seat_disk_hostile.py` when main adds a sibling FR. Do not park under `common/.grok/skills/harvest` (CAST IRON forbids harvest-lesson MRB playbooks there).
+<!-- harvest-tip:intake-in_bd74dfc697664044 -->
+- When harvest files FIX-after-MRB-FAIL headRefOid/DONE FIX wire lessons, extend intake _MRB_SKILL_PLAYBOOK_RE so file_submission opens lesson(bobiverse-bob-job-mrb) not harvest; pin generic headRefOid prose negative.
 <!-- harvest-lessons-eof -->
