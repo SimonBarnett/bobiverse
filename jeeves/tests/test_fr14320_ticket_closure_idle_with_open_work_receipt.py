@@ -40,10 +40,10 @@ def test_poll_pass_runs_idle_with_open_work_reconcile(homes, monkeypatch):
 
     import idle_with_open_work_receipt as iwowr
 
-    calls: list[int] = []
+    captured: list[dict] = []
 
-    def fake_reconcile(*args, **kwargs):
-        calls.append(1)
+    def fake_reconcile(**kwargs):
+        captured.append(kwargs)
         return [{"action": "closed", "number": 14320}]
 
     monkeypatch.setattr(
@@ -53,7 +53,11 @@ def test_poll_pass_runs_idle_with_open_work_reconcile(homes, monkeypatch):
     args = argparse.Namespace(chair_home=str(chair), digest_home=str(digest))
     payload, code = tc.check(args)
     assert code == 0, payload
-    assert calls == [1]
+    assert len(captured) == 1
+    kw = captured[0]
+    assert kw.get("chair_home") == str(chair)
+    assert kw.get("digest_home") == str(digest)
+    assert kw.get("home") is not None
     assert payload.get("idle_with_open_work_receipt_auto_close") == [
         {"action": "closed", "number": 14320}
     ]

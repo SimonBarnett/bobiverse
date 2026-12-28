@@ -994,13 +994,25 @@ def _maybe_reconcile_queue_flow_missing_queue_receipts() -> list[dict[str, Any]]
         return []
 
 
-def _maybe_reconcile_idle_with_open_work_receipts() -> list[dict[str, Any]]:
-    """FR #14320: close monitor idle_with_open_work receipts when starve is gone."""
+def _maybe_reconcile_idle_with_open_work_receipts(
+    *,
+    chair: Path | None = None,
+    digest: Path | None = None,
+    ops: Path | None = None,
+) -> list[dict[str, Any]]:
+    """FR #14320 / #14925: close idle_with_open_work receipts; clear stall_filer fp."""
     try:
         _ensure_common_scripts_path()
         import idle_with_open_work_receipt as iwowr
 
-        return iwowr.reconcile_open_idle_with_open_work_receipts()
+        kw: dict[str, Any] = {}
+        if chair is not None:
+            kw["chair_home"] = str(chair)
+        if digest is not None:
+            kw["digest_home"] = str(digest)
+        if ops is not None:
+            kw["home"] = ops
+        return iwowr.reconcile_open_idle_with_open_work_receipts(**kw)
     except Exception as exc:  # noqa: BLE001
         _log(f"WARN idle-with-open-work-receipt reconcile: {type(exc).__name__}")
         return []
@@ -1274,7 +1286,9 @@ def check(args):
             _maybe_reconcile_queue_flow_missing_queue_receipts()
         )
         idle_with_open_work_receipt_close_results.extend(
-            _maybe_reconcile_idle_with_open_work_receipts()
+            _maybe_reconcile_idle_with_open_work_receipts(
+                chair=chair, digest=digest, ops=ops
+            )
         )
         idle_seats_missing_queue_receipt_close_results.extend(
             _maybe_reconcile_idle_seats_missing_queue_receipts()
