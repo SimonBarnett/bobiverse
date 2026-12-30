@@ -139,7 +139,7 @@ def test_fr5676_true_timeout_still_reports_124(monkeypatch):
     def fake_popen(*_a, **kw):
         return FakeProc()
 
-    def fake_stop(proc):
+    def fake_stop(proc, job=None):
         state["stopped"] = True
         proc.returncode = 1
 
@@ -160,6 +160,9 @@ def test_fr5676_true_timeout_still_reports_124(monkeypatch):
     )
     assert result.exit_code == 124
     assert "timeout" in (result.stderr or "")
+    deadline = time.monotonic() + 2.0
+    while not state["stopped"] and time.monotonic() < deadline:
+        time.sleep(0.02)
     assert state["stopped"] is True
 
 
@@ -249,14 +252,19 @@ def test_windows_cleanup_is_pid_scoped_and_bounded(monkeypatch):
     monkeypatch.setattr(ac, "os", SimpleNamespace(name="nt"))
     monkeypatch.setattr(ac.subprocess, "run", lambda args, **kw: calls.append((args, kw)))
     proc = SimpleNamespace(
-        pid=12345, kill=lambda: calls.append("kill"),
+        pid=12345,
+        poll=lambda: None,
+        kill=lambda: calls.append("kill"),
         wait=lambda **kw: calls.append(("wait", kw)),
     )
     ac._stop_shell_process(proc)
     args, kwargs = calls[0]
     assert args == ["taskkill.exe", "/PID", "12345", "/T", "/F"]
     assert kwargs["timeout"] == 5
-    assert calls[-1] == ("wait", {"timeout": 5})
+    deadline = time.monotonic() + 2.0
+    while not any(c[0] == "wait" for c in calls if isinstance(c, tuple)) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert any(c == ("wait", {"timeout": 5.0}) or c == ("wait", {"timeout": 5}) for c in calls)
 
 
 def test_generated_shell_id_is_stable_and_cancellable(monkeypatch):

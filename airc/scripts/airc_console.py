@@ -55,6 +55,8 @@ SHELL_OUTPUT_MAX_BYTES = 64_000
 # FR #4790: max out/err IRC lines per shell job before truncate marker (DONE still sent).
 SHELL_REPLY_MAX_IRC_LINES = 48
 SHELL_TIMEOUT_S = 120.0
+# FR #14558: cap kill/wait/teardown after the run timeout (native sqlcmd can block proc.wait).
+SHELL_STOP_GRACE_S = 8.0
 # FR #2632: per-Query pending shell commands (beyond the one in flight). Overflow
 # still fail-closes with busy DONE so Wait never hangs without a DONE (#2612).
 SHELL_PENDING_MAX = 8
@@ -3409,6 +3411,36 @@ class _WinJob:
         self.handle = 0
 
 
+def _join_thread_bounded(thread: threading.Thread, *, timeout_s: float) -> bool:
+    thread.join(timeout=timeout_s)
+    return not thread.is_alive()
+
+
+def _wait_process_bounded(proc: subprocess.Popen, *, timeout_s: float) -> None:
+    """FR #14558: never block the shell worker on a stuck native proc.wait (sqlcmd)."""
+    poll = getattr(proc, "poll", None)
+    if timeout_s <= 0 or (callable(poll) and poll() is not None):
+        return
+
+    def _body() -> None:
+        try:
+            proc.wait(timeout=timeout_s)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    thread = threading.Thread(target=_body, name="airc-sh-wait", daemon=True)
+    thread.start()
+    _join_thread_bounded(thread, timeout_s=timeout_s + 0.25)
+
+
+def _run_call_bounded(callable_obj: Callable[[], None], *, timeout_s: float) -> None:
+    if timeout_s <= 0:
+        return
+    thread = threading.Thread(target=callable_obj, name="airc-sh-stop", daemon=True)
+    thread.start()
+    _join_thread_bounded(thread, timeout_s=timeout_s)
+
+
 def _stop_shell_process(proc: subprocess.Popen, job: _WinJob | None = None) -> None:
     """Stop only this shell's tree; never wait on inherited stdout pipe handles."""
     win_job = job if job is not None else getattr(proc, "_airc_job", None)
@@ -3427,10 +3459,26 @@ def _stop_shell_process(proc: subprocess.Popen, job: _WinJob | None = None) -> N
         proc.kill()
     except OSError:
         pass
-    try:
-        proc.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        pass
+    _wait_process_bounded(proc, timeout_s=5.0)
+
+
+def _close_capture_handle(handle, *, timeout_s: float) -> None:
+    if handle is None:
+        return
+    if timeout_s <= 0:
+        return
+
+    def _body() -> None:
+        try:
+            handle.flush()
+        except OSError:
+            pass
+        try:
+            handle.close()
+        except OSError:
+            pass
+
+    _run_call_bounded(_body, timeout_s=timeout_s)
 
 
 def _read_shell_capture(path: str) -> bytes:
@@ -3470,6 +3518,7 @@ def run_shell_request(
     cancel = req.cancel_event or threading.Event()
     if cancel.is_set():
         return ShellOutcome(req.job_id, 130, "", "cancelled")
+    hard_deadline = time.monotonic() + float(timeout_s) + SHELL_STOP_GRACE_S
     # FR #5211: files instead of pipes so timeout does not wait on inherited EOF.
     # mkstemp (not NamedTemporaryFile): Windows exclusive lock blocks a second open.
     out_path = err_path = ""
@@ -3515,7 +3564,13 @@ def run_shell_request(
                 if reason.startswith("killed: timeout"):
                     cancel.wait(0.05)
                 if proc.poll() is None:
-                    _stop_shell_process(proc)
+                    stop_left = max(0.0, hard_deadline - time.monotonic())
+                    if stop_left > 0:
+
+                        def _stop_tree() -> None:
+                            _stop_shell_process(proc, job)
+
+                        _run_call_bounded(_stop_tree, timeout_s=min(SHELL_STOP_GRACE_S, stop_left))
                     stopped = True
             job.close()
         # FR #5676: deadline can fire in the same tick the direct child exits
@@ -3535,12 +3590,9 @@ def run_shell_request(
         out, out_clip = _clip_bytes(_read_shell_capture(out_path))
         err, err_clip = _clip_bytes(_read_shell_capture(err_path))
     finally:
+        close_left = max(0.0, hard_deadline - time.monotonic())
         for handle in (out_h, err_h):
-            if handle is not None:
-                try:
-                    handle.close()
-                except OSError:
-                    pass
+            _close_capture_handle(handle, timeout_s=close_left)
         for path in (out_path, err_path):
             if path:
                 try:
@@ -3915,6 +3967,20 @@ class ShellJobRunner:
             if self._dcc_listen.pop(key, None) is not None:
                 self.dcc_listen_events.append(f"cleared id={key} reason={reason}")
 
+    def _spawn_drain_thread_locked(self, key: str) -> None:
+        """Start a drain worker when queued commands have no live registered thread."""
+        q = self._pending.get(key)
+        if not q:
+            return
+        prev = self._threads.get(key)
+        if prev is not None and prev.is_alive():
+            return
+        thread = threading.Thread(
+            target=self._drain, args=(key,), name=f"airc-shell-{key}", daemon=True
+        )
+        self._threads[key] = thread
+        thread.start()
+
     def start(self, nick: str, command: str) -> str:
         key = nick.strip().lower()
         item = _ShellPending(command=command)
@@ -3934,11 +4000,7 @@ class ShellJobRunner:
                 overflow = False
                 q.append(item)
                 if not busy:
-                    t = threading.Thread(
-                        target=self._drain, args=(key,), name=f"airc-shell-{key}", daemon=True
-                    )
-                    self._threads[key] = t
-                    t.start()
+                    self._spawn_drain_thread_locked(key)
 
         if overflow:
             # FR #2612 / #2632: queue full - fail closed with DONE (Wait must not hang).
@@ -4171,6 +4233,9 @@ class ShellJobRunner:
             self._resume.pop((key, jid), None)
             self._resume_kind.pop((key, jid), None)
             self._dcc_listen.pop(jid, None)
+            # FR #14558: orphaned drain thread may still be stuck in run_shell_request;
+            # queued PRIVMSGs must not wait for a service restart.
+            self._spawn_drain_thread_locked(key)
         return True
 
     def continue_replies(self, nick: str, job_id: str, offset: int | None = None) -> bool:
