@@ -35,6 +35,8 @@
     warns and continues; does not abort the Clear run (attrib -R retry once).
   - FR #4197: when a registered tree is missing or its `.git` is gone, warn, keep
     unverifiable dirs, prune metadata, and continue.
+  - FR #14859: when a registered worktree path uses a drive letter that is not
+    present on this host, warn, skip metadata probes on that path, and continue.
   - FR #4988: job trees also live under Get-BobiverseJobWorktreeBase.
   - FR #8023: fail-closed local-work predicate (safe|has-work|unknown). Only
     `safe` trees are removable. Publication requires a successful
@@ -291,6 +293,21 @@ function Test-ProcessCitesPath([int]$ProcessId, [string]$FullPath) {
     return $false
 }
 
+function Test-WorktreeDriveAvailable {
+    param([string]$Path)
+    if (-not $Path) { return $false }
+    try {
+        $root = [System.IO.Path]::GetPathRoot($Path)
+        if (-not $root) { return $false }
+        if ($root.StartsWith('\\')) { return $true }
+        $letter = $root.TrimEnd('\').TrimEnd(':')
+        if (-not $letter) { return $false }
+        return ($null -ne (Get-PSDrive -Name $letter -ErrorAction SilentlyContinue))
+    } catch {
+        return $false
+    }
+}
+
 function Test-WorktreeProtected {
     param(
         [Parameter(Mandatory = $false, Position = 0)]
@@ -301,6 +318,9 @@ function Test-WorktreeProtected {
     try {
         $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
     } catch {
+        return $false
+    }
+    if (-not (Test-WorktreeDriveAvailable -Path $full)) {
         return $false
     }
     $marker = Join-Path $full '.bobiverse-seat'
@@ -760,6 +780,12 @@ function Invoke-ClearOneRepoRoot {
         foreach ($wt in $jobTrees) {
             $wtFull = $wt
             try { $wtFull = [IO.Path]::GetFullPath($wt).TrimEnd('\') } catch { }
+
+            if (-not (Test-WorktreeDriveAvailable -Path $wt)) {
+                Write-Warning ("FR #14859: worktree drive missing for {0}; prune metadata and continue" -f $wt)
+                $counts['kept-unverifiable']++
+                continue
+            }
 
             if (Test-WorktreeProtected -Path $wt -FullReclaim:$lowDisk) {
                 Write-Host "FR #2727/#4988 skip protected worktree $wt"
