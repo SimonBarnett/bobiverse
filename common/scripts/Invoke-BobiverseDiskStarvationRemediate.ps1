@@ -104,6 +104,23 @@ function Get-RemediationActionArray {
     return [object[]]$Steps.ToArray()
 }
 
+function ConvertTo-RemediationActionPsObjects {
+    param([object[]]$Actions)
+    if (-not $Actions -or $Actions.Count -eq 0) { return @() }
+    # FR #14860: PS 5.1 ConvertTo-Json turns a one-element hashtable[] into a bare object.
+    return @($Actions | ForEach-Object {
+            $step = $_
+            if ($step -is [hashtable]) {
+                $o = New-Object PSObject
+                foreach ($name in @($step.Keys)) {
+                    Add-Member -InputObject $o -MemberType NoteProperty -Name $name -Value $step[$name] -Force
+                }
+                return $o
+            }
+            return $step
+        })
+}
+
 function New-RemediationResult {
     param(
         [bool]$DryRun,
@@ -119,11 +136,48 @@ function New-RemediationResult {
   $h['reclaim_ran'] = [bool]$ReclaimRan
   $h['free_gb_before'] = $FreeGbBefore
   $h['free_gb_after'] = $FreeGbAfter
-  $h['actions'] = (Get-RemediationActionArray -Steps $Steps)
+  $h['actions'] = (ConvertTo-RemediationActionPsObjects -Actions (Get-RemediationActionArray -Steps $Steps))
   $h['min_free_gb'] = $MinFreeGB
   $h['target_met'] = [bool]$targetMet
   $h['ok'] = if ($DryRun) { $true } else { [bool]$ReclaimRan }
   return $h
+}
+
+function ConvertTo-RemediationResultJson {
+    param(
+        [hashtable]$Result,
+        [string]$Machine
+    )
+    $acts = $null
+    if ($Result.ContainsKey('actions')) {
+        $acts = @($Result['actions'])
+    }
+    $outer = @{}
+    foreach ($rk in @($Result.Keys)) {
+        if ($rk -eq 'actions') { continue }
+        $outer[$rk] = $Result[$rk]
+    }
+    $outObj = New-Object psobject
+    foreach ($k in @($outer.Keys | Sort-Object)) {
+        Add-Member -InputObject $outObj -MemberType NoteProperty -Name $k -Value $outer[$k] -Force
+    }
+    try {
+        $json = $outObj | ConvertTo-Json -Depth 6 -Compress
+    } catch {
+        return ('{"ok":false,"machine":"' + $Machine + '","error":"json-serialize-failed"}')
+    }
+    if ($null -eq $acts) { return $json }
+    try {
+        if ($acts.Count -le 1) {
+            $actsJson = if ($acts.Count -eq 0) { '[]' } else { '[' + (($acts[0] | ConvertTo-Json -Depth 5 -Compress)) + ']' }
+        } else {
+            $actsJson = ($acts | ConvertTo-Json -Depth 5 -Compress)
+        }
+    } catch {
+        return ('{"ok":false,"machine":"' + $Machine + '","error":"json-serialize-failed"}')
+    }
+    if ($json -eq '{}') { return ('{"actions":' + $actsJson + '}') }
+    return ($json.TrimEnd('}') + ',"actions":' + $actsJson + '}')
 }
 
 function ConvertTo-RemediationResultHashtable {
@@ -376,16 +430,7 @@ if ($null -eq $result) {
 }
 
 $result = ConvertTo-RemediationResultHashtable -Result $result
-# Prefer pscustomobject so ConvertTo-Json emits a JSON object (not Keys/Values).
-$outObj = New-Object psobject
-foreach ($k in @($result.Keys)) {
-    Add-Member -InputObject $outObj -MemberType NoteProperty -Name $k -Value $result[$k] -Force
-}
-try {
-    $outObj | ConvertTo-Json -Depth 6 -Compress
-} catch {
-    Write-Output ('{"ok":false,"machine":"' + $mach + '","error":"json-serialize-failed"}')
-}
+Write-Output (ConvertTo-RemediationResultJson -Result $result -Machine $mach)
 $exitFail = $false
 if ($result.ContainsKey('error') -and $result['error']) { $exitFail = $true }
 elseif ($result.ContainsKey('ok') -and -not [bool]$result['ok']) { $exitFail = $true }
