@@ -29,7 +29,7 @@ def test_mrb14781_activation_include_docs_and_par_comment_contiguous():
 
 def test_mrb14781_link_exec_errmsgs_and_no_legacy_activation_setters():
     text = PROC.read_text(encoding="utf-8")
-    assert "ERRMSG 10 WHERE :RETVAL <= 0;" in text
+    assert "ERRMSG 901 WHERE :RETVAL <= 0;" in text
     assert "ERROR: EXEC record was not linked" in text
     assert "ERROR: linked EXEC has no ENAME" in text
     assert "ERROR: linked EXEC has no TYPE" in text

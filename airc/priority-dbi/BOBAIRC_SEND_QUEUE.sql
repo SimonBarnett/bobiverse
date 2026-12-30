@@ -1,0 +1,9 @@
+-- Work queue for BOBAIRC_SEND tree walk (FR #14732). Install on the Priority system DB.
+IF OBJECT_ID('dbo.BOBAIRC_SEND_QUEUE', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.BOBAIRC_SEND_QUEUE (
+        QEXEC INT NOT NULL,
+        DONE  CHAR(1) NOT NULL DEFAULT ' ',
+        CONSTRAINT PK_BOBAIRC_SEND_QUEUE PRIMARY KEY (QEXEC)
+    );
+END;

@@ -55,6 +55,12 @@ def test_fr7426_airc_msi_workflow_exists_and_pins():
     assert "SKIP.json" in text
     assert "value not printed" in text.lower() or "never printed" in text.lower() or "not printed" in text
     assert "MANIFEST would contain Ergo PASS" in text or "refuse: MANIFEST" in text
+    # FR #14091: console NickServ GUID via repo secret (same PR soft-skip / fail-closed belt).
+    assert "AIRC_PACK_CONSOLE_PASSWORD" in text
+    assert "secrets.AIRC_PACK_CONSOLE_PASSWORD" in text
+    assert "config/console.password" in text or "config\\console.password" in text
+    assert "console_password_embedded" in text
+    assert "MANIFEST would contain console PASS" in text
     assert PACK.is_file()
     assert FETCH_WIX.is_file()
 
