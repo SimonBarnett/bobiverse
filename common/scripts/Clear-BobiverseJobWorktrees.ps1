@@ -96,6 +96,33 @@ function Get-FreeGB([string]$Path) {
     return [math]::Round(([double]$d.Free) / 1GB, 2)
 }
 
+function Test-BobiverseWorktreeDriveAvailable {
+    param([string]$Path)
+    if (-not $Path) { return $false }
+    try {
+        $root = [System.IO.Path]::GetPathRoot($Path)
+        if (-not $root) { return $false }
+        if ($root.StartsWith('\\')) { return $true }
+        $letter = $root.TrimEnd('\').TrimEnd(':')
+        if (-not $letter) { return $false }
+        $null = Get-PSDrive -Name $letter -ErrorAction Stop
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Test-BobiverseLiteralPathExists {
+    param([string]$Path)
+    if (-not $Path) { return $false }
+    if (-not (Test-BobiverseWorktreeDriveAvailable -Path $Path)) { return $false }
+    try {
+        return Test-Path -LiteralPath $Path
+    } catch {
+        return $false
+    }
+}
+
 function Test-IsOperatorOrNonJobLeaf([string]$Leaf) {
     if (-not $Leaf) { return $true }
     if ($Leaf -match '(?i)^wt-bob-main($|-)') { return $true }
@@ -298,13 +325,14 @@ function Test-WorktreeProtected {
         [switch]$FullReclaim
     )
     if (-not $Path) { return $false }
+    if (-not (Test-BobiverseWorktreeDriveAvailable -Path $Path)) { return $false }
     try {
         $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
     } catch {
         return $false
     }
     $marker = Join-Path $full '.bobiverse-seat'
-    if (Test-Path -LiteralPath $marker) {
+    if (Test-BobiverseLiteralPathExists -Path $marker) {
         $seatPid = 0
         $parseOk = $false
         try {
@@ -644,6 +672,7 @@ function Invoke-ClearOneRepoRoot {
         'kept-remove-failed' = 0
         'kept-unverifiable' = 0
         skipped_protected = 0
+        'skipped-missing-drive' = 0
     }
 
     try {
@@ -758,6 +787,11 @@ function Invoke-ClearOneRepoRoot {
         $protectedTrees = New-Object System.Collections.Generic.List[string]
 
         foreach ($wt in $jobTrees) {
+            if (-not (Test-BobiverseWorktreeDriveAvailable -Path $wt)) {
+                Write-Warning ("FR #14859: worktree drive missing for {0}; skip and continue" -f $wt)
+                $counts['skipped-missing-drive']++
+                continue
+            }
             $wtFull = $wt
             try { $wtFull = [IO.Path]::GetFullPath($wt).TrimEnd('\') } catch { }
 
@@ -888,6 +922,12 @@ function Invoke-ClearOneRepoRoot {
             }
             if (-not $PSCmdlet.ShouldProcess($p, 'git worktree remove')) { continue }
 
+            if (-not (Test-BobiverseWorktreeDriveAvailable -Path $p)) {
+                Write-Warning ("FR #14859: worktree drive missing for {0}; prune metadata and continue" -f $p)
+                $counts['skipped-missing-drive']++
+                continue
+            }
+
             if (Test-WorktreeProtected -Path $p -FullReclaim:$lowDisk) {
                 Write-Host ("FR #8023 recheck: now protected, skip {0}" -f $p)
                 $counts['kept-active']++
@@ -907,11 +947,11 @@ function Invoke-ClearOneRepoRoot {
             # One broken registration must not abort the rest of the Clear run. FR #2460 + FR #4197.
 
             $gitMarker = Join-Path $p '.git'
-            if (-not (Test-Path -LiteralPath $p)) {
+            if (-not (Test-BobiverseLiteralPathExists -Path $p)) {
                 Write-Warning ("FR #4197: worktree path missing for {0}; prune metadata and continue" -f $p)
                 continue
             }
-            if (-not (Test-Path -LiteralPath $gitMarker)) {
+            if (-not (Test-BobiverseLiteralPathExists -Path $gitMarker)) {
                 Write-Warning ("FR #4197/#8023: .git missing for {0}; keep as unknown and continue" -f $p)
                 $counts['kept-unknown-git']++
                 continue
@@ -1197,8 +1237,8 @@ function Invoke-ClearOneRepoRoot {
         }
 
         $freeAfter = Get-FreeGB $RootFull
-        Write-Host ("Done removed={0} FreeGB_now={1} kept-dirty={2} kept-unpushed={3} kept-unknown-git={4} kept-unknown-job={5} kept-active={6} kept-remove-failed={7} skipped_protected={8}" -f `
-            $counts.removed, $freeAfter, $counts['kept-dirty'], $counts['kept-unpushed'], $counts['kept-unknown-git'], $counts['kept-unknown-job'], $counts['kept-active'], $counts['kept-remove-failed'], $counts.skipped_protected)
+        Write-Host ("Done removed={0} FreeGB_now={1} kept-dirty={2} kept-unpushed={3} kept-unknown-git={4} kept-unknown-job={5} kept-active={6} kept-remove-failed={7} skipped_protected={8} skipped-missing-drive={9}" -f `
+            $counts.removed, $freeAfter, $counts['kept-dirty'], $counts['kept-unpushed'], $counts['kept-unknown-git'], $counts['kept-unknown-job'], $counts['kept-active'], $counts['kept-remove-failed'], $counts.skipped_protected, $counts['skipped-missing-drive'])
 
         if (($freeAfter -lt $MinFreeGB) -and (-not $WhatIfPreference) -and (-not $SkipSeatDisk)) {
             $seatDisk = $SeatDiskScript
