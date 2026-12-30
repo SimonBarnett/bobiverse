@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
   Idempotent IIS URL Rewrite rules for bobcallback on 127.0.0.1:7700
-  (report, digest, git, intake, jira, hours, models, gitlocal, mcp, jeeves appliance). Site default: irc-ntsa.
+  (report, digest, git, intake, airc, jira, hours, models, gitlocal, mcp, jeeves appliance). Site default: irc-ntsa.
   FR #9246: after rules, GET Backend/bob/v1/report (WARN when down; -RequireBackend fails; -SkipBackendProbe for tests).
   FR #9273 / #9585: BobModelsWebhook forwards GET|HEAD|POST|PUT (grouped); post-install also probes PUT /bob/v1/models (Weights Save; live IIS HTML 404 means re-run this script on walrus).
 #>
@@ -48,6 +48,8 @@ $rules = @(
     @{ Name = 'BobReportWebhook'; Match = '^bob/v1/report$'; Url = "$Backend/bob/v1/report" },
     @{ Name = 'BobReportWsWebhook'; Match = '^bob/v1/report/ws$'; Url = "$Backend/bob/v1/report/ws" },
     @{ Name = 'BobDigestWebhook'; Match = '^bob/v1/digest$'; Url = "$Backend/bob/v1/digest" },
+    # FR #14734: airc webhook kinds (/procedure, /form, /interface, /report, ...).
+    @{ Name = 'BobAircWebhook'; Match = '^bob/v1/airc'; Url = "$Backend/bob/v1/airc" },
     @{ Name = 'BobGitWebhook'; Match = '^bob/v1/git$'; Url = "$Backend/bob/v1/git" },
     @{ Name = 'BobGitcustWebhook'; Match = '^bob/v1/gitcust$'; Url = "$Backend/bob/v1/gitcust" },
     @{ Name = 'BobIntakeWebhook'; Match = '^bob/v1/intake'; Url = "$Backend/bob/v1/intake" },
@@ -77,6 +79,10 @@ $rewriteXml = @"
         <rule name="BobDigestWebhook" stopProcessing="true">
           <match url="^bob/v1/digest$" ignoreCase="true" />
           <action type="Rewrite" url="$Backend/bob/v1/digest" />
+        </rule>
+        <rule name="BobAircWebhook" stopProcessing="true">
+          <match url="^bob/v1/airc(.*)" ignoreCase="true" />
+          <action type="Rewrite" url="$Backend/bob/v1/airc{R:1}" />
         </rule>
         <rule name="BobGitWebhook" stopProcessing="true">
           <match url="^bob/v1/git$" ignoreCase="true" />
@@ -362,6 +368,15 @@ function Get-BobOwnedRuleXml {
         </rule>
 "@
         }
+        'BobAircWebhook' {
+            # FR #14734: airc webhook kinds under /bob/v1/airc/* -> bobcallback :7700.
+            return @"
+        <rule name="BobAircWebhook" stopProcessing="true">
+          <match url="^bob/v1/airc(.*)" ignoreCase="true" />
+          <action type="Rewrite" url="$BackendUrl/bob/v1/airc{R:1}" />
+        </rule>
+"@
+        }
         'BobGitWebhook' {
             return @"
         <rule name="BobGitWebhook" stopProcessing="true">
@@ -554,6 +569,7 @@ $script:BobOwnedRuleNames = @(
     'BobReportWebhook',
     'BobReportWsWebhook',
     'BobDigestWebhook',
+    'BobAircWebhook',
     'BobGitWebhook',
     'BobGitcustWebhook',
     'BobIntakeWebhook',
