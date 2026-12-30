@@ -257,6 +257,15 @@ if ($Sasl) { $argsList += '--sasl' } else {
 }
 if ($SelfTest) { $argsList += '--selftest' }
 
+# FR #14643: child-owned fleet log (NSSM AppStdout alone is not enough on legacy boxes).
+if ($ServiceMode) {
+    $fleetLogDir = Join-Path $RepoRoot 'logs'
+    New-Item -ItemType Directory -Force -Path $fleetLogDir | Out-Null
+    $fleetLog = Join-Path $fleetLogDir 'airc-console.log'
+    $argsList += @('--log-file', $fleetLog)
+    Write-Host "INFO FR #14643 service log-file=$fleetLog"
+}
+
 Write-Host ("INFO Start-AircConsole ServiceMode={0} home={1} sasl={2} scriptDir={3}" -f [bool]$ServiceMode, $ConsoleHome, [bool]$Sasl, $scriptDir)
 & $Python @argsList
 exit $LASTEXITCODE
