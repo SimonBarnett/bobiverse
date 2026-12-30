@@ -35,6 +35,10 @@
     whose pid is not live. C:\pt is not an install root; never delete AiRoot.
   - FR #14846: -LocalAppData and -WindowsTempRoot override pip/npm and
     Windows\Temp reclaim targets (pytest harnesses must pass disposable roots).
+  - FR #14861: reclaim stale PyInstaller _MEI* dirs under Windows\Temp older than
+    -KeepTempHours when no live process module path cites the extract. Skip dirs
+    still mapped by a running frozen onefile (bob-ear, jeeves, airc, ...).
+    Fail closed: skip all _MEI reclaim when any process Modules list is unreadable.
   - FR #14889: when FreeGB is still under MinFreeGB after that, truncate
     LocalAppData\NVIDIA\NvBackend\backend.log in place (SetLength 0) when the
     file exceeds NvidiaBackendLogMinMB (default 256). Does not remove NVIDIA
@@ -155,6 +159,64 @@ function Remove-TreeSafe([string]$Path, [string]$Why) {
         return 1
     }
     return 0
+}
+
+function Get-LiveProcessModuleFileSet {
+    $script:MeiModuleReadFailed = $false
+    $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($proc in Get-Process -ErrorAction SilentlyContinue) {
+        try {
+            foreach ($mod in $proc.Modules) {
+                $fp = $mod.FileName
+                if ($fp) { [void]$set.Add($fp) }
+            }
+        } catch {
+            $script:MeiModuleReadFailed = $true
+        }
+    }
+    return $set
+}
+
+function Test-MeiDirCitedByLiveModule {
+    param(
+        [string]$MeiDir,
+        [System.Collections.Generic.HashSet[string]]$ModuleFiles
+    )
+    $root = $MeiDir.TrimEnd('\')
+    $prefix = $root + '\'
+    foreach ($fp in $ModuleFiles) {
+        if ($fp.Equals($root, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+        if ($fp.Length -gt $root.Length -and $fp.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Remove-AgedWindowsTempMeiExtracts {
+    param(
+        [string]$Root,
+        [datetime]$Cut,
+        [string]$PassLabel
+    )
+    if (-not $Root -or -not (Test-Path -LiteralPath $Root)) { return 0 }
+    $candidates = @(Get-ChildItem -LiteralPath $Root -Directory -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like '_MEI*' -and $_.LastWriteTime -lt $Cut })
+    if ($candidates.Count -eq 0) { return 0 }
+    $moduleFiles = Get-LiveProcessModuleFileSet
+    if ($script:MeiModuleReadFailed) {
+        Write-Host ("FR #14861 skip _MEI reclaim: process module list unreadable ($PassLabel)")
+        return 0
+    }
+    $n = 0
+    foreach ($mei in $candidates) {
+        if (Test-MeiDirCitedByLiveModule -MeiDir $mei.FullName -ModuleFiles $moduleFiles) {
+            Write-Host ("FR #14861 skip live _MEI {0} ($PassLabel)" -f $mei.FullName)
+            continue
+        }
+        $n += Remove-TreeSafe $mei.FullName ("aged Windows\\Temp _MEI extract ($PassLabel)")
+    }
+    return $n
 }
 
 if (-not $GrokHome) {
@@ -311,6 +373,7 @@ if ($TempRoot -and (Test-Path -LiteralPath $TempRoot)) {
 }
 
 $removed += Remove-AgedPtPytestLeftovers -Root $PtRoot -Cut $tempCut -PassLabel 'KeepTempHours'
+$removed += Remove-AgedWindowsTempMeiExtracts -Root $WindowsTempRoot -Cut $tempCut -PassLabel 'FR #14861 KeepTempHours'
 
 if ($IncludeAiBackups -and $AiRoot -and (Test-Path -LiteralPath $AiRoot)) {
     Get-ChildItem -LiteralPath $AiRoot -Directory -Filter 'backup-*' -ErrorAction SilentlyContinue |
@@ -441,7 +504,7 @@ if ($freeNow -lt $MinFreeGB -and $CursorChatsRoot -and (Test-Path -LiteralPath $
 # Apply KeepTempHoursLow to known seat leftovers plus pip/pytest names.
 # Never wipe vscode / Outlook / NVIDIA / Diagnostics trees.
 $freeNow = Get-FreeGB
-if ($freeNow -lt $MinFreeGB -and $TempRoot -and (Test-Path -LiteralPath $TempRoot)) {
+if ($freeNow -lt $MinFreeGB) {
     $lowTemp = [Math]::Abs([int]$KeepTempHoursLow)
     if ($lowTemp -lt 1) { $lowTemp = 1 }
     $keepTempHi = [Math]::Abs([int]$KeepTempHours)
@@ -449,25 +512,27 @@ if ($freeNow -lt $MinFreeGB -and $TempRoot -and (Test-Path -LiteralPath $TempRoo
         $lowTemp = [Math]::Max(1, $keepTempHi - 1)
     }
     $tempCutLow = (Get-Date).AddHours(-1 * $lowTemp)
-    Write-Host ("FR #5154 third-pass user-TEMP KeepTempHoursLow={0}" -f $lowTemp)
     $lowPats = @(
         'bobiverse-*', 'fr-*', 'mrb-*', 'pytest-of-*', 'gh-pr*', 'pr-*',
         'pytest-*', 'pip-build-*', 'pip-install-*', 'pip-unpack*',
         'pip-ephem-wheel-cache-*', 'a-search-*', 'priority-branding-*'
     )
-    foreach ($pat in $lowPats) {
-        Get-ChildItem -LiteralPath $TempRoot -Directory -Force -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -like $pat -and $_.LastWriteTime -lt $tempCutLow } |
-            ForEach-Object {
-                $gitMarker = Join-Path $_.FullName '.git'
-                if (Test-Path -LiteralPath $gitMarker) {
-                    $sz = 0
-                    try { $sz = [math]::Round((Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1MB, 1) } catch { }
-                    Write-Host ("FR #8023 skip aged TEMP (low) with .git {0} (~{1} MB)" -f $_.FullName, $sz)
-                    return
+    if ($TempRoot -and (Test-Path -LiteralPath $TempRoot)) {
+        Write-Host ("FR #5154 third-pass user-TEMP KeepTempHoursLow={0}" -f $lowTemp)
+        foreach ($pat in $lowPats) {
+            Get-ChildItem -LiteralPath $TempRoot -Directory -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -like $pat -and $_.LastWriteTime -lt $tempCutLow } |
+                ForEach-Object {
+                    $gitMarker = Join-Path $_.FullName '.git'
+                    if (Test-Path -LiteralPath $gitMarker) {
+                        $sz = 0
+                        try { $sz = [math]::Round((Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1MB, 1) } catch { }
+                        Write-Host ("FR #8023 skip aged TEMP (low) with .git {0} (~{1} MB)" -f $_.FullName, $sz)
+                        return
+                    }
+                    $removed += Remove-TreeSafe $_.FullName ('aged user-TEMP (low) ' + $pat)
                 }
-                $removed += Remove-TreeSafe $_.FullName ('aged user-TEMP (low) ' + $pat)
-            }
+        }
     }
     if ($WindowsTempRoot -and (Test-Path -LiteralPath $WindowsTempRoot)) {
         Get-ChildItem -LiteralPath $WindowsTempRoot -File -Force -ErrorAction SilentlyContinue |
@@ -482,6 +547,7 @@ if ($freeNow -lt $MinFreeGB -and $TempRoot -and (Test-Path -LiteralPath $TempRoo
                     $removed += Remove-TreeSafe $_.FullName ('aged Windows\\Temp dir (low) ' + $pat)
                 }
         }
+        $removed += Remove-AgedWindowsTempMeiExtracts -Root $WindowsTempRoot -Cut $tempCutLow -PassLabel 'FR #14861 KeepTempHoursLow'
     }
     $removed += Remove-AgedPtPytestLeftovers -Root $PtRoot -Cut $tempCutLow -PassLabel 'KeepTempHoursLow'
 }
@@ -500,7 +566,7 @@ if ($freeNow -lt $MinFreeGB -and $nvidiaBackendLog -and (Test-Path -LiteralPath 
 $freeNow = Get-FreeGB
 Write-Host ("Done removed_ops={0} FreeGB_now={1}" -f $removed, $freeNow)
 if ($freeNow -lt $MinFreeGB) {
-    Write-Warning ("FR #4192 / FR #4212 / FR #4226 / FR #4864 / FR #4883 / FR #5154 / FR #14843 / FR #14889: FreeGB={0} still below MinFreeGB={1} after SeatDisk reclaim (removed_ops={2}). Prefer a roomy drive for the job tree (e.g. D:\\...\\job-fr-N) or expand C: capacity; do not hand-delete C:\\ai\\* wt trees (FR #2727)." -f $freeNow, $MinFreeGB, $removed)
+    Write-Warning ("FR #4192 / FR #4212 / FR #4226 / FR #4864 / FR #4883 / FR #5154 / FR #14843 / FR #14861 / FR #14889: FreeGB={0} still below MinFreeGB={1} after SeatDisk reclaim (removed_ops={2}). Prefer a roomy drive for the job tree (e.g. D:\\...\\job-fr-N) or expand C: capacity; do not hand-delete C:\\ai\\* wt trees (FR #2727)." -f $freeNow, $MinFreeGB, $removed)
 
     # Ranked consumers so the next seat knows what still fills C: (live session / bin may remain).
     Write-Host '--- CRITICAL remaining consumers (GB) ---'
