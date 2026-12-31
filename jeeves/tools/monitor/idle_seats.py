@@ -180,16 +180,21 @@ def probe_idle_with_open_starve_for_receipt_reconcile(args=None) -> bool:
         doc = common.fetch_live_report()
     if doc is None or not common.live_report_is_fresh(doc):
         return True
-    overlay = {"non_chair_overlay": True}
-    if _live_report_unusable(doc, overlay):
-        return True
     chair, digest = resolve_homes(args)
+    overlay_meta = None
+    with contextlib.suppress(Exception):
+        overlay_meta = common.non_chair_overlay(
+            chair, digest, require_missing_queue=False, report=doc, fetch=False
+        )
+    probe_overlay = overlay_meta if overlay_meta else {"non_chair_overlay": True}
+    if _live_report_unusable(doc, probe_overlay):
+        return True
     qpath = resolve_queue_path(chair, digest)
     live_payload, live_code = _check_live_report(
         chair,
         digest,
         qpath,
-        require_missing_queue=not qpath.is_file(),
+        require_missing_queue=False,
         report=doc,
     )
     return idle_with_open_starve_still_active(live_payload, live_code)

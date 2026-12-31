@@ -5672,11 +5672,23 @@ def _lookup_open_receipt_class(
 
 
 def monitor_idle_open_work_starve_still_active_for_intake() -> bool:
-    """FR #14827: live idle_seats probe for intake reopen vs filed_after_heal."""
+    """FR #14827 / #14932: live idle_seats probe for intake reopen vs filed_after_heal."""
     try:
-        import idle_with_open_work_receipt as iwowr
+        import os
+        import sys
+        from pathlib import Path
+        from types import SimpleNamespace
 
-        return bool(iwowr.default_probe_idle_with_open_starve_active())
+        mon = Path(__file__).resolve().parents[2] / "jeeves" / "tools" / "monitor"
+        if mon.is_dir():
+            sys.path.insert(0, str(mon))
+        import idle_seats  # noqa: WPS433
+
+        args = SimpleNamespace(
+            chair_home=os.environ.get("JEEVES_HOME", os.environ.get("BOB_CHAIR_HOME", "")),
+            digest_home=os.environ.get("BOB_DIGEST_HOME", ""),
+        )
+        return bool(idle_seats.probe_idle_with_open_starve_for_receipt_reconcile(args))
     except Exception:
         return True
 
